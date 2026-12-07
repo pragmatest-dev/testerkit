@@ -260,7 +260,7 @@ When a run is launched from the operator UI, each prompt becomes a modal at the 
 
 - An amber row in the **ACTIVE TESTS** sidebar block (visible from
   every page) showing "N dialog(s) waiting".
-- A modal at the live monitor (`/live/<run_id>`) with the message,
+- A modal at the live monitor (`/live/<launch_id>`) with the message,
   the choices / input field, a **Confirm** button and a **Cancel** button. Cancel ends the run `TERMINATED`.
 
 Test from the bench: run `testerkit serve`, launch a run that asks a

@@ -1,23 +1,43 @@
 """Dialog components for operator interactions."""
 
+from collections.abc import Callable, Collection
+
 from nicegui import ui
 
-from testerkit.api.dialogs import DialogResponse, DialogType, get_dialog_manager
+from testerkit.api.dialogs import Dialog, DialogResponse, DialogType, get_dialog_manager
 
 
-def create_dialog_container(run_id: str | None = None):
+def create_dialog_container(
+    run_ids: str | Callable[[], Collection[str]] | None = None,
+) -> Callable[[str], None]:
     """Create a container for operator dialogs.
 
     This sets up a timer that polls for pending dialogs and displays them.
     Uses in-process DialogManager directly (same process as server).
+
+    *run_ids* is the run whose dialogs show, or a function giving the runs whose dialogs show
+    now (a launch's sites); ``None`` shows every pending dialog. Returns a function that
+    opens the pending dialog with a given id again, for an operator who dismissed it.
     """
 
     dialog_container = ui.column().classes("hidden")
     state = {"current_dialog_id": None, "choice": 0, "input": ""}
 
+    def pending() -> list[Dialog]:
+        manager = get_dialog_manager()
+        if run_ids is None:
+            return manager.get_pending_dialogs()
+        wanted = {run_ids} if isinstance(run_ids, str) else set(run_ids())
+        return [d for d in manager.get_pending_dialogs() if d.run_id in wanted]
+
+    def reopen(dialog_id: str) -> None:
+        if state["current_dialog_id"] == dialog_id:
+            state["current_dialog_id"] = None  # the next poll draws it again
+
     def check_dialogs():
         manager = get_dialog_manager()
-        dialog = manager.get_pending_dialog(run_id)
+        dialogs = pending()
+        dialog = dialogs[0] if dialogs else None
 
         if dialog and str(dialog.id) != state["current_dialog_id"]:
             state["current_dialog_id"] = str(dialog.id)
@@ -119,4 +139,4 @@ def create_dialog_container(run_id: str | None = None):
             dialog_container.classes(add="hidden")
 
     ui.timer(0.5, check_dialogs)
-    return dialog_container
+    return reopen

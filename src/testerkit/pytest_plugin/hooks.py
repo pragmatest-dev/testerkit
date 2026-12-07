@@ -1446,6 +1446,14 @@ def _build_collected_items(
     owners: list[pytest.Item | None] = []
     calls: dict[int, tuple[list[_GroupRef], int, str | None]] = {}
     reserved: set[str] = set()
+    # The calls with a step that is not skipped: the other calls run nothing (Y218 (91)).
+    runs_something = {
+        ref.group.path
+        for item in items
+        if not (_skipped_without_running(item) or _code_skip_reason(item))
+        for ref in item.stash.get(_STEP_GROUPS, [])
+        if ref.group.kind == "call"
+    }
     for item in items:
         groups = item.stash.get(_STEP_GROUPS, [])
         for position, ref in enumerate(groups):
@@ -1454,11 +1462,12 @@ def _build_collected_items(
                 parent = groups[position - 1].group.path if position else ""
                 keys.append(("", parent, f"call:{ref.group.path}"))
                 func_names.append("")
-                calls[len(owners)] = (
-                    groups,
-                    position,
-                    ref.group.skip or item.stash.get(_SKIP_REASON, None),
-                )
+                # A call skipped by its own `skip:` keeps that reason; a call whose steps are
+                # all skipped is SKIPPED with no message (the steps carry theirs, Y218 (91)).
+                call_skip = ref.group.skip or item.stash.get(_SKIP_REASON, None)
+                if call_skip is None and ref.group.path not in runs_something:
+                    call_skip = ""
+                calls[len(owners)] = (groups, position, call_skip)
                 owners.append(None)
         # A class's container row takes a position too, so every row of the run has its own.
         cls = None if isinstance(item, SequenceStepItem) else getattr(item, "cls", None)

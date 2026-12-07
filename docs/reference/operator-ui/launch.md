@@ -4,7 +4,7 @@
 
 A single-form view for starting a test session from the browser
 instead of the command line. Fill in the form, click Start Test, and
-the page redirects to the live monitor at `/live/{run_id}`.
+the page redirects to the live monitor at `/live/{launch_id}`.
 
 The form takes a Part, UUT Serial, an optional Sequence, an optional
 Test Path, Station, an optional Profile, optional Operator name, and a
@@ -28,7 +28,7 @@ sent, so the run decides it as `pytest` does.
 | Profile | Which test profile to apply for the session (its limits, markers, and fixtures). Dropdown lists the project's discovered profiles; defaults to `(none)`. | optional |
 | Mock Hardware | When checked, runs against mock-instrument stand-ins instead of real hardware. Useful for dry runs and CI. The box starts at the value the run would use: the `TESTERKIT_MOCK_INSTRUMENTS` environment variable of the server, then the selected Profile's `mock_instruments` (the project's `default_profile` when none is selected), then `mock_instruments` in `testerkit.yaml`, then off; it follows the Profile until you set it yourself. The form always sends its box value as an explicit mock or no-mock choice. | optional |
 | Operator | Your name. Stamped on the run record for traceability. Left empty, the run uses the project's `operator_id` required input (asked before the first step), else the OS login user of the machine running the test. | optional |
-| Start Test button | Submits the form. Validates required fields, starts the run via the API, then redirects to `/live/{run_id}`. |
+| Start Test button | Submits the form. Validates required fields, starts the run via the API, then redirects to `/live/{launch_id}`. |
 
 If a required Part is not chosen, the form pops "Pick a part"; if the run
 could not choose a station and none is selected, it pops "Please fill in
@@ -59,7 +59,7 @@ parameter (`part=<id>`), and `mock` sets the Mock Hardware box. Once you set the
 
 ## After Start Test
 
-Successful submit redirects to `/live/{run_id}` — the live monitor
+Successful submit redirects to `/live/{launch_id}` — the live monitor
 view for the new session. From there, the run progresses from start,
 through each step and its measurements, to completion — at which point
 the [Results detail](results/detail.md) page becomes the canonical view.

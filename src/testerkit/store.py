@@ -940,10 +940,71 @@ def save_station(
     )
     data = station.model_dump(exclude_none=True)
     if station.base:
-        data = _sparse_station_data(station, target_file, project_root)
+        data = _sparse_definition_data(
+            data,
+            target_file,
+            get_station(station.base, project_root=project_root),
+            _STATION_KEYED_MAPS,
+        )
     elif not target_file.exists() and data.get("name") == station.id:
         del data["name"]  # the default label is the id, the file name: never written
     _write_model(target_file, data)
+
+
+def _sparse_definition_data(
+    new: dict[str, Any],
+    target_file: Path,
+    inherited: BaseModel | None,
+    keyed_maps: tuple[str, ...],
+    *,
+    exclude: Any = None,
+) -> dict[str, Any]:
+    """What a ``base:`` file should hold: its own content updated with the model *new*.
+
+    The one sparse save of every definition built on ``base:`` (station, part, fixture,
+    instrument): the file keeps only its own values, so what it inherits stays inherited
+    and later edits of the base keep flowing in.
+
+    - A plain key is written when the file already held it or its value differs from
+      what is inherited; a key the model no longer has is dropped, or written ``key: null``
+      when the base holds it (the clear survives a reload).
+    - A key in *keyed_maps* merges by entry name: an entry the file already held is
+      rewritten, one it did not hold is written only when it differs from the base's, and
+      an inherited entry the model no longer has is written ``name: null``.
+    """
+    own: dict[str, Any] = read_yaml(target_file) if target_file.exists() else {}
+    base_data = (
+        inherited.model_dump(exclude_none=True, exclude=exclude) if inherited is not None else {}
+    )
+    for key, value in new.items():
+        if key in keyed_maps:
+            continue
+        if key in own or inherited is None or value != base_data.get(key):
+            own[key] = value
+    for key in (*own, *base_data):
+        if key in keyed_maps or key in new:
+            continue
+        if base_data.get(key) is not None:
+            own[key] = None
+        else:
+            own.pop(key, None)
+    for key in keyed_maps:
+        own_entries: dict[str, Any] = dict(own.get(key) or {})
+        base_entries: dict[str, Any] = base_data.get(key) or {}
+        now: dict[str, Any] = new.get(key) or {}
+        entries: dict[str, Any] = {
+            name: entry
+            for name, entry in now.items()
+            if name in own_entries or base_entries.get(name) != entry
+        }
+        for name in base_entries:
+            if name not in now:
+                entries[name] = None
+        if entries:
+            own[key] = entries
+        else:
+            own.pop(key, None)
+    return own
 
 
 def _definition_facts(model: BaseModel) -> dict[str, Any]:
@@ -952,16 +1013,33 @@ def _definition_facts(model: BaseModel) -> dict[str, Any]:
 
 
 def _write_differences(
-    doc: CommentedMap, current: Mapping[str, Any], new: Mapping[str, Any], *, key: str | None = None
+    doc: CommentedMap,
+    current: Mapping[str, Any],
+    new: Mapping[str, Any],
+    *,
+    key: str | None = None,
+    keyed_maps: tuple[str, ...] = (),
+    based: bool = False,
+    keyed: bool = False,
 ) -> None:
     """Set in *doc* only the keys where *new* differs from *current*; comments stay.
 
-    A key the file does not hold (an inherited role, a new key) is written whole; a key
-    that is gone is deleted, or set to ``null`` when the file only inherits it.
+    A key the file does not hold (an inherited role, a new key) is written whole. A key that
+    is gone is deleted from the file. When the file only inherits it, it is set to ``null``:
+    an entry removed from a keyed map (*keyed*, set for each of *keyed_maps* at the top level),
+    or a plain top-level key when the file builds on a ``base:`` (*based*), so the removal
+    survives a reload.
     """
     for name, value in new.items():
         if name not in doc:
-            if name not in current or current[name] != value:
+            if key is None and name in keyed_maps and isinstance(value, dict):
+                # An inherited keyed map: only the entries that changed, removed ones as null.
+                was: Mapping[str, Any] = current.get(name) or {}
+                changed = {k: v for k, v in value.items() if was.get(k) != v}
+                changed |= {k: None for k in was if k not in value}
+                if changed:
+                    doc[name] = _fmt_apply_style(changed, key=name)
+            elif name not in current or current[name] != value:
                 doc[name] = _fmt_apply_style(value, key=name)
             continue
         old = current.get(name)
@@ -969,7 +1047,7 @@ def _write_differences(
             continue
         held = doc[name]
         if isinstance(value, dict) and isinstance(held, CommentedMap) and isinstance(old, dict):
-            _write_differences(held, old, value, key=name)
+            _write_differences(held, old, value, key=name, keyed=key is None and name in keyed_maps)
         elif isinstance(held, str) and isinstance(value, str):
             # Keep the file's own quoting: plain stays plain, quoted stays quoted.
             doc[name] = type(held)(value) if isinstance(held, ScalarString) else value
@@ -979,8 +1057,11 @@ def _write_differences(
         if name in new:
             continue
         if name in doc:
-            del doc[name]
-        elif key == "instruments":
+            if based and key is None:
+                doc[name] = None
+            else:
+                del doc[name]
+        elif keyed or (based and key is None):
             doc[name] = None
 
 
@@ -989,6 +1070,7 @@ def _update_in_place(
     current: BaseModel,
     new: BaseModel,
     loader: Callable[[Path], BaseModel],
+    keyed_maps: tuple[str, ...],
 ) -> None:
     """Write into *path* only what *new* changes from *current*; validate; undo if invalid."""
     original = path.read_text()
@@ -999,7 +1081,13 @@ def _update_in_place(
     doc = ry.load(original)
     if doc is None:
         doc = CommentedMap()
-    _write_differences(doc, _definition_facts(current), _definition_facts(new))
+    _write_differences(
+        doc,
+        _definition_facts(current),
+        _definition_facts(new),
+        keyed_maps=keyed_maps,
+        based=bool(doc.get("base")),
+    )
     buf = StringIO()
     ry.dump(doc, buf)
     if buf.getvalue() == original:
@@ -1024,7 +1112,7 @@ def update_station_in_place(
     hit = _unique_hit(get_station_paths(project_root), station.id, "station")
     if hit is None:
         return False
-    _update_in_place(hit, load_station(hit), station, load_station)
+    _update_in_place(hit, load_station(hit), station, load_station, _STATION_KEYED_MAPS)
     return True
 
 
@@ -1038,37 +1126,8 @@ def update_fixture_in_place(
     hit = _unique_hit(get_fixture_paths(project_root), fixture.id, "fixture")
     if hit is None:
         return False
-    _update_in_place(hit, load_fixture(hit), fixture, load_fixture)
+    _update_in_place(hit, load_fixture(hit), fixture, load_fixture, _FIXTURE_KEYED_MAPS)
     return True
-
-
-def _sparse_station_data(
-    station: StationDefinition, target_file: Path, project_root: Path | None
-) -> dict[str, Any]:
-    """What a ``base:`` child file should hold: its own content updated with *station*."""
-    own = read_yaml(target_file) if target_file.exists() else {}
-    inherited = get_station(station.base, project_root=project_root) if station.base else None
-    new = station.model_dump(exclude_none=True)
-    for key in ("name", "base", "hostname", "location", "timezone", "description"):
-        value = new.get(key)
-        if value is None:
-            own.pop(key, None)
-        elif key in own or inherited is None or value != getattr(inherited, key):
-            own[key] = value
-    own_roles: dict[str, Any] = dict(own.get("instruments") or {})
-    base_roles = inherited.instruments if inherited else {}
-    roles: dict[str, Any] = {}
-    for name, role in station.instruments.items():
-        if name in own_roles or base_roles.get(name) != role:
-            roles[name] = new["instruments"][name]
-    for name in base_roles:
-        if name not in station.instruments:
-            roles[name] = None
-    if roles:
-        own["instruments"] = roles
-    else:
-        own.pop("instruments", None)
-    return own
 
 
 def find_station_config(
@@ -1344,14 +1403,25 @@ def save_fixture(
     *,
     project_root: Path | None = None,
 ) -> None:
-    """Save fixture configuration to YAML file."""
+    """Save fixture configuration to YAML file.
+
+    A fixture with ``base:`` is written sparse, like a station's.
+    """
     target_file = _resolve_save_path(
         fixture.id,
         get_fixture_paths(project_root),
         "fixtures",
         project_root,
     )
-    _write_model(target_file, fixture.model_dump(exclude_none=True))
+    data = fixture.model_dump(exclude_none=True)
+    if fixture.base:
+        data = _sparse_definition_data(
+            data,
+            target_file,
+            get_fixture(fixture.base, project_root=project_root),
+            _FIXTURE_KEYED_MAPS,
+        )
+    _write_model(target_file, data)
 
 
 def create_fixture(
@@ -1605,7 +1675,13 @@ def save_part(
 
     data = part.model_dump(exclude_none=True, exclude=_PART_COMPUTED)
     if part.base:
-        data = _sparse_part_data(part, data, target_file, project_root)
+        data = _sparse_definition_data(
+            data,
+            target_file,
+            get_part(part.base, project_root=project_root),
+            _PART_KEYED_MAPS,
+            exclude=_PART_COMPUTED,
+        )
     elif target_file.exists():
         held = load_strict(load_part, target_file).model_dump(
             exclude_none=True, exclude=_PART_COMPUTED
@@ -1647,50 +1723,6 @@ def _apply_changes(own: Any, new: Any, held: Any) -> Any:
     ):
         return [_apply_changes(o, n, h) for o, n, h in zip(own, new, held, strict=True)]
     return own if new == held else new
-
-
-def _sparse_part_data(
-    part: PartDefinition,
-    new: dict[str, Any],
-    target_file: Path,
-    project_root: Path | None,
-) -> dict[str, Any]:
-    """What a ``base:`` part file should hold: its own content updated with *part*.
-
-    A keyed entry the file already held is rewritten; one it did not hold is written
-    only when it differs from the base's; an entry the base has and *part* lacks
-    becomes ``name: null``. Every other key is written when the file held it or it
-    differs from the base's.
-    """
-    own = read_yaml(target_file) if target_file.exists() else {}
-    inherited = get_part(part.base, project_root=project_root) if part.base else None
-    inherited_data = (
-        inherited.model_dump(exclude_none=True, exclude=_PART_COMPUTED) if inherited else {}
-    )
-    for key in new:
-        if key in _PART_KEYED_MAPS:
-            continue
-        value = new[key]
-        if key in own or inherited is None or value != inherited_data.get(key):
-            own[key] = value
-    for key in tuple(own):
-        if key not in _PART_KEYED_MAPS and key not in new:
-            del own[key]
-    for key in _PART_KEYED_MAPS:
-        own_entries: dict[str, Any] = dict(own.get(key) or {})
-        base_entries: dict[str, Any] = inherited_data.get(key) or {}
-        entries: dict[str, Any] = {}
-        for name, entry in (new.get(key) or {}).items():
-            if name in own_entries or base_entries.get(name) != entry:
-                entries[name] = entry
-        for name in base_entries:
-            if name not in (new.get(key) or {}):
-                entries[name] = None
-        if entries:
-            own[key] = entries
-        else:
-            own.pop(key, None)
-    return own
 
 
 def create_part(
@@ -2037,13 +2069,24 @@ def save_catalog_entry(
     *,
     project_root: Path | None = None,
 ) -> None:
-    """Save a catalog entry to instruments/."""
+    """Save a catalog entry to instruments/.
+
+    An entry with ``base:`` is written sparse, like a station's.
+    """
     root = _resolve_root(project_root)
     catalog_dir = root / "instruments"
     catalog_dir.mkdir(exist_ok=True)
 
     target_file = catalog_dir / f"{entry.id}.yaml"
-    _write_model(target_file, entry.model_dump(exclude_none=True))
+    data = entry.model_dump(exclude_none=True)
+    if entry.base:
+        data = _sparse_definition_data(
+            data,
+            target_file,
+            get_catalog_entry(entry.base, project_root=project_root),
+            _CATALOG_KEYED_MAPS,
+        )
+    _write_model(target_file, data)
 
 
 def create_catalog_entry(

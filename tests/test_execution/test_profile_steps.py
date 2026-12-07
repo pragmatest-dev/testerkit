@@ -293,7 +293,6 @@ def test_a_profile_un_skip_inside_a_skipped_call_does_not_run_and_is_no_error(
     assert "down/rail: not run, skipped by profile p (call down)" in checked.output
 
 
-@pytest.mark.xfail(reason="owner ruling pending: skipped call row", strict=False)
 def test_a_call_row_keeps_a_reason_only_when_the_call_itself_is_skipped(
     pytester: pytest.Pytester,
 ) -> None:
@@ -314,6 +313,29 @@ def test_a_call_row_keeps_a_reason_only_when_the_call_itself_is_skipped(
     assert by_path["down/rail"].message == "skipped by sequence called"
     assert by_path["down"].outcome == "skipped"
     assert by_path["down"].message is None
+
+
+def test_a_call_skipped_by_its_own_skip_keeps_its_reason_and_its_steps_say_call_down(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write_project(
+        pytester,
+        f"{DEFAULTS}\nsteps:\n  - {{name: down, sequence: called, skip: true}}\n"
+        "  - name: after\n    test: tests/test_rail.py::test_rail\n",
+    )
+    (pytester.path / "sequences" / "called.yaml").write_text(CALLED)
+    _, run, _ = run_sequence(pytester, "--sequence", "buck", want=2)
+    with StepsQuery() as sq:
+        rows = sq.list_for_run(str(run.run_id), include_incomplete=True)
+    by_path = {r.step_path: r for r in rows}
+    assert by_path["down"].outcome == "skipped"
+    assert by_path["down"].message == "skipped by sequence buck"
+    assert by_path["down/rail"].outcome == "skipped"
+    # A step of the skipped call that a profile un-skips is contained: it carries the call.
+    _profile(pytester, "sequence: buck\nsteps:\n  down/rail: {skip: false}\n")
+    monkeypatch.chdir(pytester.path)
+    checked = CliRunner().invoke(validate, ["profiles/p.yaml"])
+    assert "down/rail: not run, skipped by sequence buck (call down)" in checked.output
 
 
 def test_k_on_a_skipped_step_does_not_pull_in_its_requirement(pytester: pytest.Pytester) -> None:

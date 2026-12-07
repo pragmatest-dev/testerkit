@@ -25,6 +25,7 @@ from uuid import UUID
 from nicegui import ui
 
 from testerkit.data.event_store import EventStore
+from testerkit.ui.components.site_scope import SiteScope
 from testerkit.ui.shared.event_binding import ui_subscribe
 from testerkit.ui.shared.timestamps import format_time_short
 
@@ -36,6 +37,8 @@ def create_file_streams_panel(
     store: EventStore,
     *,
     run_id: UUID | None = None,
+    session_id: UUID | None = None,
+    scope: SiteScope | None = None,
 ) -> tuple[ui.column, Callable[[], None]]:
     """Live streams table — scoped to ``run_id`` when supplied.
 
@@ -46,13 +49,16 @@ def create_file_streams_panel(
     ``run_id`` filters the subscription to events whose ``run_id``
     matches — used by ``/live/{run_id}`` so operators only see streams
     from the run they're looking at. ``None`` shows everything (for
-    diagnostic / aggregate views).
+    diagnostic / aggregate views). ``session_id`` covers every site of a launch instead:
+    each row names its site and *scope* filters by it.
 
     Returns ``(container, unsubscribe)`` so the caller can stop
     updates on page teardown.
     """
     # file_id → (status_label, size_label, link_container)
     stream_rows: dict[str, tuple[ui.label, ui.label, ui.row]] = {}
+    # file_id → (the row, the event that opened it), for the site filter
+    lines: dict[str, tuple[ui.row, dict]] = {}
 
     container = ui.column().classes("w-full gap-2")
 
@@ -60,6 +66,8 @@ def create_file_streams_panel(
         placeholder = ui.label("No streams yet").classes("text-sm text-slate-400 italic")
         header = ui.row().classes("w-full px-3 py-1 border-b border-slate-200 hidden")
         with header:
+            if scope is not None:
+                ui.label("Site").classes("w-16 text-xs font-semibold text-slate-500")
             ui.label("Name").classes("w-1/4 text-xs font-semibold text-slate-500")
             ui.label("Format").classes("w-1/6 text-xs font-semibold text-slate-500")
             ui.label("Status").classes("w-1/6 text-xs font-semibold text-slate-500")
@@ -89,7 +97,13 @@ def create_file_streams_panel(
         opened_at = format_time_short(evt.get("occurred_at") or evt.get("received_at") or "")
 
         with rows_container:
-            with ui.row().classes("w-full px-3 py-1.5 border-b border-slate-100 items-center"):
+            with ui.row().classes(
+                "w-full px-3 py-1.5 border-b border-slate-100 items-center"
+            ) as line:
+                if scope is not None:
+                    ui.label(scope.site_of(evt) or "—").classes(
+                        "w-16 text-sm font-semibold text-slate-600"
+                    )
                 ui.label(name).classes("w-1/4 text-sm font-mono text-slate-700")
                 ui.label(fmt).classes("w-1/6 text-xs text-slate-500 font-mono")
                 status_lbl = ui.label("OPEN").classes(_STATUS_OPEN_CLS)
@@ -100,6 +114,8 @@ def create_file_streams_panel(
                 ui.label(opened_at).classes("w-1/6 text-xs text-slate-400")
                 link_container = ui.row().classes("w-auto items-center")
         stream_rows[sid] = (status_lbl, size_lbl, link_container)
+        lines[sid] = (line, evt)
+        line.set_visibility(scope is None or scope.shows(evt))
 
     def _on_ended(evt: dict) -> None:
         sid = evt.get("file_id")
@@ -126,8 +142,18 @@ def create_file_streams_panel(
                     "text-xs text-blue-600 hover:underline"
                 )
 
-    unsub_started = ui_subscribe(store, _on_started, event_type="file.started", run_id=run_id)
-    unsub_ended = ui_subscribe(store, _on_ended, event_type="file.ended", run_id=run_id)
+    def _apply_site_filter() -> None:
+        for line, evt in lines.values():
+            line.set_visibility(scope is None or scope.shows(evt))
+
+    if scope is not None:
+        scope.on_change(_apply_site_filter)
+    unsub_started = ui_subscribe(
+        store, _on_started, event_type="file.started", run_id=run_id, session_id=session_id
+    )
+    unsub_ended = ui_subscribe(
+        store, _on_ended, event_type="file.ended", run_id=run_id, session_id=session_id
+    )
 
     def unsubscribe() -> None:
         unsub_started()

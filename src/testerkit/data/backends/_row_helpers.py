@@ -1275,10 +1275,11 @@ def _append_not_started(
                     # that this step never ran (the row was collected
                     # but its turn never came). Display layer renders
                     # "Never Ran" for outcome=None at finalize time.
-                    "outcome": "skipped" if skip_reason else None,
-                    "message": skip_reason
-                    or _call_reason(call_reasons, step_path)
-                    or not_started_message,
+                    # An empty reason is a call whose steps are all skipped: SKIPPED, no message.
+                    "outcome": "skipped" if skip_reason is not None else None,
+                    "message": (skip_reason or None)
+                    if skip_reason is not None
+                    else _call_reason(call_reasons, step_path) or not_started_message,
                     "started_at": None,
                     "ended_at": None,
                     # A never-ran marker is the logical step grain (vector_index NULL),
@@ -1315,7 +1316,7 @@ def planned_vector_placeholders(
         ran_by_pass.setdefault((path, o), set()).add(vi)
     for ci in collected_items:
         layers = ci.get("sweeps")
-        if not isinstance(layers, list) or not layers or ci.get("skip_reason"):
+        if not isinstance(layers, list) or not layers or ci.get("skip_reason") is not None:
             continue
         raw_path = ci.get("step_path")
         step_path = raw_path if isinstance(raw_path, str) else ""

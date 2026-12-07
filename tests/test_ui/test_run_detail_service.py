@@ -118,3 +118,28 @@ def test_two_runs_sharing_session_is_multi_site(runs_store: RunStore) -> None:
 
     assert run is not None
     assert is_multi_site is True
+
+
+def test_launch_sites_lists_every_run_of_the_launch_session(runs_store: RunStore) -> None:
+    from testerkit.ui.shared.services import get_launch_sites, resolve_launch_id
+
+    session_id = str(uuid4())
+    run_a = str(uuid4())
+    run_b = str(uuid4())
+    runs_dir = _canonical_dir("launch-sites")
+    pq_a = runs_dir / f"{run_a}_SN020.parquet"
+    pq_b = runs_dir / f"{run_b}_SN021.parquet"
+    _write_unified(
+        pq_a, _run_row(run_id=run_a, session_id=session_id, uut_serial="SN020", site_index=0)
+    )
+    _write_unified(
+        pq_b, _run_row(run_id=run_b, session_id=session_id, uut_serial="SN021", site_index=1)
+    )
+    runs_store.notify_new_run(pq_a)
+    runs_store.notify_new_run(pq_b)
+
+    sites = get_launch_sites(session_id)
+
+    assert [(s.run_id, s.uut_serial) for s in sites] == [(run_a, "SN020"), (run_b, "SN021")]
+    assert resolve_launch_id(session_id) == session_id
+    assert resolve_launch_id(run_b) == session_id

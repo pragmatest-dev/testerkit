@@ -175,7 +175,7 @@ def new_instrument_page():
                             f"Instrument '{result.name}' created successfully",
                             type="positive",
                         )
-                        ui.navigate.to(f"/instruments/{result.type}/edit")
+                        ui.navigate.to(f"/instruments/{result.type}")
                     else:
                         ui.notify(
                             "Instrument type already exists",

@@ -20,6 +20,23 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- The live page of a launch (`/live/<launch id>`) follows the launch's session, so it shows every site:
+  a sites table leads the page (site, UUT serial, status, current step, the question the site waits
+  on with an Answer button, a link to its run), the Events, Channels and Streams tabs cover every
+  site with a Site column and a Site filter (kept in the URL), and "View Full Results" is one link per
+  site's run. A run id of one site opens its launch's page.
+- A call that is not skipped itself but whose steps are all skipped records its call row SKIPPED with no
+  message (each step keeps its own reason), not a never-ran row.
+- Saving a station, part, fixture or instrument definition built on `base:` writes only that file's own
+  values, through one sparse save: saving after a load copies nothing inherited into the file, an
+  inherited entry the save removes is written `name: null` in every keyed map (a fixture's
+  `connections` too, not only a station's `instruments`), and a cleared inherited key is kept as
+  `key: null` and reads back as cleared. The fixture edit page and the designer no longer freeze
+  inherited values into the child fixture.
+- The instrument edit page (`/instruments/<type>/edit`) and its Edit button are removed until the editor
+  release: it edited fields the definition lacks and its save rebuilt the definition from seven
+  fields. Edit instruments in their YAML, through MCP or the CLI. Creating an instrument opens its
+  detail page.
 - Definition lists are the single-fetch body (breaking). `GET /parts`, `/stations`, `/fixtures`,
   `/instruments`, the MCP list tools and `--json` of the CLI list commands return each entry as
   `GET /<kind>/{id}` does (merged values and `files`); `base`, `connection_count` and

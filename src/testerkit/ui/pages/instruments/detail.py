@@ -70,11 +70,6 @@ def _render_instrument_detail(instrument_type: str, entry):
                         icon="arrow_back",
                         on_click=lambda: ui.navigate.to("/instruments"),
                     ).props("flat")
-                    ui.button(
-                        "Edit",
-                        icon="edit",
-                        on_click=lambda: ui.navigate.to(f"/instruments/{instrument_type}/edit"),
-                    ).props("flat")
 
         with ui.card_section():
             ui.label(entry.description or "").classes("text-slate-600")

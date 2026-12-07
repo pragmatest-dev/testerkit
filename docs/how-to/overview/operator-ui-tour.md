@@ -13,7 +13,7 @@ URL in a browser; everything below is a click in the left sidebar.
 
 Above the static sidebar groups, an **ACTIVE TESTS** block appears
 whenever a run is in progress. Each row is a link to that run's
-live view at `/live/<run_id>`. If a test is paused waiting for an
+live view at `/live/<launch_id>`. If a test is paused waiting for an
 operator dialog, the row is amber with a "N dialog(s) waiting"
 hint — that's the signal to click in and respond. When no runs are
 active, the block is hidden.
@@ -38,7 +38,7 @@ station card is shown unconditionally.
 A single-form view for starting a test from the browser instead of
 the CLI. Fields in order: Part, UUT Serial, Test Path, Station,
 Mock Hardware, Operator. Click Start Test to redirect to the live
-monitor at `/live/<run_id>`. Pre-fill via `?part=&station=&mock=1`
+monitor at `/live/<launch_id>`. Pre-fill via `?part=&station=&mock=1`
 URL parameters.
 
 → [Launch Test reference](../../reference/operator-ui/launch.md)

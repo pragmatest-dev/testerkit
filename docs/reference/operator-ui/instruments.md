@@ -1,6 +1,6 @@
 # Instruments
 
-**URLs:** `/instruments` (list), `/instruments/new`, `/instruments/{id}` (detail), `/instruments/{id}/edit`
+**URLs:** `/instruments` (list), `/instruments/new`, `/instruments/{id}` (detail)
 
 The Instruments page has two tabs: **Catalog** (instrument types
 — the templates that describe what an instrument can do) and
@@ -84,28 +84,12 @@ automatically:
   the asset's file name. The page opens an instrument, station or fixture
   asset; Kind says which.
 
-## Edit — `/instruments/{id}/edit`
-
-Only resolves for catalog types; assets are edited by hand-editing
-the `assets/<name>.yaml` file directly.
-
-A tab strip with four tabs:
-
-| Tab | Content |
-|---|---|
-| Info | Type (read-only), name, description. Icon and Driver Class are shown but not saved. |
-| Capabilities | Add / edit / delete capability entries |
-| SCPI Commands | Not saved: the tab starts empty and anything entered is discarded |
-| Simulation | Not saved: the tab starts empty and anything entered is discarded |
-
-Changes to the saved fields save automatically. A save rewrites the definition with manufacturer `User` and the name as its model, so edit a definition's manufacturer and model in its YAML file, not here.
-
 ## New — `/instruments/new`
 
 A form for creating a new catalog type. Sets type, name and
 description (the icon selector only changes the preview); the new definition
 starts with manufacturer `User`, the name as its model and no capabilities. After creation,
-the page redirects to the Edit surface (`/instruments/{type}/edit`) to add them.
+the page opens the new type's detail page. Add capabilities by editing the definition's YAML file in `instruments/`, or through the MCP tools or the CLI; the operator UI has no instrument editor.
 
 ## Underlying data
 

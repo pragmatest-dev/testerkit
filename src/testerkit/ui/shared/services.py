@@ -9,7 +9,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-from testerkit.analysis.runs_query import RefusedRunFiles
+from testerkit.analysis.runs_query import RefusedRunFiles, RunsQuery
+from testerkit.analysis.steps_query import StepsQuery
 from testerkit.config_errors import ConfigError
 from testerkit.copies import StationChoiceRule, choose_station
 from testerkit.data.backends.parquet import ParquetBackend
@@ -30,7 +31,6 @@ from testerkit.instruments.loader import resolve_station_instruments
 from testerkit.matching import service as matching_service
 from testerkit.matching.service import MatchBuckets
 from testerkit.models.asset import Asset, InstrumentAsset
-from testerkit.models.catalog import InstrumentDefinition
 from testerkit.models.config_problem import DefinitionScan
 from testerkit.models.enums import InstrumentType
 from testerkit.models.part import PartDefinition
@@ -89,9 +89,6 @@ from testerkit.store import (
 )
 from testerkit.store import (
     resolve_catalog_ref as store_resolve_catalog_ref,
-)
-from testerkit.store import (
-    save_catalog_entry as store_save_catalog_entry,
 )
 from testerkit.store import (
     save_fixture as store_save_fixture,
@@ -560,23 +557,6 @@ def discover_instrument_types():
 def load_catalog_entry_by_type(instrument_type: str):
     """Load a catalog entry by type or ID."""
     return store_get_catalog_entry(instrument_type)
-
-
-def save_catalog_entry(instrument_type: str, data: dict) -> None:
-    """Save a catalog entry to instruments/."""
-    inst = data.get("instrument", {})
-    entry = InstrumentDefinition.model_validate(
-        {
-            "id": inst.get("type", instrument_type),
-            "type": inst.get("type", instrument_type),
-            "manufacturer": inst.get("manufacturer", "User"),
-            "model": inst.get("name", instrument_type),
-            "name": inst.get("name", ""),
-            "description": inst.get("description"),
-            "capabilities": data.get("capabilities", []),
-        }
-    )
-    store_save_catalog_entry(entry)
 
 
 def discover_instrument_assets() -> list[InstrumentAsset]:
@@ -1516,6 +1496,72 @@ def load_artifact_ref(run_id: str, uri: str):
         with channel_query_client(backend.data_dir / "channels") as client:
             return load_ref(uri, parquet_path=parquet_path, channel_store=client)
     return load_ref(uri, parquet_path=parquet_path, channel_store=None)
+
+
+class LaunchSite(BaseModel):
+    """One site of a launch, as the live page's sites table shows it."""
+
+    run_id: str
+    site: str
+    uut_serial: str = ""
+    started_at: datetime | None = None
+    ended_at: datetime | None = None
+    outcome: str | None = None
+    current_step: str = ""
+    steps_done: int = 0
+    steps_total: int = 0
+
+
+def get_launch_sites(launch_id: str) -> list[LaunchSite]:
+    """The runs of one launch, one per site, in site order (``/live/<launch id>``).
+
+    A launch is its session: every site's run carries the launch id as its session id. The
+    current step is the one in flight, else the last one that ended; progress counts the
+    logical steps that ended against those the run planned.
+    """
+    with RunsQuery() as rq:
+        runs = rq.list_for_session(launch_id, include_incomplete=True)
+    if not runs:
+        return []
+    with StepsQuery() as sq:
+        steps = sq.list_for_session(launch_id, include_incomplete=True)
+    sites: list[LaunchSite] = []
+    for run in sorted(runs, key=lambda r: r.site_index or 0):
+        own = [
+            s
+            for s in steps
+            if s.run_id == run.run_id and s.vector_index is None and s.step_type != "sequence"
+        ]
+        running = next((s for s in own if s.started_at and not s.ended_at), None)
+        ended = [s for s in own if s.ended_at]
+        current = running or (ended[-1] if ended else None)
+        sites.append(
+            LaunchSite(
+                run_id=run.run_id or "",
+                site=run.site_name or str(run.site_index or 0),
+                uut_serial=run.uut_serial_number or "",
+                started_at=run.started_at,
+                ended_at=run.ended_at,
+                outcome=run.outcome,
+                current_step=(current.step_name or "") if current else "",
+                steps_done=len(ended),
+                steps_total=len(own),
+            )
+        )
+    return sites
+
+
+def resolve_launch_id(any_id: str) -> str:
+    """The launch (session) *any_id* belongs to: itself, or the session of the run it names.
+
+    ``/live/<id>`` is the live page of a launch; an operator may arrive with a launch id or
+    with one site's run id (the bell on the Results list links by run).
+    """
+    with RunsQuery() as rq:
+        if rq.list_for_session(any_id, include_incomplete=True):
+            return any_id
+        run = rq.get(any_id)
+    return run.session_id if run is not None and run.session_id else any_id
 
 
 def get_session_steps(session_id: str):

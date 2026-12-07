@@ -1,38 +1,56 @@
 # Live test monitor
 
-**URL:** `/live/{run_id}`
+**URL:** `/live/{launch_id}` (`?site=<site>` opens with the Site filter set)
 
-The live monitor renders a streaming view of one in-progress test
-run. It's the destination for the
-[Launch Test](launch.md) form's Start Test button and the
-ACTIVE TESTS sidebar block — when an operator clicks either, the
-browser lands here.
+The live monitor renders a streaming view of one launch: every site's run, together. It's
+the destination for the [Launch Test](launch.md) form's Start Test button and the ACTIVE
+TESTS sidebar block — when an operator clicks either, the browser lands here. A run id
+that belongs to a launch opens that launch's page.
 
-The page is single-run: it doesn't list the run history. For that,
-go to the [Results list](results/list.md). Once the run completes,
-a "View Full Results →" link appears at the bottom that takes you
-to `/results/{run_id}`.
+The page doesn't list the run history. For that, go to the
+[Results list](results/list.md). Once the launch completes, a "View Full Results →" link
+per site appears and takes you to `/results/{run_id}` (a single link for a one-site launch).
 
-## Status card
+## Launch status
 
-A pinned card at the top of the page with two rows:
+A strip at the top of the page: the launch's state pill, the current step label, the launch
+id (small and muted so the URL stays copyable) and a progress bar.
 
-- **Status** — current state pill. Starts at `Starting...`, then
-  shifts to an uppercase status (`RUNNING`, `PASSED`, `FAILED`,
-  `ERROR`) as the test runs. Colors track state (blue while active,
-  green on pass, red on fail / error).
-- **Run ID** — the full run UUID, monospaced.
+- **Launch** — current state pill. Starts at `Starting...`, then shifts to an uppercase
+  status (`RUNNING`, `PASSED`, `FAILED`, `ERROR`) as the launch runs. Colors track state
+  (blue while active, green on pass, red on fail / error).
 
-Below the rows: a horizontal progress bar and the current step
-label. Both update as the test progresses.
+## Sites table
+
+One row per site, in the same table style as the [Results list](results/list.md). The rows
+appear as each site's run starts, and refresh every second.
+
+| Column | What it shows |
+|---|---|
+| Site | The site's name (its index when the fixture names none) |
+| UUT serial | The serial of the unit on that site |
+| Status | The same status chip the Results list shows (Running, Passed, Failed, ...), with an amber bell while that site waits on a prompt |
+| Step | The step in flight, or the last one that ended, with how many of the run's steps have ended |
+| Waiting for | The question that site is asking, with an **Answer** button that opens its dialog |
+| Started | When the site's run started |
+| Run | A link to that site's run in [Results](results/detail.md) |
+
+Before any site has started its run, the page says so and points at the Output tab; if the
+launch ends before any run starts, it says that and names the Output tab as the place to
+look.
+
+## Site filter
+
+Above the tab strip, a **Site** dropdown narrows the Events, Channels and Streams tabs to
+one site; the choice is kept in the URL (`?site=`) so the view can be bookmarked or shared.
 
 ## Tab strip
 
 | Tab | What it shows |
 |---|---|
-| Events | Streaming timeline of every event the run has emitted so far, in chronological order, with per-category filter chips (Session, Run, Test, Channel, File, Dialog, …) and expandable JSON rows. New rows append in real time as the run emits events. |
-| Channels | Current channel readouts: a table of each channel's last value, its units and the time of its last update. Channels are discovered from the run's events; their live values come from the channel data stream. |
-| Streams | Live file streams the run is writing — name, format, `OPEN` → `DONE` status, size, and a link to the captured artifact. |
+| Events | Streaming timeline of every event the launch has emitted so far, in chronological order, with a Site column, per-category filter chips (Session, Run, Test, Channel, File, Dialog, …) and expandable JSON rows. New rows append in real time as the sites emit events. |
+| Channels | Current channel readouts: a table of each channel's last value, its units and the time of its last update. Each row names the site whose run opened the channel. Channels are discovered from the launch's events; their live values come from the channel data stream, which is keyed by channel name and wiring, so sites that write the same name without distinct wiring share one stream. |
+| Streams | Live file streams the sites are writing — site, name, format, `OPEN` → `DONE` status, size, and a link to the captured artifact. |
 | Output | Tail of the test's captured output (stdout and stderr combined), last 100 lines, monospace on a dark background. |
 
 The default tab is **Events**.
@@ -42,10 +60,10 @@ The default tab is **Events**.
 When a run reaches an operator prompt, whether a [`prompt:` step](../../how-to/execution/operator-prompts.md#ask-in-a-sequence-prompt-steps)
 of the sequence or a prompt a test asks for through a
 [`testerkit_prompts`](../pytest/markers.md#testerkit_prompts) marker, the
-prompt renders as a modal on this page: the message with a Cancel button
+prompt renders as a modal on this page, and as the question in that site's row of the sites table: the message with a Cancel button
 and a confirm button (Confirm on a confirm prompt, OK otherwise), plus a radio list for a choice or an input field for text or a
 number; a number prompt asks again when the operator types something that is not a number. In a
-multi-site run the modal is titled with the site it asks for. The same
+multi-site launch the modal is titled with the site it asks for, and every site's question is listed in the table whether or not the modal is open. **Answer** reopens a modal that was dismissed. The same
 session is also pushed to the
 [ACTIVE TESTS sidebar block](../../how-to/overview/operator-ui-tour.md#active-tests-dynamic)
 so an operator on any other page sees an amber row reading
@@ -60,7 +78,7 @@ The run's `test_phase` is set to `development`. With
 A prompt with no `timeout_seconds` waits until it is answered. If the
 operator cancels a modal, or a `timeout_seconds` that was set runs out, the run's outcome is `TERMINATED`, and a step with `retry:` is
 not asked again. The current step finishes, teardown runs, and nothing else
-starts. The status pill on this page reads `FAILED` (it shows `PASSED` on exit
+starts. The launch pill on this page reads `FAILED` (it shows `PASSED` on exit
 code 0 and `FAILED` otherwise); the `TERMINATED` outcome appears on the
 Results page.
 
@@ -69,12 +87,12 @@ For prompt-design guidance, see
 
 ## When the run finishes
 
-- The Status pill turns green or red based on the runner's exit
+- The launch's state pill turns green or red based on the runner's exit
   code.
 - The progress bar fills to 100%.
-- The Events tab keeps the full timeline of the completed run.
-- A "View Full Results →" link appears at the bottom — click to
-  jump to the [Results detail](results/detail.md) page for this
+- The Events tab keeps the full timeline of the completed launch.
+- A "View Full Results →" link appears for each site's run — click to
+  jump to the [Results detail](results/detail.md) page for that
   run.
 
 The page stops streaming when the run ends; it doesn't poll for
@@ -83,17 +101,19 @@ new runs.
 ## On stream errors
 
 If the underlying runner connection fails (a connection or runtime
-failure), the Status pill turns red and reads `ERROR`. A toast at
+failure), the launch pill turns red and reads `ERROR`. A toast at
 the bottom of the page
 prints the exception type and message. The page does not
 auto-retry — refresh to reconnect.
 
 ## Underlying data
 
-- The status pill, progress bar, step label, and Output tail come
+- The launch status pill, progress bar, step label, and Output tail come
   from the runner's live status stream — a poll of the in-progress
-  run.
-- The Events, Channels, and Streams tabs stream from the run's event
+  launch.
+- The sites table reads the runs that share the launch's session through the
+  Runs and Steps queries, and the pending prompts from the operator dialog queue.
+- The Events, Channels, and Streams tabs stream from the launch session's event
   log as new events land; the Channels tab reads live sample values
   from the channel data stream.
 - The captured output is held by the active runner; closing and
@@ -107,8 +127,8 @@ auto-retry — refresh to reconnect.
 - **Respond to an operator dialog** — when a test pauses, the
   amber sidebar row brings you back to this URL; the modal opens
   automatically.
-- **Drill into the completed run** — once the Status pill turns
-  green or red, click "View Full Results →" for the per-step
+- **Drill into a completed run** — once the launch pill turns
+  green or red, click "View Full Results →" (one link per site) for the per-step
   detail view at [`/results/{run_id}`](results/detail.md).
 
 ## See also

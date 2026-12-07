@@ -27,6 +27,7 @@ from nicegui import ui
 
 from testerkit.data.channels.models import ChannelSample
 from testerkit.data.event_store import EventStore
+from testerkit.ui.components.site_scope import SiteScope
 from testerkit.ui.shared.event_binding import ui_channel_data, ui_subscribe
 from testerkit.ui.shared.timestamps import format_time_short
 
@@ -38,6 +39,8 @@ class _ChannelRow:
     val_lbl: ui.label
     unit_lbl: ui.label
     ts_lbl: ui.label
+    line: ui.row
+    evt: dict
     value: object = None
     unit: str = ""
     ts: str = ""
@@ -49,12 +52,16 @@ def create_channel_values_panel(
     store: EventStore,
     *,
     run_id: UUID | None = None,
+    session_id: UUID | None = None,
+    scope: SiteScope | None = None,
 ) -> tuple[ui.column, Callable[[], None]]:
     """Auto-discover channels and show a live-values table.
 
     ``run_id`` filters the ``ChannelStarted`` discovery subscription to the
     matching run — operators on ``/live/{run_id}`` only see channels from
-    the run they're looking at. ``None`` shows everything.
+    the run they're looking at. ``None`` shows everything. ``session_id`` covers every site
+    of a launch instead: each row names the site whose run opened the channel, and *scope*
+    filters by it.
 
     Live sample values come from :func:`ui_channel_data` (wired by the
     application's :func:`bind_channel_store` at startup). The sample
@@ -63,7 +70,7 @@ def create_channel_values_panel(
     Returns ``(container, unsubscribe)`` so the caller can stop discovery
     updates on page teardown.
     """
-    rows: dict[str, _ChannelRow] = {}
+    rows: dict[tuple[str, str], _ChannelRow] = {}
 
     container = ui.column().classes("w-full gap-2")
 
@@ -72,6 +79,8 @@ def create_channel_values_panel(
         # Table header (hidden until first data)
         header = ui.row().classes("w-full px-3 py-1 border-b border-slate-200 hidden")
         with header:
+            if scope is not None:
+                ui.label("Site").classes("w-16 text-xs font-semibold text-slate-500")
             ui.label("Channel").classes("w-1/3 text-xs font-semibold text-slate-500")
             ui.label("Value").classes("w-1/4 text-xs font-semibold text-slate-500")
             ui.label("Units").classes("w-1/6 text-xs font-semibold text-slate-500")
@@ -93,7 +102,8 @@ def create_channel_values_panel(
         nonlocal placeholder_removed
 
         ch_id = evt.get("channel_id")
-        if not ch_id or ch_id in rows:
+        site = scope.site_of(evt) if scope is not None else ""
+        if not ch_id or (site, ch_id) in rows:
             return
 
         if not placeholder_removed:
@@ -102,14 +112,19 @@ def create_channel_values_panel(
             header.classes(remove="hidden")
 
         with rows_container:
-            with ui.row().classes("w-full px-3 py-1.5 border-b border-slate-100 items-center"):
+            with ui.row().classes(
+                "w-full px-3 py-1.5 border-b border-slate-100 items-center"
+            ) as line:
+                if scope is not None:
+                    ui.label(site or "—").classes("w-16 text-sm font-semibold text-slate-600")
                 ui.label(ch_id).classes("w-1/3 text-sm font-mono text-slate-700")
                 val_lbl = ui.label("—").classes("w-1/4 text-sm font-mono font-semibold")
                 unit_lbl = ui.label(evt.get("unit") or "").classes("w-1/6 text-xs text-slate-500")
                 ts_lbl = ui.label("").classes("w-1/4 text-xs text-slate-400")
 
-        row = _ChannelRow(val_lbl, unit_lbl, ts_lbl, unit=evt.get("unit") or "")
-        rows[ch_id] = row
+        row = _ChannelRow(val_lbl, unit_lbl, ts_lbl, line, evt, unit=evt.get("unit") or "")
+        rows[(site, ch_id)] = row
+        line.set_visibility(scope is None or scope.shows(evt))
 
         # Sample callback: record the reading only — no UI mutation here.
         def _on_sample(sample: ChannelSample, _row: _ChannelRow = row) -> None:
@@ -124,7 +139,8 @@ def create_channel_values_panel(
     def _on_channel_closed(evt: dict) -> None:
         """Lifecycle close — mark the row so the timer italicizes it."""
         ch_id = evt.get("channel_id")
-        row = rows.get(ch_id) if ch_id else None
+        site = scope.site_of(evt) if scope is not None else ""
+        row = rows.get((site, ch_id)) if ch_id else None
         if row is not None:
             row.closed = True
             row.dirty = True
@@ -145,11 +161,28 @@ def create_channel_values_panel(
 
     ui.timer(0.25, _render)
 
+    def _apply_site_filter() -> None:
+        for row in rows.values():
+            row.line.set_visibility(scope is None or scope.shows(row.evt))
+
+    if scope is not None:
+        scope.on_change(_apply_site_filter)
+    replay = "matching"
     unsub_started = ui_subscribe(
-        store, _on_channel_started, event_type="channel.started", run_id=run_id
+        store,
+        _on_channel_started,
+        event_type="channel.started",
+        run_id=run_id,
+        session_id=session_id,
+        replay=replay,
     )
     unsub_closed = ui_subscribe(
-        store, _on_channel_closed, event_type="channel.ended", run_id=run_id
+        store,
+        _on_channel_closed,
+        event_type="channel.ended",
+        run_id=run_id,
+        session_id=session_id,
+        replay=replay,
     )
 
     def unsubscribe() -> None:

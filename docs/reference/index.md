@@ -49,7 +49,7 @@ Per-screen reference for the browser surface. For orientation, see the [Tour of 
 
 - [Dashboard](operator-ui/dashboard.md) — `/`
 - [Launch Test](operator-ui/launch.md) — `/launch`
-- [Live monitor](operator-ui/live.md) — `/live/{run_id}`
+- [Live monitor](operator-ui/live.md) — `/live/{launch_id}`
 - [Results — list](operator-ui/results/list.md) — `/results`
 - [Results — detail](operator-ui/results/detail.md) — `/results/{run_id}`
 - [Metrics](operator-ui/metrics.md) — `/metrics`

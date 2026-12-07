@@ -14,6 +14,7 @@ from uuid import UUID
 from nicegui import ui
 
 from testerkit.data.event_store import EventStore
+from testerkit.ui.components.site_scope import SiteScope
 from testerkit.ui.shared.event_binding import ui_subscribe
 from testerkit.ui.shared.timestamps import parse_iso_timestamp
 
@@ -131,11 +132,17 @@ def _relative_time(evt: dict, t0: str | None) -> str:
 def create_event_timeline(
     store: EventStore,
     run_id: UUID | None = None,
+    *,
+    session_id: UUID | None = None,
+    scope: SiteScope | None = None,
 ) -> tuple[ui.column, Callable[[], None]]:
     """Create a live-updating event timeline via EventStore subscription.
 
     Scoped to ``run_id``: replays only that run's events. With no run (an
     unparseable id) it shows new events only, never the whole history.
+
+    Scoped to ``session_id`` instead, it covers every site of a launch: each row names its
+    site and *scope* filters by it.
 
     Returns (container, unsubscribe) so the caller can stop updates.
     """
@@ -186,7 +193,7 @@ def create_event_timeline(
         rows_container.clear()
         for evt in all_events:
             cat = _category_for(evt.get("event_type", ""))
-            if cat not in active_filters:
+            if cat not in active_filters or (scope is not None and not scope.shows(evt)):
                 continue
             _render_event_row(evt, cat)
 
@@ -194,6 +201,7 @@ def create_event_timeline(
         """Render a single event row in the rows container."""
         dot_cls, badge_cls, _ = _CATEGORIES.get(cat, _CATEGORIES["diagnostic"])
         et = evt.get("event_type", "unknown")
+        site = scope.site_of(evt) if scope is not None else ""
         detail = _event_detail(evt)
         rel = _relative_time(evt, t0)
 
@@ -208,6 +216,10 @@ def create_event_timeline(
                         ui.element("div").classes(f"w-2 h-2 rounded-full {dot_cls} flex-shrink-0")
                         ui.label(et).classes(f"px-1.5 py-0.5 rounded text-xs font-mono {badge_cls}")
                         ui.label(rel).classes("text-xs text-slate-400 flex-shrink-0")
+                        if scope is not None:
+                            ui.label(site or "—").classes(
+                                "text-xs font-semibold text-slate-600 w-16 flex-shrink-0"
+                            )
                         if detail:
                             ui.label(detail).classes("text-xs text-slate-600 truncate")
                 ui.code(json.dumps(evt, indent=2, default=str)).classes("text-xs w-full")
@@ -219,11 +231,17 @@ def create_event_timeline(
 
         all_events.append(evt)
         cat = _category_for(evt.get("event_type", ""))
-        if cat in active_filters:
+        if cat in active_filters and (scope is None or scope.shows(evt)):
             _render_event_row(evt, cat)
             scroll_area.scroll_to(percent=1.0)
 
+    if scope is not None:
+        scope.on_change(_rebuild_rows)
     unsubscribe = ui_subscribe(
-        store, _on_event, run_id=run_id, replay="matching" if run_id is not None else "none"
+        store,
+        _on_event,
+        run_id=run_id,
+        session_id=session_id,
+        replay="matching" if run_id is not None or session_id is not None else "none",
     )
     return container, unsubscribe
