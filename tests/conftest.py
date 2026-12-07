@@ -207,6 +207,22 @@ def use_project_root() -> Iterator[Callable[[Path | None], None]]:
 
 
 @pytest.fixture(autouse=True)
+def _restore_prompt_queue_address() -> Iterator[None]:
+    """Put ``TESTERKIT_API_URL`` back after each test.
+
+    An MCP ``testerkit_run`` opens the process's prompt queue and sets the variable to its
+    address for the runs it launches. A later in-process run would read it and send its
+    prompts to that queue, so no test may leave it set.
+    """
+    before = os.environ.get("TESTERKIT_API_URL")
+    yield
+    if before is None:
+        os.environ.pop("TESTERKIT_API_URL", None)
+    else:
+        os.environ["TESTERKIT_API_URL"] = before
+
+
+@pytest.fixture(autouse=True)
 def _reset_filestore_singleton():
     """Clear the process-wide ``get_filestore()`` singleton after each test.
 

@@ -295,3 +295,39 @@ async def test_a_mock_box_following_the_profile_writes_no_mock(
         _select_offering(user, "bench2").set_value("bench2")
         await _until(lambda: any("history.replaceState" in s for s in scripts))
     assert all("mock=" not in s for s in scripts if "history.replaceState" in s)
+
+
+async def test_a_required_input_is_given_to_the_launch_and_not_asked(
+    project: Path, started: list[LaunchRequest]
+) -> None:
+    _write(
+        project,
+        "testerkit.yaml",
+        "name: demo\nrequired_inputs:\n  board_serial:\n    message: Board serial\n"
+        "    prompt_type: text\n  line:\n    message: Line\n    prompt_type: choice\n"
+        "    choices: [A, B]\n  operator_id:\n    message: Operator\n",
+    )
+    async with user_simulation(main_file=_MAIN) as user:
+        await user.open("/launch")
+        await user.should_see("Board serial (optional)", retries=50)
+        await user.should_see("Line (optional)")
+        # Operator is the form's own Operator field, not a second input.
+        labels = [e.text for e in user.find(ui.label).elements]
+        assert "Operator (optional)" in labels
+        assert "Operator (optional) (optional)" not in labels
+        board = next(e for e in user.find(ui.input).elements if not e.props.get("placeholder"))
+        board.value = "B-7"
+        _select_offering(user, "A").value = "B"
+        user.find(content="Start Test").click()
+        await _until(lambda: bool(started))
+    assert started[0].inputs == {"board_serial": "B-7", "line": "B"}
+
+
+async def test_a_launch_with_no_required_input_values_sends_none(
+    project: Path, started: list[LaunchRequest]
+) -> None:
+    async with user_simulation(main_file=_MAIN) as user:
+        await user.open("/launch")
+        user.find(content="Start Test").click()
+        await _until(lambda: bool(started))
+    assert started[0].inputs is None

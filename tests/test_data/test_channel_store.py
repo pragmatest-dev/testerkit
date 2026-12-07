@@ -9,7 +9,7 @@ import pyarrow as pa
 import pyarrow.ipc as ipc
 import pytest
 
-from testerkit.data.channels.models import CHANNEL_SCHEMA_VERSION, ChannelSample
+from testerkit.data.channels.models import CHANNEL_SCHEMA_VERSION, ChannelSample, stream_key
 from testerkit.data.channels.store import ChannelStore
 
 
@@ -174,6 +174,23 @@ class TestSubscriptions:
         assert len(received) == 2
         assert received[0].value == 3.3
         assert received[1].value == 3.4
+        store.close()
+
+    def test_live_samples_carry_their_streams_wiring_tag(self, tmp_path: Path):
+        store = _make_store(tmp_path)
+        received: list[ChannelSample] = []
+        store.on_channel("v_sense", received.append)
+
+        store.write("v_sense", 1.0, instrument_role="dmm", uut_pin="TP1")
+        store.write("v_sense", 2.0, instrument_role="dmm", uut_pin="TP2")
+        store.write("v_sense", 3.0)
+
+        assert [s.wiring for s in received] == [
+            stream_key("v_sense", "dmm", "", "TP1").tag,
+            stream_key("v_sense", "dmm", "", "TP2").tag,
+            "",
+        ]
+        assert received[0].wiring != received[1].wiring
         store.close()
 
     def test_on_channel_none_receives_all(self, tmp_path: Path):

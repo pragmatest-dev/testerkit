@@ -19,20 +19,42 @@ from testerkit.api.dialogs.models import (
     InputDialog,
 )
 from testerkit.api.models import DialogCreate
-from testerkit.execution._state import get_current_run_scope, get_current_site_name
+from testerkit.execution._state import (
+    get_current_run_scope,
+    get_current_site_name,
+    get_current_step,
+)
 from testerkit.execution.dialog_events import emit_dialog_opened, emit_dialog_responded
-from testerkit.execution.run_scope import launched_run_id
+from testerkit.execution.run_scope import launched_run_id, launched_session_id
 from testerkit.prompts.core import (
     PromptCancelledError,
+    PromptUnavailableError,
     auto_answer,
     auto_confirm_mode,
     current_stand_in,
     current_suggestions,
+    mark_agent_answer,
     mark_stand_in_answer,
     select_value,
 )
 
 _logger = logging.getLogger(__name__)
+
+
+def _queue_answer(response: Any, queue: str) -> dict[str, Any]:
+    """The JSON body of a prompt queue's answer; a refusal or error is the run's
+    ``PromptUnavailableError`` saying what the queue said, never an answer."""
+    try:
+        body = response.json()
+    except ValueError:
+        body = {}
+    if response.status_code >= 400:
+        detail = body.get("detail") if isinstance(body, dict) else None
+        raise PromptUnavailableError(
+            f"{queue} refused the prompt (HTTP {response.status_code}): "
+            f"{detail or response.text or 'no reason given'}"
+        )
+    return body
 
 
 class DialogManager:
@@ -223,6 +245,9 @@ class DialogManager:
         elif auto_answered:
             # The auto-confirm switch gave the answer: no operator did.
             response_type = "auto_answered"
+        elif response.answered_by == "agent":
+            # An agent chose the answer itself (Y218 (83)); a relayed answer is the operator's.
+            response_type = "agent_answered"
         else:
             # "answered" covers all non-cancelled, non-timeout responses:
             # confirm-clicked, choice-selected, input-entered. The dialog
@@ -269,11 +294,16 @@ class DialogManager:
         return response
 
     async def _show_http(self, dialog: Dialog) -> DialogResponse:
-        """Show dialog via HTTP (for test subprocesses)."""
+        """Show dialog via HTTP (for test subprocesses).
+
+        Raises:
+            PromptUnavailableError: the queue cannot be reached, or refuses the dialog.
+        """
         import httpx
 
         # No timeout unless the prompt sets one: the operator UI waits like the terminal.
         timeout = dialog.timeout_seconds
+        queue = f"the prompt queue at {self.server_url}"
 
         try:
             async with httpx.AsyncClient(
@@ -282,9 +312,12 @@ class DialogManager:
                 # Send only the fields the create endpoint takes; it refuses any other (Y218 (40)).
                 create_resp = await client.post(
                     f"{self.server_url}/api/dialogs",
-                    json=dialog.model_dump(mode="json", include=set(DialogCreate.model_fields)),
+                    json={
+                        **dialog.model_dump(mode="json", include=set(DialogCreate.model_fields)),
+                        "launch_session": launched_session_id(),
+                    },
                 )
-                create_data = create_resp.json()
+                create_data = _queue_answer(create_resp, queue)
                 dialog_id = create_data.get("dialog_id", str(dialog.id))
 
                 # Wait for response
@@ -292,12 +325,17 @@ class DialogManager:
                     f"{self.server_url}/api/dialogs/{dialog_id}/wait",
                     params=None if timeout is None else {"timeout": timeout},
                 )
-                resp_data = wait_resp.json()
+                resp_data = _queue_answer(wait_resp, queue)
         except httpx.TimeoutException:
             # Normalise transport-level timeout into the same response
             # shape the local path produces, so callers (and the
             # prompt-handler bridge) see one timeout contract.
             return DialogResponse(dialog_id=dialog.id, timed_out=True)
+        except httpx.TransportError as exc:
+            raise PromptUnavailableError(
+                f"Cannot ask {dialog.message!r}: {queue} did not answer ({exc!r}). "
+                "The launcher that started this run may have ended."
+            ) from exc
 
         return DialogResponse(
             dialog_id=UUID(dialog_id),
@@ -307,6 +345,7 @@ class DialogManager:
             value=resp_data.get("value"),
             timed_out=resp_data.get("timed_out", False),
             cancelled=resp_data.get("cancelled", False),
+            answered_by=resp_data.get("answered_by", "operator"),
         )
 
     def _register_pending(self, dialog: Dialog) -> None:
@@ -403,6 +442,10 @@ class DialogManager:
             return list(self._pending.values())
         return [d for d in self._pending.values() if d.run_id == run_id]
 
+    def get_pending_dialog_by_id(self, dialog_id: UUID) -> Dialog | None:
+        """The pending dialog with this id, or ``None``."""
+        return self._pending.get(dialog_id)
+
     def get_pending_dialog(self, run_id: str | None = None) -> Dialog | None:
         """Get the first pending dialog for a run."""
         dialogs = self.get_pending_dialogs(run_id)
@@ -417,9 +460,11 @@ class DialogManager:
         run_id: str | None = None,
         step_name: str | None = None,
         timeout: float | None = None,
+        agent_answers_allowed: bool = False,
     ) -> DialogResponse:
         """Show a confirmation dialog."""
         dialog = ConfirmDialog(
+            agent_answers_allowed=agent_answers_allowed,
             title=title,
             message=message,
             run_id=run_id,
@@ -437,9 +482,11 @@ class DialogManager:
         step_name: str | None = None,
         allow_multiple: bool = False,
         timeout: float | None = None,
+        agent_answers_allowed: bool = False,
     ) -> DialogResponse:
         """Show a choice selection dialog."""
         dialog = ChoiceDialog(
+            agent_answers_allowed=agent_answers_allowed,
             title=title,
             message=message,
             choices=choices,
@@ -460,14 +507,20 @@ class DialogManager:
         step_name: str | None = None,
         timeout: float | None = None,
         suggestions: list[str] | None = None,
+        input_type: str = "text",
+        agent_answers_allowed: bool = False,
     ) -> DialogResponse:
-        """Show a text input dialog; *suggestions* (recent values) make it an editable dropdown."""
+        """Show a text input dialog; *suggestions* (recent values) make it an editable dropdown.
+
+        *input_type* is how the value is entered (``text`` or ``number``)."""
         dialog = InputDialog(
             title=title,
             message=message,
             placeholder=placeholder,
             default_value=default_value,
             suggestions=suggestions or [],
+            input_type=input_type,
+            agent_answers_allowed=agent_answers_allowed,
             run_id=run_id,
             step_name=step_name,
             timeout_seconds=timeout,
@@ -545,7 +598,10 @@ def get_dialog_manager(
 # :class:`PromptUnavailableError`), which terminates the run.
 
 
-def register_as_prompt_handler(server_url: str | None = None) -> None:
+def register_as_prompt_handler(
+    server_url: str | None = None,
+    agent_answers_allowed: Callable[[], bool] | None = None,
+) -> None:
     """Install :class:`DialogManager` as the active prompt handler.
 
     Call this from UI / API startup once the manager is wired up. After
@@ -567,13 +623,21 @@ def register_as_prompt_handler(server_url: str | None = None) -> None:
 
     Caller is responsible for picking the right mode for its
     deployment; the bridge does not auto-detect.
+
+    *agent_answers_allowed* tells, when a prompt is asked, whether the run lets an agent
+    answer for the operator (the development phase or mock instruments, Y218 (86)); each
+    dialog carries the answer. Without it no dialog allows an agent's own answer.
     """
     from testerkit.prompts import set_prompt_handler
 
-    set_prompt_handler(lambda cfg: _dispatch_prompt(cfg, server_url))
+    set_prompt_handler(lambda cfg: _dispatch_prompt(cfg, server_url, agent_answers_allowed))
 
 
-def _dispatch_prompt(config: Any, server_url: str | None) -> Any:
+def _dispatch_prompt(
+    config: Any,
+    server_url: str | None,
+    agent_answers_allowed: Callable[[], bool] | None = None,
+) -> Any:
     """Sync bridge that runs an async dialog show and unwraps the response."""
     manager = get_dialog_manager(server_url)
     if auto_confirm_mode() == "confirm":
@@ -600,10 +664,18 @@ def _dispatch_prompt(config: Any, server_url: str | None) -> Any:
     else:
         planned = launched_run_id()
         run_id = str(planned) if planned is not None else None
+    step = get_current_step()
+    step_name = getattr(step, "name", None) if step is not None else None
+    agent_ok = bool(agent_answers_allowed()) if agent_answers_allowed is not None else False
     while True:
         if config.prompt_type == "confirm":
             coro = manager.confirm(
-                config.message, title or "Confirm", run_id=run_id, timeout=config.timeout_seconds
+                config.message,
+                title or "Confirm",
+                run_id=run_id,
+                step_name=step_name,
+                timeout=config.timeout_seconds,
+                agent_answers_allowed=agent_ok,
             )
         elif config.prompt_type == "choice":
             choices = config.choices or []
@@ -614,20 +686,27 @@ def _dispatch_prompt(config: Any, server_url: str | None) -> Any:
                 choices,
                 title or "Select",
                 run_id=run_id,
+                step_name=step_name,
                 timeout=config.timeout_seconds,
+                agent_answers_allowed=agent_ok,
             )
         elif config.prompt_type in ("text", "number"):
             coro = manager.input(
                 config.message,
                 title or "Input",
                 run_id=run_id,
+                step_name=step_name,
                 timeout=config.timeout_seconds,
                 suggestions=current_suggestions(),
+                input_type="number" if config.prompt_type == "number" else "text",
+                agent_answers_allowed=agent_ok,
             )
         else:
             raise ValueError(f"unknown prompt_type: {config.prompt_type!r}")
 
         response = _run_sync(coro)
+        if response.answered_by == "agent" and not (response.cancelled or response.timed_out):
+            mark_agent_answer()  # recorded with source_method "agent" (Y218 (83))
         if response.cancelled or response.timed_out:
             raise PromptCancelledError(
                 f"Dialog for {config.message!r} "

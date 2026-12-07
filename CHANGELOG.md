@@ -12,6 +12,27 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Added
 
+- An AI agent answers the prompts of a run it started (Y218 (82)-(86)). The MCP server hosts the
+  prompt queue of its own runs (the `/api/dialogs` routes on `127.0.0.1`, on a port the operating
+  system picks, opened at the first `testerkit_run`); `testerkit serve` hosts the queue of the
+  runs it starts. The new `testerkit_dialogs` tool (`list`, `get`, `respond`) calls the same
+  functions as `GET /api/dialogs`, `GET /api/dialogs/{dialog_id}` and `POST
+  /api/dialogs/{dialog_id}/respond`. The respond request takes `answered_by`, `operator`
+  (default; a relayed answer is the operator's) or `agent`. An agent's own answer is recorded with
+  `source_method` `agent` and `DialogResponded` `response_type` `agent_answered`, and is accepted
+  only when the run is in the development phase or uses mock instruments (each dialog carries
+  `agent_answers_allowed`); otherwise it is refused with a 403 problem and the prompt stays
+  pending. Dialogs carry the `step_name` that asked them, and a number prompt carries
+  `input_type` `number`.
+- `LaunchRequest` (HTTP `POST /api/runs`, MCP `testerkit_run`, the launch form) takes `inputs`, a
+  name-to-value map for the project's `required_inputs:`; each is the value of that input's
+  `--<name>` flag, a value given is not asked, and a name the project does not declare is
+  refused before the run starts.
+- The channel detail page keeps its live tail on whatever the number of streams (Y218 (98)): each
+  live point goes to its own stream's series by the live batch's `wiring` tag, a stream that
+  appears mid-session gets a new series, and a page narrowed to one wiring tails only that
+  wiring. `ChannelSample` carries that `wiring` tag.
+
 - `channels.write`, `channels.write_many`, `channels.stream`, `Context.stream` (and the `stream`
   fixture and `testerkit.stream`) take keyword-only `instrument_role`, `instrument_channel` and
   `uut_pin`, with the meaning they have on `channels.declare`. The stream written is the name plus
@@ -20,6 +41,13 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- A run's prompt queue is its launcher's: the `http://localhost:8000` default for
+  `TESTERKIT_API_URL` is removed. `testerkit serve` and the MCP server set it for their own
+  process, and a queue accepts only prompts of runs it launched, matched by the launch session
+  (every site of a multi-site launch shares it). A run started by hand asks in its terminal.
+  A queue that cannot be reached, or that refuses a prompt, fails the run's question with a
+  `PromptUnavailableError` naming the address and the reason, and no longer reads as an answer.
+  A launched run no longer reads its launcher's standard input.
 - The live page of a launch (`/live/<launch id>`) follows the launch's session, so it shows every site:
   a sites table leads the page (site, UUT serial, status, current step, the question the site waits
   on with an Answer button, a link to its run), the Events, Channels and Streams tabs cover every

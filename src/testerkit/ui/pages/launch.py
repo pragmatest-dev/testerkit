@@ -7,6 +7,7 @@ from nicegui import ui
 from testerkit.api.models import LaunchRequest
 from testerkit.api.runner import get_runner, served_project_root
 from testerkit.config_errors import ConfigError
+from testerkit.models.test_config import PromptConfig
 from testerkit.ui.shared.components import push_url_state, render_definition_error
 from testerkit.ui.shared.layout import create_layout
 from testerkit.ui.shared.services import (
@@ -17,6 +18,7 @@ from testerkit.ui.shared.services import (
     discover_tests,
     get_compatible_stations_for_part,
     launch_mock_default,
+    launch_required_inputs,
     launch_station_choice,
 )
 
@@ -44,6 +46,7 @@ def launch_page(part: str = "", station: str = "", test_profile: str = "", mock:
         tests = discover_tests()
         profiles = discover_profiles()
         sequences = discover_sequences()
+        required_inputs = launch_required_inputs()
         mock_url = mock.lower()
         mock_explicit = mock_url in ("1", "true", "0", "false")
         mock_default = (
@@ -77,6 +80,8 @@ def launch_page(part: str = "", station: str = "", test_profile: str = "", mock:
         "operator": "",
         "mock": mock_default,
     }
+    # One value per required input (testerkit.yaml `required_inputs:`); a blank is asked by the run.
+    input_values = dict.fromkeys(required_inputs, "")
     # An explicit mock choice (a ``mock`` URL parameter, or the operator's toggle) stops the
     # box following the profile.
     mock_state = {"explicit": mock_explicit}
@@ -228,6 +233,7 @@ def launch_page(part: str = "", station: str = "", test_profile: str = "", mock:
             test_profile=form["test_profile"] or None,
             operator_id=form["operator"] or None,
             mock_instruments=form["mock"],
+            inputs={k: v for k, v in input_values.items() if v} or None,
         )
         try:
             launched = await get_runner().start(request, served_project_root())
@@ -338,10 +344,26 @@ def launch_page(part: str = "", station: str = "", test_profile: str = "", mock:
                 # 7. Operator (optional)
                 _labeled_input(form, "operator", "Operator (optional)", "Your name")
 
+                # 8. The project's required inputs (a blank is asked when the run starts)
+                for key, prompt in required_inputs.items():
+                    _required_input(input_values, key, prompt)
+
             with ui.card_actions().classes("justify-end"):
                 ui.button("Start Test", icon="play_arrow", on_click=submit_launch).props(
                     "color=primary"
                 )
+
+
+def _required_input(values: dict[str, str], key: str, prompt: PromptConfig) -> None:
+    """One required input: a dropdown when its prompt is a choice, else a text field."""
+    with ui.column().classes("gap-1"):
+        ui.label(f"{prompt.message} (optional)").classes("text-sm font-medium text-slate-700")
+        if prompt.prompt_type == "choice" and prompt.choices:
+            ui.select(options=list(prompt.choices)).bind_value(values, key).classes("w-full").props(
+                "outlined dense clearable"
+            )
+        else:
+            ui.input().bind_value(values, key).classes("w-full").props("outlined dense")
 
 
 def _labeled_input(form: dict, key: str, label: str, placeholder: str):

@@ -15,6 +15,7 @@ from testerkit.data.channels.models import (
     ChannelQueryResult,
     ChannelSample,
     WiringFilter,
+    stream_key,
 )
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.event_store import EventStore
@@ -35,7 +36,7 @@ from testerkit.ui.shared.components import (
 )
 from testerkit.ui.shared.event_binding import ui_channel_data, ui_subscribe
 from testerkit.ui.shared.layout import create_layout
-from testerkit.ui.shared.services import channel_stream_keys, list_channels, query_channel
+from testerkit.ui.shared.services import list_channels, query_channel
 from testerkit.ui.shared.timestamps import format_time_short
 
 logger = logging.getLogger(__name__)
@@ -125,25 +126,28 @@ def channel_detail_page(
         # samples already in the history slice.
         live_samples: deque[ChannelSample] = deque(maxlen=2000)
         chart_ref: list[ui.echart | None] = [None]
+        # Live routing state, reset by every refresh(): the tag of each stream the
+        # page shows -> its label, the tag of each series on the chart -> its index
+        # (multi-stream charts only grow it), whether the chart is one series per
+        # stream, and the tags a wiring filter excludes.
+        labels: dict[str, str] = {
+            d.stream_key.tag: channel_stream_label(*d.stream_key) for d in streams
+        }
+        series_by_tag: dict[str, int] = {}
+        multi_chart = [False]
+        rejected_tags: set[str] = set()
         drawn_through: list[datetime | None] = [None]
 
         def _on_live(sample: ChannelSample) -> None:
             live_samples.append(sample)
             live_badge.ping()
 
-        # The live wire carries no wiring, so a name with more than one stream has
-        # no per-stream live tail — the page shows history until the next refresh.
-        # With a session in the URL only that session's streams count.
-        try:
-            tail_streams = (
-                channel_stream_keys(channel_id, session_id)
-                if session_id
-                else [d.stream_key for d in named]
-            )
-        except (OSError, ValueError, RuntimeError):
-            tail_streams = [d.stream_key for d in named]
-        if len(tail_streams) == 1:
-            ui_channel_data(channel_id).subscribe(_on_live)
+        # Every live point is routed to its own stream's series by the wiring tag
+        # the live batch carries (Y218 (98)); the tail stays on for any number of
+        # streams. ``labels`` holds the streams this page shows (tag -> label); a
+        # tag not in it is either another wiring the page is narrowed away from
+        # (``rejected_tags``) or a stream that started after the page opened.
+        ui_channel_data(channel_id).subscribe(_on_live)
 
         # Lifecycle → badge, on a separate path from samples (so a started
         # channel reads live even if the sample relay is quiet). Best-effort:
@@ -185,7 +189,31 @@ def channel_detail_page(
         except (OSError, RuntimeError) as exc:
             logger.debug("Channel lifecycle badge updates unavailable: %s", exc)
 
-        def _redraw_live() -> None:
+        async def _admit_new_streams(tags: set[str]) -> bool:
+            """Take in the streams of ``tags`` the page has not seen: a stream that
+            started after the page opened and passes the wiring filter joins the page;
+            one the filter excludes is remembered and never tailed. True when one
+            joined."""
+            current = await run.io_bound(
+                lambda: [d for d in list_channels() if d.channel_id == channel_id]
+            )
+            by_tag = {d.stream_key.tag: d for d in current}
+            joined = False
+            for tag in tags:
+                desc = by_tag.get(tag)
+                if desc is None:
+                    continue  # not registered yet: look again on its next sample
+                if wiring.matches(desc):
+                    streams.append(desc)
+                    labels[tag] = channel_stream_label(*desc.stream_key)
+                    joined = True
+                else:
+                    rejected_tags.add(tag)
+            if joined:
+                _render_descriptor_cards(descriptors_holder, streams)
+            return joined
+
+        async def _redraw_live() -> None:
             chart = chart_ref[0]
             if chart is None or not live_samples:
                 return
@@ -193,8 +221,22 @@ def channel_detail_page(
             fresh = [s for s in live_samples if cutoff is None or s.received_at > cutoff]
             if not fresh:
                 return
+            unseen = {s.wiring for s in fresh} - labels.keys() - rejected_tags
+            if unseen and await _admit_new_streams(unseen):
+                chart = chart_ref[0]
+                if chart is None:
+                    return
             drawn_through[0] = fresh[-1].received_at
-            _append_live_samples(chart, fresh)
+            if not multi_chart[0] and any(
+                s.wiring in labels and s.wiring not in series_by_tag for s in fresh
+            ):
+                # A second stream joined a single-stream chart: rebuild it as one
+                # series per stream (the history read includes the new stream).
+                await refresh()
+                return
+            _append_live_samples(
+                chart, fresh, series_by_tag, labels, multi=multi_chart[0], x_mode=x_mode_state[0]
+            )
 
         ui.timer(0.25, _redraw_live)
 
@@ -235,6 +277,8 @@ def channel_detail_page(
             if [d.stream_key for d in current] != [d.stream_key for d in streams]:
                 streams[:] = current  # a stream appeared (or went) since the page opened
                 _render_descriptor_cards(descriptors_holder, streams)
+            labels.clear()
+            labels.update({d.stream_key.tag: channel_stream_label(*d.stream_key) for d in streams})
             unit = next((d.unit for d in streams if d.unit), "")
             if result.streams is not None:
                 per_stream = [
@@ -246,10 +290,16 @@ def channel_detail_page(
                     )
                     for st in result.streams
                 ]
-                chart_ref[0] = None  # no live tail on a multi-stream chart
-                _render_streams_chart(
+                chart_ref[0] = _render_streams_chart(
                     chart_card, channel_id, per_stream, unit, x_mode=x_mode_state[0]
                 )
+                multi_chart[0] = True
+                series_by_tag.clear()
+                for i, st in enumerate(result.streams):
+                    key = stream_key(
+                        channel_id, st.instrument_role, st.instrument_channel, st.uut_pin
+                    )
+                    series_by_tag[key.tag] = i
                 drawn_through[0] = datetime.now(UTC)
                 _render_data_table(
                     data_card,
@@ -265,6 +315,10 @@ def channel_detail_page(
                 )
                 return
             data = result.data or []
+            multi_chart[0] = False
+            series_by_tag.clear()
+            if len(streams) == 1:
+                series_by_tag[streams[0].stream_key.tag] = 0
             chart_ref[0] = _render_chart(
                 chart_card,
                 channel_id,
@@ -441,12 +495,13 @@ def _render_streams_chart(
     unit: str,
     *,
     x_mode: str = "time",
-) -> None:
+) -> ui.echart | None:
     """One line series per stream of a name read through several wirings.
 
     Each series is named by the stream's label. Scalar values only; time mode
     places each point at its received time on a time axis, offset mode at its
-    per-session sample offset. No live tail (the live wire carries no wiring).
+    per-session sample offset. Returns the chart so the page's live timer can
+    route each live point to its stream's series (``None`` with no samples).
     """
     limit = load_project_config().channels.display_max_points
     card.clear()
@@ -467,7 +522,7 @@ def _render_streams_chart(
                 ),
                 icon="show_chart",
             )
-            return
+            return None
         series = []
         for label, rows in per_stream:
             points = []
@@ -490,7 +545,7 @@ def _render_streams_chart(
                     "smooth": False,
                 }
             )
-        ui.echart(
+        return ui.echart(
             _chart_options(
                 channel_id,
                 x_axis=(
@@ -652,24 +707,65 @@ def _render_chart(
     return chart
 
 
-def _append_live_samples(chart: ui.echart, samples: list[ChannelSample]) -> None:
-    """Append live ``samples`` to ``chart`` (scalar) or replace its trace (array).
+def _append_live_samples(
+    chart: ui.echart,
+    samples: list[ChannelSample],
+    series_by_tag: dict[str, int],
+    labels: dict[str, str],
+    *,
+    multi: bool,
+    x_mode: str = "time",
+) -> None:
+    """Route live ``samples`` to the series of their own stream on ``chart``.
 
     The sole chart-mutating path for live data — called only from the
     page's ``ui.timer`` (on the UI loop), never from a delivery thread.
 
-    Scalar channels append one (received_at, value) point per sample to the
-    trailing series. Array channels (Waveform-shaped writes) replace the
-    trace with the most recent capture. Multi-session scalar views (more
-    than one series) skip the live tail: ChannelSample carries no session_id
-    on the live path, so a point can't be routed to the right per-session
-    series — the operator gets the new sample on the next Refresh instead.
+    Each sample goes to the series ``series_by_tag`` names for its ``wiring`` tag.
+    A sample of a stream the page shows (``labels``) but the chart has no series
+    for gets a new series on a multi-stream chart; a sample of any other stream is
+    dropped, so a page narrowed to one wiring tails only that wiring.
+
+    A single-stream chart appends each scalar sample to its trailing series; array
+    channels (Waveform-shaped writes) replace the trace with the most recent
+    capture. Multi-session scalar views (more than one series) skip the live tail:
+    a point can't be routed to the right per-session series — the operator gets the
+    new sample on the next Refresh instead.
     """
     opts = chart.options
     series = opts.get("series") or []
     touched = False
     for sample in samples:
         value = sample.value
+        if multi:
+            if isinstance(value, list) or not isinstance(value, (int, float)):
+                continue  # the one-series-per-stream chart is scalar only
+            idx = series_by_tag.get(sample.wiring)
+            if idx is None:
+                label = labels.get(sample.wiring)
+                if label is None:
+                    continue
+                series.append(
+                    {
+                        "type": "line",
+                        "name": label,
+                        "data": [],
+                        "showSymbol": False,
+                        "smooth": False,
+                    }
+                )
+                opts["series"] = series
+                idx = series_by_tag[sample.wiring] = len(series) - 1
+            x = (
+                sample.sample_offset
+                if x_mode == "offset"
+                else _axis_tick(sample.received_at.isoformat())
+            )
+            series[idx]["data"] = [*(series[idx].get("data") or []), [x, value]]
+            touched = True
+            continue
+        if sample.wiring not in series_by_tag:
+            continue  # another stream's sample
         if isinstance(value, list) and value:
             interval = sample.sample_interval or 0.0
             if interval:

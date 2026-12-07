@@ -297,6 +297,10 @@ class ChannelSample(BaseModel):
     history-to-live stitch can dedup on (session_id, wiring, sample_offset)
     without timestamp ties. ``-1`` means unstamped. Internal ordering
     cursor — never a verb parameter."""
+    wiring: str = ""
+    """The wiring tag (:attr:`StreamKey.tag`, ``""`` = unwired) of the sample's stream,
+    read from the live batch's ``wiring`` column. A consumer of several streams of one
+    name routes each live sample to its stream by this."""
 
 
 # Arrow schemas — minimal columns, no per-row metadata duplication.
@@ -622,6 +626,10 @@ def batch_row_to_sample(batch: pa.RecordBatch, i: int) -> ChannelSample:
         if seq_val is not None:
             sample_offset = seq_val
 
+    wiring = ""
+    if "wiring" in columns:
+        wiring = batch.column("wiring")[i].as_py() or ""
+
     return ChannelSample(
         channel_id=batch.column("channel_id")[i].as_py(),
         received_at=batch.column("received_at")[i].as_py(),
@@ -632,4 +640,5 @@ def batch_row_to_sample(batch: pa.RecordBatch, i: int) -> ChannelSample:
         source_method=source_method,
         session_id=session_id,
         sample_offset=sample_offset,
+        wiring=wiring,
     )

@@ -54,6 +54,7 @@ Add a server entry to your AI client's MCP config pointing at the above. See `te
 | `testerkit_match` | Find compatible instruments and stations | Two modes: requirements (catalog recommendation) and part (compatibility check; returns the same object as `GET /api/match`: every station's coverage, or one station's row plus `compatible` and `matches`) |
 | `testerkit_run` | Start a run and return `{run_id, status}` at once | [details below](#testerkit_run) |
 | `testerkit_run_status` | Progress and status of a run this server started | [details below](#testerkit_run_status) |
+| `testerkit_dialogs` | The operator prompts of the runs this server started: list, get, respond | [details below](#testerkit_dialogs) |
 | `testerkit_open` | Get a browser URL for the operator UI | Allowed `type`: `part`, `station`, `run`, `fixture` |
 | `testerkit_schema` | Get the JSON Schema for a YAML type | For AI clients that want to validate before saving |
 | `testerkit_events` | Query the event store | Filter by session / event type |
@@ -214,7 +215,9 @@ When `type="test"`, the tool writes a **Python file** under `<project_root>/test
 
 ### `testerkit_run`
 
-Starts a pytest run in the project and returns at once. `project` is required. Every other argument is a launch field, with the name the HTTP `POST /api/runs` body uses: `station_definition`, `uut_serial_number`, `uut_part_number`, `sequence`, `test_profile`, `test_path`, `operator_id`, `mock_instruments` and the rest (see [api.md](../../reference/runtime/api.md#tools)). Left out, a field sends no flag, so a run with no `sequence` follows the project's `default_sequence`. **It does not wait or return results** — poll `testerkit_run_status`, then read the stored run with `testerkit_runs` / `testerkit_metrics` / `testerkit_steps`. It does not need `testerkit serve`.
+Starts a pytest run in the project and returns at once. `project` is required. Every other argument is a launch field, with the name the HTTP `POST /api/runs` body uses: `station_definition`, `uut_serial_number`, `uut_part_number`, `sequence`, `test_profile`, `test_path`, `operator_id`, `mock_instruments` and the rest (see [api.md](../../reference/runtime/api.md#tools)). Left out, a field sends no flag, so a run with no `sequence` follows the project's `default_sequence`. **It does not wait or return results** — poll `testerkit_run_status`, then read the stored run with `testerkit_runs` / `testerkit_metrics` / `testerkit_steps`. It does not need `testerkit serve`. While the run is running, its operator prompts wait for you: see [`testerkit_dialogs`](#testerkit_dialogs).
+
+`inputs` is a name-to-value map for the project's `required_inputs:`, the same values the CLI takes as `--<name>` flags. A value given is not asked; a missing one is still asked, as a prompt the agent relays. A name the project does not declare is refused before the run starts.
 
 `mock_instruments` set to true or false passes `--mock-instruments` or `--no-mock-instruments`. Left out, the run decides as `pytest` does: the environment variable, then the profile, then `testerkit.yaml`, else off.
 
@@ -256,6 +259,25 @@ print(run["outcome"])               # one of the Outcome values
 ```
 
 See [outcomes](../../concepts/execution/outcomes.md) for what each value means.
+
+### `testerkit_dialogs`
+
+The operator prompts of the runs this server started. `action` is `list`, `get` or `respond`; each calls the same function as the HTTP route of the same name (`GET /api/dialogs`, `GET /api/dialogs/{dialog_id}`, `POST /api/dialogs/{dialog_id}/respond`) and returns the same object. The tool never waits: a run holds its prompt until it is answered, so the agent polls between `testerkit_run_status` checks.
+
+```python
+testerkit_dialogs(action="list", run_id=result["run_id"])
+# {"dialogs": [{"id": "9c1e...", "type": "confirm", "title": "Confirm", "message": "Connect the probe",
+#               "step_name": "test_vout", "agent_answers_allowed": False, ...}]}
+
+testerkit_dialogs(action="respond", dialog_id="9c1e...", confirmed=True)
+# {"status": "ok"}
+```
+
+A prompt carries `type` (`confirm`, `choice`, `input`, `image`), `message`, `step_name`, `choices` for a choice, and `input_type` (`text` or `number`) for an input. Answer a confirm with `confirmed=True`, a choice with `choice` (the index into `choices`), an input with `value`; `cancelled=True` cancels and ends the run.
+
+The agent asks you and responds with your answer, leaving `answered_by` at its default `operator`; that answer is recorded as yours. `answered_by="agent"` is for an answer the agent chose itself. A run accepts it only in the development phase or with mock instruments, else it is refused with a 403 problem and the prompt stays pending.
+
+A server takes prompts only from the runs it started. It opens its prompt queue on `127.0.0.1` at the first `testerkit_run`, on a port the operating system picks.
 
 ## What the agent does next
 

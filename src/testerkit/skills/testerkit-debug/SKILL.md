@@ -102,7 +102,9 @@ The test is blocked on an operator `prompt` with no way to resolve it: no
 so it either blocks on stdin (tty fallback) or hangs waiting for a human to
 answer the dialog. Fix: pass `--auto-confirm` in CI (every non-confirm prompt
 needs a stand-in answer, else a `ConfigError` names the step), or run under the
-operator UI so the dialog actually surfaces to a human. A `timeout_seconds` on
+operator UI so the dialog actually surfaces to a human. A run you started with
+`testerkit_run` asks through `testerkit_dialogs`: list the pending prompts, relay each
+to the user, respond with their answer. A `timeout_seconds` on
 the prompt ends the run `TERMINATED` instead of hanging forever — see
 `testerkit-interactive`.
 

@@ -11,7 +11,9 @@ from typing import Final, Literal
 
 from testerkit.api.models import ActiveRun, LaunchRequest, RunStatus
 from testerkit.api.responses import RunLaunchResponse
+from testerkit.config_errors import ConfigError
 from testerkit.data.data_dir import resolve_data_dir
+from testerkit.execution.profiles import required_input_key_to_cli_flag
 from testerkit.models.names_and_units import find_project_root
 from testerkit.store import load_project_config
 
@@ -41,6 +43,28 @@ def project_data_dir(root: Path) -> Path:
     return resolve_data_dir()
 
 
+def _check_inputs(request: LaunchRequest, project_root: Path) -> None:
+    """Refuse an ``inputs`` name the project does not declare under ``required_inputs``.
+
+    Raises:
+        ConfigError: a name is not one of the project's required inputs.
+    """
+    if not request.inputs:
+        return
+    declared = load_project_config(project_root).required_inputs
+    for name in request.inputs:
+        if name not in declared:
+            raise ConfigError(
+                field=f"inputs.{name}",
+                problem=f"{name!r} is not a required input of this project",
+                fix=(
+                    f"use one of {sorted(declared)}"
+                    if declared
+                    else "declare it under `required_inputs:` in testerkit.yaml"
+                ),
+            )
+
+
 @dataclass
 class RunInfo:
     """Information about a running or completed test run."""
@@ -56,6 +80,9 @@ class RunInfo:
     current_step: str | None = None
     output_lines: list[str] = field(default_factory=list)
     returncode: int | None = None
+    launch_session: str = ""
+    """The session this launch gave the run (``_TESTERKIT_SESSION_ID``); every site of a
+    multi-site run shares it. The launcher's prompt queue matches dialogs by it."""
 
 
 class TestRunner:
@@ -83,8 +110,13 @@ class TestRunner:
             raise NotADirectoryError(f"Project folder '{project_root}' does not exist")
         data_dir = self.data_dir or project_data_dir(project_root)
         run_id = str(uuid.uuid4())
+        _check_inputs(request, project_root)
         run_info = RunInfo(
-            run_id=run_id, request=request, project_root=project_root, data_dir=data_dir
+            run_id=run_id,
+            request=request,
+            project_root=project_root,
+            data_dir=data_dir,
+            launch_session=run_id,
         )
         self.runs[run_id] = run_info
 
@@ -93,6 +125,12 @@ class TestRunner:
         run_info.task = asyncio.create_task(self._run_tests(run_info))
 
         return RunLaunchResponse(run_id=run_id, status=RUNNING)
+
+    def owns_launch_session(self, session: str | None) -> bool:
+        """Whether *session* is the launch session of a run this launcher started."""
+        return session is not None and any(
+            info.launch_session == session for info in self.runs.values()
+        )
 
     async def _run_tests(self, run_info: RunInfo) -> None:
         """Run pytest in the project; any failure ends the run as ``failed`` with its message."""
@@ -147,6 +185,11 @@ class TestRunner:
             "--operator": req.operator_id,
         }
         cmd.extend(f"{flag}={value}" for flag, value in values.items() if value)
+        # A required input given here is not asked: it is the value of its own flag.
+        cmd.extend(
+            f"{required_input_key_to_cli_flag(key)}={value}"
+            for key, value in (req.inputs or {}).items()
+        )
         switches = {
             "--no-sequence": req.no_sequence,
             "--no-test-profile": req.no_test_profile,
@@ -159,15 +202,19 @@ class TestRunner:
 
         # Set up environment for subprocess
         env = os.environ.copy()
-        # Pass server URL so dialogs can communicate back
-        env["TESTERKIT_API_URL"] = os.environ.get("TESTERKIT_API_URL", "http://localhost:8000")
+        # ``TESTERKIT_API_URL`` is the prompt queue of this launcher: ``testerkit serve`` and
+        # the MCP server set it for their own process at startup. There is no default, so a
+        # run never asks a queue that belongs to someone else (a launcher with none sets none,
+        # and the run's question fails with its clear message).
         # Pass run ID so dialogs are linked to this run
         env["_TESTERKIT_RUN_ID"] = run_info.run_id
-        # Pass session ID for multi-site coordination
-        env["_TESTERKIT_SESSION_ID"] = run_info.run_id
+        # Pass the launch session: multi-site coordination, and the key the queue matches on
+        env["_TESTERKIT_SESSION_ID"] = run_info.launch_session
 
         proc = await asyncio.create_subprocess_exec(
             *cmd,
+            # A run never reads its launcher's stdin (under the MCP server that is the protocol).
+            stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.STDOUT,
             env=env,

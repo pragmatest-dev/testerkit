@@ -1,6 +1,7 @@
 """Dialog models for operator interaction."""
 
 from enum import StrEnum
+from typing import Literal
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, Field
@@ -26,6 +27,7 @@ class Dialog(BaseModel):
     step_name: str | None = None  # Associated test step
     timeout_seconds: float | None = None  # Auto-dismiss after timeout
     blocking: bool = True  # Whether test waits for response
+    agent_answers_allowed: bool = False  # Whether an agent may answer for the operator
 
 
 class ConfirmDialog(Dialog):
@@ -78,3 +80,4 @@ class DialogResponse(BaseModel):
     image_data: str | None = None  # Base64 for captured images
     timed_out: bool = False  # Whether dialog timed out
     cancelled: bool = False  # Whether operator cancelled
+    answered_by: Literal["operator", "agent"] = "operator"  # An agent's own answer is `agent`

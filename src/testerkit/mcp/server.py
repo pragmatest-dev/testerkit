@@ -26,7 +26,7 @@ servers in a multi-server agent setup. Within the prefix:
   entity multiplexer (init, list, get, save, read, lookup_enum,
   enum_reference) operating on a project root.
 
-Tools shipped (20 + 1 prompt):
+Tools shipped (21 + 1 prompt):
 - ``testerkit_project`` — Unified project CRUD (init, list, get,
   save, read, lookup_enum, enum_reference)
 - ``testerkit_discover`` — Scan for VISA instruments
@@ -34,6 +34,8 @@ Tools shipped (20 + 1 prompt):
   stations / fixtures
 - ``testerkit_run`` — Start a run and return ``{run_id, status}`` at once
 - ``testerkit_run_status`` — Progress and status of a run this server started
+- ``testerkit_dialogs`` — The operator prompts of runs this server started:
+  list, get, respond
 - ``testerkit_open`` — Get URL to view/edit in browser
 - ``testerkit_schema`` — Get JSON Schema for YAML validation
 - ``testerkit_events`` — Query events from the event store
@@ -58,7 +60,7 @@ window. Pick names deliberately the first time.
 """
 
 from pathlib import Path
-from typing import Any, TypeVar
+from typing import Any, Literal, TypeVar
 
 from fastmcp import FastMCP
 from fastmcp.tools.tool import ToolResult
@@ -66,6 +68,7 @@ from mcp.types import CallToolResult
 
 from testerkit.mcp.tools import (
     channels_tool,
+    dialogs_tool,
     discover_tool,
     events_tool,
     files_tool,
@@ -495,11 +498,15 @@ def create_mcp_server() -> FastMCP:
         operator_id: str | None = None,
         mock_instruments: bool | None = None,
         auto_confirm: bool = False,
+        inputs: dict[str, str] | None = None,
     ) -> dict[str, Any] | ToolResult:
         """Start a run and return at once with `{run_id, status}`.
 
         Poll `testerkit_run_status` for progress; read results with `testerkit_runs`.
         Arguments are the launch fields the HTTP `POST /api/runs` takes.
+
+        The run's operator prompts come to this server: poll `testerkit_dialogs` while the
+        run is running, relay each question to the user, and respond with their answer.
 
         Args:
             project: Project root path (from testerkit action='init' response)
@@ -525,6 +532,8 @@ def create_mcp_server() -> FastMCP:
                 `--no-mock-instruments`; left out, the run decides as `pytest` does
                 (environment variable, profile, `testerkit.yaml`, else off)
             auto_confirm: Answer operator prompts automatically (`--auto-confirm`)
+            inputs: Values for the project's `required_inputs:`, name to value (each is the
+                value of that input's `--<name>` flag); a value given is not asked
 
         Returns:
             `{run_id, status}`.
@@ -549,6 +558,7 @@ def create_mcp_server() -> FastMCP:
             "operator_id": operator_id,
             "mock_instruments": mock_instruments,
             "auto_confirm": auto_confirm,
+            "inputs": inputs,
         }
         return _marked(await run_tool(project, fields))
 
@@ -564,6 +574,65 @@ def create_mcp_server() -> FastMCP:
             run_id: The id `testerkit_run` returned.
         """
         return _marked(run_status_tool(run_id))
+
+    # -------------------------------------------------------------------------
+    # Tool 4c: testerkit_dialogs
+    # -------------------------------------------------------------------------
+
+    @mcp.tool(name="testerkit_dialogs")
+    def dialogs(
+        action: Literal["list", "get", "respond"],
+        dialog_id: str | None = None,
+        run_id: str | None = None,
+        confirmed: bool = False,
+        choice: int | None = None,
+        choices: list[int] | None = None,
+        value: str | None = None,
+        cancelled: bool = False,
+        answered_by: Literal["operator", "agent"] = "operator",
+    ) -> dict[str, Any] | ToolResult:
+        """The operator prompts of the runs this server started: read them, answer them.
+
+        A run waits for each prompt (there is no timeout unless the prompt sets one). While
+        a run is running, call `list` between `testerkit_run_status` checks; this tool never
+        waits.
+
+        Actions:
+            list: `{"dialogs": [...]}`, the pending prompts (`run_id` narrows to one run).
+                Each has `id`, `type` (confirm, choice, input, image), `title`, `message`,
+                `step_name`, `choices` (choice), `input_type` (input: text or number) and
+                `agent_answers_allowed`.
+            get: One pending prompt (`dialog_id`).
+            respond: Answer one (`dialog_id`): `confirmed=true` for a confirm; `choice` (the
+                index into `choices`) for a choice; `value` (a string) for an input;
+                `cancelled=true` to cancel, which ends the run.
+
+        Who answers: ask the user and respond with their answer, leaving `answered_by` as
+        `operator` (it is recorded as the operator's). Send `answered_by="agent"` only when
+        you chose the answer yourself; the run accepts it only in the development phase or
+        with mock instruments (`agent_answers_allowed`), else it is refused and the prompt
+        stays pending for the user.
+
+        Args:
+            action: list, get or respond
+            dialog_id: The prompt (get, respond)
+            run_id: Only this run's prompts (list)
+            confirmed: Confirm prompt: true to continue
+            choice: Choice prompt: index of the selected choice
+            choices: Multi-choice prompt: indices of the selected choices
+            value: Input prompt: the text or number entered
+            cancelled: Cancel the prompt
+            answered_by: `operator` (default) or `agent`
+        """
+        answer = {
+            "confirmed": confirmed,
+            "choice": choice,
+            "choices": choices,
+            "value": value,
+            "cancelled": cancelled,
+            "answered_by": answered_by,
+        }
+        return _marked(dialogs_tool(action, dialog_id, run_id, answer))
 
     # -------------------------------------------------------------------------
     # Tool 5: testerkit_open

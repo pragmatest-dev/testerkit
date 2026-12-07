@@ -31,6 +31,9 @@ class LaunchRequest(BaseModel):
     operator_id: str | None = None  # --operator
     mock_instruments: bool | None = None  # true/false: --mock-instruments / --no-...; none: neither
     auto_confirm: bool = False  # --auto-confirm
+    # input name -> value for the project's `required_inputs:`; each is the value of the
+    # CLI's per-input flag (`--<name>`). A value given here is not asked.
+    inputs: dict[str, str] | None = None
 
 
 class RunStatus(BaseModel):
@@ -78,6 +81,14 @@ class DialogCreate(BaseModel):
     # For confirm dialogs
     confirm_label: str = "Confirm"
     cancel_label: str = "Cancel"
+    # How an input dialog's value is entered: text or number
+    input_type: str = "text"
+    # The launch session of the run asking (`_TESTERKIT_SESSION_ID`): a queue accepts only
+    # dialogs of runs it launched (Y218 (84)).
+    launch_session: str | None = None
+    # Whether the asking run lets an agent answer for the operator: the development phase
+    # or mock instruments (Y218 (86)).
+    agent_answers_allowed: bool = False
 
 
 class DialogRespondRequest(BaseModel):
@@ -90,6 +101,9 @@ class DialogRespondRequest(BaseModel):
     choices: list[int] | None = None
     value: str | None = None
     cancelled: bool = False
+    # Who answered: `operator` (a person, or an agent relaying the person's answer) or
+    # `agent` (the agent's own answer; accepted only when the dialog allows it, Y218 (83), (86)).
+    answered_by: Literal["operator", "agent"] = "operator"
 
 
 class SaveRequest(BaseModel):

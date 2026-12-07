@@ -18,7 +18,6 @@ from testerkit.data.channels.models import (
     ChannelDescriptor,
     ChannelQueryResult,
     ChannelWithRecent,
-    StreamKey,
     WiringFilter,
 )
 from testerkit.data.models import RunSummary
@@ -36,7 +35,7 @@ from testerkit.models.enums import InstrumentType
 from testerkit.models.part import PartDefinition
 from testerkit.models.project import ProfileEntry
 from testerkit.models.station import StationDefinition
-from testerkit.models.test_config import FixtureDefinition
+from testerkit.models.test_config import FixtureDefinition, PromptConfig
 from testerkit.store import (
     asset_file_stem,
     definition_files,
@@ -388,6 +387,16 @@ def launch_mock_default(test_profile: str | None) -> bool:
     name = resolve_default_profile(test_profile, False, project)
     profile = project.profiles.get(name) if name else None
     return mock_instruments_default(profile, project)
+
+
+def launch_required_inputs() -> dict[str, PromptConfig]:
+    """The project's ``required_inputs:`` a launch can give a value for, each with the prompt
+    that would ask it. ``operator_id`` is left out: the launch form's Operator field is it."""
+    return {
+        key: prompt
+        for key, prompt in load_project_defaults().required_inputs.items()
+        if key != "operator_id"
+    }
 
 
 class StationRow(BaseModel):
@@ -1781,13 +1790,6 @@ def query_channel(
         wiring=wiring,
         data_dir=_resolve_data_dir(),
     )
-
-
-def channel_stream_keys(channel_id: str, session_id: str | None = None) -> list[StreamKey]:
-    """The streams of a name (with ``session_id``, the ones that session wrote)."""
-    from testerkit.mcp.tools import list_stream_keys
-
-    return list_stream_keys(channel_id, session_id, data_dir=_resolve_data_dir())
 
 
 # -----------------------------------------------------------------------------

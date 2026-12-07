@@ -28,7 +28,13 @@ from testerkit.api.config_lists import (
     list_stations_response,
     profile_detail,
 )
-from testerkit.api.models import LaunchRequest
+from testerkit.api.dialogs.service import (
+    DialogError,
+    get_dialog,
+    list_dialogs,
+    respond_to_dialog,
+)
+from testerkit.api.models import DialogRespondRequest, LaunchRequest
 from testerkit.api.responses import (
     FixtureResponse,
     InstrumentResponse,
@@ -56,6 +62,7 @@ from testerkit.matching.service import (
     find_all_station_matches,
     station_match_report,
 )
+from testerkit.mcp.dialog_host import ensure_dialog_host
 from testerkit.models.asset import AssetFile, asset_kind
 from testerkit.models.config_problem import (
     DefinitionProblemResponse,
@@ -1115,6 +1122,8 @@ async def run_tool(project: str, fields: dict[str, Any]) -> dict[str, Any]:
         request = LaunchRequest(**fields)
     except ValidationError as exc:
         return _request_not_valid(exc)
+    # The runs this server launches ask their prompts of this server (Y218 (82)).
+    ensure_dialog_host()
     try:
         launched = await get_runner().start(request, get_project_root(project))
     except ConfigError as exc:
@@ -1122,6 +1131,39 @@ async def run_tool(project: str, fields: dict[str, Any]) -> dict[str, Any]:
     except NotADirectoryError as exc:
         return problem(404, str(exc))
     return launched.model_dump(mode="json")
+
+
+def dialogs_tool(
+    action: str,
+    dialog_id: str | None = None,
+    run_id: str | None = None,
+    answer: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """The prompts of the runs this server launched: the objects ``GET /api/dialogs``,
+    ``GET /api/dialogs/{id}`` and ``POST /api/dialogs/{id}/respond`` give.
+
+    Args:
+        action: ``list`` (pending dialogs, optionally of one run), ``get`` or ``respond``
+        dialog_id: the dialog (``get``, ``respond``)
+        run_id: only this run's dialogs (``list``)
+        answer: the ``DialogRespondRequest`` fields (``respond``)
+    """
+    try:
+        if action == "list":
+            return list_dialogs(run_id).model_dump(mode="json")
+        if dialog_id is None:
+            return problem(400, f"dialogs action {action!r} needs dialog_id")
+        if action == "get":
+            return get_dialog(dialog_id).model_dump(mode="json")
+        if action == "respond":
+            try:
+                request = DialogRespondRequest(**(answer or {}))
+            except ValidationError as exc:
+                return _request_not_valid(exc)
+            return respond_to_dialog(dialog_id, request).model_dump(mode="json")
+    except DialogError as exc:
+        return problem(exc.status, exc.detail)
+    return problem(400, f"Unknown dialogs action {action!r}; use list, get or respond")
 
 
 def run_status_tool(run_id: str) -> dict[str, Any]:

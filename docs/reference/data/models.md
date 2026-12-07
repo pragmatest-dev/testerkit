@@ -1306,6 +1306,7 @@ A single channel data point delivered to subscribers.
 | `source_method` | `str` | `''` |
 | `session_id` | `str \| None` | `None` |
 | `sample_offset` | `int` | `-1` |
+| `wiring` | `str` | `''` |
 
 #### `SubscribePolicy` {#enum-subscribepolicy}
 
@@ -1343,6 +1344,7 @@ Request to launch a test run.
 | `operator_id` | `str \| None` | `None` |
 | `mock_instruments` | `bool \| None` | `None` |
 | `auto_confirm` | `bool` | `False` |
+| `inputs` | `dict[str, str] \| None` | `None` |
 
 #### `RunStatus` {#model-runstatus}
 
@@ -1387,6 +1389,9 @@ Request body for creating a dialog.
 | `suggestions` | `list[str]` | `[]` |
 | `confirm_label` | `str` | `'Confirm'` |
 | `cancel_label` | `str` | `'Cancel'` |
+| `input_type` | `str` | `'text'` |
+| `launch_session` | `str \| None` | `None` |
+| `agent_answers_allowed` | `bool` | `False` |
 
 #### `DialogRespondRequest` {#model-dialogrespondrequest}
 
@@ -1399,6 +1404,7 @@ Request body for responding to a dialog.
 | `choices` | `list[int] \| None` | `None` |
 | `value` | `str \| None` | `None` |
 | `cancelled` | `bool` | `False` |
+| `answered_by` | `Literal['operator', 'agent']` | `'operator'` |
 
 #### `SaveRequest` {#model-saverequest}
 

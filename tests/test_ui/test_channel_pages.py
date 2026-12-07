@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -11,12 +12,16 @@ from testerkit.data.channels.models import (
     ChannelDescriptor,
     ChannelQueryResult,
     ChannelRecent,
+    ChannelSample,
     ChannelStreamData,
     ChannelWithRecent,
     StreamKey,
     WiringFilter,
+    batch_row_to_sample,
+    samples_to_batch,
 )
 from testerkit.ui.pages.channels import list as list_page
+from testerkit.ui.pages.channels.detail import _append_live_samples
 from testerkit.ui.shared import services
 from testerkit.ui.shared.components import channel_href
 
@@ -111,7 +116,6 @@ async def test_a_refresh_makes_one_query_and_picks_up_a_new_stream(
 
     monkeypatch.setattr(services, "list_channels", _list)
     monkeypatch.setattr(services, "query_channel", _query)
-    monkeypatch.setattr(services, "channel_stream_keys", lambda *a, **k: [])
     async with user_simulation(main_file=_MAIN) as user:
         await user.open("/channels/v_sense")
         await user.should_see("One series per stream.", retries=50)
@@ -136,7 +140,116 @@ async def test_a_multi_stream_chart_with_no_samples_is_a_card(
             ],
         ),
     )
-    monkeypatch.setattr(services, "channel_stream_keys", lambda *a, **k: [])
     async with user_simulation(main_file=_MAIN) as user:
         await user.open("/channels/v_sense")
         await user.should_see("No samples in any stream for the current filters.", retries=50)
+
+
+class _FakeChart:
+    """The part of ``ui.echart`` the live tail touches."""
+
+    def __init__(self, options: dict) -> None:
+        self.options = options
+        self.updates = 0
+
+    def update(self) -> None:
+        self.updates += 1
+
+
+def _live(wiring: str, value: float, offset: int = 0) -> ChannelSample:
+    return ChannelSample(
+        channel_id="v_sense",
+        received_at=datetime(2026, 1, 1, 0, 0, offset, tzinfo=UTC),
+        value=value,
+        sample_offset=offset,
+        wiring=wiring,
+    )
+
+
+class TestLiveTailRouting:
+    """Y218 (98): each live point goes to its own stream's series by the batch's wiring."""
+
+    def _chart(self) -> _FakeChart:
+        return _FakeChart(
+            {
+                "series": [
+                    {"type": "line", "name": "a", "data": []},
+                    {"type": "line", "name": "b", "data": []},
+                ]
+            }
+        )
+
+    def test_points_land_on_their_own_streams_series(self) -> None:
+        chart = self._chart()
+        _append_live_samples(
+            chart,  # type: ignore[arg-type]
+            [_live("aaaa", 1.0, 1), _live("bbbb", 2.0, 2), _live("aaaa", 3.0, 3)],
+            {"aaaa": 0, "bbbb": 1},
+            {"aaaa": "a", "bbbb": "b"},
+            multi=True,
+        )
+        series = chart.options["series"]
+        assert [p[1] for p in series[0]["data"]] == [1.0, 3.0]
+        assert [p[1] for p in series[1]["data"]] == [2.0]
+        assert chart.updates == 1
+
+    def test_offset_mode_places_points_at_the_stream_offset(self) -> None:
+        chart = self._chart()
+        _append_live_samples(
+            chart,  # type: ignore[arg-type]
+            [_live("bbbb", 2.0, 7)],
+            {"aaaa": 0, "bbbb": 1},
+            {"aaaa": "a", "bbbb": "b"},
+            multi=True,
+            x_mode="offset",
+        )
+        assert chart.options["series"][1]["data"] == [[7, 2.0]]
+
+    def test_a_stream_that_appears_mid_session_gets_a_new_series(self) -> None:
+        chart = self._chart()
+        by_tag = {"aaaa": 0, "bbbb": 1}
+        _append_live_samples(
+            chart,  # type: ignore[arg-type]
+            [_live("cccc", 5.0, 1)],
+            by_tag,
+            {"aaaa": "a", "bbbb": "b", "cccc": "c"},
+            multi=True,
+        )
+        series = chart.options["series"]
+        assert [s["name"] for s in series] == ["a", "b", "c"]
+        assert by_tag["cccc"] == 2
+        assert [p[1] for p in series[2]["data"]] == [5.0]
+
+    def test_a_page_narrowed_to_one_wiring_tails_only_that_wiring(self) -> None:
+        chart = _FakeChart({"series": [{"type": "line", "data": []}], "xAxis": {"data": []}})
+        _append_live_samples(
+            chart,  # type: ignore[arg-type]
+            [_live("aaaa", 1.0, 1), _live("bbbb", 9.0, 2)],
+            {"aaaa": 0},
+            {"aaaa": "a"},
+            multi=False,
+        )
+        assert chart.options["series"][0]["data"] == [1.0]
+        assert len(chart.options["xAxis"]["data"]) == 1
+
+    def test_a_multi_stream_chart_drops_a_stream_the_page_does_not_show(self) -> None:
+        chart = self._chart()
+        _append_live_samples(
+            chart,  # type: ignore[arg-type]
+            [_live("zzzz", 4.0, 1)],
+            {"aaaa": 0, "bbbb": 1},
+            {"aaaa": "a", "bbbb": "b"},
+            multi=True,
+        )
+        assert chart.updates == 0
+        assert len(chart.options["series"]) == 2
+
+
+class TestSampleCarriesWiring:
+    def test_batch_row_reads_the_wiring_column(self) -> None:
+        batch = samples_to_batch([_live("", 1.0)], wiring="ab12cd34")
+        assert batch_row_to_sample(batch, 0).wiring == "ab12cd34"
+
+    def test_a_batch_without_the_column_reads_as_unwired(self) -> None:
+        batch = samples_to_batch([_live("", 1.0)]).drop_columns(["wiring"])
+        assert batch_row_to_sample(batch, 0).wiring == ""

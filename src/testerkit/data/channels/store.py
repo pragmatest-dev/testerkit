@@ -867,6 +867,7 @@ class ChannelStore:
                         source_method=source,
                         session_id=sid,
                         sample_offset=offsets[i],
+                        wiring=key.tag,
                     )
                     for i in range(n)
                 ]
@@ -917,6 +918,7 @@ class ChannelStore:
             row["sample_offset"] = offset
         for sample, offset in zip(samples, offsets, strict=True):
             sample.sample_offset = offset
+            sample.wiring = key.tag
         writer.append_batch(
             pa.record_batch(
                 {col: [r[col] for r in rows] for col in writer.schema.names},

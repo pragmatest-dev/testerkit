@@ -215,7 +215,7 @@ The Query API projects these lane structs into the `inputs` EAV table (keyed by 
 | `value_json` | string | Set when `value_type` is `list` or `dict`; NULL otherwise |
 | `unit` | string | Engineering unit set via `context.configure(key, value, unit="V")` |
 | `uut_pin` | string | UUT pin driven by this input (NULL if not applicable) |
-| `source_method` | string | How the value was captured: `code` (the default), `operator` (a prompt answer), or `stand_in` (a prompt answered by the auto-confirm switch). Every entry carries one. |
+| `source_method` | string | How the value was captured: `code` (the default), `operator` (a prompt answer), `agent` (a prompt an AI agent answered itself), or `stand_in` (a prompt answered by the auto-confirm switch). Every entry carries one. |
 
 **Naming convention** (applies to `name` inside each entry):
 
@@ -344,7 +344,7 @@ The Query API projects all `inputs` and `outputs` lane entries into two long EAV
 | `value_json` | string | Populated when `value_type` is `list` or `dict` |
 | `unit` | string | Engineering unit |
 | `uut_pin` | string | UUT pin (for input-side stimulus entries) |
-| `source_method` | string | `code`, `operator`, or `stand_in` |
+| `source_method` | string | `code`, `operator`, `agent`, or `stand_in` |
 | `run_id` | string | Links back to the run |
 | `file_path` | string | Parquet file the entry came from |
 | `step_index` | int32 | 0-based position of the step within its parent sequence (see `step_index` above) |

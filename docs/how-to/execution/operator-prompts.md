@@ -27,8 +27,11 @@ specific wins). Routing of the prompt itself is automatic:
 1. If the run was launched from the operator UI (or the HTTP API), the prompt becomes a dialog in
    the browser (and lights up the amber **ACTIVE TESTS** sidebar
    block on every UI page).
-2. If stdin is a tty, it falls back to a terminal prompt.
-3. Otherwise the test raises `PromptUnavailableError`.
+2. If an AI agent started the run with `testerkit_run`, the prompt goes to that agent's MCP server, and the agent relays it to you: see [Prompts in a run an agent started](#prompts-in-a-run-an-agent-started).
+3. If stdin is a tty, it falls back to a terminal prompt.
+4. Otherwise the test raises `PromptUnavailableError`.
+
+Each launcher (`testerkit serve`, or an MCP server) takes the prompts of the runs it started and no others. A run you start by hand with `pytest` asks in its terminal. A run whose launcher has gone away fails with a `PromptUnavailableError` that names the address it tried.
 
 With `--auto-confirm` (the same switch as `TESTERKIT_AUTO_CONFIRM=confirm`) nobody is asked on any of these routes; see [Answer prompts in CI](#answer-prompts-in-ci).
 
@@ -46,6 +49,16 @@ A one-line string is a `confirm` prompt: `prompt: "Insert UUT, then click Confir
 A `number` prompt that gets something that is not a number asks again, in the operator UI dialog and at the terminal.
 
 A prompt has no timeout. It waits until the operator answers, in the operator UI and at the terminal. Set `timeout_seconds` (whole seconds) on a prompt to cap the wait in the operator UI. On expiry, like an operator pressing Stop or Cancel, the run is **terminated**: the current step finishes, teardown runs, nothing else starts, and the run's outcome is `TERMINATED`. A step with `retry:` is not retried after a Stop, cancel or timeout, so the operator is never asked again. The terminal fallback ignores `timeout_seconds`.
+
+## Prompts in a run an agent started
+
+When an AI agent starts a run with the `testerkit_run` MCP tool, the run's prompts come to the agent, not to a browser. The agent lists them with `testerkit_dialogs`, asks you in the conversation, and sends your answer back. Nothing needs `testerkit serve`.
+
+- **Your answer, relayed.** The agent responds with what you said. It is recorded as the operator's: `source_method` `operator` and `DialogResponded` `response_type` `answered`, exactly as if you had clicked in the browser.
+- **The agent's own answer.** In the development phase, or with mock instruments, the agent may choose an answer itself. It sends `answered_by="agent"`, and the answer is recorded with `source_method` `agent` and `response_type` `agent_answered`. In any other run the answer is refused and the question stays pending until a person answers. Each prompt says whether the run allows it (`agent_answers_allowed`).
+- **Answers given up front.** `testerkit_run` takes `inputs`, a name-to-value map for the project's `required_inputs:`; a value given is not asked. Identity fields and the development phase work as they do for any launch.
+
+A prompt for a number comes with `input_type` `number`, and each prompt names the `step_name` that asked it.
 
 ## Ask in a sequence: prompt steps
 
@@ -92,7 +105,7 @@ A prompt step with `sweeps:` asks once per vector and records one vector row eac
 - With no `limit:`, the step ends **DONE**: the operator answered and nothing judged the answer.
 - With a `limit:`, the answer is judged. It ends **PASSED** when it meets the limit and **FAILED** when it misses.
 - An operator Stop, cancel or timeout ends the run **TERMINATED**. The step stays `terminated`, and the cancel's text is the step's `step_message` and the run's `run_message`. The text is `Prompt '<message>' cancelled (auto-confirm).` for `TESTERKIT_AUTO_CONFIRM=cancel`, and `Dialog for '<message>' cancelled.` or `Dialog for '<message>' timed out.` for the operator UI dialog. Steps that never started carry `not started: <that text>`.
-- Each answer carries a `source_method`: `operator` when a person answered, `stand_in` when the auto-answer switch did. See [Answer prompts in CI](#answer-prompts-in-ci).
+- Each answer carries a `source_method`: `operator` when a person answered, `stand_in` when the auto-answer switch did, `agent` when an AI agent chose the answer itself. See [Answer prompts in CI](#answer-prompts-in-ci) and [Prompts in a run an agent started](#prompts-in-a-run-an-agent-started).
 
 ### Record the answer on the run
 

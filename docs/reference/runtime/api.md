@@ -66,6 +66,7 @@ All tools are prefixed `testerkit_`. Each tool's parameter shape and full docstr
 | Tool | Parameters | Summary |
 |---|---|---|
 | `testerkit_channels` | `channel_id`, `session_id`, `last_n`, `max_points`, `project`, `instrument_role`, `instrument_channel`, `uut_pin` | Query channel data from the streaming channel store. |
+| `testerkit_dialogs` | `action`, `dialog_id`, `run_id`, `confirmed`, `choice`, `choices`, `value`, `cancelled`, `answered_by` | The operator prompts of the runs this server started: read them, answer them. |
 | `testerkit_discover` | `protocols` | Scan for connected instruments across all protocols. |
 | `testerkit_events` | `session_id`, `event_type`, `role`, `since`, `limit`, `project` | Query events from the event store. |
 | `testerkit_files` | `uri`, `session_id`, `run_id`, `limit`, `project` | List FileStore artifacts (blobs, waveforms, streaming captures). |
@@ -78,7 +79,7 @@ All tools are prefixed `testerkit_`. Each tool's parameter shape and full docstr
 | `testerkit_metrics` | `action`, `uut_part_number`, `station_hostname`, `test_phase`, `since`, `until`, `period`, `top_n`, `min_samples`, `project`, `uut_lot_number` | Query manufacturing-test analytics (DuckDB SQL aggregated from parquet rows). |
 | `testerkit_open` | `type`, `id`, `base_url` | Get URL to view/edit an entity in the browser UI. |
 | `testerkit_project` | `action`, `type`, `id`, `path`, `content`, `create`, `scaffold`, `project`, `test_phase`, `sequence` | Unified TesterKit operations: init, list, get, save, read. |
-| `testerkit_run` | `project`, `uut_part_number`, `uut_revision`, `uut_serial_number`, `uut_serial_numbers`, `uut_lot_number`, `station_definition`, `station_serial_number`, `fixture_definition`, `fixture_serial_number`, `site`, `test_path`, `sequence`, `no_sequence`, `test_profile`, `no_test_profile`, `test_phase`, `operator_id`, `mock_instruments`, `auto_confirm` | Start a run and return at once with `{run_id, status}`. |
+| `testerkit_run` | `project`, `uut_part_number`, `uut_revision`, `uut_serial_number`, `uut_serial_numbers`, `uut_lot_number`, `station_definition`, `station_serial_number`, `fixture_definition`, `fixture_serial_number`, `site`, `test_path`, `sequence`, `no_sequence`, `test_profile`, `no_test_profile`, `test_phase`, `operator_id`, `mock_instruments`, `auto_confirm`, `inputs` | Start a run and return at once with `{run_id, status}`. |
 | `testerkit_run_status` | `run_id` | Status of a run this MCP server started: `status`, `progress_pct`, `current_step`. |
 | `testerkit_runs` | `action`, `run_id`, `limit`, `project` | Query the runs table — denormalized run-level summaries. |
 | `testerkit_schema` | `yaml_type` | Get JSON Schema for a TesterKit YAML file type. |
@@ -139,8 +140,8 @@ Every route is mounted under the `/api/` prefix. Field shapes for request / resp
 | Method | Path | Response model | Summary |
 |---|---|---|---|
 | `GET` | `/api/dialogs` | `DialogsListResponse` | List pending dialogs. |
-| `POST` | `/api/dialogs` | `DialogCreateResponse` | Create a pending dialog (from test subprocess). |
-| `GET` | `/api/dialogs/{dialog_id}` | `Dialog` | Get a specific pending dialog. |
+| `POST` | `/api/dialogs` | `DialogCreateResponse` | Create a pending dialog (from a test subprocess this launcher started). |
+| `GET` | `/api/dialogs/{dialog_id}` | `GenericObjectResponse` | Get a specific pending dialog, with the fields of its type (choices, input type, ...). |
 | `GET` | `/api/dialogs/{dialog_id}/wait` | `DialogResponse` | Long-poll waiting for dialog response. |
 | `POST` | `/api/dialogs/{dialog_id}/respond` | `DialogRespondAck` | Respond to a pending dialog. |
 

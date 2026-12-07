@@ -114,14 +114,21 @@ _answered_by_var: ContextVar[str] = ContextVar("_answered_by_var", default="oper
 
 
 def answered_by() -> str:
-    """Where the last answer came from: ``operator``, or ``stand_in`` when the auto-confirm
-    switch gave it (set by :func:`ask` and the dialog bridge, read by :func:`record_answer`)."""
+    """Where the last answer came from: ``operator``; ``agent`` when an agent chose the
+    answer itself; ``stand_in`` when the auto-confirm switch gave it. Set by :func:`ask` and
+    the dialog bridge, read by :func:`record_answer`."""
     return _answered_by_var.get()
 
 
 def mark_stand_in_answer() -> None:
     """Record that the answer being given now is a configured stand-in, not an operator's."""
     _answered_by_var.set("stand_in")
+
+
+def mark_agent_answer() -> None:
+    """Record that the answer being given now is an agent's own, not an operator's (an
+    answer an agent relays from the operator stays the operator's)."""
+    _answered_by_var.set("agent")
 
 
 def auto_confirm_active() -> bool:

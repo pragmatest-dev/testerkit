@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-import asyncio
 import inspect
 from collections.abc import Callable, Coroutine, Iterator
 from http import HTTPStatus
 from pathlib import Path
 from typing import Annotated, Any
-from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.exception_handlers import http_exception_handler
@@ -40,10 +38,8 @@ from testerkit.api.config_lists import (
     list_stations_response,
     profile_detail,
 )
-from testerkit.api.dialogs.models import Dialog, DialogResponse
+from testerkit.api.dialogs.routes import dialog_router
 from testerkit.api.models import (
-    DialogCreate,
-    DialogRespondRequest,
     LaunchRequest,
     RunStatus,
     SaveRequest,
@@ -52,9 +48,6 @@ from testerkit.api.responses import (
     ActiveRunsResponse,
     AssetRow,
     AssetsResponse,
-    DialogCreateResponse,
-    DialogRespondAck,
-    DialogsListResponse,
     FixtureResponse,
     FixturesListResponse,
     GenericObjectResponse,
@@ -222,55 +215,6 @@ def _serialize_ref(result: object) -> Response | dict:
         status_code=415,
         detail=f"Cannot serialize ref payload of type {type_name!r}",
     )
-
-
-def _parse_uuid(value: str) -> UUID:
-    """Parse a UUID string, raising HTTPException on malformed input.
-
-    400 (malformed) is distinct from 404 (well-formed but unknown id) —
-    callers raise 404 themselves after a successful parse.
-    """
-    try:
-        return UUID(value)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail="Invalid UUID format") from exc
-
-
-def _create_dialog_from_request(request: DialogCreate):
-    """Factory: build the appropriate Dialog subclass from an API request."""
-    from testerkit.api.dialogs.models import ChoiceDialog, ConfirmDialog, InputDialog
-
-    if request.type == "choice":
-        return ChoiceDialog(
-            title=request.title,
-            message=request.message,
-            run_id=request.run_id,
-            step_name=request.step_name,
-            timeout_seconds=request.timeout_seconds,
-            choices=request.choices or [],
-            allow_multiple=request.allow_multiple,
-        )
-    elif request.type == "input":
-        return InputDialog(
-            title=request.title,
-            message=request.message,
-            run_id=request.run_id,
-            step_name=request.step_name,
-            timeout_seconds=request.timeout_seconds,
-            placeholder=request.placeholder,
-            default_value=request.default_value,
-            suggestions=request.suggestions,
-        )
-    else:  # confirm is default
-        return ConfirmDialog(
-            title=request.title,
-            message=request.message,
-            run_id=request.run_id,
-            step_name=request.step_name,
-            timeout_seconds=request.timeout_seconds,
-            confirm_label=request.confirm_label,
-            cancel_label=request.cancel_label,
-        )
 
 
 class _DefinitionAwareRoute(APIRoute):
@@ -752,91 +696,7 @@ def create_api_router() -> APIRouter:
     # Dialogs
     # -------------------------------------------------------------------------
 
-    @router.get("/dialogs", response_model=DialogsListResponse)
-    def list_dialogs(run_id: str | None = None):
-        """List pending dialogs."""
-        from testerkit.api.dialogs import get_dialog_manager
-
-        manager = get_dialog_manager()
-        dialogs = manager.get_pending_dialogs(run_id)
-        return {"dialogs": [d.model_dump(mode="json") for d in dialogs]}
-
-    @router.post("/dialogs", response_model=DialogCreateResponse)
-    def create_dialog(request: DialogCreate):
-        """Create a pending dialog (from test subprocess)."""
-        from testerkit.api.dialogs import get_dialog_manager
-
-        manager = get_dialog_manager()
-        dialog = _create_dialog_from_request(request)
-        manager.register_dialog(dialog)
-        return {"dialog_id": str(dialog.id), "status": "pending"}
-
-    @router.get("/dialogs/{dialog_id}", response_model=Dialog)
-    def get_dialog(dialog_id: str):
-        """Get a specific pending dialog."""
-        from testerkit.api.dialogs import get_dialog_manager
-
-        uuid = _parse_uuid(dialog_id)
-        manager = get_dialog_manager()
-        for dialog in manager.get_pending_dialogs():
-            if dialog.id == uuid:
-                return dialog.model_dump(mode="json")
-        raise HTTPException(status_code=404, detail="Dialog not found")
-
-    @router.get("/dialogs/{dialog_id}/wait", response_model=DialogResponse)
-    async def wait_for_response(dialog_id: str, timeout: float | None = None):
-        """Long-poll waiting for dialog response.
-
-        Blocks until the dialog is responded to, or until *timeout* seconds when one is given.
-        Used by test subprocesses to wait for operator input.
-        """
-        from testerkit.api.dialogs import DialogResponse, get_dialog_manager
-
-        uuid = _parse_uuid(dialog_id)
-        manager = get_dialog_manager()
-
-        # Check if dialog exists
-        dialog = next((d for d in manager.get_pending_dialogs() if d.id == uuid), None)
-
-        if not dialog:
-            # Maybe already responded
-            response = manager.get_response(uuid)
-            if response:
-                return response.model_dump(mode="json")
-            raise HTTPException(status_code=404, detail="Dialog not found")
-
-        # Wait for response with polling
-        poll_interval = 0.5
-        elapsed = 0.0
-        while timeout is None or elapsed < timeout:
-            response = manager.get_response(uuid)
-            if response:
-                return response.model_dump(mode="json")
-            await asyncio.sleep(poll_interval)
-            elapsed += poll_interval
-
-        return DialogResponse(dialog_id=uuid, timed_out=True).model_dump(mode="json")
-
-    @router.post("/dialogs/{dialog_id}/respond", response_model=DialogRespondAck)
-    def respond_to_dialog(dialog_id: str, request: DialogRespondRequest):
-        """Respond to a pending dialog."""
-        from testerkit.api.dialogs import DialogResponse, get_dialog_manager
-
-        uuid = _parse_uuid(dialog_id)
-        manager = get_dialog_manager()
-
-        response = DialogResponse(
-            dialog_id=uuid,
-            confirmed=request.confirmed,
-            choice=request.choice,
-            choices=request.choices,
-            value=request.value,
-            cancelled=request.cancelled,
-        )
-
-        if manager.respond(uuid, response):
-            return {"status": "ok"}
-        raise HTTPException(status_code=404, detail="Dialog not found")
+    router.include_router(dialog_router(_DefinitionAwareRoute))
 
     # -------------------------------------------------------------------------
     # Events & Sessions

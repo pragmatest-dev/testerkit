@@ -392,6 +392,15 @@ def _restore_env(name: str, value: str | None) -> None:
         os.environ[name] = value
 
 
+def _agent_answers_allowed(config: pytest.Config) -> bool:
+    """Whether an agent may answer this run's prompts itself: the run is in the development
+    phase or uses mock instruments (Y218 (86)). A phase that cannot be resolved allows none."""
+    try:
+        return current_test_phase(config) == "development" or mocks_active(config)
+    except ConfigError:
+        return False
+
+
 def pytest_configure(config):
     """Register TesterKit markers and auto-register instrument role fixtures."""
     clear_selection_lines()
@@ -404,7 +413,9 @@ def pytest_configure(config):
     if server_url:
         from testerkit.api.dialogs import register_as_prompt_handler
 
-        register_as_prompt_handler(server_url=server_url)
+        register_as_prompt_handler(
+            server_url=server_url, agent_answers_allowed=lambda: _agent_answers_allowed(config)
+        )
     if config.getoption("--part"):
         raise pytest.UsageError("--part is now --uut-part-number (the run column name)")
     if config.getoption("auto_confirm", default=False):

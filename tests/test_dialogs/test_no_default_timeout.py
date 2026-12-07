@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -21,6 +22,8 @@ from testerkit.api.dialogs.models import (
     DialogResponse,
     InputDialog,
 )
+from testerkit.api.models import LaunchRequest
+from testerkit.api.runner import RunInfo, get_runner
 
 _real_sleep = asyncio.sleep
 
@@ -61,7 +64,7 @@ def test_the_wait_endpoint_is_still_waiting_after_the_old_default(
         600.0,
         lambda: manager.respond(dialog.id, DialogResponse(dialog_id=dialog.id, confirmed=True)),
     )
-    monkeypatch.setattr("testerkit.api.app.asyncio", SimpleNamespace(sleep=clock.sleep))
+    monkeypatch.setattr("testerkit.api.dialogs.routes.asyncio", SimpleNamespace(sleep=clock.sleep))
     body = _client().get(f"/api/dialogs/{dialog.id}/wait").json()
     assert clock.now >= 600.0
     assert body["confirmed"] is True
@@ -73,7 +76,7 @@ def test_the_wait_endpoint_times_out_when_the_caller_names_a_timeout(
 ) -> None:
     manager, dialog = _pending_dialog()
     clock = _FakeClock(10_000.0, lambda: None)
-    monkeypatch.setattr("testerkit.api.app.asyncio", SimpleNamespace(sleep=clock.sleep))
+    monkeypatch.setattr("testerkit.api.dialogs.routes.asyncio", SimpleNamespace(sleep=clock.sleep))
     body = _client().get(f"/api/dialogs/{dialog.id}/wait", params={"timeout": 30}).json()
     assert body["timed_out"] is True
     assert 30.0 <= clock.now < 31.0
@@ -95,11 +98,11 @@ class _RecordingClient:
         return None
 
     async def post(self, url: str, json: dict[str, Any]) -> Any:
-        return SimpleNamespace(json=lambda: {"dialog_id": str(uuid.uuid4())})
+        return SimpleNamespace(status_code=200, json=lambda: {"dialog_id": str(uuid.uuid4())})
 
     async def get(self, url: str, params: dict[str, Any] | None = None) -> Any:
         type(self).calls.append({"client": self.kwargs, "params": params})
-        return SimpleNamespace(json=lambda: {"confirmed": True})
+        return SimpleNamespace(status_code=200, json=lambda: {"confirmed": True})
 
 
 @pytest.mark.asyncio()
@@ -133,7 +136,7 @@ class _ForwardingClient(_RecordingClient):
     async def post(self, url: str, json: dict[str, Any]) -> Any:
         response = _client().post("/api/dialogs", json=json)
         type(self).responses.append(response)
-        return SimpleNamespace(json=response.json)
+        return SimpleNamespace(status_code=response.status_code, json=response.json)
 
 
 @pytest.mark.asyncio()
@@ -153,6 +156,19 @@ async def test_a_test_run_prompt_still_posts_successfully(
     _ForwardingClient.responses = []
     monkeypatch.delenv("TESTERKIT_AUTO_CONFIRM", raising=False)  # the suite answers confirms
     monkeypatch.setattr(httpx, "AsyncClient", _ForwardingClient)
+    session = str(uuid.uuid4())  # the launch session the queue's launcher gave this run
+    monkeypatch.setenv("_TESTERKIT_SESSION_ID", session)
+    monkeypatch.setitem(
+        get_runner().runs,
+        session,
+        RunInfo(
+            run_id=session,
+            request=LaunchRequest(),
+            project_root=Path("."),
+            data_dir=Path("."),
+            launch_session=session,
+        ),
+    )
     manager = DialogManager(server_url="http://operator-ui.invalid")
     response = await manager.show(dialog)
     assert response.confirmed

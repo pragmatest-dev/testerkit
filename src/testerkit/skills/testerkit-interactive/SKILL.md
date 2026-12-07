@@ -85,6 +85,15 @@ When a run uses a sequence (`pytest --sequence <id>`), the same entries go under
 `prompts:` at the top of `sequences/<id>.yaml` or on a step, so an operator can
 edit the wording without code (`testerkit docs show how-to/execution/sequences`).
 
+A run you start with the `testerkit_run` MCP tool asks its prompts of you, the agent:
+poll `testerkit_dialogs` (`action="list"`) between `testerkit_run_status` checks,
+relay each question to the user, and `respond` with their answer (leave `answered_by`
+at its default; it is recorded as the operator's). Send `answered_by="agent"` only for
+an answer you chose yourself: a run accepts it only in the development phase or with
+mock instruments (`agent_answers_allowed` on the prompt), else it is refused and the
+prompt stays pending. Give a `required_inputs:` value up front with `testerkit_run`'s
+`inputs`.
+
 Depth: `testerkit docs show how-to/execution/operator-prompts` — the three
 prompt types, marker-scope rules, and message-wording guidance in full.
 Hung/timed-out prompts in CI are a `testerkit-debug` triage case
