@@ -58,7 +58,7 @@ class TestWiringFilter:
     def test_from_descriptor_selects_exactly_that_stream(self) -> None:
         desc = ChannelDescriptor(channel_id="v_sense", instrument_role="dmm", uut_pin=None)
         f = WiringFilter.from_descriptor(desc)
-        assert f == WiringFilter(instrument_role="dmm", instrument_channel="", uut_pin="")
+        assert f == WiringFilter(instrument_role="dmm", instrument_channel="", uut_pin="", site="")
         assert f.matches(desc)
         assert not f.matches(_WIRED)  # a wired sibling of the same name is not this stream
 
@@ -75,7 +75,7 @@ class TestWiringFilter:
 class TestStreamKey:
     def test_the_key_is_a_named_tuple_normalised_to_empty_strings(self) -> None:
         key = stream_key("v", None, "ch1", None)
-        assert key == ("v", "", "ch1", "")
+        assert key == ("v", "", "ch1", "", "")
         assert (key.channel_id, key.instrument_channel) == ("v", "ch1")
 
     def test_a_descriptor_names_its_own_key(self) -> None:
@@ -98,17 +98,31 @@ class TestTicketWiring:
         ticket = parse_channel_uri(make_channel_uri("v", "S", 3, uut_pin="TP2"))
         # A sample link names its stream's full wiring: fields the stream has none of are "".
         assert ticket.wiring == WiringFilter(
-            instrument_role="", instrument_channel="", uut_pin="TP2"
+            instrument_role="", instrument_channel="", uut_pin="TP2", site=""
         )
         assert parse_channel_uri("channel://v?session=S").wiring.is_any
         whole = parse_channel_uri(make_channel_uri("v", "S", uut_pin="TP2"))
         assert whole.wiring == WiringFilter(uut_pin="TP2")  # a whole-channel link stays partial
 
-    def test_a_sample_link_with_no_wiring_fields_means_the_unwired_stream(self) -> None:
-        # Links recorded before wiring was written carry no fields: every field is "none".
+    def test_a_sample_link_with_no_wiring_fields_predates_wiring(self) -> None:
+        # Y218 (92), (103): links recorded before wiring carry no fields at all; the filter
+        # stays open and the reader resolves it to the name's only stream.
         ticket = parse_channel_uri("channel://v?session=S&sample_offset=3")
-        assert ticket.wiring == WiringFilter(instrument_role="", instrument_channel="", uut_pin="")
+        assert ticket.predates_wiring
+        assert ticket.wiring.is_any
+
+    def test_an_unwired_sample_link_lists_every_field_empty(self) -> None:
+        uri = make_channel_uri("v", "S", 3)
+        assert uri == (
+            "channel://v?session=S&sample_offset=3&instrument_role=&instrument_channel=&uut_pin="
+        )
+        ticket = parse_channel_uri(uri)
+        assert not ticket.predates_wiring
         assert ticket.wiring == WiringFilter.from_key(StreamKey("v"))
+
+    def test_a_whole_channel_link_stays_short(self) -> None:
+        assert make_channel_uri("v", "S") == "channel://v?session=S"
+        assert not parse_channel_uri("channel://v?session=S").predates_wiring
 
     def test_a_wired_sample_link_lists_every_field(self) -> None:
         for role, channel, pin in [

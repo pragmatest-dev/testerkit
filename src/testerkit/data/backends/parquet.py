@@ -69,7 +69,13 @@ from testerkit.data.models import (
     Waveform,
     _utcnow,
 )
-from testerkit.data.ref import is_ref, parse_channel_uri, ref_scheme
+from testerkit.data.ref import (
+    LinkNotice,
+    is_ref,
+    make_channel_uri,
+    parse_channel_uri,
+    ref_scheme,
+)
 from testerkit.data.run_store import RunStore
 from testerkit.data.schemas import (
     SCHEMA_VERSION,
@@ -893,7 +899,8 @@ def load_ref(
         channel_store: ChannelStore instance (needed for ``channel://`` refs).
 
     Returns:
-        Loaded data.
+        Loaded data; a :class:`~testerkit.data.ref.LinkNotice` for a sample link written
+        before wiring that matches several streams (Y218 (92)).
     """
     if not is_ref(value):
         # Legacy _ref/ path without file:// prefix
@@ -915,12 +922,20 @@ def load_ref(
             return value
         try:
             ticket = parse_channel_uri(value)
-            return channel_store.query(
+            table = channel_store.query(
                 ticket.channel_id,
                 session_id=ticket.session_id or None,
                 sample_offset=ticket.sample_offset,
                 wiring=ticket.wiring,
             )
+            if ticket.predates_wiring and table.num_rows > 1:
+                # A link written before wiring names no stream; its sample offset exists in
+                # several streams of the name, so it cannot say which one it meant.
+                return LinkNotice(
+                    message=f"this link predates wiring and matches {table.num_rows} streams",
+                    link=make_channel_uri(ticket.channel_id, ticket.session_id),
+                )
+            return table
         except Exception:  # noqa: BLE001
             # A dangling or unreachable channel degrades to "unavailable" (return
             # the URI) — never crash the caller/UI. Mirrors load_file's missing-

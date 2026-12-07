@@ -380,7 +380,9 @@ class CollectedItem(BaseModel):
     * ``vector_count_planned`` = number of vectors the step plans per pass.
     * ``skip_reason`` = why the step is skipped without running (a ``skip:`` in the sequence
       or profile, a skip mark in the test's code, or narrowed away at collection); the step's
-      SKIPPED record is derived from this entry.
+      SKIPPED record is derived from this entry. A call entry whose steps are all skipped
+      carries ``""``: SKIPPED with no message (each step carries its own reason, Y218 (91)),
+      so test ``is not None``, never truthiness.
 
     A call step has its own entry (``step_type`` ``sequence``, ``step_target`` the called
     sequence's id); its ``sweeps`` are the call's own, and its group record is derived from it.

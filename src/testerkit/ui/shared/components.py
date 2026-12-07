@@ -35,19 +35,23 @@ def channel_stream_label(
     instrument_role: str | None,
     instrument_channel: str | None,
     uut_pin: str | None,
+    site: str | None = None,
 ) -> str:
     """The label of one stream: its name, then its wiring (``v_sense · TP1``).
 
     A UUT pin wins; with no pin the instrument role and channel (``v_sense ·
-    dmm:ch1``); with no wiring at all, just the name.
+    dmm:ch1``); with no wiring at all, just the name. A stream of a multi-site launch
+    ends with its site (``v_sense · TP1 @ left``).
     """
     if uut_pin:
-        return f"{channel_id} · {uut_pin}"
-    if instrument_role and instrument_channel:
-        return f"{channel_id} · {instrument_role}:{instrument_channel}"
-    if instrument_role or instrument_channel:
-        return f"{channel_id} · {instrument_role or instrument_channel}"
-    return channel_id
+        label = f"{channel_id} · {uut_pin}"
+    elif instrument_role and instrument_channel:
+        label = f"{channel_id} · {instrument_role}:{instrument_channel}"
+    elif instrument_role or instrument_channel:
+        label = f"{channel_id} · {instrument_role or instrument_channel}"
+    else:
+        label = channel_id
+    return f"{label} @ {site}" if site else label
 
 
 def channel_href(channel_id: str, wiring: WiringFilter | None = None, session_id: str = "") -> str:

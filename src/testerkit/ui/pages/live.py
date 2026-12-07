@@ -22,7 +22,6 @@ from testerkit.ui.shared.components import (
     attach_status_chip,
     data_table,
     display_status,
-    format_datetime,
     page_header,
     page_layout,
     push_url_state,
@@ -43,8 +42,7 @@ _SITE_COLUMNS: list[dict[str, Any]] = [
     {"name": "status", "label": "Status", "field": "status", "align": "center"},
     {"name": "progress", "label": "Step", "field": "progress", "align": "left"},
     {"name": "question", "label": "Waiting for", "field": "question", "align": "left"},
-    {"name": "started", "label": "Started", "field": "started", "align": "left"},
-    {"name": "run", "label": "Run", "field": "run_id", "align": "left"},
+    {"name": "run", "label": "Run", "field": "full_run_id", "align": "left"},
 ]
 
 # The question cell: the pending question and the button that opens it to answer.
@@ -61,9 +59,19 @@ _RUN_CELL = (
 )
 
 
-def site_rows(sites: list[LaunchSite]) -> list[dict[str, Any]]:
+def pending_by_run(launch_id: str) -> dict[str | None, Any]:
+    """The launch's pending prompts keyed by the run asking (the first of each run); a prompt
+    asked before its run exists is under ``None``."""
+    by_run: dict[str | None, Any] = {}
+    for dialog in get_dialog_manager().get_pending_dialogs():
+        if dialog.launch_session == launch_id:
+            by_run.setdefault(dialog.run_id, dialog)
+    return by_run
+
+
+def site_rows(sites: list[LaunchSite], launch_id: str) -> list[dict[str, Any]]:
     """The sites table's rows: each site's status, step and the question it waits on."""
-    pending = {d.run_id: d for d in get_dialog_manager().get_pending_dialogs()}
+    pending = pending_by_run(launch_id)
     rows: list[dict[str, Any]] = []
     for s in sites:
         status = display_status(started_at=s.started_at, ended_at=s.ended_at, outcome=s.outcome)
@@ -83,7 +91,6 @@ def site_rows(sites: list[LaunchSite]) -> list[dict[str, Any]]:
                 "question": dialog.message if dialog else "",
                 "dialog_id": str(dialog.id) if dialog else "",
                 "dialog_count": 1 if dialog else 0,
-                "started": format_datetime(s.started_at),
             }
         )
     return rows
@@ -96,13 +103,14 @@ async def live_page(launch_id: str, site: str = ""):
     launch_id = await run.io_bound(resolve_launch_id, launch_id)
 
     runner = get_runner()
-    state: dict[str, Any] = {"table": None, "done": False, "known": ()}
+    state: dict[str, Any] = {"table": None, "done": False, "known": (), "multi": False}
     site_by_run: dict[str, str] = {}
     scope = SiteScope(lambda run_id: site_by_run.get(run_id or "", ""))
     scope.selected = "" if site == _ALL_SITES else site
 
-    # Operator prompts of every site; the sites table's Answer button opens one again.
-    reopen = create_dialog_container(lambda: {launch_id, *site_by_run})
+    # Operator prompts of every site of the launch (matched by the launch session, so a
+    # prompt asked before its run exists shows); the Answer button opens one again.
+    reopen = create_dialog_container(launch_id)
 
     with page_layout():
         page_header("Live Run", icon="play_circle")
@@ -118,18 +126,21 @@ async def live_page(launch_id: str, site: str = ""):
             ui.label(launch_id).classes("text-xs font-mono text-slate-400 select-all")
         progress = ui.linear_progress(value=0).classes("w-full")
 
+        # A prompt asked before its run exists has no row yet; it is named here.
+        unplaced_label = ui.label("").classes("text-amber-700")
         sites_holder = ui.column().classes("w-full gap-2").props('data-testid="live-sites"')
         results_row = ui.row().classes("items-center gap-4")
 
         # The site filter renders above the tabs it filters; its state lives in the URL.
         filter_row = ui.row().classes("items-center gap-3 w-full")
         with filter_row:
-            site_select = ui.select(
-                [_ALL_SITES], value=scope.selected or _ALL_SITES, label="Site"
-            ).classes("w-48")
+            # A deep link names its site before the sites load: it is an option from the start.
+            initial = [_ALL_SITES, *([scope.selected] if scope.selected else [])]
+            site_select = ui.select(initial, value=scope.selected or _ALL_SITES, label="Site")
+            site_select.classes("w-48")
 
-        def _on_site_change(e: Any) -> None:
-            scope.select("" if e.value == _ALL_SITES else e.value)
+        def _on_site_change(event: Any) -> None:
+            scope.select("" if event.value == _ALL_SITES else event.value)
             push_url_state(f"/live/{launch_id}", {"site": scope.selected})
 
         site_select.on_value_change(_on_site_change)
@@ -173,7 +184,9 @@ async def live_page(launch_id: str, site: str = ""):
 
         def _show_sites(sites: list[LaunchSite]) -> None:
             """Draw the sites table, or the empty state naming why there is none."""
-            rows = site_rows(sites)
+            rows = site_rows(sites, launch_id)
+            waiting = pending_by_run(launch_id).get(None)
+            unplaced_label.set_text(f"Waiting for an answer: {waiting.message}" if waiting else "")
             if not rows:
                 if state["table"] is not None:
                     return
@@ -191,14 +204,18 @@ async def live_page(launch_id: str, site: str = ""):
                     sites_holder, title=title, reason=reason, icon="hourglass_empty"
                 )
                 return
+            multi = len(sites) > 1
+            if state["table"] is not None and multi != state["multi"]:
+                state["table"] = None  # the Site column appears with the second site
             if state["table"] is None:
+                state["multi"] = multi
                 sites_holder.clear()
+                columns = _SITE_COLUMNS if multi else _SITE_COLUMNS[1:]
                 with sites_holder:
                     table = data_table(
-                        columns=_SITE_COLUMNS,
+                        columns=columns,
                         rows=rows,
                         row_key="full_run_id",
-                        time_columns=["started"],
                     )
                     attach_status_chip(table, "status", with_dialog_badge=True)
                     table.add_slot("body-cell-question", _QUESTION_CELL)
@@ -211,7 +228,10 @@ async def live_page(launch_id: str, site: str = ""):
         def _show_results(sites: list[LaunchSite]) -> None:
             """One View Full Results link per site's run (a single link for one site)."""
             known = tuple(s.run_id for s in sites)
-            if not state["done"] or known == state["known"]:
+            # The launch is over when its runner said so, or when every site's run has ended
+            # (a page opened from a run id has no runner stream to say it).
+            over = state["done"] or (bool(sites) and all(s.ended_at for s in sites))
+            if not over or known == state["known"]:
                 return
             state["known"] = known
             results_row.clear()
@@ -221,9 +241,13 @@ async def live_page(launch_id: str, site: str = ""):
                     ui.link(label, f"/results/{s.run_id}")
 
         def _show_filter(sites: list[LaunchSite]) -> None:
-            options = [_ALL_SITES, *(s.site for s in sites)]
+            names = [s.site for s in sites]
+            if scope.selected and scope.selected not in names:
+                names.append(scope.selected)  # a link's site that has no run yet stays chosen
+            options = [_ALL_SITES, *names]
             if site_select.options != options:
                 site_select.set_options(options)
+            filter_row.set_visibility(len(names) > 1)
 
         async def refresh_sites() -> None:
             try:
@@ -233,6 +257,7 @@ async def live_page(launch_id: str, site: str = ""):
                 return
             fresh = {s.run_id: s.site for s in sites}
             if fresh != site_by_run:
+                site_by_run.clear()
                 site_by_run.update(fresh)
                 scope.changed()
             _show_sites(sites)

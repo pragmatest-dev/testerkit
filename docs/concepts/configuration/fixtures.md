@@ -188,7 +188,7 @@ connections:
   GND: null                     # removes the base's GND connection
 ```
 
-`connections` merge by name: an entry the variant names replaces the inherited one whole, a new name is added, and `name: null` removes an inherited connection (removing a name the base lacks is an error). Any other key the variant states replaces the base's. The id comes from the variant's file name.
+`connections` merge by name: an entry the variant names replaces the inherited one whole, a new name is added, and `name: null` removes an inherited connection (removing a name the base lacks is an error). Any other key the variant states replaces the base's, and `key: null` clears an inherited key. The id comes from the variant's file name.
 
 ## How a measurement reaches the row
 

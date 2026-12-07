@@ -832,6 +832,8 @@ class ChannelStarted(EventBase):
     # Signal path of a wired port (Y169): same fields a measurement carries.
     instrument_channel: str | None = None
     uut_pin: str | None = None
+    # The producing site of a multi-site launch (its name, else its index); null elsewhere.
+    site: str | None = None
 
 
 class ChannelEnded(EventBase):
@@ -849,6 +851,8 @@ class ChannelEnded(EventBase):
 
     event_type: Literal["channel.ended"] = "channel.ended"
     channel_id: str
+    # The producing site of a multi-site launch; null elsewhere (see ChannelStarted).
+    site: str | None = None
     reason: str  # e.g., "session_ended" | "retention_prune"
 
 

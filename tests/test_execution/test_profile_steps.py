@@ -315,6 +315,23 @@ def test_a_call_row_keeps_a_reason_only_when_the_call_itself_is_skipped(
     assert by_path["down"].message is None
 
 
+def test_a_call_whose_steps_a_profile_skips_is_skipped_with_no_message(
+    pytester: pytest.Pytester,
+) -> None:
+    _call_then_run_project(pytester)
+    _profile(pytester, "sequence: buck\nsteps:\n  down/rail: {skip: true}\n")
+    serial = uuid.uuid4().hex
+    pytester.runpytest_subprocess("--test-profile=p", "-v", f"--uut-serial={serial}")
+    _, rows = read_back(serial, want=2)
+    with StepsQuery() as sq:
+        by_path = {
+            r.step_path: r for r in sq.list_for_run(str(rows[0].run_id), include_incomplete=True)
+        }
+    assert by_path["down"].outcome == "skipped"
+    assert by_path["down"].message is None
+    assert "profile p" in (by_path["down/rail"].message or "")
+
+
 def test_a_call_skipped_by_its_own_skip_keeps_its_reason_and_its_steps_say_call_down(
     pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
 ) -> None:

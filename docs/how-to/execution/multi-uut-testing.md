@@ -143,6 +143,10 @@ A shared role the selected tests take is connected, identity-checked and calibra
 
 Mock instruments are NOT shared — each site gets its own mock so mock state never leaks between sites.
 
+## Channel Streams Per Site
+
+Each site writes its own channel streams. Sites that write the same channel name with the same wiring in one run are one stream per site: each counts its own `sample_offset` from 0, so no site's samples are dropped, and every `channel://` link names its site. The site is its name when the fixture names its sites, else its index. Filter a channel query or page with `site=`; see [Querying channels](../data/querying-channels.md#one-name-several-wirings). The [live page](../../reference/operator-ui/live.md) shows one Channels row per site and stream.
+
 ## Sharing One Switch Across Sites
 
 When connections on more than one site carry a [`route`](../../concepts/configuration/fixtures.md#switched-routing) through the same switch, each closed channel is owned by the site process that closed it, across processes:

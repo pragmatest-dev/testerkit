@@ -36,9 +36,7 @@ class _FakeRunsQuery:
 
 
 def _install_fake(monkeypatch, payload: list[dict[str, Any]]) -> None:
-    import testerkit.analysis.runs_query as rq
-
-    monkeypatch.setattr(rq, "RunsQuery", lambda *_a, **_kw: _FakeRunsQuery(payload))
+    monkeypatch.setattr(services, "RunsQuery", lambda *_a, **_kw: _FakeRunsQuery(payload))
 
 
 def test_empty(monkeypatch):

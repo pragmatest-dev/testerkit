@@ -416,11 +416,13 @@ def _build_table(rows: list[dict[str, Any]], *, session_id: str = "") -> ui.tabl
 
 
 def _stream_href(row: dict[str, Any], session_id: str) -> str:
-    """The detail-page link of one stream row: its name plus its three wiring filters."""
+    """The detail-page link of one stream row: its name plus its wiring filters (and its
+    site, for a stream of a multi-site launch)."""
     wiring = WiringFilter(
         instrument_role=row["instrument_role"],
         instrument_channel=row["instrument_channel"],
         uut_pin=row["uut_pin"],
+        site=row["site"] or None,
     )
     return channel_href(row["channel_id"], wiring, session_id)
 
@@ -458,6 +460,7 @@ def _row_for_channel(stream: ChannelWithRecent) -> dict[str, Any]:
         "key": "\x1f".join(key),
         "instrument_channel": key.instrument_channel,
         "uut_pin": key.uut_pin,
+        "site": key.site,
         "value_type": stream.value_type,
         "instrument_role": key.instrument_role,
         "unit": unit,

@@ -3,12 +3,13 @@ in one sites table, one results link per site (Y218 (97))."""
 
 from __future__ import annotations
 
+import sys
 from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
 import pytest
-from nicegui import ui
+from nicegui import events, ui
 from nicegui.testing.user_simulation import user_simulation
 
 from testerkit.api.dialogs import ConfirmDialog, DialogResponse, get_dialog_manager
@@ -48,7 +49,7 @@ def _sites(*, ended: bool = False) -> list[LaunchSite]:
 
 
 @pytest.fixture
-def launched(monkeypatch: pytest.MonkeyPatch) -> list[LaunchSite]:
+def launched(monkeypatch: pytest.MonkeyPatch):
     sites = _sites()
 
     def fake_sites(_launch_id: str) -> list[LaunchSite]:
@@ -56,16 +57,25 @@ def launched(monkeypatch: pytest.MonkeyPatch) -> list[LaunchSite]:
 
     monkeypatch.setattr(services, "get_launch_sites", fake_sites)
     monkeypatch.setattr(services, "resolve_launch_id", lambda any_id: any_id)
-    return sites
+    yield sites
+    # The page module binds the services at import; leave it bound to the real ones.
+    monkeypatch.undo()
+    sys.modules.pop("testerkit.ui.pages.live", None)
 
 
 def test_site_rows_show_each_sites_status_step_and_pending_question() -> None:
     sites = _sites()
-    dialog = ConfirmDialog(title="Site right", message="Connect the probe", run_id=sites[1].run_id)
+    launch = str(uuid4())
+    dialog = ConfirmDialog(
+        title="Site right",
+        message="Connect the probe",
+        run_id=sites[1].run_id,
+        launch_session=launch,
+    )
     manager = get_dialog_manager()
     manager.register_dialog(dialog)
     try:
-        rows = {r["site"]: r for r in live.site_rows(sites)}
+        rows = {r["site"]: r for r in live.site_rows(sites, launch)}
     finally:
         manager.respond(dialog.id, DialogResponse(dialog_id=dialog.id, confirmed=True))
     assert rows["left"]["status"] == "Running" and rows["left"]["question"] == ""
@@ -78,14 +88,18 @@ def test_site_rows_show_each_sites_status_step_and_pending_question() -> None:
 async def test_a_two_site_launch_shows_both_sites_and_a_pending_question(
     launched: list[LaunchSite],
 ) -> None:
+    launch = str(uuid4())
     dialog = ConfirmDialog(
-        title="Site right", message="Connect the probe", run_id=launched[1].run_id
+        title="Site right",
+        message="Connect the probe",
+        run_id=launched[1].run_id,
+        launch_session=launch,
     )
     manager = get_dialog_manager()
     manager.register_dialog(dialog)
     try:
         async with user_simulation(main_file=_MAIN) as user:
-            await user.open(f"/live/{uuid4()}")
+            await user.open(f"/live/{launch}")
             await user.should_see(kind=ui.table, retries=50)
             tables = list(user.find(ui.table).elements)
             assert len(tables) == 1
@@ -108,3 +122,102 @@ async def test_with_no_site_started_the_page_names_the_cause(
     async with user_simulation(main_file=_MAIN) as user:
         await user.open(f"/live/{uuid4()}")
         await user.should_see("No site has started its run yet.", retries=50)
+
+
+async def test_a_site_filter_in_the_url_opens_the_page(launched: list[LaunchSite]) -> None:
+    async with user_simulation(main_file=_MAIN) as user:
+        await user.open(f"/live/{uuid4()}?site=left")
+        await user.should_see(kind=ui.table, retries=50)
+        select = next(iter(user.find(ui.select).elements))
+        assert select.value == "left"
+        assert "left" in select.options and "right" in select.options
+
+
+async def test_a_site_deep_link_with_no_such_site_still_opens(launched: list[LaunchSite]) -> None:
+    async with user_simulation(main_file=_MAIN) as user:
+        await user.open(f"/live/{uuid4()}?site=nowhere")
+        await user.should_see(kind=ui.table, retries=50)
+
+
+async def test_a_one_site_launch_has_no_site_filter_or_column(
+    launched: list[LaunchSite],
+) -> None:
+    del launched[1:]
+    async with user_simulation(main_file=_MAIN) as user:
+        await user.open(f"/live/{uuid4()}")
+        await user.should_see(kind=ui.table, retries=50)
+        table = next(iter(user.find(ui.table).elements))
+        assert [c["name"] for c in table.columns][0] == "serial"
+        select = next(iter(user.find(ui.select).elements))
+        assert select.parent_slot is not None and not select.parent_slot.parent.visible
+
+
+async def test_a_launch_that_ended_links_each_sites_results(launched: list[LaunchSite]) -> None:
+    for ended in _sites(ended=True):
+        launched[[s.site for s in launched].index(ended.site)] = ended
+    async with user_simulation(main_file=_MAIN) as user:
+        await user.open(f"/live/{uuid4()}")
+        await user.should_see("Site left results", retries=50)
+        await user.should_see("Site right results")
+
+
+async def test_a_one_site_launch_that_ended_has_one_results_link(
+    launched: list[LaunchSite],
+) -> None:
+    only = _sites(ended=True)[0]
+    launched[:] = [only]
+    async with user_simulation(main_file=_MAIN) as user:
+        await user.open(f"/live/{uuid4()}")
+        await user.should_see("View Full Results", retries=50)
+
+
+async def test_a_prompt_asked_before_its_run_exists_shows_by_launch_session(
+    launched: list[LaunchSite],
+) -> None:
+    launch = str(uuid4())
+    early = ConfirmDialog(title="Site left", message="Scan the serial", launch_session=launch)
+    other = ConfirmDialog(title="Elsewhere", message="Not this launch", launch_session=str(uuid4()))
+    manager = get_dialog_manager()
+    manager.register_dialog(early)
+    manager.register_dialog(other)
+    try:
+        async with user_simulation(main_file=_MAIN) as user:
+            await user.open(f"/live/{launch}")
+            await user.should_see("Scan the serial", retries=50)
+            await user.should_not_see("Not this launch")
+    finally:
+        for dialog in (early, other):
+            manager.respond(dialog.id, DialogResponse(dialog_id=dialog.id, confirmed=True))
+
+
+async def test_the_answer_button_opens_that_sites_question(launched: list[LaunchSite]) -> None:
+    launch = str(uuid4())
+    first = ConfirmDialog(
+        title="Site left", message="Left question", run_id=launched[0].run_id, launch_session=launch
+    )
+    second = ConfirmDialog(
+        title="Site right",
+        message="Right question",
+        run_id=launched[1].run_id,
+        launch_session=launch,
+    )
+    manager = get_dialog_manager()
+    manager.register_dialog(first)
+    manager.register_dialog(second)
+    try:
+        async with user_simulation(main_file=_MAIN) as user:
+            await user.open(f"/live/{launch}")
+            await user.should_see("Left question", retries=50)
+            table = next(iter(user.find(ui.table).elements))
+            for listener in table._event_listeners.values():
+                if listener.type == "answer":
+                    events.handle_event(
+                        listener.handler,
+                        events.GenericEventArguments(
+                            sender=table, client=table.client, args={"dialog_id": str(second.id)}
+                        ),
+                    )
+            await user.should_see("Right question", retries=50)
+    finally:
+        for dialog in (first, second):
+            manager.respond(dialog.id, DialogResponse(dialog_id=dialog.id, confirmed=True))

@@ -221,14 +221,15 @@ class ChannelIndex:
 
     _REGISTRY_COLUMNS = (
         "channel_id, session_id, hostname, value_type, instrument_role, "
-        "instrument_resource_name, instrument_channel, uut_pin, unit, first_seen, last_updated"
+        "instrument_resource_name, instrument_channel, uut_pin, site, unit, "
+        "first_seen, last_updated"
     )
     # The registry stores an absent instrument channel / pin as ``''`` (part of the
     # primary key); reads give it back as NULL.
     _REGISTRY_SELECT = (
         "channel_id, session_id, hostname, value_type, instrument_role, "
         "instrument_resource_name, NULLIF(instrument_channel, '') AS instrument_channel, "
-        "NULLIF(uut_pin, '') AS uut_pin, unit, first_seen, last_updated"
+        "NULLIF(uut_pin, '') AS uut_pin, site, unit, first_seen, last_updated"
     )
 
     def __init__(self, channels_dir: Path) -> None:
@@ -373,10 +374,13 @@ class ChannelIndex:
                 instrument_resource_name VARCHAR,
                 instrument_channel VARCHAR NOT NULL DEFAULT '',
                 uut_pin VARCHAR NOT NULL DEFAULT '',
+                site VARCHAR NOT NULL DEFAULT '',
                 unit VARCHAR,
                 first_seen TIMESTAMPTZ,
                 last_updated TIMESTAMPTZ,
-                PRIMARY KEY (channel_id, instrument_role, instrument_channel, uut_pin, session_id)
+                PRIMARY KEY (
+                    channel_id, instrument_role, instrument_channel, uut_pin, site, session_id
+                )
             )
             """
         )
@@ -550,10 +554,12 @@ class ChannelIndex:
                 """
                 INSERT INTO channel_registry
                     (channel_id, session_id, hostname, value_type, instrument_role,
-                     instrument_resource_name, instrument_channel, uut_pin, unit,
+                     instrument_resource_name, instrument_channel, uut_pin, site, unit,
                      first_seen, last_updated)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
-                ON CONFLICT (channel_id, instrument_role, instrument_channel, uut_pin, session_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
+                ON CONFLICT (
+                    channel_id, instrument_role, instrument_channel, uut_pin, site, session_id
+                )
                 DO NOTHING
                 """,
                 [
@@ -565,6 +571,7 @@ class ChannelIndex:
                     desc.instrument_resource_name,
                     desc.instrument_channel or "",
                     desc.uut_pin or "",
+                    desc.site,
                     desc.unit,
                     desc.first_seen,
                 ],
@@ -581,7 +588,7 @@ class ChannelIndex:
                 SET last_updated = CASE
                     WHEN last_updated IS NULL OR ? > last_updated THEN ? ELSE last_updated END
                 WHERE channel_id = ? AND instrument_role = ? AND instrument_channel = ?
-                    AND uut_pin = ? AND session_id = ?
+                    AND uut_pin = ? AND site = ? AND session_id = ?
                 """,
                 [ts, ts, *key, session_id],
             )
@@ -796,7 +803,7 @@ class ChannelIndex:
         tags: list[str] | None = None
         if wiring is not None and not wiring.is_any:
             reg_sql = (
-                "SELECT DISTINCT instrument_role, instrument_channel, uut_pin "
+                "SELECT DISTINCT instrument_role, instrument_channel, uut_pin, site "
                 "FROM channel_registry WHERE channel_id = ?"
             )
             reg_params: list[Any] = [channel_id]
@@ -804,7 +811,7 @@ class ChannelIndex:
                 reg_sql += f" AND {col} = ?"
                 reg_params.append(val)
             wirings = cur.execute(reg_sql, reg_params).fetchall()
-            tags = sorted({wiring_tag(r, c, p) or "" for r, c, p in wirings})
+            tags = sorted({wiring_tag(r, c, p, st) or "" for r, c, p, st in wirings})
             if not tags:
                 empty = cur.execute(
                     "SELECT received_at, sampled_at, value, source_method, "

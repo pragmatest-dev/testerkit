@@ -1344,6 +1344,7 @@ def query_channel_streams(
                     instrument_role=key.instrument_role,
                     instrument_channel=key.instrument_channel,
                     uut_pin=key.uut_pin,
+                    site=key.site,
                     data=table.to_pylist(),
                 )
             )
@@ -1378,14 +1379,18 @@ def _matching_streams(
         return []
     keys: set[StreamKey] = set()
     for row in registry.select(
-        ["channel_id", "session_id", "instrument_role", "instrument_channel", "uut_pin"]
+        ["channel_id", "session_id", "instrument_role", "instrument_channel", "uut_pin", "site"]
     ).to_pylist():
         if row["channel_id"] != channel_id:
             continue
         if session_id and (row["session_id"] or "")[:8] != session_id[:8]:
             continue
         key = stream_key(
-            channel_id, row["instrument_role"], row["instrument_channel"], row["uut_pin"]
+            channel_id,
+            row["instrument_role"],
+            row["instrument_channel"],
+            row["uut_pin"],
+            row["site"],
         )
         if wiring.matches(key):
             keys.add(key)
@@ -1402,6 +1407,7 @@ def channels_query(
     instrument_role: str | None = None,
     instrument_channel: str | None = None,
     uut_pin: str | None = None,
+    site: str | None = None,
     *,
     data_dir: Path | None = None,
 ) -> dict[str, Any]:
@@ -1414,7 +1420,8 @@ def channels_query(
     A name read through several wirings is several streams. When one stream
     matches, the result is ``{"channel_id": name, "data": [...]}``; when more
     than one matches, it is ``{"channel_id": name, "streams": [{"instrument_role",
-    "instrument_channel", "uut_pin", "data": [...]}, ...]}``, one entry per wiring.
+    "instrument_channel", "uut_pin", "data": [...]}, ...]}``, one entry per wiring (a stream
+    of a multi-site launch also carries its ``"site"``).
 
     Args:
         channel_id: Channel to query.
@@ -1428,6 +1435,8 @@ def channels_query(
         instrument_role: Only the stream read by this instrument role.
         instrument_channel: Only the stream read on this instrument channel.
         uut_pin: Only the stream wired to this UUT pin; ``""`` for streams with no pin.
+        site: Only the stream written by this site of a multi-site launch; ``""`` for
+            streams outside one.
         data_dir: Explicit results directory (takes precedence).
     """
     return query_channel_streams(
@@ -1441,6 +1450,7 @@ def channels_query(
             instrument_role=instrument_role,
             instrument_channel=instrument_channel,
             uut_pin=uut_pin,
+            site=site,
         ),
         data_dir=data_dir,
     ).to_json()
@@ -1751,6 +1761,7 @@ def channels_tool(
     instrument_role: str | None = None,
     instrument_channel: str | None = None,
     uut_pin: str | None = None,
+    site: str | None = None,
 ) -> dict[str, Any]:
     """Query channel data (MCP tool wrapper)."""
     return channels_query(
@@ -1761,6 +1772,7 @@ def channels_tool(
         instrument_role=instrument_role,
         instrument_channel=instrument_channel,
         uut_pin=uut_pin,
+        site=site,
         data_dir=_resolve_data_dir(project),
     )
 

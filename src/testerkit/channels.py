@@ -246,7 +246,7 @@ class _ChannelSink:
     ) -> None:
         self._store = store
         self._channel_id = channel_id
-        self._key = stream_key(channel_id, instrument_role, instrument_channel, uut_pin)
+        self._key = stream_key(channel_id, instrument_role, instrument_channel, uut_pin, store.site)
         self._run_id = run_id  # captured at construction; timer flushes off-thread
         self._closed = False
         self._buf: list[Any] = []
@@ -343,6 +343,7 @@ def query(
     instrument_role: str | None = None,
     instrument_channel: str | None = None,
     uut_pin: str | None = None,
+    site: str | None = None,
 ) -> pa.Table:
     """One-shot at-rest read of a channel (the pull verb).
 
@@ -351,9 +352,9 @@ def query(
     window with M4 for charts. Returns an Arrow table.
 
     A name read through several wirings is several streams; the name returns
-    every one. ``instrument_role``, ``instrument_channel`` and ``uut_pin`` narrow
-    it: ``None`` is any value, a value is an exact match, ``""`` selects the
-    streams with none of that field.
+    every one. ``instrument_role``, ``instrument_channel``, ``uut_pin`` and ``site``
+    (the producing site of a multi-site launch) narrow it: ``None`` is any value, a value
+    is an exact match, ``""`` selects the streams with none of that field.
     """
     full_name = f"{namespace}.{name}" if namespace else name
     with channel_query_client(_channels_dir()) as client:
@@ -368,6 +369,7 @@ def query(
                 instrument_role=instrument_role,
                 instrument_channel=instrument_channel,
                 uut_pin=uut_pin,
+                site=site,
             ),
         )
     # ``sample_offset`` is an internal ordering cursor (the window-stitch dedup key),

@@ -601,7 +601,6 @@ def uuts_from_runs() -> list[UUTRow]:
     is just a SQL-idiomatic way to surface one value when the GROUP BY
     key uniquely determines the row).
     """
-    from testerkit.analysis.runs_query import RunsQuery
 
     sql = """
         SELECT
@@ -644,7 +643,6 @@ def _instrument_usage_stats() -> dict[tuple[str, str], dict[str, Any]]:
     One row per (run, instrument). Instruments that reported or were pinned to no serial
     are left out: a physical copy is known by its definition and serial.
     """
-    from testerkit.analysis.runs_query import RunsQuery
 
     sql = """
         SELECT
@@ -1023,7 +1021,6 @@ def step_path_stats() -> dict[str, TestRunStats]:
 
     Returns ``{step_path: TestRunStats}``. Skips blank step paths.
     """
-    from testerkit.analysis.steps_query import StepsQuery
 
     sql = """
         SELECT step_path,
@@ -1358,7 +1355,6 @@ def count_recent_runs(
     args mirror ``get_recent_runs`` so the count stays consistent
     with the paginated rows.
     """
-    from testerkit.analysis.runs_query import RunsQuery
 
     with RunsQuery() as q:
         return q.count(
@@ -1375,7 +1371,6 @@ def count_recent_runs(
 
 def get_refused_run_files() -> RefusedRunFiles:
     """Run files the index refused, by reason (for the /results old-data notice)."""
-    from testerkit.analysis.runs_query import RunsQuery
 
     with RunsQuery() as q:
         return q.refused_files()
@@ -1396,7 +1391,6 @@ def get_runs_filter_options() -> dict[str, list[str]]:
     error after retries) raises here; the page handler catches
     and renders a blank-options state.
     """
-    from testerkit.analysis.runs_query import RunsQuery
 
     with RunsQuery() as q:
         return q.distinct_filter_values()
@@ -1455,8 +1449,6 @@ def get_run_detail(run_id: str):
     null check once did; a single-UUT run is indistinguishable from a
     multi-site run by ``site_index`` alone.
     """
-    from testerkit.analysis.runs_query import RunsQuery
-    from testerkit.analysis.steps_query import StepsQuery
 
     backend = _results_backend()
     with RunsQuery(_data_dir=backend.data_dir) as rq:
@@ -1526,7 +1518,8 @@ def get_launch_sites(launch_id: str) -> list[LaunchSite]:
 
     A launch is its session: every site's run carries the launch id as its session id. The
     current step is the one in flight, else the last one that ended; progress counts the
-    logical steps that ended against those the run planned.
+    logical steps (a retry is the same step) that are done, skipped ones included, against
+    those the run planned.
     """
     with RunsQuery() as rq:
         runs = rq.list_for_session(launch_id, include_incomplete=True)
@@ -1541,8 +1534,15 @@ def get_launch_sites(launch_id: str) -> list[LaunchSite]:
             for s in steps
             if s.run_id == run.run_id and s.vector_index is None and s.step_type != "sequence"
         ]
-        running = next((s for s in own if s.started_at and not s.ended_at), None)
+        # One row per logical step: its latest attempt (a retry is the same step).
+        latest: dict[str, Any] = {}
+        for s in sorted(own, key=lambda row: row.step_retry or 0):
+            latest[s.step_path or s.step_name or ""] = s
+        logical = list(latest.values())
+        running = next((s for s in logical if s.started_at and not s.ended_at), None)
         ended = [s for s in own if s.ended_at]
+        # A step skipped before it ran has an outcome but no end time; it is still done.
+        done = [s for s in logical if s.ended_at or s.outcome is not None]
         current = running or (ended[-1] if ended else None)
         sites.append(
             LaunchSite(
@@ -1553,8 +1553,8 @@ def get_launch_sites(launch_id: str) -> list[LaunchSite]:
                 ended_at=run.ended_at,
                 outcome=run.outcome,
                 current_step=(current.step_name or "") if current else "",
-                steps_done=len(ended),
-                steps_total=len(own),
+                steps_done=len(done),
+                steps_total=len(logical),
             )
         )
     return sites
@@ -1575,7 +1575,6 @@ def resolve_launch_id(any_id: str) -> str:
 
 def get_session_steps(session_id: str):
     """Return every step row across the session's sibling runs (typed)."""
-    from testerkit.analysis.steps_query import StepsQuery
 
     with StepsQuery() as q:
         return q.list_for_session(session_id)
@@ -1605,7 +1604,6 @@ def list_all_runs(
     (``phase`` / ``part`` / ``station`` / ``lot`` / ``outcome`` /
     ``since`` / ``until``) pass through to :meth:`RunsQuery.list_recent`.
     """
-    from testerkit.analysis.runs_query import RunsQuery
 
     with RunsQuery() as q:
         rows = q.list_recent(
@@ -1640,7 +1638,6 @@ def usage_stats_by(field: str) -> dict[str, dict[str, Any]]:
     name raises ``ValueError`` — a programming error, surfaced rather than
     silently masked as "no data" (the failure mode that hid the parts bug).
     """
-    from testerkit.analysis.runs_query import RunsQuery
 
     with RunsQuery() as q:
         rows = q.usage_stats(field)

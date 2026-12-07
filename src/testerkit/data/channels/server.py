@@ -88,6 +88,8 @@ def _make_query_hook(store: ChannelStore):  # type: ignore[no-untyped-def]
             kwargs["max_points"] = int(params["max_points"][0])
         if "last_n" in params:
             kwargs["last_n"] = int(params["last_n"][0])
+        if "sample_offset" in params:
+            kwargs["sample_offset"] = int(params["sample_offset"][0])
         if "start" in params:
             kwargs["start"] = ensure_utc(datetime.fromisoformat(params["start"][0]))
         if "end" in params:

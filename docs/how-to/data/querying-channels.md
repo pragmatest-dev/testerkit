@@ -12,9 +12,13 @@ A channel read through a fixture connection is one stream per wiring. Reading `v
 
 An instrument read and a `ctx.stream` of the same name are also two streams: the read carries the instrument role (and the connection's channel and pin, inside a `connections` iteration); a `ctx.stream` with no role carries none. `v_sense` read by `dmm` and streamed by the test therefore lists twice, once as `v_sense · dmm` and once as `v_sense`. `uut_pin=""` selects the one with no pin.
 
+A multi-site run writes each site's streams separately. Sites that write the same name and wiring in one session are one stream per site, each counting its own `sample_offset` from 0, so no site's samples are dropped. Add `site` to narrow to one site; an empty `site` selects the streams written outside a multi-site run. The site is its name when the fixture names its sites, else its index.
+
+A `channel://` link to one sample lists all three wiring fields, each empty when the stream has none (`channel://v_sense?session=…&sample_offset=3&instrument_role=&instrument_channel=&uut_pin=`), and `site` when the stream has one. A whole-channel link stays short. A sample link with none of the wiring fields was recorded before wiring existed: it opens the name's only stream in that session, and when the name has several streams the response says "this link predates wiring and matches N streams" and links to the name.
+
 A channel name cannot contain `~`: it separates the name from the wiring in the segment file name, and a name with one is rejected like a name with `/` or `..`.
 
-When a name matches more than one stream, the HTTP and MCP response lists them: `{"channel_id": "v_sense", "streams": [{"instrument_role": ..., "instrument_channel": ..., "uut_pin": ..., "data": [...]}, ...]}`. When one stream matches, the response keeps the single `data` list.
+When a name matches more than one stream, the HTTP and MCP response lists them: `{"channel_id": "v_sense", "streams": [{"instrument_role": ..., "instrument_channel": ..., "uut_pin": ..., "data": [...]}, ...]}`; a stream written by a site of a multi-site run also lists its `"site"`. When one stream matches, the response keeps the single `data` list.
 
 ## MCP Tool: `testerkit_channels`
 
@@ -128,6 +132,7 @@ client.close()
 | `instrument_role` | Only the stream read by this instrument role | `instrument_role=` | `?instrument_role=` |
 | `instrument_channel` | Only the stream read on this instrument channel | `instrument_channel=` | `?instrument_channel=` |
 | `uut_pin` | Only the stream wired to this UUT pin; empty for streams with no pin | `uut_pin=` | `?uut_pin=` |
+| `site` | Only the stream written by this site of a multi-site run; empty for streams outside one | `site=` | `?site=` |
 
 Filters apply in order: session → time range → last_n → max_points.
 

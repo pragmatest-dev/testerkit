@@ -316,7 +316,7 @@ characteristics:
 Inheritance rules:
 - **Header fields** (`name`, `description`, `revision`, `part_number`, `datasheet`, `schematic`, `driver`) — inherited when absent in the variant. A variant that inherits its base's `part_number` is chosen with `--uut-part-number` and `--uut-revision`, so give it its own `revision:` (or its own `part_number`).
 - **Entries** (`pins`, `characteristics`, `signal_groups`) — merge by name: an entry the variant names replaces the inherited entry whole, a new name is added, and `name: null` removes an inherited entry.
-- Any other key the variant states replaces the base's whole.
+- Any other key the variant states replaces the base's whole, and `key: null` clears an inherited key.
 - The id (the variant's file name) always comes from the variant.
 - A `base:` chain that loops back is an error naming the chain.
 

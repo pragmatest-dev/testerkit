@@ -199,7 +199,8 @@ def test_sample_link_names_the_full_wiring_and_loads_one_sample(tmp_path: Path) 
     assert "uut_pin=TP_A" in uri_a
     assert "sample_offset=0" in uri_a
     assert "sample_offset=0" in uri_b and "uut_pin=TP_B" in uri_b
-    assert "instrument_role" not in uri_none
+    # Y218 (103): an unwired sample link still lists all three fields, each empty.
+    assert uri_none.endswith("&sample_offset=0&instrument_role=&instrument_channel=&uut_pin=")
 
     # Three streams each hold a sample at offset 0; the index keeps all of them and
     # each link resolves to exactly its own.
@@ -224,7 +225,7 @@ def test_make_channel_uri_uses_the_wiring_query_params() -> None:
     )
     ticket = parse_channel_uri(uri)
     assert ticket.wiring == WiringFilter(
-        instrument_role="dmm", instrument_channel="2", uut_pin="TP1"
+        instrument_role="dmm", instrument_channel="2", uut_pin="TP1", site=""
     )
 
 

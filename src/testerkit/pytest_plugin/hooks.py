@@ -653,7 +653,11 @@ def _open_session_for_pytest(session) -> None:
     from testerkit.data.channels.store import ChannelStore
     from testerkit.data.data_dir import resolve_data_dir
     from testerkit.execution.session_scope import build_session_started, open_session
-    from testerkit.pytest_plugin.helpers import is_multi_site_worker, resolve_station_id
+    from testerkit.pytest_plugin.helpers import (
+        is_multi_site_worker,
+        resolve_station_id,
+        stream_site,
+    )
     from testerkit.store import load_project_config
 
     config = session.config
@@ -689,6 +693,7 @@ def _open_session_for_pytest(session) -> None:
         serve=True,
         event_log=scope.event_log,
         checkpoint_cadence=project.stream.resolve_cadence(project.session.idle_lease_seconds),
+        site=stream_site(),
     )
     scope.attach_channel_store(channel_store)
 
@@ -1475,7 +1480,7 @@ def _build_collected_items(
                 func_names.append("")
                 # A call skipped by its own `skip:` keeps that reason; a call whose steps are
                 # all skipped is SKIPPED with no message (the steps carry theirs, Y218 (91)).
-                call_skip = ref.group.skip or item.stash.get(_SKIP_REASON, None)
+                call_skip = ref.group.skip
                 if call_skip is None and ref.group.path not in runs_something:
                     call_skip = ""
                 calls[len(owners)] = (groups, position, call_skip)

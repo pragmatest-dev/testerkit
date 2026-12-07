@@ -957,7 +957,7 @@ def _sparse_definition_data(
     inherited: BaseModel | None,
     keyed_maps: tuple[str, ...],
     *,
-    exclude: Any = None,
+    exclude: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """What a ``base:`` file should hold: its own content updated with the model *new*.
 
@@ -971,15 +971,26 @@ def _sparse_definition_data(
     - A key in *keyed_maps* merges by entry name: an entry the file already held is
       rewritten, one it did not hold is written only when it differs from the base's, and
       an inherited entry the model no longer has is written ``name: null``.
+
+    An entry the file holds replaces the base's whole: a key inside it that the model no
+    longer has is dropped from the entry, and the base's value for that key does not flow in.
+
+    Raises:
+        ConfigError: *inherited* is ``None``; the file's ``base:`` names no definition.
     """
     own: dict[str, Any] = read_yaml(target_file) if target_file.exists() else {}
-    base_data = (
-        inherited.model_dump(exclude_none=True, exclude=exclude) if inherited is not None else {}
-    )
+    if inherited is None:
+        raise ConfigError(
+            file=target_file,
+            field="base",
+            problem=f"base {own.get('base') or new.get('base')!r} not found",
+            fix="name an existing definition in `base:`, or remove it",
+        )
+    base_data = inherited.model_dump(exclude_none=True, exclude=exclude)
     for key, value in new.items():
         if key in keyed_maps:
             continue
-        if key in own or inherited is None or value != base_data.get(key):
+        if key in own or value != base_data.get(key):
             own[key] = value
     for key in (*own, *base_data):
         if key in keyed_maps or key in new:
@@ -1019,17 +1030,21 @@ def _write_differences(
     *,
     key: str | None = None,
     keyed_maps: tuple[str, ...] = (),
-    based: bool = False,
+    base: Mapping[str, Any] | None = None,
     keyed: bool = False,
 ) -> None:
     """Set in *doc* only the keys where *new* differs from *current*; comments stay.
 
-    A key the file does not hold (an inherited role, a new key) is written whole. A key that
-    is gone is deleted from the file. When the file only inherits it, it is set to ``null``:
-    an entry removed from a keyed map (*keyed*, set for each of *keyed_maps* at the top level),
-    or a plain top-level key when the file builds on a ``base:`` (*based*), so the removal
-    survives a reload.
+    The same rules as :func:`_sparse_definition_data`. A key the file does not hold (an
+    inherited role, a new key) is written whole. A key that is gone is deleted from the file,
+    unless the *base* holds it: then it is set to ``null`` so the removal survives a reload (a
+    plain top-level key, or an entry of a keyed map: *keyed*, set for each of *keyed_maps*;
+    a keyed map emptied altogether removes each of its entries). A key inside an entry the
+    file holds is deleted: the entry replaces the base's whole.
     """
+    if key is None:
+        # A keyed map the model emptied removes its entries one by one, never as a whole.
+        new = {**{m: {} for m in keyed_maps if m in current and m not in new}, **new}
     for name, value in new.items():
         if name not in doc:
             if key is None and name in keyed_maps and isinstance(value, dict):
@@ -1047,7 +1062,15 @@ def _write_differences(
             continue
         held = doc[name]
         if isinstance(value, dict) and isinstance(held, CommentedMap) and isinstance(old, dict):
-            _write_differences(held, old, value, key=name, keyed=key is None and name in keyed_maps)
+            is_keyed = key is None and name in keyed_maps
+            _write_differences(
+                held,
+                old,
+                value,
+                key=name,
+                base=(base or {}).get(name) if is_keyed else None,
+                keyed=is_keyed,
+            )
         elif isinstance(held, str) and isinstance(value, str):
             # Keep the file's own quoting: plain stays plain, quoted stays quoted.
             doc[name] = type(held)(value) if isinstance(held, ScalarString) else value
@@ -1056,13 +1079,31 @@ def _write_differences(
     for name in current:
         if name in new:
             continue
+        inherited = (keyed or key is None) and (base or {}).get(name) is not None
         if name in doc:
-            if based and key is None:
+            if inherited:
                 doc[name] = None
             else:
                 del doc[name]
-        elif keyed or (based and key is None):
+        elif keyed or key is None:
             doc[name] = None
+
+
+def _base_facts(
+    base_ref: str | None, load_base: Callable[[str], BaseModel | None], path: Path
+) -> dict[str, Any] | None:
+    """The keys the definition a file builds on holds; ``None`` for a file with no ``base:``."""
+    if not base_ref:
+        return None
+    base = load_base(str(base_ref))
+    if base is None:
+        raise ConfigError(
+            file=path,
+            field="base",
+            problem=f"base {base_ref!r} not found",
+            fix="name an existing definition in `base:`, or remove it",
+        )
+    return _definition_facts(base)
 
 
 def _update_in_place(
@@ -1071,8 +1112,13 @@ def _update_in_place(
     new: BaseModel,
     loader: Callable[[Path], BaseModel],
     keyed_maps: tuple[str, ...],
+    load_base: Callable[[str], BaseModel | None],
 ) -> None:
-    """Write into *path* only what *new* changes from *current*; validate; undo if invalid."""
+    """Write into *path* only what *new* changes from *current*; validate; undo if invalid.
+
+    *load_base* loads the definition a ``base:`` names; a removal of something the base holds
+    is written ``null`` (see :func:`_write_differences`).
+    """
     original = path.read_text()
     ry = YAML()
     ry.preserve_quotes = True
@@ -1086,7 +1132,7 @@ def _update_in_place(
         _definition_facts(current),
         _definition_facts(new),
         keyed_maps=keyed_maps,
-        based=bool(doc.get("base")),
+        base=_base_facts(doc.get("base"), load_base, path),
     )
     buf = StringIO()
     ry.dump(doc, buf)
@@ -1112,7 +1158,14 @@ def update_station_in_place(
     hit = _unique_hit(get_station_paths(project_root), station.id, "station")
     if hit is None:
         return False
-    _update_in_place(hit, load_station(hit), station, load_station, _STATION_KEYED_MAPS)
+    _update_in_place(
+        hit,
+        load_station(hit),
+        station,
+        load_station,
+        _STATION_KEYED_MAPS,
+        lambda ref: get_station(ref, project_root=project_root),
+    )
     return True
 
 
@@ -1126,7 +1179,14 @@ def update_fixture_in_place(
     hit = _unique_hit(get_fixture_paths(project_root), fixture.id, "fixture")
     if hit is None:
         return False
-    _update_in_place(hit, load_fixture(hit), fixture, load_fixture, _FIXTURE_KEYED_MAPS)
+    _update_in_place(
+        hit,
+        load_fixture(hit),
+        fixture,
+        load_fixture,
+        _FIXTURE_KEYED_MAPS,
+        lambda ref: get_fixture(ref, project_root=project_root),
+    )
     return True
 
 

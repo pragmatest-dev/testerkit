@@ -32,7 +32,6 @@ appear as each site's run starts, and refresh every second.
 | Status | The same status chip the Results list shows (Running, Passed, Failed, ...), with an amber bell while that site waits on a prompt |
 | Step | The step in flight, or the last one that ended, with how many of the run's steps have ended |
 | Waiting for | The question that site is asking, with an **Answer** button that opens its dialog |
-| Started | When the site's run started |
 | Run | A link to that site's run in [Results](results/detail.md) |
 
 Before any site has started its run, the page says so and points at the Output tab; if the
@@ -49,7 +48,7 @@ one site; the choice is kept in the URL (`?site=`) so the view can be bookmarked
 | Tab | What it shows |
 |---|---|
 | Events | Streaming timeline of every event the launch has emitted so far, in chronological order, with a Site column, per-category filter chips (Session, Run, Test, Channel, File, Dialog, …) and expandable JSON rows. New rows append in real time as the sites emit events. |
-| Channels | Current channel readouts: a table of each channel's last value, its units and the time of its last update. Each row names the site whose run opened the channel. Channels are discovered from the launch's events; their live values come from the channel data stream, which is keyed by channel name and wiring, so sites that write the same name without distinct wiring share one stream. |
+| Channels | Current channel readouts: a table of each channel's last value, its units and the time of its last update. Each stream is one row, named by the site that wrote it: two sites that write the same name and wiring show two rows, each with its own value. Channels are discovered from the launch's events; their live values come from the channel data stream, and a row takes only the samples of its own stream. |
 | Streams | Live file streams the sites are writing — site, name, format, `OPEN` → `DONE` status, size, and a link to the captured artifact. |
 | Output | Tail of the test's captured output (stdout and stderr combined), last 100 lines, monospace on a dark background. |
 
@@ -63,7 +62,7 @@ of the sequence or a prompt a test asks for through a
 prompt renders as a modal on this page, and as the question in that site's row of the sites table: the message with a Cancel button
 and a confirm button (Confirm on a confirm prompt, OK otherwise), plus a radio list for a choice or an input field for text or a
 number; a number prompt asks again when the operator types something that is not a number. In a
-multi-site launch the modal is titled with the site it asks for, and every site's question is listed in the table whether or not the modal is open. **Answer** reopens a modal that was dismissed. The same
+multi-site launch the modal is titled with the site it asks for, and every site's question is listed in the table whether or not the modal is open. Prompts are matched to the launch by its session, so a prompt a site asks before its run exists is shown too, and a line above the table names it until the site's row appears. **Answer** opens that site's question, also after the modal was dismissed. The same
 session is also pushed to the
 [ACTIVE TESTS sidebar block](../../how-to/overview/operator-ui-tour.md#active-tests-dynamic)
 so an operator on any other page sees an amber row reading
@@ -95,8 +94,8 @@ For prompt-design guidance, see
   jump to the [Results detail](results/detail.md) page for that
   run.
 
-The page stops streaming when the run ends; it doesn't poll for
-new runs.
+The page stops streaming when the run ends. The sites table keeps refreshing
+every second while the page is open.
 
 ## On stream errors
 

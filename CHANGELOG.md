@@ -12,6 +12,20 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Added
 
+- A stream is its producer plus its signal (Y218 (104)): in a multi-site launch the site (its name,
+  else its index) is part of a stream's identity, so sites that write the same name and wiring in
+  one session are separate streams, each counting its own `sample_offset` from 0, where before the
+  second site's samples were dropped as duplicates. The site is one more input to the 8-hex wiring
+  tag, empty outside multi-site launches, so every other stream keeps its tag, file name and link.
+  Links, filters and `ChannelDescriptor` / `ChannelStarted` / `ChannelEnded` gain an optional
+  `site` (`?site=` on `/api/channels` and the channel pages, `site=` on `channels.query` and
+  `testerkit_channels`); the registry gains a `site` column, so the channels index rebuilds. The
+  live page's Channels tab shows one row per site and stream.
+- Workers of a launched multi-site run carry the launch session (Y218 (84), (97)): the orchestrator
+  takes its session id from `_TESTERKIT_SESSION_ID`, so every site's prompts reach the launcher's
+  queue, which refused them before. Dialogs carry `launch_session`; the live page matches prompts
+  to the launch by it, shows a prompt asked before its run exists, and **Answer** opens that site's
+  question.
 - An AI agent answers the prompts of a run it started (Y218 (82)-(86)). The MCP server hosts the
   prompt queue of its own runs (the `/api/dialogs` routes on `127.0.0.1`, on a port the operating
   system picks, opened at the first `testerkit_run`); `testerkit serve` hosts the queue of the
@@ -41,6 +55,16 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- Live page and saves, review fixes of the launch page (Y218 (97)): `/live/<id>?site=<name>` opens
+  (the Site filter is set from the link, and hidden with the Site column when the launch has one
+  site); the Channels and Streams rows relabel their Site when it becomes known; the sites table
+  counts a retried step once and a step skipped before it ran as done, and shows the Run link on
+  the run's own id; the per-site results links appear for a launch opened from a run id once every
+  site's run has ended. The in-place save of a station or fixture (CLI) follows the same rules as
+  the UI save: a removal of something the base holds is written `null` (an emptied `connections` or
+  `instruments` map one `null` per entry), and one the base does not hold is deleted; saving a file
+  whose `base:` names no definition is refused. A call whose steps were all skipped carries no
+  message even when its first step was narrowed out at collection.
 - A run's prompt queue is its launcher's: the `http://localhost:8000` default for
   `TESTERKIT_API_URL` is removed. `testerkit serve` and the MCP server set it for their own
   process, and a queue accepts only prompts of runs it launched, matched by the launch session
@@ -63,8 +87,8 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
   inherited values into the child fixture.
 - The instrument edit page (`/instruments/<type>/edit`) and its Edit button are removed until the editor
   release: it edited fields the definition lacks and its save rebuilt the definition from seven
-  fields. Edit instruments in their YAML, through MCP or the CLI. Creating an instrument opens its
-  detail page.
+  fields. Edit instruments in their YAML; `testerkit instrument new` scaffolds one (Y218 (93), (105)).
+  Creating an instrument opens its detail page.
 - Definition lists are the single-fetch body (breaking). `GET /parts`, `/stations`, `/fixtures`,
   `/instruments`, the MCP list tools and `--json` of the CLI list commands return each entry as
   `GET /<kind>/{id}` does (merged values and `files`); `base`, `connection_count` and
@@ -93,9 +117,12 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
   `(name, instrument_role, instrument_channel, uut_pin, session, sample_offset)`.
   - A `channel://` link to one sample names the stream's whole wiring (`instrument_role`,
     `instrument_channel`, `uut_pin`, each when the stream has it) and resolves to exactly that
-    sample. A sample link lists all three fields (an empty value for a field the stream has none
-    of); a sample link with none of them (one recorded before this release) means the unwired
-    stream. Checkpoint links carry the wiring too, and so do the links that name a stream without
+    sample. A sample link always lists all three fields (an empty value for a field the stream has
+    none of), so an unwired link matches the unwired stream exactly; a whole-channel link stays
+    short. A sample link with none of them (recorded before wiring existed) resolves to the name's
+    only stream in that session; when the name has several, reading it returns "this link predates
+    wiring and matches N streams" with a link to the name (Y218 (92), (103)). Sample links now
+    resolve through the channels daemon client too (`ChannelClient.query` takes `sample_offset`). Checkpoint links carry the wiring too, and so do the links that name a stream without
     pinning one sample (`write_many` of several samples, a sink's `uri`, a row link at one pin): they
     now carry `instrument_role` and `instrument_channel` beside `uut_pin`. A row that read one name
     through several pins still links the name alone. The index's window dedup keys by stream.

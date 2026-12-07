@@ -24,6 +24,9 @@ class Dialog(BaseModel):
     title: str
     message: str
     run_id: str | None = None  # Associated test run
+    # The launch session of the run asking (every site of a launch shares it): known before
+    # the run exists, so a prompt asked at session start can still be found (Y218 (84), (97)).
+    launch_session: str | None = None
     step_name: str | None = None  # Associated test step
     timeout_seconds: float | None = None  # Auto-dismiss after timeout
     blocking: bool = True  # Whether test waits for response

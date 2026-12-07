@@ -215,6 +215,7 @@ class ChannelStore:
         index: bool = False,
         station_hostname: str | None = None,
         checkpoint_cadence: float | None = None,
+        site: str = "",
     ) -> None:
         # Parent-only convention — caller passes the results parent
         # (containing ``runs/``, ``channels/``, ``events/`` …); the
@@ -226,6 +227,10 @@ class ChannelStore:
         # host — resolve it here rather than depending on a station config (which
         # not every producer path has). Tests may pass an explicit value.
         self._station_hostname = station_hostname or socket.gethostname()
+        # The producing site of a multi-site launch (its name, else its index), "" in every
+        # other session. Every stream this store writes carries it as part of its identity:
+        # a stream is its producer (session + site) plus its signal (Y218 (104)).
+        self._site = site
         # Producer-local data options (testerkit.yaml ``channels:``). An explicit
         # ``flush_threshold`` overrides ``options.writer_flush_threshold`` — the
         # one knob with a direct shortcut, since it's the dominant test lever.
@@ -473,7 +478,7 @@ class ChannelStore:
         silently ignored. Before the first write (declare-only), the type/unit
         are still open — the first write fills them in.
         """
-        key = stream_key(channel_id, instrument_role, instrument_channel, uut_pin)
+        key = stream_key(channel_id, instrument_role, instrument_channel, uut_pin, self._site)
         existing = self._registry.get(key)
         if existing is not None:
             # Type is the more egregious conflict (a shape mismatch can't be
@@ -509,6 +514,7 @@ class ChannelStore:
             instrument_resource_name=instrument_resource_name or None,
             instrument_channel=instrument_channel or None,
             uut_pin=uut_pin or None,
+            site=self._site,
             attributes=dict(attributes) if attributes else {},
             first_seen=now or datetime.now(UTC),
             hostname=self._station_hostname,
@@ -527,6 +533,7 @@ class ChannelStore:
                     instrument_resource_name=instrument_resource_name or None,
                     instrument_channel=instrument_channel or None,
                     uut_pin=uut_pin or None,
+                    site=self._site or None,
                 )
             )
             self._last_spine_emit = now or datetime.now(UTC)
@@ -702,7 +709,7 @@ class ChannelStore:
         """
         if not samples:
             return stream_uri(
-                stream_key(channel_id, instrument_role, instrument_channel, uut_pin),
+                stream_key(channel_id, instrument_role, instrument_channel, uut_pin, self._site),
                 str(self._session_id),
             )
 
@@ -775,7 +782,7 @@ class ChannelStore:
         """
         if not values:
             return stream_uri(
-                stream_key(channel_id, instrument_role, instrument_channel, uut_pin),
+                stream_key(channel_id, instrument_role, instrument_channel, uut_pin, self._site),
                 str(self._session_id),
             )
         if "/" in channel_id or "\\" in channel_id or ".." in channel_id or "~" in channel_id:
@@ -1220,11 +1227,10 @@ class ChannelStore:
                 (first/last/min/max per time bucket). Keeps shape and
                 single-sample spikes; never smooths. Applied after all other
                 filters. Stored data is never reduced.
-            sample_offset: Internal cursor — pin the result to the one row at
-                this sample_offset (used by materialization to follow a
-                single-sample ticket). NOT exposed on the public
-                ``channels.query`` verb; ``sample_offset`` stays a store-internal
-                addressing cursor.
+            sample_offset: Pin the result to the row at this sample_offset of each
+                matching stream (used by materialization to follow a single-sample
+                link, in-process and through the daemon client). NOT exposed on the
+                public ``channels.query`` verb.
             wiring: Which of the name's streams to read (``None`` = all of them);
                 see :class:`WiringFilter`. Several matching streams are merged in
                 time order.
@@ -1506,6 +1512,11 @@ class ChannelStore:
         return self._push_relay.dropped if self._push_relay is not None else 0
 
     @property
+    def site(self) -> str:
+        """The producing site of a multi-site launch this store writes for, ``""`` elsewhere."""
+        return self._site
+
+    @property
     def session_id(self) -> UUID:
         """The session this store writes channels under."""
         return self._session_id
@@ -1538,6 +1549,7 @@ class ChannelStore:
                         session_id=self._session_id,
                         run_id=self._channel_run_ids.get(key),
                         channel_id=key.channel_id,
+                        site=key.site or None,
                         reason="session_ended",
                     )
                 )

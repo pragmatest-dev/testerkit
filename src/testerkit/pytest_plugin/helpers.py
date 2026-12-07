@@ -29,7 +29,12 @@ from testerkit.copies import (
     choose_station,
 )
 from testerkit.execution import _git
-from testerkit.execution._state import get_active_profile, get_active_profile_name
+from testerkit.execution._state import (
+    get_active_profile,
+    get_active_profile_name,
+    get_current_site_index,
+    get_current_site_name,
+)
 from testerkit.execution.profiles import (
     load_project_defaults,
     mock_instruments_default,
@@ -1040,6 +1045,15 @@ def mocks_active(config: pytest.Config) -> bool:
 def is_multi_site_worker() -> bool:
     """Return True when this process is one of N>1 workers in a multi-site run."""
     return is_worker_mode() and int(os.environ.get("_TESTERKIT_SITE_COUNT", "1")) > 1
+
+
+def stream_site() -> str:
+    """The site this process's channel streams carry (Y218 (104)): the site's name when the
+    fixture names its sites, else its index, in a multi-site launch's worker; ``""`` in every
+    other process (plain pytest, a single-site run, an interactive ``connect()`` session)."""
+    if not is_multi_site_worker():
+        return ""
+    return get_current_site_name() or str(get_current_site_index())
 
 
 def identity_prompts_allowed(config: pytest.Config) -> bool:

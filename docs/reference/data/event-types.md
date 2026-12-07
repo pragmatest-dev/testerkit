@@ -462,6 +462,7 @@ A stream received its first sample in this session.
 | `instrument_resource_name` | `str \| None` | `None` |
 | `instrument_channel` | `str \| None` | `None` |
 | `uut_pin` | `str \| None` | `None` |
+| `site` | `str \| None` | `None` |
 
 ### `channel.ended` — `ChannelEnded`
 
@@ -470,6 +471,7 @@ A channel was sealed for this session.
 | Field | Type | Default |
 |---|---|---|
 | `channel_id` | `str` | *required* |
+| `site` | `str \| None` | `None` |
 | `reason` | `str` | *required* |
 
 ### `channel.checkpoint` — `ChannelCheckpoint`

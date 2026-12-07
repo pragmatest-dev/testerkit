@@ -78,7 +78,7 @@ instruments:
     resource_name: "GPIB0::7::INSTR"
 ```
 
-`bench_hv` inherits everything `bench_01` states and changes only what it writes. A role with the same name replaces the inherited role whole. A new role name adds one: `bench_hv` above is `bench_01` plus an `hv_psu`. `psu: null` removes the inherited `psu`. Plain keys such as `location` replace the base's value. A chain of bases is allowed; a chain that loops back to itself fails the load and names the chain.
+`bench_hv` inherits everything `bench_01` states and changes only what it writes. A role with the same name replaces the inherited role whole. A new role name adds one: `bench_hv` above is `bench_01` plus an `hv_psu`. `psu: null` removes the inherited `psu`. Plain keys such as `location` replace the base's value, and `location: null` clears it. A chain of bases is allowed; a chain that loops back to itself fails the load and names the chain.
 
 `base:` links designs. A second physical bench of the same design is not a variant, and `base:` is not how to write it: it is a [station asset](#definition-and-asset).
 

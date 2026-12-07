@@ -76,7 +76,10 @@ class TestChannelUri:
     def test_make_and_parse_roundtrip_with_offset(self):
         uri = make_channel_uri("scope.ch1.waveform", "abc123", sample_offset=7)
         # session stays first so the runs-index session regex keeps working.
-        assert uri == "channel://scope.ch1.waveform?session=abc123&sample_offset=7"
+        assert uri == (
+            "channel://scope.ch1.waveform?session=abc123&sample_offset=7"
+            "&instrument_role=&instrument_channel=&uut_pin="
+        )
         ticket = parse_channel_uri(uri)
         assert ticket.channel_id == "scope.ch1.waveform"
         assert ticket.session_id == "abc123"

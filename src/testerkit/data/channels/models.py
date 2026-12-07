@@ -23,21 +23,26 @@ from testerkit.data.schema_versions import CURRENT_SCHEMA_VERSION, SchemaStore
 
 
 class StreamKey(NamedTuple):
-    """A stream's identity: the channel name plus its wiring (Y218 (22), (56)).
+    """A stream's identity: its signal (the channel name plus its wiring) and its
+    producer's site (Y218 (22), (56), (104)).
 
-    Absent wiring values are ``""``. Build one with :func:`stream_key` (the single
-    normalisation) or ``ChannelDescriptor.stream_key``.
+    ``site`` is the producing site of a multi-site launch (the site's name, else its
+    index) and ``""`` everywhere else. Absent values are ``""``. Build one with
+    :func:`stream_key` (the single normalisation) or ``ChannelDescriptor.stream_key``.
     """
 
     channel_id: str
     instrument_role: str = ""
     instrument_channel: str = ""
     uut_pin: str = ""
+    site: str = ""
 
     @property
     def tag(self) -> str:
         """The wiring tag (``""`` when unwired) — what the index stores per sample."""
-        return wiring_tag(self.instrument_role, self.instrument_channel, self.uut_pin) or ""
+        return (
+            wiring_tag(self.instrument_role, self.instrument_channel, self.uut_pin, self.site) or ""
+        )
 
 
 def stream_key(
@@ -45,9 +50,12 @@ def stream_key(
     instrument_role: str | None,
     instrument_channel: str | None,
     uut_pin: str | None,
+    site: str | None = None,
 ) -> StreamKey:
-    """The stream key: the channel name plus its wiring, absent values as ``""``."""
-    return StreamKey(channel_id, instrument_role or "", instrument_channel or "", uut_pin or "")
+    """The stream key: the channel name plus its wiring and site, absent values as ``""``."""
+    return StreamKey(
+        channel_id, instrument_role or "", instrument_channel or "", uut_pin or "", site or ""
+    )
 
 
 @lru_cache(maxsize=4096)
@@ -55,14 +63,20 @@ def wiring_tag(
     instrument_role: str | None,
     instrument_channel: str | None,
     uut_pin: str | None,
+    site: str | None = None,
 ) -> str | None:
     """Eight hex characters identifying a wiring; ``None`` when unwired.
 
+    ``site`` is one more input, empty outside a multi-site launch: with no site the tag is
+    exactly what the three wiring fields alone give, so streams outside a multi-site launch
+    keep their tags, file names and links (Y218 (104)).
+
     Cached: the tag is a pure function of the wiring and is read on the write path.
     """
-    if not (instrument_role or instrument_channel or uut_pin):
+    if not (instrument_role or instrument_channel or uut_pin or site):
         return None
-    joined = "\x1f".join((instrument_role or "", instrument_channel or "", uut_pin or ""))
+    parts = (instrument_role or "", instrument_channel or "", uut_pin or "")
+    joined = "\x1f".join((*parts, site) if site else parts)
     return hashlib.sha256(joined.encode("utf-8")).hexdigest()[:8]
 
 
@@ -79,6 +93,7 @@ class WiringFilter(BaseModel, frozen=True):
     instrument_role: str | None = None
     instrument_channel: str | None = None
     uut_pin: str | None = None
+    site: str | None = None
 
     @classmethod
     def from_descriptor(cls, desc: ChannelDescriptor) -> WiringFilter:
@@ -92,6 +107,7 @@ class WiringFilter(BaseModel, frozen=True):
             instrument_role=key.instrument_role,
             instrument_channel=key.instrument_channel,
             uut_pin=key.uut_pin,
+            site=key.site,
         )
 
     @property
@@ -101,6 +117,7 @@ class WiringFilter(BaseModel, frozen=True):
             self.instrument_role is None
             and self.instrument_channel is None
             and self.uut_pin is None
+            and self.site is None
         )
 
     def matches(self, target: StreamKey | ChannelDescriptor) -> bool:
@@ -110,13 +127,13 @@ class WiringFilter(BaseModel, frozen=True):
             want is None or want == have
             for want, have in zip(
                 self._fields(),
-                (key.instrument_role, key.instrument_channel, key.uut_pin),
+                (key.instrument_role, key.instrument_channel, key.uut_pin, key.site),
                 strict=True,
             )
         )
 
-    def _fields(self) -> tuple[str | None, str | None, str | None]:
-        return (self.instrument_role, self.instrument_channel, self.uut_pin)
+    def _fields(self) -> tuple[str | None, str | None, str | None, str | None]:
+        return (self.instrument_role, self.instrument_channel, self.uut_pin, self.site)
 
     def to_query_params(self) -> dict[str, str]:
         """The set fields as query parameters (``""`` is kept: it means "none")."""
@@ -194,10 +211,13 @@ class ChannelDescriptor(BaseModel):
     # does (Y169): the instrument channel it reads and the UUT pin it is wired to.
     instrument_channel: str | None = None
     uut_pin: str | None = None
+    # The producing site of a multi-site launch (its name, else its index); "" elsewhere
+    # (Y218 (104)): the site is part of the stream's identity, like the wiring.
+    site: str = ""
     unit: str | None = None
     # Producing session's host + id, stamped at registration. The registry keys
     # identity on the channel name plus its wiring (instrument_role,
-    # instrument_channel, uut_pin), per session.
+    # instrument_channel, uut_pin) and site, per session.
     hostname: str = ""
     session_id: str = ""
     # Channel-level metadata bag. Renamed from ``properties`` to
@@ -211,7 +231,11 @@ class ChannelDescriptor(BaseModel):
     def stream_key(self) -> StreamKey:
         """This descriptor's stream identity: the name plus its wiring."""
         return stream_key(
-            self.channel_id, self.instrument_role, self.instrument_channel, self.uut_pin
+            self.channel_id,
+            self.instrument_role,
+            self.instrument_channel,
+            self.uut_pin,
+            self.site,
         )
 
 
@@ -236,6 +260,7 @@ class ChannelStreamData(BaseModel):
     instrument_role: str = ""
     instrument_channel: str = ""
     uut_pin: str = ""
+    site: str = ""
     data: list[dict[str, Any]] = Field(default_factory=list)
 
 
@@ -262,6 +287,8 @@ class ChannelQueryResult(BaseModel):
                     "instrument_role": st.instrument_role,
                     "instrument_channel": st.instrument_channel,
                     "uut_pin": st.uut_pin,
+                    # Only a stream of a multi-site launch has a site.
+                    **({"site": st.site} if st.site else {}),
                     "data": st.data,
                 }
                 for st in self.streams

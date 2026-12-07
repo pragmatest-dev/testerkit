@@ -732,6 +732,7 @@ def create_mcp_server() -> FastMCP:
         instrument_role: str | None = None,
         instrument_channel: str | None = None,
         uut_pin: str | None = None,
+        site: str | None = None,
     ) -> dict[str, Any] | ToolResult:
         """Query channel data from the streaming channel store.
 
@@ -744,6 +745,8 @@ def create_mcp_server() -> FastMCP:
             instrument_role: Only the stream read by this instrument role.
             instrument_channel: Only the stream read on this instrument channel.
             uut_pin: Only the stream wired to this UUT pin; "" for streams with no pin.
+            site: Only the stream written by this site of a multi-site launch; "" for
+                streams outside one.
         """
         return _marked(
             channels_tool(
@@ -755,6 +758,7 @@ def create_mcp_server() -> FastMCP:
                 instrument_role,
                 instrument_channel,
                 uut_pin,
+                site,
             )
         )
 

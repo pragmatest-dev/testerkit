@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import urllib.parse
 from collections.abc import Callable
+from typing import Any
 from uuid import UUID
 
 from nicegui import ui
@@ -58,7 +59,7 @@ def create_file_streams_panel(
     # file_id → (status_label, size_label, link_container)
     stream_rows: dict[str, tuple[ui.label, ui.label, ui.row]] = {}
     # file_id → (the row, the event that opened it), for the site filter
-    lines: dict[str, tuple[ui.row, dict]] = {}
+    lines: dict[str, tuple[ui.row, ui.label | None, dict[str, Any]]] = {}
 
     container = ui.column().classes("w-full gap-2")
 
@@ -100,10 +101,13 @@ def create_file_streams_panel(
             with ui.row().classes(
                 "w-full px-3 py-1.5 border-b border-slate-100 items-center"
             ) as line:
-                if scope is not None:
+                site_lbl = (
                     ui.label(scope.site_of(evt) or "—").classes(
                         "w-16 text-sm font-semibold text-slate-600"
                     )
+                    if scope is not None
+                    else None
+                )
                 ui.label(name).classes("w-1/4 text-sm font-mono text-slate-700")
                 ui.label(fmt).classes("w-1/6 text-xs text-slate-500 font-mono")
                 status_lbl = ui.label("OPEN").classes(_STATUS_OPEN_CLS)
@@ -114,7 +118,7 @@ def create_file_streams_panel(
                 ui.label(opened_at).classes("w-1/6 text-xs text-slate-400")
                 link_container = ui.row().classes("w-auto items-center")
         stream_rows[sid] = (status_lbl, size_lbl, link_container)
-        lines[sid] = (line, evt)
+        lines[sid] = (line, site_lbl, evt)
         line.set_visibility(scope is None or scope.shows(evt))
 
     def _on_ended(evt: dict) -> None:
@@ -143,8 +147,10 @@ def create_file_streams_panel(
                 )
 
     def _apply_site_filter() -> None:
-        for line, evt in lines.values():
+        for line, site_lbl, evt in lines.values():
             line.set_visibility(scope is None or scope.shows(evt))
+            if scope is not None and site_lbl is not None:
+                site_lbl.set_text(scope.site_of(evt) or "—")
 
     if scope is not None:
         scope.on_change(_apply_site_filter)

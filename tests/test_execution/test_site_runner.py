@@ -1,12 +1,14 @@
 """Tests for subprocess-based parallel site execution."""
 
+import json
 import sys
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
 
 from testerkit.data.models import UUT
-from testerkit.execution.site_runner import SiteRunner
+from testerkit.execution.site_runner import SiteRunner, orchestrator_session_id
 from testerkit.execution.sites import ResolvedSite
 
 
@@ -23,6 +25,37 @@ def _make_uuts() -> dict[int, UUT]:
         0: UUT(serial="SN001"),
         1: UUT(serial="SN002"),
     }
+
+
+class TestWorkersCarryTheLaunchSession:
+    """Y218 (84), (97): every site's worker has the session the launcher gave the run."""
+
+    def test_workers_inherit_the_launch_session(self, monkeypatch):
+        launch = uuid4()
+        monkeypatch.setenv("_TESTERKIT_SESSION_ID", str(launch))
+        fake_session = SimpleNamespace(stash={})
+        session_id = orchestrator_session_id(fake_session)
+        assert session_id == launch
+
+        runner = SiteRunner(_make_sites(), _make_uuts(), session_id=session_id)
+        script = "import os, json; print(json.dumps(os.environ.get('_TESTERKIT_SESSION_ID')))"
+        results = runner.run([sys.executable, "-c", script], sync=False)
+        for site_index in (0, 1):
+            assert json.loads(results[site_index].output_lines[0]) == str(launch)
+
+    def test_without_a_launcher_the_stashed_session_is_used(self, monkeypatch):
+        from testerkit.pytest_plugin.helpers import SESSION_ID_KEY
+
+        monkeypatch.delenv("_TESTERKIT_SESSION_ID", raising=False)
+        stashed = uuid4()
+        fake_session = SimpleNamespace(stash={SESSION_ID_KEY: stashed})
+        fake_session.stash = _Stash({SESSION_ID_KEY: stashed})
+        assert orchestrator_session_id(fake_session) == stashed
+
+
+class _Stash(dict):
+    def get(self, key, default=None):
+        return super().get(key, default)
 
 
 class TestSiteRunnerExecution:

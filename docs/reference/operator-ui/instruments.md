@@ -89,7 +89,7 @@ automatically:
 A form for creating a new catalog type. Sets type, name and
 description (the icon selector only changes the preview); the new definition
 starts with manufacturer `User`, the name as its model and no capabilities. After creation,
-the page opens the new type's detail page. Add capabilities by editing the definition's YAML file in `instruments/`, or through the MCP tools or the CLI; the operator UI has no instrument editor.
+the page opens the new type's detail page. Add capabilities by editing the definition's YAML file in `instruments/`; `testerkit instrument new` scaffolds a definition. The operator UI has no instrument editor.
 
 ## Underlying data
 

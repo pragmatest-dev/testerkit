@@ -1222,6 +1222,7 @@ Which of a name's streams a read selects, by wiring.
 | `instrument_role` | `str \| None` | `None` |
 | `instrument_channel` | `str \| None` | `None` |
 | `uut_pin` | `str \| None` | `None` |
+| `site` | `str \| None` | `None` |
 
 #### `ChannelDescriptor` {#model-channeldescriptor}
 
@@ -1235,6 +1236,7 @@ Metadata for a single channel, written once when first seen.
 | `instrument_resource_name` | `str \| None` | `None` |
 | `instrument_channel` | `str \| None` | `None` |
 | `uut_pin` | `str \| None` | `None` |
+| `site` | `str` | `''` |
 | `unit` | `str \| None` | `None` |
 | `hostname` | `str` | `''` |
 | `session_id` | `str` | `''` |
@@ -1263,6 +1265,7 @@ A stream's descriptor plus its ``recent`` block — one row of ``/channels``.
 | `instrument_resource_name` | `str \| None` | `None` |
 | `instrument_channel` | `str \| None` | `None` |
 | `uut_pin` | `str \| None` | `None` |
+| `site` | `str` | `''` |
 | `unit` | `str \| None` | `None` |
 | `hostname` | `str` | `''` |
 | `session_id` | `str` | `''` |
@@ -1279,6 +1282,7 @@ One stream's rows in a multi-stream query result.
 | `instrument_role` | `str` | `''` |
 | `instrument_channel` | `str` | `''` |
 | `uut_pin` | `str` | `''` |
+| `site` | `str` | `''` |
 | `data` | `list[dict[str, Any]]` | `[]` |
 
 #### `ChannelQueryResult` {#model-channelqueryresult}

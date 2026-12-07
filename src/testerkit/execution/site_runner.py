@@ -860,6 +860,22 @@ def _run_subprocess_mode(
             disconnect(driver, role)
 
 
+def orchestrator_session_id(session) -> UUID:
+    """The session id the workers share: the launch session when a launcher set one, else the
+    session this process opened at start, else the open run's, else a new one. Workers inherit
+    it, so every site of a launch carries the launch session (Y218 (84), (97))."""
+    from testerkit.pytest_plugin.helpers import SESSION_ID_KEY
+
+    launched = os.environ.get("_TESTERKIT_SESSION_ID")
+    if launched:
+        return UUID(launched)
+    stashed = session.stash.get(SESSION_ID_KEY, None)
+    if stashed is not None:
+        return stashed
+    current_run_scope = get_current_run_scope()
+    return current_run_scope.test_run.session_id if current_run_scope else uuid4()
+
+
 def run_multi_site_session(
     session,
     station_config=None,
@@ -906,8 +922,7 @@ def run_multi_site_session(
     )
     uuts = {site.site_index: provider.get_uut(site.site_index) for site in sites}
 
-    current_run_scope = get_current_run_scope()
-    session_id = current_run_scope.test_run.session_id if current_run_scope else uuid4()
+    session_id = orchestrator_session_id(session)
 
     project_config = load_project_config()
 

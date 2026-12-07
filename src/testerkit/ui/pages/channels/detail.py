@@ -52,12 +52,14 @@ def channel_detail_page(
     instrument_role: str | None = None,
     instrument_channel: str | None = None,
     uut_pin: str | None = None,
+    site: str | None = None,
 ) -> None:
     """Single-channel browser with a chart and a raw-data tab.
 
-    A name read through several wirings is several streams. The wiring filters
-    (``instrument_role``, ``instrument_channel``, ``uut_pin``) narrow the page to
-    one; with more than one stream left, the chart draws one series per stream.
+    A name read through several wirings (or by several sites of a launch) is several
+    streams. The filters (``instrument_role``, ``instrument_channel``, ``uut_pin``,
+    ``site``) narrow the page to one; with more than one stream left, the chart draws one
+    series per stream.
 
     Filter state is mirrored into the URL via ``history.replaceState``
     so a deep link reopens the same view. Same pattern as
@@ -67,6 +69,7 @@ def channel_detail_page(
         instrument_role=instrument_role,
         instrument_channel=instrument_channel,
         uut_pin=uut_pin,
+        site=site,
     )
     named = [d for d in list_channels() if d.channel_id == channel_id]
     streams = [d for d in named if wiring.matches(d)]
@@ -284,7 +287,11 @@ def channel_detail_page(
                 per_stream = [
                     (
                         channel_stream_label(
-                            channel_id, st.instrument_role, st.instrument_channel, st.uut_pin
+                            channel_id,
+                            st.instrument_role,
+                            st.instrument_channel,
+                            st.uut_pin,
+                            st.site,
                         ),
                         st.data,
                     )
@@ -297,7 +304,11 @@ def channel_detail_page(
                 series_by_tag.clear()
                 for i, st in enumerate(result.streams):
                     key = stream_key(
-                        channel_id, st.instrument_role, st.instrument_channel, st.uut_pin
+                        channel_id,
+                        st.instrument_role,
+                        st.instrument_channel,
+                        st.uut_pin,
+                        st.site,
                     )
                     series_by_tag[key.tag] = i
                 drawn_through[0] = datetime.now(UTC)
@@ -571,6 +582,8 @@ def _render_descriptor_card(descriptor: ChannelDescriptor) -> None:
                     info_field("Instrument channel", descriptor.instrument_channel)
                 if descriptor.uut_pin:
                     info_field("UUT pin", descriptor.uut_pin)
+                if descriptor.site:
+                    info_field("Site", descriptor.site)
                 info_field("Units", descriptor.unit or "")
                 info_field("First seen", format_datetime(descriptor.first_seen))
                 attrs = descriptor.attributes

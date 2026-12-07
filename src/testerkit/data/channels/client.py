@@ -164,6 +164,7 @@ class ChannelClient:
         end: datetime | None = None,
         max_points: int | None = None,
         last_n: int | None = None,
+        sample_offset: int | None = None,
         wiring: WiringFilter | None = None,
         keep_wiring: bool = False,
     ) -> pa.Table:
@@ -176,6 +177,8 @@ class ChannelClient:
             end: Filter rows before this time (zoom window end).
             max_points: Downsample to at most this many rows (M4).
             last_n: Return only the last N rows.
+            sample_offset: Return only the row at this ``sample_offset`` of each
+                matching stream (what a single-sample link points at).
             wiring: Which of the name's streams to read (``None`` = all of them);
                 see :class:`WiringFilter`.
             keep_wiring: Keep each row's ``wiring`` tag column (the stream it
@@ -193,6 +196,8 @@ class ChannelClient:
             params.append(f"max_points={max_points}")
         if last_n is not None:
             params.append(f"last_n={last_n}")
+        if sample_offset is not None:
+            params.append(f"sample_offset={sample_offset}")
         if wiring is not None:
             params.extend(
                 f"{name}={quote(value)}" for name, value in wiring.to_query_params().items()

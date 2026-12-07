@@ -1,43 +1,48 @@
 """Dialog components for operator interactions."""
 
-from collections.abc import Callable, Collection
+from collections.abc import Callable
+from typing import Any
 
 from nicegui import ui
 
 from testerkit.api.dialogs import Dialog, DialogResponse, DialogType, get_dialog_manager
 
 
-def create_dialog_container(
-    run_ids: str | Callable[[], Collection[str]] | None = None,
-) -> Callable[[str], None]:
+def create_dialog_container(launch_session: str | None = None) -> Callable[[str], None]:
     """Create a container for operator dialogs.
 
     This sets up a timer that polls for pending dialogs and displays them.
     Uses in-process DialogManager directly (same process as server).
 
-    *run_ids* is the run whose dialogs show, or a function giving the runs whose dialogs show
-    now (a launch's sites); ``None`` shows every pending dialog. Returns a function that
-    opens the pending dialog with a given id again, for an operator who dismissed it.
+    *launch_session* is the launch whose dialogs show: every site of a launch shares its
+    session, and a prompt asked before its run exists already carries it. ``None`` shows
+    every pending dialog. Returns a function that shows the pending dialog with a given id,
+    for an operator who dismissed it or who answers a site other than the first waiting.
     """
 
     dialog_container = ui.column().classes("hidden")
-    state = {"current_dialog_id": None, "choice": 0, "input": ""}
+    state: dict[str, Any] = {"current_dialog_id": None, "wanted_id": None, "choice": 0, "input": ""}
 
     def pending() -> list[Dialog]:
         manager = get_dialog_manager()
-        if run_ids is None:
-            return manager.get_pending_dialogs()
-        wanted = {run_ids} if isinstance(run_ids, str) else set(run_ids())
-        return [d for d in manager.get_pending_dialogs() if d.run_id in wanted]
+        dialogs = manager.get_pending_dialogs()
+        if launch_session is None:
+            return dialogs
+        return [d for d in dialogs if d.launch_session == launch_session]
 
     def reopen(dialog_id: str) -> None:
-        if state["current_dialog_id"] == dialog_id:
-            state["current_dialog_id"] = None  # the next poll draws it again
+        state["wanted_id"] = dialog_id
+        state["current_dialog_id"] = None  # the next poll draws it again
 
     def check_dialogs():
         manager = get_dialog_manager()
         dialogs = pending()
-        dialog = dialogs[0] if dialogs else None
+        # The dialog an operator asked for (the Answer button), else the first waiting.
+        dialog = next((d for d in dialogs if str(d.id) == state["wanted_id"]), None) or (
+            dialogs[0] if dialogs else None
+        )
+        if dialog is None or str(dialog.id) != state["wanted_id"]:
+            state["wanted_id"] = None
 
         if dialog and str(dialog.id) != state["current_dialog_id"]:
             state["current_dialog_id"] = str(dialog.id)

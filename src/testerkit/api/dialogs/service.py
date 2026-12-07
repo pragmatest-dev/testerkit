@@ -45,6 +45,7 @@ def dialog_from_request(request: DialogCreate) -> Dialog:
         "title": request.title,
         "message": request.message,
         "run_id": request.run_id,
+        "launch_session": request.launch_session,
         "step_name": request.step_name,
         "timeout_seconds": request.timeout_seconds,
         "agent_answers_allowed": request.agent_answers_allowed,
