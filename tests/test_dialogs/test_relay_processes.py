@@ -1,6 +1,12 @@
 """The prompt relay across real processes (Y218 (107)): a run in a pytest subprocess asks;
 this process (a CLI command, the MCP tool, the UI's offer function) answers through the event
-log; the run records what it took."""
+log; the run records what it took.
+
+A pytest subprocess costs seconds, so one run asks several questions in turn and this process
+answers them in order. Judging (first valid offer wins, an agent's own answer refused, answers
+refused up front) is covered in-process in ``test_relay.py``; here is what only a second
+process can show: visibility through the event log, the run's own output, and closing.
+"""
 
 from __future__ import annotations
 
@@ -8,9 +14,9 @@ import os
 import subprocess
 import sys
 import textwrap
-import threading
 import time
 import uuid
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -29,273 +35,339 @@ from tests.test_execution.test_sequence_run import INI
 
 pytest_plugins = ["pytester"]
 
-_TEST = textwrap.dedent(
+_CONFTEST = "import testerkit.execution._git as git\ngit.is_git_clean = lambda: True\n"
+_HEADER = textwrap.dedent(
     """
+    import time
+    from pathlib import Path
+
     from testerkit.models.test_config import PromptConfig
     from testerkit.prompts import ask, record_answer
 
-    def test_asks(context):
-        config = PromptConfig(message="Read lux", prompt_type="number")
-        answer = ask(config)
-        record_answer("lux", config, answer, output=True)
+    def number(message, **kwargs):
+        config = PromptConfig(message=message, prompt_type="number", **kwargs)
+        return ask(config), config
+
+    def wait_for_release():
+        deadline = time.monotonic() + 30
+        while not Path("release").exists() and time.monotonic() < deadline:
+            time.sleep(0.02)
     """
 )
-_CONFTEST = "import testerkit.execution._git as git\ngit.is_git_clean = lambda: True\n"
+
+
+def _text(output: Any) -> str:
+    """``pytester.popen`` is typed as text but pipes bytes."""
+    return output.decode(errors="replace") if isinstance(output, bytes) else output
 
 
 class _Run:
-    """A pytest subprocess, run on a thread so this process can answer it."""
+    """A pytest subprocess this process answers while it runs."""
 
-    def __init__(self, pytester: pytest.Pytester, *args: str) -> None:
-        self.result: pytest.RunResult | None = None
-        self._thread = threading.Thread(
-            target=lambda: setattr(self, "result", pytester.runpytest_subprocess(*args)),
-            daemon=True,
+    def __init__(self, pytester: pytest.Pytester, *args: str, stdin: Any = None) -> None:
+        self.started = time.monotonic()
+        self.proc = pytester.popen(
+            (sys.executable, "-m", "pytest", "-p", "no:cacheprovider", *args),
+            stdin=stdin if stdin is not None else subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
         )
-        self._thread.start()
 
-    def finish(self, timeout: float = 90) -> pytest.RunResult:
-        self._thread.join(timeout)
-        assert self.result is not None, "the run did not finish"
-        return self.result
+    def finish(self, timeout: float = 60) -> pytest.RunResult:
+        try:
+            output, _ = self.proc.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            self.proc.kill()
+            output, _ = self.proc.communicate()
+            raise AssertionError(f"the run did not finish:\n{_text(output)}")
+        return pytest.RunResult(self.proc.returncode, _text(output).splitlines(), [], 0.0)
+
+    def kill(self) -> None:
+        if self.proc.poll() is None:
+            self.proc.kill()
+            self.proc.communicate()
 
 
 @pytest.fixture()
-def session(pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch) -> str:
-    """A project whose test asks one number question, and the session id its run will use."""
+def project(pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch) -> pytest.Pytester:
     monkeypatch.delenv("TESTERKIT_AUTO_CONFIRM", raising=False)
     monkeypatch.delenv("_TESTERKIT_RUN_ID", raising=False)
-    session_id = str(uuid.uuid4())
-    monkeypatch.setenv("_TESTERKIT_SESSION_ID", session_id)  # the session the run will use
+    monkeypatch.delenv("_TESTERKIT_SESSION_ID", raising=False)
     pytester.makeini(INI)
     (pytester.path / "testerkit.yaml").write_text("name: demo\n")
     (pytester.path / "conftest.py").write_text(_CONFTEST)
-    (pytester.path / "test_x.py").write_text(_TEST)
+    return pytester
+
+
+def _launched(monkeypatch: pytest.MonkeyPatch) -> str:
+    """The session id a launcher gives the run."""
+    session_id = str(uuid.uuid4())
+    monkeypatch.setenv("_TESTERKIT_SESSION_ID", session_id)
     return session_id
 
 
-def _wait_open(session_id: str, want: int = 1, timeout: float = 60) -> list[OpenDialog]:
+def _args(phase: str = "production") -> tuple[str, ...]:
+    return (f"--test-phase={phase}", f"--uut-serial=SN-{uuid.uuid4().hex[:12]}")
+
+
+def _open_question(session_id: str, message: str, timeout: float = 60) -> OpenDialog:
     store = EventStore.get_shared()
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        dialogs = open_dialogs(store, session_id=session_id)
-        if len(dialogs) >= want:
-            return dialogs
-        time.sleep(0.2)
-    raise AssertionError(f"no {want} open question in session {session_id}")
+    return wait_until(
+        lambda: next(
+            (d for d in open_dialogs(store, session_id=session_id) if d.message == message), None
+        ),
+        timeout=timeout,
+        interval=0.05,
+        what=f"the question {message!r} to be open",
+    )
 
 
 def _events(session_id: str, event_type: str, want: int = 1, timeout: float = 30) -> list[Any]:
+    """The session's events of *event_type*, once *want* of them are there."""
     store = EventStore.get_shared()
-    deadline = time.monotonic() + timeout
-    rows: list[Any] = []
-    while time.monotonic() < deadline:
-        rows = store.events(session_id=uuid.UUID(session_id), event_type=event_type)
-        if len(rows) >= want:
-            break
-        time.sleep(0.2)
-    return rows
-
-
-def _run_args() -> tuple[str, ...]:
-    return ("--test-phase=production", f"--uut-serial=SN-{uuid.uuid4().hex[:12]}")
-
-
-def test_the_cli_answers_a_run_that_asks_and_the_run_records_the_operator(
-    pytester: pytest.Pytester, session: str
-) -> None:
-    run = _Run(pytester, *_run_args())
-    (dialog,) = _wait_open(session)
-    assert (dialog.type, dialog.input_type, dialog.message) == ("input", "number", "Read lux")
-    listed = CliRunner().invoke(main, ["dialogs", "list"])
-    assert str(dialog.id) in listed.output
-    answered = CliRunner().invoke(
-        main, ["dialogs", "answer", str(dialog.id)[:8], "--value", "42.5"]
+    return wait_until(
+        lambda: rows
+        if len(rows := store.events(session_id=uuid.UUID(session_id), event_type=event_type))
+        >= want
+        else None,
+        timeout=timeout,
+        interval=0.05,
+        what=f"{want} {event_type} event(s)",
     )
-    assert answered.exit_code == 0, answered.output
-    run.finish().assert_outcomes(passed=1)
-    (responded,) = _events(session, "dialog.responded")
-    assert (responded["response_type"], responded["value"]) == ("answered", "42.5")
-    observations = [
-        e for e in _events(session, "test.observation") if e.get("key", e.get("name")) == "lux"
-    ]
-    assert len(observations) == 1, "the answer was recorded as an observation"
-    assert observations[0]["source_method"] == "operator"
-    assert open_dialogs(EventStore.get_shared(), session_id=session) == []
+
+
+def _events_now(session_id: str, event_type: str) -> list[Any]:
+    """What the session's log holds of *event_type* right now (one read, no waiting)."""
+    return EventStore.get_shared().events(session_id=uuid.UUID(session_id), event_type=event_type)
+
+
+def _closed(session_id: str) -> bool | None:
+    return not open_dialogs(EventStore.get_shared(), session_id=session_id) or None
+
+
+def test_a_run_asks_and_cli_mcp_and_ui_answer_it_from_other_processes(
+    project: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One production run, four questions: the CLI answers the first; an agent's own answer to
+    the second is refused by the run and the operator's is taken; the third closes while the
+    run is still going."""
+    session = _launched(monkeypatch)
+    tag = uuid.uuid4().hex[:8]
+    (project.path / "test_x.py").write_text(
+        _HEADER
+        + textwrap.dedent(
+            f"""
+            def test_cli(context):
+                answer, config = number("Read lux {tag}")
+                record_answer("lux", config, answer, output=True)
+
+            def test_agent_refused(context):
+                answer, _ = number("Read temperature {tag}")
+                assert answer == 9
+
+            def test_closes_while_running(context):
+                number("Read current {tag}")
+                wait_for_release()
+            """
+        )
+    )
+    run = _Run(project, *_args())
+    try:
+        dialog = _open_question(session, f"Read lux {tag}")
+        assert (dialog.type, dialog.input_type) == ("input", "number")
+        assert str(dialog.id) in CliRunner().invoke(main, ["dialogs", "list"]).output
+        answered = CliRunner().invoke(
+            main, ["dialogs", "answer", str(dialog.id)[:8], "--value", "42.5"]
+        )
+        assert answered.exit_code == 0, answered.output
+        responded = _events(session, "dialog.responded")
+        assert (responded[0]["response_type"], responded[0]["value"]) == ("answered", "42.5")
+        observation = wait_until(
+            lambda: next(
+                (
+                    e
+                    for e in _events_now(session, "test.observation")
+                    if e.get("key", e.get("name")) == "lux"
+                ),
+                None,
+            ),
+            what="the answer recorded as an observation",
+        )
+        assert observation["source_method"] == "operator"
+
+        dialog = _open_question(session, f"Read temperature {tag}")
+        assert dialog.agent_answers_allowed is False
+        ack = dialogs_tool(
+            "respond", str(dialog.id), answer=DialogRespondRequest(value="7", answered_by="agent")
+        )
+        assert ack == {"status": "offered"}
+        offered = _events(session, "dialog.answer_offered", want=2)
+        assert [o["answered_by"] for o in offered] == ["operator", "agent"]  # the CLI's, then this
+        offer_answer(EventStore.get_shared(), dialog, DialogAnswer(value="9"))
+
+        dialog = _open_question(session, f"Read current {tag}")
+        offer_answer(EventStore.get_shared(), dialog, DialogAnswer(value="3"))
+        wait_until(lambda: _closed(session), interval=0.05, what="the answered question to close")
+        assert not (project.path / "release").exists()
+        assert _events_now(session, "run.ended") == [], "the run is still running"
+        (project.path / "release").write_text("go")
+        run.finish().assert_outcomes(passed=3)
+    finally:
+        (project.path / "release").write_text("go")
+        run.kill()
+    values = {r["value"] for r in _events(session, "dialog.responded", want=3)}
+    assert values == {"42.5", "9.0", "3.0"}, "the agent's refused 7 was never taken"
 
 
 def test_the_mcp_tool_answers_as_an_agent_where_the_run_allows_it(
-    pytester: pytest.Pytester, session: str
+    project: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    run = _Run(pytester, "--test-phase=development", f"--uut-serial=SN-{uuid.uuid4().hex[:12]}")
-    (dialog,) = _wait_open(session)
-    assert dialog.agent_answers_allowed is True
-    listed = dialogs_tool("list", session_id=session)
-    assert [d["id"] for d in listed["dialogs"]] == [str(dialog.id)]
-    ack = dialogs_tool(
-        "respond",
-        str(dialog.id),
-        answer=DialogRespondRequest(value="7", answered_by="agent"),
+    session = _launched(monkeypatch)
+    (project.path / "test_x.py").write_text(
+        _HEADER
+        + "\ndef test_asks(context):\n"
+        + "    answer, config = number('Read lux')\n"
+        + "    record_answer('lux', config, answer, output=True)\n"
     )
-    assert ack == {"status": "offered"}
-    run.finish().assert_outcomes(passed=1)
+    run = _Run(project, *_args("development"))
+    try:
+        dialog = _open_question(session, "Read lux")
+        assert dialog.agent_answers_allowed is True
+        listed = dialogs_tool("list", session_id=session)
+        assert [d["id"] for d in listed["dialogs"]] == [str(dialog.id)]
+        ack = dialogs_tool(
+            "respond",
+            str(dialog.id),
+            answer=DialogRespondRequest(value="7", answered_by="agent"),
+        )
+        assert ack == {"status": "offered"}
+        run.finish().assert_outcomes(passed=1)
+    finally:
+        run.kill()
     (responded,) = _events(session, "dialog.responded")
     assert (responded["response_type"], responded["value"]) == ("agent_answered", "7.0")
-    observations = [e for e in _events(session, "test.observation") if e.get("value") == 7.0]
+    observations = [e for e in _events_now(session, "test.observation") if e.get("value") == 7.0]
     assert observations and observations[0]["source_method"] == "agent"
 
 
-def test_an_agents_own_answer_is_refused_in_production_and_the_question_stays_open(
-    pytester: pytest.Pytester, session: str
+def test_a_hand_started_run_with_no_terminal_prints_its_question_and_is_answered_by_the_cli(
+    project: pytest.Pytester,
 ) -> None:
-    run = _Run(pytester, *_run_args())
-    (dialog,) = _wait_open(session)
-    assert dialog.agent_answers_allowed is False
-    ack = dialogs_tool(
-        "respond", str(dialog.id), answer=DialogRespondRequest(value="7", answered_by="agent")
-    )
-    assert ack == {"status": "offered"}  # an offer was made; the run decides
-    offered = _events(session, "dialog.answer_offered")
-    assert [o["answered_by"] for o in offered] == ["agent"]
-    assert [d.id for d in open_dialogs(EventStore.get_shared(), session_id=session)] == [dialog.id]
-    # The operator UI answers it (its offer function), and the run takes that, not the first
-    # (refused) offer: the response carries the operator's 9, never the agent's 7.
-    offer_answer(EventStore.get_shared(), dialog, DialogAnswer(value="9"))
-    run.finish().assert_outcomes(passed=1)
-    (responded,) = _events(session, "dialog.responded")
-    assert (responded["response_type"], responded["value"]) == ("answered", "9.0")
+    """No launcher, no terminal, pytest's default output capture (no ``-s``): the run still
+    publishes its question, shows how to answer it, and waits. A question left open closes with its
+    run and session, and a question with a timeout ends by itself (and ends the run)."""
+    tag = uuid.uuid4().hex[:8]
+    asked_from = datetime.now(UTC)
+    (project.path / "test_x.py").write_text(
+        _HEADER
+        + textwrap.dedent(
+            f"""
+            from uuid import uuid4
 
+            from testerkit.execution._state import get_current_run_scope
+            from testerkit.execution.dialog_events import emit_dialog_opened
 
-def test_when_two_offers_arrive_the_first_one_wins(pytester: pytest.Pytester, session: str) -> None:
-    run = _Run(pytester, *_run_args())
-    (dialog,) = _wait_open(session)
-    store = EventStore.get_shared()
-    offer_answer(store, dialog, DialogAnswer(value="1"))
-    offer_answer(store, dialog, DialogAnswer(value="2"))
-    run.finish().assert_outcomes(passed=1)
-    (responded,) = _events(session, "dialog.responded")
-    assert responded["value"] == "1.0"
-    assert len(_events(session, "dialog.answer_offered", want=2)) == 2
+            def test_hand_run(context):
+                number("Read lux {tag}")
 
+            def test_leaves_a_question_open(context):
+                emit_dialog_opened(
+                    get_current_run_scope(),
+                    dialog_id=uuid4(),
+                    dialog_type="confirm",
+                    title="Confirm",
+                    message="Never answered {tag}",
+                    flush=True,
+                )
 
-def test_a_single_site_run_with_no_terminal_started_by_hand_is_answered_by_the_cli(
-    pytester: pytest.Pytester, session: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """No launcher, no terminal (CI, a pipe, an agent's shell): the run still publishes its
-    question, prints how to answer, and waits for the CLI (Y218 (112))."""
-    monkeypatch.delenv("_TESTERKIT_SESSION_ID")
-    message = f"Read lux {uuid.uuid4().hex[:8]}"
-    (pytester.path / "test_x.py").write_text(_TEST.replace("Read lux", message))
-    run = _Run(pytester, "-s", *_run_args())
-    store = EventStore.get_shared()
-    (dialog,) = wait_until(
-        lambda: [d for d in open_dialogs(store) if d.message == message] or None,
-        timeout=60,
-        what="the hand-run question",
-    )
-    answered = CliRunner().invoke(main, ["dialogs", "answer", str(dialog.id), "--value", "8"])
-    assert answered.exit_code == 0, answered.output
-    result = run.finish()
-    result.assert_outcomes(passed=1)
-    assert f"testerkit dialogs answer {dialog.id}" in result.stdout.str()
-
-
-def test_an_answer_that_cannot_answer_the_question_is_refused_up_front(
-    pytester: pytest.Pytester, session: str
-) -> None:
-    run = _Run(pytester, *_run_args())
-    (dialog,) = _wait_open(session)  # a number question
-    for answer in (DialogRespondRequest(), DialogRespondRequest(value="abc")):
-        refused = dialogs_tool("respond", str(dialog.id), answer=answer)
-        assert refused["status"] == 422 and "number" in refused["detail"]
-    no_flags = CliRunner().invoke(main, ["dialogs", "answer", str(dialog.id)])
-    assert no_flags.exit_code != 0 and "input question" in no_flags.output
-    assert _events(session, "dialog.answer_offered", want=0, timeout=0) == []
-    assert dialogs_tool("respond", str(dialog.id), answer=DialogRespondRequest(value="2")) == {
-        "status": "offered"
-    }
-    run.finish().assert_outcomes(passed=1)
-
-
-def test_a_question_closes_when_its_timeout_runs_out(
-    pytester: pytest.Pytester, session: str
-) -> None:
-    (pytester.path / "test_x.py").write_text(
-        _TEST.replace('"number")', '"number", timeout_seconds=2)')
-    )
-    run = _Run(pytester, *_run_args())
-    (dialog,) = _wait_open(session)
-    assert dialog.message == "Read lux"
-    run.finish().assert_outcomes(failed=1)
-    deadline = time.monotonic() + 30
-    while time.monotonic() < deadline and open_dialogs(EventStore.get_shared(), session_id=session):
-        time.sleep(0.2)
-    assert open_dialogs(EventStore.get_shared(), session_id=session) == []
-    (responded,) = _events(session, "dialog.responded")
-    assert responded["response_type"] == "timed_out"
-
-
-_LEFT_OPEN_TEST = textwrap.dedent(
-    """
-    from uuid import uuid4
-
-    from testerkit.execution._state import get_current_run_scope
-    from testerkit.execution.dialog_events import emit_dialog_opened
-
-    def test_leaves_a_question_open():
-        emit_dialog_opened(
-            get_current_run_scope(),
-            dialog_id=uuid4(),
-            dialog_type="confirm",
-            title="Confirm",
-            message="Never answered",
-            flush=True,
+            def test_times_out(context):
+                number("Read gain {tag}", timeout_seconds=2)
+            """
         )
-    """
-)
-
-
-def test_a_question_nobody_answered_closes_when_its_run_and_session_end(
-    pytester: pytest.Pytester, session: str
-) -> None:
-    (pytester.path / "test_x.py").write_text(_LEFT_OPEN_TEST)
-    result = pytester.runpytest_subprocess(*_run_args())
-    result.assert_outcomes(passed=1)
-    asked = _events(session, "dialog.opened")
-    assert [e["message"] for e in asked] == ["Never answered"]
-    assert _events(session, "dialog.responded", want=0, timeout=0) == []
-    assert _events(session, "run.ended") and _events(session, "session.ended")
-    assert open_dialogs(EventStore.get_shared(), session_id=session) == []
-
-
-_ANSWER_THEN_WAIT_TEST = _TEST + (
-    "    import time\n"
-    "    from pathlib import Path\n"
-    "    deadline = time.monotonic() + 60\n"
-    "    while not Path('release').exists() and time.monotonic() < deadline:\n"
-    "        time.sleep(0.05)\n"
-)
-
-
-def test_an_answered_question_closes_while_its_run_is_still_running(
-    pytester: pytest.Pytester, session: str
-) -> None:
-    (pytester.path / "test_x.py").write_text(_ANSWER_THEN_WAIT_TEST)
-    run = _Run(pytester, *_run_args())
-    (dialog,) = _wait_open(session)
-    offer_answer(EventStore.get_shared(), dialog, DialogAnswer(value="3"))
+    )
+    run = _Run(project, *_args())
+    store = EventStore.get_shared()
     try:
-        deadline = time.monotonic() + 30
-        while time.monotonic() < deadline and open_dialogs(
-            EventStore.get_shared(), session_id=session
-        ):
-            time.sleep(0.05)
-        assert open_dialogs(EventStore.get_shared(), session_id=session) == []
-        assert not (pytester.path / "release").exists()
-        assert _events(session, "run.ended", want=0, timeout=0) == [], "the run is still running"
+
+        def asked(message: str) -> dict[str, Any] | None:
+            rows = store.events(event_type="dialog.opened", since=asked_from)
+            return next((e for e in rows if e["message"] == message), None)
+
+        first = wait_until(
+            lambda: asked(f"Read lux {tag}"), timeout=60, interval=0.05, what="the question"
+        )
+        session = first["session_id"]
+        dialog = _open_question(session, f"Read lux {tag}")
+        answered = CliRunner().invoke(main, ["dialogs", "answer", str(dialog.id), "--value", "8"])
+        assert answered.exit_code == 0, answered.output
+        result = run.finish()
     finally:
-        (pytester.path / "release").write_text("go")
-    run.finish().assert_outcomes(passed=1)
+        run.kill()
+    result.assert_outcomes(passed=2, failed=1)
+    printed = result.stdout.str()
+    assert f"testerkit dialogs answer {dialog.id}" in printed, "the line shows without -s"
+    responses = {r["response_type"] for r in _events(session, "dialog.responded", want=2)}
+    assert responses == {"answered", "timed_out"}
+    left_open = wait_until(
+        lambda: asked(f"Never answered {tag}"), interval=0.05, what="the left-open question"
+    )
+    assert left_open["session_id"] == session
+    assert _events(session, "run.ended") and _events(session, "session.ended")
+    assert _closed(session)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="needs a pseudo-terminal")
+def test_a_run_at_a_real_terminal_shows_its_question_and_takes_typed_answers_without_dash_s(
+    project: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Plain ``pytest`` at a terminal, default output capture: the question shows and the
+    typed lines are read; a confirm takes a line typed after it appeared but not one typed
+    before (Y218 (119))."""
+    session = _launched(monkeypatch)
+    tag = uuid.uuid4().hex[:8]
+    (project.path / "test_x.py").write_text(
+        _HEADER
+        + textwrap.dedent(
+            f"""
+            from testerkit.models.test_config import PromptConfig
+
+            def test_typed(context):
+                answer, _ = number("Read lux {tag}")
+                assert answer == 12.5
+
+            def test_confirm(context):
+                assert ask(PromptConfig(message="Cover closed? {tag}", timeout_seconds=20))
+
+            def test_a_stray_enter_does_not_confirm(context):
+                wait_for_release()  # the stray Enter is typed while nothing is asked
+                ask(PromptConfig(message="Is it safe? {tag}", timeout_seconds=3))
+            """
+        )
+    )
+    master, slave = os.openpty()
+    run = _Run(project, *_args(), stdin=slave)
+    try:
+        _open_question(session, f"Read lux {tag}")
+        os.write(master, b"12.5\n")
+        _open_question(session, f"Cover closed? {tag}")
+        os.write(master, b"\n")  # typed after the confirm appeared
+        wait_until(
+            lambda: len(_events_now(session, "dialog.responded")) >= 2 or None,
+            timeout=60,
+            what="both",
+        )
+        os.write(master, b"\n")  # a stray Enter, while nothing is asked
+        time.sleep(0.5)  # long enough for the terminal to hold it
+        (project.path / "release").write_text("go")
+        result = run.finish()
+    finally:
+        run.kill()
+        os.close(master)
+        os.close(slave)
+    printed = result.stdout.str()
+    assert "Read lux" in printed, "the question shows without -s"
+    result.assert_outcomes(passed=2, failed=1)
+    assert "timed out" in printed, "the stray Enter did not confirm the third question"
 
 
 _SITE_TEST = textwrap.dedent(
@@ -336,6 +408,8 @@ def test_every_site_of_a_multi_site_launch_has_its_question_answered(
             f"--fixture={tmp_path / 'fixture.yaml'}",
             f"--station={tmp_path / 'station.yaml'}",
             "--mock-instruments",
+            "-p",
+            "no:cacheprovider",
             "-v",
         ],
         env=env,
@@ -345,12 +419,17 @@ def test_every_site_of_a_multi_site_launch_has_its_question_answered(
         text=True,
     )
     try:
-        dialogs = _wait_open(session_id, want=2)
-        assert {d.title for d in dialogs} == {"Site left", "Site right"}
         store = EventStore.get_shared()
+        dialogs = wait_until(
+            lambda: len(found := open_dialogs(store, session_id=session_id)) >= 2 and found or None,
+            timeout=60,
+            interval=0.05,
+            what="both sites' questions",
+        )
+        assert {d.title for d in dialogs} == {"Site left", "Site right"}
         for dialog in dialogs:
             offer_answer(store, dialog, DialogAnswer(confirmed=True))
-        output, _ = proc.communicate(timeout=90)
+        output, _ = proc.communicate(timeout=60)
     finally:
         if proc.poll() is None:
             proc.kill()

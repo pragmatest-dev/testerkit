@@ -34,6 +34,7 @@ from pathlib import Path
 import pytest
 
 from testerkit.models.names_and_units import reset_project_root, set_project_root
+from testerkit.prompts.core import set_terminal_scope
 
 pytest_plugins = ["tests.event_loop_guard"]
 
@@ -224,6 +225,13 @@ def _reset_filestore_singleton():
     _reset_for_tests()
 
 
+@pytest.fixture(autouse=True)
+def _not_in_ci(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A prompt with no timeout fails at once under ``CI`` (Y218 (120)); the suite may itself
+    run with ``CI`` set, and the tests that ask prompts must not depend on that."""
+    monkeypatch.delenv("CI", raising=False)
+
+
 class _TerminalStdin(io.TextIOWrapper):
     def isatty(self) -> bool:  # a terminal that is really a pipe the test writes to
         return True
@@ -245,6 +253,10 @@ def terminal(monkeypatch: pytest.MonkeyPatch) -> Iterator[Terminal]:
     read_fd, write_fd = os.pipe()
     stdin = _TerminalStdin(os.fdopen(read_fd, "rb"))
     monkeypatch.setattr("sys.stdin", stdin)
+    # The suite's own pytest hands the real terminal back around a prompt, which would replace
+    # this stand-in; these tests are of the prompt, not of pytest's capture.
+    previous_scope = set_terminal_scope(None)
     yield Terminal(write_fd)
+    set_terminal_scope(previous_scope)
     os.close(write_fd)
     stdin.close()

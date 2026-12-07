@@ -11,6 +11,7 @@ import pytest
 
 from testerkit.data.event_store import EventStore
 from testerkit.data.events import FileStarted, SessionStarted
+from tests.polling import wait_until
 
 
 @pytest.fixture(scope="module")
@@ -295,10 +296,7 @@ class TestWatcherLifetime:
             assert store._watcher is not None and store._watcher is not watcher
             store.emit(_make_session_started(sid))
             store.flush()
-            deadline = time.monotonic() + 10
-            while not received and time.monotonic() < deadline:
-                time.sleep(0.05)
-            assert received, "a later subscriber still receives events"
+            wait_until(lambda: received or None, timeout=10, what="a later subscriber's event")
         finally:
             third()
 

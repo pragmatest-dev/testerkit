@@ -32,7 +32,7 @@ This is a COLLABORATIVE workflow — the user approves at every gate.
 | testerkit_project(action="read", path="...", project=...) | Read files or templates |
 | testerkit_match(part_definition, station_definition, project) | Check compatibility |
 | testerkit_run(test_path="..." or sequence="...", station_definition="...", uut_serial_number="...", project=...) | Start a run, returns `{run_id, status}` (`test_path` and `sequence` optional) |
-| testerkit_run_status(run_id="...") | Progress of a run `testerkit_run` started |
+| testerkit_run_status(run_id="...") | Status, outcome and progress of any run in the project, however it was started |
 | testerkit_open(type="...", id="...") | Get browser URL for viewing/editing |
 | testerkit_project(action="lookup_enum", id="FRES") | Resolve datasheet abbreviation to enum value |
 | testerkit_project(action="enum_reference") | Full enum abbreviation table (markdown) |

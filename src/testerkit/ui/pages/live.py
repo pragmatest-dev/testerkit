@@ -27,7 +27,11 @@ from testerkit.ui.shared.components import (
     render_no_data_card,
     status_chip_classes,
 )
-from testerkit.ui.shared.dialogs import create_dialog_container, get_open_dialogs
+from testerkit.ui.shared.dialogs import (
+    PromptsUnavailableError,
+    create_dialog_container,
+    get_open_dialogs,
+)
 from testerkit.ui.shared.layout import create_layout
 from testerkit.ui.shared.services import LaunchSite, get_launch_sites, resolve_launch_id
 
@@ -62,7 +66,11 @@ def pending_by_run(launch_id: str) -> dict[str | None, Any]:
     """The launch's pending prompts keyed by the run asking (the first of each run); a prompt
     asked before its run exists is under ``None``."""
     by_run: dict[str | None, Any] = {}
-    for dialog in get_open_dialogs(session_id=launch_id):
+    try:
+        dialogs = get_open_dialogs(session_id=launch_id)
+    except PromptsUnavailableError:
+        return by_run  # the header bell says why
+    for dialog in dialogs:
         by_run.setdefault(dialog.run_id, dialog)
     return by_run
 

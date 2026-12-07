@@ -50,8 +50,10 @@ step takes `requires: [x]` and `{output: x}` to use the answer.
 Routing is automatic and never your test's concern: the run publishes the
 question on the event log; the operator UI, `testerkit dialogs answer`, the
 `testerkit_dialogs` tool and the run's own terminal can all answer, and the
-first valid answer wins. A run started by hand with no terminal raises
-`PromptUnavailableError`.
+first valid answer wins. A run with no terminal prints one line naming the
+question (`testerkit dialogs answer <id> ...`) and waits. Under `CI`, a prompt
+with no `timeout_seconds` and no auto-confirm stand-in fails at once with an
+error naming `TESTERKIT_AUTO_CONFIRM`.
 **Pass `--auto-confirm` (or set `TESTERKIT_AUTO_CONFIRM=1`) for CI**: nobody is
 asked, a confirm is pressed Continue, and every other prompt answers with its
 **stand-in** — `auto_answer:` on a prompt step, `auto_answers: {<prompt>: v}`
@@ -101,7 +103,7 @@ else it ignores it and the question stays open. Give a `required_inputs:` value 
 Depth: `testerkit docs show how-to/execution/operator-prompts` — the three
 prompt types, marker-scope rules, and message-wording guidance in full.
 Hung/timed-out prompts in CI are a `testerkit-debug` triage case
-(`PromptUnavailableError`, `TESTERKIT_AUTO_CONFIRM` unset).
+(`TESTERKIT_AUTO_CONFIRM` unset; under `CI` the run fails at once naming it).
 
 ## 2. A custom NiceGUI operator page
 

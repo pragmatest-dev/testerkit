@@ -356,8 +356,12 @@ class EventStore:
         limit: int | None = None,
         run_id_prefix: str | None = None,
         session_id_prefix: str | None = None,
+        flush: bool = True,
     ) -> list[dict]:
         """Query events from the DuckDB index via Flight.
+
+        ``flush=False`` skips flushing this process's buffered events first: a reader that
+        only watches other processes' runs (a status poll) has none to flush.
 
         ``run_id_prefix`` / ``session_id_prefix`` match ids that start with
         the given text (the CLI's short ids), filtered in SQL.
@@ -374,12 +378,13 @@ class EventStore:
         """
         # Flush any buffered events to IPC + Flight before querying
         # (on_flush callback pushes batches to Flight automatically)
-        for log in list(self._event_logs.values()):
-            log.flush()
-        try:
-            self._put_stream.drain()
-        except Exception as exc:  # noqa: BLE001
-            logger.debug("put-stream drain failed (non-fatal): %s", exc)
+        if flush:
+            for log in list(self._event_logs.values()):
+                log.flush()
+            try:
+                self._put_stream.drain()
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("put-stream drain failed (non-fatal): %s", exc)
         # Build SQL via f-string — safe because inputs are typed:
         # session_id is UUID (validated by caller), event_type is a known
         # enum string, since is a datetime. sql_escape guards against quotes.

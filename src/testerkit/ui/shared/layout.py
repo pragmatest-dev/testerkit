@@ -3,7 +3,7 @@
 from nicegui import ui
 
 from testerkit.api.runner import get_runner
-from testerkit.ui.shared.dialogs import get_open_dialogs
+from testerkit.ui.shared.dialogs import PromptsUnavailableError, get_open_dialogs
 
 
 def _get_pending_dialogs() -> list[dict]:
@@ -30,7 +30,11 @@ def get_dialog_counts_by_run() -> dict[str, int]:
     the open-dialog state this process keeps from the event log.
     """
     counts: dict[str, int] = {}
-    for d in _get_pending_dialogs():
+    try:
+        pending = _get_pending_dialogs()
+    except PromptsUnavailableError:
+        return counts  # the bell says why; a count of 0 would claim there is nothing to answer
+    for d in pending:
         rid = d.get("run_id")
         if rid:
             counts[rid] = counts.get(rid, 0) + 1
@@ -262,7 +266,16 @@ def _create_dialogs_bell() -> None:
             )
 
     def update_bell() -> None:
-        dialogs = _get_pending_dialogs()
+        try:
+            dialogs = _get_pending_dialogs()
+        except PromptsUnavailableError as exc:
+            bell_button.props(remove="icon")
+            bell_button.props("icon=notifications_off")
+            bell_button.classes(replace="text-red-600")
+            panel.clear()
+            with panel:
+                ui.label(f"Prompts unavailable: {exc}").classes("text-red-600 text-sm px-2 py-3")
+            return
         count = len(dialogs)
         if count > 0:
             bell_button.props(remove="icon")

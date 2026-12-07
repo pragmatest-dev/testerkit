@@ -21,7 +21,7 @@ import textwrap
 import warnings
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from contextvars import Token
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
@@ -172,6 +172,7 @@ from testerkit.prompts.core import (
     reset_agent_answers_allowed,
     resolve_stand_in,
     set_agent_answers_allowed,
+    set_terminal_scope,
 )
 from testerkit.pytest_plugin.helpers import (
     FIXTURE_DRIVER_KEY,
@@ -190,7 +191,6 @@ from testerkit.pytest_plugin.helpers import (
     AnswerRef,
     UnitIdentity,
     ask_identity,
-    ask_uncaptured,
     clear_answers,
     command_line_test_paths,
     config_search_roots,
@@ -384,10 +384,36 @@ _PROJECT_ROOT_TOKEN = pytest.StashKey[Token[Path | None]]()
 
 
 _AGENT_ANSWERS_TOKEN = pytest.StashKey[Token[Callable[[], bool] | None]]()
+_TERMINAL_SCOPE_KEY = pytest.StashKey[Callable[[], AbstractContextManager[None]]]()
+
+
+def _terminal_scope_for(config: pytest.Config) -> Callable[[], AbstractContextManager[None]]:
+    """Around a prompt at the terminal: hand the terminal back from pytest's output capture
+    (the way pytest's own ``pdb`` does), so the question shows and the keyboard is read."""
+
+    @contextmanager
+    def scope() -> Iterator[None]:
+        capture: Any = config.pluginmanager.getplugin("capturemanager")
+        if capture is None:
+            yield
+            return
+        capture.suspend_fixture()
+        capture.suspend_global_capture(in_=True)
+        try:
+            yield
+        finally:
+            capture.resume_global_capture()
+            capture.resume_fixture()
+
+    return scope
 
 
 def pytest_unconfigure(config):
     """Hand the project root back: a nested pytest run must not leave its project set."""
+    scope = config.stash.get(_TERMINAL_SCOPE_KEY, None)
+    if scope is not None:
+        set_terminal_scope(scope)
+        del config.stash[_TERMINAL_SCOPE_KEY]
     agent_token = config.stash.get(_AGENT_ANSWERS_TOKEN, None)
     if agent_token is not None:
         reset_agent_answers_allowed(agent_token)
@@ -426,6 +452,7 @@ def pytest_configure(config):
     config.stash[_AGENT_ANSWERS_TOKEN] = set_agent_answers_allowed(
         lambda: _agent_answers_allowed(config)
     )
+    config.stash[_TERMINAL_SCOPE_KEY] = set_terminal_scope(_terminal_scope_for(config))
     if config.getoption("--part"):
         raise pytest.UsageError("--part is now --uut-part-number (the run column name)")
     if config.getoption("auto_confirm", default=False):
@@ -790,7 +817,7 @@ def _resolve_identity(config: pytest.Config) -> None:
                 # A site worker never asks: the orchestrator passes what it resolved.
                 if is_worker_mode():
                     raise PromptUnavailableError(f"{field!r} was not passed to this process")
-                return ask_uncaptured(config, prompt, field=field)
+                return ask_prompt(prompt, field=field)
 
             first, later = required_input_stages(project)
             install_session_inputs(project, config, phase=phase, asker=asker, keys=first)

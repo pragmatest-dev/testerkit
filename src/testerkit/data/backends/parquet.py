@@ -899,6 +899,28 @@ def _streams_of_name(channel_store: Any, channel_id: str, session_id: str) -> in
     )
 
 
+def link_notice(value: str, channel_store: Any) -> LinkNotice | None:
+    """The notice a ``channel://`` link resolves to, or ``None`` when it names one stream.
+
+    Reads the store's stream list only (never the samples), so a viewer can decide whether
+    to show the notice without loading the channel.
+    """
+    if not is_ref(value) or ref_scheme(value) != "channel":
+        return None
+    ticket = parse_channel_uri(value)
+    if not ticket.predates_wiring:
+        return None
+    # A link written before wiring names no stream; it resolves to the name's only stream in
+    # its session, and says so when the name has several.
+    streams = _streams_of_name(channel_store, ticket.channel_id, ticket.session_id)
+    if streams <= 1:
+        return None
+    return LinkNotice(
+        message=f"this link predates wiring and matches {streams} streams",
+        link=make_channel_uri(ticket.channel_id, ticket.session_id),
+    )
+
+
 def load_ref(
     value: str,
     *,
@@ -935,16 +957,10 @@ def load_ref(
         if channel_store is None:
             return value
         try:
+            notice = link_notice(value, channel_store)
+            if notice is not None:
+                return notice
             ticket = parse_channel_uri(value)
-            if ticket.predates_wiring:
-                # A link written before wiring names no stream; it resolves to the name's
-                # only stream in its session, and says so when the name has several.
-                streams = _streams_of_name(channel_store, ticket.channel_id, ticket.session_id)
-                if streams > 1:
-                    return LinkNotice(
-                        message=f"this link predates wiring and matches {streams} streams",
-                        link=make_channel_uri(ticket.channel_id, ticket.session_id),
-                    )
             table = channel_store.query(
                 ticket.channel_id,
                 session_id=ticket.session_id or None,

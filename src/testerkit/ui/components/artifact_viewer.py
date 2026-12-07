@@ -27,7 +27,7 @@ from typing import Any
 from nicegui import ui
 
 from testerkit.data.ref import LinkNotice
-from testerkit.ui.shared.services import load_artifact_ref
+from testerkit.ui.shared.services import load_artifact_ref, resolve_link_notice
 
 # Map from URI extension to ("button label", "viewer kind").
 #
@@ -190,14 +190,15 @@ def _render_link_notice(run_id: str, notice: LinkNotice) -> None:
 
 
 def _render_channel(run_id: str, uri: str, api_url: str) -> None:
-    """A channel link: its data (a download), or the notice when it names several streams."""
+    """A channel link: a download, or the notice when it names several streams. Only the
+    stream list is read to tell; the samples are never loaded here."""
     try:
-        result = load_artifact_ref(run_id, uri)
+        notice = resolve_link_notice(run_id, uri)
     except (FileNotFoundError, OSError, ValueError) as exc:
         ui.label(f"Failed to load channel: {exc}").classes("text-red-600")
         return
-    if isinstance(result, LinkNotice):
-        _render_link_notice(run_id, result)
+    if notice is not None:
+        _render_link_notice(run_id, notice)
         return
     ui.link("Download the channel's data", api_url, new_tab=True).classes(
         "text-blue-600 hover:underline text-sm"

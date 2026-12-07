@@ -21,6 +21,7 @@ from testerkit.data.channels.models import (
     WiringFilter,
 )
 from testerkit.data.models import RunSummary
+from testerkit.data.ref import LinkNotice
 from testerkit.execution.profiles import (
     load_project_defaults,
     mock_instruments_default,
@@ -1498,6 +1499,17 @@ def load_artifact_ref(run_id: str, uri: str):
         with channel_query_client(backend.data_dir / "channels") as client:
             return load_ref(uri, parquet_path=parquet_path, channel_store=client)
     return load_ref(uri, parquet_path=parquet_path, channel_store=None)
+
+
+def resolve_link_notice(run_id: str, uri: str) -> LinkNotice | None:
+    """The notice a ``channel://`` link of the run resolves to (it names several streams), or
+    ``None``: from the stream list alone, without loading the channel's samples."""
+    from testerkit.data.backends.parquet import link_notice
+    from testerkit.data.channels.client import channel_query_client
+
+    backend = _results_backend()
+    with channel_query_client(backend.data_dir / "channels") as client:
+        return link_notice(uri, client)
 
 
 class LaunchSite(BaseModel):

@@ -574,8 +574,12 @@ def create_mcp_server() -> FastMCP:
     @mcp.tool(name="testerkit_run_status")
     def run_status(run_id: str, project: str | None = None) -> dict[str, Any] | ToolResult:
         """Status of any run in the project, however it was started (this server, `testerkit
-        serve`, a terminal, CI): `status`, `progress_pct`, `current_step`. Read from the event
-        log.
+        serve`, a terminal, CI), read from the event log: `status` (pending, running or ended,
+        derived from the rest), `outcome` (passed, failed, skipped, errored, terminated,
+        aborted or done; empty while the run is going), `message` (why a run that could not
+        finish ended), `started_at`, `ended_at`, `progress_pct`, `current_step`. A run whose
+        unit failed is ended with outcome `failed`; a run that could not finish is ended
+        with outcome `errored`.
 
         Args:
             run_id: The run's id (`testerkit_run` returns one for the runs it starts)

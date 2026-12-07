@@ -16,7 +16,7 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from testerkit.data.backends.parquet import load_ref
+from testerkit.data.backends.parquet import link_notice, load_ref
 from testerkit.data.channels.client import ChannelClient
 from testerkit.data.channels.models import (
     SEGMENT_STEM_RE,
@@ -240,6 +240,27 @@ def test_a_link_that_predates_wiring_counts_streams_not_rows_at_its_offset(
         reader.close()
     assert isinstance(notice, LinkNotice)
     assert notice.message == "this link predates wiring and matches 2 streams"
+
+
+def test_a_notice_is_told_from_the_stream_list_without_reading_samples(tmp_path: Path) -> None:
+    session = uuid4()
+    _write_as_site(tmp_path, session, "left", [1.0])
+    _write_as_site(tmp_path, session, "right", [10.0])
+    reader = ChannelStore(tmp_path, uuid4(), index=True)
+    reader.open()
+
+    def never(*_a: object, **_k: object) -> None:
+        raise AssertionError("the samples were read")
+
+    reader.query = never  # type: ignore[method-assign]
+    try:
+        several = link_notice(f"channel://dmm.vout?session={session}&sample_offset=0", reader)
+        one_stream = link_notice(f"channel://dmm.vout?session={session}&wiring=left", reader)
+        not_a_channel = link_notice("file://x", reader)
+    finally:
+        reader.close()
+    assert isinstance(several, LinkNotice) and "2 streams" in several.message
+    assert one_stream is None and not_a_channel is None
 
 
 def test_the_site_a_worker_writes_under(monkeypatch: pytest.MonkeyPatch) -> None:

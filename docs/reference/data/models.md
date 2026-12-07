@@ -1353,12 +1353,16 @@ Request to launch a test run.
 
 #### `RunStatus` {#model-runstatus}
 
-Status of a test run.
+Where a run stands, for any run in the project however it was started.
 
 | Field | Type | Default |
 |---|---|---|
 | `run_id` | `str` | *required* |
-| `status` | `Literal['pending', 'running', 'completed', 'failed']` | *required* |
+| `status` | `Literal['pending', 'running', 'ended']` | *required* |
+| `outcome` | `Outcome \| None` | `None` |
+| `message` | `str \| None` | `None` |
+| `started_at` | `datetime \| None` | `None` |
+| `ended_at` | `datetime \| None` | `None` |
 | `progress_pct` | `int` | `0` |
 | `current_step` | `str \| None` | `None` |
 

@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
+
+from testerkit.data.models import Outcome
 
 
 class LaunchRequest(BaseModel):
@@ -37,10 +40,21 @@ class LaunchRequest(BaseModel):
 
 
 class RunStatus(BaseModel):
-    """Status of a test run."""
+    """Where a run stands, for any run in the project however it was started.
+
+    The run's own record, as the runs table keeps it: ``outcome`` (empty while it runs),
+    ``message``, ``started_at`` and ``ended_at``. ``status`` is only a convenience derived
+    from them: ``pending`` (launched, nothing recorded yet), ``running`` or ``ended``. A
+    failing unit under test is an ended run with outcome ``failed``; a run that could not
+    finish is ended with outcome ``errored`` and a message.
+    """
 
     run_id: str
-    status: Literal["pending", "running", "completed", "failed"]
+    status: Literal["pending", "running", "ended"]
+    outcome: Outcome | None = None
+    message: str | None = None
+    started_at: datetime | None = None
+    ended_at: datetime | None = None
     progress_pct: int = 0
     current_step: str | None = None
 

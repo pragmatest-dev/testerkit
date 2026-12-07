@@ -22,11 +22,12 @@ from __future__ import annotations
 
 import os
 import queue
+import select
 import sys
 import threading
 import time
 from collections.abc import Callable, Iterator, Mapping
-from contextlib import contextmanager, nullcontext
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from contextvars import ContextVar, Token
 from datetime import UTC, datetime
 from pathlib import Path
@@ -39,6 +40,7 @@ from testerkit.execution._state import (
     captured_as,
     get_current_context,
     get_current_run_scope,
+    get_current_site_index,
     get_current_site_name,
     get_current_step,
 )
@@ -50,6 +52,7 @@ from testerkit.execution.dialog_events import (
 from testerkit.execution.run_scope import mark_judged
 from testerkit.execution.sequence import _resolve as resolve_refs
 from testerkit.execution.sidecar import resolve_limit
+from testerkit.execution.sites import site_label
 from testerkit.models.bounds import COMPARATOR_CHECKS
 from testerkit.models.names_and_units import get_project_root
 from testerkit.models.test_config import ParamRef, PromptConfig, is_param_ref
@@ -64,6 +67,11 @@ TESTERKIT_AUTO_CONFIRM = "TESTERKIT_AUTO_CONFIRM"
 
 class PromptUnavailableError(RuntimeError):
     """No way to ask the operator: no session to publish through, no tty, no auto-confirm."""
+
+
+class UnansweredInCIError(ConfigError):
+    """``CI`` is set and a prompt has no timeout and no auto-confirm stand-in: nothing would
+    answer it, so the run fails at once (Y218 (120))."""
 
 
 class PromptCancelledError(PromptUnavailableError):
@@ -308,41 +316,160 @@ class _TimedOut(Exception):
 
 _WAKE = object()  # a wake-up call in the keyboard queue, not a typed line
 _END_OF_INPUT = object()
+_POLL_SECONDS = 0.1  # how often the reader looks at whether its prompt is still open
+_WAIT_SLICE = 0.2  # the longest one wait on the queue lasts (so Ctrl-C is heard on Windows)
+
+
+def _selectable(stream: Any) -> int | None:
+    """The file descriptor of *stream* when ``select`` can wait on it (not on Windows)."""
+    if os.name == "nt":
+        return None
+    try:
+        return int(stream.fileno())
+    except (AttributeError, OSError, ValueError):
+        return None
 
 
 class _Keyboard:
-    """The terminal's typed lines, read by one background thread into a queue.
+    """The terminal's typed lines, read by a background thread into a queue while a prompt is
+    open (Y218 (114), (119)).
 
-    A thread blocked in ``readline`` works the same on every platform (``select`` does not
-    work on stdin on Windows), and every line the terminal has already received (a barcode
-    scanner, a paste) waits in the queue for the prompt that asks next. A prompt waits on
-    the queue together with the other answerers: :meth:`wake` ends its wait when an offer
-    is taken.
+    The thread reads only between :meth:`open` and :meth:`close`, so a test's own ``input()``
+    or ``pdb`` owns stdin the rest of the time. Where ``select`` works on stdin it polls and
+    stops with the prompt; elsewhere (Windows) one blocked ``readline`` may outlive the prompt
+    and take one line, which waits for the next prompt. Each line carries when it arrived: a
+    line already typed when a prompt opens is *typed ahead*. A text, number or choice prompt takes
+    typed-ahead lines (a barcode scanner answering consecutive prompts); a confirm discards
+    them, so a stray Enter cannot confirm a prompt nobody saw. A line typed for a question
+    another answerer took is discarded (:meth:`close`).
     """
 
     def __init__(self, stream: Any) -> None:
         self.stream = stream
-        self._lines: queue.Queue[Any] = queue.Queue()
-        threading.Thread(target=self._read_forever, daemon=True, name="prompt-keyboard").start()
+        self._fd = _selectable(stream)
+        self._lines: queue.Queue[Any] = queue.Queue()  # (arrived, line) or an end-of-input mark
+        self._partial = b""
+        self._lock = threading.Lock()
+        self._open = 0
+        self._thread: threading.Thread | None = None
+        self._eof = False
+        self.opened = 0.0
 
-    def _read_forever(self) -> None:
+    # -- reading ---------------------------------------------------------------------------
+
+    def _put_text(self, text: str) -> None:
+        self._lines.put((time.monotonic(), text.rstrip("\r\n")))
+
+    def _take_available(self, wait: float) -> bool:
+        """Read what the terminal holds (waiting up to *wait* s); ``False`` at end of input."""
+        assert self._fd is not None
+        try:
+            ready, _, _ = select.select([self._fd], [], [], wait)
+            if not ready:
+                return True
+            data = os.read(self._fd, 65536)
+        except (OSError, ValueError):  # the stream was closed
+            data = b""
+        if not data:
+            return False
+        self._partial += data
+        *whole, self._partial = self._partial.split(b"\n")
+        for raw in whole:
+            self._put_text(raw.decode(errors="replace"))
+        return True
+
+    def _end(self) -> None:
+        self._eof = True
+        self._lines.put(_END_OF_INPUT)
+
+    def _poll_loop(self) -> None:
         while True:
+            with self._lock:
+                if self._open <= 0:
+                    self._thread = None
+                    return
+            if not self._take_available(_POLL_SECONDS):
+                self._end()
+                with self._lock:
+                    self._thread = None
+                return
+
+    def _block_loop(self) -> None:
+        """Where ``select`` cannot wait on stdin: one blocked ``readline`` at a time, for as
+        long as a prompt is open. The read in flight when the prompt closes may take the next
+        line; it waits in the queue for the next prompt."""
+        while True:
+            with self._lock:
+                if self._open <= 0:
+                    self._thread = None
+                    return
             try:
                 line = self.stream.readline()
-            except (OSError, ValueError):  # the stream was closed
+            except (OSError, ValueError):
                 line = ""
             if line == "":
-                self._lines.put(_END_OF_INPUT)
+                self._end()
+                with self._lock:
+                    self._thread = None
                 return
-            self._lines.put(line.rstrip("\r\n"))
+            self._put_text(line)
+
+    def _drain(self) -> None:
+        """Read everything the terminal already holds, without waiting."""
+        while self._fd is not None and not self._eof and _readable(self._fd):
+            if not self._take_available(0):
+                self._end()
+
+    # -- one prompt ------------------------------------------------------------------------
+
+    def open(self) -> None:
+        """A prompt opens: what is already typed is typed-ahead; reading starts."""
+        with self._lock:
+            self._open += 1
+            self._drain()
+            self.opened = time.monotonic()
+            if self._eof or self._thread is not None:
+                return
+            target = self._poll_loop if self._fd is not None else self._block_loop
+            self._thread = threading.Thread(target=target, daemon=True, name="prompt-keyboard")
+            self._thread.start()
+
+    def close(self, *, taken: bool = False) -> None:
+        """The prompt is over. When another answerer *took* it, lines typed meanwhile were for
+        this question and are discarded."""
+        with self._lock:
+            self._open -= 1
+            thread = self._thread if self._fd is not None else None
+        if thread is not None:
+            thread.join(_POLL_SECONDS * 5)  # the poll sees the prompt is closed and stops
+        if taken:
+            if self._open == 0:
+                self._drain()
+            kept: list[Any] = []
+            while True:
+                try:
+                    item = self._lines.get_nowait()
+                except queue.Empty:
+                    break
+                if item is _END_OF_INPUT or (item is not _WAKE and item[0] < self.opened):
+                    kept.append(item)
+            for item in kept:
+                self._lines.put(item)
 
     def wake(self) -> None:
         """End a prompt's wait so it looks at whether an offer was taken."""
         self._lines.put(_WAKE)
 
-    def reader(self, watch: OfferWatch | None, deadline: float | None) -> Callable[[str], str]:
+    def reader(
+        self,
+        watch: OfferWatch | None,
+        deadline: float | None,
+        *,
+        typed_ahead: bool,
+    ) -> Callable[[str], str]:
         """``input`` that gives way to an offer taken from another process or to the
-        prompt's timeout."""
+        prompt's timeout; without *typed_ahead* it skips lines typed before the prompt opened."""
+        opened = self.opened
 
         def read(prompt: str = "") -> str:
             sys.stdout.write(prompt)
@@ -355,18 +482,37 @@ class _Keyboard:
                 if remaining is not None and remaining <= 0:
                     sys.stdout.write("\n")
                     raise _TimedOut
+                # Never an untimed wait: Ctrl-C is not heard in one on Windows.
+                slice_ = _WAIT_SLICE if remaining is None else min(remaining, _WAIT_SLICE)
                 try:
-                    item = self._lines.get(timeout=remaining)
+                    item = self._lines.get(timeout=slice_)
                 except queue.Empty:
                     continue
                 if item is _WAKE:
                     continue
                 if item is _END_OF_INPUT:
                     self._lines.put(_END_OF_INPUT)  # every later read ends too
-                    raise EOFError
-                return str(item)
+                    if watch is None:
+                        raise EOFError
+                    # A closed keyboard no longer answers; an offer or the timeout still can.
+                    sys.stdout.write("\n")
+                    while not watch.taken.wait(_WAIT_SLICE):
+                        if deadline is not None and time.monotonic() >= deadline:
+                            raise _TimedOut
+                    raise _OfferTaken(watch)
+                arrived, text = item
+                if arrived < opened and not typed_ahead:
+                    continue  # typed before this confirm appeared
+                return str(text)
 
         return read
+
+
+def _readable(fd: int) -> bool:
+    try:
+        return bool(select.select([fd], [], [], 0)[0])
+    except (OSError, ValueError):
+        return False
 
 
 _keyboard_lock = threading.Lock()
@@ -389,14 +535,53 @@ def _unavailable(config: PromptConfig) -> PromptUnavailableError:
     )
 
 
+_terminal_scope: Callable[[], AbstractContextManager[None]] = nullcontext
+
+
+def set_terminal_scope(
+    scope: Callable[[], AbstractContextManager[None]] | None,
+) -> Callable[[], AbstractContextManager[None]]:
+    """Install what runs around a prompt that shows itself at the terminal; a runner that
+    captures output (pytest) uses it to hand the terminal back for the prompt (its output,
+    its keyboard). ``None`` restores the default (nothing). Returns the scope it replaced."""
+    global _terminal_scope
+    previous = _terminal_scope
+    _terminal_scope = scope or nullcontext
+    return previous
+
+
+def _in_ci() -> bool:
+    """Whether the standard ``CI`` environment variable is set (truthy)."""
+    return os.environ.get("CI", "").strip().lower() not in ("", "0", "false")
+
+
 def _ask_interactively(config: PromptConfig, recent: list[str]) -> Any:
     """Ask at the terminal and through the event log at once; the first valid answer wins.
 
     Every run publishes its question as ``DialogOpened`` (flushed at once) so any process on
     the project can answer it, and waits (Y218 (112)). A run with a terminal also takes typed
     answers; one without prints a line naming the question and how to answer. Only a run with
-    neither a terminal nor a session to publish into has no way to ask.
+    neither a terminal nor a session to publish into has no way to ask. Under ``CI`` a prompt
+    with no timeout fails at once (Y218 (120)): nobody is there to answer it.
     """
+    if config.timeout_seconds is None and _in_ci():
+        raise UnansweredInCIError(
+            field="prompt",
+            problem=(
+                f"prompt {config.message!r} has no timeout_seconds and CI is set, so nothing "
+                "would answer it"
+            ),
+            fix=(
+                f"set {TESTERKIT_AUTO_CONFIRM}=1 (--auto-confirm) with a stand-in answer, pass "
+                "the answer up front (an identity flag, --fixture), or give the prompt a "
+                "timeout_seconds"
+            ),
+        )
+    with _terminal_scope():
+        return _ask_at_terminal_or_relay(config, recent)
+
+
+def _ask_at_terminal_or_relay(config: PromptConfig, recent: list[str]) -> Any:
     keyboard = _keyboard_for(sys.stdin) if sys.stdin.isatty() else None
     relay = relay_target(get_current_run_scope())
     if keyboard is None and relay is None:
@@ -418,28 +603,40 @@ def _ask_interactively(config: PromptConfig, recent: list[str]) -> Any:
         deadline = (
             None if config.timeout_seconds is None else time.monotonic() + config.timeout_seconds
         )
-        with watch if watch is not None else nullcontext():
-            try:
-                if keyboard is not None:
-                    answer = _tty_handler(config, recent, keyboard.reader(watch, deadline))
-                elif watch is not None:
-                    print(
-                        f"\n[Prompt] {config.message}  (waiting for an answer: "
-                        f"testerkit dialogs answer {record.dialog_id} ..., or the operator UI "
-                        "or an agent)",
-                        flush=True,
-                    )
-                    timeout = None if deadline is None else max(0.0, deadline - time.monotonic())
-                    if not watch.taken.wait(timeout):
-                        raise _TimedOut
-                    raise _OfferTaken(watch)
-                else:
-                    raise _unavailable(config)
-            except _OfferTaken as taken:
-                answer = _take_offer(config, record, taken.watch)
-            except _TimedOut:
-                record.timed_out = True
-                raise PromptCancelledError(f"Prompt {config.message!r} timed out.") from None
+        taken_by_offer = False
+        answer: Any = None
+        if keyboard is not None:
+            keyboard.open()
+        try:
+            with watch if watch is not None else nullcontext():
+                try:
+                    if keyboard is not None:
+                        read = keyboard.reader(
+                            watch, deadline, typed_ahead=config.prompt_type != "confirm"
+                        )
+                        answer = _tty_handler(config, recent, read)
+                    elif watch is not None:
+                        print(
+                            f"\n[Prompt] {config.message}  (waiting for an answer: "
+                            f"testerkit dialogs answer {record.dialog_id} ..., or the operator "
+                            "UI or an agent)",
+                            flush=True,
+                        )
+                        timeout = (
+                            None if deadline is None else max(0.0, deadline - time.monotonic())
+                        )
+                        if not watch.taken.wait(timeout):
+                            raise _TimedOut
+                        raise _OfferTaken(watch)
+                except _OfferTaken as taken:
+                    taken_by_offer = True
+                    answer = _take_offer(config, record, taken.watch)
+                except _TimedOut:
+                    record.timed_out = True
+                    raise PromptCancelledError(f"Prompt {config.message!r} timed out.") from None
+        finally:
+            if keyboard is not None:
+                keyboard.close(taken=taken_by_offer)
         record.answer = answer
         return answer
 
@@ -496,9 +693,20 @@ class _Exchange:
 
 
 def _dialog_title(config: PromptConfig) -> str:
-    """A multi-site run asks once per site; the dialog says which site it is for."""
+    """A multi-site run asks once per site; the dialog says which site it is for (its name,
+    else its index)."""
     site = get_current_site_name()
-    return f"Site {site}" if site else _DIALOG_TITLES[config.prompt_type]
+    if site or _site_count() > 1:
+        return f"Site {site_label(site, get_current_site_index())}"
+    return _DIALOG_TITLES[config.prompt_type]
+
+
+def _site_count() -> int:
+    """How many sites the launch runs (the orchestrator tells each worker)."""
+    try:
+        return int(os.environ.get("_TESTERKIT_SITE_COUNT", "1"))
+    except ValueError:
+        return 1
 
 
 @contextmanager

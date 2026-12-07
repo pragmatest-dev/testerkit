@@ -27,9 +27,9 @@ specific wins). Routing of the prompt itself is automatic. The run publishes the
 - the operator UI, as a dialog in the browser (and the amber **ACTIVE TESTS** sidebar block on every page lights up);
 - an AI agent, through the `testerkit_dialogs` MCP tool (see [Answer from another process](#answer-from-another-process));
 - `testerkit dialogs answer <id>` in another terminal, or the `/api/dialogs` HTTP routes;
-- the keyboard, when the run has a terminal on stdin. Typed lines are read in the background on every platform, Windows included, so a barcode scanner or a paste that sends several lines at once answers several prompts in turn. A line typed while another answerer won the prompt stays queued for the next prompt.
+- the keyboard, when the run has a terminal on stdin. The keyboard is read only while a prompt is open (on every platform, Windows included), so a test's own `input()` or `pdb` keeps its lines, and the prompt shows and takes typed answers under pytest's default output capture, without `-s`. A text, number or choice prompt takes lines already typed when it appears, so a barcode scanner or a paste that sends several lines at once answers several prompts in turn. A confirm takes only a line typed after it appears, so a stray Enter cannot confirm a prompt nobody saw. A line typed for a question another answerer already took is discarded.
 
-The first valid answer wins. Every run publishes its question and waits, however it was started: a terminal, an IDE test runner, `pytest | tee`, an agent's own shell, CI, or a launch from the UI or MCP. A run with no keyboard prints one line naming the question and the command that answers it, `testerkit dialogs answer <id> ...`. A run with no terminal and no session to publish its question through cannot ask, and raises `PromptUnavailableError`; give it `--auto-confirm` or a terminal.
+The first valid answer wins. Every run publishes its question and waits, however it was started: a terminal, an IDE test runner, `pytest | tee`, an agent's own shell, CI, or a launch from the UI or MCP. A run with no keyboard prints one line naming the question and the command that answers it, `testerkit dialogs answer <id> ...`. A run with no terminal and no session to publish its question through cannot ask, and raises `PromptUnavailableError`; give it `--auto-confirm` or a terminal. Under `CI` (the standard environment variable, set to anything but empty, `0` or `false`) a prompt with no `timeout_seconds` and no auto-confirm stand-in fails at once with an error naming `TESTERKIT_AUTO_CONFIRM`, since nobody is there to answer it; this includes the built-in identity prompts (serial, part, revision, lot, operator) and the fixture choice, so pass those as flags in CI or give the prompt a `timeout_seconds`.
 
 With `--auto-confirm` (the same switch as `TESTERKIT_AUTO_CONFIRM=confirm`) nobody is asked on any of these routes; see [Answer prompts in CI](#answer-prompts-in-ci).
 
@@ -103,7 +103,7 @@ The prompt takes `message`, `prompt_type`, `choices`, `timeout_seconds`, `unit` 
       - {vin: [3.3, 5.0]}
 ```
 
-A prompt step with `sweeps:` asks once per vector and records one vector row each. In a multi-site run each site asks on its own, and the dialog is titled with the site.
+A prompt step with `sweeps:` asks once per vector and records one vector row each. In a multi-site run each site asks on its own, and the dialog is titled with the site (its name, else its index).
 
 ### What a prompt step records
 

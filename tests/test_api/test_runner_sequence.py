@@ -255,7 +255,8 @@ def test_a_spawn_that_fails_ends_the_run_as_failed_with_the_reason(
     last, status, output = asyncio.run(launch())
     assert last["status"] == "failed"
     assert status is not None
-    assert (status.status, status.progress_pct) == ("failed", 100)
+    assert (status.status, status.outcome, status.progress_pct) == ("ended", "errored", 100)
+    assert status.message and "could not be carried out" in status.message
     assert any("uv" in line for line in output)
 
 
@@ -482,6 +483,6 @@ def test_the_mcp_run_tool_answers_at_once_and_status_reports_the_run(
     assert set(during) == set(RunStatus.model_fields)
     assert during["run_id"] == started["run_id"]
     assert during["status"] == RUNNING
-    assert after["status"] == "completed"
+    assert (after["status"], after["outcome"]) == ("ended", None)
     assert missing["status"] == 404
     assert missing["detail"] == "Run 'nope' not found"

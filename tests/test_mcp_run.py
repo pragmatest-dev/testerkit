@@ -45,8 +45,10 @@ def test_the_mcp_run_tool_returns_before_the_run_ends_and_the_run_is_stored(
     assert answer["status"] == RUNNING
     assert at_return is not None
     assert (at_return.status, at_return.progress_pct, at_return.current_step) == (RUNNING, 0, None)
+    assert at_return.outcome is None and at_return.started_at is not None
     assert at_end is not None
-    assert (at_end.status, at_end.progress_pct) == ("completed", 100)
+    assert (at_end.status, at_end.outcome, at_end.progress_pct) == ("ended", None, 100)
+    assert at_end.ended_at is not None
     run = wait_until(
         lambda: RunsQuery().get(answer["run_id"]), timeout=60, what="the launched run in the store"
     )

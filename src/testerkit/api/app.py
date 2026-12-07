@@ -79,6 +79,8 @@ from testerkit.api.responses import (
     definition_response,
     with_id,
 )
+from testerkit.api.run_status import status_of_run
+from testerkit.api.runner import get_runner, project_data_dir, served_project_root
 from testerkit.api.schemas import CapabilitySummary, RequirementSummary, RunView, load_run_view
 from testerkit.config_errors import ConfigError
 from testerkit.data.backends.parquet import ParquetBackend, is_file_reference, load_ref
@@ -670,18 +672,16 @@ def create_api_router() -> APIRouter:
     @router.post("/runs", response_model=RunLaunchResponse)
     async def start_run(request: LaunchRequest):
         """Start a new test run."""
-        from testerkit.api.runner import get_runner, served_project_root
-
         return await get_runner().start(request, served_project_root())
 
     @router.get("/runs/{run_id}/status", response_model=RunStatus)
     def get_run_status(run_id: str):
-        """Get status of any run in the project, however it was started."""
-        from testerkit.api.run_status import run_status
-        from testerkit.api.runner import get_runner
-
-        # A launch that has not written its first event yet is known to the launcher only.
-        status = run_status(run_id) or get_runner().get_status(run_id)
+        """Status of any run in the project this server serves, however it was started."""
+        status = status_of_run(
+            run_id,
+            launched=get_runner().get_status(run_id),
+            data_dir=project_data_dir(served_project_root()),
+        )
         if not status:
             raise HTTPException(status_code=404, detail=f"Run '{run_id}' not found")
         return status
@@ -689,8 +689,6 @@ def create_api_router() -> APIRouter:
     @router.get("/active", response_model=ActiveRunsResponse)
     def list_active_runs():
         """List currently running tests."""
-        from testerkit.api.runner import get_runner
-
         active = get_runner().list_active()
         return {
             "active_runs": [run.model_dump() for run in active],

@@ -180,6 +180,7 @@ __all__ = [
     # Project
     "load_project",
     "load_project_config",
+    "load_project_data_dir",
     "load_names_and_units",
     # Sequence
     "get_sequence",
@@ -580,6 +581,23 @@ def load_project(path: Path) -> ProjectConfig:
         seen[name] = yaml_path
         project.profiles[name] = load_profile(yaml_path)
     return project
+
+
+def load_project_data_dir(project_root: Path) -> Path | None:
+    """The folder ``testerkit.yaml`` names as ``data_dir`` (resolved against the project
+    root), or ``None`` when the file is absent or names none.
+
+    Reads the project file alone: a broken profile, station or part elsewhere in the project
+    never changes where its data lives.
+
+    Raises:
+        ConfigError: ``testerkit.yaml`` itself does not load.
+    """
+    path = project_root / "testerkit.yaml"
+    if not path.exists():
+        return None
+    data_dir = _validate_yaml_file(ProjectConfig, path).data_dir
+    return project_root / data_dir if data_dir else None
 
 
 def load_profile(path: Path) -> ProfileConfig:

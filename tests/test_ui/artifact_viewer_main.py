@@ -17,4 +17,9 @@ def notice_page() -> None:
     )
 
 
+@ui.page("/channel")
+def channel_page() -> None:
+    artifact_viewer._render_channel("run-1", "channel://dmm.vout?session=S", "/api/ref")
+
+
 ui.run(storage_secret="simulated secret")

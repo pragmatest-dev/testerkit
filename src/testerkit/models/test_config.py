@@ -814,25 +814,6 @@ class FixtureDefinition(BaseModel):
         return data
 
     @model_validator(mode="after")
-    def _sites_named_all_or_none(self) -> Self:
-        """A fixture names every site or none (Y218 (116)).
-
-        A site named ``1`` next to an unnamed site at index 1 would share one identity
-        in a stream's key.
-        """
-        unnamed = [i for i, site in enumerate(self.sites) if site.name is None]
-        if unnamed and len(unnamed) < len(self.sites):
-            raise ConfigError(
-                field="sites",
-                problem=(
-                    "some sites are named and others are not; unnamed: "
-                    + ", ".join(f"sites[{i}]" for i in unnamed)
-                ),
-                fix="give every site a `name:`, or remove `name:` from all of them",
-            )
-        return self
-
-    @model_validator(mode="after")
     def _fill_connection_names(self) -> Self:
         """Each connection's name is its key in the ``connections`` map."""
         for key, connection in self.connections.items():

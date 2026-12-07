@@ -1,0 +1,94 @@
+"""The operator UI's open questions come from the event log of the project the server serves
+(Y218 (107)). A project that cannot be read is an honest error, never another folder."""
+
+from __future__ import annotations
+
+import uuid
+from pathlib import Path
+
+import pytest
+from nicegui import ui
+from nicegui.testing.user_simulation import user_simulation
+
+from testerkit.api.runner import project_data_dir
+from testerkit.data.event_store import EventStore
+from testerkit.data.events import DialogOpened
+from testerkit.ui.shared import dialogs as dialogs_module
+from testerkit.ui.shared.dialogs import PromptsUnavailableError, get_open_dialogs
+from tests.polling import wait_until
+
+_MAIN = Path(__file__).parent / "prompts_bell_main.py"
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+pytestmark = pytest.mark.real_event_log
+
+
+@pytest.fixture
+def broken_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """The served project is one whose ``testerkit.yaml`` does not load."""
+    (tmp_path / "testerkit.yaml").write_text("name: demo\nnot_a_key: [\n")
+    monkeypatch.setattr(dialogs_module, "served_project_root", lambda: tmp_path)
+    return tmp_path
+
+
+def test_a_project_that_cannot_be_read_is_an_error_not_another_data_folder(
+    broken_project: Path,
+) -> None:
+    with pytest.raises(PromptsUnavailableError) as raised:
+        get_open_dialogs()
+    assert str(raised.value), "the message says why"
+    assert dialogs_module._watched is None, "nothing was cached"
+
+
+def test_a_failed_attempt_is_tried_again_so_a_fixed_project_recovers(
+    broken_project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with pytest.raises(PromptsUnavailableError):
+        get_open_dialogs()
+    # Within the pause the failure is answered without reading the project again.
+    monkeypatch.setattr(dialogs_module, "served_project_root", lambda: Path("/nowhere"))
+    with pytest.raises(PromptsUnavailableError):
+        get_open_dialogs()
+    # After the pause, and with the project readable, the subscription opens.
+    monkeypatch.setattr(dialogs_module, "_RETRY_SECONDS", 0.0)
+    monkeypatch.setattr(dialogs_module, "served_project_root", lambda: REPO_ROOT)
+    assert get_open_dialogs() is not None
+
+
+def test_a_broken_profile_does_not_move_the_data_folder(tmp_path: Path) -> None:
+    (tmp_path / "testerkit.yaml").write_text("name: demo\ndata_dir: bench-data\n")
+    (tmp_path / "profiles").mkdir()
+    (tmp_path / "profiles" / "broken.yaml").write_text("not_a_key: [\n")
+    assert project_data_dir(tmp_path) == tmp_path / "bench-data"
+
+
+async def test_the_bell_says_prompts_are_unavailable_when_the_project_cannot_be_read(
+    broken_project: Path,
+) -> None:
+    async with user_simulation(main_file=_MAIN) as user:
+        await user.open("/")
+        await user.should_see(kind=ui.label, content="Prompts unavailable", retries=50)
+
+
+def test_the_open_questions_of_the_project_reach_the_ui_through_its_real_subscription() -> None:
+    """The real path, against the canonical data dir: a question emitted into the project's
+    event log shows in what the pages read."""
+    store = EventStore.get_shared()
+    session, dialog_id = uuid.uuid4(), uuid.uuid4()
+    store.emit(
+        DialogOpened(
+            session_id=session,
+            dialog_id=dialog_id,
+            dialog_type="confirm",
+            title="Confirm",
+            message="Cover closed?",
+        )
+    )
+    store.flush()
+    shown = wait_until(
+        lambda: get_open_dialogs(session_id=str(session)) or None,
+        timeout=30,
+        what="the question to reach the subscription",
+    )
+    assert [d.id for d in shown] == [dialog_id]

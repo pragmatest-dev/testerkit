@@ -54,7 +54,7 @@ Add a server entry to your AI client's MCP config pointing at the above. See `te
 | `testerkit_match` | Find compatible instruments and stations | Two modes: requirements (catalog recommendation) and part (compatibility check; returns the same object as `GET /api/match`: every station's coverage, or one station's row plus `compatible` and `matches`) |
 | `testerkit_run` | Start a run and return `{run_id, status}` at once | [details below](#testerkit_run) |
 | `testerkit_run_status` | Progress and status of any run in the project | [details below](#testerkit_run_status) |
-| `testerkit_dialogs` | The operator prompts of the runs this server started: list, get, respond | [details below](#testerkit_dialogs) |
+| `testerkit_dialogs` | The operator prompts of every run in the project, whichever process started it: list, get, respond | [details below](#testerkit_dialogs) |
 | `testerkit_open` | Get a browser URL for the operator UI | Allowed `type`: `part`, `station`, `run`, `fixture` |
 | `testerkit_schema` | Get the JSON Schema for a YAML type | For AI clients that want to validate before saving |
 | `testerkit_events` | Query the event store | Filter by session / event type |
@@ -244,19 +244,26 @@ Return shape:
 
 ### `testerkit_run_status`
 
-Returns the progress of any run in the project, however it was started (the operator UI, this server, the HTTP API, a terminal, an agent's own shell or CI), the same object `GET /api/runs/{run_id}/status` returns: `status` (`pending`, `running`, `completed` or `failed`), `progress_pct` and `current_step`. It is read from the project's event log: `progress_pct` is the share of the run's planned steps that have ended, and `current_step` is the step in flight, else the last one that ended. An id that no run in the project has answers a 404 problem. Pass `project` to read a project other than the working directory's.
+Returns where any run in the project stands, however it was started (the operator UI, this server, the HTTP API, a terminal, an agent's own shell or CI), the same object `GET /api/runs/{run_id}/status` returns. It mirrors the run's row in the runs table:
+
+| Field | Meaning |
+|---|---|
+| `outcome` | The run's outcome (`passed`, `failed`, `skipped`, `errored`, `terminated`, `aborted` or `done`); empty while the run is going |
+| `message` | Why a run that could not finish ended (an operator Stop, a crash outside any step); empty otherwise |
+| `started_at`, `ended_at` | When the run started and ended; `ended_at` is empty while it runs |
+| `status` | A convenience derived from the rest: `pending` (launched, nothing recorded yet), `running` or `ended` |
+| `progress_pct` | The share of the run's planned steps that have ended (100 once it has ended) |
+| `current_step` | The step in flight, else the last one that ended |
+
+A run whose unit failed its limits is `ended` with outcome `failed`; a run that could not finish is `ended` with outcome `errored` (and a `message`). A run whose process died without recording its end does not read `running` forever: a run this server launched reads `ended` as `errored` as soon as its process is gone, and any other run does so when its session is closed (the project's session reaper closes an abandoned session once its lease and grace have passed). An id that no run in the project has answers a 404 problem. Pass `project` to read a project other than the one this server was started in.
 
 ```python
 testerkit_run_status(run_id=result["run_id"])
-# {"run_id": "6f1c2d3e-...", "status": "running", "progress_pct": 30, "current_step": "test_vout"}
+# {"run_id": "6f1c2d3e-...", "status": "running", "outcome": None, "progress_pct": 30,
+#  "current_step": "test_vout", "started_at": "2026-12-07T10:00:00Z", ...}
 ```
 
-`status` is whether the pytest process ended cleanly, not the full outcome. For the full `Outcome` value (`passed`/`failed`/`errored`/`skipped`/`done`/`terminated`/`aborted`), fetch the run's stored row after it finishes:
-
-```python
-run = testerkit_runs(action="get", run_id=result["run_id"], project=project)["run"]
-print(run["outcome"])               # one of the Outcome values
-```
+When the run has ended, `testerkit_runs(action="get", run_id=...)` returns the stored row with its measurements.
 
 See [outcomes](../../concepts/execution/outcomes.md) for what each value means.
 

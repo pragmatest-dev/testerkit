@@ -1,16 +1,42 @@
-"""UI test isolation: no page spawns the process-wide event-log subscription."""
+"""UI test isolation. Pages read the project's open questions through one process-wide
+subscription to the event log of the project the server serves. Most page tests have nothing
+to do with questions, and the canonical data dir they share holds whatever other runs left
+open, so each test starts with an empty set and no subscription state of another test.
+
+A test of the real path marks itself ``@pytest.mark.real_event_log``: it gets a fresh,
+unsubscribed module, reads the project's actual event log, and puts everything back after.
+"""
 
 from __future__ import annotations
+
+from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 
 from testerkit.prompts.relay import OpenDialogs
 from testerkit.ui.shared import dialogs as dialogs_module
 
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    config.addinivalue_line(
+        "markers",
+        "real_event_log: the test reads the project's real event log through the UI's "
+        "open-questions subscription instead of an empty one",
+    )
+
 
 @pytest.fixture(autouse=True)
-def _no_event_log_subscription(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Pages read the open questions through one process-wide subscription, opened on first
-    read against the working directory's project; a test project with a bad definition would
-    fail there (and a tmp project would start a daemon). Start every test with none open."""
-    monkeypatch.setattr(dialogs_module, "_watched", OpenDialogs())
+def _open_dialogs(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[None]:
+    dialogs_module.reset_open_dialogs()
+    if request.node.get_closest_marker("real_event_log") is not None:
+        # A test that chdirs into a tmp project must not start an event daemon for it.
+        monkeypatch.setattr(dialogs_module, "served_project_root", lambda: REPO_ROOT)
+    else:
+        monkeypatch.setattr(dialogs_module, "_watched", OpenDialogs())
+    yield
+    dialogs_module.reset_open_dialogs()

@@ -11,7 +11,6 @@ from __future__ import annotations
 import os
 import warnings
 from collections.abc import Mapping
-from contextlib import nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
@@ -51,6 +50,7 @@ from testerkit.prompts import (
     ask,
     auto_confirm_active,
 )
+from testerkit.prompts.core import UnansweredInCIError
 from testerkit.store import (
     check_fixture_fit,
     find_definition_file,
@@ -885,6 +885,8 @@ def _pick_among(config, fitting: list[Path]) -> tuple[Path, str] | None:
                 choices=[path.stem for path in fitting],
             )
         )
+    except UnansweredInCIError:
+        raise
     except (PromptUnavailableError, ConfigError) as exc:
         raise error from exc
     chosen = next((path for path in fitting if path.stem == answer), None)
@@ -1091,17 +1093,9 @@ def ask_identity(
         choices=choices,
     )
     try:
-        answer = ask_uncaptured(config, prompt, field=field)
+        answer = ask(prompt, field=field)
     except PromptCancelledError:
         raise
     except PromptUnavailableError:
         return None
     return str(answer).strip() if answer is not None else None
-
-
-def ask_uncaptured(config: pytest.Config, prompt: PromptConfig, *, field: str | None = None) -> Any:
-    """:func:`testerkit.prompts.ask` with pytest's output capture suspended, so a terminal
-    prompt is seen and answered. *field* names the input, so its recent values are offered."""
-    capture: Any = config.pluginmanager.getplugin("capturemanager")
-    with capture.global_and_fixture_disabled() if capture else nullcontext():
-        return ask(prompt, field=field)

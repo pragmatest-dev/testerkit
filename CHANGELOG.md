@@ -12,7 +12,6 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Added
 
-- A fixture names all of its sites or none (Y218 (116)): naming some sites and not others is a load error listing the unnamed sites, so a site named `1` cannot collide with the unnamed site at index 1 in a stream's identity.
 - A stream is its producer plus its signal (Y218 (104)): in a multi-site launch the site (its name,
   else its index) is part of a stream's identity, so sites that write the same name and wiring in
   one session are separate streams, each counting its own `sample_offset` from 0, where before the
@@ -38,15 +37,32 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
   `source_method` `agent` and `response_type` `agent_answered`. A prompt's `timeout_seconds` now
   also ends a terminal prompt. Every run publishes its question and waits, however it was started
   (Y218 (112)); a run with no keyboard prints one line naming the question and
-  `testerkit dialogs answer <id> ...`. The keyboard is read by a background thread into a queue
-  (Y218 (114)), on every platform Windows included: offers and `timeout_seconds` work at a
-  Windows terminal, and lines already typed (a barcode scanner, a paste) are never stranded. An
+  `testerkit dialogs answer <id> ...`; pytest's output capture is handed back around a prompt (as its
+  own `pdb` does), so the question shows and the keyboard is read at a plain `pytest`, without `-s`.
+  The keyboard is read by a background thread into a queue (Y218 (114)), only while a prompt is
+  open, so a test's own `input()` or `pdb` keeps its lines; every wait is bounded, so Ctrl-C works
+  at a prompt on Windows too. Lines already typed when a prompt appears (a barcode scanner, a
+  paste) are kept for a text, number or choice prompt, but a confirm discards them so a stray
+  Enter cannot confirm a prompt nobody saw, and a line typed for a question another answerer took
+  is discarded (Y218 (119)). Ctrl-D at a prompt that offers can still be answered by an offer. An
   answer that does not fit the question is refused up front with one error over HTTP (422), MCP and
   the CLI.
+- Under `CI` (the standard environment variable, truthy) a prompt with no `timeout_seconds` and no
+  `TESTERKIT_AUTO_CONFIRM` stand-in fails at once with an error naming `TESTERKIT_AUTO_CONFIRM`
+  (Y218 (120)), including the built-in identity prompts (serial, part, revision, lot, operator) and
+  the fixture choice: set the switch, pass the identity flags and `--fixture`, or give the prompt a
+  `timeout_seconds`. Every other run (an agent's shell, an IDE, a station, a launch) still publishes
+  and waits.
 - `testerkit_run_status` and `GET /api/runs/{run_id}/status` answer for any run in the project
   (Y218 (115)), however it was started (the operator UI, MCP, HTTP, a terminal, an agent's own shell,
-  CI), read from the event log: the same `status`, `progress_pct` and `current_step`. Before, only a
-  run the same process launched had a status. `testerkit_run_status` takes `project`.
+  CI), read from the event log. The object mirrors the runs table (Y218 (118)): `outcome` (the run's
+  outcome; empty while it runs), `message`, `started_at`, `ended_at`, with `progress_pct` and
+  `current_step`; `status` is only `pending`, `running` or `ended`, derived from them, so a failing
+  unit (ended, outcome `failed`) is no longer mixed with a run that could not finish (ended,
+  outcome `errored`). A run whose launched process died, or whose session was closed, without
+  recording its end reads `ended`/`errored` instead of `running` forever. `testerkit_run_status`
+  takes `project`; without it, over HTTP and MCP, the project the server was started in. A launcher
+  record for a run that has not written its first event still answers.
 - `DialogOpened` gains an optional `suggestions` (Y218 (113)): the recent values for an input prompt.
   The operator UI shows them as its editable dropdown again; `testerkit dialogs list` and the
   `testerkit_dialogs` tool list them for an agent to offer.
@@ -73,6 +89,20 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
   marks it (`"kind": "link_notice"`). A row that read one name at several pins of a site links that
   site's streams only. A fixture site's stream is named by `site_label`: its name, else its
   index; renaming a site starts a new stream. `window` history rows carry their own stream's site.
+- The operator UI reads the project's open questions from the event log of the project `testerkit
+  serve` serves, settled from its `testerkit.yaml` alone (`data_dir:`): a broken profile or station
+  no longer moves the data folder to the global one, and a `testerkit.yaml` that does not load is an
+  error, not a silent fallback. When the project cannot be read the header bell says "Prompts
+  unavailable: <error>" and tries again after a short pause, so a fixed file recovers without a
+  restart; the pages carry on. `GET /api/runs/{run_id}/status` and `testerkit_run_status` read the
+  same folder (a `testerkit.yaml` that does not load answers a 422 problem).
+- A dialog of an unnamed site in a multi-site launch is titled with its index ("Site 1"), as a
+  named one is with its name. A choice question with no choices is refused up front with a clear
+  message. `testerkit dialogs list`, `GET /api/dialogs` and `testerkit_dialogs` read the closing
+  events of all waiting questions in two reads instead of two per question.
+- A run's `testerkit_run_status` `status` is now `pending`, `running` or `ended` (it was `completed`
+  or `failed`, which mixed a failing unit with a broken run); read `outcome` and `message`
+  (Y218 (118)).
 - Workers of a launched multi-site run carry the launch session (Y218 (84), (97)): the orchestrator
   takes its session id from `_TESTERKIT_SESSION_ID`, so the live page shows each site's question
   (also one asked before its run exists), and **Answer** opens that site's question. (A fix: a

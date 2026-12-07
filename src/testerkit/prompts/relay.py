@@ -68,6 +68,8 @@ def answer_problem(
         return None if answer.confirmed else "This is a confirm question: answer with confirm."
     if dialog_type == "choice":
         count = len(choices or [])
+        if count == 0:
+            return "This choice question offers no choices to answer with."
         if answer.choice is not None and 0 <= answer.choice < count:
             return None
         return f"This is a choice question: answer with a choice index from 0 to {count - 1}."
@@ -173,13 +175,12 @@ def open_dialogs(
     for kind in (DIALOG_RESPONDED, DIALOG_OPENED):
         for evt in store.events(event_type=kind, **narrow):
             reduced.apply(evt)
-    for dialog in reduced.open():
-        for evt in store.events(
-            event_type=SESSION_ENDED, limit=1, session_id=UUID(dialog.session_id)
-        ):
-            reduced.apply(evt)
-        if dialog.run_id is not None:
-            for evt in store.events(event_type=RUN_ENDED, limit=1, run_id=UUID(dialog.run_id)):
+    waiting = reduced.open()
+    if waiting:
+        # Two reads, not two per question: every end since the oldest unanswered question.
+        since = min((d.opened_at for d in waiting if d.opened_at is not None), default=None)
+        for kind in (SESSION_ENDED, RUN_ENDED):
+            for evt in store.events(event_type=kind, since=since):
                 reduced.apply(evt)
     return reduced.open()
 

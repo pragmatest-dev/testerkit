@@ -3,6 +3,9 @@ and the asking run as sole judge of the offers made to it."""
 
 from __future__ import annotations
 
+import os
+import queue
+import sys
 import threading
 import time
 import uuid
@@ -11,22 +14,34 @@ from typing import Any, Literal
 from unittest.mock import MagicMock
 
 import pytest
+from click.testing import CliRunner
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from testerkit.api.app import create_api_router
+from testerkit.api.models import DialogRespondRequest
+from testerkit.cli import main
 from testerkit.data.event_store import EventStore
 from testerkit.data.events import DialogAnswer, DialogAnswerOffered, DialogOpened, DialogResponded
-from testerkit.execution._state import set_current_site_name, set_session_scope
+from testerkit.execution._state import (
+    set_current_site_index,
+    set_current_site_name,
+    set_session_scope,
+)
+from testerkit.mcp.tools import dialogs_tool
 from testerkit.models.test_config import PromptConfig
 from testerkit.prompts import ask
 from testerkit.prompts.core import (
     PromptCancelledError,
+    UnansweredInCIError,
+    _keyboard_for,
     answered_by,
     reset_agent_answers_allowed,
     set_agent_answers_allowed,
+    set_terminal_scope,
 )
 from testerkit.prompts.relay import OpenDialogs
+from tests.polling import wait_until
 
 
 class FakeStore:
@@ -68,7 +83,10 @@ def relay(monkeypatch: pytest.MonkeyPatch) -> Any:
     monkeypatch.setattr("sys.stdin", SimpleNamespace(isatty=lambda: False))
     # The suite's own run may allow agents (development phase); these tests say so themselves.
     token = set_agent_answers_allowed(lambda: False)
+    # The suite's own pytest hands the terminal back around a prompt; these tests read capsys.
+    previous_scope = set_terminal_scope(None)
     yield SimpleNamespace(store=store, scope=scope)
+    set_terminal_scope(previous_scope)
     reset_agent_answers_allowed(token)
     set_session_scope(None)
 
@@ -172,6 +190,19 @@ def test_a_multi_site_question_is_titled_with_its_site(relay: Any) -> None:
     finally:
         set_current_site_name(None)
     assert _emitted(relay.scope, DialogOpened)[0].title == "Site B"
+
+
+def test_an_unnamed_site_of_a_multi_site_launch_is_titled_with_its_index(
+    relay: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("_TESTERKIT_SITE_COUNT", "2")
+    set_current_site_index(1)
+    try:
+        _offer_when_asked(relay, (DialogAnswer(confirmed=True), "operator"))
+        assert ask(PromptConfig(message="Close the lid")) is True
+    finally:
+        set_current_site_index(0)
+    assert _emitted(relay.scope, DialogOpened)[0].title == "Site 1"
 
 
 def test_a_run_started_by_hand_with_no_terminal_publishes_its_question_and_waits(
@@ -287,6 +318,87 @@ def test_a_timeout_ends_a_terminal_prompt(relay: Any, terminal: Any) -> None:
     assert responded.response_type == "timed_out"
 
 
+def test_a_confirm_discards_lines_typed_before_it_appeared(relay: Any, terminal: Any) -> None:
+    """A stray Enter must not confirm a prompt nobody saw (Y218 (119))."""
+    terminal.type("\n")
+    with pytest.raises(PromptCancelledError, match="timed out"):
+        ask(PromptConfig(message="Cover closed?", timeout_seconds=1))
+
+
+def test_a_confirm_takes_a_line_typed_after_it_appeared(relay: Any, terminal: Any) -> None:
+    threading.Timer(0.3, terminal.type, args=("\n",)).start()
+    assert ask(PromptConfig(message="Cover closed?", timeout_seconds=10)) is True
+
+
+@pytest.mark.parametrize("prompt_type", ["text", "number", "choice"])
+def test_a_prompt_that_takes_input_keeps_lines_typed_ahead(
+    relay: Any, terminal: Any, prompt_type: Literal["text", "number", "choice"]
+) -> None:
+    """A barcode scanner answers consecutive prompts; typed-ahead lines are kept (Y218 (119))."""
+    typed = {"text": "LOT-7", "number": "4.5", "choice": "2"}[prompt_type]
+    terminal.type(f"{typed}\n")
+    config = PromptConfig(
+        message="Next?",
+        prompt_type=prompt_type,
+        choices=["a", "b"] if prompt_type == "choice" else None,
+    )
+    assert ask(config) == {"text": "LOT-7", "number": 4.5, "choice": "b"}[prompt_type]
+
+
+def test_a_line_typed_for_a_question_another_answerer_took_is_discarded(
+    relay: Any, terminal: Any
+) -> None:
+    keyboard = _keyboard_for(sys.stdin)
+    keyboard.open()
+    terminal.type("for-the-first-question\n")
+    wait_until(lambda: not keyboard._lines.empty() or None, what="the line to be read")
+    keyboard.close(taken=True)  # an offer won; the line was for that question
+    with pytest.raises(PromptCancelledError, match="timed out"):
+        ask(PromptConfig(message="Lot?", prompt_type="text", timeout_seconds=1))
+
+
+def test_the_keyboard_is_not_read_between_prompts(relay: Any, terminal: Any) -> None:
+    """A test's own input() or pdb gets its line, not a reader left running."""
+    terminal.type("answer\n")
+    assert ask(PromptConfig(message="Lot?", prompt_type="text")) == "answer"
+    terminal.type("for-the-test-itself\n")
+    time.sleep(0.5)  # long enough for a reader that kept running to take it
+    assert sys.stdin.readline() == "for-the-test-itself\n"
+
+
+def test_a_waiting_prompt_never_blocks_without_a_timeout(relay: Any, terminal: Any) -> None:
+    """Ctrl-C is not heard in an untimed queue wait on Windows: every wait has a bound."""
+    keyboard = _keyboard_for(sys.stdin)
+    waits: list[float | None] = []
+
+    class Spy(queue.Queue):
+        def get(self, block: bool = True, timeout: float | None = None) -> Any:
+            waits.append(timeout)
+            return super().get(block, timeout)
+
+    keyboard._lines = Spy()
+    threading.Timer(0.5, terminal.type, args=("x\n",)).start()
+    assert ask(PromptConfig(message="Lot?", prompt_type="text")) == "x"
+    assert waits and all(wait is not None and wait <= 0.2 for wait in waits)
+
+
+def test_where_select_cannot_wait_on_stdin_a_blocking_reader_still_answers(
+    relay: Any, terminal: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Windows: no ``select`` on stdin, so one blocked ``readline`` per open prompt."""
+    monkeypatch.setattr("testerkit.prompts.core._selectable", lambda _stream: None)
+    config = PromptConfig(message="Which?", prompt_type="choice", choices=["a", "b"])
+    threading.Timer(0.3, terminal.type, args=("9\n2\n",)).start()  # an invalid line, then a pick
+    assert ask(config) == "b"
+
+
+def test_a_closed_keyboard_leaves_the_prompt_open_to_an_offer(relay: Any, terminal: Any) -> None:
+    os.close(terminal._fd)  # Ctrl-D: the terminal has no more to give
+    terminal._fd = os.open(os.devnull, os.O_WRONLY)
+    _offer_when_asked(relay, (DialogAnswer(value="from-ui"), "operator"))
+    assert ask(PromptConfig(message="Lot?", prompt_type="text")) == "from-ui"
+
+
 def test_an_offer_wins_over_an_idle_keyboard_at_once(relay: Any, terminal: Any) -> None:
     _offer_when_asked(relay, (DialogAnswer(value="from-ui"), "operator"))
     started = time.monotonic()
@@ -344,3 +456,68 @@ def test_the_http_routes_list_get_refuse_and_offer() -> None:
     assert client.post(url, json={"choice": 1}).json() == {"status": "offered"}
     offers = store.events(session_id=session, event_type="dialog.answer_offered")
     assert [o["answer"]["choice"] for o in offers] == [1]
+
+
+# CI: a prompt nobody can answer fails at once (Y218 (120)).
+
+
+def test_under_ci_a_prompt_with_no_timeout_fails_naming_auto_confirm(
+    relay: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CI", "true")
+    with pytest.raises(UnansweredInCIError, match="TESTERKIT_AUTO_CONFIRM"):
+        ask(PromptConfig(message="Serial?", prompt_type="text"))
+    assert not _emitted(relay.scope, DialogOpened), "nothing was published, nothing waits"
+
+
+def test_under_ci_a_prompt_with_a_timeout_still_waits_for_an_answer(
+    relay: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CI", "1")
+    _offer_when_asked(relay, (DialogAnswer(value="from-an-agent-in-ci"), "operator"))
+    config = PromptConfig(message="Lot?", prompt_type="text", timeout_seconds=30)
+    assert ask(config) == "from-an-agent-in-ci"
+
+
+def test_under_ci_auto_confirm_still_answers(relay: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("CI", "true")
+    monkeypatch.setenv("TESTERKIT_AUTO_CONFIRM", "confirm")
+    assert ask(PromptConfig(message="Go?")) is True
+
+
+@pytest.mark.parametrize("value", ["", "0", "false", "False"])
+def test_a_ci_variable_that_is_off_changes_nothing(
+    relay: Any, monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    monkeypatch.setenv("CI", value)
+    _offer_when_asked(relay, (DialogAnswer(confirmed=True), "operator"))
+    assert ask(PromptConfig(message="Go?")) is True
+
+
+def test_an_answer_that_cannot_answer_the_question_is_refused_up_front_and_never_offered() -> None:
+    """A number question in the project's event log: the MCP tool and the CLI refuse an answer
+    that does not fit it, with nothing offered; one that fits is offered."""
+    store = EventStore.get_shared()
+    session, dialog_id = uuid.uuid4(), uuid.uuid4()
+    store.emit(
+        DialogOpened(
+            session_id=session,
+            dialog_id=dialog_id,
+            dialog_type="input",
+            input_type="number",
+            title="Input",
+            message="Read lux",
+        )
+    )
+    store.flush()
+    for answer in (DialogRespondRequest(), DialogRespondRequest(value="abc")):
+        refused = dialogs_tool("respond", str(dialog_id), answer=answer)
+        assert refused["status"] == 422 and "number" in refused["detail"]
+    no_flags = CliRunner().invoke(main, ["dialogs", "answer", str(dialog_id)])
+    assert no_flags.exit_code != 0 and "input question" in no_flags.output
+    offers = store.events(session_id=session, event_type="dialog.answer_offered")
+    assert offers == [], "nothing was offered for an answer that does not fit"
+    ack = dialogs_tool("respond", str(dialog_id), answer=DialogRespondRequest(value="2"))
+    assert ack == {"status": "offered"}
+    offers = store.events(session_id=session, event_type="dialog.answer_offered")
+    assert [o["answer"]["value"] for o in offers] == ["2"]

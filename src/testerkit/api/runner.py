@@ -6,6 +6,7 @@ import os
 import uuid
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Final, Literal
 
@@ -13,9 +14,10 @@ from testerkit.api.models import ActiveRun, LaunchRequest, RunStatus
 from testerkit.api.responses import RunLaunchResponse
 from testerkit.config_errors import ConfigError
 from testerkit.data.data_dir import resolve_data_dir
+from testerkit.data.models import Outcome
 from testerkit.execution.profiles import required_input_key_to_cli_flag
 from testerkit.models.names_and_units import find_project_root
-from testerkit.store import load_project_config
+from testerkit.store import load_project_config, load_project_data_dir
 
 logger = logging.getLogger(__name__)
 
@@ -31,16 +33,15 @@ def served_project_root() -> Path:
 def project_data_dir(root: Path) -> Path:
     """The data directory of the project at *root*.
 
-    The project's ``testerkit.yaml`` ``data_dir`` (relative to *root*) when it sets one, else the
-    same default :func:`resolve_data_dir` gives.
+    The project's ``testerkit.yaml`` ``data_dir`` (relative to *root*) when it sets one, else
+    the same default :func:`resolve_data_dir` gives. Only ``testerkit.yaml`` is read, so a
+    broken profile or station never moves the data folder.
 
     Raises:
         ConfigError: ``testerkit.yaml`` does not load.
     """
-    config = load_project_config(root)
-    if config.data_dir:
-        return resolve_data_dir(root / config.data_dir)
-    return resolve_data_dir()
+    named = load_project_data_dir(root)
+    return resolve_data_dir(named) if named is not None else resolve_data_dir()
 
 
 def _check_inputs(request: LaunchRequest, project_root: Path) -> None:
@@ -80,6 +81,9 @@ class RunInfo:
     current_step: str | None = None
     output_lines: list[str] = field(default_factory=list)
     returncode: int | None = None
+    started_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+    ended_at: datetime | None = None
+    message: str | None = None  # why the run could not be carried out
 
 
 class TestRunner:
@@ -130,6 +134,8 @@ class TestRunner:
             logger.exception("Test run %s failed to run", run_info.run_id)
             run_info.output_lines.append(f"The run could not be carried out: {exc}")
             run_info.status = "failed"
+            run_info.message = f"The run could not be carried out: {exc}"
+            run_info.ended_at = datetime.now(UTC)
             run_info.progress_pct = 100
 
     async def _run_pytest(self, run_info: RunInfo) -> None:
@@ -219,6 +225,7 @@ class TestRunner:
         await proc.wait()
         run_info.returncode = proc.returncode
         run_info.status = "completed" if proc.returncode == 0 else "failed"
+        run_info.ended_at = datetime.now(UTC)
         run_info.progress_pct = 100
 
     def _parse_output_line(self, run_info: RunInfo, line: str) -> None:
@@ -238,13 +245,36 @@ class TestRunner:
             run_info.progress_pct = 100
 
     def get_status(self, run_id: str) -> RunStatus | None:
-        """Get current status of a run."""
+        """What this launcher knows of a run it started, from its process alone.
+
+        A process that exited non-zero (or could not be started) ended the run as
+        ``errored``; the run's own record in the event log, when it has one, says more.
+        """
         run_info = self.runs.get(run_id)
         if not run_info:
             return None
+        if run_info.status in ("pending", "running"):
+            return RunStatus(
+                run_id=run_info.run_id,
+                status=run_info.status,
+                started_at=run_info.started_at,
+                progress_pct=run_info.progress_pct,
+                current_step=run_info.current_step,
+            )
+        errored = run_info.status == "failed"
+        message = run_info.message or (
+            f"the run's process exited with code {run_info.returncode} without recording "
+            "the run's end"
+            if errored
+            else None
+        )
         return RunStatus(
             run_id=run_info.run_id,
-            status=run_info.status,
+            status="ended",
+            outcome=Outcome.ERRORED if errored else None,
+            message=message,
+            started_at=run_info.started_at,
+            ended_at=run_info.ended_at,
             progress_pct=run_info.progress_pct,
             current_step=run_info.current_step,
         )
