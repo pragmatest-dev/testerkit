@@ -62,7 +62,7 @@ of the sequence or a prompt a test asks for through a
 prompt renders as a modal on this page, and as the question in that site's row of the sites table: the message with a Cancel button
 and a confirm button (Confirm on a confirm prompt, OK otherwise), plus a radio list for a choice or an input field for text or a
 number; a number prompt asks again when the operator types something that is not a number. In a
-multi-site launch the modal is titled with the site it asks for, and every site's question is listed in the table whether or not the modal is open. Prompts are matched to the launch by its session, so a prompt a site asks before its run exists is shown too, and a line above the table names it until the site's row appears. **Answer** opens that site's question, also after the modal was dismissed. The same
+multi-site launch the modal is titled with the site it asks for, and every site's question is listed in the table whether or not the modal is open. Questions are matched to the launch by its session, so a question a site asks before its run exists is shown too, and a line above the table names it until the site's row appears. **Answer** opens that site's question, also after the modal was dismissed. The same
 session is also pushed to the
 [ACTIVE TESTS sidebar block](../../how-to/overview/operator-ui-tour.md#active-tests-dynamic)
 so an operator on any other page sees an amber row reading
@@ -111,7 +111,7 @@ auto-retry — refresh to reconnect.
   from the runner's live status stream — a poll of the in-progress
   launch.
 - The sites table reads the runs that share the launch's session through the
-  Runs and Steps queries, and the pending prompts from the operator dialog queue.
+  Runs and Steps queries, and the open questions from the event log.
 - The Events, Channels, and Streams tabs stream from the launch session's event
   log as new events land; the Channels tab reads live sample values
   from the channel data stream.

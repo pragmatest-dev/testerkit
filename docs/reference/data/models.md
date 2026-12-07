@@ -1311,6 +1311,7 @@ A single channel data point delivered to subscribers.
 | `session_id` | `str \| None` | `None` |
 | `sample_offset` | `int` | `-1` |
 | `wiring` | `str` | `''` |
+| `site` | `str` | `''` |
 
 #### `SubscribePolicy` {#enum-subscribepolicy}
 
@@ -1374,29 +1375,6 @@ Public summary of one currently-tracked run.
 | `uut_serial_number` | `str \| None` | `None` |
 | `station_definition` | `str \| None` | `None` |
 
-#### `DialogCreate` {#model-dialogcreate}
-
-Request body for creating a dialog.
-
-| Field | Type | Default |
-|---|---|---|
-| `type` | `Literal['confirm', 'choice', 'input']` | `'confirm'` |
-| `title` | `str` | *required* |
-| `message` | `str` | *required* |
-| `run_id` | `str \| None` | `None` |
-| `step_name` | `str \| None` | `None` |
-| `timeout_seconds` | `float \| None` | `None` |
-| `choices` | `list[str] \| None` | `None` |
-| `allow_multiple` | `bool` | `False` |
-| `placeholder` | `str` | `''` |
-| `default_value` | `str` | `''` |
-| `suggestions` | `list[str]` | `[]` |
-| `confirm_label` | `str` | `'Confirm'` |
-| `cancel_label` | `str` | `'Cancel'` |
-| `input_type` | `str` | `'text'` |
-| `launch_session` | `str \| None` | `None` |
-| `agent_answers_allowed` | `bool` | `False` |
-
 #### `DialogRespondRequest` {#model-dialogrespondrequest}
 
 Request body for responding to a dialog.
@@ -1405,7 +1383,6 @@ Request body for responding to a dialog.
 |---|---|---|
 | `confirmed` | `bool` | `False` |
 | `choice` | `int \| None` | `None` |
-| `choices` | `list[int] \| None` | `None` |
 | `value` | `str \| None` | `None` |
 | `cancelled` | `bool` | `False` |
 | `answered_by` | `Literal['operator', 'agent']` | `'operator'` |
@@ -1473,28 +1450,19 @@ Request body for saving an entity via the unified save endpoint.
 
 #### `DialogsListResponse` {#model-dialogslistresponse}
 
-``GET /dialogs`` — pending operator dialogs.
+``GET /dialogs`` — the open operator dialogs of the project.
 
 | Field | Type | Default |
 |---|---|---|
-| `dialogs` | `list[dict[str, Any]]` | *required* |
-
-#### `DialogCreateResponse` {#model-dialogcreateresponse}
-
-``POST /dialogs`` — registration acknowledgement.
-
-| Field | Type | Default |
-|---|---|---|
-| `dialog_id` | `str` | *required* |
-| `status` | `Literal['pending']` | *required* |
+| `dialogs` | `list[OpenDialog]` | *required* |
 
 #### `DialogRespondAck` {#model-dialogrespondack}
 
-``POST /dialogs/{dialog_id}/respond`` — response acknowledgement.
+``POST /dialogs/{dialog_id}/respond`` — the answer was offered; the asking run decides.
 
 | Field | Type | Default |
 |---|---|---|
-| `status` | `Literal['ok']` | *required* |
+| `status` | `Literal['offered']` | *required* |
 
 #### `StationResponse` {#model-stationresponse}
 

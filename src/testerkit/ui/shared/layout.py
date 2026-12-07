@@ -2,24 +2,22 @@
 
 from nicegui import ui
 
-from testerkit.api.dialogs import get_dialog_manager
 from testerkit.api.runner import get_runner
+from testerkit.ui.shared.dialogs import get_open_dialogs
 
 
 def _get_pending_dialogs() -> list[dict]:
-    """Get all pending dialogs across all test runs."""
-    manager = get_dialog_manager()
-    dialogs = manager.get_pending_dialogs()
+    """Get all open dialogs across all test runs."""
     return [
         {
             "id": str(d.id),
             "run_id": d.run_id,
             "title": d.title,
             "message": d.message,
-            "type": d.type.value,
+            "type": d.type,
             "step_name": d.step_name,
         }
-        for d in dialogs
+        for d in get_open_dialogs()
     ]
 
 
@@ -29,7 +27,7 @@ def get_dialog_counts_by_run() -> dict[str, int]:
     Shared by the sidebar's Active Tests indicator, the header bell,
     and per-row badges on ``/results`` + ``/dashboard``. Single source
     of truth so the counts can't drift between surfaces. Cheap — reads
-    the in-process DialogManager's pending dict.
+    the open-dialog state this process keeps from the event log.
     """
     counts: dict[str, int] = {}
     for d in _get_pending_dialogs():

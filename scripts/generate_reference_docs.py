@@ -258,7 +258,7 @@ _EVENT_CATEGORIES: list[tuple[str, list[str]]] = [
     ("Channel (lifecycle)", ["ChannelStarted", "ChannelEnded", "ChannelCheckpoint"]),
     ("Diagnostic", ["DiagnosticWarning", "DiagnosticError"]),
     ("File", ["FileStarted", "FileEnded", "FileCheckpoint"]),
-    ("Dialog", ["DialogOpened", "DialogResponded"]),
+    ("Dialog", ["DialogOpened", "DialogAnswerOffered", "DialogResponded"]),
 ]
 
 

@@ -1047,11 +1047,13 @@ def is_multi_site_worker() -> bool:
     return is_worker_mode() and int(os.environ.get("_TESTERKIT_SITE_COUNT", "1")) > 1
 
 
-def stream_site() -> str:
-    """The site this process's channel streams carry (Y218 (104)): the site's name when the
-    fixture names its sites, else its index, in a multi-site launch's worker; ``""`` in every
+def stream_site(config: pytest.Config | None = None) -> str:
+    """The site this process's channel streams carry (Y218 (104), (106)): the site's name when
+    the fixture names its sites, else its index, in a multi-site launch's worker and in a
+    single-process run that selects one site (``--site=N``, given as *config*); ``""`` in every
     other process (plain pytest, a single-site run, an interactive ``connect()`` session)."""
-    if not is_multi_site_worker():
+    selected = config is not None and bool(config.getoption("--site", default=None))
+    if not (is_multi_site_worker() or selected):
         return ""
     return get_current_site_name() or str(get_current_site_index())
 

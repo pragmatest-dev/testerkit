@@ -1398,18 +1398,11 @@ def create_app():
 
     # Import UI pages (registers routes)
     import testerkit.ui.app  # noqa: F401
-    from testerkit.api.dialogs import register_as_prompt_handler
 
     # Add API routes
     api_router = create_api_router()
     app.include_router(api_router)
     register_problem_handlers(app)
-
-    # Bridge ``testerkit.prompts.ask`` → dialog UI so any test code running
-    # in-process routes through the operator UI instead of TTY /
-    # auto-confirm. Test subprocesses with ``TESTERKIT_API_URL`` set
-    # install their own bridge in HTTP mode (see pytest plugin).
-    register_as_prompt_handler(server_url=None)
 
     # Eagerly acquire the data daemons and bridge live channel data —
     # same call ``testerkit.ui._asgi`` makes for the ``--reload`` path, so

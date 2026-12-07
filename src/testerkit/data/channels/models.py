@@ -328,6 +328,9 @@ class ChannelSample(BaseModel):
     """The wiring tag (:attr:`StreamKey.tag`, ``""`` = unwired) of the sample's stream,
     read from the live batch's ``wiring`` column. A consumer of several streams of one
     name routes each live sample to its stream by this."""
+    site: str = ""
+    """The producing site of a multi-site launch (``""`` = none), read from the live batch's
+    ``site`` column."""
 
 
 # Arrow schemas — minimal columns, no per-row metadata duplication.
@@ -548,11 +551,16 @@ def sample_schema() -> pa.Schema:
             # name's streams the row belongs to. Each stream counts its own
             # ``sample_offset``, so (session_id, wiring, sample_offset) identifies a row.
             pa.field("wiring", pa.utf8()),
+            # The producing site of a multi-site launch ("" = none), so a reader can select
+            # by site without resolving the tag (Y218 (106)).
+            pa.field("site", pa.utf8()),
         ]
     )
 
 
-def samples_to_batch(samples: list[ChannelSample], wiring: str = "") -> pa.RecordBatch:
+def samples_to_batch(
+    samples: list[ChannelSample], wiring: str = "", site: str = ""
+) -> pa.RecordBatch:
     """Convert N samples to ONE RecordBatch (the coalesced wire message).
 
     The columnar counterpart to :func:`sample_to_batch`: builds each column
@@ -572,12 +580,13 @@ def samples_to_batch(samples: list[ChannelSample], wiring: str = "") -> pa.Recor
             "session_id": [s.session_id for s in samples],
             "sample_offset": [s.sample_offset for s in samples],
             "wiring": [wiring] * len(samples),
+            "site": [site] * len(samples),
         },
         schema=sample_schema(),
     )
 
 
-def sample_to_batch(sample: ChannelSample, wiring: str = "") -> pa.RecordBatch:
+def sample_to_batch(sample: ChannelSample, wiring: str = "", site: str = "") -> pa.RecordBatch:
     """Convert a :class:`ChannelSample` to a single-row RecordBatch (``wiring`` is the
     stream's wiring tag, ``StreamKey.tag``)."""
     value_str = encode_value(sample.value)
@@ -593,20 +602,24 @@ def sample_to_batch(sample: ChannelSample, wiring: str = "") -> pa.RecordBatch:
             "session_id": [sample.session_id],
             "sample_offset": [sample.sample_offset],
             "wiring": [wiring],
+            "site": [site],
         },
         schema=sample_schema(),
     )
 
 
-def stamp_wiring(batch: pa.RecordBatch, wiring: str) -> pa.RecordBatch:
-    """``batch`` with its ``wiring`` column set to ``wiring`` on every row (added when the
-    batch has none) — the daemon stamps the stream's tag from the put descriptor, so a
-    producer that sent no column still fans out a batch that names its stream."""
-    column = pa.array([wiring] * batch.num_rows, type=pa.utf8())
-    names = batch.schema.names
-    if "wiring" in names:
-        return batch.set_column(names.index("wiring"), "wiring", column)
-    return batch.append_column(pa.field("wiring", pa.utf8()), column)
+def stamp_wiring(batch: pa.RecordBatch, wiring: str, site: str = "") -> pa.RecordBatch:
+    """``batch`` with its ``wiring`` and ``site`` columns set on every row (added when the
+    batch has none) — the daemon stamps the stream's tag and site from the put descriptor, so
+    a producer that sent no column still fans out a batch that names its stream."""
+    for name, value in (("wiring", wiring), ("site", site)):
+        column = pa.array([value] * batch.num_rows, type=pa.utf8())
+        names = batch.schema.names
+        if name in names:
+            batch = batch.set_column(names.index(name), name, column)
+        else:
+            batch = batch.append_column(pa.field(name, pa.utf8()), column)
+    return batch
 
 
 def batch_row_to_sample(batch: pa.RecordBatch, i: int) -> ChannelSample:
@@ -657,6 +670,8 @@ def batch_row_to_sample(batch: pa.RecordBatch, i: int) -> ChannelSample:
     if "wiring" in columns:
         wiring = batch.column("wiring")[i].as_py() or ""
 
+    site = batch.column("site")[i].as_py() or "" if "site" in columns else ""
+
     return ChannelSample(
         channel_id=batch.column("channel_id")[i].as_py(),
         received_at=batch.column("received_at")[i].as_py(),
@@ -668,4 +683,5 @@ def batch_row_to_sample(batch: pa.RecordBatch, i: int) -> ChannelSample:
         session_id=session_id,
         sample_offset=sample_offset,
         wiring=wiring,
+        site=site,
     )

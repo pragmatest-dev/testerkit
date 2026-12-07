@@ -62,7 +62,6 @@ from testerkit.matching.service import (
     find_all_station_matches,
     station_match_report,
 )
-from testerkit.mcp.dialog_host import ensure_dialog_host
 from testerkit.models.asset import AssetFile, asset_kind
 from testerkit.models.config_problem import (
     DefinitionProblemResponse,
@@ -1122,8 +1121,6 @@ async def run_tool(project: str, fields: dict[str, Any]) -> dict[str, Any]:
         request = LaunchRequest(**fields)
     except ValidationError as exc:
         return _request_not_valid(exc)
-    # The runs this server launches ask their prompts of this server (Y218 (82)).
-    ensure_dialog_host()
     try:
         launched = await get_runner().start(request, get_project_root(project))
     except ConfigError as exc:
@@ -1134,36 +1131,37 @@ async def run_tool(project: str, fields: dict[str, Any]) -> dict[str, Any]:
 
 
 def dialogs_tool(
-    action: str,
+    action: Literal["list", "get", "respond"],
     dialog_id: str | None = None,
     run_id: str | None = None,
-    answer: dict[str, Any] | None = None,
+    session_id: str | None = None,
+    answer: DialogRespondRequest | None = None,
+    project: str | None = None,
 ) -> dict[str, Any]:
-    """The prompts of the runs this server launched: the objects ``GET /api/dialogs``,
+    """The project's open operator questions: the objects ``GET /api/dialogs``,
     ``GET /api/dialogs/{id}`` and ``POST /api/dialogs/{id}/respond`` give.
 
     Args:
-        action: ``list`` (pending dialogs, optionally of one run), ``get`` or ``respond``
+        action: ``list`` (open dialogs, optionally of one run or session), ``get`` or ``respond``
         dialog_id: the dialog (``get``, ``respond``)
         run_id: only this run's dialogs (``list``)
-        answer: the ``DialogRespondRequest`` fields (``respond``)
+        session_id: only this session's dialogs (``list``)
+        answer: the answer offered (``respond``)
+        project: the project whose questions to read (default: the working directory's)
     """
+    data_dir = _resolve_data_dir(project)
     try:
         if action == "list":
-            return list_dialogs(run_id).model_dump(mode="json")
+            return list_dialogs(run_id, session_id, data_dir=data_dir).model_dump(mode="json")
         if dialog_id is None:
             return problem(400, f"dialogs action {action!r} needs dialog_id")
         if action == "get":
-            return get_dialog(dialog_id).model_dump(mode="json")
-        if action == "respond":
-            try:
-                request = DialogRespondRequest(**(answer or {}))
-            except ValidationError as exc:
-                return _request_not_valid(exc)
-            return respond_to_dialog(dialog_id, request).model_dump(mode="json")
+            return get_dialog(dialog_id, data_dir=data_dir).model_dump(mode="json")
+        return respond_to_dialog(
+            dialog_id, answer or DialogRespondRequest(), data_dir=data_dir
+        ).model_dump(mode="json")
     except DialogError as exc:
         return problem(exc.status, exc.detail)
-    return problem(400, f"Unknown dialogs action {action!r}; use list, get or respond")
 
 
 def run_status_tool(run_id: str) -> dict[str, Any]:

@@ -34,7 +34,7 @@ Tools shipped (21 + 1 prompt):
   stations / fixtures
 - ``testerkit_run`` — Start a run and return ``{run_id, status}`` at once
 - ``testerkit_run_status`` — Progress and status of a run this server started
-- ``testerkit_dialogs`` — The operator prompts of runs this server started:
+- ``testerkit_dialogs`` — The operator questions waiting in the project:
   list, get, respond
 - ``testerkit_open`` — Get URL to view/edit in browser
 - ``testerkit_schema`` — Get JSON Schema for YAML validation
@@ -66,6 +66,7 @@ from fastmcp import FastMCP
 from fastmcp.tools.tool import ToolResult
 from mcp.types import CallToolResult
 
+from testerkit.api.models import DialogRespondRequest
 from testerkit.mcp.tools import (
     channels_tool,
     dialogs_tool,
@@ -233,6 +234,9 @@ Do NOT guess field names — if the schema doesn't have it, don't use it.
 - `testerkit_match(requirements=[...], project=...)` — Recommend catalog instruments
 - `testerkit_run(station_definition="...", uut_serial_number="...", project=...)` — Starts the
   run and returns `{{run_id, status}}`; poll `testerkit_run_status(run_id=...)`
+- `testerkit_dialogs(action="list"|"get"|"respond")` — The operator questions a running run
+  waits on: relay each to the user and respond with their answer (`answered_by="agent"` only
+  for an answer you chose yourself, accepted in development or with mocks)
 - `testerkit_project(action="lookup_enum", id="FRES")` — Resolve datasheet abbreviation
 - `testerkit_project(action="enum_reference")` — Full enum abbreviation table
 - `testerkit_open(type="part|station|run", id="...")` — Get UI URL
@@ -505,8 +509,9 @@ def create_mcp_server() -> FastMCP:
         Poll `testerkit_run_status` for progress; read results with `testerkit_runs`.
         Arguments are the launch fields the HTTP `POST /api/runs` takes.
 
-        The run's operator prompts come to this server: poll `testerkit_dialogs` while the
-        run is running, relay each question to the user, and respond with their answer.
+        The run's operator questions are visible to this server: poll `testerkit_dialogs`
+        while the run is running, relay each question to the user, and respond with their
+        answer.
 
         Args:
             project: Project root path (from testerkit action='init' response)
@@ -584,55 +589,60 @@ def create_mcp_server() -> FastMCP:
         action: Literal["list", "get", "respond"],
         dialog_id: str | None = None,
         run_id: str | None = None,
+        session_id: str | None = None,
         confirmed: bool = False,
         choice: int | None = None,
-        choices: list[int] | None = None,
         value: str | None = None,
         cancelled: bool = False,
         answered_by: Literal["operator", "agent"] = "operator",
+        project: str | None = None,
     ) -> dict[str, Any] | ToolResult:
-        """The operator prompts of the runs this server started: read them, answer them.
+        """The operator questions waiting in the project: read them, answer them.
 
-        A run waits for each prompt (there is no timeout unless the prompt sets one). While
-        a run is running, call `list` between `testerkit_run_status` checks; this tool never
-        waits.
+        Every run of the project asks here, whoever started it (this server, `testerkit
+        serve`, a terminal). A run waits for each question (there is no timeout unless the
+        question sets one); the operator UI, `testerkit dialogs` and the run's terminal can
+        answer too, and the run takes the first valid answer. This tool never waits.
 
         Actions:
-            list: `{"dialogs": [...]}`, the pending prompts (`run_id` narrows to one run).
-                Each has `id`, `type` (confirm, choice, input, image), `title`, `message`,
-                `step_name`, `choices` (choice), `input_type` (input: text or number) and
+            list: `{"dialogs": [...]}`, the open questions (`run_id` or `session_id` narrows).
+                Each has `id`, `type` (confirm, choice, input), `title`, `message`,
+                `step_name`, `choices` (choice), `input_type` (input: text or number),
                 `agent_answers_allowed`.
-            get: One pending prompt (`dialog_id`).
-            respond: Answer one (`dialog_id`): `confirmed=true` for a confirm; `choice` (the
-                index into `choices`) for a choice; `value` (a string) for an input;
-                `cancelled=true` to cancel, which ends the run.
+            get: One open question (`dialog_id`).
+            respond: Offer an answer (`dialog_id`): `confirmed=true` for a confirm; `choice`
+                (the index into `choices`) for a choice; `value` (a string) for an input;
+                `cancelled=true` to cancel, which ends the run. The reply `{"status":
+                "offered"}` means the offer was made, not taken: list again to see whether
+                the question closed.
 
         Who answers: ask the user and respond with their answer, leaving `answered_by` as
         `operator` (it is recorded as the operator's). Send `answered_by="agent"` only when
-        you chose the answer yourself; the run accepts it only in the development phase or
-        with mock instruments (`agent_answers_allowed`), else it is refused and the prompt
-        stays pending for the user.
+        you chose the answer yourself; the run takes it only in the development phase or
+        with mock instruments (`agent_answers_allowed`); otherwise the offer is left
+        unmatched and the question stays open for the user.
 
         Args:
             action: list, get or respond
-            dialog_id: The prompt (get, respond)
-            run_id: Only this run's prompts (list)
-            confirmed: Confirm prompt: true to continue
-            choice: Choice prompt: index of the selected choice
-            choices: Multi-choice prompt: indices of the selected choices
-            value: Input prompt: the text or number entered
-            cancelled: Cancel the prompt
+            dialog_id: The question (get, respond)
+            run_id: Only this run's questions (list)
+            session_id: Only this session's questions (list)
+            confirmed: Confirm question: true to continue
+            choice: Choice question: index of the selected choice
+            value: Input question: the text or number entered
+            cancelled: Cancel the question
             answered_by: `operator` (default) or `agent`
+            project: Project root path (default: the working directory's project)
         """
-        answer = {
-            "confirmed": confirmed,
-            "choice": choice,
-            "choices": choices,
-            "value": value,
-            "cancelled": cancelled,
-            "answered_by": answered_by,
-        }
-        return _marked(dialogs_tool(action, dialog_id, run_id, answer))
+        answer = DialogRespondRequest(
+            confirmed=confirmed,
+            choice=choice,
+            value=value,
+            cancelled=cancelled,
+            answered_by=answered_by,
+        )
+        result = dialogs_tool(action, dialog_id, run_id, session_id, answer, project)
+        return _marked(result)
 
     # -------------------------------------------------------------------------
     # Tool 5: testerkit_open

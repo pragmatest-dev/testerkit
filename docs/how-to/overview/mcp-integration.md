@@ -262,22 +262,22 @@ See [outcomes](../../concepts/execution/outcomes.md) for what each value means.
 
 ### `testerkit_dialogs`
 
-The operator prompts of the runs this server started. `action` is `list`, `get` or `respond`; each calls the same function as the HTTP route of the same name (`GET /api/dialogs`, `GET /api/dialogs/{dialog_id}`, `POST /api/dialogs/{dialog_id}/respond`) and returns the same object. The tool never waits: a run holds its prompt until it is answered, so the agent polls between `testerkit_run_status` checks.
+The operator questions that runs of the project are waiting on, whichever process started them. `action` is `list`, `get` or `respond`; each calls the same function as the HTTP route of the same name (`GET /api/dialogs`, `GET /api/dialogs/{dialog_id}`, `POST /api/dialogs/{dialog_id}/respond`) and returns the same object. `list` takes optional `run_id` and `session_id` filters. The tool never waits: a run holds its question until it is answered, so the agent polls between `testerkit_run_status` checks.
 
 ```python
 testerkit_dialogs(action="list", run_id=result["run_id"])
 # {"dialogs": [{"id": "9c1e...", "type": "confirm", "title": "Confirm", "message": "Connect the probe",
 #               "step_name": "test_vout", "agent_answers_allowed": False, ...}]}
 
-testerkit_dialogs(action="respond", dialog_id="9c1e...", confirmed=True)
-# {"status": "ok"}
+testerkit_dialogs(action="respond", dialog_id="9c1e...", answer={"confirmed": True})
+# {"status": "offered"}
 ```
 
-A prompt carries `type` (`confirm`, `choice`, `input`, `image`), `message`, `step_name`, `choices` for a choice, and `input_type` (`text` or `number`) for an input. Answer a confirm with `confirmed=True`, a choice with `choice` (the index into `choices`), an input with `value`; `cancelled=True` cancels and ends the run.
+A question carries `type` (`confirm`, `choice`, `input`), `message`, `step_name`, `choices` for a choice, and `input_type` (`text` or `number`) for an input. Answer a confirm with `confirmed=True`, a choice with `choice` (the index into `choices`), an input with `value`; `cancelled=True` cancels and ends the run, all inside `answer`.
 
-The agent asks you and responds with your answer, leaving `answered_by` at its default `operator`; that answer is recorded as yours. `answered_by="agent"` is for an answer the agent chose itself. A run accepts it only in the development phase or with mock instruments, else it is refused with a 403 problem and the prompt stays pending.
+`respond` offers the answer; it does not say the run took it. The asking run takes the first valid offer, so list again to see whether the question closed.
 
-A server takes prompts only from the runs it started. It opens its prompt queue on `127.0.0.1` at the first `testerkit_run`, on a port the operating system picks.
+The agent asks you and responds with your answer, leaving `answered_by` at its default `operator`; that answer is recorded as yours. `answered_by="agent"` is for an answer the agent chose itself. A run accepts it only in the development phase or with mock instruments; otherwise the run ignores it and the question stays open.
 
 ## What the agent does next
 

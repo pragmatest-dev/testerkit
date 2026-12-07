@@ -15,11 +15,7 @@ from uuid import uuid4
 import pytest
 
 from testerkit.analysis.steps_query import StepsQuery
-from testerkit.api.dialogs import manager as dialog_manager
-from testerkit.api.dialogs.models import DialogResponse
-from testerkit.execution._state import set_current_site_name
 from testerkit.models.test_config import PromptConfig
-from testerkit.prompts import PromptCancelledError
 from testerkit.prompts.core import parse_number, select_value
 from tests.test_execution.test_sequence_run import DEFAULTS, run_sequence, write_project
 
@@ -258,51 +254,3 @@ class TestNumberPrompt:
     def test_not_a_number_says_so(self) -> None:
         with pytest.raises(ValueError, match="needs a number; got 'abc'"):
             parse_number("abc")
-
-
-class TestDialogBridge:
-    @staticmethod
-    def _fake_manager(monkeypatch: pytest.MonkeyPatch, response: DialogResponse) -> list[Any]:
-        seen: list[Any] = []
-        # With auto-confirm on no dialog is shown; these tests are about the dialog.
-        monkeypatch.delenv("TESTERKIT_AUTO_CONFIRM", raising=False)
-
-        class Fake:
-            async def input(self, message: str, title: str, **kwargs: Any) -> DialogResponse:
-                seen.append(("input", message, {"title": title, **kwargs}))
-                return response
-
-            async def confirm(self, message: str, title: str, **kwargs: Any) -> DialogResponse:
-                seen.append(("confirm", message, {"title": title, **kwargs}))
-                return response
-
-        monkeypatch.setattr(dialog_manager, "get_dialog_manager", lambda _url=None: Fake())
-        return seen
-
-    def test_a_number_prompt_is_an_input_dialog_and_answers_a_float(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        seen = self._fake_manager(monkeypatch, DialogResponse(dialog_id=_ID, value="12.5"))
-        config = PromptConfig(message="Read lux", prompt_type="number")
-        assert dialog_manager._dispatch_prompt(config, None) == 12.5
-        assert seen[0][0] == "input"
-
-    def test_each_sites_dialog_is_titled_with_the_site(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        seen = self._fake_manager(monkeypatch, DialogResponse(dialog_id=_ID, confirmed=True))
-        set_current_site_name("B")
-        try:
-            dialog_manager._dispatch_prompt(PromptConfig(message="Close the lid"), None)
-        finally:
-            set_current_site_name(None)
-        assert seen[0][2]["title"] == "Site B"
-
-    @pytest.mark.parametrize("cancelled", [True, False])
-    def test_a_cancel_or_timeout_is_a_cancelled_prompt(
-        self, monkeypatch: pytest.MonkeyPatch, cancelled: bool
-    ) -> None:
-        response = DialogResponse(dialog_id=_ID, cancelled=cancelled, timed_out=not cancelled)
-        self._fake_manager(monkeypatch, response)
-        with pytest.raises(PromptCancelledError):
-            dialog_manager._dispatch_prompt(PromptConfig(message="m"), None)

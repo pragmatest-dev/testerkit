@@ -3,11 +3,12 @@
 The single entry point is :func:`ask`. Resolution order for *how* a prompt
 is presented:
 
-1. An explicit handler installed via :func:`set_prompt_handler` (e.g.
-   ``testerkit.api.dialogs.register_as_prompt_handler()`` when the UI is
-   active — routes prompts through the dialog queue + UI).
-2. The default TTY handler — prints to ``stdout`` and reads ``stdin``.
-3. ``PromptUnavailableError`` — no UI, no tty.
+1. An explicit handler installed via :func:`set_prompt_handler`.
+2. The event-log relay: the question is emitted as ``DialogOpened`` and answered from the
+   terminal (when stdin is one) or by an offer from any other process (the operator UI,
+   an agent through MCP, ``testerkit dialogs answer``); the first valid answer wins
+   (:mod:`testerkit.prompts.relay`).
+3. ``PromptUnavailableError`` — no session to ask through and no terminal.
 
 ``TESTERKIT_AUTO_CONFIRM`` truthy (the ``--auto-confirm`` switch) comes before all of
 these: the operator is not asked; a confirm is pressed Continue and any other prompt
@@ -20,29 +21,37 @@ scripts all bind into the same handler ContextVar.
 from __future__ import annotations
 
 import os
+import select
 import sys
 import time
 from collections.abc import Callable, Iterator, Mapping
-from contextlib import contextmanager
-from contextvars import ContextVar
+from contextlib import contextmanager, nullcontext
+from contextvars import ContextVar, Token
 from pathlib import Path
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from testerkit.config_errors import ConfigError
+from testerkit.data.events import DialogAnswer
 from testerkit.execution._state import (
     captured_as,
     get_current_context,
     get_current_run_scope,
+    get_current_site_name,
     get_current_step,
 )
-from testerkit.execution.dialog_events import emit_dialog_opened, emit_dialog_responded
-from testerkit.execution.run_scope import mark_judged
+from testerkit.execution.dialog_events import (
+    emit_dialog_opened,
+    emit_dialog_responded,
+    relay_target,
+)
+from testerkit.execution.run_scope import launched_session_id, mark_judged
 from testerkit.execution.sequence import _resolve as resolve_refs
 from testerkit.execution.sidecar import resolve_limit
 from testerkit.models.bounds import COMPARATOR_CHECKS
 from testerkit.models.names_and_units import get_project_root
 from testerkit.models.test_config import ParamRef, PromptConfig, is_param_ref
+from testerkit.prompts.relay import OfferWatch
 from testerkit.store import load_local_state, save_local_state
 from testerkit.verbs import measure, verify
 
@@ -77,6 +86,28 @@ def set_prompt_handler(handler: PromptHandler | None) -> None:
 def get_prompt_handler() -> PromptHandler | None:
     """Return the currently installed prompt handler, if any."""
     return _prompt_handler_var.get()
+
+
+_agent_answers_allowed_var: ContextVar[Callable[[], bool] | None] = ContextVar(
+    "_agent_answers_allowed_var", default=None
+)
+
+
+def set_agent_answers_allowed(check: Callable[[], bool] | None) -> Token:
+    """Install the run's rule for whether an agent may answer its prompts itself (the
+    development phase or mock instruments, Y218 (86)); without one no agent's own answer is
+    accepted. Returns the token to hand :func:`reset_agent_answers_allowed`."""
+    return _agent_answers_allowed_var.set(check)
+
+
+def reset_agent_answers_allowed(token: Token) -> None:
+    """Put back the rule :func:`set_agent_answers_allowed` replaced."""
+    _agent_answers_allowed_var.reset(token)
+
+
+def _agent_answers_allowed() -> bool:
+    check = _agent_answers_allowed_var.get()
+    return bool(check()) if check is not None else False
 
 
 class _NoStandIn:
@@ -268,16 +299,136 @@ def _ask(config: PromptConfig, stand_in: Any, recent: list[str]) -> Any:
             record.answer = answer
             return answer
 
-    if sys.stdin.isatty():
-        with _recorded(config, automatic=False) as record:
-            answer = _tty_handler(config, recent)
-            record.answer = answer
-            return answer
+    return _ask_interactively(config, recent)
 
-    raise PromptUnavailableError(
-        f"Cannot present prompt {config.message!r}: no UI handler installed, "
-        "stdin is not a tty, and TESTERKIT_AUTO_CONFIRM is unset."
+
+class _OfferTaken(Exception):
+    """An answer offered by another process was taken while the terminal was waiting."""
+
+
+class _TimedOut(Exception):
+    """The prompt's timeout ran out."""
+
+
+def _ask_interactively(config: PromptConfig, recent: list[str]) -> Any:
+    """Ask at the terminal and through the event log at once; the first valid answer wins.
+
+    The question is emitted (and flushed) as ``DialogOpened`` so any process on the project
+    can answer it. With no session to emit into, only a terminal can: no terminal either is
+    :class:`PromptUnavailableError`.
+    """
+    tty = sys.stdin.isatty()
+    relay = relay_target(get_current_run_scope())
+    # A run with no terminal waits for an offer only when a launcher started it (it gave the
+    # run a session and expects someone to answer); a run started by hand with no terminal
+    # (CI) fails at once instead of waiting for nobody.
+    if not tty and (relay is None or launched_session_id() is None):
+        raise PromptUnavailableError(
+            f"Cannot present prompt {config.message!r}: no terminal on stdin, the run was "
+            "not started by `testerkit serve` or an MCP server (nobody is set to answer), "
+            "and TESTERKIT_AUTO_CONFIRM is unset."
+        )
+    with _recorded(config, automatic=False, relayed=relay is not None) as record:
+        watch = (
+            OfferWatch(
+                relay[0],
+                session_id=relay[1],
+                dialog_id=record.dialog_id,
+                is_valid=lambda answer: _is_valid_answer(config, answer),
+                agent_answers_allowed=record.agent_answers_allowed,
+            )
+            if relay is not None
+            else None
+        )
+        deadline = (
+            None if config.timeout_seconds is None else time.monotonic() + config.timeout_seconds
+        )
+        with watch if watch is not None else nullcontext():
+            try:
+                if tty:
+                    answer = _tty_handler(config, recent, _line_reader(watch, deadline))
+                else:
+                    print(f"\n[Prompt] {config.message}")
+                    print(
+                        "  Waiting for an answer: the operator UI, an agent, or "
+                        f"`testerkit dialogs answer {record.dialog_id}`."
+                    )
+                    assert watch is not None
+                    timeout = None if deadline is None else max(0.0, deadline - time.monotonic())
+                    if not watch.taken.wait(timeout):
+                        raise _TimedOut
+                    raise _OfferTaken
+            except _OfferTaken:
+                assert watch is not None and watch.offer is not None
+                answer = _take_offer(config, record, watch)
+            except _TimedOut:
+                record.timed_out = True
+                raise PromptCancelledError(f"Prompt {config.message!r} timed out.") from None
+        record.answer = answer
+        return answer
+
+
+def _take_offer(config: PromptConfig, record: _Exchange, watch: OfferWatch) -> Any:
+    """The value the accepted offer gives; a cancel ends the prompt as an operator's Stop."""
+    offer = watch.offer
+    assert offer is not None
+    if offer.answered_by == "agent":
+        mark_agent_answer()
+        record.answered_by = "agent"
+    if offer.answer.cancelled:
+        record.cancelled = True
+        raise PromptCancelledError(f"Prompt {config.message!r} was cancelled.")
+    return select_value(
+        config,
+        confirmed=offer.answer.confirmed,
+        choice=offer.answer.choice,
+        value=offer.answer.value,
     )
+
+
+def _is_valid_answer(config: PromptConfig, answer: DialogAnswer) -> bool:
+    """Whether an offered answer answers this prompt (a cancel always does)."""
+    if answer.cancelled:
+        return True
+    if config.prompt_type == "confirm":
+        return answer.confirmed
+    if config.prompt_type == "choice":
+        return answer.choice is not None and 0 <= answer.choice < len(config.choices or [])
+    if config.prompt_type == "text":
+        return answer.value is not None
+    if config.prompt_type == "number":
+        try:
+            parse_number(answer.value)
+        except ValueError:
+            return False
+        return True
+    return False
+
+
+def _line_reader(watch: OfferWatch | None, deadline: float | None) -> Callable[[str], str]:
+    """``input`` that also gives way to an offer taken from another process or to the
+    prompt's timeout. With neither to watch (or no ``select`` on stdin) it is ``input``."""
+    if (watch is None and deadline is None) or sys.platform == "win32":
+        return input
+
+    def read(prompt: str = "") -> str:
+        sys.stdout.write(prompt)
+        sys.stdout.flush()
+        while True:
+            if watch is not None and watch.taken.is_set():
+                sys.stdout.write("\n")
+                raise _OfferTaken
+            if deadline is not None and time.monotonic() >= deadline:
+                sys.stdout.write("\n")
+                raise _TimedOut
+            ready, _, _ = select.select([sys.stdin], [], [], 0.2)
+            if ready:
+                line = sys.stdin.readline()
+                if line == "":
+                    raise EOFError
+                return line.rstrip("\n")
+
+    return read
 
 
 class _Exchange:
@@ -285,42 +436,76 @@ class _Exchange:
 
     answer: Any = None
     cancelled: bool = False
+    timed_out: bool = False
+    answered_by: str = "operator"
+    dialog_id: UUID
+    agent_answers_allowed: bool = False
+
+
+def _dialog_title(config: PromptConfig) -> str:
+    """A multi-site run asks once per site; the dialog says which site it is for."""
+    site = get_current_site_name()
+    return f"Site {site}" if site else _DIALOG_TITLES[config.prompt_type]
 
 
 @contextmanager
-def _recorded(config: PromptConfig, *, automatic: bool) -> Iterator[_Exchange]:
-    """Record a prompt answered at the terminal or by the auto-confirm switch as the same
-    ``DialogOpened`` / ``DialogResponded`` pair the dialog path emits. Each is emitted
-    into the run's event log, else (at session start) the session's."""
-    dialog_id = uuid4()
+def _recorded(
+    config: PromptConfig, *, automatic: bool, relayed: bool = False
+) -> Iterator[_Exchange]:
+    """Record a prompt as the ``DialogOpened`` / ``DialogResponded`` pair, each emitted into
+    the run's event log, else (at session start) the session's. A *relayed* prompt's
+    ``DialogOpened`` is flushed at once and carries what another process needs to answer it."""
+    exchange = _Exchange()
+    exchange.dialog_id = uuid4()
     dialog_type = _DIALOG_TYPES[config.prompt_type]
-    title = _DIALOG_TITLES[config.prompt_type]
     run_scope = get_current_run_scope()
+    step = get_current_step()
+    exchange.agent_answers_allowed = relayed and _agent_answers_allowed()
     emit_dialog_opened(
-        run_scope, dialog_id=dialog_id, dialog_type=dialog_type, title=title, message=config.message
+        run_scope,
+        dialog_id=exchange.dialog_id,
+        dialog_type=dialog_type,
+        title=_dialog_title(config),
+        message=config.message,
+        step_name=getattr(step, "name", None),
+        choices=config.choices if config.prompt_type == "choice" else None,
+        input_type=(
+            ("number" if config.prompt_type == "number" else "text")
+            if dialog_type == "input"
+            else None
+        ),
+        agent_answers_allowed=exchange.agent_answers_allowed if relayed else None,
+        flush=relayed,
     )
     started = time.monotonic()
-    exchange = _Exchange()
     try:
         yield exchange
     except BaseException:
-        exchange.cancelled = True  # an interrupt or end of input is no answer
+        if not exchange.timed_out:
+            exchange.cancelled = True  # an interrupt or end of input is no answer
         raise
     finally:
         value: str | None = None
         choice: int | None = None
         answer = exchange.answer
-        if exchange.cancelled:
+        if exchange.timed_out:
+            response_type = "timed_out"
+        elif exchange.cancelled:
             response_type = "cancelled"
         else:
-            response_type = "auto_answered" if automatic else "answered"
+            if automatic:
+                response_type = "auto_answered"
+            elif exchange.answered_by == "agent":
+                response_type = "agent_answered"  # an agent chose the answer itself (Y218 (83))
+            else:
+                response_type = "answered"
             if config.prompt_type == "choice" and answer in (config.choices or []):
                 choice = (config.choices or []).index(answer)
             elif config.prompt_type in ("text", "number") and answer is not None:
                 value = str(answer)
         emit_dialog_responded(
             run_scope,
-            dialog_id=dialog_id,
+            dialog_id=exchange.dialog_id,
             dialog_type=dialog_type,
             response_type=response_type,
             duration_seconds=time.monotonic() - started,
@@ -412,18 +597,22 @@ def auto_answer(config: PromptConfig, stand_in: Any = NO_STAND_IN) -> Any:
     return str(stand_in) if config.prompt_type == "text" else stand_in
 
 
-def _tty_handler(config: PromptConfig, recent: list[str] | None = None) -> Any:
+def _tty_handler(
+    config: PromptConfig,
+    recent: list[str] | None = None,
+    read: Callable[[str], str] = input,
+) -> Any:
     print(f"\n[Prompt] {config.message}")
     if recent and config.prompt_type in ("text", "number"):
         print(f"  Recent: {', '.join(recent)}  (type one, or a new value)")
     if config.prompt_type == "confirm":
-        input("Press Enter to continue...")
+        read("Press Enter to continue...")
         return select_value(config, confirmed=True)
     if config.prompt_type == "choice" and config.choices:
         for i, choice in enumerate(config.choices, 1):
             print(f"  {i}. {choice}")
         while True:
-            raw = input("Select option: ")
+            raw = read("Select option: ")
             try:
                 selection = int(raw)
             except ValueError:
@@ -433,11 +622,11 @@ def _tty_handler(config: PromptConfig, recent: list[str] | None = None) -> Any:
                 return select_value(config, choice=selection - 1)
             print("Invalid selection, try again.")
     if config.prompt_type == "text":
-        return select_value(config, value=input("Enter value: "))
+        return select_value(config, value=read("Enter value: "))
     if config.prompt_type == "number":
         while True:
             try:
-                return select_value(config, value=input("Enter a number: "))
+                return select_value(config, value=read("Enter a number: "))
             except ValueError:
                 print("Not a number, try again.")
     return None

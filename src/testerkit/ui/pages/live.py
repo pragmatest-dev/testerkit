@@ -11,7 +11,6 @@ from uuid import UUID
 
 from nicegui import run, ui
 
-from testerkit.api.dialogs import get_dialog_manager
 from testerkit.api.runner import get_runner
 from testerkit.data.event_store import EventStore
 from testerkit.ui.components.channel_values import create_channel_values_panel
@@ -28,7 +27,7 @@ from testerkit.ui.shared.components import (
     render_no_data_card,
     status_chip_classes,
 )
-from testerkit.ui.shared.dialogs import create_dialog_container
+from testerkit.ui.shared.dialogs import create_dialog_container, get_open_dialogs
 from testerkit.ui.shared.layout import create_layout
 from testerkit.ui.shared.services import LaunchSite, get_launch_sites, resolve_launch_id
 
@@ -63,9 +62,8 @@ def pending_by_run(launch_id: str) -> dict[str | None, Any]:
     """The launch's pending prompts keyed by the run asking (the first of each run); a prompt
     asked before its run exists is under ``None``."""
     by_run: dict[str | None, Any] = {}
-    for dialog in get_dialog_manager().get_pending_dialogs():
-        if dialog.launch_session == launch_id:
-            by_run.setdefault(dialog.run_id, dialog)
+    for dialog in get_open_dialogs(session_id=launch_id):
+        by_run.setdefault(dialog.run_id, dialog)
     return by_run
 
 
@@ -108,7 +106,7 @@ async def live_page(launch_id: str, site: str = ""):
     scope = SiteScope(lambda run_id: site_by_run.get(run_id or "", ""))
     scope.selected = "" if site == _ALL_SITES else site
 
-    # Operator prompts of every site of the launch (matched by the launch session, so a
+    # Operator prompts of every site of the launch (found by the launch's session, so a
     # prompt asked before its run exists shows); the Answer button opens one again.
     reopen = create_dialog_container(launch_id)
 

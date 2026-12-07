@@ -66,7 +66,7 @@ All tools are prefixed `testerkit_`. Each tool's parameter shape and full docstr
 | Tool | Parameters | Summary |
 |---|---|---|
 | `testerkit_channels` | `channel_id`, `session_id`, `last_n`, `max_points`, `project`, `instrument_role`, `instrument_channel`, `uut_pin`, `site` | Query channel data from the streaming channel store. |
-| `testerkit_dialogs` | `action`, `dialog_id`, `run_id`, `confirmed`, `choice`, `choices`, `value`, `cancelled`, `answered_by` | The operator prompts of the runs this server started: read them, answer them. |
+| `testerkit_dialogs` | `action`, `dialog_id`, `run_id`, `session_id`, `confirmed`, `choice`, `value`, `cancelled`, `answered_by`, `project` | The operator questions waiting in the project: read them, answer them. |
 | `testerkit_discover` | `protocols` | Scan for connected instruments across all protocols. |
 | `testerkit_events` | `session_id`, `event_type`, `role`, `since`, `limit`, `project` | Query events from the event store. |
 | `testerkit_files` | `uri`, `session_id`, `run_id`, `limit`, `project` | List FileStore artifacts (blobs, waveforms, streaming captures). |
@@ -139,11 +139,9 @@ Every route is mounted under the `/api/` prefix. Field shapes for request / resp
 
 | Method | Path | Response model | Summary |
 |---|---|---|---|
-| `GET` | `/api/dialogs` | `DialogsListResponse` | List pending dialogs. |
-| `POST` | `/api/dialogs` | `DialogCreateResponse` | Create a pending dialog (from a test subprocess this launcher started). |
-| `GET` | `/api/dialogs/{dialog_id}` | `GenericObjectResponse` | Get a specific pending dialog, with the fields of its type (choices, input type, ...). |
-| `GET` | `/api/dialogs/{dialog_id}/wait` | `DialogResponse` | Long-poll waiting for dialog response. |
-| `POST` | `/api/dialogs/{dialog_id}/respond` | `DialogRespondAck` | Respond to a pending dialog. |
+| `GET` | `/api/dialogs` | `DialogsListResponse` | List the open dialogs of the project (every run's), optionally of one run or session. |
+| `GET` | `/api/dialogs/{dialog_id}` | `OpenDialog` | Get one open dialog, with its choices and input type. |
+| `POST` | `/api/dialogs/{dialog_id}/respond` | `DialogRespondAck` | Offer an answer to an open dialog; the asking run takes the first valid offer. |
 
 ### Events & sessions
 

@@ -47,8 +47,11 @@ In a sequence, a prompt can be a step of its own (`- name: x` +
 `prompt: "message"`, or a mapping with `message`/`prompt_type`/`limit`); a test
 step takes `requires: [x]` and `{output: x}` to use the answer.
 
-Routing is automatic and never your test's concern: an installed UI dialog
-handler wins, then a tty fallback, else `PromptUnavailableError`.
+Routing is automatic and never your test's concern: the run publishes the
+question on the event log; the operator UI, `testerkit dialogs answer`, the
+`testerkit_dialogs` tool and the run's own terminal can all answer, and the
+first valid answer wins. A run started by hand with no terminal raises
+`PromptUnavailableError`.
 **Pass `--auto-confirm` (or set `TESTERKIT_AUTO_CONFIRM=1`) for CI**: nobody is
 asked, a confirm is pressed Continue, and every other prompt answers with its
 **stand-in** — `auto_answer:` on a prompt step, `auto_answers: {<prompt>: v}`
@@ -85,13 +88,14 @@ When a run uses a sequence (`pytest --sequence <id>`), the same entries go under
 `prompts:` at the top of `sequences/<id>.yaml` or on a step, so an operator can
 edit the wording without code (`testerkit docs show how-to/execution/sequences`).
 
-A run you start with the `testerkit_run` MCP tool asks its prompts of you, the agent:
-poll `testerkit_dialogs` (`action="list"`) between `testerkit_run_status` checks,
-relay each question to the user, and `respond` with their answer (leave `answered_by`
-at its default; it is recorded as the operator's). Send `answered_by="agent"` only for
-an answer you chose yourself: a run accepts it only in the development phase or with
-mock instruments (`agent_answers_allowed` on the prompt), else it is refused and the
-prompt stays pending. Give a `required_inputs:` value up front with `testerkit_run`'s
+A run you start with the `testerkit_run` MCP tool asks its questions of you, the agent
+(any run's open questions show, whoever started it): poll `testerkit_dialogs`
+(`action="list"`) between `testerkit_run_status` checks, relay each question to the user,
+and `respond` with their answer (leave `answered_by` at its default; it is recorded as
+the operator's). A respond is an offer: the run takes the first valid one. Send
+`answered_by="agent"` only for an answer you chose yourself: a run accepts it only in the
+development phase or with mock instruments (`agent_answers_allowed` on the question),
+else it ignores it and the question stays open. Give a `required_inputs:` value up front with `testerkit_run`'s
 `inputs`.
 
 Depth: `testerkit docs show how-to/execution/operator-prompts` — the three

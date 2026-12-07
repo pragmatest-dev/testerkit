@@ -139,7 +139,7 @@ After this run the run record holds inputs `shift`, `badge` and outputs `lab_tem
 
 ### See how a value was captured
 
-Every recorded input and output carries a `source_method`. It is `code` for a value your test writes. TesterKit sets `operator` for an operator's typed answer and `stand_in` when the auto-answer switch (`--auto-confirm` or `TESTERKIT_AUTO_CONFIRM`) supplied the answer; there is no argument to set it yourself. The value is stored per input or output in the parquet `inputs` / `outputs` columns; see the [Parquet schema](../../reference/data/parquet-schema.md).
+Every recorded input and output carries a `source_method`. It is `code` for a value your test writes. TesterKit sets `operator` for an operator's typed answer and `stand_in` when the auto-answer switch (`--auto-confirm` or `TESTERKIT_AUTO_CONFIRM`) supplied the answer, and `agent` when an AI agent chose the answer itself (development phase or mock instruments only); there is no argument to set it yourself. The value is stored per input or output in the parquet `inputs` / `outputs` columns; see the [Parquet schema](../../reference/data/parquet-schema.md).
 
 ## Read back what you set last iteration
 

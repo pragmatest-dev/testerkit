@@ -7,9 +7,11 @@ paths record the same events as the dialog path.
 
 from __future__ import annotations
 
+import shutil
 import textwrap
 import time
 import uuid
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock
@@ -25,6 +27,8 @@ from testerkit.models.test_config import PromptConfig
 from testerkit.prompts import ask
 from tests.test_execution.test_sequence_run import INI, read_back
 
+ANSWERER = Path(__file__).parent.parent / "dialog_answerer.py"
+
 pytest_plugins = ["pytester"]
 
 
@@ -32,6 +36,8 @@ pytest_plugins = ["pytester"]
 def session_log(monkeypatch: pytest.MonkeyPatch) -> Any:
     """An open session whose event log records what is emitted (no run is open)."""
     monkeypatch.setattr("testerkit.prompts.core.get_current_run_scope", lambda: None)
+    # The log is a mock: there is no event store to relay a question through.
+    monkeypatch.setattr("testerkit.prompts.core.relay_target", lambda _scope: None)
     scope = SimpleNamespace(session_id=uuid.uuid4(), event_log=MagicMock())
     set_session_scope(scope)
     yield scope
@@ -118,11 +124,12 @@ def test_the_auto_answer_path_records_both_events(
 _CONFTEST = textwrap.dedent(
     """
     import testerkit.execution._git as git
-    from testerkit.api.dialogs import get_dialog_manager, register_as_prompt_handler
+    import os
+
+    from dialog_answerer import answer_in_background
 
     git.is_git_clean = lambda: True
-    get_dialog_manager(None).preset_response(value="LOT-77")
-    register_as_prompt_handler()
+    answer_in_background(os.environ["_TESTERKIT_SESSION_ID"], [{"value": "LOT-77"}])
     """
 )
 
@@ -158,6 +165,7 @@ def test_a_session_start_prompt_is_in_the_event_store_with_its_ids(
     pytester.makeini(INI)
     (pytester.path / "testerkit.yaml").write_text(_YAML)
     (pytester.path / "conftest.py").write_text(_CONFTEST)
+    shutil.copy(ANSWERER, pytester.path / "dialog_answerer.py")
     (pytester.path / "test_x.py").write_text('def test_x(measure):\n    measure("v", 1.0)\n')
     serial = f"SN-{uuid.uuid4().hex[:12]}"
     result = pytester.runpytest_subprocess("--test-phase=production", f"--uut-serial={serial}")
@@ -181,18 +189,21 @@ _ORDER_CONFTEST = textwrap.dedent(
     """
     import os
     import testerkit.execution._git as git
-    from testerkit.api.dialogs import get_dialog_manager, register_as_prompt_handler
+    from dialog_answerer import answer_in_background
 
     git.is_git_clean = lambda: True
-    manager = get_dialog_manager(None)
     # Answers are consumed in the order the prompts are asked: operator, part number
     # (choices OTHER-2, WIDGET-1), revision (choices A, B), lot, serial.
-    manager.preset_response(value="op-1")
-    manager.preset_response(choice=1)
-    manager.preset_response(choice=0)
-    manager.preset_response(value="LOT-1")
-    manager.preset_response(value=os.environ["ORDER_SN"])
-    register_as_prompt_handler()
+    answer_in_background(
+        os.environ["_TESTERKIT_SESSION_ID"],
+        [
+            {"value": "op-1"},
+            {"choice": 1},
+            {"choice": 0},
+            {"value": "LOT-1"},
+            {"value": os.environ["ORDER_SN"]},
+        ],
+    )
     """
 )
 
@@ -213,6 +224,7 @@ def test_session_start_prompts_are_asked_in_order_and_each_is_a_dialog_event(
         "    prompt_type: text\n"
     )
     (pytester.path / "conftest.py").write_text(_ORDER_CONFTEST)
+    shutil.copy(ANSWERER, pytester.path / "dialog_answerer.py")
     (pytester.path / "parts").mkdir()
     for name, number, revision in (
         ("widget_a", "WIDGET-1", "A"),

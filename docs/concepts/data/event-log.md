@@ -101,13 +101,16 @@ TesterKit defines events across 12 categories.
 | `FileEnded` | `file.ended` | A data stream ends |
 | `FileCheckpoint` | `file.checkpoint` | Liveness + progress marker from an active file sink |
 
-### Dialog (2 events)
+### Dialog (3 events)
 | Event | Type String | Description |
 |-------|-------------|-------------|
 | `DialogOpened` | `dialog.opened` | Operator dialog shown, execution paused |
-| `DialogResponded` | `dialog.responded` | Operator responded to dialog |
+| `DialogAnswerOffered` | `dialog.answer_offered` | A process offered an answer to an open dialog |
+| `DialogResponded` | `dialog.responded` | The run took an answer (or the dialog was cancelled or timed out) |
 
-Every prompt in a pytest session records this pair: one answered in the operator UI, at the terminal, or by `--auto-confirm`. A prompt asked inside a run carries the run's id. A prompt asked at session start, before the run exists (identity, `required_inputs`, serials), is written to the session's event log with the session id; when the operator UI launched the run it also carries that run's id, otherwise it has no run id. The run itself is stored as usual.
+Every prompt in a pytest session records a `DialogOpened` and a `DialogResponded`: one answered in the operator UI, at the terminal, or by `--auto-confirm`. A prompt asked inside a run carries the run's id. A prompt asked at session start, before the run exists (identity, `required_inputs`, serials), is written to the session's event log with the session id; when the operator UI launched the run it also carries that run's id, otherwise it has no run id. The run itself is stored as usual.
+
+A question is open from its `DialogOpened` until its `DialogResponded`, the run's `RunEnded`, or the session's `SessionEnded`. Any process that shares the project's data directory (the operator UI, `testerkit dialogs`, the MCP server) can list the open questions and answer one by emitting `DialogAnswerOffered`; the asking run takes the first valid offer and records the response. An offer the run does not take (an agent's own answer where the run does not allow one) stays in the log, unmatched.
 
 ## Event Timeline
 

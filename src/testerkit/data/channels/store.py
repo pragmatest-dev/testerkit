@@ -859,6 +859,7 @@ class ChannelStore:
                         "session_id": pa.array([sid] * n, type=pa.utf8()),
                         "sample_offset": pa.array(offsets, type=pa.int64()),
                         "wiring": pa.array([key.tag] * n, type=pa.utf8()),
+                        "site": pa.array([key.site] * n, type=pa.utf8()),
                     },
                     schema=sample_schema(),
                 )
@@ -875,6 +876,7 @@ class ChannelStore:
                         session_id=sid,
                         sample_offset=offsets[i],
                         wiring=key.tag,
+                        site=key.site,
                     )
                     for i in range(n)
                 ]
@@ -926,6 +928,7 @@ class ChannelStore:
         for sample, offset in zip(samples, offsets, strict=True):
             sample.sample_offset = offset
             sample.wiring = key.tag
+            sample.site = key.site
         writer.append_batch(
             pa.record_batch(
                 {col: [r[col] for r in rows] for col in writer.schema.names},
@@ -933,7 +936,7 @@ class ChannelStore:
             )
         )
         wire = (
-            samples_to_batch(samples, key.tag)
+            samples_to_batch(samples, key.tag, key.site)
             if samples and (self._flight_location is not None or self._has_batch_subs(channel_id))
             else None
         )
@@ -1368,7 +1371,7 @@ class ChannelStore:
         wiring = key.tag
         # The fan-out names its stream: every live batch carries the stream's wiring
         # tag (Y218 (90)), stamped from the put descriptor's key.
-        batch = stamp_wiring(batch, wiring)
+        batch = stamp_wiring(batch, wiring, key.site)
         self._notify_batch(channel_id, batch)
 
         # Keep the registry row's last_updated fresh for a live (low-rate) channel

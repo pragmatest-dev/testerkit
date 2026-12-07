@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict
 
 
 class LaunchRequest(BaseModel):
@@ -60,37 +60,6 @@ class ActiveRun(BaseModel):
     station_definition: str | None = None
 
 
-class DialogCreate(BaseModel):
-    """Request body for creating a dialog."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    type: Literal["confirm", "choice", "input"] = "confirm"
-    title: str
-    message: str
-    run_id: str | None = None
-    step_name: str | None = None
-    timeout_seconds: float | None = None
-    # For choice dialogs
-    choices: list[str] | None = None
-    allow_multiple: bool = False
-    # For input dialogs
-    placeholder: str = ""
-    default_value: str = ""
-    suggestions: list[str] = Field(default_factory=list)
-    # For confirm dialogs
-    confirm_label: str = "Confirm"
-    cancel_label: str = "Cancel"
-    # How an input dialog's value is entered: text or number
-    input_type: str = "text"
-    # The launch session of the run asking (`_TESTERKIT_SESSION_ID`): a queue accepts only
-    # dialogs of runs it launched (Y218 (84)).
-    launch_session: str | None = None
-    # Whether the asking run lets an agent answer for the operator: the development phase
-    # or mock instruments (Y218 (86)).
-    agent_answers_allowed: bool = False
-
-
 class DialogRespondRequest(BaseModel):
     """Request body for responding to a dialog."""
 
@@ -98,11 +67,10 @@ class DialogRespondRequest(BaseModel):
 
     confirmed: bool = False
     choice: int | None = None
-    choices: list[int] | None = None
     value: str | None = None
     cancelled: bool = False
     # Who answered: `operator` (a person, or an agent relaying the person's answer) or
-    # `agent` (the agent's own answer; accepted only when the dialog allows it, Y218 (83), (86)).
+    # `agent` (the agent's own answer; the run takes it only when it allows one, Y218 (83), (86)).
     answered_by: Literal["operator", "agent"] = "operator"
 
 

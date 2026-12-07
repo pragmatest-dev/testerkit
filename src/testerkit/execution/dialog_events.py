@@ -13,7 +13,7 @@ from typing import Any
 from uuid import UUID
 
 from testerkit.data.events import DialogOpened, DialogResponded
-from testerkit.execution._state import get_session_scope
+from testerkit.execution._state import get_event_store, get_session_scope
 from testerkit.execution.run_scope import launched_run_id
 
 
@@ -27,6 +27,37 @@ def _target(run_scope: Any) -> tuple[Any, UUID, UUID | None] | None:
     return None
 
 
+def event_store_for(run_scope: Any) -> Any:
+    """The EventStore the run's (or session's) events go through, or ``None``."""
+    store = get_event_store()
+    if store is not None:
+        return store
+    session = get_session_scope()
+    return getattr(session, "event_store", None)
+
+
+def relay_target(run_scope: Any) -> tuple[Any, UUID] | None:
+    """``(event_store, session_id)`` a question can be relayed through, or ``None`` when the
+    prompt has no session to be emitted into."""
+    target = _target(run_scope)
+    store = event_store_for(run_scope)
+    if target is None or store is None:
+        return None
+    return store, target[1]
+
+
+def flush_events(run_scope: Any) -> None:
+    """Make every event emitted so far visible to other processes (a dialog's question must
+    not wait in the write buffer)."""
+    store = event_store_for(run_scope)
+    if store is not None:
+        store.flush()
+        return
+    target = _target(run_scope)
+    if target is not None:
+        target[0].flush()
+
+
 def emit_dialog_opened(
     run_scope: Any,
     *,
@@ -36,8 +67,15 @@ def emit_dialog_opened(
     message: str,
     step_name: str | None = None,
     blocking: bool = True,
+    choices: list[str] | None = None,
+    input_type: str | None = None,
+    agent_answers_allowed: bool | None = None,
+    flush: bool = False,
 ) -> None:
-    """Emit ``DialogOpened`` into the run's event log, else the session's."""
+    """Emit ``DialogOpened`` into the run's event log, else the session's.
+
+    *flush* makes it visible to other processes at once (a question another process may
+    answer, Y218 (107))."""
     target = _target(run_scope)
     if target is None:
         return
@@ -52,8 +90,13 @@ def emit_dialog_opened(
             message=message,
             step_name=step_name,
             blocking=blocking,
+            choices=choices,
+            input_type=input_type,
+            agent_answers_allowed=agent_answers_allowed,
         )
     )
+    if flush:
+        flush_events(run_scope)
 
 
 def emit_dialog_responded(

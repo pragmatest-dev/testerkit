@@ -16,9 +16,6 @@ import pytest
 from pydantic import ValidationError
 
 import testerkit.prompts.core as prompts_core
-from testerkit.api.dialogs import manager as dialog_manager
-from testerkit.api.dialogs.manager import DialogManager
-from testerkit.api.dialogs.models import DialogResponse, InputDialog
 from testerkit.execution._git import is_git_clean
 from testerkit.execution.profiles import resolve_required_inputs
 from testerkit.init import init_project
@@ -123,6 +120,7 @@ class TestAsk:
         state.remember("lot", "L1")
         save_local_state(project, state)
         monkeypatch.setattr(prompts_core.sys.stdin, "isatty", lambda: True)
+        monkeypatch.setattr(prompts_core, "relay_target", lambda _scope: None)  # terminal only
         monkeypatch.setattr("builtins.input", lambda _prompt="": "")
         assert ask(PromptConfig(message="Lot", prompt_type="text"), field="lot") == ""
 
@@ -228,46 +226,6 @@ class TestRequiredInputs:
                 return "L7" if name == "--lot" else default
 
         assert resolve_required_inputs(self._project(), Flagged()) == {"lot": "L7"}
-
-
-class TestDialog:
-    def test_an_input_dialog_carries_the_suggestions(self) -> None:
-        dialog = InputDialog(title="t", message="m", suggestions=["L2", "L1"])
-        assert dialog.suggestions == ["L2", "L1"]
-        assert InputDialog(title="t", message="m").suggestions == []
-
-    def test_the_manager_builds_the_dialog_with_them(self) -> None:
-        manager = DialogManager()
-        shown: list[InputDialog] = []
-
-        async def show(dialog: InputDialog) -> DialogResponse:
-            shown.append(dialog)
-            return DialogResponse(dialog_id=dialog.id, value="x")
-
-        manager.show = show  # type: ignore[method-assign]
-        import asyncio
-
-        asyncio.run(manager.input("Lot", suggestions=["L2"]))
-        assert shown[0].suggestions == ["L2"]
-
-    def test_the_bridge_passes_the_recents_to_the_dialog(
-        self, project: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        state = LocalState()
-        state.remember("lot", "L1")
-        save_local_state(project, state)
-        seen: list[dict[str, Any]] = []
-
-        class Fake:
-            async def input(self, message: str, title: str, **kwargs: Any) -> DialogResponse:
-                seen.append(kwargs)
-                return DialogResponse(dialog_id=_ID, value="L2")  # type: ignore[arg-type]
-
-        monkeypatch.setattr(dialog_manager, "get_dialog_manager", lambda _url=None: Fake())
-        set_prompt_handler(lambda config: dialog_manager._dispatch_prompt(config, None))
-        assert ask(PromptConfig(message="Lot", prompt_type="text"), field="lot") == "L2"
-        assert seen[0]["suggestions"] == ["L1"]
-        assert load_local_state(project).recent["lot"] == ["L2", "L1"]
 
 
 class TestInit:

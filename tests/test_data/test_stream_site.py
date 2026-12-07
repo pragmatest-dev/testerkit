@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 from pathlib import Path
+from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
@@ -212,6 +213,30 @@ def test_the_site_a_worker_writes_under(monkeypatch: pytest.MonkeyPatch) -> None
         assert stream_site() == "1"  # no site names: the index
         set_current_site_name("right")
         assert stream_site() == "right"  # named sites: the name
+    finally:
+        set_current_site_name(None)
+        set_current_site_index(0)
+
+
+def test_a_single_process_run_that_selects_a_site_records_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Y218 (106): ``--site=N`` in one process names the site on its streams too."""
+    from types import SimpleNamespace
+
+    monkeypatch.delenv("_TESTERKIT_SITE_INDEX", raising=False)
+    monkeypatch.delenv("_TESTERKIT_SITE_COUNT", raising=False)
+
+    def config(site: str | None) -> Any:
+        return SimpleNamespace(getoption=lambda name, default=None: site)
+
+    assert stream_site(config(None)) == ""
+    set_current_site_index(2)
+    set_current_site_name(None)
+    try:
+        assert stream_site(config("2")) == "2"
+        set_current_site_name("right")
+        assert stream_site(config("right")) == "right"
     finally:
         set_current_site_name(None)
         set_current_site_index(0)

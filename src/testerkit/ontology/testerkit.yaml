@@ -1173,6 +1173,17 @@ concepts:
       - { kind: inherits_from, target: event_base }
       - { kind: paired_with,   target: dialog_responded }
 
+  - id: dialog_answer_offered
+    category: event
+    event_type: dialog.answer_offered
+    summary: >
+      A process offered an answer to an open dialog (operator UI, agent, CLI); the asking
+      run takes the first valid offer and records the response.
+    model: testerkit.data.events.DialogAnswerOffered
+    relationships:
+      - { kind: stored_in,     target: event_store }
+      - { kind: inherits_from, target: event_base }
+
   - id: dialog_responded
     category: event
     event_type: dialog.responded
@@ -1398,6 +1409,8 @@ slices:
 # =============================================================================
 
 ontology_ignored:
+  - model: testerkit.data.events.DialogAnswer
+    reason: "Value shape: the answer a DialogAnswerOffered event carries, in the terms the dialog asks in."
   - model: testerkit.data.channels.models.WiringFilter
     reason: "Query value: which of a name's streams a read selects, by instrument_role / instrument_channel / uut_pin."
   - model: testerkit.data.channels.models.ChannelQueryResult

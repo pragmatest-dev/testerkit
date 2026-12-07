@@ -21,23 +21,24 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
   `site` (`?site=` on `/api/channels` and the channel pages, `site=` on `channels.query` and
   `testerkit_channels`); the registry gains a `site` column, so the channels index rebuilds. The
   live page's Channels tab shows one row per site and stream.
+- Operator prompts travel on the event log (Y218 (107)): a run asks by emitting `DialogOpened`
+  (now with `choices`, `input_type` and `agent_answers_allowed`, flushed at once), and any process
+  that shares the project can answer by emitting the new `DialogAnswerOffered` (dialog id, answer,
+  `answered_by` of `operator` or `agent`). The asking run is the only judge: it takes the first
+  valid offer and records `DialogResponded` as before; an offer that does not fit the question,
+  and an agent's own answer where the run does not allow one (Y218 (86): development phase or mock
+  instruments only), stay unmatched and the question stays open. Every open question of the
+  project is visible to every answerer (optionally narrowed by run or session): the operator UI,
+  the `testerkit_dialogs` MCP tool (`list`, `get`, `respond`), the `/api/dialogs` routes, the new
+  `testerkit dialogs list` and `testerkit dialogs answer` commands, and the run's own terminal,
+  where the keyboard and offers race and the first wins. A question closes on its
+  `DialogResponded`, its run's `RunEnded` or its session's `SessionEnded`. An agent's own accepted
+  answer is recorded with `source_method` `agent` and `response_type` `agent_answered`. A prompt's
+  `timeout_seconds` now also ends a terminal prompt. A run with no terminal that no launcher
+  started raises `PromptUnavailableError` at once; a launched run waits for an answer.
 - Workers of a launched multi-site run carry the launch session (Y218 (84), (97)): the orchestrator
-  takes its session id from `_TESTERKIT_SESSION_ID`, so every site's prompts reach the launcher's
-  queue, which refused them before. Dialogs carry `launch_session`; the live page matches prompts
-  to the launch by it, shows a prompt asked before its run exists, and **Answer** opens that site's
-  question.
-- An AI agent answers the prompts of a run it started (Y218 (82)-(86)). The MCP server hosts the
-  prompt queue of its own runs (the `/api/dialogs` routes on `127.0.0.1`, on a port the operating
-  system picks, opened at the first `testerkit_run`); `testerkit serve` hosts the queue of the
-  runs it starts. The new `testerkit_dialogs` tool (`list`, `get`, `respond`) calls the same
-  functions as `GET /api/dialogs`, `GET /api/dialogs/{dialog_id}` and `POST
-  /api/dialogs/{dialog_id}/respond`. The respond request takes `answered_by`, `operator`
-  (default; a relayed answer is the operator's) or `agent`. An agent's own answer is recorded with
-  `source_method` `agent` and `DialogResponded` `response_type` `agent_answered`, and is accepted
-  only when the run is in the development phase or uses mock instruments (each dialog carries
-  `agent_answers_allowed`); otherwise it is refused with a 403 problem and the prompt stays
-  pending. Dialogs carry the `step_name` that asked them, and a number prompt carries
-  `input_type` `number`.
+  takes its session id from `_TESTERKIT_SESSION_ID`, so the live page shows each site's question
+  (also one asked before its run exists), and **Answer** opens that site's question.
 - `LaunchRequest` (HTTP `POST /api/runs`, MCP `testerkit_run`, the launch form) takes `inputs`, a
   name-to-value map for the project's `required_inputs:`; each is the value of that input's
   `--<name>` flag, a value given is not asked, and a name the project does not declare is
@@ -65,13 +66,14 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
   `instruments` map one `null` per entry), and one the base does not hold is deleted; saving a file
   whose `base:` names no definition is refused. A call whose steps were all skipped carries no
   message even when its first step was narrowed out at collection.
-- A run's prompt queue is its launcher's: the `http://localhost:8000` default for
-  `TESTERKIT_API_URL` is removed. `testerkit serve` and the MCP server set it for their own
-  process, and a queue accepts only prompts of runs it launched, matched by the launch session
-  (every site of a multi-site launch shares it). A run started by hand asks in its terminal.
-  A queue that cannot be reached, or that refuses a prompt, fails the run's question with a
-  `PromptUnavailableError` naming the address and the reason, and no longer reads as an answer.
-  A launched run no longer reads its launcher's standard input.
+- The HTTP prompt queue is removed: the MCP server no longer opens a dialog port, `TESTERKIT_API_URL`
+  is gone, and `POST /api/dialogs`, `GET /api/dialogs/{id}/wait` and the launch-session queue
+  matching with it. A launched run no longer reads its launcher's standard input.
+- Live-stream fixes (Y218 (106)): `channels.latest` keeps the newest batch of each stream, where
+  it kept one per name, so a name written through two wirings or sites no longer hides one;
+  `latest`, `live` and `window` take `site=` and the wiring keywords (`instrument_role`,
+  `instrument_channel`, `uut_pin`) and narrow like `query`; live rows carry a `site` column; and a
+  single-process run that selects a site with `--site` records the site on its streams.
 - The live page of a launch (`/live/<launch id>`) follows the launch's session, so it shows every site:
   a sites table leads the page (site, UUT serial, status, current step, the question the site waits
   on with an Answer button, a link to its run), the Events, Channels and Streams tabs cover every

@@ -45,6 +45,7 @@ from testerkit.models.project import ProfileConfig, ProfileEntry
 from testerkit.models.sequence import SequenceConfig
 from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import FixtureDefinition
+from testerkit.prompts.relay import OpenDialog
 from testerkit.store import merged_definition_files
 
 # ---------------------------------------------------------------------------
@@ -105,22 +106,15 @@ class ActiveRunsResponse(BaseModel):
 
 
 class DialogsListResponse(BaseModel):
-    """``GET /dialogs`` — pending operator dialogs."""
+    """``GET /dialogs`` — the open operator dialogs of the project."""
 
-    dialogs: list[dict[str, Any]]
-
-
-class DialogCreateResponse(BaseModel):
-    """``POST /dialogs`` — registration acknowledgement."""
-
-    dialog_id: str
-    status: Literal["pending"]
+    dialogs: list[OpenDialog]
 
 
 class DialogRespondAck(BaseModel):
-    """``POST /dialogs/{dialog_id}/respond`` — response acknowledgement."""
+    """``POST /dialogs/{dialog_id}/respond`` — the answer was offered; the asking run decides."""
 
-    status: Literal["ok"]
+    status: Literal["offered"]
 
 
 # ---------------------------------------------------------------------------

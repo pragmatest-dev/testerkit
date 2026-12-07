@@ -7,12 +7,14 @@ from __future__ import annotations
 
 import threading
 import time
+from datetime import UTC, datetime
 from uuid import uuid4
 
 import pyarrow as pa
 
 import testerkit.channels as channels
 from testerkit.channels import _dedup_against_history
+from testerkit.data.channels.models import ChannelSample
 from testerkit.data.channels.store import ChannelStore
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.models.data_options import ChannelOptions
@@ -296,3 +298,89 @@ def test_recent_rows_carry_only_their_own_streams_samples() -> None:
         assert _wait(lambda: _rows() == {"": 9.0, "TP1": 1.0, "TP2": 2.0})
     finally:
         store.close()
+
+
+def _site_producer(site: str) -> ChannelStore:
+    store = ChannelStore(resolve_data_dir(), uuid4(), serve=True, site=site)
+    store.open()
+    return store
+
+
+def test_the_gauge_keeps_the_newest_batch_of_each_stream() -> None:
+    """Y218 (106): conflation is per stream, not per name — a name read through two wirings
+    or sites keeps one newest batch for each."""
+    from testerkit.data._duckdb_flight_server import _SubscriberBuffer
+    from testerkit.data.channels.models import samples_to_batch
+
+    def batch(wiring: str, value: float) -> pa.RecordBatch:
+        sample = ChannelSample(channel_id="n", received_at=datetime.now(UTC), value=value)
+        sample.session_id = "s"
+        return samples_to_batch([sample], wiring)
+
+    buf = _SubscriberBuffer(lossy=True, conflate=True)
+    for wiring, value in (("a", 1.0), ("b", 2.0), ("a", 3.0)):
+        buf.put(batch(wiring, value))
+    drained = buf.drain(0.1) or []
+    assert sorted(
+        (b.column("wiring")[0].as_py(), b.column("value")[0].as_py()) for b in drained
+    ) == [
+        ("a", "3.0"),
+        ("b", "2.0"),
+    ]
+    assert buf.drain(0.01) == []
+
+
+def test_live_rows_carry_their_site_and_live_narrows_by_site() -> None:
+    ch = f"verbtest.site_{uuid4().hex[:8]}"
+    left, right = _site_producer("left"), _site_producer("right")
+    everything: list[pa.RecordBatch] = []
+    only_left: list[pa.RecordBatch] = []
+    unsub_all = channels.live(ch, everything.append)
+    unsub_left = channels.live(ch, only_left.append, site="left")
+    try:
+        time.sleep(0.3)
+        left.write(ch, 1.0)
+        right.write(ch, 2.0)
+        assert _wait(lambda: sum(b.num_rows for b in everything) >= 2)
+        assert _wait(lambda: sum(b.num_rows for b in only_left) >= 1)
+        time.sleep(0.3)
+    finally:
+        unsub_all()
+        unsub_left()
+        left.close()
+        right.close()
+    assert sorted(s for b in everything for s in b.column("site").to_pylist()) == ["left", "right"]
+    assert [s for b in only_left for s in b.column("site").to_pylist()] == ["left"]
+
+
+def test_latest_and_window_narrow_by_site_and_by_wiring() -> None:
+    ch = f"verbtest.narrow_{uuid4().hex[:8]}"
+    left, right = _site_producer("left"), _site_producer("right")
+    seen: list[ChannelSample] = []
+    windowed: list[pa.RecordBatch] = []
+    pinned: list[pa.RecordBatch] = []
+    try:
+        left.write(ch, 1.0, instrument_role="dmm", uut_pin="TP1")
+        right.write(ch, 2.0, instrument_role="dmm", uut_pin="TP1")
+        assert _wait(lambda: channels.query(ch).num_rows >= 2)
+        unsub_latest = channels.latest(ch, seen.append, site="right")
+        unsub_window = channels.window(ch, windowed.append, duration=3600.0, site="left")
+        unsub_pin = channels.live(ch, pinned.append, uut_pin="TP2")
+        try:
+            time.sleep(0.3)
+            left.write(ch, 3.0, instrument_role="dmm", uut_pin="TP1")
+            right.write(ch, 4.0, instrument_role="dmm", uut_pin="TP1")
+            right.write(ch, 5.0, instrument_role="dmm", uut_pin="TP2")
+            assert _wait(lambda: any(s.value == 4.0 for s in seen))
+            assert _wait(lambda: sum(b.num_rows for b in pinned) >= 1)
+            assert _wait(lambda: sum(b.num_rows for b in windowed) >= 2)
+        finally:
+            unsub_latest()
+            unsub_window()
+            unsub_pin()
+    finally:
+        left.close()
+        right.close()
+    assert {s.site for s in seen} == {"right"}
+    assert sorted(v for b in windowed for v in b.column("value").to_pylist()) == ["1.0", "3.0"]
+    assert [v for b in pinned for v in b.column("value").to_pylist()] == ["5.0"]

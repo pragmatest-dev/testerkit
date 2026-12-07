@@ -546,6 +546,19 @@ Emitted when an operator dialog is shown, pausing test execution.
 | `message` | `str` | *required* |
 | `step_name` | `str \| None` | `None` |
 | `blocking` | `bool` | `True` |
+| `choices` | `list[str] \| None` | `None` |
+| `input_type` | `str \| None` | `None` |
+| `agent_answers_allowed` | `bool \| None` | `None` |
+
+### `dialog.answer_offered` — `DialogAnswerOffered`
+
+Emitted by any process that answers an open dialog. The asking run is the sole judge: it takes the first valid offer and records ``DialogResponded``; an offer it does not take stays in the log as an unmatched offer.
+
+| Field | Type | Default |
+|---|---|---|
+| `dialog_id` | `UUID` | *required* |
+| `answer` | `DialogAnswer` | *required* |
+| `answered_by` | `Literal['operator', 'agent']` | `'operator'` |
 
 ### `dialog.responded` — `DialogResponded`
 

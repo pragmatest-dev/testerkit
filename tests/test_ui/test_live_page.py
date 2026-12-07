@@ -12,8 +12,9 @@ import pytest
 from nicegui import events, ui
 from nicegui.testing.user_simulation import user_simulation
 
-from testerkit.api.dialogs import ConfirmDialog, DialogResponse, get_dialog_manager
+from testerkit.prompts.relay import OpenDialogs
 from testerkit.ui.pages import live
+from testerkit.ui.shared import dialogs as dialogs_module
 from testerkit.ui.shared import services
 from testerkit.ui.shared.services import LaunchSite
 
@@ -63,55 +64,80 @@ def launched(monkeypatch: pytest.MonkeyPatch):
     sys.modules.pop("testerkit.ui.pages.live", None)
 
 
-def test_site_rows_show_each_sites_status_step_and_pending_question() -> None:
+@pytest.fixture()
+def questions(monkeypatch: pytest.MonkeyPatch) -> OpenDialogs:
+    """The open questions this UI process sees (what the event log's ``dialog.opened`` gives)."""
+    state = OpenDialogs()
+    monkeypatch.setattr(dialogs_module, "_watched", state)
+    return state
+
+
+def _ask(
+    state: OpenDialogs,
+    *,
+    session: str,
+    message: str,
+    title: str = "Confirm",
+    run: str | None = None,
+) -> str:
+    dialog_id = str(uuid4())
+    state.apply(
+        {
+            "event_type": "dialog.opened",
+            "dialog_id": dialog_id,
+            "dialog_type": "confirm",
+            "title": title,
+            "message": message,
+            "session_id": session,
+            "run_id": run,
+        }
+    )
+    return dialog_id
+
+
+def test_site_rows_show_each_sites_status_step_and_pending_question(
+    questions: OpenDialogs,
+) -> None:
     sites = _sites()
     launch = str(uuid4())
-    dialog = ConfirmDialog(
+    dialog_id = _ask(
+        questions,
+        session=launch,
         title="Site right",
         message="Connect the probe",
-        run_id=sites[1].run_id,
-        launch_session=launch,
+        run=sites[1].run_id,
     )
-    manager = get_dialog_manager()
-    manager.register_dialog(dialog)
-    try:
-        rows = {r["site"]: r for r in live.site_rows(sites, launch)}
-    finally:
-        manager.respond(dialog.id, DialogResponse(dialog_id=dialog.id, confirmed=True))
+    rows = {r["site"]: r for r in live.site_rows(sites, launch)}
     assert rows["left"]["status"] == "Running" and rows["left"]["question"] == ""
     assert rows["right"]["question"] == "Connect the probe"
-    assert rows["right"]["dialog_id"] == str(dialog.id)
+    assert rows["right"]["dialog_id"] == dialog_id
     assert rows["right"]["progress"] == "rail_check (3/5)"
     assert rows["left"]["serial"] == "SN-LEFT"
 
 
 async def test_a_two_site_launch_shows_both_sites_and_a_pending_question(
-    launched: list[LaunchSite],
+    launched: list[LaunchSite], questions: OpenDialogs
 ) -> None:
     launch = str(uuid4())
-    dialog = ConfirmDialog(
+    dialog_id = _ask(
+        questions,
+        session=launch,
         title="Site right",
         message="Connect the probe",
-        run_id=launched[1].run_id,
-        launch_session=launch,
+        run=launched[1].run_id,
     )
-    manager = get_dialog_manager()
-    manager.register_dialog(dialog)
-    try:
-        async with user_simulation(main_file=_MAIN) as user:
-            await user.open(f"/live/{launch}")
-            await user.should_see(kind=ui.table, retries=50)
-            tables = list(user.find(ui.table).elements)
-            assert len(tables) == 1
-            rows = {r["site"]: r for r in tables[0].rows}
-            assert set(rows) == {"left", "right"}
-            assert rows["left"]["serial"] == "SN-LEFT" and rows["left"]["status"] == "Running"
-            assert rows["right"]["serial"] == "SN-RIGHT" and rows["right"]["status"] == "Running"
-            assert rows["left"]["question"] == ""
-            assert rows["right"]["question"] == "Connect the probe"
-            assert rows["right"]["dialog_id"] == str(dialog.id)
-    finally:
-        manager.respond(dialog.id, DialogResponse(dialog_id=dialog.id, confirmed=True))
+    async with user_simulation(main_file=_MAIN) as user:
+        await user.open(f"/live/{launch}")
+        await user.should_see(kind=ui.table, retries=50)
+        tables = list(user.find(ui.table).elements)
+        assert len(tables) == 1
+        rows = {r["site"]: r for r in tables[0].rows}
+        assert set(rows) == {"left", "right"}
+        assert rows["left"]["serial"] == "SN-LEFT" and rows["left"]["status"] == "Running"
+        assert rows["right"]["serial"] == "SN-RIGHT" and rows["right"]["status"] == "Running"
+        assert rows["left"]["question"] == ""
+        assert rows["right"]["question"] == "Connect the probe"
+        assert rows["right"]["dialog_id"] == dialog_id
 
 
 async def test_with_no_site_started_the_page_names_the_cause(
@@ -172,52 +198,45 @@ async def test_a_one_site_launch_that_ended_has_one_results_link(
 
 
 async def test_a_prompt_asked_before_its_run_exists_shows_by_launch_session(
-    launched: list[LaunchSite],
+    launched: list[LaunchSite], questions: OpenDialogs
 ) -> None:
     launch = str(uuid4())
-    early = ConfirmDialog(title="Site left", message="Scan the serial", launch_session=launch)
-    other = ConfirmDialog(title="Elsewhere", message="Not this launch", launch_session=str(uuid4()))
-    manager = get_dialog_manager()
-    manager.register_dialog(early)
-    manager.register_dialog(other)
-    try:
-        async with user_simulation(main_file=_MAIN) as user:
-            await user.open(f"/live/{launch}")
-            await user.should_see("Scan the serial", retries=50)
-            await user.should_not_see("Not this launch")
-    finally:
-        for dialog in (early, other):
-            manager.respond(dialog.id, DialogResponse(dialog_id=dialog.id, confirmed=True))
+    _ask(questions, session=launch, title="Site left", message="Scan the serial")
+    _ask(questions, session=str(uuid4()), title="Elsewhere", message="Not this launch")
+    async with user_simulation(main_file=_MAIN) as user:
+        await user.open(f"/live/{launch}")
+        await user.should_see("Scan the serial", retries=50)
+        await user.should_not_see("Not this launch")
 
 
-async def test_the_answer_button_opens_that_sites_question(launched: list[LaunchSite]) -> None:
+async def test_the_answer_button_opens_that_sites_question(
+    launched: list[LaunchSite], questions: OpenDialogs
+) -> None:
     launch = str(uuid4())
-    first = ConfirmDialog(
-        title="Site left", message="Left question", run_id=launched[0].run_id, launch_session=launch
+    _ask(
+        questions,
+        session=launch,
+        title="Site left",
+        message="Left question",
+        run=launched[0].run_id,
     )
-    second = ConfirmDialog(
+    second = _ask(
+        questions,
+        session=launch,
         title="Site right",
         message="Right question",
-        run_id=launched[1].run_id,
-        launch_session=launch,
+        run=launched[1].run_id,
     )
-    manager = get_dialog_manager()
-    manager.register_dialog(first)
-    manager.register_dialog(second)
-    try:
-        async with user_simulation(main_file=_MAIN) as user:
-            await user.open(f"/live/{launch}")
-            await user.should_see("Left question", retries=50)
-            table = next(iter(user.find(ui.table).elements))
-            for listener in table._event_listeners.values():
-                if listener.type == "answer":
-                    events.handle_event(
-                        listener.handler,
-                        events.GenericEventArguments(
-                            sender=table, client=table.client, args={"dialog_id": str(second.id)}
-                        ),
-                    )
-            await user.should_see("Right question", retries=50)
-    finally:
-        for dialog in (first, second):
-            manager.respond(dialog.id, DialogResponse(dialog_id=dialog.id, confirmed=True))
+    async with user_simulation(main_file=_MAIN) as user:
+        await user.open(f"/live/{launch}")
+        await user.should_see("Left question", retries=50)
+        table = next(iter(user.find(ui.table).elements))
+        for listener in table._event_listeners.values():
+            if listener.type == "answer":
+                events.handle_event(
+                    listener.handler,
+                    events.GenericEventArguments(
+                        sender=table, client=table.client, args={"dialog_id": second}
+                    ),
+                )
+        await user.should_see("Right question", retries=50)

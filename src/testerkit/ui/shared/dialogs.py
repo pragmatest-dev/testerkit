@@ -1,41 +1,75 @@
-"""Dialog components for operator interactions."""
+"""Dialog components for operator interactions: the project's open questions, read from the
+event log, answered by offering an answer (Y218 (107))."""
 
+import threading
+import time
 from collections.abc import Callable
 from typing import Any
 
 from nicegui import ui
 
-from testerkit.api.dialogs import Dialog, DialogResponse, DialogType, get_dialog_manager
+from testerkit.data.event_store import EventStore
+from testerkit.data.events import DialogAnswer
+from testerkit.prompts.relay import (
+    OpenDialog,
+    OpenDialogs,
+    offer_answer,
+    parse_number_text,
+    watch_open_dialogs,
+)
+
+_watch_lock = threading.Lock()
+_watched: OpenDialogs | None = None
+
+# How long an answer this UI offered hides its question: the asking run records the response
+# a moment later, and a question the run did not take (an invalid answer) shows again.
+_OFFERED_HIDE_SECONDS = 10.0
 
 
-def create_dialog_container(launch_session: str | None = None) -> Callable[[str], None]:
+def get_open_dialogs(
+    *, session_id: str | None = None, run_id: str | None = None
+) -> list[OpenDialog]:
+    """The project's open questions, from one subscription this process keeps on the event log."""
+    global _watched
+    with _watch_lock:
+        if _watched is None:
+            _watched, _ = watch_open_dialogs(EventStore.get_shared())
+        watched = _watched
+    return watched.open(session_id=session_id, run_id=run_id)
+
+
+def create_dialog_container(session_id: str | None = None) -> Callable[[str], None]:
     """Create a container for operator dialogs.
 
-    This sets up a timer that polls for pending dialogs and displays them.
-    Uses in-process DialogManager directly (same process as server).
+    This sets up a timer that reads the open questions and displays the first one waiting.
+    An answer is offered on the event log; the asking run takes it.
 
-    *launch_session* is the launch whose dialogs show: every site of a launch shares its
-    session, and a prompt asked before its run exists already carries it. ``None`` shows
-    every pending dialog. Returns a function that shows the pending dialog with a given id,
-    for an operator who dismissed it or who answers a site other than the first waiting.
+    *session_id* is the launch whose questions show (every site of a launch shares its
+    session, and a question asked before its run exists already carries it). ``None`` shows
+    every open question of the project. Returns a function that shows the question with a
+    given id, for an operator who dismissed it or who answers a site other than the first
+    waiting.
     """
 
     dialog_container = ui.column().classes("hidden")
     state: dict[str, Any] = {"current_dialog_id": None, "wanted_id": None, "choice": 0, "input": ""}
+    offered: dict[str, float] = {}
 
-    def pending() -> list[Dialog]:
-        manager = get_dialog_manager()
-        dialogs = manager.get_pending_dialogs()
-        if launch_session is None:
-            return dialogs
-        return [d for d in dialogs if d.launch_session == launch_session]
+    def pending() -> list[OpenDialog]:
+        now = time.monotonic()
+        for dialog_id in [k for k, at in offered.items() if now - at > _OFFERED_HIDE_SECONDS]:
+            del offered[dialog_id]
+        return [d for d in get_open_dialogs(session_id=session_id) if str(d.id) not in offered]
 
     def reopen(dialog_id: str) -> None:
         state["wanted_id"] = dialog_id
         state["current_dialog_id"] = None  # the next poll draws it again
 
+    def offer(dialog: OpenDialog, answer: DialogAnswer) -> None:
+        offer_answer(EventStore.get_shared(), dialog, answer)
+        offered[str(dialog.id)] = time.monotonic()
+
     def check_dialogs():
-        manager = get_dialog_manager()
         dialogs = pending()
         # The dialog an operator asked for (the Answer button), else the first waiting.
         dialog = next((d for d in dialogs if str(d.id) == state["wanted_id"]), None) or (
@@ -46,8 +80,8 @@ def create_dialog_container(launch_session: str | None = None) -> Callable[[str]
 
         if dialog and str(dialog.id) != state["current_dialog_id"]:
             state["current_dialog_id"] = str(dialog.id)
-            state["choice"] = getattr(dialog, "default_choice", 0)
-            state["input"] = getattr(dialog, "default_value", "")
+            state["choice"] = 0
+            state["input"] = ""
             dialog_container.classes(remove="hidden")
             dialog_container.clear()
 
@@ -61,11 +95,11 @@ def create_dialog_container(launch_session: str | None = None) -> Callable[[str]
                             ui.label(dialog.message).classes("text-slate-600 mb-4")
 
                             # Dialog-specific content
-                            if dialog.type == DialogType.CONFIRM:
+                            if dialog.type == "confirm":
                                 pass  # Just buttons
 
-                            elif dialog.type == DialogType.CHOICE:
-                                choices = getattr(dialog, "choices", [])
+                            elif dialog.type == "choice":
+                                choices = dialog.choices or []
                                 options = {i: choice for i, choice in enumerate(choices)}
                                 ui.radio(
                                     options=options,
@@ -73,69 +107,45 @@ def create_dialog_container(launch_session: str | None = None) -> Callable[[str]
                                     on_change=lambda e: state.update({"choice": e.value}),
                                 ).classes("w-full")
 
-                            elif dialog.type == DialogType.INPUT:
-                                suggestions = getattr(dialog, "suggestions", [])
-                                if suggestions:
-                                    # Recent values as an editable dropdown: pick one or type
-                                    # a new one (typed text counts without pressing Enter).
-                                    select = ui.select(
-                                        options=suggestions,
-                                        value=None,
-                                        with_input=True,
-                                        new_value_mode="add-unique",
-                                        on_change=lambda e: state.update({"input": e.value or ""}),
-                                    ).classes("w-full")
-                                    select.props("hide-selected fill-input input-debounce=0")
-                                    select.on(
-                                        "input-value",
-                                        lambda e: state.update({"input": e.args or ""}),
-                                    )
-                                else:
-                                    ui.input(
-                                        placeholder=getattr(dialog, "placeholder", ""),
-                                        value=state["input"],
-                                        on_change=lambda e: state.update({"input": e.value}),
-                                    ).classes("w-full")
-
-                            elif dialog.type == DialogType.IMAGE:
-                                image_url = getattr(dialog, "image_url", None)
-                                image_path = getattr(dialog, "image_path", None)
-                                if image_url:
-                                    ui.image(image_url).classes("w-full rounded")
-                                elif image_path:
-                                    ui.image(image_path).classes("w-full rounded")
+                            elif dialog.type == "input":
+                                ui.input(
+                                    placeholder=(
+                                        "A number" if dialog.input_type == "number" else ""
+                                    ),
+                                    value=state["input"],
+                                    on_change=lambda e: state.update({"input": e.value}),
+                                ).classes("w-full")
 
                         with ui.card_actions().classes("justify-end gap-2"):
                             # Capture dialog in closure
                             captured_dialog = dialog
 
-                            def respond_cancel():
-                                manager.respond(
-                                    captured_dialog.id,
-                                    DialogResponse(dialog_id=captured_dialog.id, cancelled=True),
-                                )
+                            def close() -> None:
                                 modal.close()
                                 state["current_dialog_id"] = None
                                 dialog_container.classes(add="hidden")
+
+                            def respond_cancel():
+                                offer(captured_dialog, DialogAnswer(cancelled=True))
+                                close()
 
                             def respond_confirm():
-                                response = DialogResponse(
-                                    dialog_id=captured_dialog.id,
-                                    confirmed=True,
-                                )
-                                if captured_dialog.type == DialogType.CHOICE:
-                                    response.choice = state["choice"]
-                                elif captured_dialog.type == DialogType.INPUT:
-                                    response.value = state["input"]
-
-                                manager.respond(captured_dialog.id, response)
-                                modal.close()
-                                state["current_dialog_id"] = None
-                                dialog_container.classes(add="hidden")
+                                answer = DialogAnswer(confirmed=True)
+                                if captured_dialog.type == "choice":
+                                    answer.choice = state["choice"]
+                                elif captured_dialog.type == "input":
+                                    answer.value = state["input"]
+                                    if captured_dialog.input_type == "number" and (
+                                        parse_number_text(state["input"]) is None
+                                    ):
+                                        ui.notify("Enter a number.", type="warning")
+                                        return
+                                offer(captured_dialog, answer)
+                                close()
 
                             ui.button("Cancel", on_click=respond_cancel).props("flat")
                             ui.button(
-                                getattr(dialog, "confirm_label", "OK"),
+                                "Confirm" if dialog.type == "confirm" else "OK",
                                 on_click=respond_confirm,
                             ).props("color=primary")
 

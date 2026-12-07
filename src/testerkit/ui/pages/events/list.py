@@ -42,6 +42,7 @@ _EVENT_TYPE_OPTIONS: list[str] = [
     "fixture.instrument_connected",
     "fixture.instrument_disconnected",
     "dialog.opened",
+    "dialog.answer_offered",
     "dialog.responded",
     "diagnostic.warning",
     "diagnostic.error",

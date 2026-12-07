@@ -9,6 +9,7 @@ from testerkit.cli import (  # noqa: F401,E402
     connect_cmd,
     daemon,
     data_cmd,
+    dialogs_cmd,
     discover_cmd,
     docs_cmd,
     fixture,

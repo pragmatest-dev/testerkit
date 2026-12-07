@@ -24,7 +24,6 @@ def test_the_mcp_run_tool_returns_before_the_run_ends_and_the_run_is_stored(
     (tmp_path / "tests" / "test_ok.py").write_text("def test_ok():\n    assert True\n")
     runner = TestRunner()
     monkeypatch.setattr(tools, "get_runner", lambda: runner)
-    monkeypatch.setenv("TESTERKIT_API_URL", "restored-after-the-test")  # the host replaces it
     serial = uuid4().hex
 
     async def launch() -> tuple[dict[str, Any], Any, Any]:

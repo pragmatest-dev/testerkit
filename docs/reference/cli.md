@@ -185,6 +185,33 @@ Kill index daemons and rebuild on next access.
 |---|---|---|
 | `--data-dir` | `text` | Results directory |
 
+### `testerkit dialogs` (group) {#cli-dialogs}
+
+Operator questions that runs are waiting on.
+
+#### `testerkit dialogs answer` {#cli-dialogs-answer}
+
+Offer an answer to an open question (an id, or the start of one).
+
+| Argument / option | Type | Description |
+|---|---|---|
+| `DIALOG_ID` | `text` |  |
+| `--confirm` | `flag` | Answer a confirm question: continue |
+| `--choice` | `integer` | Answer a choice question: its index |
+| `--value` | `text` | Answer an input question: the text or number |
+| `--cancel` | `flag` | Cancel the question (ends the run) |
+| `--as-agent` | `flag` | This is an agent's own answer (accepted only in development or with mocks) |
+
+#### `testerkit dialogs list` {#cli-dialogs-list}
+
+List the questions runs are waiting on.
+
+| Argument / option | Type | Description |
+|---|---|---|
+| `--run` | `text` | Only this run's questions (full run id) |
+| `--session` | `text` | Only this session's questions |
+| `--json` | `flag` | Output as JSON |
+
 ### `testerkit discover` {#cli-discover}
 
 Scan for available instruments.
@@ -831,7 +858,6 @@ See [Profiles](../how-to/execution/profiles.md) for the profile YAML shape.
 | `TESTERKIT_TEST_PROFILE` | Default profile name; equivalent to `--test-profile`. |
 | `TESTERKIT_MOCK_INSTRUMENTS` | Set to `1` to enable mock mode without passing `--mock-instruments`. |
 | `TESTERKIT_AUTO_CONFIRM` | Auto-resolve operator prompts and dialogs in non-tty contexts (CI, subprocess runs). `confirm` presses Continue on confirms and answers every other prompt with its stand-in; `cancel` cancels every prompt. Unset, empty, `0` and `false` (any case) are off; any other value means `confirm`. `--auto-confirm` sets `confirm`. |
-| `TESTERKIT_API_URL` | Address of the prompt queue a run posts its operator prompts to. The launcher sets it for the runs it starts: `testerkit serve` to its own address, an MCP server to its own queue. There is no default; a run with none asks in its terminal. The queue accepts only runs its launcher started. |
 | `TESTERKIT_UUT_SERIAL` | UUT serial. In a multi-UUT run the orchestrator sets this per site-subprocess to that site's resolved serial (see [Multi-UUT testing](../how-to/execution/multi-uut-testing.md#debugging-failures)); assign per-site serials from the CLI with `--uut-serials`. |
 | `TESTERKIT_UUT_PART_NUMBER` | Default UUT part number (`uut_part_number` on every run). |
 | `TESTERKIT_UUT_REVISION` | Default UUT hardware revision. |

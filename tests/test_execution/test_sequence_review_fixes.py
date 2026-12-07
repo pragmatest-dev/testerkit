@@ -3,20 +3,14 @@
 from __future__ import annotations
 
 import os
-from typing import Any
-from uuid import uuid4
 
 import pytest
 from click.testing import CliRunner
 
 from testerkit.analysis.steps_query import StepsQuery
-from testerkit.api.dialogs import manager as dialog_manager
-from testerkit.api.dialogs.manager import DialogManager
-from testerkit.api.dialogs.models import DialogResponse
 from testerkit.cli.validate import validate
 from testerkit.models.sequence import SequenceConfig
 from testerkit.models.test_config import PromptConfig
-from testerkit.prompts import ask, set_prompt_handler
 from tests.test_execution.test_sequence_calls import BUCK, LIMIT, STOPPING, outcomes, run_all
 from tests.test_execution.test_sequence_calls import write as write_calls
 from tests.test_execution.test_sequence_prompts import LUX, asked, powered, write
@@ -276,47 +270,6 @@ class TestSwitchRestored:
         assert "TESTERKIT_AUTO_CONFIRM" not in os.environ
 
 
-class TestMistypedNumberInTheDialog:
-    """G9: a mistyped number in the operator dialog asks again, as the terminal does."""
-
-    def test_the_dialog_is_asked_again(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.delenv("TESTERKIT_AUTO_CONFIRM", raising=False)
-        typed = iter(["abc", "12.5"])
-        asked_times: list[str] = []
-
-        class Fake:
-            async def input(self, message: str, title: str, **kwargs: Any) -> DialogResponse:
-                asked_times.append(message)
-                return DialogResponse(dialog_id=uuid4(), value=next(typed))
-
-        monkeypatch.setattr(dialog_manager, "get_dialog_manager", lambda _url=None: Fake())
-        config = PromptConfig(message="Read lux", prompt_type="number")
-        assert dialog_manager._dispatch_prompt(config, None) == 12.5
-        assert len(asked_times) == 2
-
-
-class TestAutoAnswerEmitsDialogEvents:
-    """m5: the auto path goes through the manager, so the dialog events are recorded."""
-
-    def test_opened_and_responded_are_emitted(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setenv("TESTERKIT_AUTO_CONFIRM", "confirm")
-        manager = DialogManager()
-        opened: list[Any] = []
-        responded: list[Any] = []
-        monkeypatch.setattr(dialog_manager, "get_dialog_manager", lambda _url=None: manager)
-        monkeypatch.setattr(manager, "_emit_dialog_opened", opened.append)
-        monkeypatch.setattr(
-            manager, "_emit_dialog_responded", lambda d, r, t, **_: responded.append(r)
-        )
-        set_prompt_handler(lambda config: dialog_manager._dispatch_prompt(config, None))
-        try:
-            answer = ask(PromptConfig(message="Read", prompt_type="number"), 5)
-        finally:
-            set_prompt_handler(None)
-        assert answer == 5.0
-        assert len(opened) == 1 and len(responded) == 1
-
-
 class TestNarrowedPromptStep:
     """D11 / m3: a prompt step that does not run is still a prompt row."""
 
@@ -517,73 +470,3 @@ class TestPromptJudging:
         result, _, rows = run_sequence(pytester, "--sequence", "buck", want=1)
         assert rows[0].outcome == "failed"
         result.assert_outcomes(failed=1)
-
-
-class TestBridgeDialogCarriesTheRunId:
-    """A prompt raised through the bridge is findable by its run: /live and the sidebar count."""
-
-    def test_pending_dialog_and_sidebar_count_see_the_run(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        import threading
-        import time
-        from types import SimpleNamespace
-
-        from testerkit.ui.shared import layout
-
-        monkeypatch.delenv("TESTERKIT_AUTO_CONFIRM", raising=False)
-        run_id = str(uuid4())
-        scope = SimpleNamespace(test_run=SimpleNamespace(id=run_id), event_log=None)
-        manager = DialogManager()
-        monkeypatch.setattr(dialog_manager, "get_dialog_manager", lambda _url=None: manager)
-        monkeypatch.setattr(layout, "get_dialog_manager", lambda: manager)
-        monkeypatch.setattr(dialog_manager, "get_current_run_scope", lambda: scope)
-        result: list[Any] = []
-        config = PromptConfig(message="Ready?", prompt_type="confirm")
-        worker = threading.Thread(
-            target=lambda: result.append(dialog_manager._dispatch_prompt(config, None)),
-            daemon=True,
-        )
-        worker.start()
-        try:
-            deadline = time.monotonic() + 5
-            dialog = None
-            while dialog is None and time.monotonic() < deadline:
-                dialog = manager.get_pending_dialog(run_id)
-                time.sleep(0.01)
-            assert dialog is not None
-            assert layout.get_dialog_counts_by_run() == {run_id: 1}
-        finally:
-            for pending in manager.get_pending_dialogs():
-                manager.respond(pending.id, DialogResponse(dialog_id=pending.id, confirmed=True))
-            worker.join(5)
-
-    def test_session_start_prompt_carries_the_launched_run_id(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """A launched run's session-start prompt (before the run exists) shows on its /live page."""
-        import threading
-        import time
-
-        monkeypatch.delenv("TESTERKIT_AUTO_CONFIRM", raising=False)
-        run_id = str(uuid4())
-        monkeypatch.setenv("_TESTERKIT_RUN_ID", run_id)
-        manager = DialogManager()
-        monkeypatch.setattr(dialog_manager, "get_dialog_manager", lambda _url=None: manager)
-        monkeypatch.setattr(dialog_manager, "get_current_run_scope", lambda: None)
-        config = PromptConfig(message="Scan the lot", prompt_type="text")
-        worker = threading.Thread(
-            target=lambda: dialog_manager._dispatch_prompt(config, None), daemon=True
-        )
-        worker.start()
-        try:
-            deadline = time.monotonic() + 5
-            dialog = None
-            while dialog is None and time.monotonic() < deadline:
-                dialog = manager.get_pending_dialog(run_id)
-                time.sleep(0.01)
-            assert dialog is not None
-        finally:
-            for pending in manager.get_pending_dialogs():
-                manager.respond(pending.id, DialogResponse(dialog_id=pending.id, value="L1"))
-            worker.join(5)

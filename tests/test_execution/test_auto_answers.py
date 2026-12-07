@@ -15,13 +15,11 @@ from typing import Any
 import pyarrow.parquet as pq
 import pytest
 
-from testerkit.api.dialogs import manager as manager_module
-from testerkit.api.dialogs.manager import DialogManager, _dispatch_prompt
 from testerkit.config_errors import ConfigError
 from testerkit.execution import _git
 from testerkit.execution.profiles import resolve_test_phase
 from testerkit.models.test_config import PromptConfig
-from testerkit.prompts import ask, set_prompt_handler
+from testerkit.prompts import ask
 from tests.test_execution.test_sequence_run import DEFAULTS, run_sequence, write_project
 
 pytest_plugins = ["pytester"]
@@ -162,7 +160,7 @@ class TestTheSwitch:
         write(pytester, f"  - {{name: lux, prompt: {LUX_PROMPT}, auto_answer: 100}}")
         result, _, _ = run_sequence(pytester, "--sequence", "buck", want=1)
         result.assert_outcomes(errors=0, passed=0, failed=1)
-        result.stdout.fnmatch_lines(["*stdin is not a tty*"])
+        result.stdout.fnmatch_lines(["*no terminal on stdin*"])
 
     def test_the_flag_turns_it_on(
         self, pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
@@ -173,15 +171,13 @@ class TestTheSwitch:
         result.assert_outcomes(passed=1)
 
 
-class TestTheBridge:
-    """The dialog bridge answers a stand-in the way ``ask`` does; no dialog is shown."""
+class TestAskUnderTheSwitch:
+    """``ask`` answers a stand-in under the auto-confirm switch; no dialog is shown."""
 
     @pytest.fixture(autouse=True)
-    def _bridge(self, monkeypatch: pytest.MonkeyPatch):
+    def _switch(self, monkeypatch: pytest.MonkeyPatch):
         monkeypatch.setenv("TESTERKIT_AUTO_CONFIRM", "confirm")
-        set_prompt_handler(lambda config: _dispatch_prompt(config, None))
         yield
-        set_prompt_handler(None)
 
     def test_a_stand_in_comes_back_through_the_handler(self) -> None:
         choice = PromptConfig(message="m", prompt_type="choice", choices=["a", "b"])
@@ -191,19 +187,6 @@ class TestTheBridge:
     def test_no_stand_in_is_an_error(self) -> None:
         with pytest.raises(ConfigError, match="no stand-in answer"):
             ask(PromptConfig(message="m", prompt_type="text"))
-
-    def test_the_dialog_is_recorded_as_auto_answered(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        manager = DialogManager()
-        responded: list[dict[str, Any]] = []
-        monkeypatch.setattr(manager_module, "get_dialog_manager", lambda _url=None: manager)
-        monkeypatch.setattr(manager, "_emit_dialog_opened", lambda dialog: None)
-        monkeypatch.setattr(
-            manager,
-            "_emit_dialog_responded",
-            lambda dialog, response, duration, **marks: responded.append(marks),
-        )
-        assert ask(PromptConfig(message="m", prompt_type="confirm")) is True
-        assert responded == [{"auto_answered": True}]
 
 
 CLEAN_GIT = textwrap.dedent(

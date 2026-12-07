@@ -257,23 +257,21 @@ def _app_with_handlers() -> FastAPI:
 
 
 def test_a_malformed_request_is_the_request_not_valid_problem() -> None:
-    response = TestClient(_app_with_handlers()).post("/api/dialogs", json={"title": "t"})
+    response = TestClient(_app_with_handlers()).post(
+        "/api/dialogs/00000000-0000-4000-8000-000000000000/respond", json={"choice": "first"}
+    )
     assert response.status_code == 422
     assert response.headers["content-type"].startswith("application/problem+json")
-    assert response.json() == {
-        "type": "request-not-valid",
-        "title": "Request not valid",
-        "status": 422,
-        "detail": "message: Field required",
-        "errors": [{"pointer": "#/message", "detail": "Field required"}],
-    }
+    payload = response.json()
+    assert payload["type"] == "request-not-valid"
+    assert payload["status"] == 422
+    assert payload["errors"][0]["pointer"] == "#/choice"
 
 
 @pytest.mark.parametrize(
     ("path", "body", "pointer"),
     [
         ("/api/runs", {"station_id": "x"}, "#/station_id"),
-        ("/api/dialogs", {"title": "t", "message": "m", "bogus": 1}, "#/bogus"),
         ("/api/dialogs/00000000-0000-4000-8000-000000000000/respond", {"bogus": 1}, "#/bogus"),
         ("/api/save/station/x", {"content": {}, "bogus": 1}, "#/bogus"),
     ],
@@ -393,9 +391,11 @@ def test_a_bad_query_parameter_is_named() -> None:
     assert error["detail"]
     assert response.json()["detail"] == f"limit: {error['detail']}"
     body_error = (
-        TestClient(_app_with_handlers()).post("/api/dialogs", json={"title": "t"}).json()["errors"]
+        TestClient(_app_with_handlers())
+        .post("/api/dialogs/00000000-0000-4000-8000-000000000000/respond", json={"choice": "x"})
+        .json()["errors"]
     )
-    assert body_error[0]["pointer"] == "#/message"
+    assert body_error[0]["pointer"] == "#/choice"
 
 
 def test_request_not_valid_strips_the_request_part_and_routes_query_errors() -> None:

@@ -142,6 +142,18 @@ def _apply_filter(table: pa.Table, predicates: dict[str, str]) -> pa.Table | Non
     return table.filter(pa.array(keep, type=pa.bool_()))
 
 
+def _stream_key(batch: pa.RecordBatch) -> tuple[object, ...]:
+    """The stream a (one-stream) batch belongs to: its channel, session and wiring tag, read
+    from the first row. A batch without those columns is one anonymous stream."""
+    key: list[object] = []
+    for name in ("channel_id", "session_id", "wiring"):
+        if name in batch.schema.names and batch.num_rows:
+            key.append(batch.column(name)[0].as_py())
+        else:
+            key.append(None)
+    return tuple(key)
+
+
 class _SubscriberBuffer:
     """Per-subscriber batch buffer for a live ``__SUBSCRIBE__`` stream.
 
@@ -171,6 +183,7 @@ class _SubscriberBuffer:
         self._predicates = predicates or {}
         self._conflate = conflate
         self._batches: collections.deque[pa.RecordBatch] = collections.deque()
+        self._latest: dict[tuple[object, ...], pa.RecordBatch] = {}
         self._cond = threading.Condition()
         self._gaps = 0
         self._closed = False
@@ -192,10 +205,13 @@ class _SubscriberBuffer:
             if self._closed:
                 return True
             if self._conflate:
-                # Gauge: keep only the newest batch. Intentional, not overflow —
+                # Gauge: keep only the newest batch of each STREAM (a name read through
+                # several wirings or sites is several streams). Intentional, not overflow —
                 # no gap count (channels' LATEST policy).
-                self._batches.clear()
-                self._batches.append(batch)
+                key = _stream_key(batch)
+                self._latest.pop(key, None)
+                self._latest[key] = batch
+                self._batches = collections.deque(self._latest.values())
             elif len(self._batches) >= self._max:
                 if not self._lossy:
                     return False  # lossless: drop batch + drop subscriber (→ replay)
@@ -217,6 +233,7 @@ class _SubscriberBuffer:
                 return None
             out = list(self._batches)
             self._batches.clear()
+            self._latest.clear()
             return out
 
     def close(self) -> None:

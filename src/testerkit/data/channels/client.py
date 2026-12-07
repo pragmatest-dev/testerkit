@@ -32,19 +32,65 @@ from testerkit.data.channels.models import (
 )
 
 
-def _subscribe_ticket(channel_id: str, policy: SubscribePolicy) -> flight.Ticket:
+def _subscribe_ticket(
+    channel_id: str, policy: SubscribePolicy, wiring: WiringFilter | None = None
+) -> flight.Ticket:
     """Build a shared-server subscribe ticket.
 
     ``channels\\0__SUBSCRIBE__\\0channel_id=<id>`` — the server-side equality
     filter routes only this channel's rows to the subscriber (no client-side
     broadcast). The ``"*"`` wildcard subscribes to every channel: it sends NO
     ``channel_id`` predicate (empty filter = all rows). ``LATEST`` adds
-    ``&conflate=latest`` (the gauge that keeps only the newest batch).
+    ``&conflate=latest`` (the gauge that keeps the newest batch of each stream). A *wiring*
+    filter's ``site`` rides as a ``site=`` predicate (the live rows carry their site).
     """
     parts = [] if channel_id == "*" else [f"channel_id={quote(channel_id)}"]
+    if wiring is not None and wiring.site is not None:
+        parts.append(f"site={quote(wiring.site)}")
     if policy is SubscribePolicy.LATEST:
         parts.append("conflate=latest")
     return flight.Ticket(f"{CHANNELS_FLIGHT_DB}\0__SUBSCRIBE__\0{'&'.join(parts)}".encode())
+
+
+class _WiringGate:
+    """Keeps the live rows whose stream passes a :class:`WiringFilter`.
+
+    A live row names its stream by tag; the filter's fields are read from the stream's
+    descriptor, fetched when a tag is first seen (a stream that appears later is picked up
+    the same way). The site is filtered by the daemon, so only role, channel and pin are
+    checked here.
+    """
+
+    def __init__(self, client: ChannelClient, wiring: WiringFilter) -> None:
+        self._client = client
+        self._wiring = wiring
+        self._verdicts: dict[tuple[str, str], bool] = {}
+        self._lock = threading.Lock()
+
+    def __call__(self, batch: pa.RecordBatch) -> pa.RecordBatch | None:
+        names = batch.schema.names
+        if "channel_id" not in names or "wiring" not in names:
+            return batch
+        keys = list(
+            zip(
+                batch.column("channel_id").to_pylist(),
+                (w or "" for w in batch.column("wiring").to_pylist()),
+                strict=True,
+            )
+        )
+        with self._lock:
+            if any(key not in self._verdicts for key in keys):
+                self._refresh()
+            mask = [self._verdicts.get(key, False) for key in keys]
+        if all(mask):
+            return batch
+        if not any(mask):
+            return None
+        return batch.filter(pa.array(mask))
+
+    def _refresh(self) -> None:
+        for desc in self._client.channels():
+            self._verdicts[(desc.channel_id, desc.stream_key.tag)] = self._wiring.matches(desc)
 
 
 class ChannelClient:
@@ -97,6 +143,7 @@ class ChannelClient:
                 "session_id": [session_id],
                 "sample_offset": [seq],
                 "wiring": [""],  # a remote producer writes the unwired stream
+                "site": [""],
             },
             schema=schema,
         )
@@ -105,17 +152,38 @@ class ChannelClient:
         writer.write_batch(batch)
         writer.close()
 
+    def _gated(
+        self, callback: Callable[[pa.RecordBatch], None], wiring: WiringFilter | None
+    ) -> Callable[[pa.RecordBatch], None]:
+        """*callback* behind the filter's role / channel / pin check (when it has one)."""
+        if wiring is None or (
+            wiring.instrument_role is None
+            and wiring.instrument_channel is None
+            and wiring.uut_pin is None
+        ):
+            return callback
+        gate = _WiringGate(self, wiring)
+
+        def gated(batch: pa.RecordBatch) -> None:
+            kept = gate(batch)
+            if kept is not None and kept.num_rows:
+                callback(kept)
+
+        return gated
+
     def on_channel(
         self,
         channel_id: str,
         callback: Callable[[ChannelSample], None],
         *,
         policy: SubscribePolicy = SubscribePolicy.ALL,
+        wiring: WiringFilter | None = None,
     ) -> Callable[[], None]:
         """Subscribe to live channel data via do_get (per-sample callback).
 
-        ``policy=LATEST`` conflates to the newest sample. Spawns a reader
-        thread. Returns an unsubscribe callable.
+        ``policy=LATEST`` conflates to the newest sample of each stream. *wiring* narrows
+        the streams as it does for :meth:`query`. Spawns a reader thread. Returns an
+        unsubscribe callable.
         """
 
         def _on_batch(batch: pa.RecordBatch) -> None:
@@ -124,8 +192,8 @@ class ChannelClient:
 
         unsub, thread = subscribe(
             self._client,
-            _subscribe_ticket(channel_id, policy),
-            _on_batch,
+            _subscribe_ticket(channel_id, policy, wiring),
+            self._gated(_on_batch, wiring),
             name=f"channel-sub-{channel_id}",
             client_stop=self._stop,
         )
@@ -138,6 +206,7 @@ class ChannelClient:
         callback: Callable[[pa.RecordBatch], None],
         *,
         policy: SubscribePolicy = SubscribePolicy.ALL,
+        wiring: WiringFilter | None = None,
     ) -> Callable[[], None]:
         """Subscribe to live channel data as whole (coalesced) batches.
 
@@ -147,8 +216,8 @@ class ChannelClient:
         """
         unsub, thread = subscribe(
             self._client,
-            _subscribe_ticket(channel_id, policy),
-            callback,
+            _subscribe_ticket(channel_id, policy, wiring),
+            self._gated(callback, wiring),
             name=f"channel-sub-batch-{channel_id}",
             client_stop=self._stop,
         )

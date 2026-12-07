@@ -307,9 +307,9 @@ def launched_run_id() -> UUID | None:
 
 
 def launched_session_id() -> str | None:
-    """The launch session a launcher (``testerkit serve``, an MCP server) assigned to this
-    process's run, if any: every site of a multi-site run shares it. A launcher's prompt
-    queue accepts only prompts that carry a session it launched."""
+    """The session a launcher (``testerkit serve``, an MCP server) gave this process's run, if
+    any. A run with one is waiting on someone else to answer its questions (it has no
+    terminal); a run started by hand has none."""
     return os.environ.get("_TESTERKIT_SESSION_ID") or None
 
 

@@ -22,16 +22,14 @@ def test_setup(prompt):
 ```
 
 Markers can land file-level, class-scoped, or per-test (more
-specific wins). Routing of the prompt itself is automatic:
+specific wins). Routing of the prompt itself is automatic. The run publishes the question on the project's event log, and every one of these can answer it, whoever started the run:
 
-1. If the run was launched from the operator UI (or the HTTP API), the prompt becomes a dialog in
-   the browser (and lights up the amber **ACTIVE TESTS** sidebar
-   block on every UI page).
-2. If an AI agent started the run with `testerkit_run`, the prompt goes to that agent's MCP server, and the agent relays it to you: see [Prompts in a run an agent started](#prompts-in-a-run-an-agent-started).
-3. If stdin is a tty, it falls back to a terminal prompt.
-4. Otherwise the test raises `PromptUnavailableError`.
+- the operator UI, as a dialog in the browser (and the amber **ACTIVE TESTS** sidebar block on every page lights up);
+- an AI agent, through the `testerkit_dialogs` MCP tool (see [Answer from another process](#answer-from-another-process));
+- `testerkit dialogs answer <id>` in another terminal, or the `/api/dialogs` HTTP routes;
+- the keyboard, when the run has a terminal on stdin.
 
-Each launcher (`testerkit serve`, or an MCP server) takes the prompts of the runs it started and no others. A run you start by hand with `pytest` asks in its terminal. A run whose launcher has gone away fails with a `PromptUnavailableError` that names the address it tried.
+The first valid answer wins. A run started by hand with `pytest` and no terminal (CI), with nothing to launch it, raises `PromptUnavailableError` at once instead of waiting for nobody.
 
 With `--auto-confirm` (the same switch as `TESTERKIT_AUTO_CONFIRM=confirm`) nobody is asked on any of these routes; see [Answer prompts in CI](#answer-prompts-in-ci).
 
@@ -46,19 +44,26 @@ With `--auto-confirm` (the same switch as `TESTERKIT_AUTO_CONFIRM=confirm`) nobo
 
 A one-line string is a `confirm` prompt: `prompt: "Insert UUT, then click Confirm."`. The old type name `input` is a load error that says to use `text`.
 
-A `number` prompt that gets something that is not a number asks again, in the operator UI dialog and at the terminal.
+A `number` prompt that gets something that is not a number asks again, in the operator UI dialog and at the terminal; a not-a-number answer offered from another process is ignored and the question stays open.
 
-A prompt has no timeout. It waits until the operator answers, in the operator UI and at the terminal. Set `timeout_seconds` (whole seconds) on a prompt to cap the wait in the operator UI. On expiry, like an operator pressing Stop or Cancel, the run is **terminated**: the current step finishes, teardown runs, nothing else starts, and the run's outcome is `TERMINATED`. A step with `retry:` is not retried after a Stop, cancel or timeout, so the operator is never asked again. The terminal fallback ignores `timeout_seconds`.
+A prompt has no timeout. It waits until it is answered. Set `timeout_seconds` (whole seconds) on a prompt to cap the wait, whoever is answering. On expiry, like an operator pressing Stop or Cancel, the run is **terminated**: the current step finishes, teardown runs, nothing else starts, and the run's outcome is `TERMINATED`. A step with `retry:` is not retried after a Stop, cancel or timeout, so the operator is never asked again.
 
-## Prompts in a run an agent started
+## Answer from another process
 
-When an AI agent starts a run with the `testerkit_run` MCP tool, the run's prompts come to the agent, not to a browser. The agent lists them with `testerkit_dialogs`, asks you in the conversation, and sends your answer back. Nothing needs `testerkit serve`.
+Every question a run is waiting on is visible to every answerer on the project, whichever process started the run. `testerkit dialogs list` and the `testerkit_dialogs` tool list them (narrow with `--run` or `--session`); a question closes when it is answered, when its run ends, or when its session ends.
 
-- **Your answer, relayed.** The agent responds with what you said. It is recorded as the operator's: `source_method` `operator` and `DialogResponded` `response_type` `answered`, exactly as if you had clicked in the browser.
-- **The agent's own answer.** In the development phase, or with mock instruments, the agent may choose an answer itself. It sends `answered_by="agent"`, and the answer is recorded with `source_method` `agent` and `response_type` `agent_answered`. In any other run the answer is refused and the question stays pending until a person answers. Each prompt says whether the run allows it (`agent_answers_allowed`).
+```bash
+testerkit dialogs list
+testerkit dialogs answer 3f2a --value 24.5     # an id, or the start of one
+```
+
+An answer is an **offer** on the event log. The asking run is the only judge: it takes the first valid offer, records it, and ignores the rest. An offer that does not fit the question (a text for a number, a choice index out of range) is ignored and the question stays open.
+
+- **Your answer, relayed.** An agent started with `testerkit_run` asks you in the conversation and responds with what you said. It is recorded as the operator's: `source_method` `operator` and `DialogResponded` `response_type` `answered`, exactly as if you had clicked in the browser.
+- **The agent's own answer.** In the development phase, or with mock instruments, an agent may choose an answer itself. It sends `answered_by="agent"` (`--as-agent` on the CLI), and the answer is recorded with `source_method` `agent` and `response_type` `agent_answered`. In any other run the run refuses it and the question stays open until a person answers. Each question says whether the run allows it (`agent_answers_allowed`).
 - **Answers given up front.** `testerkit_run` takes `inputs`, a name-to-value map for the project's `required_inputs:`; a value given is not asked. Identity fields and the development phase work as they do for any launch.
 
-A prompt for a number comes with `input_type` `number`, and each prompt names the `step_name` that asked it.
+A question for a number comes with `input_type` `number`, and each question names the `step_name` that asked it.
 
 ## Ask in a sequence: prompt steps
 
@@ -105,7 +110,7 @@ A prompt step with `sweeps:` asks once per vector and records one vector row eac
 - With no `limit:`, the step ends **DONE**: the operator answered and nothing judged the answer.
 - With a `limit:`, the answer is judged. It ends **PASSED** when it meets the limit and **FAILED** when it misses.
 - An operator Stop, cancel or timeout ends the run **TERMINATED**. The step stays `terminated`, and the cancel's text is the step's `step_message` and the run's `run_message`. The text is `Prompt '<message>' cancelled (auto-confirm).` for `TESTERKIT_AUTO_CONFIRM=cancel`, and `Dialog for '<message>' cancelled.` or `Dialog for '<message>' timed out.` for the operator UI dialog. Steps that never started carry `not started: <that text>`.
-- Each answer carries a `source_method`: `operator` when a person answered, `stand_in` when the auto-answer switch did, `agent` when an AI agent chose the answer itself. See [Answer prompts in CI](#answer-prompts-in-ci) and [Prompts in a run an agent started](#prompts-in-a-run-an-agent-started).
+- Each answer carries a `source_method`: `operator` when a person answered, `stand_in` when the auto-answer switch did, `agent` when an AI agent chose the answer itself. See [Answer prompts in CI](#answer-prompts-in-ci) and [Answer from another process](#answer-from-another-process).
 
 ### Record the answer on the run
 

@@ -165,7 +165,13 @@ from testerkit.prompts import (
     record_answer,
 )
 from testerkit.prompts import ask as ask_prompt
-from testerkit.prompts.core import TESTERKIT_AUTO_CONFIRM, auto_confirm_mode, resolve_stand_in
+from testerkit.prompts.core import (
+    TESTERKIT_AUTO_CONFIRM,
+    auto_confirm_mode,
+    reset_agent_answers_allowed,
+    resolve_stand_in,
+    set_agent_answers_allowed,
+)
 from testerkit.pytest_plugin.helpers import (
     FIXTURE_DRIVER_KEY,
     PROJECT_FILE_KEY,
@@ -376,8 +382,15 @@ def _config_errors_as_usage() -> Iterator[None]:
 _PROJECT_ROOT_TOKEN = pytest.StashKey[Token[Path | None]]()
 
 
+_AGENT_ANSWERS_TOKEN = pytest.StashKey[Token[Callable[[], bool] | None]]()
+
+
 def pytest_unconfigure(config):
     """Hand the project root back: a nested pytest run must not leave its project set."""
+    agent_token = config.stash.get(_AGENT_ANSWERS_TOKEN, None)
+    if agent_token is not None:
+        reset_agent_answers_allowed(agent_token)
+        del config.stash[_AGENT_ANSWERS_TOKEN]
     token = config.stash.get(_PROJECT_ROOT_TOKEN, None)
     if token is not None:
         reset_project_root(token)
@@ -407,15 +420,11 @@ def pytest_configure(config):
     config.stash[_PROJECT_ROOT_TOKEN] = set_project_root(
         find_project_root(config.rootpath) or find_project_root(Path(config.invocation_params.dir))
     )
-    # A run launched by ``testerkit serve`` asks through the operator UI. The handler is in
-    # place from here on, so every identity prompt (part, serials, required inputs) uses it.
-    server_url = os.environ.get("TESTERKIT_API_URL")
-    if server_url:
-        from testerkit.api.dialogs import register_as_prompt_handler
-
-        register_as_prompt_handler(
-            server_url=server_url, agent_answers_allowed=lambda: _agent_answers_allowed(config)
-        )
+    # The run's prompts are relayed on the event log: an agent may answer one itself only in
+    # the development phase or with mock instruments (Y218 (86)).
+    config.stash[_AGENT_ANSWERS_TOKEN] = set_agent_answers_allowed(
+        lambda: _agent_answers_allowed(config)
+    )
     if config.getoption("--part"):
         raise pytest.UsageError("--part is now --uut-part-number (the run column name)")
     if config.getoption("auto_confirm", default=False):
@@ -693,7 +702,7 @@ def _open_session_for_pytest(session) -> None:
         serve=True,
         event_log=scope.event_log,
         checkpoint_cadence=project.stream.resolve_cadence(project.session.idle_lease_seconds),
-        site=stream_site(),
+        site=stream_site(session.config),
     )
     scope.attach_channel_store(channel_store)
 

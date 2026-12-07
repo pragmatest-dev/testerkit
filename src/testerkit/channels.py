@@ -384,17 +384,33 @@ def latest(
     callback: Callable[[ChannelSample], None],
     *,
     namespace: str | None = None,
+    instrument_role: str | None = None,
+    instrument_channel: str | None = None,
+    uut_pin: str | None = None,
+    site: str | None = None,
 ) -> Callable[[], None]:
-    """Subscribe to the **newest sample** of a channel, conflated (the gauge).
+    """Subscribe to the **newest sample** of a channel, conflated per stream (the gauge).
 
     ``callback`` fires with a :class:`ChannelSample` each time a newer sample
-    lands; if you fall behind you get the current one, never a backlog. The
+    lands; if you fall behind you get the current one of each stream, never a backlog. The
     sample's value is whatever the channel carries — a number (DMM) or a whole
     array/waveform (scope). Returns an unsubscribe callable.
+
+    A name read through several wirings or sites is several streams; ``instrument_role``,
+    ``instrument_channel``, ``uut_pin`` and ``site`` narrow it as they do for :func:`query`
+    (``None`` is any value, a value is an exact match, ``""`` selects the streams with none).
     """
     full_name = f"{namespace}.{name}" if namespace else name
+    wiring = WiringFilter(
+        instrument_role=instrument_role,
+        instrument_channel=instrument_channel,
+        uut_pin=uut_pin,
+        site=site,
+    )
     client = ChannelClient(flight_manager.acquire(_channels_dir()))
-    unsub_reader = client.on_channel(full_name, callback, policy=SubscribePolicy.LATEST)
+    unsub_reader = client.on_channel(
+        full_name, callback, policy=SubscribePolicy.LATEST, wiring=wiring
+    )
 
     def unsub() -> None:
         unsub_reader()
@@ -410,6 +426,10 @@ def live(
     *,
     namespace: str | None = None,
     max_hz: float | None = None,
+    instrument_role: str | None = None,
+    instrument_channel: str | None = None,
+    uut_pin: str | None = None,
+    site: str | None = None,
 ) -> Callable[[], None]:
     """Subscribe to **every sample** of a channel, batched (the chart edge).
 
@@ -417,11 +437,21 @@ def live(
     lagging consumer catches up in one batch rather than per-sample. ``max_hz``
     throttles delivery cadence (coalescing in between); ``None`` delivers each
     batch as it arrives. Returns an unsubscribe callable.
+
+    A name read through several wirings or sites is several streams; ``instrument_role``,
+    ``instrument_channel``, ``uut_pin`` and ``site`` narrow it as they do for :func:`query`
+    (``None`` is any value, a value is an exact match, ``""`` selects the streams with none).
     """
     full_name = f"{namespace}.{name}" if namespace else name
+    wiring = WiringFilter(
+        instrument_role=instrument_role,
+        instrument_channel=instrument_channel,
+        uut_pin=uut_pin,
+        site=site,
+    )
     cb = _throttle_batches(callback, 1.0 / max_hz) if max_hz else callback
     client = ChannelClient(flight_manager.acquire(_channels_dir()))
-    unsub_reader = client.on_channel_batch(full_name, cb, policy=SubscribePolicy.ALL)
+    unsub_reader = client.on_channel_batch(full_name, cb, policy=SubscribePolicy.ALL, wiring=wiring)
 
     def unsub() -> None:
         unsub_reader()
@@ -455,7 +485,9 @@ def _throttle_batches(
     return wrapped
 
 
-def _history_to_wire_batch(channel_id: str, table: pa.Table) -> pa.RecordBatch | None:
+def _history_to_wire_batch(
+    channel_id: str, table: pa.Table, site: str | None = None
+) -> pa.RecordBatch | None:
     """Reshape a ``query`` result into one live-shaped RecordBatch.
 
     ``query`` returns decoded values and drops ``channel_id``/``unit``;
@@ -482,6 +514,7 @@ def _history_to_wire_batch(channel_id: str, table: pa.Table) -> pa.RecordBatch |
             "session_id": _col("session_id", None),
             "sample_offset": _col("sample_offset", -1),
             "wiring": _col("wiring", ""),
+            "site": [site or ""] * n,
         },
         schema=sample_schema(),
     )
@@ -521,6 +554,10 @@ def window(
     duration: float,
     namespace: str | None = None,
     max_hz: float | None = None,
+    instrument_role: str | None = None,
+    instrument_channel: str | None = None,
+    uut_pin: str | None = None,
+    site: str | None = None,
 ) -> Callable[[], None]:
     """Backfill the last ``duration`` seconds, then continue live (the chart window).
 
@@ -534,10 +571,18 @@ def window(
     read through several wirings loses no row. ``max_hz`` throttles the live tail.
     Returns an unsubscribe callable.
 
+    The wiring fields narrow the streams (history and live) as they do for :func:`query`.
+
     Raises:
         TypeError: ``dur`` was passed (use ``duration``).
     """
     full_name = f"{namespace}.{name}" if namespace else name
+    wiring = WiringFilter(
+        instrument_role=instrument_role,
+        instrument_channel=instrument_channel,
+        uut_pin=uut_pin,
+        site=site,
+    )
 
     lock = threading.Lock()
     live_buffer: list[pa.RecordBatch] = []
@@ -557,7 +602,9 @@ def window(
     # Subscribe BEFORE the history read so nothing written in between is lost
     # (subscribe-before-query closes the gap; the sample_offset closes the dup).
     client = ChannelClient(flight_manager.acquire(_channels_dir()))
-    unsub_reader = client.on_channel_batch(full_name, _on_live, policy=SubscribePolicy.ALL)
+    unsub_reader = client.on_channel_batch(
+        full_name, _on_live, policy=SubscribePolicy.ALL, wiring=wiring
+    )
 
     now = datetime.now(UTC)
     max_points = int(duration * max_hz) if max_hz else None
@@ -566,6 +613,7 @@ def window(
         start=now - timedelta(seconds=duration),
         max_points=max_points,
         keep_wiring=True,
+        wiring=wiring,
     )
     if SAMPLE_OFFSET_COL in history.column_names and history.num_rows:
         for s, w, q in zip(
@@ -577,7 +625,7 @@ def window(
             if s is not None and q > high_water.get((s, w or ""), -1):
                 high_water[(s, w or "")] = q
 
-    hist_batch = _history_to_wire_batch(full_name, history)
+    hist_batch = _history_to_wire_batch(full_name, history, site)
     if hist_batch is not None:
         callback(hist_batch)
 

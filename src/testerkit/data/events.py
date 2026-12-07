@@ -1004,6 +1004,30 @@ class DialogOpened(EventBase):
     message: str
     step_name: str | None = None
     blocking: bool = True
+    # What an answerer in another process needs to show and answer the question (Y218 (107)).
+    choices: list[str] | None = None  # a choice dialog's options, in order
+    input_type: str | None = None  # an input dialog's value: "text" or "number"
+    agent_answers_allowed: bool | None = None  # whether an agent's own answer is accepted
+
+
+class DialogAnswer(BaseModel):
+    """An answer to an operator dialog, in the terms the dialog asks in."""
+
+    confirmed: bool = False  # a confirm dialog: continue
+    choice: int | None = None  # a choice dialog: index into ``choices``
+    value: str | None = None  # an input dialog: the text or number typed
+    cancelled: bool = False  # cancel the dialog (ends the run)
+
+
+class DialogAnswerOffered(EventBase):
+    """Emitted by any process that answers an open dialog. The asking run is the sole judge:
+    it takes the first valid offer and records ``DialogResponded``; an offer it does not take
+    stays in the log as an unmatched offer."""
+
+    event_type: Literal["dialog.answer_offered"] = "dialog.answer_offered"
+    dialog_id: UUID
+    answer: DialogAnswer
+    answered_by: Literal["operator", "agent"] = "operator"  # an agent's own answer is `agent`
 
 
 class DialogResponded(EventBase):
@@ -1046,7 +1070,7 @@ INSTRUMENT_EVENTS = {InstrumentSet, InstrumentConfigure, InstrumentReserved, Ins
 CHANNEL_EVENTS = {ChannelStarted, ChannelEnded, ChannelCheckpoint}
 DIAGNOSTIC_EVENTS = {DiagnosticWarning, DiagnosticError}
 FILE_EVENTS = {FileStarted, FileEnded, FileCheckpoint}
-DIALOG_EVENTS = {DialogOpened, DialogResponded}
+DIALOG_EVENTS = {DialogOpened, DialogAnswerOffered, DialogResponded}
 ALL_EVENTS = (
     SESSION_EVENTS
     | RUN_EVENTS
@@ -1099,6 +1123,7 @@ Event = Annotated[
     | FileEnded
     | FileCheckpoint
     | DialogOpened
+    | DialogAnswerOffered
     | DialogResponded,
     Field(discriminator="event_type"),
 ]
