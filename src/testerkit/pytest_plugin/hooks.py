@@ -162,6 +162,7 @@ from testerkit.prompts import (
     NO_STAND_IN,
     PromptCancelledError,
     PromptUnavailableError,
+    UnansweredInCIError,
     auto_confirm_active,
     record_answer,
 )
@@ -376,7 +377,9 @@ def _config_errors_as_usage() -> Iterator[None]:
     """
     try:
         yield
-    except ConfigError as exc:
+    except (ConfigError, UnansweredInCIError) as exc:
+        # An unanswerable prompt in CI at session start: no run has begun, so it ends here
+        # with its message (it names TESTERKIT_AUTO_CONFIRM), as a prompt timeout would.
         raise pytest.UsageError(str(exc)) from exc
 
 
@@ -397,22 +400,20 @@ def _terminal_scope_for(config: pytest.Config) -> Callable[[], AbstractContextMa
         if capture is None:
             yield
             return
-        capture.suspend_fixture()
-        capture.suspend_global_capture(in_=True)
+        capture.suspend(in_=True)
         try:
             yield
         finally:
-            capture.resume_global_capture()
-            capture.resume_fixture()
+            capture.resume()
 
     return scope
 
 
 def pytest_unconfigure(config):
     """Hand the project root back: a nested pytest run must not leave its project set."""
-    scope = config.stash.get(_TERMINAL_SCOPE_KEY, None)
-    if scope is not None:
-        set_terminal_scope(scope)
+    previous_terminal_scope = config.stash.get(_TERMINAL_SCOPE_KEY, None)
+    if previous_terminal_scope is not None:
+        set_terminal_scope(previous_terminal_scope)
         del config.stash[_TERMINAL_SCOPE_KEY]
     agent_token = config.stash.get(_AGENT_ANSWERS_TOKEN, None)
     if agent_token is not None:

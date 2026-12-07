@@ -1170,9 +1170,8 @@ def dialogs_tool(
 def run_status_tool(run_id: str, project: str | None = None) -> dict[str, Any]:
     """Status of any run in the project, however it was started: the object
     ``GET /api/runs/{run_id}/status`` gives."""
-    # No project named: the one this server was started in (never a silent global folder).
     try:
-        data_dir = _resolve_data_dir(project) or project_data_dir(served_project_root())
+        data_dir = _resolve_data_dir(project)
     except ConfigError as exc:
         return _definition_problem(exc)
     status = status_of_run(run_id, launched=get_runner().get_status(run_id), data_dir=data_dir)
@@ -1207,15 +1206,15 @@ def open_tool(entity_type: str, id: str, base_url: str = "http://localhost:8000"
     }
 
 
-def _resolve_data_dir(project: str | None) -> Path | None:
-    """Resolve a project's data dir, honoring its ``testerkit.yaml`` ``data_dir``.
+def _resolve_data_dir(project: str | None) -> Path:
+    """The data dir of *project*, honoring its ``testerkit.yaml`` ``data_dir``; with no project
+    named, the one this server was started in. Every tool reads the same folder; none falls
+    back silently to the global one.
 
-    Returns ``None`` when no project is given so callers fall back to the
-    global default.
+    Raises:
+        ConfigError: the project's ``testerkit.yaml`` does not load.
     """
-    if not project:
-        return None
-    return project_data_dir(get_project_root(project))
+    return project_data_dir(get_project_root(project) if project else served_project_root())
 
 
 def events_query(
@@ -1321,9 +1320,8 @@ def query_channel_streams(
     wiring. With ``session_id`` the streams counted are the ones that session wrote.
     """
     from testerkit.data.channels.client import channel_query_client
-    from testerkit.data.data_dir import resolve_data_dir
 
-    base = data_dir if data_dir else resolve_data_dir()
+    base = data_dir if data_dir else _resolve_data_dir(None)
     if not (base / "channels").exists():
         return ChannelQueryResult(channel_id=channel_id, data=[])
 
@@ -1367,9 +1365,8 @@ def list_stream_keys(
 ) -> list[StreamKey]:
     """The streams a name has (with ``session_id``, the ones that session wrote)."""
     from testerkit.data.channels.client import channel_query_client
-    from testerkit.data.data_dir import resolve_data_dir
 
-    base = data_dir if data_dir else resolve_data_dir()
+    base = data_dir if data_dir else _resolve_data_dir(None)
     if not (base / "channels").exists():
         return []
     with channel_query_client(base / "channels") as client:
@@ -1479,10 +1476,9 @@ def files_query(
     / ``run_id`` filter the listing. An artifact's bytes are fetched
     separately by its ``file://`` URI.
     """
-    from testerkit.data.data_dir import resolve_data_dir
     from testerkit.data.files import catalog_manager
 
-    base = data_dir if data_dir else resolve_data_dir()
+    base = data_dir if data_dir else _resolve_data_dir(None)
     files_dir = base / "files"
     if not files_dir.exists():
         return {"files": []}
@@ -1499,9 +1495,8 @@ def files_query(
 def list_channel_streams(*, data_dir: Path | None = None) -> list[ChannelDescriptor]:
     """The known streams' descriptors, served by the daemon — one per stream."""
     from testerkit.data.channels.client import channel_query_client
-    from testerkit.data.data_dir import resolve_data_dir
 
-    base = data_dir if data_dir else resolve_data_dir()
+    base = data_dir if data_dir else _resolve_data_dir(None)
     if not (base / "channels").exists():
         return []
     with channel_query_client(base / "channels") as client:
@@ -1529,9 +1524,8 @@ def recent_channel_streams(
     """Every stream's descriptor with its recent samples (see
     :func:`channels_recent_query`)."""
     from testerkit.data.channels.client import channel_query_client
-    from testerkit.data.data_dir import resolve_data_dir
 
-    base = data_dir if data_dir else resolve_data_dir()
+    base = data_dir if data_dir else _resolve_data_dir(None)
     if not (base / "channels").exists():
         return []
 
@@ -1628,10 +1622,9 @@ def channels_liveness_query(
     import json
 
     from testerkit.data.channels.client import channel_query_client
-    from testerkit.data.data_dir import resolve_data_dir
     from testerkit.data.event_store import EventStore
 
-    base = data_dir if data_dir else resolve_data_dir()
+    base = data_dir if data_dir else _resolve_data_dir(None)
     if not (base / "channels").exists():
         return {"channels": []}
 

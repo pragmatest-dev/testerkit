@@ -49,7 +49,7 @@ async def test_a_whole_channel_link_is_checked_for_a_notice_without_loading_the_
     """The viewer decides from the stream list; it never loads the channel to find out."""
     seen: list[str] = []
 
-    def metadata_only(run_id: str, uri: str) -> LinkNotice | None:
+    def metadata_only(uri: str) -> LinkNotice | None:
         seen.append(uri)
         return None
 

@@ -255,7 +255,7 @@ Returns where any run in the project stands, however it was started (the operato
 | `progress_pct` | The share of the run's planned steps that have ended (100 once it has ended) |
 | `current_step` | The step in flight, else the last one that ended |
 
-A run whose unit failed its limits is `ended` with outcome `failed`; a run that could not finish is `ended` with outcome `errored` (and a `message`). A run whose process died without recording its end does not read `running` forever: a run this server launched reads `ended` as `errored` as soon as its process is gone, and any other run does so when its session is closed (the project's session reaper closes an abandoned session once its lease and grace have passed). An id that no run in the project has answers a 404 problem. Pass `project` to read a project other than the one this server was started in.
+A run whose unit failed its limits is `ended` with outcome `failed`; a run that could not finish is `ended` with outcome `errored` (and a `message`). A run whose process died without recording its end does not read `running` forever: it reads `ended` with outcome `aborted`, the outcome the runs database records for it. The runs daemon notices a dead process within about half a minute and records the `aborted` end in the run's event log; a run this server launched reads `aborted` as soon as its process is gone. A process that exits with pytest's "tests failed" code is not a dead run: the run records its own end, with its own outcome. An id that no run in the project has answers a 404 problem. Pass `project` to read a project other than the one this server was started in.
 
 ```python
 testerkit_run_status(run_id=result["run_id"])

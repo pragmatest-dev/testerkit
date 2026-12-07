@@ -33,7 +33,7 @@ def get_dialog_counts_by_run() -> dict[str, int]:
     try:
         pending = _get_pending_dialogs()
     except PromptsUnavailableError:
-        return counts  # the bell says why; a count of 0 would claim there is nothing to answer
+        return counts  # no counts: the bell says why the questions cannot be read
     for d in pending:
         rid = d.get("run_id")
         if rid:
@@ -265,26 +265,25 @@ def _create_dialogs_bell() -> None:
                 "p-2 min-w-[320px] max-w-[400px] max-h-[400px] overflow-y-auto"
             )
 
+    def set_bell(icon: str, colour: str) -> None:
+        bell_button.props(remove="icon")
+        bell_button.props(f"icon={icon}")
+        bell_button.classes(replace=colour)
+
     def update_bell() -> None:
         try:
             dialogs = _get_pending_dialogs()
         except PromptsUnavailableError as exc:
-            bell_button.props(remove="icon")
-            bell_button.props("icon=notifications_off")
-            bell_button.classes(replace="text-red-600")
+            set_bell("notifications_off", "text-red-600")
             panel.clear()
             with panel:
                 ui.label(f"Prompts unavailable: {exc}").classes("text-red-600 text-sm px-2 py-3")
             return
         count = len(dialogs)
         if count > 0:
-            bell_button.props(remove="icon")
-            bell_button.props("icon=notifications_active")
-            bell_button.classes(replace="text-amber-600")
+            set_bell("notifications_active", "text-amber-600")
         else:
-            bell_button.props(remove="icon")
-            bell_button.props("icon=notifications")
-            bell_button.classes(replace="text-slate-400")
+            set_bell("notifications", "text-slate-400")
 
         panel.clear()
         with panel:

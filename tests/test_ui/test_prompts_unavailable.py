@@ -12,7 +12,7 @@ from nicegui.testing.user_simulation import user_simulation
 
 from testerkit.api.runner import project_data_dir
 from testerkit.data.event_store import EventStore
-from testerkit.data.events import DialogOpened
+from testerkit.data.events import DialogOpened, DialogResponded
 from testerkit.ui.shared import dialogs as dialogs_module
 from testerkit.ui.shared.dialogs import PromptsUnavailableError, get_open_dialogs
 from tests.polling import wait_until
@@ -86,9 +86,28 @@ def test_the_open_questions_of_the_project_reach_the_ui_through_its_real_subscri
         )
     )
     store.flush()
-    shown = wait_until(
-        lambda: get_open_dialogs(session_id=str(session)) or None,
+    try:
+        shown = wait_until(
+            lambda: get_open_dialogs(session_id=str(session)) or None,
+            timeout=30,
+            what="the question to reach the subscription",
+        )
+        assert [d.id for d in shown] == [dialog_id]
+    finally:
+        # Answered, so it does not stay open in the project's real event log (the developer's
+        # own bell, every later read).
+        store.emit(
+            DialogResponded(
+                session_id=session,
+                dialog_id=dialog_id,
+                dialog_type="confirm",
+                response_type="answered",
+                duration_seconds=0.0,
+            )
+        )
+        store.flush()
+    wait_until(
+        lambda: not get_open_dialogs(session_id=str(session)) or None,
         timeout=30,
-        what="the question to reach the subscription",
+        what="the question to close",
     )
-    assert [d.id for d in shown] == [dialog_id]

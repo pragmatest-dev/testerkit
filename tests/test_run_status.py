@@ -24,7 +24,7 @@ from fastapi.testclient import TestClient
 from testerkit.api.app import create_api_router
 from testerkit.api.models import LaunchRequest, RunStatus
 from testerkit.api.run_status import run_status, status_of_run
-from testerkit.api.runner import TestRunner
+from testerkit.api.runner import RunInfo, TestRunner, _outcome_of_exit
 from testerkit.data.models import Outcome
 from testerkit.mcp.tools import run_status_tool
 from tests.polling import wait_until
@@ -178,10 +178,41 @@ def test_a_project_that_cannot_be_read_is_an_error_not_the_global_data_folder(
     assert over_http.status_code == 422 and "testerkit.yaml" in over_http.text
 
 
-# A launched run whose process is killed never records its end; the launcher's record ends it.
+# A run whose process is killed never records its end. The runs daemon's orphan sweep finds the
+# dead producer and records the run as aborted; until it does, the launcher's own record of the
+# exit ends the run the same way.
 
 
-def test_a_killed_run_process_reads_ended_not_running(tmp_path: Path) -> None:
+def _ended_status(run_id: str) -> RunStatus | None:
+    status = run_status(run_id)
+    return status if status is not None and status.status == "ended" else None
+
+
+def test_a_killed_run_reads_aborted_once_the_runs_daemon_sweeps_it(tmp_path: Path) -> None:
+    """A real run, a real SIGKILL, the real runs daemon: nothing is faked."""
+    held = _start(_project(tmp_path, "swept", _GATED))
+    try:
+        wait_until(
+            lambda: (s := run_status(held.run_id)) is not None and s.current_step == "test_second",
+            timeout=90,
+            what="the run to reach its second step",
+        )
+        held.proc.kill()
+        held.proc.wait()
+        swept = wait_until(
+            lambda: _ended_status(held.run_id),
+            timeout=150,
+            what="the runs daemon's orphan sweep to end the dead run",
+        )
+    finally:
+        (held.path / "release").write_text("go")
+        held.proc.communicate()
+    assert (swept.outcome, swept.message) == (Outcome.ABORTED, None)
+    assert status_of_run(held.run_id, launched=None) == swept
+    assert _client().get(f"/api/runs/{held.run_id}/status").json() == run_status_tool(held.run_id)
+
+
+def test_a_launched_process_that_died_reads_aborted_before_the_sweep(tmp_path: Path) -> None:
     project = _project(tmp_path, "killed", _GATED)
     runner = TestRunner()
 
@@ -207,15 +238,81 @@ def test_a_killed_run_process_reads_ended_not_running(tmp_path: Path) -> None:
 
     run_id = asyncio.run(launch_and_kill())
     try:
-        logged = run_status(run_id)
-        assert logged is not None and logged.status == "running", "the log alone cannot tell"
         status = status_of_run(run_id, launched=runner.get_status(run_id))
     finally:
         (project / "release").write_text("go")  # the orphaned test process can finish
     assert status is not None
-    assert (status.status, status.outcome) == ("ended", Outcome.ERRORED)
-    assert status.message and "exited with code" in status.message
+    assert (status.status, status.outcome, status.message) == ("ended", Outcome.ABORTED, None)
     assert status.ended_at is not None
+
+
+def _launcher_saw(returncode: int) -> RunStatus:
+    runner = TestRunner()
+    run_id = str(uuid.uuid4())
+    info = RunInfo(run_id, LaunchRequest(), Path("."), Path("."))
+    info.status, info.returncode = "ended", returncode
+    info.outcome = _outcome_of_exit(returncode)
+    runner.runs[run_id] = info
+    status = runner.get_status(run_id)
+    assert status is not None
+    return status
+
+
+@pytest.mark.parametrize(
+    ("returncode", "outcome"),
+    [
+        (0, None),
+        (1, Outcome.FAILED),
+        (2, Outcome.ABORTED),
+        (5, Outcome.ABORTED),
+        (-9, Outcome.ABORTED),
+    ],
+)
+def test_what_a_process_exit_says_of_its_run(returncode: int, outcome: Outcome | None) -> None:
+    """pytest exits 1 when the unit failed: that is not a run that broke."""
+    assert _launcher_saw(returncode).outcome is outcome
+
+
+def test_active_runs_speak_the_status_vocabulary_with_unit_and_station(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Y218 (122): ``/api/active`` and the live UI read a run as status, outcome, message and
+    start and end, the way ``/runs/{id}/status`` does, plus the unit and station."""
+    runner = TestRunner()
+    running = RunInfo(
+        "r-1",
+        LaunchRequest(uut_serial_number="SN-1", station_definition="bench"),
+        Path("."),
+        Path("."),
+    )
+    died = RunInfo("r-2", LaunchRequest(), Path("."), Path("."))
+    died.status, died.outcome = "ended", _outcome_of_exit(-9)
+    runner.runs = {"r-1": running, "r-2": died}
+    monkeypatch.setattr("testerkit.api.app.get_runner", lambda: runner)
+
+    body = _client().get("/api/active").json()
+
+    assert body["count"] == 2
+    first, second = body["active_runs"]
+    assert (first["status"], first["outcome"], first["ended_at"]) == ("running", None, None)
+    assert (first["uut_serial_number"], first["station_definition"]) == ("SN-1", "bench")
+    assert first["started_at"] and "message" in first and "progress_pct" in first
+    assert (second["status"], second["outcome"]) == ("ended", "aborted")
+
+
+def test_an_exit_that_only_says_tests_failed_does_not_override_the_log(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The run's own end, with its real outcome, is about to be recorded: the log still reading
+    running wins over a launcher that saw exit code 1; one that saw the process die does not."""
+    log = _Log(_run_events())
+    monkeypatch.setattr("testerkit.api.run_status.EventStore.get_shared", lambda _dir=None: log)
+    run_id = str(uuid.uuid4())
+    tests_failed = status_of_run(run_id, launched=_launcher_saw(1))
+    assert tests_failed is not None and tests_failed.status == "running"
+    died = status_of_run(run_id, launched=_launcher_saw(-9))
+    assert died is not None and (died.status, died.outcome) == ("ended", Outcome.ABORTED)
+    assert died.started_at == tests_failed.started_at, "the run's own start, not the launch's"
 
 
 # Steps that run more than once, a session closed under a run, and the cost of a poll, with the
@@ -316,7 +413,7 @@ def test_a_run_that_ended_errored_carries_its_message(monkeypatch: pytest.Monkey
     assert status.progress_pct == 100
 
 
-def test_a_session_closed_under_a_run_that_never_ended_reads_ended_errored(
+def test_a_session_closed_under_a_run_that_never_ended_reads_ended_aborted(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     status = _status_from(
@@ -330,6 +427,6 @@ def test_a_session_closed_under_a_run_that_never_ended_reads_ended_errored(
             },
         ),
     )
-    assert (status.status, status.outcome) == ("ended", Outcome.ERRORED)
-    assert status.message and "abandoned" in status.message
+    assert (status.status, status.outcome) == ("ended", Outcome.ABORTED)
+    assert status.message is None, "the runs table holds none for a swept run"
     assert status.current_step == "test_a"

@@ -163,8 +163,8 @@ def open_dialogs(
     """The questions open now in the store's project, read once.
 
     Questions asked and not answered are found with ``dialog.*`` queries (filtered in SQL
-    by session or run when given); the run-end and session-end checks are made only for
-    the sessions and runs that still have an unanswered question.
+    by session or run when given); a question whose run or session has ended is closed (the
+    session reaper ends a crashed run's).
     """
     narrow: dict[str, Any] = {}
     if session_id is not None:
@@ -176,12 +176,14 @@ def open_dialogs(
         for evt in store.events(event_type=kind, **narrow):
             reduced.apply(evt)
     waiting = reduced.open()
-    if waiting:
-        # Two reads, not two per question: every end since the oldest unanswered question.
-        since = min((d.opened_at for d in waiting if d.opened_at is not None), default=None)
-        for kind in (SESSION_ENDED, RUN_ENDED):
-            for evt in store.events(event_type=kind, since=since):
-                reduced.apply(evt)
+    # The run-end and session-end checks are made only for the sessions and runs that still
+    # have an unanswered question: one narrow read each, whatever the project's history.
+    for session in dict.fromkeys(d.session_id for d in waiting):
+        for evt in store.events(event_type=SESSION_ENDED, session_id=UUID(session), limit=1):
+            reduced.apply(evt)
+    for run in dict.fromkeys(d.run_id for d in waiting if d.run_id):
+        for evt in store.events(event_type=RUN_ENDED, run_id=UUID(run), limit=1):
+            reduced.apply(evt)
     return reduced.open()
 
 

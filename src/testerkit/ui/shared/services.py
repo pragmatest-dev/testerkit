@@ -13,13 +13,15 @@ from testerkit.analysis.runs_query import RefusedRunFiles, RunsQuery
 from testerkit.analysis.steps_query import StepsQuery
 from testerkit.config_errors import ConfigError
 from testerkit.copies import StationChoiceRule, choose_station
-from testerkit.data.backends.parquet import ParquetBackend
+from testerkit.data.backends.parquet import ParquetBackend, link_notice
+from testerkit.data.channels.client import channel_query_client
 from testerkit.data.channels.models import (
     ChannelDescriptor,
     ChannelQueryResult,
     ChannelWithRecent,
     WiringFilter,
 )
+from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.models import RunSummary
 from testerkit.data.ref import LinkNotice
 from testerkit.execution.profiles import (
@@ -1296,8 +1298,7 @@ def get_compatible_stations_for_fixture(fixture_id: str):
 
 def _results_backend() -> ParquetBackend:
     """Build a ParquetBackend using the configured project data_dir."""
-    project = load_project_config()
-    return ParquetBackend(data_dir=project.data_dir)
+    return ParquetBackend(data_dir=resolve_data_dir())
 
 
 def get_recent_runs(
@@ -1491,8 +1492,6 @@ def load_artifact_ref(run_id: str, uri: str):
 
     parquet_path = Path(run.file_path)
     if uri.startswith("channel://"):
-        from testerkit.data.channels.client import channel_query_client
-
         # Resolve channel refs through the daemon's warm index, not an
         # ephemeral globbing store (req 2). ChannelClient.query matches
         # the channel_store.query() shape load_ref calls.
@@ -1501,12 +1500,9 @@ def load_artifact_ref(run_id: str, uri: str):
     return load_ref(uri, parquet_path=parquet_path, channel_store=None)
 
 
-def resolve_link_notice(run_id: str, uri: str) -> LinkNotice | None:
-    """The notice a ``channel://`` link of the run resolves to (it names several streams), or
-    ``None``: from the stream list alone, without loading the channel's samples."""
-    from testerkit.data.backends.parquet import link_notice
-    from testerkit.data.channels.client import channel_query_client
-
+def resolve_link_notice(uri: str) -> LinkNotice | None:
+    """The notice a ``channel://`` link resolves to (it names several streams), or ``None``:
+    from the stream list alone, without loading the channel's samples."""
     backend = _results_backend()
     with channel_query_client(backend.data_dir / "channels") as client:
         return link_notice(uri, client)
@@ -1707,10 +1703,9 @@ def aggregate_run_stats(steps: list, measurements: list[dict]) -> dict[str, Any]
 # operator UI and external clients see the same shapes.
 
 
-def _resolve_data_dir() -> Path | None:
-    """Project-configured results dir (or None for the platformdirs default)."""
-    project = load_project_config()
-    return Path(project.data_dir) if project.data_dir else None
+def _resolve_data_dir() -> Path:
+    """The project's data folder (its ``testerkit.yaml`` ``data_dir``, else the global one)."""
+    return resolve_data_dir()
 
 
 def query_events(
@@ -1816,10 +1811,7 @@ def files_dir_exists() -> bool:
     or fresh project that has never written a FileStore artifact).
     The two surfaces want different empty-state copy.
     """
-    from testerkit.data.data_dir import resolve_data_dir
-
-    project_dir = _resolve_data_dir()
-    return (resolve_data_dir(project_dir) / "files").exists()
+    return (_resolve_data_dir() / "files").exists()
 
 
 def list_recent_files(*, limit: int = 200) -> list[dict[str, Any]]:
@@ -1834,11 +1826,9 @@ def list_recent_files(*, limit: int = 200) -> list[dict[str, Any]]:
     """
     import json
 
-    from testerkit.data.data_dir import resolve_data_dir
     from testerkit.data.files.catalog_manager import list_recent
 
-    project_dir = _resolve_data_dir()
-    files_dir = resolve_data_dir(project_dir) / "files"
+    files_dir = _resolve_data_dir() / "files"
     if not files_dir.exists():
         return []
     return [

@@ -238,7 +238,7 @@ def test_no_serial_passes_no_serial_flag(monkeypatch: pytest.MonkeyPatch, tmp_pa
 # -- a launch that cannot be carried out is reported, not lost ----------------------------
 
 
-def test_a_spawn_that_fails_ends_the_run_as_failed_with_the_reason(
+def test_a_spawn_that_fails_ends_the_run_as_aborted_with_the_reason(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     async def no_uv(*_cmd: str, **_kwargs: Any) -> _FakeProcess:
@@ -253,9 +253,9 @@ def test_a_spawn_that_fails_ends_the_run_as_failed_with_the_reason(
         return last, runner.get_status(launched.run_id), runner.runs[launched.run_id].output_lines
 
     last, status, output = asyncio.run(launch())
-    assert last["status"] == "failed"
+    assert (last["status"], last["outcome"]) == ("ended", "aborted")
     assert status is not None
-    assert (status.status, status.outcome, status.progress_pct) == ("ended", "errored", 100)
+    assert (status.status, status.outcome, status.progress_pct) == ("ended", "aborted", 100)
     assert status.message and "could not be carried out" in status.message
     assert any("uv" in line for line in output)
 
@@ -285,7 +285,8 @@ def test_output_that_is_not_utf8_does_not_end_the_run_as_failed(
         runner = TestRunner(data_dir=tmp_path)
         return await _finished(runner, await runner.start(LaunchRequest(), tmp_path))
 
-    assert asyncio.run(launch())["status"] == "completed"
+    finished = asyncio.run(launch())
+    assert (finished["status"], finished["returncode"]) == ("ended", 0)
 
 
 def test_a_project_whose_config_does_not_load_is_refused_before_the_run_starts(

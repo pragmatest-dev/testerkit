@@ -21,6 +21,7 @@ from testerkit.prompts.relay import (
 
 _watch_lock = threading.Lock()
 _watched: OpenDialogs | None = None
+_store: EventStore | None = None  # the event log the subscription (and every offer) uses
 _unsubscribe: Callable[[], None] | None = None
 _failure: tuple[float, str] | None = None  # when the last attempt failed, and why
 
@@ -43,7 +44,7 @@ def _first_line(exc: BaseException) -> str:
 def _subscribe() -> OpenDialogs:
     """The subscription to the served project's event log, opened once and kept; a failed
     attempt is reported (and tried again after a pause), never turned into another folder."""
-    global _watched, _unsubscribe, _failure
+    global _watched, _store, _unsubscribe, _failure
     with _watch_lock:
         if _watched is not None:
             return _watched
@@ -56,17 +57,17 @@ def _subscribe() -> OpenDialogs:
             _failure = (time.monotonic(), _first_line(exc))
             raise PromptsUnavailableError(_failure[1]) from exc
         _failure = None
-        _watched, _unsubscribe = watched, unsubscribe
+        _watched, _store, _unsubscribe = watched, store, unsubscribe
         return watched
 
 
 def reset_open_dialogs() -> None:
     """Drop the subscription (and a remembered failure); the next read opens a new one."""
-    global _watched, _unsubscribe, _failure
+    global _watched, _store, _unsubscribe, _failure
     with _watch_lock:
         if _unsubscribe is not None:
             _unsubscribe()
-        _watched = _unsubscribe = _failure = None
+        _watched = _store = _unsubscribe = _failure = None
 
 
 def get_open_dialogs(
@@ -114,7 +115,13 @@ def create_dialog_container(session_id: str | None = None) -> Callable[[str], No
         state["current_dialog_id"] = None  # the next poll draws it again
 
     def offer(dialog: OpenDialog, answer: DialogAnswer) -> None:
-        offer_answer(EventStore.get_shared(project_data_dir(served_project_root())), dialog, answer)
+        try:
+            _subscribe()  # the subscription's own event log: the question came from there
+            assert _store is not None
+            offer_answer(_store, dialog, answer)
+        except (OSError, RuntimeError) as exc:  # PromptsUnavailableError is a RuntimeError
+            ui.notify(f"The answer could not be sent: {_first_line(exc)}", type="negative")
+            return
         offered[str(dialog.id)] = time.monotonic()
 
     def check_dialogs():

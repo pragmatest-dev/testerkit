@@ -228,36 +228,41 @@ def save_server_url(url: str) -> None:
     save_global_config(config, path)
 
 
+def global_data_dir() -> Path:
+    """The global per-user data directory (``$TESTERKIT_HOME/data`` when set), created."""
+    home = Path(os.environ.get("TESTERKIT_HOME", platformdirs.user_data_dir("testerkit")))
+    d = home / "data"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
 def resolve_data_dir(path: Path | str | None = None) -> Path:
     """Resolve the data directory.
 
-    Most callers should pass no arguments — the global default is the
-    right choice for nearly all cases.
+    Most callers should pass no arguments. The data folder is the ``data_dir:`` of the
+    ``testerkit.yaml`` found at or above the current directory (relative to it); no
+    ``testerkit.yaml`` there, or one that names none, gives the global per-user default. Only
+    ``testerkit.yaml`` is read: a broken profile, station or part never moves the data folder.
+
+    Raises:
+        ConfigError: the project's ``testerkit.yaml`` does not load. The data folder is never
+            guessed from a project that cannot be read.
     """
     if path is not None:
         d = Path(path)
         d.mkdir(parents=True, exist_ok=True)
         return d
 
-    # Check project config (testerkit.yaml in CWD ancestors)
-    try:
-        from testerkit.connect import _find_project_config
+    # Deliberately lazy-imported to avoid a module-load cycle with the store.
+    from testerkit.models.names_and_units import find_project_root
+    from testerkit.store import load_project_data_dir
 
-        found = _find_project_config()
-        if found:
-            root, project = found
-            if project.data_dir:
-                d = root / project.data_dir
-                d.mkdir(parents=True, exist_ok=True)
-                return d
-    except (ImportError, AttributeError, FileNotFoundError):
-        pass
-
-    # Global default
-    home = Path(os.environ.get("TESTERKIT_HOME", platformdirs.user_data_dir("testerkit")))
-    d = home / "data"
-    d.mkdir(parents=True, exist_ok=True)
-    return d
+    root = find_project_root(Path.cwd())
+    named = load_project_data_dir(root) if root is not None else None
+    if named is not None:
+        named.mkdir(parents=True, exist_ok=True)
+        return named
+    return global_data_dir()
 
 
 def display_data_dir(path: Path | str) -> str:

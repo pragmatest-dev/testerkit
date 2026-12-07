@@ -18,6 +18,7 @@ from uuid import UUID, uuid4
 from pydantic import BaseModel, Field, JsonValue, model_validator
 
 from testerkit.data._process import process_uuid
+from testerkit.data._process import site_count as _site_count_from_env
 from testerkit.data.data_dir import get_or_create_machine_id
 from testerkit.data.models import _utcnow
 from testerkit.data.schema_versions import CURRENT_SCHEMA_VERSION, SchemaStore
@@ -252,7 +253,7 @@ class SessionStarted(EventBase):
         having to remember to pass it.
         """
         if site_count is None:
-            site_count = int(os.environ.get("_TESTERKIT_SITE_COUNT", "1"))
+            site_count = _site_count_from_env()
 
         return cls(
             session_id=session_id,

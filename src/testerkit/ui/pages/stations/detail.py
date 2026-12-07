@@ -4,7 +4,7 @@ from nicegui import ui
 
 from testerkit.config_errors import ConfigError
 from testerkit.data.backends.parquet import ParquetBackend
-from testerkit.store import load_project_config
+from testerkit.data.data_dir import resolve_data_dir
 from testerkit.ui.shared.components import (
     config_error_card_for,
     data_table,
@@ -238,7 +238,7 @@ def _render_capabilities_tab(station_id: str, config):
 
 def _render_runs_tab(station_id: str):
     """Render the recent runs tab."""
-    backend = ParquetBackend(data_dir=load_project_config().data_dir)
+    backend = ParquetBackend(data_dir=resolve_data_dir())
     all_runs = backend.list_runs(limit=100)
     station_runs = [r for r in all_runs if r.station_definition == station_id]
 

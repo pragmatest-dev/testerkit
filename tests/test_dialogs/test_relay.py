@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import os
 import queue
+import select
 import sys
 import threading
 import time
@@ -93,6 +94,41 @@ def relay(monkeypatch: pytest.MonkeyPatch) -> Any:
 
 def _emitted(scope: Any, kind: type) -> list[Any]:
     return [c.args[0] for c in scope.event_log.emit.call_args_list if isinstance(c.args[0], kind)]
+
+
+def _close_in_project_log(store: EventStore, session: uuid.UUID, dialog_id: uuid.UUID) -> None:
+    """Answer a question a test left in the project's real event log, so none stays open there."""
+    store.emit(
+        DialogResponded(
+            session_id=session,
+            dialog_id=dialog_id,
+            dialog_type="confirm",
+            response_type="answered",
+            duration_seconds=0.0,
+        )
+    )
+    store.flush()
+
+
+def _type_when_asked(relay: Any, terminal: Any, text: str) -> threading.Thread:
+    """From another thread: type *text* once the question is visible to other processes (it is
+    published after the keyboard opens, so the line always counts as typed after it appeared)."""
+    already_asked = len(_emitted(relay.scope, DialogOpened))
+
+    def run() -> None:
+        try:
+            wait_until(
+                lambda: len(_emitted(relay.scope, DialogOpened)) > already_asked or None,
+                timeout=10,
+                what="the question to be asked",
+            )
+        except AssertionError:
+            return  # the asking test fails on its own timeout
+        terminal.type(text)
+
+    thread = threading.Thread(target=run, daemon=True)
+    thread.start()
+    return thread
 
 
 def _offer_when_asked(relay: Any, *offers: tuple[DialogAnswer, str]) -> threading.Thread:
@@ -319,14 +355,17 @@ def test_a_timeout_ends_a_terminal_prompt(relay: Any, terminal: Any) -> None:
 
 
 def test_a_confirm_discards_lines_typed_before_it_appeared(relay: Any, terminal: Any) -> None:
-    """A stray Enter must not confirm a prompt nobody saw (Y218 (119))."""
+    """A stray Enter must not confirm a prompt nobody saw (Y218 (119)); the same keyboard still
+    confirms a prompt whose Enter is typed after it appeared."""
     terminal.type("\n")
     with pytest.raises(PromptCancelledError, match="timed out"):
         ask(PromptConfig(message="Cover closed?", timeout_seconds=1))
+    _type_when_asked(relay, terminal, "\n")
+    assert ask(PromptConfig(message="Cover closed again?", timeout_seconds=10)) is True
 
 
 def test_a_confirm_takes_a_line_typed_after_it_appeared(relay: Any, terminal: Any) -> None:
-    threading.Timer(0.3, terminal.type, args=("\n",)).start()
+    _type_when_asked(relay, terminal, "\n")
     assert ask(PromptConfig(message="Cover closed?", timeout_seconds=10)) is True
 
 
@@ -349,12 +388,17 @@ def test_a_line_typed_for_a_question_another_answerer_took_is_discarded(
     relay: Any, terminal: Any
 ) -> None:
     keyboard = _keyboard_for(sys.stdin)
-    keyboard.open()
+    opened = keyboard.open()
     terminal.type("for-the-first-question\n")
     wait_until(lambda: not keyboard._lines.empty() or None, what="the line to be read")
-    keyboard.close(taken=True)  # an offer won; the line was for that question
+    keyboard.close(opened, taken=True)  # an offer won; the line was for that question
     with pytest.raises(PromptCancelledError, match="timed out"):
         ask(PromptConfig(message="Lot?", prompt_type="text", timeout_seconds=1))
+    # The keyboard still answers: the line was dropped, not the reader.
+    _type_when_asked(relay, terminal, "for-the-next-question\n")
+    assert ask(PromptConfig(message="Lot?", prompt_type="text", timeout_seconds=10)) == (
+        "for-the-next-question"
+    )
 
 
 def test_the_keyboard_is_not_read_between_prompts(relay: Any, terminal: Any) -> None:
@@ -362,7 +406,9 @@ def test_the_keyboard_is_not_read_between_prompts(relay: Any, terminal: Any) -> 
     terminal.type("answer\n")
     assert ask(PromptConfig(message="Lot?", prompt_type="text")) == "answer"
     terminal.type("for-the-test-itself\n")
-    time.sleep(0.5)  # long enough for a reader that kept running to take it
+    # The prompt's reader has been joined: the line is still in the terminal, readable by the
+    # test itself (a reader left running would already have taken it).
+    assert select.select([sys.stdin], [], [], 0)[0], "the line is still in the terminal"
     assert sys.stdin.readline() == "for-the-test-itself\n"
 
 
@@ -377,7 +423,7 @@ def test_a_waiting_prompt_never_blocks_without_a_timeout(relay: Any, terminal: A
             return super().get(block, timeout)
 
     keyboard._lines = Spy()
-    threading.Timer(0.5, terminal.type, args=("x\n",)).start()
+    _type_when_asked(relay, terminal, "x\n")
     assert ask(PromptConfig(message="Lot?", prompt_type="text")) == "x"
     assert waits and all(wait is not None and wait <= 0.2 for wait in waits)
 
@@ -388,7 +434,7 @@ def test_where_select_cannot_wait_on_stdin_a_blocking_reader_still_answers(
     """Windows: no ``select`` on stdin, so one blocked ``readline`` per open prompt."""
     monkeypatch.setattr("testerkit.prompts.core._selectable", lambda _stream: None)
     config = PromptConfig(message="Which?", prompt_type="choice", choices=["a", "b"])
-    threading.Timer(0.3, terminal.type, args=("9\n2\n",)).start()  # an invalid line, then a pick
+    _type_when_asked(relay, terminal, "9\n2\n")  # an invalid line, then a pick
     assert ask(config) == "b"
 
 
@@ -456,6 +502,7 @@ def test_the_http_routes_list_get_refuse_and_offer() -> None:
     assert client.post(url, json={"choice": 1}).json() == {"status": "offered"}
     offers = store.events(session_id=session, event_type="dialog.answer_offered")
     assert [o["answer"]["choice"] for o in offers] == [1]
+    _close_in_project_log(store, session, dialog_id)
 
 
 # CI: a prompt nobody can answer fails at once (Y218 (120)).
@@ -521,3 +568,4 @@ def test_an_answer_that_cannot_answer_the_question_is_refused_up_front_and_never
     assert ack == {"status": "offered"}
     offers = store.events(session_id=session, event_type="dialog.answer_offered")
     assert [o["answer"]["value"] for o in offers] == ["2"]
+    _close_in_project_log(store, session, dialog_id)

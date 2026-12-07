@@ -59,17 +59,14 @@ class RunStatus(BaseModel):
     current_step: str | None = None
 
 
-class ActiveRun(BaseModel):
-    """Public summary of one currently-tracked run.
+class ActiveRun(RunStatus):
+    """Public summary of one tracked run: its :class:`RunStatus` (one vocabulary for a run
+    everywhere) with the unit and station it was launched for.
 
-    Returned by ``TestRunner.list_active()``; consumed by the
-    ``/api/active`` endpoint and the live UI.
+    Returned by ``TestRunner.list_active()``; consumed by the ``/api/active`` endpoint and
+    the live UI.
     """
 
-    run_id: str
-    status: Literal["pending", "running", "completed", "failed"]
-    progress_pct: int = 0
-    current_step: str | None = None
     uut_serial_number: str | None = None
     station_definition: str | None = None
 

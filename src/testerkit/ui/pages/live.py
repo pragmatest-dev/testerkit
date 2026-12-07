@@ -282,7 +282,11 @@ async def live_page(launch_id: str, site: str = ""):
                     elif event["type"] == "complete":
                         progress.set_value(1.0)
                         passed = event["returncode"] == 0
-                        status_label.set_text("PASSED" if passed else "FAILED")
+                        # The launcher's own word for how the process ended (the run's own
+                        # outcome shows in the sites below).
+                        status_label.set_text(
+                            "PASSED" if passed else (event.get("outcome") or "failed").upper()
+                        )
                         status_label.classes(remove="bg-blue-100 text-blue-800")
                         status_label.classes(
                             add="bg-emerald-100 text-emerald-800"

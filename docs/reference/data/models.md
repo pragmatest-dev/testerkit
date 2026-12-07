@@ -1368,12 +1368,16 @@ Where a run stands, for any run in the project however it was started.
 
 #### `ActiveRun` {#model-activerun}
 
-Public summary of one currently-tracked run.
+Public summary of one tracked run: its :class:`RunStatus` (one vocabulary for a run everywhere) with the unit and station it was launched for.
 
 | Field | Type | Default |
 |---|---|---|
 | `run_id` | `str` | *required* |
-| `status` | `Literal['pending', 'running', 'completed', 'failed']` | *required* |
+| `status` | `Literal['pending', 'running', 'ended']` | *required* |
+| `outcome` | `Outcome \| None` | `None` |
+| `message` | `str \| None` | `None` |
+| `started_at` | `datetime \| None` | `None` |
+| `ended_at` | `datetime \| None` | `None` |
 | `progress_pct` | `int` | `0` |
 | `current_step` | `str \| None` | `None` |
 | `uut_serial_number` | `str \| None` | `None` |

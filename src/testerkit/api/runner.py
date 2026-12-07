@@ -13,7 +13,7 @@ from typing import Final, Literal
 from testerkit.api.models import ActiveRun, LaunchRequest, RunStatus
 from testerkit.api.responses import RunLaunchResponse
 from testerkit.config_errors import ConfigError
-from testerkit.data.data_dir import resolve_data_dir
+from testerkit.data.data_dir import global_data_dir, resolve_data_dir
 from testerkit.data.models import Outcome
 from testerkit.execution.profiles import required_input_key_to_cli_flag
 from testerkit.models.names_and_units import find_project_root
@@ -34,14 +34,14 @@ def project_data_dir(root: Path) -> Path:
     """The data directory of the project at *root*.
 
     The project's ``testerkit.yaml`` ``data_dir`` (relative to *root*) when it sets one, else
-    the same default :func:`resolve_data_dir` gives. Only ``testerkit.yaml`` is read, so a
+    the global per-user default (:func:`global_data_dir`). Only ``testerkit.yaml`` is read, so a
     broken profile or station never moves the data folder.
 
     Raises:
         ConfigError: ``testerkit.yaml`` does not load.
     """
     named = load_project_data_dir(root)
-    return resolve_data_dir(named) if named is not None else resolve_data_dir()
+    return resolve_data_dir(named) if named is not None else global_data_dir()
 
 
 def _check_inputs(request: LaunchRequest, project_root: Path) -> None:
@@ -66,6 +66,23 @@ def _check_inputs(request: LaunchRequest, project_root: Path) -> None:
             )
 
 
+#: pytest's exit code for "some tests failed" (a unit that missed its limits, or a step that
+#: errored): the run itself finished and records its own end.
+_PYTEST_TESTS_FAILED: Final = 1
+
+
+def _outcome_of_exit(returncode: int | None) -> Outcome | None:
+    """What a launched pytest process's exit says of its run, when the run's own record is not
+    at hand: nothing for a clean exit (the run records its own outcome), ``failed`` when pytest
+    says tests failed, ``aborted`` for any other exit (the process died, or never started a
+    run), the outcome the runs daemon's orphan sweep records for a run left unfinished."""
+    if returncode == 0:
+        return None
+    if returncode == _PYTEST_TESTS_FAILED:
+        return Outcome.FAILED
+    return Outcome.ABORTED
+
+
 @dataclass
 class RunInfo:
     """Information about a running or completed test run."""
@@ -76,7 +93,8 @@ class RunInfo:
     data_dir: Path
     process: asyncio.subprocess.Process | None = None
     task: asyncio.Task[None] | None = None
-    status: Literal["pending", "running", "completed", "failed"] = RUNNING
+    status: Literal["pending", "running", "ended"] = RUNNING
+    outcome: Outcome | None = None  # what the launcher knows of how the run ended
     progress_pct: int = 0
     current_step: str | None = None
     output_lines: list[str] = field(default_factory=list)
@@ -127,13 +145,15 @@ class TestRunner:
         return RunLaunchResponse(run_id=run_id, status=RUNNING)
 
     async def _run_tests(self, run_info: RunInfo) -> None:
-        """Run pytest in the project; any failure ends the run as ``failed`` with its message."""
+        """Run pytest in the project; a run that cannot be carried out ends ``aborted`` with
+        its message."""
         try:
             await self._run_pytest(run_info)
         except Exception as exc:
             logger.exception("Test run %s failed to run", run_info.run_id)
             run_info.output_lines.append(f"The run could not be carried out: {exc}")
-            run_info.status = "failed"
+            run_info.status = "ended"
+            run_info.outcome = Outcome.ABORTED
             run_info.message = f"The run could not be carried out: {exc}"
             run_info.ended_at = datetime.now(UTC)
             run_info.progress_pct = 100
@@ -224,7 +244,8 @@ class TestRunner:
 
         await proc.wait()
         run_info.returncode = proc.returncode
-        run_info.status = "completed" if proc.returncode == 0 else "failed"
+        run_info.status = "ended"
+        run_info.outcome = _outcome_of_exit(proc.returncode)
         run_info.ended_at = datetime.now(UTC)
         run_info.progress_pct = 100
 
@@ -247,54 +268,39 @@ class TestRunner:
     def get_status(self, run_id: str) -> RunStatus | None:
         """What this launcher knows of a run it started, from its process alone.
 
-        A process that exited non-zero (or could not be started) ended the run as
-        ``errored``; the run's own record in the event log, when it has one, says more.
+        The process's exit gives ``failed`` when pytest says tests failed and ``aborted`` when
+        the process died or could not be started; the run's own record in the event log, when
+        it has one, says more (:func:`~testerkit.api.run_status.status_of_run`).
         """
         run_info = self.runs.get(run_id)
-        if not run_info:
-            return None
-        if run_info.status in ("pending", "running"):
-            return RunStatus(
-                run_id=run_info.run_id,
-                status=run_info.status,
-                started_at=run_info.started_at,
-                progress_pct=run_info.progress_pct,
-                current_step=run_info.current_step,
-            )
-        errored = run_info.status == "failed"
-        message = run_info.message or (
-            f"the run's process exited with code {run_info.returncode} without recording "
-            "the run's end"
-            if errored
-            else None
-        )
+        return self._status_of(run_info) if run_info else None
+
+    @staticmethod
+    def _status_of(info: RunInfo) -> RunStatus:
         return RunStatus(
-            run_id=run_info.run_id,
-            status="ended",
-            outcome=Outcome.ERRORED if errored else None,
-            message=message,
-            started_at=run_info.started_at,
-            ended_at=run_info.ended_at,
-            progress_pct=run_info.progress_pct,
-            current_step=run_info.current_step,
+            run_id=info.run_id,
+            status=info.status,
+            outcome=info.outcome,
+            message=info.message,
+            started_at=info.started_at,
+            ended_at=info.ended_at,
+            progress_pct=info.progress_pct,
+            current_step=info.current_step,
         )
 
     def list_active(self) -> list[ActiveRun]:
         """Return a typed snapshot of every tracked run.
 
-        Currently returns all runs (including completed ones) since the
+        Currently returns all runs (including ended ones) since the
         endpoint that consumes this displays history alongside live runs.
         """
         return [
             ActiveRun(
-                run_id=run_id,
-                status=info.status,
-                progress_pct=info.progress_pct,
-                current_step=info.current_step,
+                **self._status_of(info).model_dump(),
                 uut_serial_number=info.request.uut_serial_number,
                 station_definition=info.request.station_definition,
             )
-            for run_id, info in self.runs.items()
+            for info in self.runs.values()
         ]
 
     async def stream(self, run_id: str) -> AsyncIterator[dict]:
@@ -335,6 +341,8 @@ class TestRunner:
             "run_id": run_id,
             "returncode": run_info.returncode,
             "status": run_info.status,
+            "outcome": run_info.outcome.value if run_info.outcome else None,
+            "message": run_info.message,
         }
 
 

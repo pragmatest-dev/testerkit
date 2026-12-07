@@ -117,6 +117,28 @@ def test_two_fitting_fixtures_stop_in_development_and_list_them(
     assert "Traceback" not in output
 
 
+def test_two_fitting_fixtures_in_ci_fail_at_once_naming_auto_confirm(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Y218 (120): in CI the fixture choice has no timeout and nobody to answer it, so the run
+    ends before any test, naming TESTERKIT_AUTO_CONFIRM."""
+    monkeypatch.setenv("CI", "true")
+    monkeypatch.delenv("TESTERKIT_AUTO_CONFIRM", raising=False)
+    _project(pytester, _PINS, "bench", "bench_hv")
+    # A phase other than development needs a clean working tree.
+    (pytester.path / "conftest.py").write_text(
+        "import testerkit.execution._git as git\ngit.is_git_clean = lambda: True\n"
+    )
+
+    result = pytester.runpytest_subprocess("--test-phase=production", "--uut-serial=S1")
+
+    output = _output(result)
+    assert result.ret == pytest.ExitCode.USAGE_ERROR, output
+    assert "TESTERKIT_AUTO_CONFIRM" in output
+    assert "Traceback" not in output
+    assert "test_wired" not in output.replace("test_probe.py", ""), "no test ran"
+
+
 def test_no_step_needs_a_fixture_so_none_is_chosen(pytester: pytest.Pytester) -> None:
     _project(pytester, _NO_WIRING, "bench", "bench_hv")
 

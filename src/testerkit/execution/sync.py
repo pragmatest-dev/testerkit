@@ -26,6 +26,7 @@ import threading
 from collections.abc import Callable
 from uuid import UUID, uuid4
 
+from testerkit.data._process import site_count as launch_site_count
 from testerkit.data.event_store import EventStore
 from testerkit.data.events import SyncArrived, SyncRelease
 from testerkit.execution._state import get_current_site_index
@@ -273,7 +274,7 @@ def get_sync(event_store: EventStore | None = None) -> SyncPoint | None:
     if not is_worker_mode():
         return None
 
-    site_count = int(os.environ.get("_TESTERKIT_SITE_COUNT", "1"))
+    site_count = launch_site_count()
     if site_count <= 1:
         return None
 

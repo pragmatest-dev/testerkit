@@ -30,11 +30,13 @@ from collections.abc import Callable, Iterator, Mapping
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from contextvars import ContextVar, Token
 from datetime import UTC, datetime
+from enum import Enum
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
 from testerkit.config_errors import ConfigError
+from testerkit.data._process import site_count as launch_site_count
 from testerkit.data.events import DialogAnswer
 from testerkit.execution._state import (
     captured_as,
@@ -69,13 +71,15 @@ class PromptUnavailableError(RuntimeError):
     """No way to ask the operator: no session to publish through, no tty, no auto-confirm."""
 
 
-class UnansweredInCIError(ConfigError):
-    """``CI`` is set and a prompt has no timeout and no auto-confirm stand-in: nothing would
-    answer it, so the run fails at once (Y218 (120))."""
-
-
 class PromptCancelledError(PromptUnavailableError):
     """The operator stopped, cancelled or timed out a prompt: the run is terminated."""
+
+
+class UnansweredInCIError(PromptCancelledError):
+    """``CI`` is set and a prompt has no timeout and no auto-confirm stand-in: nothing would
+    answer it. It stops the whole run the way a prompt timeout does, wherever it is asked
+    (Y218 (120), (121)): no further test runs, nothing is retried, and the run's message names
+    ``TESTERKIT_AUTO_CONFIRM``."""
 
 
 _prompt_handler_var: ContextVar[PromptHandler | None] = ContextVar(
@@ -330,6 +334,14 @@ def _selectable(stream: Any) -> int | None:
         return None
 
 
+class _Read(Enum):
+    """What one look at the terminal found."""
+
+    NOTHING = "nothing"  # no input within the wait
+    LINES = "lines"  # input was read
+    END = "end"  # end of input
+
+
 class _Keyboard:
     """The terminal's typed lines, read by a background thread into a queue while a prompt is
     open (Y218 (114), (119)).
@@ -337,11 +349,16 @@ class _Keyboard:
     The thread reads only between :meth:`open` and :meth:`close`, so a test's own ``input()``
     or ``pdb`` owns stdin the rest of the time. Where ``select`` works on stdin it polls and
     stops with the prompt; elsewhere (Windows) one blocked ``readline`` may outlive the prompt
-    and take one line, which waits for the next prompt. Each line carries when it arrived: a
-    line already typed when a prompt opens is *typed ahead*. A text, number or choice prompt takes
-    typed-ahead lines (a barcode scanner answering consecutive prompts); a confirm discards
-    them, so a stray Enter cannot confirm a prompt nobody saw. A line typed for a question
-    another answerer took is discarded (:meth:`close`).
+    and take one line, which waits for the next prompt (a line the operator finished for a
+    question another answerer took is not told apart there, and can answer the next text,
+    number or choice prompt). Each line carries when it arrived: a line already typed when a
+    prompt opens is *typed ahead*. A text, number or choice prompt takes typed-ahead lines (a
+    barcode scanner answering consecutive prompts); a confirm discards them, so a stray Enter
+    cannot confirm a prompt nobody saw. A line finished while a question another answerer took
+    was open is discarded (:meth:`close`); one finished after the take reaches the process
+    later and is typed ahead like any other.
+
+    End of input is final on a pipe or file; on a terminal (Ctrl-D) the next prompt reads again.
     """
 
     def __init__(self, stream: Any) -> None:
@@ -349,34 +366,35 @@ class _Keyboard:
         self._fd = _selectable(stream)
         self._lines: queue.Queue[Any] = queue.Queue()  # (arrived, line) or an end-of-input mark
         self._partial = b""
-        self._lock = threading.Lock()
+        self._lock = threading.Lock()  # the open count and the reading thread
+        self._read_lock = threading.Lock()  # one reader of the file descriptor at a time
         self._open = 0
         self._thread: threading.Thread | None = None
         self._eof = False
-        self.opened = 0.0
 
     # -- reading ---------------------------------------------------------------------------
 
     def _put_text(self, text: str) -> None:
         self._lines.put((time.monotonic(), text.rstrip("\r\n")))
 
-    def _take_available(self, wait: float) -> bool:
-        """Read what the terminal holds (waiting up to *wait* s); ``False`` at end of input."""
+    def _take_available(self, wait: float) -> _Read:
+        """Read what the terminal holds (waiting up to *wait* s)."""
         assert self._fd is not None
-        try:
-            ready, _, _ = select.select([self._fd], [], [], wait)
-            if not ready:
-                return True
-            data = os.read(self._fd, 65536)
-        except (OSError, ValueError):  # the stream was closed
-            data = b""
-        if not data:
-            return False
-        self._partial += data
-        *whole, self._partial = self._partial.split(b"\n")
-        for raw in whole:
-            self._put_text(raw.decode(errors="replace"))
-        return True
+        with self._read_lock:
+            try:
+                ready, _, _ = select.select([self._fd], [], [], wait)
+                if not ready:
+                    return _Read.NOTHING
+                data = os.read(self._fd, 65536)
+            except (OSError, ValueError):  # the stream was closed
+                data = b""
+            if not data:
+                return _Read.END
+            self._partial += data
+            *whole, self._partial = self._partial.split(b"\n")
+            for raw in whole:
+                self._put_text(raw.decode(errors="replace"))
+            return _Read.LINES
 
     def _end(self) -> None:
         self._eof = True
@@ -388,7 +406,7 @@ class _Keyboard:
                 if self._open <= 0:
                     self._thread = None
                     return
-            if not self._take_available(_POLL_SECONDS):
+            if self._take_available(_POLL_SECONDS) is _Read.END:
                 self._end()
                 with self._lock:
                     self._thread = None
@@ -416,45 +434,68 @@ class _Keyboard:
 
     def _drain(self) -> None:
         """Read everything the terminal already holds, without waiting."""
-        while self._fd is not None and not self._eof and _readable(self._fd):
-            if not self._take_available(0):
+        while self._fd is not None and not self._eof:
+            outcome = self._take_available(0)
+            if outcome is _Read.END:
                 self._end()
+            elif outcome is _Read.NOTHING:
+                return
+
+    def _forget_end_of_input(self) -> None:
+        """A terminal's Ctrl-D is not the end of the session: read again at the next prompt."""
+        kept: list[Any] = []
+        while True:
+            try:
+                item = self._lines.get_nowait()
+            except queue.Empty:
+                break
+            if item is not _END_OF_INPUT:
+                kept.append(item)
+        for item in kept:
+            self._lines.put(item)
+        self._eof = False
 
     # -- one prompt ------------------------------------------------------------------------
 
-    def open(self) -> None:
-        """A prompt opens: what is already typed is typed-ahead; reading starts."""
+    def open(self) -> float:
+        """A prompt opens: what is already typed is typed-ahead; reading starts. Returns when
+        the prompt opened, to hand :meth:`reader` and :meth:`close`."""
         with self._lock:
+            if self._eof and _is_terminal(self.stream):
+                self._forget_end_of_input()
             self._open += 1
             self._drain()
-            self.opened = time.monotonic()
+            opened = time.monotonic()
             if self._eof or self._thread is not None:
-                return
+                return opened
             target = self._poll_loop if self._fd is not None else self._block_loop
             self._thread = threading.Thread(target=target, daemon=True, name="prompt-keyboard")
             self._thread.start()
+            return opened
 
-    def close(self, *, taken: bool = False) -> None:
-        """The prompt is over. When another answerer *took* it, lines typed meanwhile were for
-        this question and are discarded."""
+    def close(self, opened: float, *, taken: bool = False) -> None:
+        """The prompt that opened at *opened* is over. When another answerer *took* it, lines
+        finished since it opened were for this question and are discarded."""
         with self._lock:
             self._open -= 1
-            thread = self._thread if self._fd is not None else None
+            last = self._open == 0
+            thread = self._thread if last and self._fd is not None else None
         if thread is not None:
             thread.join(_POLL_SECONDS * 5)  # the poll sees the prompt is closed and stops
-        if taken:
-            if self._open == 0:
-                self._drain()
-            kept: list[Any] = []
-            while True:
-                try:
-                    item = self._lines.get_nowait()
-                except queue.Empty:
-                    break
-                if item is _END_OF_INPUT or (item is not _WAKE and item[0] < self.opened):
-                    kept.append(item)
-            for item in kept:
-                self._lines.put(item)
+        if not taken:
+            return
+        if last:
+            self._drain()
+        kept: list[Any] = []
+        while True:
+            try:
+                item = self._lines.get_nowait()
+            except queue.Empty:
+                break
+            if item is _END_OF_INPUT or (item is not _WAKE and item[0] < opened):
+                kept.append(item)
+        for item in kept:
+            self._lines.put(item)
 
     def wake(self) -> None:
         """End a prompt's wait so it looks at whether an offer was taken."""
@@ -465,11 +506,12 @@ class _Keyboard:
         watch: OfferWatch | None,
         deadline: float | None,
         *,
+        opened: float,
         typed_ahead: bool,
     ) -> Callable[[str], str]:
         """``input`` that gives way to an offer taken from another process or to the
-        prompt's timeout; without *typed_ahead* it skips lines typed before the prompt opened."""
-        opened = self.opened
+        prompt's timeout; without *typed_ahead* it skips lines typed before the prompt opened
+        (at *opened*)."""
 
         def read(prompt: str = "") -> str:
             sys.stdout.write(prompt)
@@ -483,9 +525,9 @@ class _Keyboard:
                     sys.stdout.write("\n")
                     raise _TimedOut
                 # Never an untimed wait: Ctrl-C is not heard in one on Windows.
-                slice_ = _WAIT_SLICE if remaining is None else min(remaining, _WAIT_SLICE)
+                slice_seconds = _WAIT_SLICE if remaining is None else min(remaining, _WAIT_SLICE)
                 try:
-                    item = self._lines.get(timeout=slice_)
+                    item = self._lines.get(timeout=slice_seconds)
                 except queue.Empty:
                     continue
                 if item is _WAKE:
@@ -496,9 +538,7 @@ class _Keyboard:
                         raise EOFError
                     # A closed keyboard no longer answers; an offer or the timeout still can.
                     sys.stdout.write("\n")
-                    while not watch.taken.wait(_WAIT_SLICE):
-                        if deadline is not None and time.monotonic() >= deadline:
-                            raise _TimedOut
+                    _wait_for_offer(watch, deadline)
                     raise _OfferTaken(watch)
                 arrived, text = item
                 if arrived < opened and not typed_ahead:
@@ -506,6 +546,21 @@ class _Keyboard:
                 return str(text)
 
         return read
+
+
+def _wait_for_offer(watch: OfferWatch, deadline: float | None) -> None:
+    """Wait until an offer is taken. Raises :class:`_TimedOut` at *deadline*. The wait is
+    sliced: an untimed one cannot be interrupted by Ctrl-C on Windows."""
+    while not watch.taken.wait(_WAIT_SLICE):
+        if deadline is not None and time.monotonic() >= deadline:
+            raise _TimedOut
+
+
+def _is_terminal(stream: Any) -> bool:
+    try:
+        return bool(stream.isatty())
+    except (AttributeError, ValueError):
+        return False
 
 
 def _readable(fd: int) -> bool:
@@ -566,16 +621,10 @@ def _ask_interactively(config: PromptConfig, recent: list[str]) -> Any:
     """
     if config.timeout_seconds is None and _in_ci():
         raise UnansweredInCIError(
-            field="prompt",
-            problem=(
-                f"prompt {config.message!r} has no timeout_seconds and CI is set, so nothing "
-                "would answer it"
-            ),
-            fix=(
-                f"set {TESTERKIT_AUTO_CONFIRM}=1 (--auto-confirm) with a stand-in answer, pass "
-                "the answer up front (an identity flag, --fixture), or give the prompt a "
-                "timeout_seconds"
-            ),
+            f"Prompt {config.message!r} has no timeout_seconds and CI is set, so nothing would "
+            f"answer it. Set {TESTERKIT_AUTO_CONFIRM}=1 (--auto-confirm) with a stand-in answer, "
+            "pass the answer up front (an identity flag, --fixture), or give the prompt a "
+            "timeout_seconds."
         )
     with _terminal_scope():
         return _ask_at_terminal_or_relay(config, recent)
@@ -586,47 +635,49 @@ def _ask_at_terminal_or_relay(config: PromptConfig, recent: list[str]) -> Any:
     relay = relay_target(get_current_run_scope())
     if keyboard is None and relay is None:
         raise _unavailable(config)
-    with _recorded(config, automatic=False, relayed=relay is not None) as record:
-        watch = (
-            OfferWatch(
-                relay[0],
-                session_id=relay[1],
-                dialog_id=record.dialog_id,
-                is_valid=lambda answer: _is_valid_answer(config, answer),
-                agent_answers_allowed=record.agent_answers_allowed,
-                opened_at=record.opened_at,
-                on_taken=keyboard.wake if keyboard is not None else None,
+    # The keyboard opens before the question is published, so a line typed once another process
+    # can see the question always counts as typed after it appeared.
+    opened = keyboard.open() if keyboard is not None else 0.0
+    taken_by_offer = False
+    try:
+        with _recorded(config, automatic=False, relayed=relay is not None) as record:
+            watch = (
+                OfferWatch(
+                    relay[0],
+                    session_id=relay[1],
+                    dialog_id=record.dialog_id,
+                    is_valid=lambda answer: _is_valid_answer(config, answer),
+                    agent_answers_allowed=record.agent_answers_allowed,
+                    opened_at=record.opened_at,
+                    on_taken=keyboard.wake if keyboard is not None else None,
+                )
+                if relay is not None
+                else None
             )
-            if relay is not None
-            else None
-        )
-        deadline = (
-            None if config.timeout_seconds is None else time.monotonic() + config.timeout_seconds
-        )
-        taken_by_offer = False
-        answer: Any = None
-        if keyboard is not None:
-            keyboard.open()
-        try:
+            deadline = (
+                None
+                if config.timeout_seconds is None
+                else time.monotonic() + config.timeout_seconds
+            )
             with watch if watch is not None else nullcontext():
                 try:
                     if keyboard is not None:
                         read = keyboard.reader(
-                            watch, deadline, typed_ahead=config.prompt_type != "confirm"
+                            watch,
+                            deadline,
+                            opened=opened,
+                            typed_ahead=config.prompt_type != "confirm",
                         )
                         answer = _tty_handler(config, recent, read)
-                    elif watch is not None:
+                    else:
+                        assert watch is not None  # no terminal: the question went to the relay
                         print(
                             f"\n[Prompt] {config.message}  (waiting for an answer: "
                             f"testerkit dialogs answer {record.dialog_id} ..., or the operator "
                             "UI or an agent)",
                             flush=True,
                         )
-                        timeout = (
-                            None if deadline is None else max(0.0, deadline - time.monotonic())
-                        )
-                        if not watch.taken.wait(timeout):
-                            raise _TimedOut
+                        _wait_for_offer(watch, deadline)
                         raise _OfferTaken(watch)
                 except _OfferTaken as taken:
                     taken_by_offer = True
@@ -634,11 +685,11 @@ def _ask_at_terminal_or_relay(config: PromptConfig, recent: list[str]) -> Any:
                 except _TimedOut:
                     record.timed_out = True
                     raise PromptCancelledError(f"Prompt {config.message!r} timed out.") from None
-        finally:
-            if keyboard is not None:
-                keyboard.close(taken=taken_by_offer)
-        record.answer = answer
-        return answer
+            record.answer = answer
+            return answer
+    finally:
+        if keyboard is not None:
+            keyboard.close(opened, taken=taken_by_offer)
 
 
 def _take_offer(config: PromptConfig, record: _Exchange, watch: OfferWatch) -> Any:
@@ -696,17 +747,9 @@ def _dialog_title(config: PromptConfig) -> str:
     """A multi-site run asks once per site; the dialog says which site it is for (its name,
     else its index)."""
     site = get_current_site_name()
-    if site or _site_count() > 1:
+    if site or launch_site_count() > 1:
         return f"Site {site_label(site, get_current_site_index())}"
     return _DIALOG_TITLES[config.prompt_type]
-
-
-def _site_count() -> int:
-    """How many sites the launch runs (the orchestrator tells each worker)."""
-    try:
-        return int(os.environ.get("_TESTERKIT_SITE_COUNT", "1"))
-    except ValueError:
-        return 1
 
 
 @contextmanager

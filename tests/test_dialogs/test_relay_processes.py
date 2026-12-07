@@ -347,6 +347,8 @@ def test_a_run_at_a_real_terminal_shows_its_question_and_takes_typed_answers_wit
     master, slave = os.openpty()
     run = _Run(project, *_args(), stdin=slave)
     try:
+        # A question is published only once its terminal prompt is open, so typing after it is
+        # visible in the event log is typing after it appeared.
         _open_question(session, f"Read lux {tag}")
         os.write(master, b"12.5\n")
         _open_question(session, f"Cover closed? {tag}")
@@ -357,7 +359,6 @@ def test_a_run_at_a_real_terminal_shows_its_question_and_takes_typed_answers_wit
             what="both",
         )
         os.write(master, b"\n")  # a stray Enter, while nothing is asked
-        time.sleep(0.5)  # long enough for the terminal to hold it
         (project.path / "release").write_text("go")
         result = run.finish()
     finally:
@@ -435,3 +436,63 @@ def test_every_site_of_a_multi_site_launch_has_its_question_answered(
             proc.kill()
     assert proc.returncode == 0, output
     assert len(_events(session_id, "dialog.responded", want=2)) == 2
+
+
+# CI: a prompt nobody can answer stops the whole run (Y218 (120), (121)).
+
+
+def test_in_ci_an_identity_prompt_ends_the_run_before_any_test_naming_auto_confirm(
+    project: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CI", "true")
+    (project.path / "test_x.py").write_text("def test_never_runs(context):\n    pass\n")
+    run = _Run(project, "--test-phase=production")  # no serial given: it would be asked
+    try:
+        result = run.finish()
+    finally:
+        run.kill()
+    printed = result.stdout.str()
+    assert result.ret == pytest.ExitCode.USAGE_ERROR, printed
+    assert "TESTERKIT_AUTO_CONFIRM" in printed
+    assert "test_never_runs" not in printed.replace("test_x.py", "")
+
+
+def test_in_ci_a_prompt_inside_a_test_stops_the_whole_run(
+    project: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The step is terminated, no later test runs, nothing is retried, and the run's message
+    names TESTERKIT_AUTO_CONFIRM."""
+    monkeypatch.setenv("CI", "true")
+    session = _launched(monkeypatch)
+    (project.path / "test_x.py").write_text(
+        _HEADER
+        + textwrap.dedent(
+            """
+            import pytest
+
+            from testerkit.models.test_config import RetryConfig
+            from testerkit.pytest_plugin.retry import retry_config_to_flaky_kwargs
+
+            @pytest.mark.flaky(**retry_config_to_flaky_kwargs(RetryConfig(max_retries=2)))
+            def test_asks(context):
+                with open("asked", "a") as log:
+                    log.write("x")
+                number("Read lux")
+
+            def test_after(context):
+                Path("after").write_text("ran")
+            """
+        )
+    )
+    run = _Run(project, *_args())
+    try:
+        result = run.finish()
+    finally:
+        run.kill()
+    printed = result.stdout.str()
+    assert not (project.path / "after").exists(), printed
+    assert (project.path / "asked").read_text() == "x", "the prompt was asked once, not retried"
+    (ended,) = _events(session, "run.ended")
+    assert ended["outcome"] == "terminated"
+    assert "TESTERKIT_AUTO_CONFIRM" in ended["message"]
+    assert _events_now(session, "dialog.opened") == [], "nothing was published, nothing waited"

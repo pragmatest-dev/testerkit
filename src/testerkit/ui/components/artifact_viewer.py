@@ -193,7 +193,7 @@ def _render_channel(run_id: str, uri: str, api_url: str) -> None:
     """A channel link: a download, or the notice when it names several streams. Only the
     stream list is read to tell; the samples are never loaded here."""
     try:
-        notice = resolve_link_notice(run_id, uri)
+        notice = resolve_link_notice(uri)
     except (FileNotFoundError, OSError, ValueError) as exc:
         ui.label(f"Failed to load channel: {exc}").classes("text-red-600")
         return

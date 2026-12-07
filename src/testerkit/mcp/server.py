@@ -579,7 +579,7 @@ def create_mcp_server() -> FastMCP:
         aborted or done; empty while the run is going), `message` (why a run that could not
         finish ended), `started_at`, `ended_at`, `progress_pct`, `current_step`. A run whose
         unit failed is ended with outcome `failed`; a run that could not finish is ended
-        with outcome `errored`.
+        with outcome `errored`; a run whose process died is ended with outcome `aborted`.
 
         Args:
             run_id: The run's id (`testerkit_run` returns one for the runs it starts)

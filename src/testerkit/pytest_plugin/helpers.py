@@ -27,6 +27,7 @@ from testerkit.copies import (
     choose_fixture_copy,
     choose_station,
 )
+from testerkit.data._process import site_count as launch_site_count
 from testerkit.execution import _git
 from testerkit.execution._state import (
     get_active_profile,
@@ -47,10 +48,10 @@ from testerkit.models.test_config import FixtureDefinition, PromptConfig
 from testerkit.prompts import (
     PromptCancelledError,
     PromptUnavailableError,
+    UnansweredInCIError,
     ask,
     auto_confirm_active,
 )
-from testerkit.prompts.core import UnansweredInCIError
 from testerkit.store import (
     check_fixture_fit,
     find_definition_file,
@@ -1047,7 +1048,7 @@ def mocks_active(config: pytest.Config) -> bool:
 
 def is_multi_site_worker() -> bool:
     """Return True when this process is one of N>1 workers in a multi-site run."""
-    return is_worker_mode() and int(os.environ.get("_TESTERKIT_SITE_COUNT", "1")) > 1
+    return is_worker_mode() and launch_site_count() > 1
 
 
 def stream_site(config: pytest.Config | None = None) -> str:

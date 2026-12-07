@@ -44,23 +44,30 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
   at a prompt on Windows too. Lines already typed when a prompt appears (a barcode scanner, a
   paste) are kept for a text, number or choice prompt, but a confirm discards them so a stray
   Enter cannot confirm a prompt nobody saw, and a line typed for a question another answerer took
-  is discarded (Y218 (119)). Ctrl-D at a prompt that offers can still be answered by an offer. An
+  is discarded (Y218 (119)): lines finished while that question was open; a line the operator
+  finishes after the answer was taken counts as typed ahead, and on Windows (where the keyboard
+  is read one line at a time) the line in flight when a prompt closes is kept for the next
+  prompt. Ctrl-D at a prompt that offers can still be answered by an offer, and at a terminal
+  the next prompt reads the keyboard again. An
   answer that does not fit the question is refused up front with one error over HTTP (422), MCP and
   the CLI.
 - Under `CI` (the standard environment variable, truthy) a prompt with no `timeout_seconds` and no
-  `TESTERKIT_AUTO_CONFIRM` stand-in fails at once with an error naming `TESTERKIT_AUTO_CONFIRM`
-  (Y218 (120)), including the built-in identity prompts (serial, part, revision, lot, operator) and
-  the fixture choice: set the switch, pass the identity flags and `--fixture`, or give the prompt a
-  `timeout_seconds`. Every other run (an agent's shell, an IDE, a station, a launch) still publishes
-  and waits.
+  `TESTERKIT_AUTO_CONFIRM` stand-in stops the whole run the way a prompt timeout does, wherever it
+  is asked (Y218 (120), (121)): at session start (the built-in identity prompts and the fixture
+  choice) the run ends before any test, and inside a test the step is `terminated`, no later test
+  runs, nothing is retried, and the run's message names `TESTERKIT_AUTO_CONFIRM`. Set the switch,
+  pass the identity flags and `--fixture`, or give the prompt a `timeout_seconds`. Every other run
+  (an agent's shell, an IDE, a station, a launch) still publishes and waits.
 - `testerkit_run_status` and `GET /api/runs/{run_id}/status` answer for any run in the project
   (Y218 (115)), however it was started (the operator UI, MCP, HTTP, a terminal, an agent's own shell,
   CI), read from the event log. The object mirrors the runs table (Y218 (118)): `outcome` (the run's
   outcome; empty while it runs), `message`, `started_at`, `ended_at`, with `progress_pct` and
   `current_step`; `status` is only `pending`, `running` or `ended`, derived from them, so a failing
   unit (ended, outcome `failed`) is no longer mixed with a run that could not finish (ended,
-  outcome `errored`). A run whose launched process died, or whose session was closed, without
-  recording its end reads `ended`/`errored` instead of `running` forever. `testerkit_run_status`
+  outcome `errored`). A run whose process died without recording its end reads `ended` with outcome
+  `aborted` (the outcome the runs daemon's orphan sweep records for it, within about half a
+  minute) instead of `running` forever; a launched process that exits with pytest's "tests failed"
+  code never overrides the run's own end. `testerkit_run_status`
   takes `project`; without it, over HTTP and MCP, the project the server was started in. A launcher
   record for a run that has not written its first event still answers.
 - `DialogOpened` gains an optional `suggestions` (Y218 (113)): the recent values for an input prompt.
@@ -89,20 +96,27 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
   marks it (`"kind": "link_notice"`). A row that read one name at several pins of a site links that
   site's streams only. A fixture site's stream is named by `site_label`: its name, else its
   index; renaming a site starts a new stream. `window` history rows carry their own stream's site.
-- The operator UI reads the project's open questions from the event log of the project `testerkit
-  serve` serves, settled from its `testerkit.yaml` alone (`data_dir:`): a broken profile or station
-  no longer moves the data folder to the global one, and a `testerkit.yaml` that does not load is an
-  error, not a silent fallback. When the project cannot be read the header bell says "Prompts
-  unavailable: <error>" and tries again after a short pause, so a fixed file recovers without a
-  restart; the pages carry on. `GET /api/runs/{run_id}/status` and `testerkit_run_status` read the
-  same folder (a `testerkit.yaml` that does not load answers a 422 problem).
+- The data folder is settled from the project's `testerkit.yaml` `data_dir:` alone, for every
+  reader: the operator UI pages, the MCP tools, the CLI daemon commands, the reports and the pytest
+  plugin all resolve it the same way, so a broken profile or station never moves it to the global
+  folder, and a `testerkit.yaml` that does not load is an error, not a silent fallback. With no
+  project found, or one that names no `data_dir:`, the global per-user folder still applies. When
+  the project cannot be read the header bell says "Prompts unavailable: <error>" and tries again
+  after a short pause, so a fixed file recovers without a restart; the pages carry on.
+  `GET /api/runs/{run_id}/status`, `testerkit_run_status` and every other MCP tool read the same
+  folder (a `testerkit.yaml` that does not load answers a 422 problem).
 - A dialog of an unnamed site in a multi-site launch is titled with its index ("Site 1"), as a
   named one is with its name. A choice question with no choices is refused up front with a clear
-  message. `testerkit dialogs list`, `GET /api/dialogs` and `testerkit_dialogs` read the closing
-  events of all waiting questions in two reads instead of two per question.
-- A run's `testerkit_run_status` `status` is now `pending`, `running` or `ended` (it was `completed`
-  or `failed`, which mixed a failing unit with a broken run); read `outcome` and `message`
-  (Y218 (118)).
+  message. `testerkit dialogs list`, `GET /api/dialogs` and `testerkit_dialogs` check the end of each
+  waiting question's run and session with one narrow read each, whatever the project's history.
+- (breaking) A run's status is now `pending`, `running` or `ended` with an `outcome`, `message`,
+  `started_at` and `ended_at` (it was `completed` or `failed`, which mixed a failing unit with a
+  broken run): `GET /api/runs/{run_id}/status`, `testerkit_run_status` (Y218 (118)), and the same
+  vocabulary for `GET /api/active`, the live page's launch stream and `TestRunner.list_active()`
+  (`ActiveRun`, Y218 (122)): each entry carries `status`, `outcome`, `message`, `started_at`,
+  `ended_at`, `progress_pct`, `current_step`, `uut_serial_number` and `station_definition`, and the
+  stream's `complete` event carries `status` `ended` with the launcher's `outcome`. A process that
+  died reads `aborted`; read `outcome` and `message`.
 - Workers of a launched multi-site run carry the launch session (Y218 (84), (97)): the orchestrator
   takes its session id from `_TESTERKIT_SESSION_ID`, so the live page shows each site's question
   (also one asked before its run exists), and **Answer** opens that site's question. (A fix: a

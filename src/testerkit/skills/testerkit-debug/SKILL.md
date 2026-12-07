@@ -102,8 +102,8 @@ The test is blocked on an operator `prompt` with no way to resolve it:
 or for an answer offered from the operator UI, `testerkit dialogs answer` or
 `testerkit_dialogs`. A run with no terminal prints one line naming the question
 and `testerkit dialogs answer <id> ...`, then waits. Under `CI` a prompt with no
-`timeout_seconds` fails at once with an error naming `TESTERKIT_AUTO_CONFIRM`
-instead. Fix: pass `--auto-confirm` in CI (every non-confirm prompt
+`timeout_seconds` stops the whole run (like a timeout) with a message naming
+`TESTERKIT_AUTO_CONFIRM` instead. Fix: pass `--auto-confirm` in CI (every non-confirm prompt
 needs a stand-in answer, else a `ConfigError` names the step), or answer it:
 `testerkit dialogs list` shows every open question. A run you started with
 `testerkit_run` asks through `testerkit_dialogs`: list the open questions, relay each
