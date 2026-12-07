@@ -46,7 +46,39 @@ class OpenDialog(BaseModel):
     choices: list[str] | None = None  # a choice question's options
     input_type: Literal["text", "number"] | None = None  # an input question's value
     agent_answers_allowed: bool = False  # whether an agent's own answer is accepted
+    suggestions: list[str] | None = None  # an input question's recent values, newest first
     opened_at: datetime | None = None
+
+
+def answer_problem(
+    dialog_type: str,
+    answer: DialogAnswer,
+    *,
+    choices: list[str] | None = None,
+    input_type: str | None = None,
+) -> str | None:
+    """Why *answer* does not answer a question of this kind, or ``None`` when it does.
+
+    The one rule the run (to judge an offer) and every answerer (HTTP, MCP, CLI, to refuse an
+    offer up front) share. A cancel answers any question.
+    """
+    if answer.cancelled:
+        return None
+    if dialog_type == "confirm":
+        return None if answer.confirmed else "This is a confirm question: answer with confirm."
+    if dialog_type == "choice":
+        count = len(choices or [])
+        if answer.choice is not None and 0 <= answer.choice < count:
+            return None
+        return f"This is a choice question: answer with a choice index from 0 to {count - 1}."
+    if dialog_type == "input":
+        if answer.value is None:
+            kind = "a number" if input_type == "number" else "a value"
+            return f"This is an input question: answer with {kind}."
+        if input_type == "number" and parse_number_text(answer.value) is None:
+            return f"This is a number question: {answer.value!r} is not a number."
+        return None
+    return f"This question cannot be answered here (kind {dialog_type!r})."
 
 
 class OpenDialogs:
@@ -106,6 +138,7 @@ class OpenDialogs:
             choices=evt.get("choices"),
             input_type=evt.get("input_type"),
             agent_answers_allowed=bool(evt.get("agent_answers_allowed")),
+            suggestions=evt.get("suggestions"),
             opened_at=evt.get("occurred_at"),
         )
 
@@ -202,7 +235,9 @@ class OfferWatch:
     when ``is_valid(answer)`` says so and, for an agent's own answer, the run allows it
     (Y218 (86)); any other offer is left unmatched and the question stays open.
 
-    Use as a context manager around the wait; :attr:`taken` is set when an offer is accepted.
+    Use as a context manager around the wait; :attr:`taken` is set when an offer is accepted
+    and *on_taken* (if given) is called, to wake whatever else is waiting. *opened_at* bounds
+    the replay of offers made before the subscription.
     """
 
     def __init__(
@@ -213,8 +248,12 @@ class OfferWatch:
         dialog_id: UUID,
         is_valid: Callable[[DialogAnswer], bool],
         agent_answers_allowed: bool,
+        opened_at: datetime | None = None,
+        on_taken: Callable[[], None] | None = None,
     ) -> None:
         self._store = store
+        self._opened_at = opened_at
+        self._on_taken = on_taken
         self._session_id = session_id
         self._dialog_id = str(dialog_id)
         self._is_valid = is_valid
@@ -225,8 +264,12 @@ class OfferWatch:
         self.offer: Offer | None = None
 
     def __enter__(self) -> OfferWatch:
+        # An offer cannot predate its question: replay only from when it was asked.
         self._unsubscribe = self._store.on_event(
-            self._on_event, event_type=DIALOG_ANSWER_OFFERED, session_id=self._session_id
+            self._on_event,
+            event_type=DIALOG_ANSWER_OFFERED,
+            session_id=self._session_id,
+            since=self._opened_at,
         )
         return self
 
@@ -250,6 +293,8 @@ class OfferWatch:
             if self.offer is None:
                 self.offer = Offer(answer=offered.answer, answered_by=offered.answered_by)
                 self.taken.set()
+                if self._on_taken is not None:
+                    self._on_taken()
 
 
 def parse_number_text(text: str | None) -> float | None:

@@ -10,9 +10,11 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from ruamel.yaml.comments import CommentedMap
 
 from testerkit.config_errors import ConfigError
 from testerkit.store import (
+    _write_differences,
     get_catalog_entry,
     get_fixture,
     get_part,
@@ -373,3 +375,19 @@ def test_a_save_with_a_missing_base_is_refused(project: Path) -> None:
     assert station is not None
     with pytest.raises(ConfigError, match="not found"):
         save_station(station.model_copy(update={"base": "nowhere"}))
+
+
+def test_a_removed_key_the_file_lacks_is_nulled_only_when_the_base_holds_it() -> None:
+    """A key in the model but not in the file (a derived value) is written ``null`` only to
+    cancel a base's value, never in a file with no ``base:`` or against a base without it."""
+    current = {"name": "Bench", "derived": 1}
+    new = {"name": "Bench"}
+    no_base = CommentedMap({"name": "Bench"})
+    _write_differences(no_base, current, new)
+    assert "derived" not in no_base
+    other_base = CommentedMap({"name": "Bench"})
+    _write_differences(other_base, current, new, base={"other": 1})
+    assert "derived" not in other_base
+    held = CommentedMap({"name": "Bench"})
+    _write_differences(held, current, new, base={"derived": 1})
+    assert "derived" in held and held["derived"] is None

@@ -157,10 +157,14 @@ class TestTheSwitch:
         self, pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.delenv("TESTERKIT_AUTO_CONFIRM", raising=False)
-        write(pytester, f"  - {{name: lux, prompt: {LUX_PROMPT}, auto_answer: 100}}")
+        prompt = LUX_PROMPT.replace(
+            "prompt_type: number,", "prompt_type: number, timeout_seconds: 2,"
+        )
+        write(pytester, f"  - {{name: lux, prompt: {prompt}, auto_answer: 100}}")
         result, _, _ = run_sequence(pytester, "--sequence", "buck", want=1)
         result.assert_outcomes(errors=0, passed=0, failed=1)
-        result.stdout.fnmatch_lines(["*no terminal on stdin*"])
+        # Nobody answered the question the run published: its timeout ends the wait.
+        result.stdout.fnmatch_lines(["*timed out*"])
 
     def test_the_flag_turns_it_on(
         self, pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch

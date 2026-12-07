@@ -26,6 +26,7 @@ from testerkit.execution.profiles import (
     mock_instruments_default,
     resolve_default_profile,
 )
+from testerkit.execution.sites import site_label
 from testerkit.instruments.loader import resolve_station_instruments
 from testerkit.matching import service as matching_service
 from testerkit.matching.service import MatchBuckets
@@ -1547,7 +1548,7 @@ def get_launch_sites(launch_id: str) -> list[LaunchSite]:
         sites.append(
             LaunchSite(
                 run_id=run.run_id or "",
-                site=run.site_name or str(run.site_index or 0),
+                site=site_label(run.site_name, run.site_index),
                 uut_serial=run.uut_serial_number or "",
                 started_at=run.started_at,
                 ended_at=run.ended_at,

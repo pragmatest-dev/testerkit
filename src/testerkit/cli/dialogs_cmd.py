@@ -29,6 +29,8 @@ def _describe(dialog: OpenDialog) -> str:
         lines.extend(f"    {index}: {choice}" for index, choice in enumerate(dialog.choices))
     if dialog.input_type == "number":
         lines.append("    answer with a number: --value N")
+    if dialog.suggestions:
+        lines.append(f"    recent values: {', '.join(dialog.suggestions)}")
     return "\n".join(lines)
 
 

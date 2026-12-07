@@ -30,7 +30,7 @@ appear as each site's run starts, and refresh every second.
 | Site | The site's name (its index when the fixture names none) |
 | UUT serial | The serial of the unit on that site |
 | Status | The same status chip the Results list shows (Running, Passed, Failed, ...), with an amber bell while that site waits on a prompt |
-| Step | The step in flight, or the last one that ended, with how many of the run's steps have ended |
+| Step | The step in flight, or the last one that ended, with how many of the run's steps are done: ended, or skipped before they ran |
 | Waiting for | The question that site is asking, with an **Answer** button that opens its dialog |
 | Run | A link to that site's run in [Results](results/detail.md) |
 
@@ -41,7 +41,7 @@ look.
 ## Site filter
 
 Above the tab strip, a **Site** dropdown narrows the Events, Channels and Streams tabs to
-one site; the choice is kept in the URL (`?site=`) so the view can be bookmarked or shared.
+one site; the choice is kept in the URL (`?site=`) so the view can be bookmarked or shared. A launch with one site has no Site dropdown and no Site column.
 
 ## Tab strip
 

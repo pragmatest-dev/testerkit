@@ -64,7 +64,7 @@ def test_finalizer_fires_on_gc_when_no_cycles() -> None:
     def _make_store_ref() -> weakref.ref:
         store = EventStore(_data_dir=data_dir)
         # No emit(), no on_event() — no bound-method back-references
-        assert store._watcher_thread is None, "no thread before on_event()"
+        assert store._watcher is None, "no thread before on_event()"
         weakref.finalize(store, fired.append, True)
         ref = weakref.ref(store)
         return ref

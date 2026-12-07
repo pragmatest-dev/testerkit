@@ -20,6 +20,7 @@ pytest = no per-test daemon spawning.
 """
 
 import fcntl
+import io
 import os
 import signal
 import sys
@@ -221,3 +222,29 @@ def _reset_filestore_singleton():
     from testerkit.data.files import _reset_for_tests
 
     _reset_for_tests()
+
+
+class _TerminalStdin(io.TextIOWrapper):
+    def isatty(self) -> bool:  # a terminal that is really a pipe the test writes to
+        return True
+
+
+class Terminal:
+    """What the operator types: lines written to a pipe that stands in for stdin."""
+
+    def __init__(self, write_fd: int) -> None:
+        self._fd = write_fd
+
+    def type(self, text: str) -> None:
+        os.write(self._fd, text.encode())
+
+
+@pytest.fixture()
+def terminal(monkeypatch: pytest.MonkeyPatch) -> Iterator[Terminal]:
+    """``sys.stdin`` as a terminal the test types into (``terminal.type("2\\n")``)."""
+    read_fd, write_fd = os.pipe()
+    stdin = _TerminalStdin(os.fdopen(read_fd, "rb"))
+    monkeypatch.setattr("sys.stdin", stdin)
+    yield Terminal(write_fd)
+    os.close(write_fd)
+    stdin.close()

@@ -53,7 +53,7 @@ Add a server entry to your AI client's MCP config pointing at the above. See `te
 | `testerkit_discover` | Scan for connected instruments across all registered protocols (VISA, NI, serial, …) | Returns the list of resources reachable on this host |
 | `testerkit_match` | Find compatible instruments and stations | Two modes: requirements (catalog recommendation) and part (compatibility check; returns the same object as `GET /api/match`: every station's coverage, or one station's row plus `compatible` and `matches`) |
 | `testerkit_run` | Start a run and return `{run_id, status}` at once | [details below](#testerkit_run) |
-| `testerkit_run_status` | Progress and status of a run this server started | [details below](#testerkit_run_status) |
+| `testerkit_run_status` | Progress and status of any run in the project | [details below](#testerkit_run_status) |
 | `testerkit_dialogs` | The operator prompts of the runs this server started: list, get, respond | [details below](#testerkit_dialogs) |
 | `testerkit_open` | Get a browser URL for the operator UI | Allowed `type`: `part`, `station`, `run`, `fixture` |
 | `testerkit_schema` | Get the JSON Schema for a YAML type | For AI clients that want to validate before saving |
@@ -244,7 +244,7 @@ Return shape:
 
 ### `testerkit_run_status`
 
-Returns the progress of a run this MCP server started, the same object `GET /api/runs/{run_id}/status` returns: `status` (`pending`, `running`, `completed` or `failed`), `progress_pct` and `current_step`. An id this server did not start answers a 404 problem.
+Returns the progress of any run in the project, however it was started (the operator UI, this server, the HTTP API, a terminal, an agent's own shell or CI), the same object `GET /api/runs/{run_id}/status` returns: `status` (`pending`, `running`, `completed` or `failed`), `progress_pct` and `current_step`. It is read from the project's event log: `progress_pct` is the share of the run's planned steps that have ended, and `current_step` is the step in flight, else the last one that ended. An id that no run in the project has answers a 404 problem. Pass `project` to read a project other than the working directory's.
 
 ```python
 testerkit_run_status(run_id=result["run_id"])
@@ -269,11 +269,11 @@ testerkit_dialogs(action="list", run_id=result["run_id"])
 # {"dialogs": [{"id": "9c1e...", "type": "confirm", "title": "Confirm", "message": "Connect the probe",
 #               "step_name": "test_vout", "agent_answers_allowed": False, ...}]}
 
-testerkit_dialogs(action="respond", dialog_id="9c1e...", answer={"confirmed": True})
+testerkit_dialogs(action="respond", dialog_id="9c1e...", confirmed=True)
 # {"status": "offered"}
 ```
 
-A question carries `type` (`confirm`, `choice`, `input`), `message`, `step_name`, `choices` for a choice, and `input_type` (`text` or `number`) for an input. Answer a confirm with `confirmed=True`, a choice with `choice` (the index into `choices`), an input with `value`; `cancelled=True` cancels and ends the run, all inside `answer`.
+A question carries `type` (`confirm`, `choice`, `input`), `message`, `step_name`, `choices` for a choice, `input_type` (`text` or `number`) for an input, and `suggestions` for an input: the recent values for that prompt, newest first, which you can offer the user. Answer a confirm with `confirmed=True`, a choice with `choice` (the index into `choices`), an input with `value`; `cancelled=True` cancels and ends the run. These are arguments of the call itself. An answer that does not fit the question comes back as a 422 problem saying why. Pass `project` when the server's working directory is not the project, or it sees no questions.
 
 `respond` offers the answer; it does not say the run took it. The asking run takes the first valid offer, so list again to see whether the question closed.
 

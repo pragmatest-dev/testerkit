@@ -80,7 +80,7 @@ All tools are prefixed `testerkit_`. Each tool's parameter shape and full docstr
 | `testerkit_open` | `type`, `id`, `base_url` | Get URL to view/edit an entity in the browser UI. |
 | `testerkit_project` | `action`, `type`, `id`, `path`, `content`, `create`, `scaffold`, `project`, `test_phase`, `sequence` | Unified TesterKit operations: init, list, get, save, read. |
 | `testerkit_run` | `project`, `uut_part_number`, `uut_revision`, `uut_serial_number`, `uut_serial_numbers`, `uut_lot_number`, `station_definition`, `station_serial_number`, `fixture_definition`, `fixture_serial_number`, `site`, `test_path`, `sequence`, `no_sequence`, `test_profile`, `no_test_profile`, `test_phase`, `operator_id`, `mock_instruments`, `auto_confirm`, `inputs` | Start a run and return at once with `{run_id, status}`. |
-| `testerkit_run_status` | `run_id` | Status of a run this MCP server started: `status`, `progress_pct`, `current_step`. |
+| `testerkit_run_status` | `run_id`, `project` | Status of any run in the project, however it was started (this server, `testerkit serve`, a terminal, CI): `status`, `progress_pct`, `current_step`. Read from the event log. |
 | `testerkit_runs` | `action`, `run_id`, `limit`, `project` | Query the runs table — denormalized run-level summaries. |
 | `testerkit_schema` | `yaml_type` | Get JSON Schema for a TesterKit YAML file type. |
 | `testerkit_sessions` | `project` | List known sessions with metadata. |
@@ -127,7 +127,7 @@ Every route is mounted under the `/api/` prefix. Field shapes for request / resp
 | `GET` | `/api/runs/{run_id}/steps/tree` | `StepsTreeResponse` | Hierarchical step tree built from ``step_path``. |
 | `GET` | `/api/runs/{run_id}/ref` | — | Materialize a measurement-output ref URI to its underlying data. |
 | `POST` | `/api/runs` | `RunLaunchResponse` | Start a new test run. |
-| `GET` | `/api/runs/{run_id}/status` | `RunStatus` | Get status of a running test. |
+| `GET` | `/api/runs/{run_id}/status` | `RunStatus` | Get status of any run in the project, however it was started. |
 
 ### Active runs
 

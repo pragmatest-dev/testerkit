@@ -55,6 +55,8 @@ from testerkit.models.instrument import (
 )
 
 if TYPE_CHECKING:
+    import pytest
+
     from testerkit.data.event_store import EventStore
     from testerkit.execution.sync import SyncCoordinator
 
@@ -860,15 +862,19 @@ def _run_subprocess_mode(
             disconnect(driver, role)
 
 
-def orchestrator_session_id(session) -> UUID:
+def orchestrator_session_id(session: pytest.Session) -> UUID:
     """The session id the workers share: the launch session when a launcher set one, else the
     session this process opened at start, else the open run's, else a new one. Workers inherit
     it, so every site of a launch carries the launch session (Y218 (84), (97))."""
+    # Imported here: the plugin helpers import this module (a cycle at module level).
     from testerkit.pytest_plugin.helpers import SESSION_ID_KEY
 
-    launched = os.environ.get("_TESTERKIT_SESSION_ID")
-    if launched:
-        return UUID(launched)
+    try:
+        launched = UUID(os.environ.get("_TESTERKIT_SESSION_ID", ""))
+    except ValueError:
+        launched = None  # unset or malformed: the other readers of the variable skip it too
+    if launched is not None:
+        return launched
     stashed = session.stash.get(SESSION_ID_KEY, None)
     if stashed is not None:
         return stashed

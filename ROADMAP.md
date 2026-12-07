@@ -45,7 +45,7 @@ Things that make TesterKit *good* (not just shippable). Sorted by RICE.
 | SpecQualifier matching scoring | medium | 1.5 | 0.6 | 1.0 | medium |
 | Exporter row-level cascade outcomes | medium | 1 | 0.7 | 1.0 | medium |
 | CLI fallback for multi-UUT operator prompts | low-med | 1 | 0.7 | 1.0 | medium |
-| HTTP support for ImageDialog | small | 0.5 | 0.7 | 0.5 | small |
+| Prompt images (ImageDialog) — after 0.7.0 (Y218 (111)) | small | 0.5 | 0.7 | 0.5 | small |
 | Array channel empty-result schema | small | 0.5 | 0.9 | 0.2 | small |
 | Runs daemon — record actual `row_count` in `_ingested` | small | 0.5 | 0.9 | 0.2 | small |
 
@@ -121,6 +121,7 @@ to confirm direction.
 | Pytest tooling with sequences | — | — | — | — | Verify sequence steps in VS Code's Test Explorer (discovery passes paths, so `default_sequence` may not apply; node ids under a .yaml; jump-to-source), `--lf`, JUnit XML, and common plugins; then choose: (1) `python.testing.pytestArgs` with `--sequence/--test-profile`, (2) TesterKit-side selection that applies even with test paths, (3) a TesterKit VS Code extension (a picker that writes pytestArgs, or its own test controller — overlaps the editor release). |
 | Wait for another site's stream | — | — | — | — | Y218 (106): a sequence step that blocks until a named stream from another site of the launch has a sample (or a value), so one site can wait on a site that produces the signal it needs. Not designed: how the step names the site and stream, and what the wait does on a timeout. |
 | Per-process writer id in the stream duplicate check | — | — | — | — | Y218 (106): only if site restarts are ever built. A restarted site worker would write the same stream (session, site, name, wiring) from offset 0 again; the duplicate check would then need a hidden per-process writer id to tell the restart from a replay. Not needed while a site cannot restart inside its launch. |
+| Content-addressed store in the files store | — | — | — | — | Y218 (111): a store that names a file by the hash of its content, kept once per project. First use: prompt images (Y218 (108)-(110)). Candidates: firmware images, golden waveforms, instrument setup files, work instructions, code snapshots, resolved config snapshots, calibration certificates. It touches the session-scoped files store (URI form, catalog and index, read routes, the Files page, cloud). Not designed beyond the prompt-image use. Unscored. |
 | Switch-matrix routing | low (specialized) | 2 | 0.5 | 4.0 | Needed by some shops, irrelevant to many |
 | Sequences for fine-grained execution control | low | 1 | 0.4 | 4.0 | Was deleted in v1; revisit if pytest's primitives prove insufficient |
 | `include` / `fields` across the query surfaces | medium | 2 | 0.6 | 3.0 | One convention for every row-returning call (Query API, HTTP, MCP, cloud API): `include: [{role, name}]` adds related values inline as `inputs`/`outputs` maps (first used by D28's raw-values call); `fields` (and `omit`) narrows to chosen columns. Prior art: JSON:API, Stripe v2, Google AIP-157/161, OData (owner 2026-11-19) |
@@ -1419,36 +1420,13 @@ Remaining gaps (re-scoped 2026-06):
 - **RunView eager-vs-lazy**: decide whether run-detail materializes
   waveforms inline or on demand.
 
-### HTTP support for ImageDialog
+### Prompt images (ImageDialog) — after 0.7.0
 
-Surfaced by the Phase 6c.1 `api/` design review. The dialog system
-has four variants — `ConfirmDialog`, `ChoiceDialog`, `InputDialog`,
-`ImageDialog` — and the manager (`api/dialogs/manager.py:470-483`)
-exposes `register_image_dialog(...)` so in-process callers can
-trigger an image prompt. But the HTTP layer skips it:
-
-- `api/models.py:DialogCreate` declares only `type:
-  Literal["confirm", "choice", "input"]` and lacks `image_url`,
-  `image_path`, `show_confirm`, `capture_enabled` fields.
-- `api/app.py:_create_dialog_from_request` has no ``"image"``
-  branch.
-
-So a test subprocess running over HTTP can't ask the operator to
-review or capture an image. What needs to land:
-
-- Add `image_url`, `image_path`, `show_confirm`, `capture_enabled`
-  to `DialogCreate` (or a dedicated `ImageDialogCreate` and a
-  discriminated union).
-- Add the ``"image"`` case to `_create_dialog_from_request`.
-- Extend the dialog UI page to render image previews and
-  capture buttons (`ui/pages/dialogs/`).
-- Decide how captured images flow back to the test subprocess:
-  base64 in `DialogResponse.image_data` (already exists) vs an
-  uploaded file path the test fetches separately.
-
-Decision points: should `DialogCreate` become a discriminated
-union, or stay a flat optional-fields model? Where does captured
-image data live (response payload vs server-side artifacts)?
+Y218 (111): prompt images (Y218 (108)-(110)) move to after 0.7.0; 0.7.0 ships the event-log
+prompt relay text-only (`DialogOpened` carries no image). The old HTTP dialog queue and its
+`ImageDialog` are gone, so there is nothing to port. Prompt images are designed as the first use of
+the content-addressed store in the files store (see Later): a project-wide content folder touches
+the session-scoped files store (URI form, catalog and index, read routes, the Files page, cloud).
 
 ### `response_model=` coverage on FastAPI endpoints
 

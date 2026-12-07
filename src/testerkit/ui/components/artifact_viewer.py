@@ -26,6 +26,7 @@ from typing import Any
 
 from nicegui import ui
 
+from testerkit.data.ref import LinkNotice
 from testerkit.ui.shared.services import load_artifact_ref
 
 # Map from URI extension to ("button label", "viewer kind").
@@ -75,6 +76,8 @@ def list_artifacts(measurement: dict[str, Any]) -> list[tuple[str, str]]:
 
 def _viewer_for_uri(uri: str) -> tuple[str, str]:
     """Return ``(label, kind)`` for *uri* based on its filename extension."""
+    if uri.startswith("channel://"):
+        return "View Channel", "channel"
     lowered = uri.lower().split("?", 1)[0]
     for ext, label_kind in _VIEWER_BY_EXT.items():
         if lowered.endswith(ext):
@@ -141,7 +144,9 @@ def _render_viewer_body(run_id: str, uri: str, api_url: str, kind: str) -> None:
     ``load_ref`` directly: the UI runs in the same Python process as
     the API, so we don't need to go through the network.
     """
-    if kind == "waveform":
+    if kind == "channel":
+        _render_channel(run_id, uri, api_url)
+    elif kind == "waveform":
         _render_waveform(run_id, uri)
     elif kind == "image":
         ui.image(api_url).classes("w-full")
@@ -176,12 +181,39 @@ def _iframe(api_url: str, *, sandbox: bool, border: bool) -> None:
     )
 
 
+def _render_link_notice(run_id: str, notice: LinkNotice) -> None:
+    """Say a link cannot name one stream, and offer the whole channel's link instead."""
+    ui.label(notice.message.capitalize() + ".").classes("text-slate-700")
+    ui.link("Open the whole channel", _api_url(run_id, notice.link), new_tab=True).classes(
+        "text-blue-600 hover:underline text-sm"
+    )
+
+
+def _render_channel(run_id: str, uri: str, api_url: str) -> None:
+    """A channel link: its data (a download), or the notice when it names several streams."""
+    try:
+        result = load_artifact_ref(run_id, uri)
+    except (FileNotFoundError, OSError, ValueError) as exc:
+        ui.label(f"Failed to load channel: {exc}").classes("text-red-600")
+        return
+    if isinstance(result, LinkNotice):
+        _render_link_notice(run_id, result)
+        return
+    ui.link("Download the channel's data", api_url, new_tab=True).classes(
+        "text-blue-600 hover:underline text-sm"
+    )
+
+
 def _render_waveform(run_id: str, uri: str) -> None:
     """Materialize the Waveform in-process and render an ECharts line plot."""
     try:
         wfm = load_artifact_ref(run_id, uri)
     except (FileNotFoundError, OSError, ValueError) as exc:
         ui.label(f"Failed to load waveform: {exc}").classes("text-red-600")
+        return
+
+    if isinstance(wfm, LinkNotice):
+        _render_link_notice(run_id, wfm)
         return
 
     if not hasattr(wfm, "Y"):
@@ -226,6 +258,10 @@ def _render_text_or_json(run_id: str, uri: str, *, pretty: bool) -> None:
         payload = load_artifact_ref(run_id, uri)
     except (FileNotFoundError, OSError, ValueError) as exc:
         ui.label(f"Failed to load: {exc}").classes("text-red-600")
+        return
+
+    if isinstance(payload, LinkNotice):
+        _render_link_notice(run_id, payload)
         return
 
     if pretty and isinstance(payload, dict):

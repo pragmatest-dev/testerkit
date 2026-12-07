@@ -271,6 +271,38 @@ class TestClose:
         assert len(store._subscriptions) == 0
 
 
+class TestWatcherLifetime:
+    """The cross-process watcher runs only while someone is subscribed."""
+
+    def test_the_watcher_stops_with_the_last_subscriber_and_restarts_for_the_next(
+        self, store: EventStore
+    ):
+        sid = uuid4()
+        first = store.on_event(lambda _: None, session_id=sid, replay="none")
+        watcher = store._watcher
+        assert watcher is not None and watcher.thread is not None
+        second = store.on_event(lambda _: None, session_id=sid, replay="none")
+        first()
+        assert store._watcher is watcher, "another subscriber is still listening"
+        second()
+        assert store._watcher is None
+        watcher.thread.join(timeout=5)
+        assert not watcher.thread.is_alive(), "the held-open stream is cancelled, not left running"
+
+        received: list[dict] = []
+        third = store.on_event(received.append, session_id=sid, replay="none")
+        try:
+            assert store._watcher is not None and store._watcher is not watcher
+            store.emit(_make_session_started(sid))
+            store.flush()
+            deadline = time.monotonic() + 10
+            while not received and time.monotonic() < deadline:
+                time.sleep(0.05)
+            assert received, "a later subscriber still receives events"
+        finally:
+            third()
+
+
 class TestLatestRowsWindow:
     """The latest-N read looks at the top of the ``event_number`` range first and widens
     only while that window holds too few matches."""

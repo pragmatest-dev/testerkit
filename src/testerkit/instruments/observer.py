@@ -213,9 +213,11 @@ class InstrumentEventBuilder:
                 and parse_channel_uri(existing).wiring != parse_channel_uri(stored_value).wiring
             ):
                 # The row read the stream at more than one pin: link the name with
-                # no pin and no sample, so it opens every wiring.
+                # no pin and no sample, so it opens every wiring of this site only.
                 first = parse_channel_uri(existing)
-                ctx._observations[channel] = make_channel_uri(first.channel_id, first.session_id)
+                ctx._observations[channel] = make_channel_uri(
+                    first.channel_id, first.session_id, site=first.wiring.site
+                )
 
     def set(self, channel: str, value: Any, attr: str = "") -> None:
         """Emit an InstrumentSet event."""

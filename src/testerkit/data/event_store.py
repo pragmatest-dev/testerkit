@@ -107,6 +107,27 @@ def _finalize_event_store(put_stream, watcher_stop, event_logs):
         pass
 
 
+class _Watcher:
+    """One cross-process watcher thread, with the means to retire it when nobody listens."""
+
+    __slots__ = ("reader", "retire", "thread")
+
+    def __init__(self) -> None:
+        self.retire = threading.Event()
+        self.reader: Any = None
+        self.thread: threading.Thread | None = None
+
+    def stop(self) -> None:
+        """Ask the thread to end and cancel the stream it may be blocked reading."""
+        self.retire.set()
+        reader = self.reader
+        if reader is not None:
+            try:
+                reader.cancel()
+            except Exception:  # noqa: BLE001 — best-effort: the thread also exits on retire
+                pass
+
+
 class _Subscription:
     """Internal subscription record."""
 
@@ -215,7 +236,7 @@ class EventStore:
         self._delivered_ids_max = 10000
 
         # Cross-process watcher
-        self._watcher_thread: threading.Thread | None = None
+        self._watcher: _Watcher | None = None
         self._watcher_stop = threading.Event()
 
         # weakref.finalize fires on GC OR interpreter exit, so the lazy notebook
@@ -656,11 +677,17 @@ class EventStore:
             ).start()
 
         def unsubscribe() -> None:
+            idle: _Watcher | None = None
             with self._lock:
                 try:
                     self._subscriptions.remove(sub)
                 except ValueError:
                     pass
+                if not self._subscriptions and self._watcher is not None:
+                    # Nobody is listening: stop receiving every event of the project.
+                    idle, self._watcher = self._watcher, None
+            if idle is not None:
+                idle.stop()
 
         return unsubscribe
 
@@ -675,19 +702,21 @@ class EventStore:
         are strictly monotonic with commit order, so there's no
         boundary race against wall-clock ordering.
         """
-        if self._watcher_thread is not None and self._watcher_thread.is_alive():
-            return
-
-        self._watcher_stop.clear()
-        self._watcher_thread = threading.Thread(
+        with self._lock:
+            if self._watcher is not None:
+                return
+            self._watcher_stop.clear()
+            watcher = _Watcher()
+            self._watcher = watcher
+        watcher.thread = threading.Thread(
             target=self._watch_loop,
-            args=(initial_cursor,),
+            args=(initial_cursor, watcher),
             daemon=True,
             name="testerkit-event-watcher",
         )
-        self._watcher_thread.start()
+        watcher.thread.start()
 
-    def _watch_loop(self, initial_cursor: int = 0) -> None:
+    def _watch_loop(self, initial_cursor: int, watcher: _Watcher) -> None:
         """Receive cross-process events via a held-open push stream (no poll).
 
         Opens a ``__SUBSCRIBE__`` do_get on the events daemon: the server
@@ -709,7 +738,11 @@ class EventStore:
         last_event_number: int = initial_cursor
         location = self._location
         backoff = 0.1
-        while not self._watcher_stop.is_set():
+
+        def stopped() -> bool:
+            return self._watcher_stop.is_set() or watcher.retire.is_set()
+
+        while not stopped():
             client: flight.FlightClient | None = None
             try:
                 conn = flight.connect(location)
@@ -718,14 +751,17 @@ class EventStore:
                     f"events\0__SUBSCRIBE__\0cursor={int(last_event_number)}".encode()
                 )
                 reader = conn.do_get(ticket)
+                watcher.reader = reader
+                if stopped():
+                    watcher.stop()
                 backoff = 0.1  # connected — reset backoff
                 for chunk in reader:
-                    if self._watcher_stop.is_set():
+                    if stopped():
                         break
                     for row in chunk.data.to_pylist():
                         last_event_number = self._deliver_watched_row(row, last_event_number)
             except Exception as exc:  # noqa: BLE001 — reconnect on any stream error
-                if self._watcher_stop.is_set():
+                if stopped():
                     break
                 logger.debug("Event subscription dropped (will reconnect): %s", exc)
                 try:
@@ -769,9 +805,12 @@ class EventStore:
         """Stop watchers, release resources. Safe to call multiple times."""
         self._finalizer.detach()
         self._watcher_stop.set()
-        if self._watcher_thread is not None:
-            self._watcher_thread.join(timeout=2.0)
-            self._watcher_thread = None
+        with self._lock:
+            watcher, self._watcher = self._watcher, None
+        if watcher is not None:
+            watcher.stop()
+            if watcher.thread is not None:
+                watcher.thread.join(timeout=2.0)
 
         # Close event logs — their on_flush callback pushes final batches to Flight
         for log in list(self._event_logs.values()):

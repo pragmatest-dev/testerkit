@@ -16,7 +16,7 @@ from testerkit.api.models import DialogRespondRequest
 from testerkit.api.responses import DialogRespondAck, DialogsListResponse
 from testerkit.data.event_store import EventStore
 from testerkit.data.events import DialogAnswer
-from testerkit.prompts.relay import OpenDialog, offer_answer, open_dialogs
+from testerkit.prompts.relay import OpenDialog, answer_problem, offer_answer, open_dialogs
 
 
 class DialogError(Exception):
@@ -75,7 +75,8 @@ def respond_to_dialog(
     questions again to see whether the offer was taken.
 
     Raises:
-        DialogError: no open question has that id (404).
+        DialogError: no open question has that id (404), or the answer does not answer this
+            kind of question (422), the same for every answerer.
     """
     dialog = get_dialog(dialog_id, data_dir=data_dir)
     answer = DialogAnswer(
@@ -84,5 +85,10 @@ def respond_to_dialog(
         value=request.value,
         cancelled=request.cancelled,
     )
+    problem = answer_problem(
+        dialog.type, answer, choices=dialog.choices, input_type=dialog.input_type
+    )
+    if problem is not None:
+        raise DialogError(422, problem)
     offer_answer(_store(data_dir), dialog, answer, answered_by=request.answered_by)
     return DialogRespondAck(status="offered")

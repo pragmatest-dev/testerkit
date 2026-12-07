@@ -38,7 +38,7 @@ A connection's name is its key under `connections:`; an inner `name:` is a load 
 
 `parts:` and `stations:` on the fixture list the part and station definitions it fits; see [How one fixture is chosen](../../concepts/configuration/fixtures.md#how-one-fixture-is-chosen).
 
-The `name:` on each site is optional; omit it and the site is referred to as "site N" by its index. Sites run in parallel. The per-site `instrument_channel` values route each site to its own channel on a shared instrument.
+The `name:` on each site is optional, but a fixture names all of its sites or none: naming some and not others is a load error listing the unnamed sites (`sites[1], sites[2]`), so a site named `1` can never be confused with the unnamed site at index 1. Omit `name:` on every site and each is referred to as "site N" by its index. Sites run in parallel. The per-site `instrument_channel` values route each site to its own channel on a shared instrument.
 
 ## Running Multi-UUT Tests
 
@@ -145,7 +145,7 @@ Mock instruments are NOT shared — each site gets its own mock so mock state ne
 
 ## Channel Streams Per Site
 
-Each site writes its own channel streams. Sites that write the same channel name with the same wiring in one run are one stream per site: each counts its own `sample_offset` from 0, so no site's samples are dropped, and every `channel://` link names its site. The site is its name when the fixture names its sites, else its index. Filter a channel query or page with `site=`; see [Querying channels](../data/querying-channels.md#one-name-several-wirings). The [live page](../../reference/operator-ui/live.md) shows one Channels row per site and stream.
+Each site writes its own channel streams. Sites that write the same channel name with the same wiring in one run are one stream per site: each counts its own `sample_offset` from 0, so no site's samples are dropped, and every `channel://` link names its site. The site is its name when the fixture names its sites, else its index; renaming a site starts a new stream. Filter a channel query or page with `site=`; see [Querying channels](../data/querying-channels.md#one-name-several-wirings). The [live page](../../reference/operator-ui/live.md) shows one Channels row per site and stream.
 
 ## Sharing One Switch Across Sites
 

@@ -12,13 +12,14 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Added
 
+- A fixture names all of its sites or none (Y218 (116)): naming some sites and not others is a load error listing the unnamed sites, so a site named `1` cannot collide with the unnamed site at index 1 in a stream's identity.
 - A stream is its producer plus its signal (Y218 (104)): in a multi-site launch the site (its name,
   else its index) is part of a stream's identity, so sites that write the same name and wiring in
   one session are separate streams, each counting its own `sample_offset` from 0, where before the
   second site's samples were dropped as duplicates. The site is one more input to the 8-hex wiring
   tag, empty outside multi-site launches, so every other stream keeps its tag, file name and link.
   Links, filters and `ChannelDescriptor` / `ChannelStarted` / `ChannelEnded` gain an optional
-  `site` (`?site=` on `/api/channels` and the channel pages, `site=` on `channels.query` and
+  `site` (`?site=` on `/api/channels` and the channel detail page, `site=` on `channels.query` and
   `testerkit_channels`); the registry gains a `site` column, so the channels index rebuilds. The
   live page's Channels tab shows one row per site and stream.
 - Operator prompts travel on the event log (Y218 (107)): a run asks by emitting `DialogOpened`
@@ -32,13 +33,23 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
   the `testerkit_dialogs` MCP tool (`list`, `get`, `respond`), the `/api/dialogs` routes, the new
   `testerkit dialogs list` and `testerkit dialogs answer` commands, and the run's own terminal,
   where the keyboard and offers race and the first wins. A question closes on its
-  `DialogResponded`, its run's `RunEnded` or its session's `SessionEnded`. An agent's own accepted
-  answer is recorded with `source_method` `agent` and `response_type` `agent_answered`. A prompt's
-  `timeout_seconds` now also ends a terminal prompt. A run with no terminal that no launcher
-  started raises `PromptUnavailableError` at once; a launched run waits for an answer.
-- Workers of a launched multi-site run carry the launch session (Y218 (84), (97)): the orchestrator
-  takes its session id from `_TESTERKIT_SESSION_ID`, so the live page shows each site's question
-  (also one asked before its run exists), and **Answer** opens that site's question.
+  `DialogResponded` (flushed at once, so it closes while the run is still going), its run's
+  `RunEnded` or its session's `SessionEnded`. An agent's own accepted answer is recorded with
+  `source_method` `agent` and `response_type` `agent_answered`. A prompt's `timeout_seconds` now
+  also ends a terminal prompt. Every run publishes its question and waits, however it was started
+  (Y218 (112)); a run with no keyboard prints one line naming the question and
+  `testerkit dialogs answer <id> ...`. The keyboard is read by a background thread into a queue
+  (Y218 (114)), on every platform Windows included: offers and `timeout_seconds` work at a
+  Windows terminal, and lines already typed (a barcode scanner, a paste) are never stranded. An
+  answer that does not fit the question is refused up front with one error over HTTP (422), MCP and
+  the CLI.
+- `testerkit_run_status` and `GET /api/runs/{run_id}/status` answer for any run in the project
+  (Y218 (115)), however it was started (the operator UI, MCP, HTTP, a terminal, an agent's own shell,
+  CI), read from the event log: the same `status`, `progress_pct` and `current_step`. Before, only a
+  run the same process launched had a status. `testerkit_run_status` takes `project`.
+- `DialogOpened` gains an optional `suggestions` (Y218 (113)): the recent values for an input prompt.
+  The operator UI shows them as its editable dropdown again; `testerkit dialogs list` and the
+  `testerkit_dialogs` tool list them for an agent to offer.
 - `LaunchRequest` (HTTP `POST /api/runs`, MCP `testerkit_run`, the launch form) takes `inputs`, a
   name-to-value map for the project's `required_inputs:`; each is the value of that input's
   `--<name>` flag, a value given is not asked, and a name the project does not declare is
@@ -56,6 +67,16 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- A `channel://` link to a sample written before wiring that matches several streams reports
+  "this link predates wiring and matches N streams", where N counts the streams of the name (not the
+  rows at the offset), and the artifact viewer offers the whole channel's link; the ref endpoint
+  marks it (`"kind": "link_notice"`). A row that read one name at several pins of a site links that
+  site's streams only. A fixture site's stream is named by `site_label`: its name, else its
+  index; renaming a site starts a new stream. `window` history rows carry their own stream's site.
+- Workers of a launched multi-site run carry the launch session (Y218 (84), (97)): the orchestrator
+  takes its session id from `_TESTERKIT_SESSION_ID`, so the live page shows each site's question
+  (also one asked before its run exists), and **Answer** opens that site's question. (A fix: a
+  launched run's workers were refused the launch session before.)
 - Live page and saves, review fixes of the launch page (Y218 (97)): `/live/<id>?site=<name>` opens
   (the Site filter is set from the link, and hidden with the Site column when the launch has one
   site); the Channels and Streams rows relabel their Site when it becomes known; the sites table

@@ -306,13 +306,6 @@ def launched_run_id() -> UUID | None:
     return _parse_uuid(env_id) if env_id else None
 
 
-def launched_session_id() -> str | None:
-    """The session a launcher (``testerkit serve``, an MCP server) gave this process's run, if
-    any. A run with one is waiting on someone else to answer its questions (it has no
-    terminal); a run started by hand has none."""
-    return os.environ.get("_TESTERKIT_SESSION_ID") or None
-
-
 def _get_run_id() -> UUID:
     """Get run ID from environment or generate new one."""
     return launched_run_id() or uuid4()

@@ -4,11 +4,11 @@ The single entry point is :func:`ask`. Resolution order for *how* a prompt
 is presented:
 
 1. An explicit handler installed via :func:`set_prompt_handler`.
-2. The event-log relay: the question is emitted as ``DialogOpened`` and answered from the
-   terminal (when stdin is one) or by an offer from any other process (the operator UI,
-   an agent through MCP, ``testerkit dialogs answer``); the first valid answer wins
-   (:mod:`testerkit.prompts.relay`).
-3. ``PromptUnavailableError`` — no session to ask through and no terminal.
+2. The event-log relay: every run emits the question as ``DialogOpened`` and waits for an
+   answer from the terminal (when stdin is one) or an offer from any other process (the
+   operator UI, an agent through MCP, ``testerkit dialogs answer``); the first valid answer
+   wins (:mod:`testerkit.prompts.relay`).
+3. ``PromptUnavailableError`` — no session to publish the question through and no terminal.
 
 ``TESTERKIT_AUTO_CONFIRM`` truthy (the ``--auto-confirm`` switch) comes before all of
 these: the operator is not asked; a confirm is pressed Continue and any other prompt
@@ -21,12 +21,14 @@ scripts all bind into the same handler ContextVar.
 from __future__ import annotations
 
 import os
-import select
+import queue
 import sys
+import threading
 import time
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar, Token
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
@@ -45,13 +47,13 @@ from testerkit.execution.dialog_events import (
     emit_dialog_responded,
     relay_target,
 )
-from testerkit.execution.run_scope import launched_session_id, mark_judged
+from testerkit.execution.run_scope import mark_judged
 from testerkit.execution.sequence import _resolve as resolve_refs
 from testerkit.execution.sidecar import resolve_limit
 from testerkit.models.bounds import COMPARATOR_CHECKS
 from testerkit.models.names_and_units import get_project_root
 from testerkit.models.test_config import ParamRef, PromptConfig, is_param_ref
-from testerkit.prompts.relay import OfferWatch
+from testerkit.prompts.relay import OfferWatch, answer_problem, parse_number_text
 from testerkit.store import load_local_state, save_local_state
 from testerkit.verbs import measure, verify
 
@@ -61,7 +63,7 @@ TESTERKIT_AUTO_CONFIRM = "TESTERKIT_AUTO_CONFIRM"
 
 
 class PromptUnavailableError(RuntimeError):
-    """No way to ask the operator: no UI handler, no tty, no auto-confirm."""
+    """No way to ask the operator: no session to publish through, no tty, no auto-confirm."""
 
 
 class PromptCancelledError(PromptUnavailableError):
@@ -76,9 +78,9 @@ _prompt_handler_var: ContextVar[PromptHandler | None] = ContextVar(
 def set_prompt_handler(handler: PromptHandler | None) -> None:
     """Install (or clear) the active prompt handler.
 
-    UI runners call this to route prompts through their own surface; tests
-    use ``set_prompt_handler(None)`` in finally blocks to restore the
-    default routing.
+    A public extension point: a script or test that answers prompts itself installs one, and
+    it comes before every other way of asking. ``set_prompt_handler(None)`` restores the
+    default routing (the terminal and the event-log relay).
     """
     _prompt_handler_var.set(handler)
 
@@ -120,14 +122,6 @@ class _NoStandIn:
 NO_STAND_IN = _NoStandIn()
 
 
-_stand_in_var: ContextVar[Any] = ContextVar("_stand_in_var", default=NO_STAND_IN)
-
-
-def current_stand_in() -> Any:
-    """The stand-in answer of the prompt now being asked (``NO_STAND_IN`` when none)."""
-    return _stand_in_var.get()
-
-
 def auto_confirm_mode() -> str | None:
     """The auto-confirm switch: ``"confirm"``, ``"cancel"``, or ``None`` when off.
 
@@ -147,7 +141,7 @@ _answered_by_var: ContextVar[str] = ContextVar("_answered_by_var", default="oper
 def answered_by() -> str:
     """Where the last answer came from: ``operator``; ``agent`` when an agent chose the
     answer itself; ``stand_in`` when the auto-confirm switch gave it. Set by :func:`ask` and
-    the dialog bridge, read by :func:`record_answer`."""
+    an offer taken from the event log, read by :func:`record_answer`."""
     return _answered_by_var.get()
 
 
@@ -179,7 +173,7 @@ _suggestions_var: ContextVar[tuple[str, ...]] = ContextVar("_suggestions_var", d
 def current_suggestions() -> list[str]:
     """The recent values offered with the prompt now being asked (newest first; often none).
 
-    A handler (the dialog bridge) reads them as it reads :func:`current_stand_in`.
+    They go out with the question, for any answerer to show or offer (Y218 (113)).
     """
     return list(_suggestions_var.get())
 
@@ -199,10 +193,13 @@ def _remembered_root(config: PromptConfig, field: str | None) -> Path | None:
 
 
 def _prompt_is_shown() -> bool:
-    """Whether :func:`ask` will actually put the prompt in front of an operator: a handler
-    or a terminal, and no auto-confirm (which answers from a stand-in)."""
+    """Whether :func:`ask` will actually put the prompt in front of an operator: a handler,
+    a terminal or a session to publish it through, and no auto-confirm (which answers from a
+    stand-in)."""
     return auto_confirm_mode() is None and (
-        _prompt_handler_var.get() is not None or sys.stdin.isatty()
+        _prompt_handler_var.get() is not None
+        or sys.stdin.isatty()
+        or relay_target(get_current_run_scope()) is not None
     )
 
 
@@ -234,8 +231,7 @@ def ask(config: PromptConfig, stand_in: Any = NO_STAND_IN, *, field: str | None 
     With the auto-confirm switch on, the operator is not asked: a confirm is pressed
     Continue and any other prompt answers with its *stand_in* (no stand-in is a
     ``ConfigError``). The caller records and judges the answer as it would a real one.
-    An installed handler (the dialog bridge) reads the stand-in with :func:`current_stand_in`
-    and applies the same rule.
+    An installed handler answers instead, and applies whatever rule it likes.
 
     *field* names the input a text, number or choice prompt is for. The last three values an
     operator answered for it are offered (``.testerkit/local.yaml`` of the project; read
@@ -281,11 +277,7 @@ def _ask(config: PromptConfig, stand_in: Any, recent: list[str]) -> Any:
     _answered_by_var.set("operator")
     handler = _prompt_handler_var.get()
     if handler is not None:
-        token = _stand_in_var.set(stand_in)
-        try:
-            return handler(config)
-        finally:
-            _stand_in_var.reset(token)
+        return handler(config)
 
     mode = auto_confirm_mode()
     if mode is not None:
@@ -305,29 +297,110 @@ def _ask(config: PromptConfig, stand_in: Any, recent: list[str]) -> Any:
 class _OfferTaken(Exception):
     """An answer offered by another process was taken while the terminal was waiting."""
 
+    def __init__(self, watch: OfferWatch) -> None:
+        super().__init__("an offered answer was taken")
+        self.watch = watch
+
 
 class _TimedOut(Exception):
     """The prompt's timeout ran out."""
 
 
+_WAKE = object()  # a wake-up call in the keyboard queue, not a typed line
+_END_OF_INPUT = object()
+
+
+class _Keyboard:
+    """The terminal's typed lines, read by one background thread into a queue.
+
+    A thread blocked in ``readline`` works the same on every platform (``select`` does not
+    work on stdin on Windows), and every line the terminal has already received (a barcode
+    scanner, a paste) waits in the queue for the prompt that asks next. A prompt waits on
+    the queue together with the other answerers: :meth:`wake` ends its wait when an offer
+    is taken.
+    """
+
+    def __init__(self, stream: Any) -> None:
+        self.stream = stream
+        self._lines: queue.Queue[Any] = queue.Queue()
+        threading.Thread(target=self._read_forever, daemon=True, name="prompt-keyboard").start()
+
+    def _read_forever(self) -> None:
+        while True:
+            try:
+                line = self.stream.readline()
+            except (OSError, ValueError):  # the stream was closed
+                line = ""
+            if line == "":
+                self._lines.put(_END_OF_INPUT)
+                return
+            self._lines.put(line.rstrip("\r\n"))
+
+    def wake(self) -> None:
+        """End a prompt's wait so it looks at whether an offer was taken."""
+        self._lines.put(_WAKE)
+
+    def reader(self, watch: OfferWatch | None, deadline: float | None) -> Callable[[str], str]:
+        """``input`` that gives way to an offer taken from another process or to the
+        prompt's timeout."""
+
+        def read(prompt: str = "") -> str:
+            sys.stdout.write(prompt)
+            sys.stdout.flush()
+            while True:
+                if watch is not None and watch.taken.is_set():
+                    sys.stdout.write("\n")
+                    raise _OfferTaken(watch)
+                remaining = None if deadline is None else deadline - time.monotonic()
+                if remaining is not None and remaining <= 0:
+                    sys.stdout.write("\n")
+                    raise _TimedOut
+                try:
+                    item = self._lines.get(timeout=remaining)
+                except queue.Empty:
+                    continue
+                if item is _WAKE:
+                    continue
+                if item is _END_OF_INPUT:
+                    self._lines.put(_END_OF_INPUT)  # every later read ends too
+                    raise EOFError
+                return str(item)
+
+        return read
+
+
+_keyboard_lock = threading.Lock()
+_keyboard: _Keyboard | None = None
+
+
+def _keyboard_for(stream: Any) -> _Keyboard:
+    """The one reader of *stream* (lines it has received stay queued across prompts)."""
+    global _keyboard
+    with _keyboard_lock:
+        if _keyboard is None or _keyboard.stream is not stream:
+            _keyboard = _Keyboard(stream)
+        return _keyboard
+
+
+def _unavailable(config: PromptConfig) -> PromptUnavailableError:
+    return PromptUnavailableError(
+        f"Cannot present prompt {config.message!r}: no terminal on stdin, no session to publish "
+        "the question through, and TESTERKIT_AUTO_CONFIRM is unset."
+    )
+
+
 def _ask_interactively(config: PromptConfig, recent: list[str]) -> Any:
     """Ask at the terminal and through the event log at once; the first valid answer wins.
 
-    The question is emitted (and flushed) as ``DialogOpened`` so any process on the project
-    can answer it. With no session to emit into, only a terminal can: no terminal either is
-    :class:`PromptUnavailableError`.
+    Every run publishes its question as ``DialogOpened`` (flushed at once) so any process on
+    the project can answer it, and waits (Y218 (112)). A run with a terminal also takes typed
+    answers; one without prints a line naming the question and how to answer. Only a run with
+    neither a terminal nor a session to publish into has no way to ask.
     """
-    tty = sys.stdin.isatty()
+    keyboard = _keyboard_for(sys.stdin) if sys.stdin.isatty() else None
     relay = relay_target(get_current_run_scope())
-    # A run with no terminal waits for an offer only when a launcher started it (it gave the
-    # run a session and expects someone to answer); a run started by hand with no terminal
-    # (CI) fails at once instead of waiting for nobody.
-    if not tty and (relay is None or launched_session_id() is None):
-        raise PromptUnavailableError(
-            f"Cannot present prompt {config.message!r}: no terminal on stdin, the run was "
-            "not started by `testerkit serve` or an MCP server (nobody is set to answer), "
-            "and TESTERKIT_AUTO_CONFIRM is unset."
-        )
+    if keyboard is None and relay is None:
+        raise _unavailable(config)
     with _recorded(config, automatic=False, relayed=relay is not None) as record:
         watch = (
             OfferWatch(
@@ -336,6 +409,8 @@ def _ask_interactively(config: PromptConfig, recent: list[str]) -> Any:
                 dialog_id=record.dialog_id,
                 is_valid=lambda answer: _is_valid_answer(config, answer),
                 agent_answers_allowed=record.agent_answers_allowed,
+                opened_at=record.opened_at,
+                on_taken=keyboard.wake if keyboard is not None else None,
             )
             if relay is not None
             else None
@@ -345,22 +420,23 @@ def _ask_interactively(config: PromptConfig, recent: list[str]) -> Any:
         )
         with watch if watch is not None else nullcontext():
             try:
-                if tty:
-                    answer = _tty_handler(config, recent, _line_reader(watch, deadline))
-                else:
-                    print(f"\n[Prompt] {config.message}")
+                if keyboard is not None:
+                    answer = _tty_handler(config, recent, keyboard.reader(watch, deadline))
+                elif watch is not None:
                     print(
-                        "  Waiting for an answer: the operator UI, an agent, or "
-                        f"`testerkit dialogs answer {record.dialog_id}`."
+                        f"\n[Prompt] {config.message}  (waiting for an answer: "
+                        f"testerkit dialogs answer {record.dialog_id} ..., or the operator UI "
+                        "or an agent)",
+                        flush=True,
                     )
-                    assert watch is not None
                     timeout = None if deadline is None else max(0.0, deadline - time.monotonic())
                     if not watch.taken.wait(timeout):
                         raise _TimedOut
-                    raise _OfferTaken
-            except _OfferTaken:
-                assert watch is not None and watch.offer is not None
-                answer = _take_offer(config, record, watch)
+                    raise _OfferTaken(watch)
+                else:
+                    raise _unavailable(config)
+            except _OfferTaken as taken:
+                answer = _take_offer(config, record, taken.watch)
             except _TimedOut:
                 record.timed_out = True
                 raise PromptCancelledError(f"Prompt {config.message!r} timed out.") from None
@@ -388,47 +464,23 @@ def _take_offer(config: PromptConfig, record: _Exchange, watch: OfferWatch) -> A
 
 def _is_valid_answer(config: PromptConfig, answer: DialogAnswer) -> bool:
     """Whether an offered answer answers this prompt (a cancel always does)."""
-    if answer.cancelled:
-        return True
-    if config.prompt_type == "confirm":
-        return answer.confirmed
-    if config.prompt_type == "choice":
-        return answer.choice is not None and 0 <= answer.choice < len(config.choices or [])
-    if config.prompt_type == "text":
-        return answer.value is not None
-    if config.prompt_type == "number":
-        try:
-            parse_number(answer.value)
-        except ValueError:
-            return False
-        return True
-    return False
+    dialog_type = _DIALOG_TYPES[config.prompt_type]
+    return (
+        answer_problem(
+            dialog_type,
+            answer,
+            choices=config.choices,
+            input_type=_input_type(config),
+        )
+        is None
+    )
 
 
-def _line_reader(watch: OfferWatch | None, deadline: float | None) -> Callable[[str], str]:
-    """``input`` that also gives way to an offer taken from another process or to the
-    prompt's timeout. With neither to watch (or no ``select`` on stdin) it is ``input``."""
-    if (watch is None and deadline is None) or sys.platform == "win32":
-        return input
-
-    def read(prompt: str = "") -> str:
-        sys.stdout.write(prompt)
-        sys.stdout.flush()
-        while True:
-            if watch is not None and watch.taken.is_set():
-                sys.stdout.write("\n")
-                raise _OfferTaken
-            if deadline is not None and time.monotonic() >= deadline:
-                sys.stdout.write("\n")
-                raise _TimedOut
-            ready, _, _ = select.select([sys.stdin], [], [], 0.2)
-            if ready:
-                line = sys.stdin.readline()
-                if line == "":
-                    raise EOFError
-                return line.rstrip("\n")
-
-    return read
+def _input_type(config: PromptConfig) -> str | None:
+    """The value an input prompt takes (``text`` or ``number``); ``None`` for other prompts."""
+    if _DIALOG_TYPES[config.prompt_type] != "input":
+        return None
+    return "number" if config.prompt_type == "number" else "text"
 
 
 class _Exchange:
@@ -439,6 +491,7 @@ class _Exchange:
     timed_out: bool = False
     answered_by: str = "operator"
     dialog_id: UUID
+    opened_at: datetime
     agent_answers_allowed: bool = False
 
 
@@ -461,6 +514,7 @@ def _recorded(
     run_scope = get_current_run_scope()
     step = get_current_step()
     exchange.agent_answers_allowed = relayed and _agent_answers_allowed()
+    exchange.opened_at = datetime.now(UTC)
     emit_dialog_opened(
         run_scope,
         dialog_id=exchange.dialog_id,
@@ -469,12 +523,9 @@ def _recorded(
         message=config.message,
         step_name=getattr(step, "name", None),
         choices=config.choices if config.prompt_type == "choice" else None,
-        input_type=(
-            ("number" if config.prompt_type == "number" else "text")
-            if dialog_type == "input"
-            else None
-        ),
+        input_type=_input_type(config),
         agent_answers_allowed=exchange.agent_answers_allowed if relayed else None,
+        suggestions=current_suggestions() or None,
         flush=relayed,
     )
     started = time.monotonic()
@@ -511,6 +562,7 @@ def _recorded(
             duration_seconds=time.monotonic() - started,
             value=value,
             choice=choice,
+            flush=relayed,
         )
 
 
@@ -527,8 +579,7 @@ def select_value(
 ) -> Any:
     """Reduce a prompt result into the value :func:`ask` should return.
 
-    Both the TTY handler and the dialog-bridge dispatcher in
-    :mod:`testerkit.api.dialogs.manager` end with the same prompt_type
+    The terminal and an answer offered through the event log end with the same prompt_type
     fan-out; this helper is the single place that mapping lives.
     """
     if config.prompt_type == "confirm":
@@ -546,10 +597,10 @@ def select_value(
 
 def parse_number(value: str | None) -> float:
     """The number an operator typed; anything else is a ``ValueError`` saying so."""
-    try:
-        return float((value or "").strip())
-    except ValueError:
-        raise ValueError(f"a number prompt needs a number; got {value!r}") from None
+    number = parse_number_text(value)
+    if number is None:
+        raise ValueError(f"a number prompt needs a number; got {value!r}")
+    return number
 
 
 def resolve_stand_in(value: Any, values: Mapping[str, Any]) -> Any:

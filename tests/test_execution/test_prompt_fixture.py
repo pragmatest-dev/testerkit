@@ -90,6 +90,7 @@ def test_ask_raises_when_unavailable(monkeypatch: pytest.MonkeyPatch) -> None:
     # Subprocess pytester ensures stdin is not a tty in this run; in this
     # in-process test we force the same condition by stubbing isatty.
     monkeypatch.setattr("sys.stdin.isatty", lambda: False)
+    monkeypatch.setattr("testerkit.prompts.core.relay_target", lambda _scope: None)  # no session
 
     with pytest.raises(PromptUnavailableError):
         ask(PromptConfig(message="m", prompt_type="confirm"))

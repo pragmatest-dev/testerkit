@@ -89,6 +89,7 @@ from testerkit.data.read_models import (
     InputSetValuesRequest,
     MeasurementIdentity,
 )
+from testerkit.data.ref import LinkNotice
 from testerkit.matching.service import MatchAllResponse, MatchSingleResponse
 from testerkit.models.config_problem import (
     DefinitionProblemResponse,
@@ -194,6 +195,9 @@ def _serialize_ref(result: object) -> Response | dict:
     """
     if isinstance(result, bytes):
         return Response(content=result, media_type=sniff_mime(result[:64]))
+    if isinstance(result, LinkNotice):
+        # A notice, not data: marked so a client never reads it as the sample.
+        return {"kind": "link_notice", **result.model_dump()}
     if isinstance(result, Waveform):
         return result.model_dump()
     if isinstance(result, BaseModel):
@@ -672,11 +676,12 @@ def create_api_router() -> APIRouter:
 
     @router.get("/runs/{run_id}/status", response_model=RunStatus)
     def get_run_status(run_id: str):
-        """Get status of a running test."""
+        """Get status of any run in the project, however it was started."""
+        from testerkit.api.run_status import run_status
         from testerkit.api.runner import get_runner
 
-        runner = get_runner()
-        status = runner.get_status(run_id)
+        # A launch that has not written its first event yet is known to the launcher only.
+        status = run_status(run_id) or get_runner().get_status(run_id)
         if not status:
             raise HTTPException(status_code=404, detail=f"Run '{run_id}' not found")
         return status

@@ -1,0 +1,20 @@
+"""NiceGUI simulation entry point for the artifact viewer's link notice."""
+
+from nicegui import ui
+
+from testerkit.data.ref import LinkNotice
+from testerkit.ui.components import artifact_viewer
+
+
+@ui.page("/notice")
+def notice_page() -> None:
+    artifact_viewer._render_link_notice(
+        "run-1",
+        LinkNotice(
+            message="this link predates wiring and matches 2 streams",
+            link="channel://dmm.vout?session=S",
+        ),
+    )
+
+
+ui.run(storage_secret="simulated secret")

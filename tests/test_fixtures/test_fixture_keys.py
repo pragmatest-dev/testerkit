@@ -133,6 +133,21 @@ class TestRetiredKeys:
         with pytest.raises(ConfigError, match="the key of the connection is its name"):
             load_fixture(path)
 
+    def test_sites_named_for_some_but_not_all_is_a_load_error(self, tmp_path: Path) -> None:
+        path = _fixture(tmp_path, "bench", "sites:\n  - name: left\n  - {}\n  - {}\n")
+
+        with pytest.raises(ConfigError, match=r"sites\[1\], sites\[2\]") as info:
+            load_fixture(path)
+
+        assert info.value.field == "sites"
+
+    def test_sites_all_named_or_all_unnamed_load(self, tmp_path: Path) -> None:
+        named = _fixture(tmp_path, "named", "sites:\n  - name: a\n  - name: b\n")
+        unnamed = _fixture(tmp_path, "unnamed", "sites:\n  - {}\n  - {}\n")
+
+        assert len(load_fixture(named).sites) == 2
+        assert len(load_fixture(unnamed).sites) == 2
+
     def test_route_switch_errors_with_switch_role(self, tmp_path: Path) -> None:
         path = _fixture(
             tmp_path,

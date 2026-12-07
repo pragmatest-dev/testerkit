@@ -450,7 +450,10 @@ def test_a_missing_required_input_is_a_usage_error_not_a_traceback(
     _project(
         pytester,
         conftest=_GIT_CLEAN_CONFTEST,
-        yaml="name: demo\nrequired_inputs:\n  lot:\n    message: Lot?\n    prompt_type: text\n",
+        yaml=(
+            "name: demo\nrequired_inputs:\n  lot:\n    message: Lot?\n"
+            "    prompt_type: text\n    timeout_seconds: 2\n"
+        ),
     )
     result = pytester.runpytest_subprocess("--test-phase=production")
     text = "\n".join(result.outlines + result.errlines)
@@ -468,6 +471,7 @@ def test_a_required_input_missing_headless_stops_naming_flag_env_and_requirement
         yaml=(
             "name: demo\nphases:\n  production:\n    require: [required_inputs_recorded]\n"
             "required_inputs:\n  wafer_id:\n    message: Wafer?\n    prompt_type: text\n"
+            "    timeout_seconds: 2\n"
         ),
     )
     result = pytester.runpytest_subprocess("--test-phase=production")

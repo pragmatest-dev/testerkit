@@ -114,14 +114,13 @@ class TestAsk:
         assert load_local_state(project).recent["part_number"] == ["PN-2", "PN-3"]
 
     def test_the_operator_always_picks_an_empty_answer_takes_no_recent(
-        self, project: Path, monkeypatch: pytest.MonkeyPatch
+        self, project: Path, monkeypatch: pytest.MonkeyPatch, terminal: Any
     ) -> None:
         state = LocalState()
         state.remember("lot", "L1")
         save_local_state(project, state)
-        monkeypatch.setattr(prompts_core.sys.stdin, "isatty", lambda: True)
         monkeypatch.setattr(prompts_core, "relay_target", lambda _scope: None)  # terminal only
-        monkeypatch.setattr("builtins.input", lambda _prompt="": "")
+        terminal.type("\n")
         assert ask(PromptConfig(message="Lot", prompt_type="text"), field="lot") == ""
 
     def test_a_prompt_that_is_not_shown_never_opens_the_state_file(
@@ -135,6 +134,7 @@ class TestAsk:
         ask(PromptConfig(message="Lot", prompt_type="text"), "L9", field="lot")  # auto-confirm
         monkeypatch.delenv("TESTERKIT_AUTO_CONFIRM")
         monkeypatch.setattr(prompts_core.sys.stdin, "isatty", lambda: False)
+        monkeypatch.setattr(prompts_core, "relay_target", lambda _scope: None)
         with pytest.raises(prompts_core.PromptUnavailableError):  # headless
             ask(PromptConfig(message="Lot", prompt_type="text"), field="lot")
 

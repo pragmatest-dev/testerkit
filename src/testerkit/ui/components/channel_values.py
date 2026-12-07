@@ -26,7 +26,7 @@ from uuid import UUID
 
 from nicegui import ui
 
-from testerkit.data.channels.models import ChannelSample, wiring_tag
+from testerkit.data.channels.models import ChannelSample, stream_key
 from testerkit.data.event_store import EventStore
 from testerkit.ui.components.site_scope import SiteScope
 from testerkit.ui.shared.event_binding import ui_channel_data, ui_subscribe
@@ -108,12 +108,13 @@ def create_channel_values_panel(
 
         ch_id = evt.get("channel_id")
         tag = (
-            wiring_tag(
+            stream_key(
+                ch_id or "",
                 evt.get("instrument_role"),
                 evt.get("instrument_channel"),
                 evt.get("uut_pin"),
                 evt.get("site"),
-            )
+            ).tag
             or ""
         )
         if not ch_id or (ch_id, tag) in rows:

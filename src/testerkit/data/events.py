@@ -1008,6 +1008,7 @@ class DialogOpened(EventBase):
     choices: list[str] | None = None  # a choice dialog's options, in order
     input_type: str | None = None  # an input dialog's value: "text" or "number"
     agent_answers_allowed: bool | None = None  # whether an agent's own answer is accepted
+    suggestions: list[str] | None = None  # an input dialog's recent values, newest first
 
 
 class DialogAnswer(BaseModel):

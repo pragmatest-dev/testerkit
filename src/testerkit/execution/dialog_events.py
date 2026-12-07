@@ -70,6 +70,7 @@ def emit_dialog_opened(
     choices: list[str] | None = None,
     input_type: str | None = None,
     agent_answers_allowed: bool | None = None,
+    suggestions: list[str] | None = None,
     flush: bool = False,
 ) -> None:
     """Emit ``DialogOpened`` into the run's event log, else the session's.
@@ -93,6 +94,7 @@ def emit_dialog_opened(
             choices=choices,
             input_type=input_type,
             agent_answers_allowed=agent_answers_allowed,
+            suggestions=suggestions,
         )
     )
     if flush:
@@ -108,8 +110,12 @@ def emit_dialog_responded(
     duration_seconds: float,
     value: str | None = None,
     choice: int | None = None,
+    flush: bool = False,
 ) -> None:
-    """Emit ``DialogResponded`` into the run's event log, else the session's."""
+    """Emit ``DialogResponded`` into the run's event log, else the session's.
+
+    *flush* makes it visible to other processes at once, so an answered question closes for
+    every answerer without waiting for the run's next flush (Y218 (107))."""
     target = _target(run_scope)
     if target is None:
         return
@@ -126,3 +132,5 @@ def emit_dialog_responded(
             choice=choice,
         )
     )
+    if flush:
+        flush_events(run_scope)

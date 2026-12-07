@@ -41,6 +41,7 @@ from testerkit.execution.profiles import (
     resolve_test_phase,
 )
 from testerkit.execution.site_runner import is_worker_mode
+from testerkit.execution.sites import site_label
 from testerkit.models.project import ProjectConfig
 from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import FixtureDefinition, PromptConfig
@@ -1055,7 +1056,7 @@ def stream_site(config: pytest.Config | None = None) -> str:
     selected = config is not None and bool(config.getoption("--site", default=None))
     if not (is_multi_site_worker() or selected):
         return ""
-    return get_current_site_name() or str(get_current_site_index())
+    return site_label(get_current_site_name(), get_current_site_index())
 
 
 def identity_prompts_allowed(config: pytest.Config) -> bool:

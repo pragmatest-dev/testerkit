@@ -33,7 +33,7 @@ Tools shipped (21 + 1 prompt):
 - ``testerkit_match`` — Check compatibility between parts /
   stations / fixtures
 - ``testerkit_run`` — Start a run and return ``{run_id, status}`` at once
-- ``testerkit_run_status`` — Progress and status of a run this server started
+- ``testerkit_run_status`` — Progress and status of any run in the project
 - ``testerkit_dialogs`` — The operator questions waiting in the project:
   list, get, respond
 - ``testerkit_open`` — Get URL to view/edit in browser
@@ -572,13 +572,16 @@ def create_mcp_server() -> FastMCP:
     # -------------------------------------------------------------------------
 
     @mcp.tool(name="testerkit_run_status")
-    def run_status(run_id: str) -> dict[str, Any] | ToolResult:
-        """Status of a run this MCP server started: `status`, `progress_pct`, `current_step`.
+    def run_status(run_id: str, project: str | None = None) -> dict[str, Any] | ToolResult:
+        """Status of any run in the project, however it was started (this server, `testerkit
+        serve`, a terminal, CI): `status`, `progress_pct`, `current_step`. Read from the event
+        log.
 
         Args:
-            run_id: The id `testerkit_run` returned.
+            run_id: The run's id (`testerkit_run` returns one for the runs it starts)
+            project: Project root path (default: the working directory's project)
         """
-        return _marked(run_status_tool(run_id))
+        return _marked(run_status_tool(run_id, project))
 
     # -------------------------------------------------------------------------
     # Tool 4c: testerkit_dialogs
@@ -608,7 +611,8 @@ def create_mcp_server() -> FastMCP:
             list: `{"dialogs": [...]}`, the open questions (`run_id` or `session_id` narrows).
                 Each has `id`, `type` (confirm, choice, input), `title`, `message`,
                 `step_name`, `choices` (choice), `input_type` (input: text or number),
-                `agent_answers_allowed`.
+                `suggestions` (input: the recent values for this prompt, newest first, which
+                you can offer the user), `agent_answers_allowed`.
             get: One open question (`dialog_id`).
             respond: Offer an answer (`dialog_id`): `confirmed=true` for a confirm; `choice`
                 (the index into `choices`) for a choice; `value` (a string) for an input;

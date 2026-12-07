@@ -8,7 +8,9 @@ streams, each counting its own ``sample_offset`` from 0, so neither drops the ot
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Iterator
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -24,11 +26,25 @@ from testerkit.data.channels.models import (
     stream_key,
     wiring_tag,
 )
-from testerkit.data.channels.server import start_server_background
+from testerkit.data.channels.server import _stream_key_from_descriptor, start_server_background
 from testerkit.data.channels.store import ChannelStore
 from testerkit.data.ref import LinkNotice, make_channel_uri, parse_channel_uri
-from testerkit.execution._state import set_current_site_index, set_current_site_name
+from testerkit.execution._state import (
+    _site_index_var,
+    _site_name_var,
+    set_current_site_index,
+    set_current_site_name,
+)
 from testerkit.pytest_plugin.helpers import stream_site
+
+
+@pytest.fixture(autouse=True)
+def _restore_site_vars() -> Iterator[None]:
+    """The tests below set the site ContextVars; put them back to what they were (unset)."""
+    index, name = _site_index_var.set(_site_index_var.get()), _site_name_var.set(None)
+    yield
+    _site_index_var.reset(index)
+    _site_name_var.reset(name)
 
 
 def _write_as_site(data_dir: Path, session_id: UUID, site: str, values: list[float]) -> list[str]:
@@ -150,6 +166,15 @@ def test_a_sample_link_resolves_through_the_daemon_client(tmp_path: Path) -> Non
         reader.close()
 
 
+def test_the_put_descriptor_names_its_site(tmp_path: Path) -> None:
+    """The daemon's do_put path reads the stream's site from the descriptor it is sent."""
+    descriptor = ChannelDescriptor(
+        channel_id="dmm.vout", instrument_role="dmm", uut_pin="TP1", site="left"
+    )
+    key = _stream_key_from_descriptor(descriptor.model_dump_json().encode())
+    assert key == stream_key("dmm.vout", "dmm", "", "TP1", "left")
+
+
 def test_an_unwired_stream_link_still_matches_exactly(tmp_path: Path) -> None:
     session = uuid4()
     store = ChannelStore(tmp_path, session)
@@ -199,6 +224,24 @@ def test_a_link_that_predates_wiring_and_matches_several_streams_says_so(tmp_pat
     assert notice.link == f"channel://dmm.vout?session={session}"
 
 
+def test_a_link_that_predates_wiring_counts_streams_not_rows_at_its_offset(
+    tmp_path: Path,
+) -> None:
+    """Two streams of the name, only one long enough to hold the link's offset: still two."""
+    session = uuid4()
+    _write_as_site(tmp_path, session, "left", [1.0, 2.0, 3.0, 4.0, 5.0, 6.0])
+    _write_as_site(tmp_path, session, "right", [10.0, 11.0])
+    legacy = f"channel://dmm.vout?session={session}&sample_offset=4"
+    reader = ChannelStore(tmp_path, uuid4(), index=True)
+    reader.open()
+    try:
+        notice = load_ref(legacy, channel_store=reader)
+    finally:
+        reader.close()
+    assert isinstance(notice, LinkNotice)
+    assert notice.message == "this link predates wiring and matches 2 streams"
+
+
 def test_the_site_a_worker_writes_under(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("_TESTERKIT_SITE_INDEX", raising=False)
     monkeypatch.delenv("_TESTERKIT_SITE_COUNT", raising=False)
@@ -209,21 +252,15 @@ def test_the_site_a_worker_writes_under(monkeypatch: pytest.MonkeyPatch) -> None
     monkeypatch.setenv("_TESTERKIT_SITE_COUNT", "2")
     set_current_site_index(1)
     set_current_site_name(None)
-    try:
-        assert stream_site() == "1"  # no site names: the index
-        set_current_site_name("right")
-        assert stream_site() == "right"  # named sites: the name
-    finally:
-        set_current_site_name(None)
-        set_current_site_index(0)
+    assert stream_site() == "1"  # no site names: the index
+    set_current_site_name("right")
+    assert stream_site() == "right"  # named sites: the name
 
 
 def test_a_single_process_run_that_selects_a_site_records_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Y218 (106): ``--site=N`` in one process names the site on its streams too."""
-    from types import SimpleNamespace
-
     monkeypatch.delenv("_TESTERKIT_SITE_INDEX", raising=False)
     monkeypatch.delenv("_TESTERKIT_SITE_COUNT", raising=False)
 
@@ -233,10 +270,6 @@ def test_a_single_process_run_that_selects_a_site_records_it(
     assert stream_site(config(None)) == ""
     set_current_site_index(2)
     set_current_site_name(None)
-    try:
-        assert stream_site(config("2")) == "2"
-        set_current_site_name("right")
-        assert stream_site(config("right")) == "right"
-    finally:
-        set_current_site_name(None)
-        set_current_site_index(0)
+    assert stream_site(config("2")) == "2"
+    set_current_site_name("right")
+    assert stream_site(config("right")) == "right"

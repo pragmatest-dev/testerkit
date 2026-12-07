@@ -140,6 +140,7 @@ from testerkit.execution.sequence import (
     unused_params,
 )
 from testerkit.execution.site_runner import is_orchestrator_mode, is_worker_mode
+from testerkit.execution.sites import site_label
 from testerkit.execution.vectors import Vector
 from testerkit.execution.verify import exception_message
 from testerkit.instruments.loader import check_identical_models_are_pinned
@@ -952,7 +953,7 @@ def _resolve_unit_serial(
             return
         serials: list[str] = []
         for site in sites:
-            label = site.site_name or str(site.site_index)
+            label = site_label(site.site_name, site.site_index)
             choice = resolve_serial(
                 given=None,
                 reported=None,

@@ -108,13 +108,29 @@ def create_dialog_container(session_id: str | None = None) -> Callable[[str], No
                                 ).classes("w-full")
 
                             elif dialog.type == "input":
-                                ui.input(
-                                    placeholder=(
-                                        "A number" if dialog.input_type == "number" else ""
-                                    ),
-                                    value=state["input"],
-                                    on_change=lambda e: state.update({"input": e.value}),
-                                ).classes("w-full")
+                                if dialog.suggestions:
+                                    # Recent values as an editable dropdown: pick one or type
+                                    # a new one (typed text counts without pressing Enter).
+                                    select = ui.select(
+                                        options=dialog.suggestions,
+                                        value=None,
+                                        with_input=True,
+                                        new_value_mode="add-unique",
+                                        on_change=lambda e: state.update({"input": e.value or ""}),
+                                    ).classes("w-full")
+                                    select.props("hide-selected fill-input input-debounce=0")
+                                    select.on(
+                                        "input-value",
+                                        lambda e: state.update({"input": e.args or ""}),
+                                    )
+                                else:
+                                    ui.input(
+                                        placeholder=(
+                                            "A number" if dialog.input_type == "number" else ""
+                                        ),
+                                        value=state["input"],
+                                        on_change=lambda e: state.update({"input": e.value}),
+                                    ).classes("w-full")
 
                         with ui.card_actions().classes("justify-end gap-2"):
                             # Capture dialog in closure

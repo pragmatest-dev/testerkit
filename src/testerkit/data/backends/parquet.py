@@ -885,6 +885,20 @@ def _deserialize_ref(
         return ref
 
 
+def _streams_of_name(channel_store: Any, channel_id: str, session_id: str) -> int:
+    """How many streams of *channel_id* the store holds in the session (the whole project's
+    when *session_id* is empty). Reads a daemon client or an in-process store alike."""
+    if hasattr(channel_store, "channels"):
+        descriptors = channel_store.channels()
+    else:
+        descriptors = [desc for desc, _schema in channel_store.list_channel_info()]
+    return sum(
+        1
+        for desc in descriptors
+        if desc.channel_id == channel_id and desc.session_id.startswith(session_id)
+    )
+
+
 def load_ref(
     value: str,
     *,
@@ -922,19 +936,21 @@ def load_ref(
             return value
         try:
             ticket = parse_channel_uri(value)
+            if ticket.predates_wiring:
+                # A link written before wiring names no stream; it resolves to the name's
+                # only stream in its session, and says so when the name has several.
+                streams = _streams_of_name(channel_store, ticket.channel_id, ticket.session_id)
+                if streams > 1:
+                    return LinkNotice(
+                        message=f"this link predates wiring and matches {streams} streams",
+                        link=make_channel_uri(ticket.channel_id, ticket.session_id),
+                    )
             table = channel_store.query(
                 ticket.channel_id,
                 session_id=ticket.session_id or None,
                 sample_offset=ticket.sample_offset,
                 wiring=ticket.wiring,
             )
-            if ticket.predates_wiring and table.num_rows > 1:
-                # A link written before wiring names no stream; its sample offset exists in
-                # several streams of the name, so it cannot say which one it meant.
-                return LinkNotice(
-                    message=f"this link predates wiring and matches {table.num_rows} streams",
-                    link=make_channel_uri(ticket.channel_id, ticket.session_id),
-                )
             return table
         except Exception:  # noqa: BLE001
             # A dangling or unreachable channel degrades to "unavailable" (return

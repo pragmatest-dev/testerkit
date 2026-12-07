@@ -486,9 +486,12 @@ def _throttle_batches(
 
 
 def _history_to_wire_batch(
-    channel_id: str, table: pa.Table, site: str | None = None
+    channel_id: str, table: pa.Table, site_of_wiring: dict[str, str] | None = None
 ) -> pa.RecordBatch | None:
     """Reshape a ``query`` result into one live-shaped RecordBatch.
+
+    Each row carries the site of its stream, found from its wiring tag in *site_of_wiring*
+    (``""`` for a stream outside a multi-site launch), as the live tail's rows do.
 
     ``query`` returns decoded values and drops ``channel_id``/``unit``;
     ``window`` delivers the history prefill in the same shape ``live`` uses so
@@ -502,6 +505,7 @@ def _history_to_wire_batch(
     def _col(name: str, default: object) -> list:
         return table.column(name).to_pylist() if name in names else [default] * n
 
+    wiring = _col("wiring", "")
     return pa.record_batch(
         {
             "channel_id": [channel_id] * n,
@@ -513,8 +517,8 @@ def _history_to_wire_batch(
             "sample_interval": _col("sample_interval", None),
             "session_id": _col("session_id", None),
             "sample_offset": _col("sample_offset", -1),
-            "wiring": _col("wiring", ""),
-            "site": [site or ""] * n,
+            "wiring": wiring,
+            "site": [(site_of_wiring or {}).get(tag or "", "") for tag in wiring],
         },
         schema=sample_schema(),
     )
@@ -625,7 +629,10 @@ def window(
             if s is not None and q > high_water.get((s, w or ""), -1):
                 high_water[(s, w or "")] = q
 
-    hist_batch = _history_to_wire_batch(full_name, history, site)
+    site_of_wiring = {
+        d.stream_key.tag: d.site for d in client.channels() if d.channel_id == full_name
+    }
+    hist_batch = _history_to_wire_batch(full_name, history, site_of_wiring)
     if hist_batch is not None:
         callback(hist_batch)
 

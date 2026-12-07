@@ -3,8 +3,6 @@ and the asking run as sole judge of the offers made to it."""
 
 from __future__ import annotations
 
-import io
-import os
 import threading
 import time
 import uuid
@@ -13,7 +11,11 @@ from typing import Any, Literal
 from unittest.mock import MagicMock
 
 import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
+from testerkit.api.app import create_api_router
+from testerkit.data.event_store import EventStore
 from testerkit.data.events import DialogAnswer, DialogAnswerOffered, DialogOpened, DialogResponded
 from testerkit.execution._state import set_current_site_name, set_session_scope
 from testerkit.models.test_config import PromptConfig
@@ -33,8 +35,11 @@ class FakeStore:
     def __init__(self) -> None:
         self.callbacks: list[Any] = []
 
-    def on_event(self, callback: Any, *, event_type: str, session_id: Any) -> Any:
+    def on_event(
+        self, callback: Any, *, event_type: str, session_id: Any, since: Any = None
+    ) -> Any:
         assert event_type == "dialog.answer_offered"  # the subscription is narrowed by type
+        assert since is not None  # and replays only from when the question was asked
         self.callbacks.append(callback)
         return lambda: self.callbacks.remove(callback)
 
@@ -169,14 +174,16 @@ def test_a_multi_site_question_is_titled_with_its_site(relay: Any) -> None:
     assert _emitted(relay.scope, DialogOpened)[0].title == "Site B"
 
 
-def test_a_run_started_by_hand_with_no_terminal_does_not_wait_for_nobody(
-    relay: Any, monkeypatch: pytest.MonkeyPatch
+def test_a_run_started_by_hand_with_no_terminal_publishes_its_question_and_waits(
+    relay: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from testerkit.prompts.core import PromptUnavailableError
-
-    monkeypatch.delenv("_TESTERKIT_SESSION_ID")
-    with pytest.raises(PromptUnavailableError, match="nobody is set to answer"):
-        ask(PromptConfig(message="Go?"))
+    monkeypatch.delenv("_TESTERKIT_SESSION_ID")  # no launcher started it
+    _offer_when_asked(relay, (DialogAnswer(confirmed=True), "operator"))
+    assert ask(PromptConfig(message="Go?")) is True
+    (opened,) = _emitted(relay.scope, DialogOpened)
+    printed = capsys.readouterr().out
+    assert "Go?" in printed and f"testerkit dialogs answer {opened.dialog_id}" in printed
+    assert printed.strip().count("\n") == 0, "one line names the question and how to answer"
 
 
 def test_without_a_terminal_or_a_session_a_prompt_cannot_be_asked(
@@ -187,34 +194,19 @@ def test_without_a_terminal_or_a_session_a_prompt_cannot_be_asked(
     monkeypatch.delenv("TESTERKIT_AUTO_CONFIRM", raising=False)
     monkeypatch.setattr("testerkit.prompts.core.relay_target", lambda _scope: None)
     monkeypatch.setattr("sys.stdin", SimpleNamespace(isatty=lambda: False))
-    with pytest.raises(PromptUnavailableError, match="no terminal on stdin"):
+    with pytest.raises(PromptUnavailableError, match="no session to publish"):
         ask(PromptConfig(message="Go?"))
 
 
-class _PipeStdin(io.TextIOWrapper):
-    def isatty(self) -> bool:  # a terminal that is really a pipe we write to
-        return True
-
-
-@pytest.fixture()
-def keyboard(monkeypatch: pytest.MonkeyPatch) -> Any:
-    read_fd, write_fd = os.pipe()
-    stdin = _PipeStdin(os.fdopen(read_fd, "rb"))
-    monkeypatch.setattr("sys.stdin", stdin)
-    yield write_fd
-    os.close(write_fd)
-    stdin.close()
-
-
-def test_the_terminal_and_an_offer_race_and_the_keyboard_can_win(relay: Any, keyboard: int) -> None:
-    os.write(keyboard, b"2\n")
+def test_the_terminal_and_an_offer_race_and_the_keyboard_can_win(relay: Any, terminal: Any) -> None:
+    terminal.type("2\n")
     config = PromptConfig(message="Which?", prompt_type="choice", choices=["a", "b"])
     assert ask(config) == "b"
     (responded,) = _emitted(relay.scope, DialogResponded)
     assert (responded.response_type, responded.choice) == ("answered", 1)
 
 
-def test_the_terminal_and_an_offer_race_and_an_offer_can_win(relay: Any, keyboard: int) -> None:
+def test_the_terminal_and_an_offer_race_and_an_offer_can_win(relay: Any, terminal: Any) -> None:
     _offer_when_asked(relay, (DialogAnswer(choice=0), "operator"))
     config = PromptConfig(message="Which?", prompt_type="choice", choices=["a", "b"])
     assert ask(config) == "a"
@@ -276,3 +268,79 @@ class TestOpenDialogs:
         assert {str(d.id) for d in state.open()} == {a, b}
         assert [str(d.id) for d in state.open(session_id=sb)] == [b]
         assert [str(d.id) for d in state.open(run_id=run)] == [a]
+
+
+# The keyboard: a thread reads typed lines into a queue (Y218 (114)).
+
+
+def test_two_lines_typed_at_once_answer_two_prompts(relay: Any, terminal: Any) -> None:
+    """A scanner or a paste sends both lines together; the second is not stranded."""
+    terminal.type("LOT-1\nLOT-2\n")
+    assert ask(PromptConfig(message="Lot?", prompt_type="text")) == "LOT-1"
+    assert ask(PromptConfig(message="Lot?", prompt_type="text")) == "LOT-2"
+
+
+def test_a_timeout_ends_a_terminal_prompt(relay: Any, terminal: Any) -> None:
+    with pytest.raises(PromptCancelledError, match="timed out"):
+        ask(PromptConfig(message="Go?", timeout_seconds=1))
+    (responded,) = _emitted(relay.scope, DialogResponded)
+    assert responded.response_type == "timed_out"
+
+
+def test_an_offer_wins_over_an_idle_keyboard_at_once(relay: Any, terminal: Any) -> None:
+    _offer_when_asked(relay, (DialogAnswer(value="from-ui"), "operator"))
+    started = time.monotonic()
+    assert ask(PromptConfig(message="Lot?", prompt_type="text")) == "from-ui"
+    assert time.monotonic() - started < 5, "the wait ended on the offer, not on a poll or a key"
+
+
+def test_an_invalid_offer_is_refused_by_the_shared_check_and_by_the_run() -> None:
+    from testerkit.prompts.relay import answer_problem
+
+    nothing = DialogAnswer()
+    assert answer_problem("confirm", nothing) is not None
+    assert answer_problem("confirm", DialogAnswer(confirmed=True)) is None
+    assert answer_problem("choice", DialogAnswer(choice=2), choices=["a", "b"]) is not None
+    assert answer_problem("choice", DialogAnswer(choice=1), choices=["a", "b"]) is None
+    assert answer_problem("input", DialogAnswer(value="x"), input_type="number") is not None
+    assert answer_problem("input", DialogAnswer(value="4"), input_type="number") is None
+    assert answer_problem("input", nothing, input_type="text") is not None
+    assert answer_problem("choice", DialogAnswer(cancelled=True), choices=[]) is None
+
+
+def test_a_run_end_that_arrives_first_still_closes_the_question() -> None:
+    state = OpenDialogs()
+    dialog, session, run = (str(uuid.uuid4()) for _ in range(3))
+    state.apply(_event("run.ended", run_id=run, session_id=session))
+    state.apply(_opened(dialog, session, run))
+    assert state.open() == []
+
+
+def test_the_http_routes_list_get_refuse_and_offer() -> None:
+    """The routes against a question in the project's event log (no run needed)."""
+    store = EventStore.get_shared()
+    session, dialog_id = uuid.uuid4(), uuid.uuid4()
+    store.emit(
+        DialogOpened(
+            session_id=session,
+            dialog_id=dialog_id,
+            dialog_type="choice",
+            title="Select",
+            message="Which?",
+            choices=["a", "b"],
+        )
+    )
+    store.flush()
+    app = FastAPI()
+    app.include_router(create_api_router())
+    client = TestClient(app)
+    listed = client.get("/api/dialogs", params={"session_id": str(session)}).json()
+    assert [d["id"] for d in listed["dialogs"]] == [str(dialog_id)]
+    assert client.get(f"/api/dialogs/{dialog_id}").json()["choices"] == ["a", "b"]
+    assert client.get(f"/api/dialogs/{uuid.uuid4()}").status_code == 404
+    url = f"/api/dialogs/{dialog_id}/respond"
+    refused = client.post(url, json={"choice": 5})
+    assert refused.status_code == 422 and "choice index" in refused.json()["detail"]
+    assert client.post(url, json={"choice": 1}).json() == {"status": "offered"}
+    offers = store.events(session_id=session, event_type="dialog.answer_offered")
+    assert [o["answer"]["choice"] for o in offers] == [1]

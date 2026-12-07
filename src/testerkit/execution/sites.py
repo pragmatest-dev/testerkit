@@ -103,6 +103,15 @@ def _build_resolved_site(
     )
 
 
+def site_label(name: str | None, index: int | None) -> str:
+    """How a site is named wherever it must match: its fixture name, else its index.
+
+    The one rule for a run's site (the live page) and a stream's site (channel identity):
+    renaming a site starts a new stream, since the label is part of the stream's identity.
+    """
+    return name or str(index or 0)
+
+
 def format_known_sites(sites: list[ResolvedSite]) -> str:
     """Format a fixture's site list for "known sites" error messages.
 

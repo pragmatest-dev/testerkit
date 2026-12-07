@@ -980,12 +980,7 @@ def _sparse_definition_data(
     """
     own: dict[str, Any] = read_yaml(target_file) if target_file.exists() else {}
     if inherited is None:
-        raise ConfigError(
-            file=target_file,
-            field="base",
-            problem=f"base {own.get('base') or new.get('base')!r} not found",
-            fix="name an existing definition in `base:`, or remove it",
-        )
+        raise _base_not_found(target_file, own.get("base") or new.get("base"))
     base_data = inherited.model_dump(exclude_none=True, exclude=exclude)
     for key, value in new.items():
         if key in keyed_maps:
@@ -1085,8 +1080,18 @@ def _write_differences(
                 doc[name] = None
             else:
                 del doc[name]
-        elif keyed or key is None:
-            doc[name] = None
+        elif inherited:
+            doc[name] = None  # the file does not state it, but the base does: null removes it
+
+
+def _base_not_found(path: Path, base_ref: object) -> ConfigError:
+    """The error for a file whose ``base:`` names no definition."""
+    return ConfigError(
+        file=path,
+        field="base",
+        problem=f"base {base_ref!r} not found",
+        fix="name an existing definition in `base:`, or remove it",
+    )
 
 
 def _base_facts(
@@ -1097,12 +1102,7 @@ def _base_facts(
         return None
     base = load_base(str(base_ref))
     if base is None:
-        raise ConfigError(
-            file=path,
-            field="base",
-            problem=f"base {base_ref!r} not found",
-            fix="name an existing definition in `base:`, or remove it",
-        )
+        raise _base_not_found(path, base_ref)
     return _definition_facts(base)
 
 

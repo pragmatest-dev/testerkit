@@ -549,6 +549,7 @@ Emitted when an operator dialog is shown, pausing test execution.
 | `choices` | `list[str] \| None` | `None` |
 | `input_type` | `str \| None` | `None` |
 | `agent_answers_allowed` | `bool \| None` | `None` |
+| `suggestions` | `list[str] \| None` | `None` |
 
 ### `dialog.answer_offered` — `DialogAnswerOffered`
 

@@ -13,8 +13,9 @@ from uuid import uuid4
 import pyarrow as pa
 
 import testerkit.channels as channels
-from testerkit.channels import _dedup_against_history
-from testerkit.data.channels.models import ChannelSample
+from testerkit.channels import _dedup_against_history, _history_to_wire_batch
+from testerkit.data._duckdb_flight_server import _SubscriberBuffer
+from testerkit.data.channels.models import ChannelSample, stream_key
 from testerkit.data.channels.store import ChannelStore
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.models.data_options import ChannelOptions
@@ -309,7 +310,6 @@ def _site_producer(site: str) -> ChannelStore:
 def test_the_gauge_keeps_the_newest_batch_of_each_stream() -> None:
     """Y218 (106): conflation is per stream, not per name — a name read through two wirings
     or sites keeps one newest batch for each."""
-    from testerkit.data._duckdb_flight_server import _SubscriberBuffer
     from testerkit.data.channels.models import samples_to_batch
 
     def batch(wiring: str, value: float) -> pa.RecordBatch:
@@ -384,3 +384,13 @@ def test_latest_and_window_narrow_by_site_and_by_wiring() -> None:
     assert {s.site for s in seen} == {"right"}
     assert sorted(v for b in windowed for v in b.column("value").to_pylist()) == ["1.0", "3.0"]
     assert [v for b in pinned for v in b.column("value").to_pylist()] == ["5.0"]
+
+
+def test_window_history_rows_carry_the_site_of_their_own_stream() -> None:
+    """The history prefill names each row's site from its wiring tag, not from the filter."""
+    left = stream_key("v", "dmm", "", "TP1", "left").tag
+    right = stream_key("v", "dmm", "", "TP1", "right").tag
+    table = pa.table({"value": [1.0, 2.0, 3.0], "wiring": [left, right, ""]})
+    batch = _history_to_wire_batch("v", table, {left: "left", right: "right"})
+    assert batch is not None
+    assert batch.column("site").to_pylist() == ["left", "right", ""]

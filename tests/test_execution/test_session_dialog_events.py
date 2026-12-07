@@ -88,11 +88,10 @@ def test_nothing_is_emitted_without_a_session(monkeypatch: pytest.MonkeyPatch) -
 
 
 def test_the_terminal_path_records_both_events(
-    session_log: Any, monkeypatch: pytest.MonkeyPatch
+    session_log: Any, monkeypatch: pytest.MonkeyPatch, terminal: Any
 ) -> None:
     monkeypatch.delenv("TESTERKIT_AUTO_CONFIRM", raising=False)
-    monkeypatch.setattr("sys.stdin", SimpleNamespace(isatty=lambda: True))
-    monkeypatch.setattr("builtins.input", lambda _prompt="": "LOT-3")
+    terminal.type("LOT-3\n")
     assert ask(PromptConfig(message="Lot?", prompt_type="text")) == "LOT-3"
     opened, responded = _emitted(session_log)
     assert opened.dialog_type == "input" and opened.message == "Lot?"
@@ -101,11 +100,10 @@ def test_the_terminal_path_records_both_events(
 
 
 def test_the_terminal_choice_records_the_index(
-    session_log: Any, monkeypatch: pytest.MonkeyPatch
+    session_log: Any, monkeypatch: pytest.MonkeyPatch, terminal: Any
 ) -> None:
     monkeypatch.delenv("TESTERKIT_AUTO_CONFIRM", raising=False)
-    monkeypatch.setattr("sys.stdin", SimpleNamespace(isatty=lambda: True))
-    monkeypatch.setattr("builtins.input", lambda _prompt="": "2")
+    terminal.type("2\n")
     config = PromptConfig(message="Which?", prompt_type="choice", choices=["a", "b"])
     assert ask(config) == "b"
     assert _emitted(session_log)[1].choice == 1

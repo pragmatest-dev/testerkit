@@ -208,7 +208,7 @@ async def live_page(launch_id: str, site: str = ""):
             if state["table"] is None:
                 state["multi"] = multi
                 sites_holder.clear()
-                columns = _SITE_COLUMNS if multi else _SITE_COLUMNS[1:]
+                columns = [c for c in _SITE_COLUMNS if multi or c["name"] != "site"]
                 with sites_holder:
                     table = data_table(
                         columns=columns,

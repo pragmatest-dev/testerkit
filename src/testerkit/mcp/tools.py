@@ -44,6 +44,7 @@ from testerkit.api.responses import (
     definition_response,
     with_id,
 )
+from testerkit.api.run_status import run_status
 from testerkit.api.runner import get_runner, project_data_dir
 from testerkit.config_errors import ConfigError, did_you_mean
 from testerkit.data.channels.models import (
@@ -1157,16 +1158,22 @@ def dialogs_tool(
             return problem(400, f"dialogs action {action!r} needs dialog_id")
         if action == "get":
             return get_dialog(dialog_id, data_dir=data_dir).model_dump(mode="json")
-        return respond_to_dialog(
-            dialog_id, answer or DialogRespondRequest(), data_dir=data_dir
-        ).model_dump(mode="json")
+        if action == "respond":
+            return respond_to_dialog(
+                dialog_id, answer or DialogRespondRequest(), data_dir=data_dir
+            ).model_dump(mode="json")
+        return problem(400, f"Unknown dialogs action {action!r}")
     except DialogError as exc:
         return problem(exc.status, exc.detail)
 
 
-def run_status_tool(run_id: str) -> dict[str, Any]:
-    """Status of a run this process launched: the object ``GET /api/runs/{run_id}/status`` gives."""
-    status = get_runner().get_status(run_id)
+def run_status_tool(run_id: str, project: str | None = None) -> dict[str, Any]:
+    """Status of any run in the project, however it was started: the object
+    ``GET /api/runs/{run_id}/status`` gives."""
+    # A run this process launched that has not written its first event yet is in the launcher.
+    status = run_status(run_id, data_dir=_resolve_data_dir(project)) or get_runner().get_status(
+        run_id
+    )
     if status is None:
         return problem(404, f"Run '{run_id}' not found")
     return status.model_dump(mode="json")
