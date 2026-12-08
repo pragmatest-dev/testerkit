@@ -47,7 +47,7 @@ def _events(store: EventStore, run: UUID, kind: str) -> list[dict[str, Any]]:
     return store.events(run_id=run, event_type=kind, flush=False)
 
 
-def _outcome(value: Any) -> Outcome | None:
+def _recorded_outcome(value: Any) -> Outcome | None:
     """The outcome a run recorded; one this version does not know (a newer writer) reads as
     none rather than failing the poll."""
     try:
@@ -70,10 +70,10 @@ def run_status(run_id: str, *, data_dir: Path | None = None) -> RunStatus | None
     ``running`` until the run records its end, then ``ended`` with the run's own ``outcome``
     and ``message``. A run whose session was closed without one (its process is gone) reads
     ``ended`` as ``aborted``, the outcome the runs daemon's orphan sweep records for it.
-    ``progress_pct`` is the share of the run's planned steps
-    that have ended (100 once the run has ended); ``current_step`` is the step in flight, else the
-    last one that ended. A run that has not written its first event yet has no status here;
-    :func:`status_of_run` asks the launcher.
+    ``progress_pct`` is the share of the run's planned steps that have ended (100 once the run
+    has ended); ``current_step`` is the step in flight, else the last one that ended. A run
+    that has not written its first event yet has no status here; :func:`status_of_run` asks
+    the launcher.
     """
     try:
         run_uuid = UUID(run_id)
@@ -106,7 +106,7 @@ def run_status(run_id: str, *, data_dir: Path | None = None) -> RunStatus | None
         return RunStatus(
             run_id=run_id,
             status="ended",
-            outcome=_outcome(end.get("outcome")),
+            outcome=_recorded_outcome(end.get("outcome")),
             message=end.get("message"),
             started_at=started_at,
             ended_at=datetime.fromisoformat(str(end["occurred_at"])),
@@ -137,29 +137,14 @@ def run_status(run_id: str, *, data_dir: Path | None = None) -> RunStatus | None
 def status_of_run(
     run_id: str, *, launched: RunStatus | None, data_dir: Path | None = None
 ) -> RunStatus | None:
-    """The status of *run_id*: its event log first, then *launched*, what the launcher that
-    started it (``TestRunner.get_status``) knows, ``None`` for a run nothing here launched.
+    """The status of *run_id*: its own record in the event log, else *launched*, what the
+    launcher that started it (``TestRunner.get_status``) knows, ``None`` for a run nothing
+    here launched.
 
-    A launch whose first event has not landed is known to the launcher only. A launched
-    process that died before recording the run's end (anything but a normal pytest exit)
-    ends the run as ``aborted``, whatever the log (which cannot know) still says: the runs
-    daemon's orphan sweep records the same outcome for it. An exit that says only that the
-    unit failed (pytest's exit code 1) never overrides a log that still reads ``running``:
-    the run's own end, with its real outcome, is about to be recorded. ``None`` when neither
-    knows the run.
+    An outcome is never inferred from a launched process's exit (Y218 (123)): once the run
+    recorded anything, the answer is that record, including the runs daemon's orphan-sweep
+    ``aborted`` for a run whose process died. A launch that ended before any run started has
+    no outcome (no run exists) and a message giving the reason.
     """
     logged = run_status(run_id, data_dir=data_dir)
-    if logged is None:
-        return launched
-    if logged.status == "ended" or launched is None:
-        return logged
-    if launched.status == "ended" and launched.outcome is Outcome.ABORTED:
-        return logged.model_copy(
-            update={
-                "status": "ended",
-                "outcome": launched.outcome,
-                "message": launched.message,
-                "ended_at": launched.ended_at,
-            }
-        )
-    return logged
+    return logged if logged is not None else launched

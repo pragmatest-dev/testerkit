@@ -9,6 +9,7 @@ from typing import Any
 from fastapi.responses import Response, StreamingResponse
 from nicegui import app, ui
 
+from testerkit.config_errors import ConfigError
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.event_store import EventStore
 from testerkit.ui.shared.components import (
@@ -204,7 +205,7 @@ def files_page(
         _since = datetime.now(UTC)
         ui_subscribe(_event_store, _on_stream_started, event_type="file.started", since=_since)
         ui_subscribe(_event_store, _on_stream_ended, event_type="file.ended", since=_since)
-    except (OSError, RuntimeError):
+    except (ConfigError, OSError, RuntimeError):
         pass
 
     with page_layout():

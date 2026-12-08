@@ -840,6 +840,20 @@ def stat_card(value: str, label: str, color_class: str = "text-slate-700") -> No
         ui.label(label).classes("text-sm text-slate-500")
 
 
+class _PageShell(ui.column):
+    """The page shell. A ``testerkit.yaml`` that does not load, found while the page is built
+    inside it, ends the page with the definition-error card (file, problem, fix) instead of a
+    traceback."""
+
+    def __exit__(self, exc_type, exc, tb):  # type: ignore[no-untyped-def]
+        super().__exit__(exc_type, exc, tb)
+        if isinstance(exc, ConfigError):
+            with self:
+                render_definition_error(exc)
+            return True
+        return None
+
+
 def page_layout(*, padding: str = "p-6", gap: str = "gap-4"):
     """TesterKit design-system page shell — viewport-bound flex column.
 
@@ -860,7 +874,7 @@ def page_layout(*, padding: str = "p-6", gap: str = "gap-4"):
                 # banner, tabs, data_table, etc.
                 ...
     """
-    return ui.column().classes(f"testerkit-page {padding} {gap}")
+    return _PageShell().classes(f"testerkit-page {padding} {gap}")
 
 
 def info_field_link(label: str, value: str | None, base_path: str) -> None:

@@ -359,6 +359,9 @@ def test_a_run_at_a_real_terminal_shows_its_question_and_takes_typed_answers_wit
             what="both",
         )
         os.write(master, b"\n")  # a stray Enter, while nothing is asked
+        # A reader left running polls every 0.1 s: hold the release long enough that it would
+        # have taken the Enter (the test below then confirms the unseen prompt and fails).
+        time.sleep(0.6)
         (project.path / "release").write_text("go")
         result = run.finish()
     finally:
@@ -496,3 +499,45 @@ def test_in_ci_a_prompt_inside_a_test_stops_the_whole_run(
     assert ended["outcome"] == "terminated"
     assert "TESTERKIT_AUTO_CONFIRM" in ended["message"]
     assert _events_now(session, "dialog.opened") == [], "nothing was published, nothing waited"
+
+
+@pytest.mark.parametrize("phase", ["setup", "teardown"])
+def test_in_ci_a_prompt_in_a_fixture_stops_the_whole_run(
+    project: pytest.Pytester, monkeypatch: pytest.MonkeyPatch, phase: str
+) -> None:
+    """Y218 (121) wherever it is asked: a prompt in a fixture's setup or teardown stops the run
+    as one in the test body does: no later test runs, the run is terminated, and its message
+    names TESTERKIT_AUTO_CONFIRM."""
+    monkeypatch.setenv("CI", "true")
+    session = _launched(monkeypatch)
+    asks = "number('Insert the unit')"
+    (project.path / "test_x.py").write_text(
+        _HEADER
+        + textwrap.dedent(
+            f"""
+            import pytest
+
+            @pytest.fixture
+            def unit():
+                {asks if phase == "setup" else "pass"}
+                yield
+                {asks if phase == "teardown" else "pass"}
+
+            def test_uses_the_unit(context, unit):
+                pass
+
+            def test_after(context):
+                Path("after").write_text("ran")
+            """
+        )
+    )
+    run = _Run(project, *_args())
+    try:
+        result = run.finish()
+    finally:
+        run.kill()
+    printed = result.stdout.str()
+    assert not (project.path / "after").exists(), printed
+    (ended,) = _events(session, "run.ended")
+    assert ended["outcome"] == "terminated", printed
+    assert "TESTERKIT_AUTO_CONFIRM" in ended["message"]

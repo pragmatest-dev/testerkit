@@ -7,6 +7,7 @@ from typing import Any
 
 from nicegui import ui
 
+from testerkit.config_errors import ConfigError
 from testerkit.data.channels.models import ChannelWithRecent, WiringFilter
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.event_store import EventStore
@@ -292,7 +293,7 @@ def channels_page(
                 refresh,
                 drawn_at=drawn_at,
             )
-        except (OSError, RuntimeError):
+        except (ConfigError, OSError, RuntimeError):
             # Fall back to the polling timer if events are unavailable
             # (e.g. tests that don't run a daemon). Same cadence the
             # page used historically.

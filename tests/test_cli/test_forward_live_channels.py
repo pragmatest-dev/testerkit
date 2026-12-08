@@ -19,7 +19,12 @@ from pydantic import ValidationError
 
 from testerkit.cli import forward_cmd
 from testerkit.cli.forward_cmd import ChannelsLivePusher, LiveChannelsSettings
-from testerkit.data.channels.models import ChannelSample, sample_schema, samples_to_batch
+from testerkit.data.channels.models import (
+    ChannelSample,
+    sample_schema,
+    samples_to_batch,
+    wiring_tag,
+)
 from testerkit.data.live_channels import (
     MAX_BODY_BYTES,
     MAX_CHUNK_BYTES,
@@ -29,13 +34,19 @@ from testerkit.data.live_channels import (
     LiveChannelDescriptor,
     LiveChannelsPush,
     LiveChannelsResponse,
+    StreamId,
     descriptor_from_registry,
 )
 
 T0 = datetime(2026, 10, 3, 12, 0, tzinfo=UTC)
+# The registry rows below are wired through an instrument role "dmm": the stream's tag.
+_WIRING = wiring_tag("dmm", None, None) or ""
+_KEY: StreamId = ("ch0", "s1", _WIRING)
 CHANNEL_FIELDS = {
     "channel_id",
     "session_id",
+    "wiring",
+    "site",
     "value_type",
     "unit",
     "hostname",
@@ -48,6 +59,8 @@ CHANNEL_FIELDS = {
 CHUNK_FIELDS = {
     "channel_id",
     "session_id",
+    "wiring",
+    "site",
     "lo",
     "hi",
     "sample_offset",
@@ -82,12 +95,14 @@ class FakeServer:
         self.pushes.append(push)
         return LiveChannelsResponse(written=push.docs, chunks=len(push.chunks))
 
-    def offsets(self, channel: str = "ch0", session: str = "s1") -> list[int]:
+    def offsets(
+        self, channel: str = "ch0", session: str = "s1", wiring: str = _WIRING
+    ) -> list[int]:
         return [
             o
             for p in self.pushes
             for c in p.chunks
-            if (c.channel_id, c.session_id) == (channel, session)
+            if (c.channel_id, c.session_id, c.wiring) == (channel, session, wiring)
             for o in c.sample_offset
         ]
 
@@ -121,7 +136,8 @@ def _batch(
     channel: str = "ch0",
     session: str | None = "s1",
     value: Any = None,
-    wiring: str = "",
+    wiring: str = _WIRING,
+    site: str = "",
 ) -> pa.RecordBatch:
     samples = [
         ChannelSample(
@@ -137,7 +153,7 @@ def _batch(
         )
         for i in offsets
     ]
-    return samples_to_batch(samples, wiring)
+    return samples_to_batch(samples, wiring, site)
 
 
 def _pusher(
@@ -145,7 +161,7 @@ def _pusher(
     clock: FakeClock,
     *,
     rows: list[dict[str, Any]] | None = None,
-    attributes: dict[str, dict[str, Any]] | None = None,
+    attributes: dict[tuple[str, str], dict[str, Any]] | None = None,
     **settings: Any,
 ) -> ChannelsLivePusher:
     # linger 0 unless a test says otherwise: the production default (1 s) would hide the
@@ -172,7 +188,7 @@ def _http_error(code: int) -> urllib.error.HTTPError:
 def test_a_chunk_is_the_batch_columns_exactly() -> None:
     batch = _batch(range(10, 16))
     outbox = ChannelsOutbox()
-    assert outbox.add_batch(batch, {("ch0", "s1"): _descriptor()}) == set()
+    assert outbox.add_batch(batch, {_KEY: _descriptor()}) == set()
     ((push, count),) = outbox.pushes()
     assert count == 2  # descriptor + chunk
 
@@ -192,7 +208,9 @@ def test_a_chunk_is_the_batch_columns_exactly() -> None:
     assert chunk.channel_id == "ch0" and chunk.session_id == "s1"
 
     body = json.loads(push.body())
-    assert set(body) == {"v", "channels", "chunks", "gaps"} and body["v"] == 1
+    assert (
+        set(body) == {"v", "channels", "chunks", "gaps"} and body["v"] == 2
+    )  # (124) bumped the wire
     assert set(body["chunks"][0]) == CHUNK_FIELDS
     assert set(body["channels"][0]) == CHANNEL_FIELDS
     assert body["chunks"][0]["value"] == local["value"]  # the local JSON text, untouched
@@ -204,6 +222,8 @@ def test_the_descriptor_carries_the_registry_columns_and_the_channel_attributes(
     assert desc.model_dump() == {
         "channel_id": "ch0",
         "session_id": "s1",
+        "wiring": _WIRING,
+        "site": "",
         "value_type": "scalar:float",
         "unit": None,
         "hostname": "bench-1",
@@ -218,7 +238,7 @@ def test_the_descriptor_carries_the_registry_columns_and_the_channel_attributes(
 
 def test_wire_models_forbid_extra_fields_and_malformed_chunks() -> None:
     good = ChannelsOutbox()
-    good.add_batch(_batch(range(3)), {("ch0", "s1"): _descriptor()})
+    good.add_batch(_batch(range(3)), {_KEY: _descriptor()})
     push = good.pushes()[0][0]
     with pytest.raises(ValidationError):
         LiveChannelsPush.model_validate({**push.model_dump(), "extra": 1})
@@ -252,7 +272,7 @@ def test_an_offset_jump_within_a_channel_session_is_sent_as_a_gap() -> None:
 
 def test_a_replayed_offset_is_not_sent_twice() -> None:
     outbox = ChannelsOutbox()
-    descs = {("ch0", "s1"): _descriptor()}
+    descs = {_KEY: _descriptor()}
     outbox.add_batch(_batch(range(0, 4)), descs)
     outbox.add_batch(_batch(range(2, 6)), descs)
     ((push, _),) = outbox.pushes()
@@ -265,7 +285,7 @@ def test_a_replayed_offset_is_not_sent_twice() -> None:
 
 def test_the_descriptor_is_sent_once_and_again_on_change() -> None:
     outbox = ChannelsOutbox()
-    key = ("ch0", "s1")
+    key = _KEY
     outbox.add_batch(_batch(range(0, 2)), {key: _descriptor()})
     outbox.add_batch(_batch(range(2, 4)), {key: _descriptor()})
     ((push, _),) = outbox.pushes()
@@ -282,7 +302,7 @@ def test_the_descriptor_is_sent_once_and_again_on_change() -> None:
 def test_a_batch_without_a_descriptor_adds_nothing_and_names_the_missing_key() -> None:
     outbox = ChannelsOutbox()
     missing = outbox.add_batch(_batch(range(3)), {})
-    assert missing == {("ch0", "s1")}
+    assert missing == {_KEY}
     assert len(outbox) == 0
 
 
@@ -291,9 +311,9 @@ def test_an_unknown_channel_session_refreshes_the_registry_and_attaches_attribut
     reads: list[int] = []
     rows = [_registry_row()]
 
-    def registry() -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
+    def registry() -> tuple[list[dict[str, Any]], dict[tuple[str, str], dict[str, Any]]]:
         reads.append(1)
-        return rows, {"ch0": {"gain": 2}}
+        return rows, {("ch0", _WIRING): {"gain": 2}}
 
     pusher = ChannelsLivePusher(
         server,
@@ -355,7 +375,7 @@ def test_arrivals_during_an_in_flight_send_coalesce_into_one_follow_up() -> None
 def test_chunks_respect_the_byte_cap_with_the_exact_encoding() -> None:
     cap = 4096
     outbox = ChannelsOutbox(chunk_max_bytes=cap)
-    outbox.add_batch(_batch(range(0, 300)), {("ch0", "s1"): _descriptor()})
+    outbox.add_batch(_batch(range(0, 300)), {_KEY: _descriptor()})
     ((push, _),) = outbox.pushes()
     assert len(push.chunks) > 1
     for chunk in push.chunks:
@@ -367,7 +387,7 @@ def test_chunks_respect_the_byte_cap_with_the_exact_encoding() -> None:
 
 def test_one_sample_bigger_than_the_cap_goes_out_alone() -> None:
     outbox = ChannelsOutbox(chunk_max_bytes=1000)
-    outbox.add_batch(_batch(range(0, 3), value="x" * 5000), {("ch0", "s1"): _descriptor()})
+    outbox.add_batch(_batch(range(0, 3), value="x" * 5000), {_KEY: _descriptor()})
     ((push, _),) = outbox.pushes()
     assert [c.sample_offset for c in push.chunks] == [[0], [1], [2]]
 
@@ -375,7 +395,7 @@ def test_one_sample_bigger_than_the_cap_goes_out_alone() -> None:
 def test_requests_split_at_the_doc_cap_and_the_body_cap() -> None:
     assert (MAX_DOCS_PER_PUSH, MAX_BODY_BYTES, MAX_CHUNK_BYTES) == (400, 4 << 20, 512 << 10)
     outbox = ChannelsOutbox(chunk_max_bytes=2048)
-    descs = {("ch0", "s1"): _descriptor()}
+    descs = {_KEY: _descriptor()}
     outbox.add_batch(_batch(range(0, 200)), descs)
     total = len(outbox)
     parts = outbox.pushes(max_docs=4)
@@ -396,7 +416,7 @@ def test_requests_split_at_the_doc_cap_and_the_body_cap() -> None:
 
 def test_the_default_doc_cap_is_the_servers() -> None:
     outbox = ChannelsOutbox(chunk_max_bytes=600)
-    outbox.add_batch(_batch(range(0, 1500)), {("ch0", "s1"): _descriptor()})
+    outbox.add_batch(_batch(range(0, 1500)), {_KEY: _descriptor()})
     parts = outbox.pushes()
     assert len(parts) > 1 and all(p.docs <= 400 for p, _ in parts)
 
@@ -463,7 +483,7 @@ def test_overflow_turns_new_samples_into_a_gap_and_counts_them(
     server = FakeServer()
     clock = FakeClock()
     one_row = ChannelsOutbox()
-    one_row.add_batch(_batch(range(1)), {("ch0", "s1"): _descriptor()})
+    one_row.add_batch(_batch(range(1)), {_KEY: _descriptor()})
     budget = one_row.buffered_bytes * 3  # room for ~3 samples
     pusher = _pusher(server, clock, max_buffer_bytes=budget, linger_ms=1000)
     pusher.on_batch(_batch(range(0, 8)))
@@ -482,21 +502,66 @@ def test_overflow_turns_new_samples_into_a_gap_and_counts_them(
 # --- streams ------------------------------------------------------------------
 
 
-def test_two_wirings_of_one_name_each_count_from_zero_without_loss_or_gaps() -> None:
-    """Each stream (name + wiring) counts its own offsets: interleaved batches of two
-    wirings drop no row and invent no gap (Y218 (90))."""
+def test_two_streams_of_one_name_are_two_descriptors_chunks_and_gaps() -> None:
+    """Y218 (90), (124): each stream (name + wiring) counts its own offsets, has its own
+    descriptor, chunks and gaps, and every document names its wiring and site."""
     outbox = ChannelsOutbox()
-    descriptors = {("ch0", "s1"): _descriptor()}
+    a = _descriptor(instrument_channel="1", uut_pin="TP_A", site="1")
+    b = _descriptor(instrument_channel="2", uut_pin="TP_B", site="2")
+    assert a.wiring != b.wiring and (a.site, b.site) == ("1", "2")
+    descriptors = {a.key: a, b.key: b}
     for lo in (0, 3):
-        for wiring in ("aaaa1111", "bbbb2222"):
-            assert outbox.add_batch(_batch(range(lo, lo + 3), wiring=wiring), descriptors) == set()
+        for d in (a, b):
+            batch = _batch(range(lo, lo + 3), wiring=d.wiring, site=d.site)
+            assert outbox.add_batch(batch, descriptors) == set()
     pushes = [push for push, _ in outbox.pushes()]
     assert sum(push.rows for push in pushes) == 12
     assert [gap for push in pushes for gap in push.gaps] == []
+    assert sorted((d.wiring, d.site) for p in pushes for d in p.channels) == sorted(
+        [(a.wiring, "1"), (b.wiring, "2")]
+    )
+    assert sorted((c.wiring, c.site, c.lo, c.hi) for p in pushes for c in p.chunks) == sorted(
+        [(a.wiring, "1", 0, 5), (b.wiring, "2", 0, 5)]
+    )
     # A replay is judged per stream: stream A's offsets 0..5 are owed, B's too.
     before = sum(push.rows for push in pushes)
-    outbox.add_batch(_batch(range(0, 3), wiring="aaaa1111"), descriptors)
+    outbox.add_batch(_batch(range(0, 3), wiring=a.wiring, site="1"), descriptors)
     assert sum(push.rows for push, _ in outbox.pushes()) == before
+    # A jump in one stream is that stream's gap alone, carrying its wiring and site.
+    outbox.add_batch(_batch(range(9, 10), wiring=b.wiring, site="2"), descriptors)
+    outbox.add_batch(_batch(range(6, 7), wiring=a.wiring, site="1"), descriptors)
+    gaps = [g for push, _ in outbox.pushes() for g in push.gaps]
+    assert [(g.wiring, g.site, g.lo, g.hi) for g in gaps] == [(b.wiring, "2", 6, 8)]
+
+
+def test_the_descriptor_wiring_and_site_are_what_the_local_batch_stamps() -> None:
+    row = _registry_row(instrument_channel="1", uut_pin="TP_A", site="3")
+    desc = descriptor_from_registry(row)
+    assert desc.site == "3"
+    assert desc.wiring == wiring_tag("dmm", "1", "TP_A", "3")
+    assert descriptor_from_registry({**row, "site": ""}).wiring == wiring_tag("dmm", "1", "TP_A")
+    unwired = {**row, "instrument_role": "", "instrument_channel": None, "uut_pin": None}
+    assert descriptor_from_registry({**unwired, "site": ""}).wiring == ""
+
+
+def test_the_pusher_keys_descriptors_and_attributes_per_stream() -> None:
+    server = FakeServer()
+    one, two = (_registry_row(instrument_channel=str(n), site=str(n)) for n in (1, 2))
+    attributes: dict[tuple[str, str], dict[str, Any]] = {
+        ("ch0", wiring_tag("dmm", "1", "", "1") or ""): {"gain": 1},
+        ("ch0", wiring_tag("dmm", "2", "", "2") or ""): {"gain": 2},
+    }
+    pusher = _pusher(server, FakeClock(), rows=[one, two], attributes=attributes)
+    for n in (1, 2):
+        tag = wiring_tag("dmm", str(n), "", str(n)) or ""
+        pusher.on_batch(_batch(range(3), wiring=tag, site=str(n)))
+    pusher.tick()
+    sent = {(d.site, d.wiring): d.attributes for p in server.pushes for d in p.channels}
+    assert sent == {
+        ("1", wiring_tag("dmm", "1", "", "1")): {"gain": 1},
+        ("2", wiring_tag("dmm", "2", "", "2")): {"gain": 2},
+    }
+    assert {(c.site, c.wiring) for p in server.pushes for c in p.chunks} == set(sent)
 
 
 # --- sessions -----------------------------------------------------------------
@@ -518,7 +583,7 @@ def test_a_sample_without_a_session_is_skipped_never_sent_as_null(
             "sample_interval": [None] * 3,
             "session_id": ["s1", None, ""],
             "sample_offset": [0, 1, 2],
-            "wiring": [""] * 3,
+            "wiring": [_WIRING] * 3,
             "site": [""] * 3,
         },
         schema=sample_schema(),
@@ -610,7 +675,7 @@ def test_post_live_channels_hits_the_live_route(monkeypatch: pytest.MonkeyPatch)
 
     monkeypatch.setattr(forward_cmd.urllib.request, "urlopen", fake_urlopen)
     outbox = ChannelsOutbox()
-    outbox.add_batch(_batch(range(2)), {("ch0", "s1"): _descriptor()})
+    outbox.add_batch(_batch(range(2)), {_KEY: _descriptor()})
     push = outbox.pushes()[0][0]
     resp = forward_cmd._post_live_channels("https://srv/", "tok", push, timeout=5)
     assert seen["url"] == "https://srv/ingest/live/channels"

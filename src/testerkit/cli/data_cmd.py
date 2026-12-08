@@ -12,6 +12,7 @@ import click
 
 from testerkit.cli._common import _get_data_dir
 from testerkit.cli.root import main
+from testerkit.data.data_dir import global_data_dir
 from testerkit.data.schema_dispatch import SchemaVersionRefused, dispatch, stamp_from_arrow_metadata
 from testerkit.data.schema_versions import SchemaStore
 
@@ -187,21 +188,6 @@ def _copy_run_references(
     return n_chan, n_files
 
 
-def _global_data_dir() -> Path:
-    """Resolve the platformdirs global data directory.
-
-    Mirrors the fallback in testerkit.data.data_dir.resolve_data_dir but
-    ignores any project override — promote always targets the global
-    store regardless of where the current cwd points.
-    """
-    import os
-
-    import platformdirs
-
-    home = Path(os.environ.get("TESTERKIT_HOME", platformdirs.user_data_dir("testerkit")))
-    return home / "data"
-
-
 @data.command("promote")
 @click.option(
     "--include-starter",
@@ -251,7 +237,7 @@ def data_promote(include_starter: bool, dry_run: bool, with_events: bool) -> Non
         )
 
     src_data = (project_root / project.data_dir).resolve()
-    dst_data = _global_data_dir().resolve()
+    dst_data = global_data_dir().resolve()
     if src_data == dst_data:
         raise click.ClickException(
             f"Project data_dir resolves to the global store ({src_data}); nothing to promote."

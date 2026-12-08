@@ -1368,7 +1368,7 @@ Where a run stands, for any run in the project however it was started.
 
 #### `ActiveRun` {#model-activerun}
 
-Public summary of one tracked run: its :class:`RunStatus` (one vocabulary for a run everywhere) with the unit and station it was launched for.
+Public summary of one tracked run: its ``RunStatus`` (one vocabulary for a run everywhere, read from the run's own record) with the unit and station it was launched for.
 
 | Field | Type | Default |
 |---|---|---|
@@ -1453,7 +1453,7 @@ Request body for saving an entity via the unified save endpoint.
 
 | Field | Type | Default |
 |---|---|---|
-| `active_runs` | `list[dict[str, Any]]` | *required* |
+| `active_runs` | `list[ActiveRun]` | *required* |
 | `count` | `int` | *required* |
 
 #### `DialogsListResponse` {#model-dialogslistresponse}

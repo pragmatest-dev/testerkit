@@ -45,7 +45,7 @@ from testerkit.api.responses import (
     with_id,
 )
 from testerkit.api.run_status import status_of_run
-from testerkit.api.runner import get_runner, project_data_dir, served_project_root
+from testerkit.api.runner import get_runner, served_project_root
 from testerkit.config_errors import ConfigError, did_you_mean
 from testerkit.data.channels.models import (
     ChannelDescriptor,
@@ -57,6 +57,7 @@ from testerkit.data.channels.models import (
     WiringFilter,
     stream_key,
 )
+from testerkit.data.data_dir import project_data_dir
 from testerkit.data.models import ensure_utc
 from testerkit.matching.service import (
     MatchAllResponse,
@@ -347,7 +348,7 @@ def _request_not_valid(exc: ValidationError) -> dict[str, Any]:
     return RequestNotValidResponse.from_validation_errors(exc.errors()).model_dump(mode="json")
 
 
-def _definition_problem(exc: ConfigError) -> dict[str, Any]:
+def definition_problem(exc: ConfigError) -> dict[str, Any]:
     """A definition the tool needs did not load: the HTTP routes' 422 problem object."""
     return DefinitionProblemResponse.from_error(exc).body()
 
@@ -425,7 +426,7 @@ def _get_entity(entity_type: str, id: str, project: str) -> dict[str, Any]:
     try:
         result = handlers[entity_type](id, project)
     except ConfigError as exc:
-        return _definition_problem(exc)
+        return definition_problem(exc)
 
     # Every kind returns exactly the HTTP get body; errors pass through (Y173, Y144).
     return result
@@ -627,7 +628,7 @@ def _save_entity(
         try:
             check_asset_save(asset, project_root=get_project_root(project))
         except ConfigError as exc:
-            return _definition_problem(exc)
+            return definition_problem(exc)
         path = save_asset(asset, project_root=get_project_root(project))
         # An asset already on disk for this definition and serial is updated where it is.
         return {"success": True, "id": path.stem, "path": str(path)}
@@ -994,7 +995,7 @@ def discover_tool(protocols: list[str] | None = None) -> dict[str, Any]:
         }
 
     except ConfigError as exc:
-        return _definition_problem(exc)
+        return definition_problem(exc)
     except (ImportError, OSError, RuntimeError) as e:
         return problem(500, f"Discovery failed: {e}")
 
@@ -1025,7 +1026,7 @@ def match_tool(
             part_definition, station_definition, fixture_definition, requirements, project
         )
     except ConfigError as exc:
-        return _definition_problem(exc)
+        return definition_problem(exc)
 
 
 def match_report(part_id: str, station_id: str | None, project: str | None) -> dict[str, Any]:
@@ -1125,7 +1126,7 @@ async def run_tool(project: str, fields: dict[str, Any]) -> dict[str, Any]:
     try:
         launched = await get_runner().start(request, get_project_root(project))
     except ConfigError as exc:
-        return _definition_problem(exc)
+        return definition_problem(exc)
     except NotADirectoryError as exc:
         return problem(404, str(exc))
     return launched.model_dump(mode="json")
@@ -1173,7 +1174,7 @@ def run_status_tool(run_id: str, project: str | None = None) -> dict[str, Any]:
     try:
         data_dir = _resolve_data_dir(project)
     except ConfigError as exc:
-        return _definition_problem(exc)
+        return definition_problem(exc)
     status = status_of_run(run_id, launched=get_runner().get_status(run_id), data_dir=data_dir)
     if status is None:
         return problem(404, f"Run '{run_id}' not found")

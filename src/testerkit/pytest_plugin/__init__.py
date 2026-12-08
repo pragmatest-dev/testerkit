@@ -334,12 +334,13 @@ def _open_run(session: pytest.Session, get: Callable[[str], Any]) -> RunScope:
     themselves, or their definitions read directly when no test sets up).
     """
     from testerkit.data.data_dir import resolve_data_dir
-    from testerkit.pytest_plugin.hooks import _RUN_SCOPE_KEY
+    from testerkit.pytest_plugin.hooks import _RUN_SCOPE_KEY, _config_errors_as_usage
 
     meta = _build_run_metadata(session.config, get)
     data_dir = meta["data_dir"]
     if not data_dir:
-        data_dir = str(resolve_data_dir())
+        with _config_errors_as_usage():
+            data_dir = str(resolve_data_dir())
         meta["data_dir"] = data_dir
 
     # Session_id is minted by _open_session_for_pytest at sessionstart and stashed.

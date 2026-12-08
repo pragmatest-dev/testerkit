@@ -10,7 +10,7 @@ import pytest
 from nicegui import ui
 from nicegui.testing.user_simulation import user_simulation
 
-from testerkit.api.runner import project_data_dir
+from testerkit.data.data_dir import project_data_dir
 from testerkit.data.event_store import EventStore
 from testerkit.data.events import DialogOpened, DialogResponded
 from testerkit.ui.shared import dialogs as dialogs_module

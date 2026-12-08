@@ -379,7 +379,8 @@ def _config_errors_as_usage() -> Iterator[None]:
         yield
     except (ConfigError, UnansweredInCIError) as exc:
         # An unanswerable prompt in CI at session start: no run has begun, so it ends here
-        # with its message (it names TESTERKIT_AUTO_CONFIRM), as a prompt timeout would.
+        # with its message (it names TESTERKIT_AUTO_CONFIRM). A prompt stopped inside a test or a
+        # fixture ends the run through the run's own record instead (Y218 (121)).
         raise pytest.UsageError(str(exc)) from exc
 
 
@@ -2522,8 +2523,11 @@ def _start_item_step(
     )
 
 
-def _record_setup_failure_step(logger_inst: Any, item: pytest.Item, message: str | None) -> None:
-    """Give an item whose setup failed its own errored step record (it never reached the call)."""
+def _record_setup_failure_step(
+    logger_inst: Any, item: pytest.Item, message: str | None, outcome: Outcome = Outcome.ERRORED
+) -> None:
+    """Give an item whose setup failed its own step record carrying *outcome* (it never
+    reached the call)."""
     func = getattr(item, "function", None)
     func_name = _step_function_name(item, func, item.name)
     step_idx, _vec_idx, _inputs = _step_vector_for_item(item)
@@ -2533,7 +2537,7 @@ def _record_setup_failure_step(logger_inst: Any, item: pytest.Item, message: str
     )
     step = logger_inst.test_run.steps[-1]
     _keep_message(step, message)
-    step.outcome = escalate_outcome(step.outcome, Outcome.ERRORED)
+    step.outcome = escalate_outcome(step.outcome, outcome)
     logger_inst.end_step()
 
 
@@ -2778,13 +2782,22 @@ def pytest_runtest_makereport(item: pytest.Item, call: Any) -> Iterator[None]:
     exc_type = call.excinfo.type
     step = _find_step_for_item(logger_inst, item)
     message = _stated_reason(call.excinfo.value)
+    # A prompt stopped in a fixture (an operator Stop, a timeout, an unanswerable CI prompt)
+    # stops the whole run exactly as it does in the test body (Y218 (121)).
+    stopped = issubclass(exc_type, PromptCancelledError)
     if step is not None:
         _keep_message(step, message)
     elif not issubclass(exc_type, pytest.skip.Exception):
         # A setup error before the step opened: the item gets its own record carrying the
-        # reason; the run carries on, so its message stays empty.
-        _record_setup_failure_step(logger_inst, item, message)
-    if issubclass(exc_type, pytest.skip.Exception):
+        # reason; the run carries on (unless a prompt stopped it), so its message stays empty.
+        _record_setup_failure_step(
+            logger_inst, item, message, Outcome.TERMINATED if stopped else Outcome.ERRORED
+        )
+    if stopped:
+        new_outcome = Outcome.TERMINATED
+        logger_inst.record_run_message(exception_message(call.excinfo.value))
+        item.session.shouldstop = "the operator stopped the run at a prompt"
+    elif issubclass(exc_type, pytest.skip.Exception):
         # Setup-phase skip is a normal control-flow case (``skipif``,
         # session-scoped fixture skipping). Find the step opened for
         # this nodeid (if any) and stamp SKIPPED on it; otherwise let

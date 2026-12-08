@@ -43,19 +43,21 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
   open, so a test's own `input()` or `pdb` keeps its lines; every wait is bounded, so Ctrl-C works
   at a prompt on Windows too. Lines already typed when a prompt appears (a barcode scanner, a
   paste) are kept for a text, number or choice prompt, but a confirm discards them so a stray
-  Enter cannot confirm a prompt nobody saw, and a line typed for a question another answerer took
-  is discarded (Y218 (119)): lines finished while that question was open; a line the operator
-  finishes after the answer was taken counts as typed ahead, and on Windows (where the keyboard
-  is read one line at a time) the line in flight when a prompt closes is kept for the next
-  prompt. Ctrl-D at a prompt that offers can still be answered by an offer, and at a terminal
+  Enter cannot confirm a prompt nobody saw (Y218 (119)). From the moment another answerer (the
+  UI, MCP, HTTP or the CLI) takes a question, everything typed at the keyboard is discarded until
+  the next prompt appears, and the terminal says the question was answered elsewhere and the
+  typing was discarded; a question the keyboard answered itself still carries typed-ahead lines to
+  the next prompt (Y218 (125)). On Windows (where the keyboard is read one line at a time) the
+  line in flight when a prompt closes can still be taken by the test's own `input()` or debugger,
+  or kept for the next prompt. Ctrl-D at a prompt that offers can still be answered by an offer, and at a terminal
   the next prompt reads the keyboard again. An
   answer that does not fit the question is refused up front with one error over HTTP (422), MCP and
   the CLI.
 - Under `CI` (the standard environment variable, truthy) a prompt with no `timeout_seconds` and no
   `TESTERKIT_AUTO_CONFIRM` stand-in stops the whole run the way a prompt timeout does, wherever it
   is asked (Y218 (120), (121)): at session start (the built-in identity prompts and the fixture
-  choice) the run ends before any test, and inside a test the step is `terminated`, no later test
-  runs, nothing is retried, and the run's message names `TESTERKIT_AUTO_CONFIRM`. Set the switch,
+  choice) the run ends before any test, and inside a test or a fixture's setup or teardown the step
+  is `terminated`, no later test runs, nothing is retried, and the run's message names `TESTERKIT_AUTO_CONFIRM`. Set the switch,
   pass the identity flags and `--fixture`, or give the prompt a `timeout_seconds`. Every other run
   (an agent's shell, an IDE, a station, a launch) still publishes and waits.
 - `testerkit_run_status` and `GET /api/runs/{run_id}/status` answer for any run in the project
@@ -66,8 +68,11 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
   unit (ended, outcome `failed`) is no longer mixed with a run that could not finish (ended,
   outcome `errored`). A run whose process died without recording its end reads `ended` with outcome
   `aborted` (the outcome the runs daemon's orphan sweep records for it, within about half a
-  minute) instead of `running` forever; a launched process that exits with pytest's "tests failed"
-  code never overrides the run's own end. `testerkit_run_status`
+  minute) instead of `running` forever; a launched process's exit code never decides a run's
+  outcome (Y218 (123)): once the run recorded anything, its own record is the answer. A launch
+  that ended before any run started (a usage error, no tests collected) reads `ended` with no
+  outcome and a message such as "launch ended before a run started: pytest exit 4 (usage
+  error)". `testerkit_run_status`
   takes `project`; without it, over HTTP and MCP, the project the server was started in. A launcher
   record for a run that has not written its first event still answers.
 - `DialogOpened` gains an optional `suggestions` (Y218 (113)): the recent values for an input prompt.
@@ -102,7 +107,12 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
   folder, and a `testerkit.yaml` that does not load is an error, not a silent fallback. With no
   project found, or one that names no `data_dir:`, the global per-user folder still applies. When
   the project cannot be read the header bell says "Prompts unavailable: <error>" and tries again
-  after a short pause, so a fixed file recovers without a restart; the pages carry on.
+  after a short pause, so a fixed file recovers without a restart. A `testerkit.yaml` that does not load is one error
+  shape everywhere: the CLI prints it and exits 1, an MCP tool or HTTP route answers the 422
+  problem, and a page shows the error card naming the file, the problem and the fix (the live
+  updates of an open page are skipped with a log line). `server.url`, `files.backend`, the
+  `session:` options, `default_station` and retention ownership are read from `testerkit.yaml`
+  alone too, so a broken profile no longer silently sends artifacts to the local folder.
   `GET /api/runs/{run_id}/status`, `testerkit_run_status` and every other MCP tool read the same
   folder (a `testerkit.yaml` that does not load answers a 422 problem).
 - A dialog of an unnamed site in a multi-site launch is titled with its index ("Site 1"), as a
@@ -115,8 +125,9 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
   vocabulary for `GET /api/active`, the live page's launch stream and `TestRunner.list_active()`
   (`ActiveRun`, Y218 (122)): each entry carries `status`, `outcome`, `message`, `started_at`,
   `ended_at`, `progress_pct`, `current_step`, `uut_serial_number` and `station_definition`, and the
-  stream's `complete` event carries `status` `ended` with the launcher's `outcome`. A process that
-  died reads `aborted`; read `outcome` and `message`.
+  stream's `complete` event carries `status` `ended` with the run's own `outcome` and `message`
+  (Y218 (123)). A run whose process died reads `aborted` (the runs daemon's orphan sweep records
+  it); read `outcome` and `message`.
 - Workers of a launched multi-site run carry the launch session (Y218 (84), (97)): the orchestrator
   takes its session id from `_TESTERKIT_SESSION_ID`, so the live page shows each site's question
   (also one asked before its run exists), and **Answer** opens that site's question. (A fix: a
@@ -217,8 +228,12 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
     eight-character wiring tag, empty for an unwired stream), so `channels.window`'s history and live
     seam, the live feed's replay tracking and `testerkit forward`'s live outbox key by stream
     (session, wiring), and two wirings of one name drop no rows. `channels.live` and
-    `channels.latest` still deliver every wiring of the name together. The live push request does not
-    carry the wiring yet; the server adopts the column in its own change.
+    `channels.latest` still deliver every wiring of the name together. The live push request
+    (`POST /ingest/live/channels`, wire version 2) carries the same `wiring` tag and `site` on
+    every descriptor, chunk and gap (Y218 (124)), and `testerkit forward` keys descriptors,
+    attributes and gap tracking per stream (channel, session, wiring), so two streams of one name
+    are two descriptors with their own chunks and gaps. (breaking) the wire version went from 1
+    to 2; the server must accept the two new fields.
 - `channels.window(dur=)` is renamed `duration=` (breaking): the old keyword raises
   `window() no longer takes 'dur'; use 'duration'`.
 

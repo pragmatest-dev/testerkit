@@ -2,6 +2,8 @@
 
 from uuid import uuid4
 
+import pytest
+
 from testerkit.data.events import (
     ALL_EVENTS,
     CHANNEL_EVENTS,
@@ -265,3 +267,18 @@ class TestVectorEvents:
 
         assert _EVENT_CLASSES["test.vector_started"] is VectorStarted
         assert _EVENT_CLASSES["test.vector_ended"] is VectorEnded
+
+
+@pytest.mark.parametrize("bad", ["two", "0", "-1", ""])
+def test_a_malformed_site_count_is_a_config_error_naming_the_variable(
+    monkeypatch: pytest.MonkeyPatch, bad: str
+) -> None:
+    """Only a launcher sets ``_TESTERKIT_SITE_COUNT``: a bad value is reported, not guessed."""
+    from testerkit.config_errors import ConfigError
+    from testerkit.data._process import SITE_COUNT_ENV, site_count
+
+    monkeypatch.setenv(SITE_COUNT_ENV, bad)
+    with pytest.raises(ConfigError, match=SITE_COUNT_ENV):
+        site_count()
+    monkeypatch.delenv(SITE_COUNT_ENV)
+    assert site_count() == 1

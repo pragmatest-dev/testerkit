@@ -8,7 +8,8 @@ from typing import Any
 
 from nicegui import ui
 
-from testerkit.api.runner import project_data_dir, served_project_root
+from testerkit.api.runner import served_project_root
+from testerkit.data.data_dir import project_data_dir
 from testerkit.data.event_store import EventStore
 from testerkit.data.events import DialogAnswer
 from testerkit.prompts.relay import (
@@ -41,13 +42,14 @@ def _first_line(exc: BaseException) -> str:
     return str(exc).splitlines()[0] if str(exc) else type(exc).__name__
 
 
-def _subscribe() -> OpenDialogs:
-    """The subscription to the served project's event log, opened once and kept; a failed
-    attempt is reported (and tried again after a pause), never turned into another folder."""
+def _subscribe() -> tuple[OpenDialogs, EventStore]:
+    """The subscription to the served project's event log and the log it reads, opened once
+    and kept; a failed attempt is reported (and tried again after a pause), never turned into
+    another folder. Both come from one lock, so a reset cannot separate them."""
     global _watched, _store, _unsubscribe, _failure
     with _watch_lock:
-        if _watched is not None:
-            return _watched
+        if _watched is not None and _store is not None:
+            return _watched, _store
         if _failure is not None and time.monotonic() - _failure[0] < _RETRY_SECONDS:
             raise PromptsUnavailableError(_failure[1])
         try:
@@ -58,7 +60,7 @@ def _subscribe() -> OpenDialogs:
             raise PromptsUnavailableError(_failure[1]) from exc
         _failure = None
         _watched, _store, _unsubscribe = watched, store, unsubscribe
-        return watched
+        return watched, store
 
 
 def reset_open_dialogs() -> None:
@@ -80,7 +82,7 @@ def get_open_dialogs(
         PromptsUnavailableError: the project's event log cannot be opened (a broken
             ``testerkit.yaml``, no daemon); the message says why.
     """
-    return _subscribe().open(session_id=session_id, run_id=run_id)
+    return _subscribe()[0].open(session_id=session_id, run_id=run_id)
 
 
 def create_dialog_container(session_id: str | None = None) -> Callable[[str], None]:
@@ -116,9 +118,8 @@ def create_dialog_container(session_id: str | None = None) -> Callable[[str], No
 
     def offer(dialog: OpenDialog, answer: DialogAnswer) -> None:
         try:
-            _subscribe()  # the subscription's own event log: the question came from there
-            assert _store is not None
-            offer_answer(_store, dialog, answer)
+            _, store = _subscribe()  # the log the question came from
+            offer_answer(store, dialog, answer)
         except (OSError, RuntimeError) as exc:  # PromptsUnavailableError is a RuntimeError
             ui.notify(f"The answer could not be sent: {_first_line(exc)}", type="negative")
             return

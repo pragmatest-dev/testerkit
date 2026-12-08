@@ -11,6 +11,7 @@ from nicegui import run, ui
 from testerkit.analysis.measurements_query import MeasurementsQuery
 from testerkit.analysis.runs_query import RunsQuery
 from testerkit.analysis.steps_query import StepsQuery
+from testerkit.config_errors import ConfigError
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.event_store import EventStore
 from testerkit.data.models import ensure_utc
@@ -19,6 +20,7 @@ from testerkit.ui.shared.components import (
     format_number,
     multi_select_filter,
     push_url_state,
+    render_definition_error,
     render_empty_card,
     render_skeleton,
     station_date_input,
@@ -75,9 +77,12 @@ async def metrics_page(
     # a recent window rather than all of history; overridable via filters/URL.
     initial_phase, since = _initial_filter_state(request.query_params.getlist("phase"), since)
 
-    data_dir = str(resolve_data_dir())
-
     create_layout("Metrics")
+    try:
+        data_dir = str(resolve_data_dir())
+    except ConfigError as exc:
+        render_definition_error(exc)  # testerkit.yaml does not load: the card names why
+        return
 
     # Indexed distincts — ~50ms, fast enough to do before chrome.
     filter_options = await run.io_bound(get_runs_filter_options)
@@ -550,7 +555,7 @@ async def metrics_page(
     try:
         event_store = EventStore.get_shared(resolve_data_dir())
         subscribe_with_refresh(event_store, ["run.ended"], _do_refresh, drawn_at=drawn_at)
-    except (OSError, RuntimeError) as exc:
+    except (ConfigError, OSError, RuntimeError) as exc:
         logger.warning("Live updates unavailable: %s", exc)
 
 

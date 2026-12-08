@@ -281,18 +281,16 @@ async def live_page(launch_id: str, site: str = ""):
                         status_label.set_text(event["status"].upper())
                     elif event["type"] == "complete":
                         progress.set_value(1.0)
-                        passed = event["returncode"] == 0
-                        # The launcher's own word for how the process ended (the run's own
-                        # outcome shows in the sites below).
-                        status_label.set_text(
-                            "PASSED" if passed else (event.get("outcome") or "failed").upper()
-                        )
+                        # The run's own outcome (Y218 (123)); a launch that ended before any
+                        # run started has none and says why.
+                        outcome = event.get("outcome")
+                        status_label.set_text((outcome or event["status"]).upper())
+                        if event.get("message"):
+                            step_label.set_text(event["message"])
                         status_label.classes(remove="bg-blue-100 text-blue-800")
-                        status_label.classes(
-                            add="bg-emerald-100 text-emerald-800"
-                            if passed
-                            else "bg-red-100 text-red-800"
-                        )
+                        # The shared outcome badge colours; a launch with no run reads as one
+                        # that could not finish.
+                        status_label.classes(add=status_chip_classes(outcome or "errored"))
                         state["done"] = True
                         await refresh_sites()
                         break

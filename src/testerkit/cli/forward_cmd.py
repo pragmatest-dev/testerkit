@@ -86,6 +86,7 @@ from testerkit.data.live_channels import (
     LiveChannelDescriptor,
     LiveChannelsPush,
     LiveChannelsResponse,
+    StreamId,
     descriptor_from_registry,
 )
 from testerkit.data.live_channels import MAX_BODY_BYTES as LIVE_CHANNELS_MAX_BODY_BYTES
@@ -2781,13 +2782,15 @@ class ChannelsLivePusher:
     callback. The pusher thread folds arrivals into a :class:`ChannelsOutbox` and sends.
 
     * The daemon's fan-out is lossy (drop-oldest): a ``sample_offset`` jump inside a
-      (channel, session) is sent as a gap. Live is from now; earlier samples arrive with
-      the durable upload.
-    * Each (channel, session)'s descriptor comes from the daemon's channel registry
-      (``ChannelClient.channel_registry()``) and the channel's ``attributes`` from
-      ``ChannelClient.channels()``; it is read when an unknown (channel, session) appears and
-      never invented. Batches of a (channel, session) the registry does not know yet are
-      held (bounded by ``max_buffer_bytes``) until it does.
+      stream (channel, session, wiring) is sent as a gap. Live is from now; earlier samples
+      arrive with the durable upload.
+    * Each stream's descriptor comes from the daemon's channel registry
+      (``ChannelClient.channel_registry()``) and its ``attributes`` from
+      ``ChannelClient.channels()`` (one descriptor per stream, keyed by channel name and
+      wiring tag); it is read when an unknown stream appears and never invented. Batches of a
+      stream the registry does not know yet are held (bounded by ``max_buffer_bytes``) until it
+      does. Two streams of one name (two wirings, two sites) are two descriptors, two
+      attribute sets and two offset counters.
     * Rows with no ``session_id`` are logged and skipped, never sent as null.
     * Sends are sequential: while one is in flight new samples accumulate and go out
       together the moment it returns.
@@ -2796,7 +2799,7 @@ class ChannelsLivePusher:
 
     ``clock`` / ``perf`` are injectable for tests; :meth:`tick` is one pass and returns
     the next deadline. ``registry`` (when given) replaces the daemon registry read: it
-    returns ``(registry rows, attributes per channel_id)``.
+    returns ``(registry rows, attributes per (channel_id, wiring))``.
     """
 
     def __init__(
@@ -2805,7 +2808,7 @@ class ChannelsLivePusher:
         channels_dir: Path,
         *,
         settings: LiveChannelsSettings | None = None,
-        registry: Callable[[], tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]]
+        registry: Callable[[], tuple[list[dict[str, Any]], dict[tuple[str, str], dict[str, Any]]]]
         | None = None,
         clock: Callable[[], float] = time.monotonic,
         perf: Callable[[], float] = time.perf_counter,
@@ -2828,7 +2831,7 @@ class ChannelsLivePusher:
             chunk_max_bytes=self._settings.chunk_max_bytes,
             max_buffer_bytes=self._settings.max_buffer_bytes,
         )
-        self._descriptors: dict[tuple[str, str], LiveChannelDescriptor] = {}
+        self._descriptors: dict[StreamId, LiveChannelDescriptor] = {}
         self._held: list[pa.RecordBatch] = []  # batches waiting on a registry row, in order
         self._held_bytes = 0
         self._held_overflowed = 0
@@ -2867,11 +2870,13 @@ class ChannelsLivePusher:
 
     def _read_daemon_registry(
         self,
-    ) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
+    ) -> tuple[list[dict[str, Any]], dict[tuple[str, str], dict[str, Any]]]:
         if self._client is None:
             raise RuntimeError("not attached to the channels daemon")
         rows = self._client.channel_registry().to_pylist()
-        attributes = {d.channel_id: d.attributes for d in self._client.channels()}
+        attributes = {
+            (d.channel_id, d.stream_key.tag): d.attributes for d in self._client.channels()
+        }
         return rows, attributes
 
     # -- folding (pusher thread only) -----------------------------------------
@@ -2892,7 +2897,10 @@ class ChannelsLivePusher:
             if not row.get("session_id"):
                 continue
             try:
-                desc = descriptor_from_registry(row, attributes.get(str(row.get("channel_id"))))
+                desc = descriptor_from_registry(row)
+                desc = desc.model_copy(
+                    update={"attributes": attributes.get((desc.channel_id, desc.wiring)) or None}
+                )
             except (ValueError, ValidationError) as exc:
                 log.warning("live channels: registry row skipped: %s", exc)
                 continue

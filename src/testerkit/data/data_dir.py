@@ -230,10 +230,30 @@ def save_server_url(url: str) -> None:
 
 def global_data_dir() -> Path:
     """The global per-user data directory (``$TESTERKIT_HOME/data`` when set), created."""
-    home = Path(os.environ.get("TESTERKIT_HOME", platformdirs.user_data_dir("testerkit")))
-    d = home / "data"
+    d = _global_home() / "data"
     d.mkdir(parents=True, exist_ok=True)
     return d
+
+
+def project_data_dir(root: Path | None) -> Path:
+    """The data directory of the project at *root* (``None`` = no project).
+
+    The project's ``testerkit.yaml`` ``data_dir`` (relative to *root*) when it sets one, else
+    the global per-user default (:func:`global_data_dir`). Only ``testerkit.yaml`` is read, so a
+    broken profile or station never moves the data folder.
+
+    Raises:
+        ConfigError: ``testerkit.yaml`` does not load. The data folder is never guessed from a
+            project that cannot be read.
+    """
+    # Deliberately lazy-imported to avoid a module-load cycle with the store.
+    from testerkit.store import load_project_data_dir
+
+    named = load_project_data_dir(root) if root is not None else None
+    if named is not None:
+        named.mkdir(parents=True, exist_ok=True)
+        return named
+    return global_data_dir()
 
 
 def resolve_data_dir(path: Path | str | None = None) -> Path:
@@ -255,14 +275,8 @@ def resolve_data_dir(path: Path | str | None = None) -> Path:
 
     # Deliberately lazy-imported to avoid a module-load cycle with the store.
     from testerkit.models.names_and_units import find_project_root
-    from testerkit.store import load_project_data_dir
 
-    root = find_project_root(Path.cwd())
-    named = load_project_data_dir(root) if root is not None else None
-    if named is not None:
-        named.mkdir(parents=True, exist_ok=True)
-        return named
-    return global_data_dir()
+    return project_data_dir(find_project_root(Path.cwd()))
 
 
 def display_data_dir(path: Path | str) -> str:

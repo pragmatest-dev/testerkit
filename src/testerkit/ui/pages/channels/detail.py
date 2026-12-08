@@ -10,6 +10,7 @@ from typing import Any
 
 from nicegui import run, ui
 
+from testerkit.config_errors import ConfigError
 from testerkit.data.channels.models import (
     ChannelDescriptor,
     ChannelQueryResult,
@@ -189,7 +190,7 @@ def channel_detail_page(
 
             ui_subscribe(event_store, _on_started, event_type="channel.started")
             ui_subscribe(event_store, _on_closed, event_type="channel.ended")
-        except (OSError, RuntimeError) as exc:
+        except (ConfigError, OSError, RuntimeError) as exc:
             logger.debug("Channel lifecycle badge updates unavailable: %s", exc)
 
         async def _admit_new_streams(tags: set[str]) -> bool:

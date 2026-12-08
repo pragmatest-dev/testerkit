@@ -79,7 +79,21 @@ class UnansweredInCIError(PromptCancelledError):
     """``CI`` is set and a prompt has no timeout and no auto-confirm stand-in: nothing would
     answer it. It stops the whole run the way a prompt timeout does, wherever it is asked
     (Y218 (120), (121)): no further test runs, nothing is retried, and the run's message names
-    ``TESTERKIT_AUTO_CONFIRM``."""
+    ``TESTERKIT_AUTO_CONFIRM``.
+
+    Carries the ``field`` / ``problem`` / ``fix`` of a configuration mistake, rendered as
+    :class:`~testerkit.config_errors.ConfigError` renders one. At session start (no run yet) it
+    ends pytest as a usage error; inside a test or fixture the run records ``terminated``
+    with this text as its message. It is not a ``ConfigError`` (the family a prompt stop
+    belongs to is :class:`PromptCancelledError`), so a handler for one never swallows the
+    other: catch it before ``PromptUnavailableError`` where both are handled.
+    """
+
+    def __init__(self, *, field: str, problem: str, fix: str) -> None:
+        self.field = field
+        self.problem = problem
+        self.fix = fix
+        super().__init__(str(ConfigError(field=field, problem=problem, fix=fix)))
 
 
 _prompt_handler_var: ContextVar[PromptHandler | None] = ContextVar(
@@ -354,9 +368,10 @@ class _Keyboard:
     number or choice prompt). Each line carries when it arrived: a line already typed when a
     prompt opens is *typed ahead*. A text, number or choice prompt takes typed-ahead lines (a
     barcode scanner answering consecutive prompts); a confirm discards them, so a stray Enter
-    cannot confirm a prompt nobody saw. A line finished while a question another answerer took
-    was open is discarded (:meth:`close`); one finished after the take reaches the process
-    later and is typed ahead like any other.
+    cannot confirm a prompt nobody saw. From the moment another answerer takes the only open
+    question (:meth:`taken_elsewhere`) every line is discarded until the next prompt opens
+    (Y218 (125)): no timing window decides which lines were meant for the taken question. A
+    question the keyboard answered itself keeps its typed-ahead lines for the next prompt.
 
     End of input is final on a pipe or file; on a terminal (Ctrl-D) the next prompt reads again.
     """
@@ -371,10 +386,13 @@ class _Keyboard:
         self._open = 0
         self._thread: threading.Thread | None = None
         self._eof = False
+        self._discarding = False  # another answerer took the question: lines are not kept
 
     # -- reading ---------------------------------------------------------------------------
 
     def _put_text(self, text: str) -> None:
+        if self._discarding:
+            return
         self._lines.put((time.monotonic(), text.rstrip("\r\n")))
 
     def _take_available(self, wait: float) -> _Read:
@@ -464,7 +482,8 @@ class _Keyboard:
             if self._eof and _is_terminal(self.stream):
                 self._forget_end_of_input()
             self._open += 1
-            self._drain()
+            self._drain()  # still discarding after a taken question: what was typed since goes
+            self._discarding = False
             opened = time.monotonic()
             if self._eof or self._thread is not None:
                 return opened
@@ -473,29 +492,29 @@ class _Keyboard:
             self._thread.start()
             return opened
 
-    def close(self, opened: float, *, taken: bool = False) -> None:
-        """The prompt that opened at *opened* is over. When another answerer *took* it, lines
-        finished since it opened were for this question and are discarded."""
+    def close(self, opened: float) -> None:
+        """The prompt that opened at *opened* is over."""
         with self._lock:
             self._open -= 1
             last = self._open == 0
             thread = self._thread if last and self._fd is not None else None
         if thread is not None:
             thread.join(_POLL_SECONDS * 5)  # the poll sees the prompt is closed and stops
-        if not taken:
-            return
-        if last:
-            self._drain()
-        kept: list[Any] = []
-        while True:
-            try:
-                item = self._lines.get_nowait()
-            except queue.Empty:
-                break
-            if item is _END_OF_INPUT or (item is not _WAKE and item[0] < opened):
-                kept.append(item)
-        for item in kept:
-            self._lines.put(item)
+
+    def taken_elsewhere(self) -> None:
+        """Another answerer took the question: lines are discarded until the next prompt
+        opens (Y218 (125)). Wakes the prompt's wait. With another question still open on this
+        keyboard its lines may be that one's, so nothing is discarded."""
+        with self._lock:
+            self._discarding = self._open <= 1
+        self.wake()
+
+    def _say_answered_elsewhere(self) -> None:
+        if self._discarding:
+            sys.stdout.write(
+                "[Answered elsewhere: anything typed is discarded until the next prompt.]\n"
+            )
+            sys.stdout.flush()
 
     def wake(self) -> None:
         """End a prompt's wait so it looks at whether an offer was taken."""
@@ -519,6 +538,7 @@ class _Keyboard:
             while True:
                 if watch is not None and watch.taken.is_set():
                     sys.stdout.write("\n")
+                    self._say_answered_elsewhere()
                     raise _OfferTaken(watch)
                 remaining = None if deadline is None else deadline - time.monotonic()
                 if remaining is not None and remaining <= 0:
@@ -539,6 +559,7 @@ class _Keyboard:
                     # A closed keyboard no longer answers; an offer or the timeout still can.
                     sys.stdout.write("\n")
                     _wait_for_offer(watch, deadline)
+                    self._say_answered_elsewhere()
                     raise _OfferTaken(watch)
                 arrived, text = item
                 if arrived < opened and not typed_ahead:
@@ -560,13 +581,6 @@ def _is_terminal(stream: Any) -> bool:
     try:
         return bool(stream.isatty())
     except (AttributeError, ValueError):
-        return False
-
-
-def _readable(fd: int) -> bool:
-    try:
-        return bool(select.select([fd], [], [], 0)[0])
-    except (OSError, ValueError):
         return False
 
 
@@ -621,10 +635,13 @@ def _ask_interactively(config: PromptConfig, recent: list[str]) -> Any:
     """
     if config.timeout_seconds is None and _in_ci():
         raise UnansweredInCIError(
-            f"Prompt {config.message!r} has no timeout_seconds and CI is set, so nothing would "
-            f"answer it. Set {TESTERKIT_AUTO_CONFIRM}=1 (--auto-confirm) with a stand-in answer, "
-            "pass the answer up front (an identity flag, --fixture), or give the prompt a "
-            "timeout_seconds."
+            field=config.message,
+            problem="the prompt has no timeout_seconds and CI is set, so nothing would answer it",
+            fix=(
+                f"set {TESTERKIT_AUTO_CONFIRM}=1 (--auto-confirm) with a stand-in answer, pass "
+                "the answer up front (an identity flag, --fixture), or give the prompt a "
+                "timeout_seconds"
+            ),
         )
     with _terminal_scope():
         return _ask_at_terminal_or_relay(config, recent)
@@ -638,7 +655,6 @@ def _ask_at_terminal_or_relay(config: PromptConfig, recent: list[str]) -> Any:
     # The keyboard opens before the question is published, so a line typed once another process
     # can see the question always counts as typed after it appeared.
     opened = keyboard.open() if keyboard is not None else 0.0
-    taken_by_offer = False
     try:
         with _recorded(config, automatic=False, relayed=relay is not None) as record:
             watch = (
@@ -649,7 +665,7 @@ def _ask_at_terminal_or_relay(config: PromptConfig, recent: list[str]) -> Any:
                     is_valid=lambda answer: _is_valid_answer(config, answer),
                     agent_answers_allowed=record.agent_answers_allowed,
                     opened_at=record.opened_at,
-                    on_taken=keyboard.wake if keyboard is not None else None,
+                    on_taken=keyboard.taken_elsewhere if keyboard is not None else None,
                 )
                 if relay is not None
                 else None
@@ -680,7 +696,6 @@ def _ask_at_terminal_or_relay(config: PromptConfig, recent: list[str]) -> Any:
                         _wait_for_offer(watch, deadline)
                         raise _OfferTaken(watch)
                 except _OfferTaken as taken:
-                    taken_by_offer = True
                     answer = _take_offer(config, record, taken.watch)
                 except _TimedOut:
                     record.timed_out = True
@@ -689,7 +704,7 @@ def _ask_at_terminal_or_relay(config: PromptConfig, recent: list[str]) -> Any:
             return answer
     finally:
         if keyboard is not None:
-            keyboard.close(opened, taken=taken_by_offer)
+            keyboard.close(opened)
 
 
 def _take_offer(config: PromptConfig, record: _Exchange, watch: OfferWatch) -> Any:

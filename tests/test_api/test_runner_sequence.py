@@ -238,7 +238,7 @@ def test_no_serial_passes_no_serial_flag(monkeypatch: pytest.MonkeyPatch, tmp_pa
 # -- a launch that cannot be carried out is reported, not lost ----------------------------
 
 
-def test_a_spawn_that_fails_ends_the_run_as_aborted_with_the_reason(
+def test_a_spawn_that_fails_ends_the_launch_with_the_reason_and_no_outcome(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     async def no_uv(*_cmd: str, **_kwargs: Any) -> _FakeProcess:
@@ -253,9 +253,9 @@ def test_a_spawn_that_fails_ends_the_run_as_aborted_with_the_reason(
         return last, runner.get_status(launched.run_id), runner.runs[launched.run_id].output_lines
 
     last, status, output = asyncio.run(launch())
-    assert (last["status"], last["outcome"]) == ("ended", "aborted")
+    assert (last["status"], last["outcome"]) == ("ended", None)  # a launch never names an outcome
     assert status is not None
-    assert (status.status, status.outcome, status.progress_pct) == ("ended", "aborted", 100)
+    assert (status.status, status.outcome, status.progress_pct) == ("ended", None, 100)
     assert status.message and "could not be carried out" in status.message
     assert any("uv" in line for line in output)
 

@@ -10,14 +10,16 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Final, Literal
 
+import pytest
+
 from testerkit.api.models import ActiveRun, LaunchRequest, RunStatus
 from testerkit.api.responses import RunLaunchResponse
+from testerkit.api.run_status import status_of_run
 from testerkit.config_errors import ConfigError
-from testerkit.data.data_dir import global_data_dir, resolve_data_dir
-from testerkit.data.models import Outcome
+from testerkit.data.data_dir import project_data_dir
 from testerkit.execution.profiles import required_input_key_to_cli_flag
 from testerkit.models.names_and_units import find_project_root
-from testerkit.store import load_project_config, load_project_data_dir
+from testerkit.store import load_project_config
 
 logger = logging.getLogger(__name__)
 
@@ -28,20 +30,6 @@ RUNNING: Final = "running"
 def served_project_root() -> Path:
     """The project a server started from the current folder serves."""
     return find_project_root(Path.cwd()) or Path.cwd()
-
-
-def project_data_dir(root: Path) -> Path:
-    """The data directory of the project at *root*.
-
-    The project's ``testerkit.yaml`` ``data_dir`` (relative to *root*) when it sets one, else
-    the global per-user default (:func:`global_data_dir`). Only ``testerkit.yaml`` is read, so a
-    broken profile or station never moves the data folder.
-
-    Raises:
-        ConfigError: ``testerkit.yaml`` does not load.
-    """
-    named = load_project_data_dir(root)
-    return resolve_data_dir(named) if named is not None else global_data_dir()
 
 
 def _check_inputs(request: LaunchRequest, project_root: Path) -> None:
@@ -66,21 +54,17 @@ def _check_inputs(request: LaunchRequest, project_root: Path) -> None:
             )
 
 
-#: pytest's exit code for "some tests failed" (a unit that missed its limits, or a step that
-#: errored): the run itself finished and records its own end.
-_PYTEST_TESTS_FAILED: Final = 1
-
-
-def _outcome_of_exit(returncode: int | None) -> Outcome | None:
-    """What a launched pytest process's exit says of its run, when the run's own record is not
-    at hand: nothing for a clean exit (the run records its own outcome), ``failed`` when pytest
-    says tests failed, ``aborted`` for any other exit (the process died, or never started a
-    run), the outcome the runs daemon's orphan sweep records for a run left unfinished."""
-    if returncode == 0:
-        return None
-    if returncode == _PYTEST_TESTS_FAILED:
-        return Outcome.FAILED
-    return Outcome.ABORTED
+def _launch_ended_message(returncode: int | None) -> str:
+    """Why a launch that ended says nothing of a run (Y218 (123)): the process's exit, named
+    the way pytest names it. A run is never read from an exit code; this is only the reason
+    given when no run was recorded."""
+    if returncode is not None and returncode < 0:
+        return f"launch ended before a run started: killed by signal {-returncode}"
+    try:
+        name = pytest.ExitCode(returncode).name.lower().replace("_", " ")
+    except ValueError:
+        return f"launch ended before a run started: pytest exit {returncode}"
+    return f"launch ended before a run started: pytest exit {returncode} ({name})"
 
 
 @dataclass
@@ -94,14 +78,13 @@ class RunInfo:
     process: asyncio.subprocess.Process | None = None
     task: asyncio.Task[None] | None = None
     status: Literal["pending", "running", "ended"] = RUNNING
-    outcome: Outcome | None = None  # what the launcher knows of how the run ended
     progress_pct: int = 0
     current_step: str | None = None
     output_lines: list[str] = field(default_factory=list)
     returncode: int | None = None
     started_at: datetime = field(default_factory=lambda: datetime.now(UTC))
     ended_at: datetime | None = None
-    message: str | None = None  # why the run could not be carried out
+    message: str | None = None  # why the launch ended without a run
 
 
 class TestRunner:
@@ -145,15 +128,14 @@ class TestRunner:
         return RunLaunchResponse(run_id=run_id, status=RUNNING)
 
     async def _run_tests(self, run_info: RunInfo) -> None:
-        """Run pytest in the project; a run that cannot be carried out ends ``aborted`` with
-        its message."""
+        """Run pytest in the project; a launch that cannot be carried out ends with its
+        message (no run was recorded, so no outcome)."""
         try:
             await self._run_pytest(run_info)
         except Exception as exc:
             logger.exception("Test run %s failed to run", run_info.run_id)
             run_info.output_lines.append(f"The run could not be carried out: {exc}")
             run_info.status = "ended"
-            run_info.outcome = Outcome.ABORTED
             run_info.message = f"The run could not be carried out: {exc}"
             run_info.ended_at = datetime.now(UTC)
             run_info.progress_pct = 100
@@ -245,7 +227,7 @@ class TestRunner:
         await proc.wait()
         run_info.returncode = proc.returncode
         run_info.status = "ended"
-        run_info.outcome = _outcome_of_exit(proc.returncode)
+        run_info.message = _launch_ended_message(proc.returncode)
         run_info.ended_at = datetime.now(UTC)
         run_info.progress_pct = 100
 
@@ -268,9 +250,9 @@ class TestRunner:
     def get_status(self, run_id: str) -> RunStatus | None:
         """What this launcher knows of a run it started, from its process alone.
 
-        The process's exit gives ``failed`` when pytest says tests failed and ``aborted`` when
-        the process died or could not be started; the run's own record in the event log, when
-        it has one, says more (:func:`~testerkit.api.run_status.status_of_run`).
+        A launch's process says only whether it is running and, once it ended, why it ended
+        without a run; never an outcome (Y218 (123)). The run's own record in the event log
+        says the rest (:func:`~testerkit.api.run_status.status_of_run`).
         """
         run_info = self.runs.get(run_id)
         return self._status_of(run_info) if run_info else None
@@ -280,7 +262,6 @@ class TestRunner:
         return RunStatus(
             run_id=info.run_id,
             status=info.status,
-            outcome=info.outcome,
             message=info.message,
             started_at=info.started_at,
             ended_at=info.ended_at,
@@ -288,15 +269,20 @@ class TestRunner:
             current_step=info.current_step,
         )
 
+    def _record_of(self, info: RunInfo) -> RunStatus:
+        """The run's own record (event log), else what the launcher knows."""
+        launched = self._status_of(info)
+        return status_of_run(info.run_id, launched=launched, data_dir=info.data_dir) or launched
+
     def list_active(self) -> list[ActiveRun]:
-        """Return a typed snapshot of every tracked run.
+        """Return a typed snapshot of every tracked run, each as its own record says.
 
         Currently returns all runs (including ended ones) since the
         endpoint that consumes this displays history alongside live runs.
         """
         return [
             ActiveRun(
-                **self._status_of(info).model_dump(),
+                **dict(self._record_of(info)),
                 uut_serial_number=info.request.uut_serial_number,
                 station_definition=info.request.station_definition,
             )
@@ -335,14 +321,16 @@ class TestRunner:
         for line in new_lines:
             yield {"type": "output", "data": line}
 
-        # Send completion event
+        # Send completion event: the run's own record (outcome, message), else why the launch
+        # ended without one
+        record = await asyncio.to_thread(self._record_of, run_info)
         yield {
             "type": "complete",
             "run_id": run_id,
             "returncode": run_info.returncode,
-            "status": run_info.status,
-            "outcome": run_info.outcome.value if run_info.outcome else None,
-            "message": run_info.message,
+            "status": record.status,
+            "outcome": record.outcome.value if record.outcome else None,
+            "message": record.message,
         }
 
 

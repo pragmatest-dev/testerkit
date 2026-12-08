@@ -9,6 +9,7 @@ from uuid import UUID
 
 from nicegui import run, ui
 
+from testerkit.config_errors import ConfigError
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.event_store import EventStore
 from testerkit.data.models import RunSummary
@@ -380,7 +381,7 @@ async def result_detail_page(run_id: str, tab: str = "", show: str = ""):
                     drawn_at=drawn_at,
                 )
                 unsubscribe_ref.append(unsub)
-            except (OSError, RuntimeError) as exc:
+            except (ConfigError, OSError, RuntimeError) as exc:
                 # Events daemon not running / Flight server unreachable —
                 # page stays static (no live refresh) but otherwise renders
                 # normally. Same narrow scope as channels/list.py:131-144.

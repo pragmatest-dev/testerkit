@@ -26,6 +26,7 @@ from nicegui import run, ui
 
 from testerkit.analysis.measurement_facets import FieldRef, FieldRole
 from testerkit.analysis.measurements_query import IncludeFieldTypeError, MeasurementsQuery
+from testerkit.config_errors import ConfigError
 from testerkit.data._flight_errors import FlightPermanentError
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.event_store import EventStore
@@ -99,6 +100,7 @@ from testerkit.ui.shared.components import (
     page_header,
     page_layout,
     push_url_state,
+    render_definition_error,
     render_no_data_card,
     render_skeleton,
     station_date_input,
@@ -465,8 +467,12 @@ def _query_dict_from_request(request: Request) -> dict[str, list[str]]:
 @ui.page("/explore")
 async def explore_page(request: Request):  # noqa: PLR0915
     """Measurements page: filters above, presets and drawing controls, chart, table, drill-down."""
-    data_dir = str(resolve_data_dir())
     create_layout("Measurements")
+    try:
+        data_dir = str(resolve_data_dir())
+    except ConfigError as exc:
+        render_definition_error(exc)  # testerkit.yaml does not load: the card names why
+        return
 
     state = state_from_query(_query_dict_from_request(request))
     try:
@@ -1336,7 +1342,7 @@ async def explore_page(request: Request):  # noqa: PLR0915
             event_store = EventStore.get_shared(resolve_data_dir())
             # no replay: the load just drew the page, so past run.ended events must not redraw it
             subscribe_with_refresh(event_store, ["run.ended"], _reload, replay="none")
-        except (OSError, RuntimeError) as exc:
+        except (ConfigError, OSError, RuntimeError) as exc:
             logger.warning("Live updates unavailable: %s", exc)
 
     ui.timer(0.0, _first_load, once=True)

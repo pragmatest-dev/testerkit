@@ -27,6 +27,7 @@ from typing import TYPE_CHECKING, Any
 from uuid import UUID, uuid4
 
 from testerkit.config_errors import ConfigError
+from testerkit.data._process import SITE_COUNT_ENV
 from testerkit.data.models import UUT
 from testerkit.execution._state import get_current_run_scope
 from testerkit.execution.phase_policy import enforce_calibration, requirement_in_force
@@ -220,7 +221,7 @@ class SiteRunner:
 
         # Set shared env vars
         base_env["_TESTERKIT_SESSION_ID"] = str(self._session_id)
-        base_env["_TESTERKIT_SITE_COUNT"] = str(len(self._sites))
+        base_env[SITE_COUNT_ENV] = str(len(self._sites))
 
         # Instrument server env vars for shared instruments
         if self._instrument_server_address and self._shared_roles:

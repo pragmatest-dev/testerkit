@@ -38,5 +38,6 @@ def _open_dialogs(
         monkeypatch.setattr(dialogs_module, "served_project_root", lambda: REPO_ROOT)
     else:
         monkeypatch.setattr(dialogs_module, "_watched", OpenDialogs())
+        monkeypatch.setattr(dialogs_module, "_store", object())  # the log it reads: none opened
     yield
     dialogs_module.reset_open_dialogs()

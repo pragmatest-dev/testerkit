@@ -7,6 +7,7 @@ from typing import Any
 from nicegui import run, ui
 
 from testerkit.analysis.runs_query import RefusedRunFiles
+from testerkit.config_errors import ConfigError
 from testerkit.data.data_dir import display_data_dir
 from testerkit.ui.shared.components import (
     attach_status_chip,
@@ -15,6 +16,7 @@ from testerkit.ui.shared.components import (
     format_datetime,
     page_header,
     page_layout,
+    render_definition_error,
     render_no_data_card,
     stat_card,
     status_chip_classes,
@@ -79,6 +81,12 @@ async def results_page() -> None:
                 if state["notice"] is None:
                     state["notice"] = await run.io_bound(_fetch_notice)
                 notice = state["notice"]
+            except ConfigError as exc:
+                # testerkit.yaml does not load: say why instead of an empty page
+                empty_holder.clear()
+                with empty_holder:
+                    render_definition_error(exc)
+                return
             except (OSError, ValueError) as exc:
                 logger.warning("Failed to load results (keeping current view): %s", exc)
                 return
@@ -129,7 +137,7 @@ async def results_page() -> None:
             subscribe_with_refresh(
                 event_store, ["run.started", "run.ended"], refresh, drawn_at=drawn_at
             )
-        except (OSError, RuntimeError) as exc:
+        except (ConfigError, OSError, RuntimeError) as exc:
             logger.warning("Live updates unavailable: %s", exc)
 
         def _patch_dialog_counts() -> None:

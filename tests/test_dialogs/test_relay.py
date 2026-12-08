@@ -384,31 +384,103 @@ def test_a_prompt_that_takes_input_keeps_lines_typed_ahead(
     assert ask(config) == {"text": "LOT-7", "number": 4.5, "choice": "b"}[prompt_type]
 
 
-def test_a_line_typed_for_a_question_another_answerer_took_is_discarded(
+def _typed_lines(keyboard: Any) -> list[Any]:
+    """The typed lines waiting in the keyboard's queue (not its wake-up marks)."""
+    return [item for item in list(keyboard._lines.queue) if isinstance(item, tuple)]
+
+
+def _stays(condition: Any, seconds: float = 0.6) -> bool:
+    """Whether *condition* holds for *seconds* (several poll periods of the keyboard's reader,
+    which looks every 0.1 s): the way to show something does NOT happen."""
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if not condition():
+            return False
+        time.sleep(0.02)
+    return True
+
+
+def test_a_running_reader_would_keep_a_line_so_the_discard_tests_can_fail(
     relay: Any, terminal: Any
 ) -> None:
+    """Positive control for the keyboard-leak tests below: with a prompt open and nothing
+    taken, the reader does queue a typed line."""
     keyboard = _keyboard_for(sys.stdin)
     opened = keyboard.open()
-    terminal.type("for-the-first-question\n")
-    wait_until(lambda: not keyboard._lines.empty() or None, what="the line to be read")
-    keyboard.close(opened, taken=True)  # an offer won; the line was for that question
+    try:
+        terminal.type("kept\n")
+        wait_until(lambda: _typed_lines(keyboard) or None, what="the reader to queue the line")
+    finally:
+        keyboard.close(opened)
+
+
+def test_from_the_moment_another_answerer_takes_a_question_typing_is_discarded(
+    relay: Any, terminal: Any
+) -> None:
+    """Y218 (125): no timing window; a line typed while the taken prompt is still winding down
+    is dropped by the running reader."""
+    keyboard = _keyboard_for(sys.stdin)
+    opened = keyboard.open()
+    try:
+        keyboard.taken_elsewhere()
+        terminal.type("typed-after-the-take\n")
+        assert _stays(lambda: not _typed_lines(keyboard)), "the line was queued"
+        assert keyboard._thread is not None  # the reader was running, and dropped it
+    finally:
+        keyboard.close(opened)
+
+
+def test_lines_typed_after_a_taken_question_never_answer_the_next_prompt(
+    relay: Any, terminal: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Whether typed while the question closes or after it, the next text prompt does not take
+    them; it takes what is typed once it appears. The terminal says why."""
+    _offer_when_asked(relay, (DialogAnswer(value="from-ui"), "operator"))
+    assert ask(PromptConfig(message="Lot?", prompt_type="text")) == "from-ui"
+    assert "answered elsewhere" in capsys.readouterr().out.lower()
+    terminal.type("for-the-first-question\n")  # typed after the take, before the next prompt
     with pytest.raises(PromptCancelledError, match="timed out"):
         ask(PromptConfig(message="Lot?", prompt_type="text", timeout_seconds=1))
-    # The keyboard still answers: the line was dropped, not the reader.
     _type_when_asked(relay, terminal, "for-the-next-question\n")
     assert ask(PromptConfig(message="Lot?", prompt_type="text", timeout_seconds=10)) == (
         "for-the-next-question"
     )
 
 
+def test_a_taken_question_with_another_still_open_discards_nothing(
+    relay: Any, terminal: Any
+) -> None:
+    """With two prompts open its lines may belong to the other one: they are kept."""
+    keyboard = _keyboard_for(sys.stdin)
+    first, second = keyboard.open(), keyboard.open()
+    try:
+        keyboard.taken_elsewhere()
+        terminal.type("for-the-other-prompt\n")
+        wait_until(lambda: _typed_lines(keyboard) or None, what="the line to be queued")
+    finally:
+        keyboard.close(first)
+        keyboard.close(second)
+
+
+def test_a_question_the_keyboard_answered_keeps_the_lines_typed_ahead(
+    relay: Any, terminal: Any
+) -> None:
+    """Scanners: the answered question's keyboard carries the next line to the next prompt."""
+    terminal.type("LOT-1\nLOT-2\n")
+    assert ask(PromptConfig(message="Lot?", prompt_type="text")) == "LOT-1"
+    assert ask(PromptConfig(message="Lot?", prompt_type="text", timeout_seconds=5)) == "LOT-2"
+
+
 def test_the_keyboard_is_not_read_between_prompts(relay: Any, terminal: Any) -> None:
     """A test's own input() or pdb gets its line, not a reader left running."""
+    keyboard = _keyboard_for(sys.stdin)
     terminal.type("answer\n")
     assert ask(PromptConfig(message="Lot?", prompt_type="text")) == "answer"
+    assert keyboard._thread is None, "the prompt's reader is gone"
     terminal.type("for-the-test-itself\n")
-    # The prompt's reader has been joined: the line is still in the terminal, readable by the
-    # test itself (a reader left running would already have taken it).
-    assert select.select([sys.stdin], [], [], 0)[0], "the line is still in the terminal"
+    # A reader left running polls every 0.1 s: the line must still be in the terminal after
+    # several periods (test_a_running_reader_would_keep_a_line... shows one would take it).
+    assert _stays(lambda: select.select([sys.stdin], [], [], 0)[0]), "a reader took the line"
     assert sys.stdin.readline() == "for-the-test-itself\n"
 
 
@@ -489,20 +561,22 @@ def test_the_http_routes_list_get_refuse_and_offer() -> None:
         )
     )
     store.flush()
-    app = FastAPI()
-    app.include_router(create_api_router())
-    client = TestClient(app)
-    listed = client.get("/api/dialogs", params={"session_id": str(session)}).json()
-    assert [d["id"] for d in listed["dialogs"]] == [str(dialog_id)]
-    assert client.get(f"/api/dialogs/{dialog_id}").json()["choices"] == ["a", "b"]
-    assert client.get(f"/api/dialogs/{uuid.uuid4()}").status_code == 404
-    url = f"/api/dialogs/{dialog_id}/respond"
-    refused = client.post(url, json={"choice": 5})
-    assert refused.status_code == 422 and "choice index" in refused.json()["detail"]
-    assert client.post(url, json={"choice": 1}).json() == {"status": "offered"}
-    offers = store.events(session_id=session, event_type="dialog.answer_offered")
-    assert [o["answer"]["choice"] for o in offers] == [1]
-    _close_in_project_log(store, session, dialog_id)
+    try:
+        app = FastAPI()
+        app.include_router(create_api_router())
+        client = TestClient(app)
+        listed = client.get("/api/dialogs", params={"session_id": str(session)}).json()
+        assert [d["id"] for d in listed["dialogs"]] == [str(dialog_id)]
+        assert client.get(f"/api/dialogs/{dialog_id}").json()["choices"] == ["a", "b"]
+        assert client.get(f"/api/dialogs/{uuid.uuid4()}").status_code == 404
+        url = f"/api/dialogs/{dialog_id}/respond"
+        refused = client.post(url, json={"choice": 5})
+        assert refused.status_code == 422 and "choice index" in refused.json()["detail"]
+        assert client.post(url, json={"choice": 1}).json() == {"status": "offered"}
+        offers = store.events(session_id=session, event_type="dialog.answer_offered")
+        assert [o["answer"]["choice"] for o in offers] == [1]
+    finally:
+        _close_in_project_log(store, session, dialog_id)
 
 
 # CI: a prompt nobody can answer fails at once (Y218 (120)).
@@ -557,15 +631,17 @@ def test_an_answer_that_cannot_answer_the_question_is_refused_up_front_and_never
         )
     )
     store.flush()
-    for answer in (DialogRespondRequest(), DialogRespondRequest(value="abc")):
-        refused = dialogs_tool("respond", str(dialog_id), answer=answer)
-        assert refused["status"] == 422 and "number" in refused["detail"]
-    no_flags = CliRunner().invoke(main, ["dialogs", "answer", str(dialog_id)])
-    assert no_flags.exit_code != 0 and "input question" in no_flags.output
-    offers = store.events(session_id=session, event_type="dialog.answer_offered")
-    assert offers == [], "nothing was offered for an answer that does not fit"
-    ack = dialogs_tool("respond", str(dialog_id), answer=DialogRespondRequest(value="2"))
-    assert ack == {"status": "offered"}
-    offers = store.events(session_id=session, event_type="dialog.answer_offered")
-    assert [o["answer"]["value"] for o in offers] == ["2"]
-    _close_in_project_log(store, session, dialog_id)
+    try:
+        for answer in (DialogRespondRequest(), DialogRespondRequest(value="abc")):
+            refused = dialogs_tool("respond", str(dialog_id), answer=answer)
+            assert refused["status"] == 422 and "number" in refused["detail"]
+        no_flags = CliRunner().invoke(main, ["dialogs", "answer", str(dialog_id)])
+        assert no_flags.exit_code != 0 and "input question" in no_flags.output
+        offers = store.events(session_id=session, event_type="dialog.answer_offered")
+        assert offers == [], "nothing was offered for an answer that does not fit"
+        ack = dialogs_tool("respond", str(dialog_id), answer=DialogRespondRequest(value="2"))
+        assert ack == {"status": "offered"}
+        offers = store.events(session_id=session, event_type="dialog.answer_offered")
+        assert [o["answer"]["value"] for o in offers] == ["2"]
+    finally:
+        _close_in_project_log(store, session, dialog_id)

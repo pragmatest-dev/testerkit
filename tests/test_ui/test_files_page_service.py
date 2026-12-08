@@ -53,7 +53,7 @@ def _mine(sid: str, *, limit: int = 1000) -> list[dict]:
 
 def test_list_recent_files_empty_when_no_files_dir(tmp_path, monkeypatch) -> None:
     """No ``files/`` subdir → empty list (no daemon spawned, no walk)."""
-    monkeypatch.setattr(services, "_resolve_data_dir", lambda: tmp_path)
+    monkeypatch.setattr(services, "resolve_data_dir", lambda: tmp_path)
     assert services.list_recent_files() == []
 
 

@@ -60,8 +60,8 @@ class RunStatus(BaseModel):
 
 
 class ActiveRun(RunStatus):
-    """Public summary of one tracked run: its :class:`RunStatus` (one vocabulary for a run
-    everywhere) with the unit and station it was launched for.
+    """Public summary of one tracked run: its ``RunStatus`` (one vocabulary for a run
+    everywhere, read from the run's own record) with the unit and station it was launched for.
 
     Returned by ``TestRunner.list_active()``; consumed by the ``/api/active`` endpoint and
     the live UI.

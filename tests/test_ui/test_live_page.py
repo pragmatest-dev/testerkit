@@ -69,6 +69,7 @@ def questions(monkeypatch: pytest.MonkeyPatch) -> OpenDialogs:
     """The open questions this UI process sees (what the event log's ``dialog.opened`` gives)."""
     state = OpenDialogs()
     monkeypatch.setattr(dialogs_module, "_watched", state)
+    monkeypatch.setattr(dialogs_module, "_store", object())  # the log the subscription reads
     return state
 
 

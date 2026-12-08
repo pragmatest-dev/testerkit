@@ -63,12 +63,16 @@ from pathlib import Path
 from typing import Any, Literal, TypeVar
 
 from fastmcp import FastMCP
+from fastmcp.exceptions import ToolError
+from fastmcp.server.middleware import Middleware, MiddlewareContext
 from fastmcp.tools.tool import ToolResult
 from mcp.types import CallToolResult
 
 from testerkit.api.models import DialogRespondRequest
+from testerkit.config_errors import ConfigError
 from testerkit.mcp.tools import (
     channels_tool,
+    definition_problem,
     dialogs_tool,
     discover_tool,
     events_tool,
@@ -101,6 +105,20 @@ class _ToolError(ToolResult):
         return CallToolResult(
             content=self.content, structuredContent=self.structured_content, isError=True
         )
+
+
+class _DefinitionProblems(Middleware):
+    """A definition file a tool needs that does not load (a ``testerkit.yaml`` that names the
+    data folder, say) is the HTTP routes' 422 problem object, whichever tool reads it."""
+
+    async def on_call_tool(self, context: MiddlewareContext, call_next: Any) -> Any:
+        try:
+            return await call_next(context)
+        except ToolError as error:
+            # FastMCP wraps what a tool raised; the definition error is its cause.
+            if isinstance(error.__cause__, ConfigError):
+                return _ToolError(structured_content=definition_problem(error.__cause__))
+            raise
 
 
 _R = TypeVar("_R")
@@ -320,6 +338,7 @@ def create_mcp_server() -> FastMCP:
         "TesterKit",
         instructions=_build_instructions(),
     )
+    mcp.add_middleware(_DefinitionProblems())
 
     # -------------------------------------------------------------------------
     # Tool 1: testerkit_project (unified CRUD over project entities)

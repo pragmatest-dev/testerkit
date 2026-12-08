@@ -582,22 +582,19 @@ class StationConnection:
 
 
 def _find_project_config() -> tuple[Path, Any] | None:
-    """Find testerkit.yaml in CWD ancestors. Returns (project_root, ProjectConfig) or None."""
-    from testerkit.store import load_project
+    """Find testerkit.yaml in CWD ancestors. Returns (project_root, ProjectConfig) or None.
 
-    current = Path.cwd()
-    while current != current.parent:
-        candidate = current / "testerkit.yaml"
-        if candidate.exists():
-            try:
-                return current, load_project(candidate)
-            except (ValueError, OSError) as exc:
-                import warnings
+    Reads ``testerkit.yaml`` alone, as the data folder does: a broken profile, station or part
+    elsewhere in the project changes none of its settings.
 
-                warnings.warn(f"Failed to load {candidate}: {exc}", stacklevel=2)
-                return None
-        current = current.parent
-    return None
+    Raises:
+        ConfigError: the ``testerkit.yaml`` found does not load (nothing is guessed from it).
+    """
+    from testerkit.models.names_and_units import find_project_root
+    from testerkit.store import load_project_config
+
+    root = find_project_root(Path.cwd())
+    return (root, load_project_config(root)) if root is not None else None
 
 
 def connect(

@@ -76,7 +76,7 @@ def test_data_promote_refuses_a_0_1_run_file(
         "_find_project_config",
         lambda: (tmp_path / "proj", project),
     )
-    monkeypatch.setattr(data_cmd, "_global_data_dir", lambda: tmp_path / "global")
+    monkeypatch.setattr(data_cmd, "global_data_dir", lambda: tmp_path / "global")
 
     result = CliRunner().invoke(main, ["data", "promote", "--dry-run"])
 

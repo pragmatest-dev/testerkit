@@ -1703,11 +1703,6 @@ def aggregate_run_stats(steps: list, measurements: list[dict]) -> dict[str, Any]
 # operator UI and external clients see the same shapes.
 
 
-def _resolve_data_dir() -> Path:
-    """The project's data folder (its ``testerkit.yaml`` ``data_dir``, else the global one)."""
-    return resolve_data_dir()
-
-
 def query_events(
     *,
     session_id: str | None = None,
@@ -1729,7 +1724,7 @@ def query_events(
         role,
         since,
         limit,
-        data_dir=_resolve_data_dir(),
+        data_dir=resolve_data_dir(),
     )
 
 
@@ -1744,14 +1739,14 @@ def query_sessions() -> dict[str, Any]:
     """
     from testerkit.mcp.tools import sessions_query
 
-    return sessions_query(data_dir=_resolve_data_dir())
+    return sessions_query(data_dir=resolve_data_dir())
 
 
 def list_channels() -> list[ChannelDescriptor]:
     """The channel registry's streams, one descriptor per stream."""
     from testerkit.mcp.tools import list_channel_streams
 
-    return list_channel_streams(data_dir=_resolve_data_dir())
+    return list_channel_streams(data_dir=resolve_data_dir())
 
 
 def list_channels_recent(*, last_n: int = 50) -> list[ChannelWithRecent]:
@@ -1763,7 +1758,7 @@ def list_channels_recent(*, last_n: int = 50) -> list[ChannelWithRecent]:
     """
     from testerkit.mcp.tools import recent_channel_streams
 
-    return recent_channel_streams(last_n=last_n, data_dir=_resolve_data_dir())
+    return recent_channel_streams(last_n=last_n, data_dir=resolve_data_dir())
 
 
 def query_channel(
@@ -1793,7 +1788,7 @@ def query_channel(
         last_n=last_n,
         max_points=max_points,
         wiring=wiring,
-        data_dir=_resolve_data_dir(),
+        data_dir=resolve_data_dir(),
     )
 
 
@@ -1811,7 +1806,7 @@ def files_dir_exists() -> bool:
     or fresh project that has never written a FileStore artifact).
     The two surfaces want different empty-state copy.
     """
-    return (_resolve_data_dir() / "files").exists()
+    return (resolve_data_dir() / "files").exists()
 
 
 def list_recent_files(*, limit: int = 200) -> list[dict[str, Any]]:
@@ -1828,7 +1823,7 @@ def list_recent_files(*, limit: int = 200) -> list[dict[str, Any]]:
 
     from testerkit.data.files.catalog_manager import list_recent
 
-    files_dir = _resolve_data_dir() / "files"
+    files_dir = resolve_data_dir() / "files"
     if not files_dir.exists():
         return []
     return [

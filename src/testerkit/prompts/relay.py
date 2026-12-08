@@ -160,11 +160,13 @@ class OpenDialogs:
 def open_dialogs(
     store: EventStore, *, session_id: str | None = None, run_id: str | None = None
 ) -> list[OpenDialog]:
-    """The questions open now in the store's project, read once.
+    """The questions open now in the store's project.
 
-    Questions asked and not answered are found with ``dialog.*`` queries (filtered in SQL
+    Questions asked and not answered are found with two ``dialog.*`` queries (filtered in SQL
     by session or run when given); a question whose run or session has ended is closed (the
-    session reaper ends a crashed run's).
+    session reaper ends a crashed run's), checked with one single-row read per session and run
+    that still has a question waiting, so the cost follows the open questions, not the
+    history. A pure reader: every read skips flushing this process's buffered events.
     """
     narrow: dict[str, Any] = {}
     if session_id is not None:
@@ -173,16 +175,18 @@ def open_dialogs(
         narrow["run_id"] = UUID(run_id)
     reduced = OpenDialogs()
     for kind in (DIALOG_RESPONDED, DIALOG_OPENED):
-        for evt in store.events(event_type=kind, **narrow):
+        for evt in store.events(event_type=kind, flush=False, **narrow):
             reduced.apply(evt)
     waiting = reduced.open()
     # The run-end and session-end checks are made only for the sessions and runs that still
     # have an unanswered question: one narrow read each, whatever the project's history.
     for session in dict.fromkeys(d.session_id for d in waiting):
-        for evt in store.events(event_type=SESSION_ENDED, session_id=UUID(session), limit=1):
+        for evt in store.events(
+            event_type=SESSION_ENDED, session_id=UUID(session), limit=1, flush=False
+        ):
             reduced.apply(evt)
     for run in dict.fromkeys(d.run_id for d in waiting if d.run_id):
-        for evt in store.events(event_type=RUN_ENDED, run_id=UUID(run), limit=1):
+        for evt in store.events(event_type=RUN_ENDED, run_id=UUID(run), limit=1, flush=False):
             reduced.apply(evt)
     return reduced.open()
 

@@ -80,11 +80,11 @@ from testerkit.api.responses import (
     with_id,
 )
 from testerkit.api.run_status import status_of_run
-from testerkit.api.runner import get_runner, project_data_dir, served_project_root
+from testerkit.api.runner import get_runner, served_project_root
 from testerkit.api.schemas import CapabilitySummary, RequirementSummary, RunView, load_run_view
 from testerkit.config_errors import ConfigError
 from testerkit.data.backends.parquet import ParquetBackend, is_file_reference, load_ref
-from testerkit.data.data_dir import resolve_data_dir
+from testerkit.data.data_dir import project_data_dir, resolve_data_dir
 from testerkit.data.models import Waveform
 from testerkit.data.read_models import (
     InputSetCellsRequest,
@@ -690,10 +690,7 @@ def create_api_router() -> APIRouter:
     def list_active_runs():
         """List currently running tests."""
         active = get_runner().list_active()
-        return {
-            "active_runs": [run.model_dump() for run in active],
-            "count": len(active),
-        }
+        return ActiveRunsResponse(active_runs=active, count=len(active))
 
     # -------------------------------------------------------------------------
     # Dialogs

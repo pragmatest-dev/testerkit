@@ -27,6 +27,7 @@ from pydantic.json_schema import SkipJsonSchema
 
 from testerkit.analysis.runs_query import RunRow
 from testerkit.analysis.steps_query import StepNode, StepRow
+from testerkit.api.models import ActiveRun
 from testerkit.api.schemas import CapabilitySummary, RequirementSummary
 from testerkit.data.read_models import (
     InputSetCell,
@@ -96,7 +97,7 @@ class RunLaunchResponse(BaseModel):
 class ActiveRunsResponse(BaseModel):
     """``GET /active`` — currently-tracked runs."""
 
-    active_runs: list[dict[str, Any]]
+    active_runs: list[ActiveRun]
     count: int
 
 
