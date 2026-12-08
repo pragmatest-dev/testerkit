@@ -16,6 +16,7 @@ from testerkit.api.models import ActiveRun, LaunchRequest, RunStatus
 from testerkit.api.responses import RunLaunchResponse
 from testerkit.api.run_status import status_of_run
 from testerkit.config_errors import ConfigError
+from testerkit.data._flight_errors import FlightQueryError
 from testerkit.data.data_dir import project_data_dir
 from testerkit.execution.profiles import required_input_key_to_cli_flag
 from testerkit.models.names_and_units import find_project_root
@@ -69,6 +70,9 @@ def _launch_ended_message(returncode: int | None) -> str:
 
 _KEEP_ENDED = 50  # ended launches the runner keeps track of
 _STREAM_POLL_SECONDS = 1.0  # between reads of a run whose launch ended but whose record has not
+#: How long the stream waits, after the launch's process ended, for the run's record to end
+#: (longer than the runs daemon's default orphan timeout), then completes saying so.
+_STREAM_RECORD_WAIT_SECONDS = 300.0
 
 
 @dataclass
@@ -289,17 +293,26 @@ class TestRunner:
             record = (
                 status_of_run(info.run_id, launched=launched, data_dir=info.data_dir) or launched
             )
-        except (OSError, RuntimeError, ConfigError) as exc:
+        except (OSError, RuntimeError, ConfigError, FlightQueryError) as exc:
             logger.warning("Run %s: its record could not be read (%s)", info.run_id, exc)
+            if launched.status == "ended":
+                # The launch's own reason ("ended before a run started") is not known to be
+                # true when the log cannot say whether runs exist.
+                return launched.model_copy(
+                    update={"message": f"the run's record could not be read ({exc})"}
+                )
             return launched
         if record.status == "ended" and record is not launched:
             info.record = record
         return record
 
     def _prune(self) -> None:
-        """Forget the oldest ended launches beyond :data:`_KEEP_ENDED`: a run's status after
+        """Forget the earliest-ended launches beyond :data:`_KEEP_ENDED`: a run's status after
         that is read from the event log by its id, as for any run nothing here launched."""
-        ended = [r for r in self.runs.values() if r.status == "ended"]
+        ended = sorted(
+            (r for r in self.runs.values() if r.status == "ended"),
+            key=lambda r: r.ended_at or r.started_at,
+        )
         for old in ended[: max(0, len(ended) - _KEEP_ENDED)]:
             del self.runs[old.run_id]
 
@@ -354,8 +367,9 @@ class TestRunner:
         # A process that died before the run recorded its end leaves the record running until
         # the runs daemon's orphan sweep ends it, so keep reporting progress until then
         # rather than complete on a record that has not ended (Y218 (123)).
+        waited = 0.0
         record = await asyncio.to_thread(self._record_of, run_info)
-        while record.status != "ended":
+        while record.status != "ended" and waited < _STREAM_RECORD_WAIT_SECONDS:
             yield {
                 "type": "progress",
                 "status": record.status,
@@ -363,7 +377,15 @@ class TestRunner:
                 "current_step": record.current_step,
             }
             await asyncio.sleep(_STREAM_POLL_SECONDS)
+            waited += _STREAM_POLL_SECONDS
             record = await asyncio.to_thread(self._record_of, run_info)
+        if record.status != "ended":
+            record = record.model_copy(
+                update={
+                    "message": f"the launch ended but the run's record had not ended after "
+                    f"{_STREAM_RECORD_WAIT_SECONDS:.0f} s"
+                }
+            )
         yield {
             "type": "complete",
             "run_id": run_id,

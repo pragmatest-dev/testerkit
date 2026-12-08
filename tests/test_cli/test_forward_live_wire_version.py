@@ -28,7 +28,13 @@ from tests.test_cli import (
     test_forward_live_files as files_tests,
 )
 
+# The paired server's rejection, word for word: testerkit_server/live_store.py
+# ``validate_push`` (line 137: "unsupported live wire version {push.v}"; line 140: "unsupported
+# live doc version {doc.v}") and the three live routes in testerkit_server/saas_app.py (lines
+# 1627, 1657, 1687). The server is not importable here, so these strings are pinned; the
+# ``server-compat`` pre-commit gate is what keeps the two repositories honest.
 _REFUSAL = b'{"detail":"unsupported live wire version 2"}'
+_REFUSAL_NAMING_ITS_VERSION = b'{"detail":"unsupported live wire version 2; this server accepts 1"}'
 
 
 def _refusal(code: int = 422, body: bytes = _REFUSAL) -> urllib.error.HTTPError:
@@ -137,8 +143,9 @@ def test_a_refused_wire_version_stops_retrying_logs_once_keeps_the_data_and_resu
     errors = [r for r in caplog.records if r.levelno == logging.ERROR]
     assert len(errors) == 1, [r.getMessage() for r in errors]
     text = errors[0].getMessage()
-    assert f"live {route.name}" in text and "version 2" in text
-    assert "unsupported live wire version 2" in text  # what the server answered
+    assert f"live {route.name}" in text and "wire version" in text  # each route's own version
+    # This server does not say which version it takes: the error says it refused ours.
+    assert "refused this testerkit's wire version" in text and "did not say" in text
     assert "upgrade" in text.lower() and "queued data is kept" in text
 
     # Versions match (the server was upgraded): what was queued goes out, and it says so.
@@ -155,3 +162,25 @@ def test_only_the_servers_wire_version_refusal_is_recognised() -> None:
     assert not gate.refused(_refusal(422, b'{"detail":[{"msg":"field required"}]}'))
     assert not gate.refused(ValueError("unsupported live wire version 2"))
     assert gate.refused(_refusal(422, b'{"detail":"unsupported live doc version 1"}'))
+
+
+def test_a_refusal_that_names_the_servers_version_names_both(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    gate = forward_cmd._WireGate("runs", 2)
+    caplog.set_level(logging.ERROR, logger=forward_cmd.log.name)
+    assert gate.refused(_refusal(422, _REFUSAL_NAMING_ITS_VERSION))
+    text = caplog.records[0].getMessage()
+    assert "speaks wire version 2" in text and "server accepts version 1" in text
+    assert "upgrade whichever side is older" in text.lower()
+
+
+def test_a_refusal_that_does_not_name_the_servers_version_says_so(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    gate = forward_cmd._WireGate("runs", 2)
+    caplog.set_level(logging.ERROR, logger=forward_cmd.log.name)
+    assert gate.refused(_refusal())
+    text = caplog.records[0].getMessage()
+    assert "refused this testerkit's wire version 2" in text and "accepts version" not in text
+    assert "upgrade whichever side is older" in text.lower()

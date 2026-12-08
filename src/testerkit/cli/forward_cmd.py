@@ -1210,17 +1210,26 @@ _LIVE_RETRY_MAX_S = 30.0
 # A route the server refused for its wire version is asked again this seldom: nothing changes
 # until one side is upgraded, and what it holds stays queued meanwhile.
 _LIVE_WIRE_RETRY_S = 300.0
-_WIRE_REFUSAL = re.compile(r"unsupported live (?:wire|doc) version")
+# The paired server's 422 detail (testerkit_server/live_store.py ``validate_push``, "wire" for the
+# push and "doc" for a document in it; saas_app.py's three live routes answer the "wire" form):
+# ``unsupported live wire version {sent}``. A server that names the version it takes appends
+# ``; this server accepts {accepts}`` (Y218 (139)).
+_WIRE_REFUSAL = re.compile(
+    r"unsupported live (?:wire|doc) version (?P<sent>\d+)"
+    r"(?:; this server accepts (?P<accepts>\d+))?"
+)
 
 
 class _WireGate:
     """One live route's answer to "does the server speak my wire version" (Y218 (133)).
 
     The server refuses a push whose version it does not take with a 422 whose detail reads
-    ``unsupported live wire version N`` (``N`` is the version sent). :meth:`refused` recognises
-    it, logs ONE clear error per episode, and tells the pusher to wait
-    :data:`_LIVE_WIRE_RETRY_S` instead of backing off by seconds; the pusher keeps its queued
-    data, and the first push the server accepts (:meth:`accepted`) ends the episode.
+    ``unsupported live wire version N`` (``N`` is the version sent), plus ``; this server
+    accepts M`` when the server names the version it takes (Y218 (139)). :meth:`refused`
+    recognises it, logs ONE clear error per episode naming both versions when it can, and
+    tells the pusher to wait :data:`_LIVE_WIRE_RETRY_S` instead of backing off by seconds;
+    the pusher keeps its queued data, and the first push the server accepts
+    (:meth:`accepted`) ends the episode.
     """
 
     def __init__(self, route: str, version: int) -> None:
@@ -1236,19 +1245,27 @@ class _WireGate:
             detail = exc.read().decode("utf-8", "replace")
         except Exception:  # noqa: BLE001 - an unreadable body is not a version refusal
             return False
-        if not _WIRE_REFUSAL.search(detail):
+        refusal = _WIRE_REFUSAL.search(detail)
+        if refusal is None:
             return False
         if not self._refused:
             self._refused = True
+            accepts = refusal.group("accepts")
+            if accepts:
+                versions = (
+                    f"this testerkit speaks wire version {self._version}, "
+                    f"the server accepts version {accepts}"
+                )
+            else:
+                versions = (
+                    f"the server refused this testerkit's wire version {self._version} "
+                    "and did not say which it accepts"
+                )
             log.error(
-                "live %s: the server refused wire version %d (this testerkit speaks version "
-                "%d; the server answered %r). Bench and server speak different versions: "
-                "upgrade whichever is older. The queued data is kept and sending resumes "
-                "once the versions match (asked again every %d s).",
+                "live %s: %s. Upgrade whichever side is older. The queued data is kept and "
+                "sending resumes once the versions match (asked again every %d s).",
                 self._route,
-                self._version,
-                self._version,
-                detail.strip(),
+                versions,
                 int(_LIVE_WIRE_RETRY_S),
             )
         return True

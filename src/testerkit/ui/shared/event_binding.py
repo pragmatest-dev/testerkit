@@ -92,16 +92,17 @@ def ui_subscribe(
 
 
 def unsubscribe_when_page_closes(*unsubscribes: Callable[[], None]) -> None:
-    """End the subscriptions when this page's client goes away (tab closed, or navigated
-    away), so a page does not leave its subscribers behind. Outside a page (tests, background
-    threads) there is no client: the caller keeps the unsubscribe callables."""
+    """End the subscriptions when this page's client is deleted (tab closed, or navigated
+    away and the reconnect window passed), so a page does not leave its subscribers behind.
+    A websocket drop the page reconnects from keeps them: only the client's deletion ends
+    them. Outside a page (tests, background threads) there is no client: the caller keeps
+    the unsubscribe callables."""
 
     def _cleanup() -> None:
         for unsubscribe in unsubscribes:
             unsubscribe()
 
     try:
-        ui.context.client.on_disconnect(_cleanup)
         ui.context.client.on_delete(_cleanup)
     except RuntimeError:
         pass

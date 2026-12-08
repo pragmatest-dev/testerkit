@@ -174,14 +174,16 @@ def channel_detail_page(
             # each open). A channel already streaming when the page opens reads live from its
             # sample activity; a start or end after the open moves the badge. Compare the
             # latest start vs latest end timestamp (ISO strings sort chronologically) so an
-            # older session's end cannot close a channel a newer session reopened.
+            # older session's end cannot close a channel a newer session reopened. An end after
+            # the open closes the badge even for a stream that was already live at the open.
             opened_at = datetime.now(UTC)
             last_started = [""]
             last_closed = [""]
 
             def _apply_lifecycle() -> None:
-                if not last_started[0]:
+                if not last_started[0] and not last_closed[0]:
                     return
+                # An end with no start seen is a stream that was already live at page open.
                 if last_closed[0] >= last_started[0]:
                     live_badge.mark_closed()
                 else:

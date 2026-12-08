@@ -608,7 +608,8 @@ class EventStore:
           replay set: every run still tracked in-memory because its
           derived view hasn't been written yet. See
           :meth:`events_for_unmaterialized_runs`.
-        * ``"none"`` — skip replay entirely; deliver only future events.
+        * ``"none"`` — skip replay entirely; deliver only future events. Raises when the
+          cursor that marks "future" cannot be read, rather than stream the whole log.
 
         In-process: instant dispatch on ``emit()``.
         Cross-process: a held-open push stream delivers new events as they land.
@@ -632,6 +633,10 @@ class EventStore:
                 int(cursor_rows[0]["m"]) if cursor_rows and cursor_rows[0].get("m") else 0
             )
         except Exception as exc:  # noqa: BLE001
+            if replay == "none":
+                # Without a cursor the watcher would stream the whole log, which "no
+                # replay" promises not to: fail the subscribe, let the caller retry.
+                raise
             logger.debug("Cursor snapshot before replay failed: %s", exc)
             cursor_event_number = 0
 

@@ -6,6 +6,7 @@ same findings are a warning.
 from __future__ import annotations
 
 import textwrap
+import uuid
 import warnings
 from datetime import UTC, date, datetime, timedelta
 
@@ -183,7 +184,8 @@ def _project(
     (pytester.path / "stations").mkdir()
     (pytester.path / "stations" / "bench.yaml").write_text(
         "instruments:\n  dmm:\n    definition: acme_m1\n    driver: drivers.Dmm\n"
-        "    resource_name: R\n" + ("    mock: true\n" if mock else "")
+        # A resource lock is machine-global: a name of its own keeps a parallel run's lock off it.
+        f"    resource_name: R-{uuid.uuid4().hex}\n" + ("    mock: true\n" if mock else "")
     )
     if asset_due is not None:
         (pytester.path / "assets").mkdir()

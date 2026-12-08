@@ -9,6 +9,7 @@ from uuid import uuid4
 
 import pytest
 
+from testerkit.data._flight_errors import FlightTransientError
 from testerkit.data.event_store import EventStore
 from testerkit.data.events import FileStarted, SessionStarted
 from tests.polling import wait_until
@@ -132,6 +133,18 @@ class TestSubscriptions:
             time.sleep(0.05)
         assert len(received) == 1
         unsub()
+
+    def test_no_replay_fails_the_subscribe_when_its_cursor_cannot_be_read(
+        self, store: EventStore, monkeypatch: pytest.MonkeyPatch
+    ):
+        """Without the cursor "future events only" would stream the whole log."""
+
+        def cursor_fails(sql: str, *args, **kwargs):
+            raise FlightTransientError("the events daemon is down")
+
+        monkeypatch.setattr(store, "_flight_query", cursor_fails)
+        with pytest.raises(FlightTransientError):
+            store.on_event(lambda e: None, replay="none")
 
     def test_on_event_receives_new(self, store: EventStore):
         sid = uuid4()

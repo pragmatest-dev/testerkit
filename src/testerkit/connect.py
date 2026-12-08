@@ -39,8 +39,11 @@ from testerkit.instruments.loader import check_identical_models_are_pinned
 from testerkit.instruments.pool import InstrumentPool
 from testerkit.models.data_options import SessionOptions, StreamTuning
 from testerkit.models.instrument import InstrumentRecord
+from testerkit.models.names_and_units import find_project_root
+from testerkit.models.project import ProjectConfig
 from testerkit.models.station import StationDefinition
 from testerkit.signals import deregister_cleanup, register_cleanup
+from testerkit.store import load_project_file
 
 # Interactive sessions outlive long human pauses at the bench, so the owner
 # declares a patient lease floor — never shorter than this, though a project
@@ -581,7 +584,7 @@ class StationConnection:
         self.stop(outcome=outcome)
 
 
-def _find_project_config() -> tuple[Path, Any] | None:
+def _find_project_config() -> tuple[Path, ProjectConfig] | None:
     """Find testerkit.yaml in CWD ancestors. Returns (project_root, ProjectConfig) or None.
 
     Reads ``testerkit.yaml`` alone (never the ``profiles/`` folder), as the data folder does: a
@@ -590,9 +593,6 @@ def _find_project_config() -> tuple[Path, Any] | None:
     Raises:
         ConfigError: the ``testerkit.yaml`` found does not load (nothing is guessed from it).
     """
-    from testerkit.models.names_and_units import find_project_root
-    from testerkit.store import load_project_file
-
     root = find_project_root(Path.cwd())
     return (root, load_project_file(root)) if root is not None else None
 

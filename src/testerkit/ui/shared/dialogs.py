@@ -46,24 +46,34 @@ def _first_line(exc: BaseException) -> str:
 
 def _connect(generation: int) -> None:
     """Open the subscription to the served project's event log (daemon start, the one
-    open-questions query: slow, so never on the UI's event loop) and keep it."""
+    open-questions query: slow, so never on the UI's event loop) and keep it.
+
+    However it ends (even by an interrupt of this thread), the attempt is marked over, so a
+    later read tries again.
+    """
     global _watched, _store, _unsubscribe, _failure, _connecting
+    failure = "the attempt to open the prompts ended without an answer"
+    opened: tuple[OpenDialogs, EventStore, Callable[[], None]] | None = None
     try:
         store = EventStore.get_shared(project_data_dir(served_project_root()))
         watched, unsubscribe = watch_open_dialogs(store)
+        opened = (watched, store, unsubscribe)
     except Exception as exc:  # noqa: BLE001 - the page must survive any failure here
+        failure = _first_line(exc)
+    finally:
+        stale = False
         with _watch_lock:
             if generation == _generation:
-                _failure = (time.monotonic(), _first_line(exc))
                 _connecting = False
-        return
-    with _watch_lock:
-        if generation == _generation:
-            _failure = None
-            _watched, _store, _unsubscribe = watched, store, unsubscribe
-            _connecting = False
-            return
-    unsubscribe()  # reset while this attempt ran
+                if opened is not None:
+                    _failure = None
+                    _watched, _store, _unsubscribe = opened
+                else:
+                    _failure = (time.monotonic(), failure)
+            else:
+                stale = True  # reset while this attempt ran
+        if stale and opened is not None:
+            opened[2]()
 
 
 def _subscribe() -> tuple[OpenDialogs, EventStore] | None:
@@ -82,7 +92,10 @@ def _subscribe() -> tuple[OpenDialogs, EventStore] | None:
     with _watch_lock:
         if _watched is not None and _store is not None:
             return _watched, _store
-        if _failure is not None and time.monotonic() - _failure[0] < _RETRY_SECONDS:
+        if _failure is not None and (
+            _connecting or time.monotonic() - _failure[0] < _RETRY_SECONDS
+        ):
+            # The last failure stands while a retry runs: no questions is not "none waiting".
             raise PromptsUnavailableError(_failure[1])
         if _connecting:
             return None
@@ -104,6 +117,13 @@ def reset_open_dialogs() -> None:
         _generation += 1
     if unsubscribe is not None:
         unsubscribe()
+
+
+def prompts_ready() -> bool:
+    """Whether the subscription is open: until then (or while it is retrying) an empty list
+    of questions means "not known yet", not "none waiting"."""
+    with _watch_lock:
+        return _watched is not None
 
 
 def get_open_dialogs(

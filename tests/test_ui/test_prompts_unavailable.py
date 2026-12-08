@@ -67,11 +67,15 @@ def test_a_failed_attempt_is_tried_again_so_a_fixed_project_recovers(
     # After the pause, and with the project readable, the subscription opens.
     monkeypatch.setattr(dialogs_module, "_RETRY_SECONDS", 0.0)
     monkeypatch.setattr(dialogs_module, "served_project_root", lambda: REPO_ROOT)
-    wait_until(
-        lambda: (get_open_dialogs(), dialogs_module._watched is not None)[1] or None,
-        timeout=60,
-        what="the subscription to open",
-    )
+
+    def opened() -> bool | None:
+        try:
+            get_open_dialogs()
+        except PromptsUnavailableError:
+            pass  # the last failure stands while the retry runs
+        return dialogs_module.prompts_ready() or None
+
+    wait_until(opened, timeout=60, what="the subscription to open")
 
 
 def test_opening_the_subscription_never_blocks_the_caller(
@@ -97,6 +101,62 @@ def test_opening_the_subscription_never_blocks_the_caller(
         timeout=60,
         what="the subscription to open",
     )
+
+
+def test_an_interrupted_attempt_is_marked_over_so_the_next_read_tries_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def interrupted(store: EventStore) -> Any:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(dialogs_module, "watch_open_dialogs", interrupted)
+    with dialogs_module._watch_lock:
+        dialogs_module._connecting = True
+        generation = dialogs_module._generation
+    with pytest.raises(KeyboardInterrupt):
+        dialogs_module._connect(generation)
+    assert dialogs_module._connecting is False, "the flag stayed set: no read would retry"
+    assert dialogs_module._failure is not None
+
+
+def test_until_the_subscription_opens_the_prompts_are_not_ready_not_empty(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    release = threading.Event()
+    real = dialogs_module.watch_open_dialogs
+
+    def slow(store: EventStore) -> Any:
+        release.wait(30)
+        return real(store)
+
+    monkeypatch.setattr(dialogs_module, "watch_open_dialogs", slow)
+    assert get_open_dialogs() == [] and not dialogs_module.prompts_ready()
+    release.set()
+    wait_until(lambda: dialogs_module.prompts_ready() or None, timeout=60, what="it to open")
+
+
+async def test_the_bell_says_it_is_connecting_while_the_prompts_are_not_known_yet(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Not "No dialogs waiting": the bell does not know yet."""
+    release = threading.Event()
+    real = dialogs_module.watch_open_dialogs
+
+    def slow(store: EventStore) -> Any:
+        release.wait(30)
+        return real(store)
+
+    monkeypatch.setattr(dialogs_module, "watch_open_dialogs", slow)
+    try:
+        async with user_simulation(main_file=_MAIN) as user:
+            await user.open("/")
+            await user.should_see(kind=ui.label, content="Connecting to prompts", retries=50)
+            await user.should_not_see(kind=ui.label, content="No dialogs waiting")
+            release.set()
+            wait_until(lambda: dialogs_module.prompts_ready() or None, timeout=60, what="open")
+            await user.should_not_see(kind=ui.label, content="Connecting to prompts", retries=50)
+    finally:
+        release.set()
 
 
 def test_a_broken_profile_does_not_move_the_data_folder(tmp_path: Path) -> None:

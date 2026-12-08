@@ -123,9 +123,19 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
   its document columns changed since v0.6.0, so a v0.6.x bench and a 0.7 server (or the reverse)
   must be upgraded together (Y218 (133)). On the server's `422 unsupported live wire version N`
   the forwarder stops retrying that route (runs, events, channels and files alike), logs ONE
-  error naming the wire version it speaks and that one side must be upgraded, keeps what it has
-  queued, and asks again every 5 minutes, resuming once the versions match. The Python surface
+  error naming the wire version it speaks (and the version the server accepts, when its
+  rejection names it: `unsupported live wire version 2; this server accepts 1`, Y218 (139)) and
+  that the older side must be upgraded, keeps what it has queued, and asks again every 5 minutes, resuming once the versions match. The Python surface
   `testerkit.data.live_channels.Key` is replaced by `StreamId`.
+- Review fixes (batch 16): a page's live subscriptions end when its client is deleted, not on a
+  websocket drop it reconnects from; the header bell reads "Connecting to prompts..." (or the
+  last failure) rather than "No dialogs waiting" while it does not know; the launch stream
+  stops waiting after five minutes for a run record that never ends; a run's `ended_at` is its
+  latest end event and `started_at` its earliest start by their own clocks, not by arrival; a
+  store failure no longer reports a launch as "ended before a run started"; a subscription with
+  `replay="none"` fails (rather than streaming the whole log) when its cursor cannot be read. A
+  keyboard answer racing another answerer's offer inside about a millisecond may lose
+  typed-ahead lines, never record a wrong answer (documented, Y218 (140)).
 - A `channel://` link to a sample written before wiring that matches several streams reports
   "this link predates wiring and matches N streams", where N counts the streams of the name (not the
   rows at the offset), and the artifact viewer offers the whole channel's link; the ref endpoint

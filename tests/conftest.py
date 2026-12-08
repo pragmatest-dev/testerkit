@@ -212,7 +212,8 @@ def use_project_root() -> Iterator[Callable[[Path | None], None]]:
 def _keep_main_module() -> Iterator[None]:
     """NiceGUI's user simulation runs a page entry file as ``__main__`` and drops the module
     when it ends; a later test that starts a spawned process (multiprocessing) then fails with
-    ``KeyError: '__main__'``. Put it back."""
+    ``KeyError: '__main__'``. Put it back. (Global, not scoped to ``tests/test_ui``: NiceGUI
+    page tests also live in ``tests/test_data_dir_config_errors.py`` and others.)"""
     main = sys.modules.get("__main__")
     yield
     if main is not None:

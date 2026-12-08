@@ -42,6 +42,10 @@ class _StepEvent(BaseModel):
         return (self.step, self.vector_outer_index, self.retry)
 
 
+def _occurred(event: dict[str, Any]) -> datetime:
+    return datetime.fromisoformat(str(event["occurred_at"]))
+
+
 def _events(store: EventStore, run: UUID, kind: str) -> list[dict[str, Any]]:
     # One event type per query: only the events this answer reads cross the wire, and a
     # status poll writes and flushes nothing.
@@ -101,16 +105,18 @@ def run_status(run_id: str, *, data_dir: Path | None = None) -> RunStatus | None
     else:
         current = finished[-1].step_name if finished else ""
 
-    started_at = datetime.fromisoformat(str(started[0]["occurred_at"]))
+    # By the events' own clocks, not the order they reached the log: the first start and the
+    # last end (an orphan sweep's end and the run's own can arrive in either order).
+    started_at = min(_occurred(e) for e in started)
     if ended:
-        end = ended[-1]
+        end = max(ended, key=_occurred)
         return RunStatus(
             run_id=run_id,
             status="ended",
             outcome=_recorded_outcome(end.get("outcome")),
             message=end.get("message"),
             started_at=started_at,
-            ended_at=datetime.fromisoformat(str(end["occurred_at"])),
+            ended_at=_occurred(end),
             progress_pct=100,
             current_step=current or None,
         )
@@ -122,7 +128,7 @@ def run_status(run_id: str, *, data_dir: Path | None = None) -> RunStatus | None
             status="ended",
             outcome=Outcome.ABORTED,
             started_at=started_at,
-            ended_at=datetime.fromisoformat(str(session_end["occurred_at"])),
+            ended_at=_occurred(session_end),
             progress_pct=progress,
             current_step=current or None,
         )
@@ -133,10 +139,6 @@ def run_status(run_id: str, *, data_dir: Path | None = None) -> RunStatus | None
         progress_pct=progress,
         current_step=current or None,
     )
-
-
-def _label_severity(label: str) -> int:
-    return Outcome(label).severity if label != "no outcome" else -1
 
 
 def launch_status(launch_id: str, *, data_dir: Path | None = None) -> RunStatus | None:
@@ -164,17 +166,18 @@ def launch_status(launch_id: str, *, data_dir: Path | None = None) -> RunStatus 
             progress_pct=min(99, progress),
         )
     outcome: Outcome | None = None
-    counts: dict[str, int] = {}
+    counts: dict[Outcome | None, int] = {}
     for run in runs:
         site_outcome = _recorded_outcome(run.outcome)
         outcome = escalate_outcome(outcome, site_outcome)
-        label = site_outcome.value if site_outcome else "no outcome"
-        counts[label] = counts.get(label, 0) + 1
+        counts[site_outcome] = counts.get(site_outcome, 0) + 1
     # Least severe first, whatever order the sites ended in (the message is the same text for
     # the same outcomes).
     summary = ", ".join(
-        f"{n} {label}"
-        for label, n in sorted(counts.items(), key=lambda item: _label_severity(item[0]))
+        f"{n} {site_outcome.value if site_outcome else 'no outcome'}"
+        for site_outcome, n in sorted(
+            counts.items(), key=lambda item: item[0].severity if item[0] else -1
+        )
     )
     return RunStatus(
         run_id=launch_id,
@@ -207,13 +210,10 @@ def status_of_run(
             if launched.status != "ended":
                 # The launcher's process is still alive: a site that has not started its run yet
                 # would make the launch look over (a restarted server has no launcher to ask).
-                logged = logged.model_copy(
-                    update={
-                        "status": "running",
-                        "outcome": None,
-                        "message": None,
-                        "ended_at": None,
-                        "progress_pct": 99,
-                    }
+                logged = RunStatus(
+                    run_id=run_id,
+                    status="running",
+                    started_at=logged.started_at,
+                    progress_pct=99,
                 )
     return logged if logged is not None else launched

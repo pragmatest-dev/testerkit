@@ -40,7 +40,8 @@ def _open_dialogs(
         monkeypatch.setattr(dialogs_module, "served_project_root", lambda: REPO_ROOT)
     else:
         monkeypatch.setattr(dialogs_module, "_watched", OpenDialogs())
-        # the log it reads: none opened (an offer on it fails readably, not with AttributeError)
+        # the log it reads: a stand-in with EventStore's methods (an offer or emit on it does
+        # nothing and succeeds; a test that needs the log to answer uses real_event_log)
         monkeypatch.setattr(dialogs_module, "_store", create_autospec(EventStore, instance=True))
     yield
     dialogs_module.reset_open_dialogs()

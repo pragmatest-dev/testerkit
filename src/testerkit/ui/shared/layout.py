@@ -3,7 +3,7 @@
 from nicegui import ui
 
 from testerkit.api.runner import get_runner
-from testerkit.ui.shared.dialogs import PromptsUnavailableError, get_open_dialogs
+from testerkit.ui.shared.dialogs import PromptsUnavailableError, get_open_dialogs, prompts_ready
 
 
 def _get_pending_dialogs() -> list[dict]:
@@ -288,6 +288,11 @@ def _create_dialogs_bell() -> None:
         panel.clear()
         with panel:
             if not dialogs:
+                if not prompts_ready():
+                    ui.label("Connecting to prompts...").classes(
+                        "text-slate-500 italic text-sm px-2 py-3"
+                    )
+                    return
                 ui.label("No dialogs waiting").classes("text-slate-500 italic text-sm px-2 py-3")
                 return
             ui.label("Pending operator dialogs").classes(

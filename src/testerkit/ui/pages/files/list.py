@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from typing import Any
@@ -26,6 +27,8 @@ from testerkit.ui.shared.components import (
 from testerkit.ui.shared.event_binding import ui_subscribe, unsubscribe_when_page_closes
 from testerkit.ui.shared.layout import create_layout
 from testerkit.ui.shared.services import files_dir_exists, list_recent_files
+
+logger = logging.getLogger(__name__)
 
 # Walk depth cap. The on-disk layout is unbounded as a glob; this
 # limits memory + render time on huge projects. Past the cap, older
@@ -212,8 +215,8 @@ def files_page(
             ui_subscribe(_event_store, _on_stream_started, event_type="file.started", since=_since),
             ui_subscribe(_event_store, _on_stream_ended, event_type="file.ended", since=_since),
         )
-    except (ConfigError, OSError, RuntimeError):
-        pass
+    except (ConfigError, OSError, RuntimeError) as exc:
+        logger.debug("Files live status unavailable: %s", exc)
 
     with page_layout():
         page_header("Files")

@@ -13,7 +13,7 @@ import textwrap
 import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -26,6 +26,7 @@ from testerkit.api.app import create_api_router
 from testerkit.api.models import LaunchRequest, RunStatus
 from testerkit.api.run_status import run_status, status_of_run
 from testerkit.api.runner import RunInfo, TestRunner, _launch_ended_message
+from testerkit.data._flight_errors import FlightTransientError
 from testerkit.data.event_store import EventStore
 from testerkit.data.models import Outcome
 from testerkit.mcp.tools import run_status_tool
@@ -460,7 +461,7 @@ def test_active_runs_ask_the_log_only_about_runs_not_ended_and_survive_a_failing
     def fake(run_id: str, **_: Any) -> RunStatus:
         asked.append(run_id)
         if run_id == broken.run_id:
-            raise OSError("the events daemon is down")
+            raise FlightTransientError("the events daemon is down")
         return RunStatus(run_id=run_id, status="ended", outcome=Outcome.PASSED)
 
     monkeypatch.setattr("testerkit.api.runner.status_of_run", fake)
@@ -469,19 +470,50 @@ def test_active_runs_ask_the_log_only_about_runs_not_ended_and_survive_a_failing
         by_id = {r.run_id: r for r in runner.list_active()}
     assert by_id[done.run_id].outcome is Outcome.PASSED
     assert by_id[broken.run_id].outcome is None  # what the launcher knows
+    # The log could not say whether runs exist: no claim that the launch ended before one did.
+    message = by_id[broken.run_id].message or ""
+    assert "could not be read" in message and "before a run started" not in message
     assert asked.count(done.run_id) == 1
     assert asked.count(broken.run_id) == 3
 
 
-def test_the_runner_forgets_the_oldest_ended_launches() -> None:
+def test_the_runner_forgets_the_earliest_ended_launches() -> None:
     from testerkit.api import runner as module
 
     runner = TestRunner()
     for _ in range(module._KEEP_ENDED + 5):
         _ended_launch(runner)
-    first = next(iter(runner.runs))
+    # A launch inserted first that ended LAST is kept; the earliest-ended are forgotten.
+    latest = next(iter(runner.runs.values()))
+    latest.ended_at = datetime(2030, 1, 1, tzinfo=UTC)
+    for n, info in enumerate(list(runner.runs.values())[1:]):
+        info.ended_at = datetime(2026, 1, 1, tzinfo=UTC) + timedelta(minutes=n)
+    forgotten = [i.run_id for i in list(runner.runs.values())[1:6]]
     runner._prune()
-    assert len(runner.runs) == module._KEEP_ENDED and first not in runner.runs
+    assert len(runner.runs) == module._KEEP_ENDED
+    assert latest.run_id in runner.runs and not set(forgotten) & set(runner.runs)
+
+
+def test_the_launch_stream_stops_waiting_for_a_record_that_never_ends(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A runs daemon that never ends the run does not hold the stream open forever: it
+    completes, saying the record had not ended."""
+    runner = TestRunner()
+    info = _ended_launch(runner)
+    monkeypatch.setattr(
+        "testerkit.api.runner.status_of_run",
+        lambda *a, **k: RunStatus(run_id=info.run_id, status="running"),
+    )
+    monkeypatch.setattr("testerkit.api.runner._STREAM_POLL_SECONDS", 0.01)
+    monkeypatch.setattr("testerkit.api.runner._STREAM_RECORD_WAIT_SECONDS", 0.05)
+
+    async def collect() -> list[dict[str, Any]]:
+        return [event async for event in runner.stream(info.run_id)]
+
+    events = asyncio.run(collect())
+    assert events[-1]["type"] == "complete" and events[-1]["status"] == "running"
+    assert "had not ended" in events[-1]["message"] and events[-1]["outcome"] is None
 
 
 # Steps that run more than once, a session closed under a run, and the cost of a poll, with the
@@ -599,3 +631,29 @@ def test_a_session_closed_under_a_run_that_never_ended_reads_ended_aborted(
     assert (status.status, status.outcome) == ("ended", Outcome.ABORTED)
     assert status.message is None, "the runs table holds none for a swept run"
     assert status.current_step == "test_a"
+
+
+def test_a_runs_end_and_start_are_read_by_their_own_clocks_not_the_order_they_arrived(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The orphan sweep's end and the run's own can reach the log in either order: the run
+    ended when the latest end says, and started when the earliest start says."""
+    events = _run_events(
+        {"event_type": "run.ended", "occurred_at": "2026-12-07T10:05:00+00:00", "outcome": "done"},
+        {
+            "event_type": "run.ended",
+            "occurred_at": "2026-12-07T10:01:00+00:00",
+            "outcome": "aborted",
+        },
+    )
+    events.append(
+        {
+            "event_type": "run.started",
+            "occurred_at": "2026-12-07T09:59:00+00:00",
+            "session_id": events[0]["session_id"],
+        }
+    )
+    status = _status_from(monkeypatch, events)
+    assert status.ended_at == datetime(2026, 12, 7, 10, 5, tzinfo=UTC)
+    assert status.started_at == datetime(2026, 12, 7, 9, 59, tzinfo=UTC)
+    assert status.outcome is Outcome.DONE

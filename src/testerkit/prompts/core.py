@@ -511,7 +511,7 @@ class _Keyboard:
         """Another answerer took a question: lines are discarded (those already queued too)
         until the next prompt appears (Y218 (125), (132)). Wakes every open prompt's wait: the
         taken one ends, the others show themselves again."""
-        with self._lock:
+        with self._read_lock, self._lock:  # the reader thread adds no line mid-purge
             self._discarding = True
             self._taken += 1
             self._purge(lambda _arrived: True)
@@ -519,8 +519,14 @@ class _Keyboard:
         for _ in range(woken):
             self.wake()
 
+    def _taken_count(self) -> int:
+        with self._lock:
+            return self._taken
+
     def _purge(self, doomed: Callable[[float], bool]) -> None:
-        """Drop the queued lines for which ``doomed(arrived)`` holds (marks stay queued)."""
+        """Drop the queued lines for which ``doomed(arrived)`` holds (marks stay queued).
+        The caller holds ``_read_lock`` (then ``_lock``, the order the reader thread takes
+        them in) so no line is added while the queue is emptied and refilled."""
         kept: list[Any] = []
         while True:
             try:
@@ -536,13 +542,14 @@ class _Keyboard:
     def _show_again(self, message: str) -> None:
         """A prompt still open after another was taken shows itself again; that is the next
         prompt appearing, so lines typed before it are discarded and later ones count."""
-        sys.stdout.write(f"\n[Still waiting: {message}]\n")
-        sys.stdout.flush()
-        with self._lock:
+        with self._read_lock, self._lock:
             if self._discarding:
                 shown = time.monotonic()
                 self._purge(lambda arrived: arrived < shown)
                 self._discarding = False
+        # Said after lines count again, so a line typed once it is read is never discarded.
+        sys.stdout.write(f"\n[Still waiting: {message}]\n")
+        sys.stdout.flush()
 
     @staticmethod
     def _say_answered_elsewhere() -> None:
@@ -572,7 +579,7 @@ class _Keyboard:
         def read(prompt: str = "") -> str:
             sys.stdout.write(prompt)
             sys.stdout.flush()
-            seen = self._taken
+            seen = self._taken_count()
             while True:
                 if watch is not None and watch.taken.is_set():
                     sys.stdout.write("\n")
@@ -582,8 +589,9 @@ class _Keyboard:
                 if remaining is not None and remaining <= 0:
                     sys.stdout.write("\n")
                     raise _TimedOut
-                if self._taken != seen:
-                    seen = self._taken
+                taken = self._taken_count()
+                if taken != seen:
+                    seen = taken
                     self._show_again(message)
                     sys.stdout.write(prompt)
                     sys.stdout.flush()
