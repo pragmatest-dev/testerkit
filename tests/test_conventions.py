@@ -33,6 +33,7 @@ _DAEMON_SPAWNERS = (
     re.compile(r"\bEventStore\(_data_dir\s*=\s*tmp_path"),
     re.compile(r"\bChannelStore\(\s*tmp_path[^,]*,.*serve\s*=\s*True"),
     re.compile(r"\bStationConnection\([^)]*data_dir\s*=\s*tmp_path"),
+    re.compile(r"\bTestRunner\([^)]*data_dir\s*=\s*(tmp_path|pytester\.path)"),
     re.compile(r"--data-dir\s*=\s*\{?[^}]*tmp_path"),
     re.compile(r"--data-dir\s*=\s*\{?[^}]*pytester\.path"),
 )
@@ -99,6 +100,14 @@ def test_no_tmp_path_daemon_spawners():
             "(~100 gRPC threads). The full suite hits WSL's pids cgroup "
             "and starts SIGKILL'ing daemons mid-write."
         )
+
+
+def test_the_daemon_spawner_patterns_flag_a_test_runner_on_a_scratch_dir():
+    """``TestRunner(data_dir=tmp_path ...)`` runs in a scratch project, so it is flagged."""
+    flagged = 'runner = TestRunner(data_dir=tmp_path / "data")'
+    clean = "runner = TestRunner(data_dir=resolve_data_dir())"
+    assert any(p.search(flagged) for p in _DAEMON_SPAWNERS)
+    assert not any(p.search(clean) for p in _DAEMON_SPAWNERS)
 
 
 def test_no_hardcoded_platformdirs_paths():
@@ -369,17 +378,6 @@ def test_scaffolding_tests_stop_their_daemons():
             "without the ``stop_scratch_project_daemons`` fixture "
             "(tests/conftest.py), so their daemons leak:\n" + "\n".join(f"  {p}" for p in offenders)
         )
-
-
-def test_a_test_cannot_leave_scratch_daemons_running():
-    """``tests/conftest.py`` has an autouse fixture that stops the store daemons a test starts
-    under its own ``tmp_path`` / ``pytester`` folder, so a daemon never outlives its test."""
-    text = (_TESTS_DIR / "conftest.py").read_text()
-    assert re.search(
-        r"@pytest\.fixture\(autouse=True\)\ndef _stop_daemons_a_test_left_in_its_scratch_dirs",
-        text,
-    ), "the autouse scratch-daemon sweep is missing from tests/conftest.py"
-    assert "getbasetemp()" in text
 
 
 _STORE_FOLDER_GLOBS = re.compile(r"\brglob\(|\.glob\(|\"\*\*\"")

@@ -72,6 +72,7 @@ def test_no_test_path_adds_no_target_so_default_sequence_applies(
     assert not any(arg.startswith("--sequence") for arg in cmd)
 
 
+@pytest.mark.usefixtures("stop_scratch_project_daemons")
 def test_the_run_starts_in_the_project_and_writes_to_its_data_dir(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

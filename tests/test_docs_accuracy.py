@@ -33,6 +33,7 @@ import shutil
 import tempfile
 import tomllib
 import warnings
+from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from functools import cache
 from pathlib import Path
@@ -68,7 +69,6 @@ _MAX_KNOWN_DRIFT = 3
 _EXAMPLE_DEFINITIONS = frozenset(
     {"keysight_34461a", "keysight_34465a", "keysight_e36312a", "my_pkg.my_dmm"}
 )
-_DRIFT_SUMMARY = 40  # characters of the message a known-drift key carries
 _DRIFT_LINE = re.compile(r":\d+ ")
 
 _INFO_TOKEN = re.compile(r"[\w+-]*")
@@ -100,9 +100,9 @@ class Problem:
 
     @property
     def drift_key(self) -> str:
-        """How ``docs_known_drift.toml`` names this problem: where, which check, and how it
-        starts, so two problems on one line are two entries."""
-        return f"{self.where} {self.check} {' '.join(self.message.split())[:_DRIFT_SUMMARY]}"
+        """How ``docs_known_drift.toml`` names this problem: where, which check, and its
+        message, so two problems on one line are two entries."""
+        return f"{self.where} {self.check} {' '.join(self.message.split())}"
 
     def __str__(self) -> str:
         return f"{self.where}: [{self.check}] {self.message}"
@@ -708,16 +708,21 @@ def test_docs_have_no_drift(check: str) -> None:
     )
 
 
-def test_known_drift_entries_still_fail() -> None:
-    """A known-drift entry that no longer fails is deleted, so the list cannot rot."""
-    known = _known_drift()
-    failing = {p.drift_key for p in _all_problems()}
+def _moved_entries(known: Iterable[str], failing: set[str]) -> list[str]:
+    """Known-drift entries that fail on another line of the same page: only the line changed."""
     by_place = {_DRIFT_LINE.sub(" ", key, count=1): key for key in failing}
-    moved = [
+    return [
         f"{key!r} now fails at {by_place[_DRIFT_LINE.sub(' ', key, count=1)]!r}: update the line"
         for key in known
         if key not in failing and _DRIFT_LINE.sub(" ", key, count=1) in by_place
     ]
+
+
+def test_known_drift_entries_still_fail() -> None:
+    """A known-drift entry that no longer fails is deleted, so the list cannot rot."""
+    known = _known_drift()
+    failing = {p.drift_key for p in _all_problems()}
+    moved = _moved_entries(known, failing)
     assert not moved, "known-drift entries whose line moved:\n  " + "\n  ".join(moved)
     stale = [key for key in known if key not in failing]
     assert not stale, (
@@ -808,6 +813,15 @@ def test_a_misspelled_vendor_definition_is_not_stubbed(tmp_path: Path) -> None:
     (problem,) = _yaml_problems(tmp_path, station.format(name="keysigth_34461a"))
     assert "keysigth_34461a" in problem.message
     assert problem.where == "probe.md:1"
+
+
+def test_an_entry_whose_line_moved_is_reported_with_its_new_line() -> None:
+    old = "page.md:3 path cites scripts/a.py, which does not exist"
+    new = "page.md:9 path cites scripts/a.py, which does not exist"
+    (message,) = _moved_entries([old], {new})
+    assert repr(new) in message
+    assert not _moved_entries([old], {"page.md:9 path cites scripts/b.py, which does not exist"})
+    assert not _moved_entries([old], {old})
 
 
 def test_two_problems_on_one_line_are_two_known_drift_keys() -> None:

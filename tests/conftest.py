@@ -22,7 +22,6 @@ pytest = no per-test daemon spawning.
 import fcntl
 import io
 import os
-import re
 import signal
 import sys
 import tempfile
@@ -172,6 +171,21 @@ def _daemon_pids(data_dir: Path) -> list[int]:
     return [pid for _, pid in sorted(pids)]
 
 
+def _is_gone(pid: int) -> bool:
+    """True once ``pid`` has exited. A zombie (state ``Z``) counts as gone, and is reaped when
+    it is our own child (a daemon the test process spawned), which would otherwise stay in
+    ``/proc`` until the test process waits on it."""
+    try:
+        os.waitpid(pid, os.WNOHANG)
+    except ChildProcessError:
+        pass  # not our child: only the state check below applies
+    try:
+        stat = Path(f"/proc/{pid}/stat").read_text()
+    except OSError:
+        return True
+    return stat.rsplit(")", 1)[1].split()[0] == "Z"
+
+
 def _stop_scratch_daemons(data_dir: Path) -> None:
     """Stop every store daemon whose pid file lives under ``data_dir``, runs daemon first.
 
@@ -188,7 +202,7 @@ def _stop_scratch_daemons(data_dir: Path) -> None:
         except OSError:
             continue
         for _ in range(100):  # up to 5 s
-            if not Path(f"/proc/{pid}").exists():
+            if _is_gone(pid):
                 break
             time.sleep(0.05)
         else:
@@ -210,23 +224,6 @@ def stop_scratch_project_daemons(tmp_path: Path) -> Iterator[None]:
     """
     yield
     _stop_scratch_daemons(tmp_path)
-
-
-@pytest.fixture(autouse=True)
-def _stop_daemons_a_test_left_in_its_scratch_dirs(
-    request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory
-) -> Iterator[None]:
-    """Safety net: whatever store daemons a test started under its own scratch folders
-    (``tmp_path``, ``pytester``: both are named after the test) are stopped when it ends, so
-    none outlives the run.
-
-    The convention is that tests use the project's data dir and never start a daemon in a
-    scratch folder; a test that cannot avoid a scratch project still leaves nothing behind.
-    """
-    yield
-    prefix = re.sub(r"\W", "_", request.node.name)[:30]
-    for folder in tmp_path_factory.getbasetemp().glob(f"{prefix}*"):
-        _stop_scratch_daemons(folder)
 
 
 @pytest.fixture
