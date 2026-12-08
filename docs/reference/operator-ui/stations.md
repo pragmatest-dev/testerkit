@@ -129,7 +129,7 @@ each station with its `id`, plus a `problems` list for the files that did not
 load. `GET /api/stations/{id}` returns the station with its `id`.
 
 For the YAML schema, see
-[Configuration reference → Stations](../configuration.md#station-yaml).
+[Configuration reference → Stations](../configuration.md#station--stationsyaml).
 For the concept, see [Concepts → Stations](../../concepts/configuration/stations.md).
 
 ## Common tasks
@@ -142,6 +142,6 @@ For the concept, see [Concepts → Stations](../../concepts/configuration/statio
 
 ## See also
 
-- [Configuration reference → Stations](../configuration.md#station-yaml)
+- [Configuration reference → Stations](../configuration.md#station--stationsyaml)
 - [Concepts → Stations](../../concepts/configuration/stations.md)
 - [Launch Test](launch.md) — pick a station and start a run

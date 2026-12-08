@@ -226,7 +226,7 @@ cal_due: 2020-01-01
 
 See [Instrument assets](../how-to/configuration/configuring-stations.md#instrument-assets) for every asset field and [Stations](../concepts/configuration/stations.md#definition-and-asset) for how a definition and an asset differ.
 
-## Calibration Warnings {#calibration-warnings}
+## Calibration Warnings
 
 Run against the bench. The dmm's asset says its calibration is overdue, so the run warns:
 
@@ -247,7 +247,7 @@ station: bench_01 (--station)
 
 `station check` exits 1 if any role fails to connect (`not reachable`) or reports a different model or serial than the role declares (`identity mismatch`). See [Configuring stations](../how-to/configuration/configuring-stations.md#check-the-bench).
 
-## Identity Check {#identity-check}
+## Identity Check
 
 A real role is checked against the instrument that answers at its resource, when the role declares something to check:
 
@@ -292,6 +292,7 @@ Two real roles of the same model (from their definitions, including a fixture's 
 
 **stations/bench_1.yaml:**
 ```yaml
+# stations/bench_1.yaml
 name: "Production Bench 1"
 location: "Lab A"
 
@@ -312,6 +313,7 @@ instruments:
 
 **sequences/power.yaml:**
 ```yaml
+# sequences/power.yaml
 limits:
   output_voltage:
     low: 3.135

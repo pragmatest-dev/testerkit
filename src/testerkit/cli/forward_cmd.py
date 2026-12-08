@@ -3379,7 +3379,7 @@ class ChannelsLivePusher:
     help=f"Sweep points per live chunk document (default {_DEFAULT_LIVE_VECTOR_BUCKET_WIDTH}, "
     f"or ${_LIVE_VECTOR_BUCKET_WIDTH_ENV}). Wider means fewer documents written (the server "
     f"bills per document) but each change rewrites a larger one; narrower is the reverse. "
-    f"The per-push docs/bytes log shows the effect. Set before a run starts.",
+    f"The per-push log of document and byte counts shows the effect. Set before a run starts.",
 )
 @click.option(
     "--live-files-linger-ms",

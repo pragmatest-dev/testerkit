@@ -113,7 +113,7 @@ clicking.
 ## See also
 
 - [MCP integration](../overview/mcp-integration.md) — server setup, client registration
-- [Datasheet → tests](../catalog/datasheet-to-test.md) — end-to-end authoring flow
+- [Datasheet → tests](../instruments/datasheet-to-test.md) — end-to-end authoring flow
 - [Debug failures via MCP](mcp-debug-failures.md) — investigation-focused recipe
 - [API reference → MCP tools](../../reference/runtime/api.md#tools) — every tool's full parameter list and return shape
 - [Operator UI → Results list](../../reference/operator-ui/results/list.md) — the UI surface that reads the same data

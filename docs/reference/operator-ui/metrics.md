@@ -223,12 +223,12 @@ duration such as `7d`, not station days; `--test-phase`, `--uut-part-number` and
 
 | Tab | CLI |
 |---|---|
-| Yield (cards + Test Time Statistics) | [`testerkit metrics summary`](../cli.md#cli-metrics-summary) |
-| Yield Trend Over Time chart | [`testerkit metrics trend`](../cli.md#cli-metrics-trend) |
-| Pareto | [`testerkit metrics pareto`](../cli.md#cli-metrics-pareto) |
-| Ppk | [`testerkit metrics ppk`](../cli.md#cli-metrics-ppk) |
-| Retest | [`testerkit metrics retest`](../cli.md#cli-metrics-retest) |
-| Time loss | [`testerkit metrics time-loss`](../cli.md#cli-metrics-time-loss) |
+| Yield (cards + Test Time Statistics) | [`testerkit metrics summary`](../cli.md#testerkit-metrics-summary) |
+| Yield Trend Over Time chart | [`testerkit metrics trend`](../cli.md#testerkit-metrics-trend) |
+| Pareto | [`testerkit metrics pareto`](../cli.md#testerkit-metrics-pareto) |
+| Ppk | [`testerkit metrics ppk`](../cli.md#testerkit-metrics-ppk) |
+| Retest | [`testerkit metrics retest`](../cli.md#testerkit-metrics-retest) |
+| Time loss | [`testerkit metrics time-loss`](../cli.md#testerkit-metrics-time-loss) |
 | Assets | (no CLI equivalent yet) |
 
 The same queries are available as Python classes in the analysis
@@ -260,7 +260,7 @@ report.
 - [Measurements page](measurements.md) — station days and day labels on the measurement axis
 - [Setting the station's time zone](../../how-to/configuration/configuring-stations.md#setting-the-stations-time-zone) — the `timezone:` key that decides station days
 - [Concepts → Station time](../../concepts/data/sessions.md#station-time) — what a run records
-- [`testerkit metrics` CLI group](../cli.md#cli-metrics) — per-subcommand
+- [`testerkit metrics` CLI group](../cli.md#testerkit-metrics-group) — per-subcommand
   links are in [Underlying data](#underlying-data) above
 - [Concepts → Outcomes](../../concepts/execution/outcomes.md) — how
   pass / fail / error are decided in the first place

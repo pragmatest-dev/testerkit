@@ -74,7 +74,7 @@ characteristics in their dedicated tabs.
 Parts are stored as YAML in `parts/<id>.yaml`, flat or in a subfolder.
 
 For the YAML schema, see
-[Configuration reference → Parts](../configuration.md#part-yaml).
+[Configuration reference → Parts](../configuration.md#part--partsyaml).
 For the concept, see [Concepts → Parts](../../concepts/configuration/parts.md).
 
 ## Common tasks
@@ -91,6 +91,6 @@ For the concept, see [Concepts → Parts](../../concepts/configuration/parts.md)
 
 ## See also
 
-- [Configuration reference → Parts](../configuration.md#part-yaml)
+- [Configuration reference → Parts](../configuration.md#part--partsyaml)
 - [Concepts → Parts](../../concepts/configuration/parts.md)
 - [Launch Test](launch.md) — start a run for a part

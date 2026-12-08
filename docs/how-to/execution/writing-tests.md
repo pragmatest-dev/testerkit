@@ -91,6 +91,7 @@ that drive the test through every combination of conditions. Each
 combination is one **test vector** — pytest runs the test once per
 combination, and `context.get_param("name")` reads the active value:
 
+<!-- skip: next "pseudo-code: arguments elided or a bare signature" -->
 ```python
 import pytest
 
@@ -259,6 +260,7 @@ Limits that depend on the active sweep values can use a **list of
 condition-indexed bands** instead of a flat dict:
 
 ```yaml
+# sequences/buck.yaml
 steps:
   - name: rails
     test: tests/test_power_board.py::test_rails

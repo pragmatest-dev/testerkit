@@ -61,6 +61,9 @@ _RUN_CELL = (
     'class="text-blue-600 hover:underline">Results</a></q-td>'
 )
 
+_RUNNING_CHIP = "bg-blue-100 text-blue-800"
+_MIXED_CHIP = "bg-slate-100 text-slate-700"
+
 
 def pending_by_run(launch_id: str) -> dict[str | None, Any]:
     """The launch's pending prompts keyed by the run asking (the first of each run); a prompt
@@ -109,7 +112,13 @@ async def live_page(launch_id: str, site: str = ""):
     launch_id = await run.io_bound(resolve_launch_id, launch_id)
 
     runner = get_runner()
-    state: dict[str, Any] = {"table": None, "done": False, "known": (), "multi": False}
+    state: dict[str, Any] = {
+        "table": None,
+        "done": False,
+        "known": (),
+        "multi": False,
+        "capped": False,  # the stream gave up waiting for the run's end; the sites table decides
+    }
     site_by_run: dict[str, str] = {}
     scope = SiteScope(lambda run_id: site_by_run.get(run_id or "", ""))
     scope.selected = "" if site == _ALL_SITES else site
@@ -255,6 +264,26 @@ async def live_page(launch_id: str, site: str = ""):
                 site_select.set_options(options)
             filter_row.set_visibility(len(names) > 1)
 
+        def _follow_sites(sites: list[LaunchSite]) -> None:
+            """After the stream gave up waiting for the run's end the header still says RUNNING;
+            it follows the sites table (kept fresh every second) until every site has ended."""
+            if not state["capped"] or not sites or not all(s.ended_at for s in sites):
+                return
+            statuses = list(
+                dict.fromkeys(
+                    display_status(started_at=s.started_at, ended_at=s.ended_at, outcome=s.outcome)
+                    for s in sites
+                )
+            )
+            progress.set_value(1.0)
+            status_label.set_text(" / ".join(statuses).upper())
+            status_label.classes(remove=_RUNNING_CHIP)
+            status_label.classes(
+                add=status_chip_classes(statuses[0]) if len(statuses) == 1 else _MIXED_CHIP
+            )
+            step_label.set_text("")
+            state["capped"] = False
+
         async def refresh_sites() -> None:
             try:
                 sites = await run.io_bound(get_launch_sites, launch_id)
@@ -269,6 +298,7 @@ async def live_page(launch_id: str, site: str = ""):
             _show_sites(sites)
             _show_filter(sites)
             _show_results(sites)
+            _follow_sites(sites)
 
         async def update_progress():
             try:
@@ -280,32 +310,32 @@ async def live_page(launch_id: str, site: str = ""):
                         step_label.set_text(event.get("current_step") or "")
                         status_label.set_text(event["status"].upper())
                     elif event["type"] == "complete":
-                        if event["status"] != "ended" and not event.get("outcome"):
+                        if event["status"] != "ended":
                             # The run's record never ended (the stream gave up waiting): say
-                            # so honestly, still running, not as a failure.
+                            # so honestly, still running, not as a failure. The header then
+                            # follows the sites table.
                             status_label.set_text(event["status"].upper())
                             step_label.set_text(event.get("message") or "")
-                            state["done"] = True
-                            await refresh_sites()
-                            break
-                        progress.set_value(1.0)
-                        # The run's own outcome (Y218 (123)); a launch that ended before any
-                        # run started has none and says why.
-                        outcome = event.get("outcome")
-                        status_label.set_text((outcome or event["status"]).upper())
-                        if event.get("message"):
-                            step_label.set_text(event["message"])
-                        status_label.classes(remove="bg-blue-100 text-blue-800")
-                        # The shared outcome badge colours; a launch with no run reads as one
-                        # that could not finish.
-                        status_label.classes(add=status_chip_classes(outcome or "errored"))
+                            state["capped"] = True
+                        else:
+                            progress.set_value(1.0)
+                            # The run's own outcome (Y218 (123)); a launch that ended before
+                            # any run started has none and says why.
+                            outcome = event.get("outcome")
+                            status_label.set_text((outcome or event["status"]).upper())
+                            if event.get("message"):
+                                step_label.set_text(event["message"])
+                            status_label.classes(remove=_RUNNING_CHIP)
+                            # The shared outcome badge colours; a launch with no run reads as
+                            # one that could not finish.
+                            status_label.classes(add=status_chip_classes(outcome or "errored"))
                         state["done"] = True
                         await refresh_sites()
                         break
             except (OSError, RuntimeError, ValueError) as exc:
                 logger.exception("Live page stream error for launch %s", launch_id)
                 status_label.set_text("ERROR")
-                status_label.classes(remove="bg-blue-100 text-blue-800")
+                status_label.classes(remove=_RUNNING_CHIP)
                 status_label.classes(add="bg-red-100 text-red-800")
                 ui.notify(
                     f"Stream error ({type(exc).__name__}): {exc}",

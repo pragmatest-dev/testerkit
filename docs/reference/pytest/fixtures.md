@@ -337,6 +337,7 @@ def test_measure_hot(dmm, sync):
 When the plugin finds a station YAML at `pytest_configure`, it dynamically registers one session-scoped fixture per `instruments:` role. A station YAML like
 
 ```yaml
+# stations/bench_1.yaml
 name: bench
 instruments:
   dmm: {type: dmm, driver: pymeasure.instruments.keithley.Keithley2000, resource_name: "GPIB0::16::INSTR"}
@@ -359,6 +360,7 @@ These names are not hard-coded — they come from your station YAML at session s
 A sequence step's `roles:` points a role name the test uses at a different role of the station:
 
 ```yaml
+# sequences/rail.yaml
 steps:
   - name: aux_rail
     test: tests/test_rail.py::test_rail

@@ -2,7 +2,7 @@
 
 TesterKit exposes a [Model Context Protocol](https://modelcontextprotocol.io/) (MCP) server whose tools expose run/query/authoring actions to AI assistants. The platform does **not** call LLMs itself — it only exposes tools that an AI agent drives.
 
-This page is the operational how-to: registering TesterKit with each supported AI client. For motivation see [concepts/why-ai-integration](../../concepts/overview/ai-integration.md); for the end-to-end workflow walkthrough — now the `testerkit-datasheets` skill's pipeline — see [datasheet-to-test](../catalog/datasheet-to-test.md); for the full inventory of the 12 Agent Skills see [reference/skills](../../reference/overview/skills.md). Per-tool MCP reference: [api.md → MCP tools](../../reference/runtime/api.md#tools).
+This page is the operational how-to: registering TesterKit with each supported AI client. For motivation see [concepts/why-ai-integration](../../concepts/overview/ai-integration.md); for the end-to-end workflow walkthrough — now the `testerkit-datasheets` skill's pipeline — see [datasheet-to-test](../instruments/datasheet-to-test.md); for the full inventory of the 12 Agent Skills see [reference/skills](../../reference/overview/skills.md). Per-tool MCP reference: [api.md → MCP tools](../../reference/runtime/api.md#tools).
 
 > **CLI as a peer surface.** Any agent with a terminal — Claude Code with Bash, Cursor with terminal, the GitHub Copilot CLI — can drive TesterKit through `testerkit …` commands instead of (or alongside) MCP. The CLI surface mirrors most of the MCP tools (`testerkit runs`, `testerkit show`, `testerkit discover`, `testerkit metrics`, `testerkit schema`, `testerkit validate`, …). See [reference/cli](../../reference/cli.md). This page is for AI clients that speak MCP natively.
 
@@ -80,11 +80,11 @@ Five calls answer "how does this measurement behave at each test condition, and 
 - **Input set**: the input values a measurement was recorded at, such as `vin=5 V, load=1 A`, taken from the vector it ran in (see [vector expansion](../execution/vector-expansion.md)). Each set has a short `input_set_code`.
 - **Limit set**: the measurement's `limit_low`, `limit_high` and `limit_comparator` (see [limits](../execution/limits.md)).
 - **Station day**: the calendar date of a run's start at the station that ran it, from the UTC offset the run recorded when it started. A run that crosses local midnight stays on its start day. A run recorded without an offset (before TesterKit stored one) counts on its UTC date. See [station time](../../concepts/data/sessions.md#station-time) and [station days](../../reference/operator-ui/measurements.md#station-days); the zone comes from the machine's clock unless the station sets [`timezone:`](../configuration/configuring-stations.md#setting-the-stations-time-zone).
-- **Cell**: an input set split further by part (`uut_part_number`), station (`station_hostname`), test phase (`test_phase`), outcome (`measurement_outcome`), attempt (`final`, or `retried` for a superseded attempt) and limit set. One input set with two parts, or two limit sets, is two or more cells. Its statistics are `row_count` (every row in the cell), `n` (the rows that hold a value), `mean`, `m2` (the sum of squared deviations from the mean) and `vmin` / `vmax`. See [`MeasurementsQuery.input_set_cells`](../../reference/data/query-api.md#measurementsquery-input_set_cells).
+- **Cell**: an input set split further by part (`uut_part_number`), station (`station_hostname`), test phase (`test_phase`), outcome (`measurement_outcome`), attempt (`final`, or `retried` for a superseded attempt) and limit set. One input set with two parts, or two limit sets, is two or more cells. Its statistics are `row_count` (every row in the cell), `n` (the rows that hold a value), `mean`, `m2` (the sum of squared deviations from the mean) and `vmin` / `vmax`. See [`MeasurementsQuery.input_set_cells`](../../reference/data/query-api.md#measurementsqueryinput_set_cells).
 
 Two read-only calls tell you what to ask the others, and neither takes a time window:
 
-- `testerkit_measurement_identities` takes optional `uut_part_number` and `station_hostname` and returns one row per measurement, part and station it was seen on. They match the run columns of the same names, exactly. They do not match `part_definition` (`tps54302`) or `station_definition` (`bench_1`), and a value that matches nothing returns an empty `data`, not an error. See [`MeasurementsQuery.measurement_identities`](../../reference/data/query-api.md#measurementsquery-measurement_identities).
+- `testerkit_measurement_identities` takes optional `uut_part_number` and `station_hostname` and returns one row per measurement, part and station it was seen on. They match the run columns of the same names, exactly. They do not match `part_definition` (`tps54302`) or `station_definition` (`bench_1`), and a value that matches nothing returns an empty `data`, not an error. See [`MeasurementsQuery.measurement_identities`](../../reference/data/query-api.md#measurementsquerymeasurement_identities).
 
   ```json
   {"step_path": "vout/regulation", "measurement_name": "v_out",
@@ -93,11 +93,11 @@ Two read-only calls tell you what to ask the others, and neither takes a time wi
   ```
 
   A measurement seen on two parts and two stations comes back as four rows. Pass `step_path`, `measurement_name`, `characteristic` and `uut_pin` from a row to the calls below.
-- `testerkit_input_sets` takes `step_path`, `measurement_name`, and optionally `characteristic` and `uut_pin` (matched exactly, null included, as below). It returns one row per input set seen on that measurement: the `input_set_code` a cell carries, and `input_set`, the full set as JSON text. Decode it with `json.loads`. Each entry has `name`, `uut_pin`, `unit`, `value_type` and the value in the field that matches it: `value_int`, `value_double`, `value_bool`, `value_text`, `value_timestamp` or `value_json`. For `vin=5 V` recorded as the integer `5`, `value_type` is `scalar:int` and `value_int` holds `5`; recorded as `5.0`, it is `scalar:float` in `value_double`. See [`MeasurementsQuery.input_sets`](../../reference/data/query-api.md#measurementsquery-input_sets).
+- `testerkit_input_sets` takes `step_path`, `measurement_name`, and optionally `characteristic` and `uut_pin` (matched exactly, null included, as below). It returns one row per input set seen on that measurement: the `input_set_code` a cell carries, and `input_set`, the full set as JSON text. Decode it with `json.loads`. Each entry has `name`, `uut_pin`, `unit`, `value_type` and the value in the field that matches it: `value_int`, `value_double`, `value_bool`, `value_text`, `value_timestamp` or `value_json`. For `vin=5 V` recorded as the integer `5`, `value_type` is `scalar:int` and `value_int` holds `5`; recorded as `5.0`, it is `scalar:float` in `value_double`. See [`MeasurementsQuery.input_sets`](../../reference/data/query-api.md#measurementsqueryinput_sets).
 
 Because these two discovery calls cover all time, an identity can return an empty `data` from the cells calls when `since` is recent: nothing was measured in that window.
 
-`testerkit_input_set_cells`, `testerkit_input_set_days` and `testerkit_input_set_values` take the window and filters below. `testerkit_input_set_days` takes the same arguments as `testerkit_input_set_cells` and returns its cells split by station day, oldest day first, each row carrying a `day`. A cell's trend is its rows across the days. See [`MeasurementsQuery.input_set_days`](../../reference/data/query-api.md#measurementsquery-input_set_days). All three require:
+`testerkit_input_set_cells`, `testerkit_input_set_days` and `testerkit_input_set_values` take the window and filters below. `testerkit_input_set_days` takes the same arguments as `testerkit_input_set_cells` and returns its cells split by station day, oldest day first, each row carrying a `day`. A cell's trend is its rows across the days. See [`MeasurementsQuery.input_set_days`](../../reference/data/query-api.md#measurementsqueryinput_set_days). All three require:
 
 - `step_path`: the step's path in the test, such as `vout/regulation` (see [step hierarchy](../../concepts/execution/step-hierarchy.md)).
 - `measurement_name`.
@@ -176,7 +176,7 @@ When only some runs recorded an offset, `; older runs in UTC` ends the parenthes
 
 `uut_part_number` and `station_hostname` each take one value or a list of values, match exactly and narrow the runs the call reads; an empty list narrows nothing. `since` and `until` (`YYYY-MM-DD`, inclusive) keep only runs whose station day is in the window; runs outside it do not add the suffix. A malformed date returns a 422 problem object, as in the cells calls. A `since` later than `until` matches no runs. Matching no runs also returns `UTC day`, so a `UTC day` label alone does not tell you whether the runs recorded no offset or the filters matched nothing; check the cells call's `data` for rows.
 
-The HTTP route is `GET /api/metrics/station-day-label`, and the Python call is [`MeasurementsQuery.station_day_label`](../../reference/data/query-api.md#measurementsquery-station_day_label). For where the offset comes from and how to set it, see [station time](../../concepts/data/sessions.md#station-time) and [setting the station's time zone](../configuration/configuring-stations.md#setting-the-stations-time-zone).
+The HTTP route is `GET /api/metrics/station-day-label`, and the Python call is [`MeasurementsQuery.station_day_label`](../../reference/data/query-api.md#measurementsquerystation_day_label). For where the offset comes from and how to set it, see [station time](../../concepts/data/sessions.md#station-time) and [setting the station's time zone](../configuration/configuring-stations.md#setting-the-stations-time-zone).
 
 ### `testerkit_project`
 
@@ -297,7 +297,7 @@ result = testerkit_project(action="init", path="~/my-hardware-tests")
 project = result["project_root"]
 ```
 
-Then hand the agent the datasheet. See [Datasheet → tests](../catalog/datasheet-to-test.md) for the full walkthrough.
+Then hand the agent the datasheet. See [Datasheet → tests](../instruments/datasheet-to-test.md) for the full walkthrough.
 
 ## See also
 
@@ -306,7 +306,7 @@ Then hand the agent the datasheet. See [Datasheet → tests](../catalog/datashee
 - [Measurements page](../../reference/operator-ui/measurements.md) — the operator-UI page that reads the same cells; [station days](../../reference/operator-ui/measurements.md#station-days) defines its window
 - [station time](../../concepts/data/sessions.md#station-time) — the offset each run records and how it sets the station day
 - [setting the station's time zone](../configuration/configuring-stations.md#setting-the-stations-time-zone) — the `timezone:` station setting
-- [cli.md → testerkit setup](../../reference/cli.md#cli-setup) — `testerkit setup show` and the `--print-only` flag
+- [cli.md → testerkit setup](../../reference/cli.md#testerkit-setup-group) — `testerkit setup show` and the `--print-only` flag
 - [TesterKit fixtures](../../reference/pytest/fixtures.md) — `context`, `verify`, `measure`, and every other fixture this page references
 - [outcomes](../../concepts/execution/outcomes.md) — what each `run_outcome` / `step_outcome` / `measurement_outcome` value means
 - [capabilities](../../concepts/configuration/capabilities.md) — characteristics, SpecBand, the matching model

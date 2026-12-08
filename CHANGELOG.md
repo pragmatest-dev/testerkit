@@ -12,6 +12,15 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Added
 
+- A docs drift test (Y218 (135)-(138)): `tests/test_docs_accuracy.py` reads the user-facing docs
+  with Sybil and checks every YAML example through the product's own loaders (the first-line
+  comment names its file; `(under key:)` marks an excerpt, validated in place; `(invalid)` marks
+  a deliberately wrong one that must be rejected, with the error text printed below it matching
+  the real one), that Python examples parse and their `testerkit` imports resolve, that no fence
+  info string has a second word (the in-app viewer shows such a block as plain text), that
+  no name removed since v0.6.0 appears in docs, skills or agent briefs, and that every relative
+  link, anchor and cited repo path exists. The three `yaml invalid` fences use the new convention.
+  `tests/docs_known_drift.toml` lists the examples that still need a rewrite and may only shrink.
 - A stream is its producer plus its signal (Y218 (104)): in a multi-site launch the site (its name,
   else its index) is part of a stream's identity, so sites that write the same name and wiring in
   one session are separate streams, each counting its own `sample_offset` from 0, where before the
@@ -95,6 +104,15 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- Heading ids are GitHub's everywhere (Y218 (137)): the in-app docs viewer produces the ids
+  GitHub and pragmatest.com produce (lowercase, punctuation dropped, spaces to hyphens, repeats
+  numbered `-1`, `-2`), the reference generator no longer writes `{#id}` anchors, and the links
+  between pages use the new ids. Anchor URLs of the reference pages change (`#model-limit` is now
+  `#limit`; `#cli-show` is now `#testerkit-show`).
+- Review fixes (batch 18): the terminal re-show of a still-open question drains the terminal before
+  it stops discarding; the launch stream's cap message says what to do next; after the cap the
+  live page header follows the sites table until every site has ended; the instrument toggle also
+  survives a `testerkit.yaml` that does not load; `.claude/agents/audit-*` pin a model.
 - Terminal prompts: one lock order in the keyboard reader (a second prompt opening could deadlock with the reader thread or a question taken elsewhere). The launch stream waits for a run's record to end for the runs daemon's configured orphan timeout plus a minute (measured by the clock, query time included), and the live page then shows the run as still running with the stated message rather than as an error. Pages that follow the event log degrade (no live updates) when the log's cursor cannot be read, instead of failing. The prompt bell keeps saying prompts are unavailable while a retry runs on a broken project.
 - The prompt bell (`testerkit serve`) starts from ONE open-questions query against the events
   index (a `dialog.opened` with no `dialog.responded` whose run and session have not ended; Y218

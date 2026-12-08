@@ -75,7 +75,7 @@ For the full schemas, see [configuration reference](../../reference/configuratio
 A minimal `testerkit.yaml`:
 
 ```yaml
-# Project root
+# testerkit.yaml
 name: my-existing-project
 data_dir: results              # writes to ./results/ instead of the global pool
 default_station: bench_1
@@ -250,6 +250,7 @@ pytest tests/ --station=bench_1 --uut-serial=SN001
 ### CI
 
 ```yaml
+# .github/workflows/test.yml (under jobs.test.steps:)
 - name: Run tests
   run: |
     pytest tests/ \
@@ -283,7 +284,7 @@ testerkit show <run_id>         # detailed report for one run
 testerkit serve                 # operator UI at http://localhost:8000
 ```
 
-If `testerkit runs` is empty, the session likely didn't finish cleanly — a killed pytest process leaves the run stamped `aborted`. See [outcomes](../../concepts/execution/outcomes.md#aborted-process-died-before-cleanup).
+If `testerkit runs` is empty, the session likely didn't finish cleanly — a killed pytest process leaves the run stamped `aborted`. See [outcomes](../../concepts/execution/outcomes.md#aborted--process-died-before-cleanup).
 
 ## What this gets you vs what it costs
 

@@ -89,6 +89,7 @@ A harness whose logger has no `event_log` still runs, but **nothing is persisted
 
 ## Constructor signature
 
+<!-- skip: next "pseudo-code: arguments elided or a bare signature" -->
 ```python
 TestHarness(
     config: Mapping[str, Any] | None = None,

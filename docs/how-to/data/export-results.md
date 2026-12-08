@@ -99,6 +99,6 @@ add your own today.
 
 - [Lakehouse import](../../integration/data/lakehouse-import.md) — when the receiver wants parquet rows directly, skip export entirely
 - [Grafana](../../integration/data/grafana.md) — when the receiver wants live dashboards instead of files
-- [`testerkit show`](../../reference/cli.md#cli-show) — CLI reference for the report path
-- [`testerkit export`](../../reference/cli.md#cli-export) — CLI reference for the interchange path
+- [`testerkit show`](../../reference/cli.md#testerkit-show) — CLI reference for the report path
+- [`testerkit export`](../../reference/cli.md#testerkit-export) — CLI reference for the interchange path
 - [Data stores](../../concepts/data/data-stores.md) — where the parquet and event data live on disk

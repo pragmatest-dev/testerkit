@@ -14,6 +14,7 @@ The file's stem is the profile's name: `profiles/production.yaml` is
 1. Add `profiles/production.yaml`:
 
    ```yaml
+   # profiles/production.yaml
    test_phase: production
    sequence: buck
    stations: [bench_01]

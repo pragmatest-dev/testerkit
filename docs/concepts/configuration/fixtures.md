@@ -124,7 +124,7 @@ connections:
     instrument_channel: "GND"
 ```
 
-A test addresses each connection by its `uut_pin` through the `pins` [pytest fixture](../../reference/pytest/fixtures.md#pins-session):
+A test addresses each connection by its `uut_pin` through the `pins` [pytest fixture](../../reference/pytest/fixtures.md#pins--session):
 
 ```python
 def test_output_voltage(pins, verify):
@@ -154,6 +154,7 @@ connections `vout_a` and `vout_b` both wire pin `VOUT` with no `function:`
 To wire one pin to different instruments for different measurements, give each connection its own `function:`:
 
 ```yaml
+# fixtures/power_board_bench.yaml
 connections:
   vout_dc:
     uut_pin: VOUT
@@ -179,6 +180,15 @@ How a lookup picks among them:
 `base:` names another fixture definition to build on, the same way [stations](stations.md#a-station-design-built-on-another) and [parts](parts.md) do:
 
 ```yaml
+# fixtures/power_board_bench.yaml
+connections:
+  VIN: {uut_pin: VIN, instrument_role: psu}
+  GND: {uut_pin: GND, instrument_role: dmm}
+```
+
+A variant of it:
+
+```yaml
 # fixtures/power_board_bench_hv.yaml
 base: power_board_bench
 connections:
@@ -201,7 +211,7 @@ Two paths put fixture fields on the measurement row.
 
 When a fixture is chosen and the pin has a connection, the row also gets `fixture_connection`, `instrument_channel` and `instrument_role` from it. Iterating the connections (below) records the connection's `uut_pin` key instead of the part pin's name. A measurement name that matches no characteristic gets none of the fields.
 
-**Iterating connections**: a test bound with the [`testerkit_characteristics` / `testerkit_connections`](../../reference/pytest/markers.md#testerkit_characteristics) markers loops over the fixture connections through the [`connections` pytest fixture](../../reference/pytest/fixtures.md#connections-function) (or `context.connections`). Inside each iteration the row records `fixture_connection`, `instrument_role` and `instrument_channel` from that connection, and `uut_pin` is the connection's `uut_pin` value (the pin key, e.g. `VOUT`), not the part pin's `designator`:
+**Iterating connections**: a test bound with the [`testerkit_characteristics` / `testerkit_connections`](../../reference/pytest/markers.md#testerkit_characteristics) markers loops over the fixture connections through the [`connections` pytest fixture](../../reference/pytest/fixtures.md#connections--function) (or `context.connections`). Inside each iteration the row records `fixture_connection`, `instrument_role` and `instrument_channel` from that connection, and `uut_pin` is the connection's `uut_pin` value (the pin key, e.g. `VOUT`), not the part pin's `designator`:
 
 ```python
 @pytest.mark.testerkit_characteristics(["output_voltage"])
@@ -223,7 +233,7 @@ Three independent features scale the single-UUT shape to multiple boards.
 A **site** is one parallel UUT position on the bench: the same concept STDF calls `SITE_NUM` and NI TestStand calls a "test socket." When the bench has multiple identical positions and you test them in parallel, write the wiring once under top-level `connections:` and list the sites. A site states only what differs:
 
 ```yaml
-# fixtures/dual_site_bench.yaml  (from examples/12-parallel-sites)
+# fixtures/dual_site_bench.yaml — from examples/12-parallel-sites
 stations: [bench_dual]
 connections:                       # shared; the left site's channels
   vout:
@@ -273,6 +283,7 @@ Locking is per **resource** (the VISA address, COM port, or other connection ide
 For a single instrument fanned out to multiple UUT positions through a relay matrix, add a `route` to the connection:
 
 ```yaml
+# fixtures/power_board_bench.yaml
 connections:
   vout:
     uut_pin: VOUT
@@ -436,7 +447,7 @@ Advanced. A fixture with wiring only (everything above) needs none of this. Two 
 An asset in `assets/` with a `fixture:` key records one physical copy of a fixture definition:
 
 ```yaml
-# assets/dual_site_bench_FX-0007.yaml   (any file name works)
+# assets/dual_site_bench_FX-0007.yaml — any file name works
 fixture: dual_site_bench
 serial_number: "FX-0007"           # quoted: a serial is text
 location: Lab A
@@ -510,5 +521,5 @@ fixture: load_board
 - [How-to — Multi-UUT testing](../../how-to/execution/multi-uut-testing.md) — sites, shared instruments, parallel workers in practice
 - [TesterKit fixtures](../../reference/pytest/fixtures.md) — the `pins`, `instruments`, `instrument`, `fixture_manager`, `connections` pytest fixtures that read this YAML
 - [Configuration reference](../../reference/configuration.md) — fixture YAML schema field-by-field
-- [CLI reference](../../reference/cli.md#cli-fixture) — `testerkit fixture list`, `show`, `setup` and `check`
+- [CLI reference](../../reference/cli.md#testerkit-fixture-group) — `testerkit fixture list`, `show`, `setup` and `check`
 - [How-to — Configuring stations](../../how-to/configuration/configuring-stations.md#a-second-copy-of-the-same-station) — a station copy works the same way as a fixture copy

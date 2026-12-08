@@ -98,7 +98,7 @@ pytest --no-sequence                      # ignore default_sequence for this run
 Set `default_sequence` in `testerkit.yaml` to make a sequence the project's default:
 
 ```yaml
-# testerkit.yaml
+# testerkit.yaml (under default_sequence:)
 default_sequence: buck
 ```
 
@@ -138,6 +138,7 @@ A test path or `-k` also selects into [called sequences](#call-another-sequence)
 `limits:` at the top of the file are the sequence's defaults. A step's `limits:` add to them; a name the step repeats replaces the inherited entry whole.
 
 ```yaml
+# sequences/buck.yaml
 limits:
   v_rail: {low: 3.2, high: 3.4, unit: V}
 
@@ -162,6 +163,7 @@ def test_record_rail(measure, dmm):
 A limit's `low`, `high`, `nominal` and `characteristic:` can be a `{param: name}` that reads a [sequence param](#sequence-params). A `{param: ...}` anywhere else under `limits:` is a load error.
 
 ```yaml
+# sequences/buck.yaml
 params:
   vmin: 3.0
   vmax: 3.4
@@ -186,6 +188,7 @@ def test_rail(verify, psu, dmm, vin: float = 5.0, load: float = 0.0, temp: float
 ```
 
 ```yaml
+# sequences/buck.yaml (under steps:)
   - name: rail_light_load
     test: tests/test_rail.py::test_rail
     params: {vin: 3.3, load: 0.1}
@@ -205,6 +208,7 @@ Before any step runs, every argument of every step's test must have a value, a d
 `params:` at the top of the file declares the sequence's **interface**: the names, with their defaults, that the sequence exposes. A step uses one with `{param: name}`:
 
 ```yaml
+# sequences/buck.yaml
 params:
   vin_max: 5.5
 
@@ -221,6 +225,7 @@ A sequence param is not handed to every test by name; only a step that writes `{
 A step's `sweeps:` is a list of layers, the same shape as `@pytest.mark.testerkit_sweeps`. The step runs once per vector.
 
 ```yaml
+# sequences/buck.yaml
     sweeps:
       - {temp: [25, 85]}                      # outer layer
       - {vin: [3.3, 5.0, 5.5]}                # inner layer
@@ -244,6 +249,7 @@ class TestRails:
 ```
 
 ```yaml
+# sequences/buck.yaml (under steps:)
   - name: rail                          # runs at vin 3.3 and 5.0, from the test's parametrize
     test: tests/test_rail.py::TestRails::test_rail
   - name: rail_wide                     # the step states vin, so its list replaces the test's
@@ -259,6 +265,7 @@ A step that states the name under `sweeps:` or `params:` replaces the test's val
 Instead of a list, a sweep dimension can be a generator with named arguments:
 
 ```yaml
+# sequences/buck.yaml
     sweeps:
       - {vin: {linear: {start: 3.0, stop: 5.0, step: 0.5}}}      # 3.0, 3.5, ... 5.0
       - {load: {linear: {start: 0, stop: 1, count: 5}}}          # 0, 0.25, ... 1
@@ -281,6 +288,7 @@ An argument can be a `{param: name}`, and a whole sweep dimension can be one: `{
 `sweeps:` at the top of the file loops the **whole sequence**: every step runs once per row, in file order, then the next row.
 
 ```yaml
+# sequences/buck.yaml
 params:
   temp: 25                                  # the loop key must be declared
 
@@ -300,6 +308,7 @@ A loop key must be declared under `params:`. A loop value reaches a test only th
 A test that asks for the `psu` fixture gets the station's `psu` instrument. `roles:` points a name the test uses at a different instrument role of the station:
 
 ```yaml
+# sequences/buck.yaml (under steps:)
   - name: aux_rail
     test: tests/test_rail.py::test_rail
     roles: {psu: psu_aux}                   # this step's `psu` is the station's `psu_aux`
@@ -312,6 +321,7 @@ The re-point covers every request for the role in that step: the test's argument
 A sequence can declare the roles it works with:
 
 ```yaml
+# sequences/buck.yaml
 roles: [psu, dmm, psu_aux]
 
 steps:
@@ -327,6 +337,7 @@ With `roles:` at the top, every declared role must be a role of the active stati
 `mocks:` and `retry:` take the same shapes as the markers; see [Mock mode](../configuration/mock-mode.md) and [`testerkit_retry`](../../reference/pytest/markers.md#testerkit_retry).
 
 ```yaml
+# sequences/buck.yaml (under steps:)
   - name: ovp_path
     test: tests/test_rail.py::test_ovp_path
     mocks:
@@ -345,6 +356,7 @@ By default every step runs, in file order, whatever the steps before it did. `sk
 ### `skip:` leaves a step out
 
 ```yaml
+# sequences/buck.yaml
 steps:
   - name: load_step
     test: tests/test_rail.py::test_load_step
@@ -356,6 +368,7 @@ steps:
 ### `requires:` skips a step whose prerequisite did not pass
 
 ```yaml
+# sequences/buck.yaml
 steps:
   - name: connect_uut
     prompt: "Connect the UUT to the bench, then press Continue."
@@ -379,6 +392,7 @@ steps:
 `on_fail: continue` is the default. `on_fail: stop` ends the sequence when the step fails or errors. Set it on a step, or at the top of the file for every step; a step's own value wins.
 
 ```yaml
+# sequences/buck.yaml
 on_fail: continue                       # the default; shown for clarity
 
 steps:
@@ -418,6 +432,7 @@ steps:
 The call step can pass values in and loop the callee:
 
 ```yaml
+# sequences/buck.yaml (under steps:)
   - name: rail_checks
     sequence: rail
     params: {vin_max: 5.0}              # a param the callee declares

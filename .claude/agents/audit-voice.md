@@ -2,6 +2,7 @@
 name: audit-voice
 description: Audits a single documentation page for documentation voice — hedging, passive voice, marketing language, inconsistent person, and uncommitted phrasing.
 tools: Read, Grep, Bash
+model: haiku
 ---
 
 You are auditing a single TesterKit documentation page for **documentation voice**. You produce a structured findings report and nothing else.

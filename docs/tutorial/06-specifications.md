@@ -95,6 +95,7 @@ part:  power_board   (--uut-part-number)
 ### Part Identity
 
 ```yaml
+# parts/power_board.yaml
 name: "5V to 3.3V Converter"
 revision: "A"
 description: "..."
@@ -105,6 +106,7 @@ description: "..."
 Physical connection points on the device. The key (`VIN`) is the pin's name:
 
 ```yaml
+# parts/power_board.yaml
 pins:
   VIN:
     designator: "J1.1"     # Physical marking
@@ -117,6 +119,7 @@ pins:
 Measurable properties with expected values (each entry in `bands:` is a [`SpecBand`](../reference/data/models.md) — an expected value with the operating conditions it applies at):
 
 ```yaml
+# parts/power_board.yaml
 characteristics:
   output_voltage:
     direction: output      # UUT outputs this
@@ -149,6 +152,7 @@ With the spec above (`3.3 V ± 5%`) that resolves to `low: 3.135`, `high: 3.465`
 When a limit doesn't come from a part spec, write explicit `low`/`high` instead:
 
 ```yaml
+# sequences/power.yaml
 limits:
   output_voltage:
     low: 3.135
@@ -173,7 +177,7 @@ Production: 3.1515V to 3.4485V
 Guardband lives on the limit. Add `guardband_pct:` to a limit and the resolved window tightens by that percentage (half of it off each end of a two-sided window):
 
 ```yaml
-# sequences/power.yaml (limits: block)
+# sequences/power.yaml (under limits:)
 limits:
   output_voltage:
     characteristic: output_voltage    # spec band 3.135 .. 3.465
@@ -187,6 +191,7 @@ limits:
 Characteristics can have different values at different operating conditions:
 
 ```yaml
+# parts/power_board.yaml
 characteristics:
   output_voltage:
     direction: output
@@ -252,6 +257,7 @@ def test_output_voltage(dmm, verify, temperature, load):
 
 **parts/power_board.yaml:**
 ```yaml
+# parts/power_board.yaml
 name: "5V to 3.3V Converter"
 
 pins:
@@ -284,6 +290,7 @@ characteristics:
 
 **sequences/power.yaml:**
 ```yaml
+# sequences/power.yaml
 limits:
   output_voltage:
     characteristic: output_voltage

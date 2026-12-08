@@ -51,7 +51,7 @@ Identity: a step row is keyed `(step_path, step_retry, vector_outer_index)`. A m
 A vector is emitted when a step loops. `VectorStarted` / `VectorEnded` bracket it, and the vector carries the full effective `inputs` for that point. Two cases:
 
 - **Swept test (one pytest item per variant).** A test with its own sweep, such as `@pytest.mark.testerkit_sweeps([{"current": [4, 5, 6]}])` on a method or `@pytest.mark.parametrize`, emits `VectorStarted` / `VectorEnded` for each variant. `vector_index` is the variant's position in the item's full collected expansion, which includes the class dimension when the class is swept (see the worked example). Each variant emits its own `StepStarted` / `StepEnded` with that variant's verdict. All variants of one method share a single step row, whose outcome is the worst across them; each variant is its own vector row.
-- **`vectors` fixture.** One pytest item; the test body iterates the matrix and each iteration is a vector (see [below](#vectors-fixture-one-step-many-in-body-vectors)).
+- **`vectors` fixture.** One pytest item; the test body iterates the matrix and each iteration is a vector (see [below](#vectors-fixture--one-step-many-in-body-vectors)).
 
 A vector row also has a `message` (`vector_message`), on the same terms as a step's. `VectorEnded` carries it as `message`.
 

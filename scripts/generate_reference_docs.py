@@ -415,7 +415,7 @@ def _render_enum_table(enum_cls: type[Enum]) -> str:
 def _render_model_class(cls: type[BaseModel], *, level: int = 4) -> list[str]:
     """Render one BaseModel as anchor + heading + blurb + field table."""
     hashes = "#" * level
-    out = [f"{hashes} `{cls.__name__}` {{#model-{cls.__name__.lower()}}}"]
+    out = [f"{hashes} `{cls.__name__}`"]
     blurb = _first_paragraph(cls.__doc__)
     if blurb:
         out.append("")
@@ -432,7 +432,7 @@ def _render_model_class(cls: type[BaseModel], *, level: int = 4) -> list[str]:
 def _render_enum_class(cls: type[Enum], *, level: int = 4) -> list[str]:
     """Render one Enum as anchor + heading + blurb + value table."""
     hashes = "#" * level
-    out = [f"{hashes} `{cls.__name__}` {{#enum-{cls.__name__.lower()}}}"]
+    out = [f"{hashes} `{cls.__name__}`"]
     blurb = _first_paragraph(cls.__doc__)
     if blurb:
         out.append("")
@@ -509,7 +509,7 @@ _CONFIG_FILES: list[tuple[str, str, str]] = [
         "`instruments/<vendor>/<model>.yaml`",
         "testerkit.models.catalog.InstrumentDefinition",
         "Instrument capability catalog"
-        " — see [the catalog schema](catalog/schema.md) for the full reference.",
+        " — see [the instrument definition schema](instruments/schema.md) for the full reference.",
     ),
     (
         "`assets/<name>.yaml` (instrument)",
@@ -538,7 +538,7 @@ def _generate_configuration(*, check: bool) -> bool:
     ]
     for pattern, dotted, purpose in _CONFIG_FILES:
         cls_name = dotted.rsplit(".", 1)[1]
-        model_anchor = f"data/models.md#model-{cls_name.lower()}"
+        model_anchor = f"data/models.md#{cls_name.lower()}"
         rows.append(f"| {pattern} | [`{cls_name}`]({model_anchor}) | {purpose} |")
 
     body = "\n".join(rows)
@@ -742,7 +742,7 @@ def _render_click_command(cmd: Any, dotted: str, *, level: int = 4) -> list[str]
     import click
 
     hashes = "#" * level
-    out = [f"{hashes} `testerkit {dotted}` {{#cli-{dotted.replace(' ', '-')}}}"]
+    out = [f"{hashes} `testerkit {dotted}`"]
     summary = (cmd.help or cmd.short_help or "").strip()
     summary_first = summary.split("\n\n", 1)[0] if summary else ""
     summary_first = " ".join(line.strip() for line in summary_first.splitlines() if line.strip())
@@ -801,9 +801,7 @@ def _generate_cli(*, check: bool) -> bool:
         if isinstance(cmd, click.Group):
             # ### for top-level groups (under `## Commands`), #### for nested.
             hashes = "#" * (depth + 3)
-            parts.append(
-                f"{hashes} `testerkit {dotted}` (group) {{#cli-{dotted.replace(' ', '-')}}}"
-            )
+            parts.append(f"{hashes} `testerkit {dotted}` (group)")
             help_first = (cmd.help or cmd.short_help or "").splitlines()[0].strip()
             if help_first:
                 parts.append("")
@@ -1006,8 +1004,7 @@ def _generate_query_api(*, check: bool) -> bool:
         module_name, cls_name = dotted.rsplit(".", 1)
         module = importlib.import_module(module_name)
         cls = getattr(module, cls_name)
-        anchor = cls_name.lower()
-        parts.append(f"## {label} {{#{anchor}}}\n")
+        parts.append(f"## {label}\n")
         blurb = _first_paragraph(cls.__doc__)
         if blurb:
             parts.append(blurb)
@@ -1022,7 +1019,7 @@ def _generate_query_api(*, check: bool) -> bool:
 
         for name, method in _public_methods(cls):
             sig = _render_method_signature(name, method)
-            parts.append(f"### `{cls_name}.{name}` {{#{anchor}-{name}}}\n")
+            parts.append(f"### `{cls_name}.{name}`\n")
             parts.append(sig)
             parts.append("")
             doc = _first_paragraph(method.__doc__)

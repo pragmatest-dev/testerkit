@@ -6,6 +6,7 @@ Attach a file artifact (scope screenshot, camera frame, vendor capture file, IV 
 
 ## Step 1: Single-shot — `observe(name, value)` with a file value
 
+<!-- skip: next "pseudo-code: arguments elided or a bare signature" -->
 ```python
 from PIL import Image
 from pydantic import BaseModel

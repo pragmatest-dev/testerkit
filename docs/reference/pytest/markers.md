@@ -8,6 +8,7 @@ Pytest's own markers (`@pytest.mark.parametrize`, `@pytest.mark.skip`, `@pytest.
 
 At most one inline `@pytest.mark.testerkit_X` decorator of each kind per test. Multi-entry payloads (a list of dicts for sweeps/mocks, multiple kwargs for limits/prompts) consolidate onto one marker. `@pytest.mark.parametrize` is the explicit exception — pytest's native stacking convention stays. Stacking a TesterKit marker on one test function fails collection with a `pytest.UsageError` that names the test and the duplicated markers (`stacked TesterKit markers not allowed`).
 
+<!-- skip: next "pseudo-code: arguments elided or a bare signature" -->
 ```python
 # OK
 @pytest.mark.testerkit_sweeps([{"temperature": [-40, 25, 85], "load": [0.1, 0.5]}])
@@ -37,6 +38,7 @@ def test_rail(verify, psu, dmm, vin: float = 5.0, load: float = 0.0): ...
 **Sequence step equivalent:**
 
 ```yaml
+# sequences/rail.yaml
 params: {vin: 3.3, load: 0.1}
 ```
 
@@ -63,6 +65,7 @@ def test_power_rail(dmm, psu, verify):
 **Sequence step equivalent:**
 
 ```yaml
+# sequences/rail.yaml
 limits:
   output_voltage: {low: 3.135, high: 3.465, unit: V}
   output_current: {high: 0.5, unit: A}
@@ -80,6 +83,7 @@ TesterKit-native parametrize. Each entry in the list is one **axis-group dict** 
 
 **Signature (inline):** `@pytest.mark.testerkit_sweeps([entries])` — one positional list of axis-group dicts; several dicts passed as separate arguments are also accepted. Single-axis is `[{"name": [values]}]`; cross-product is multiple entries; zipped paired values are multiple keys in one entry.
 
+<!-- skip: next "pseudo-code: arguments elided or a bare signature" -->
 ```python
 # Single axis
 @pytest.mark.testerkit_sweeps([{"vin": [3.3, 5.0, 12.0]}])
@@ -99,6 +103,7 @@ def test_zipped(load_a, load_b, ...): ...
 
 Keys in one entry step together, so their lists must have equal lengths. Unequal lengths are an error at load (inline, pytest reports it as a Pydantic `ValidationError` wrapping the message below):
 
+<!-- skip: next "pseudo-code: arguments elided or a bare signature" -->
 ```python
 # Error — load_a has 3 values, load_b has 2
 @pytest.mark.testerkit_sweeps([{"load_a": [0.1, 0.4, 0.8], "load_b": [10, 20]}])
@@ -114,6 +119,7 @@ To multiply the two lists instead, put each key in its own entry (`[{"load_a": [
 **Sequence step equivalent:**
 
 ```yaml
+# sequences/rail.yaml
 sweeps:
   - {temperature: [-40, 25, 85]}
   - {vin: [3.3, 5.0, 12.0]}
@@ -144,6 +150,7 @@ def test_mocked(dmm, psu, verify): ...
 **Sequence step equivalent:**
 
 ```yaml
+# sequences/rail.yaml
 mocks:
   - {target: dmm.measure_dc_voltage, return_value: 3.31}
   - {target: psu.measure_current, side_effect: [0.1, 0.2, 0.3]}
@@ -169,6 +176,7 @@ def test_rail(context, verify):
 **Sequence step equivalent:**
 
 ```yaml
+# sequences/rail.yaml (under steps[]:)
 characteristics: [output_voltage, output_current]
 ```
 
@@ -184,10 +192,12 @@ Select which fixture connections the test iterates over. Pairs with `testerkit_c
 **Sequence step equivalents:**
 
 ```yaml
+# sequences/rail.yaml (under steps[]:)
 connections: [VOUT, VIN]              # list form
 ```
 
 ```yaml
+# sequences/rail.yaml (under steps[]:)
 connections: {dmm: [CH1, CH2]}        # dict form
 ```
 
@@ -215,6 +225,7 @@ def test_flaky_settling(dmm, verify): ...
 **Sequence step equivalent** (quote `"on"`: a bare `on:` is read as a boolean and the sequence fails to load):
 
 ```yaml
+# sequences/rail.yaml
 retry: {max_retries: 2, delay: 0.5, "on": [LimitFailure]}
 ```
 
@@ -251,6 +262,7 @@ def test_visual(prompt, verify):
 **Sequence step equivalent:**
 
 ```yaml
+# sequences/rail.yaml
 prompts:
   inspect: {message: "Verify LED is GREEN", prompt_type: confirm}
 ```
@@ -279,6 +291,7 @@ A value may be `{"param": "name"}` to take one of the sequence step's own params
 **Sequence step equivalent** (the same keys at the top of the file apply to every test step and call step; the step's own value wins):
 
 ```yaml
+# sequences/rail.yaml
 auto_answers: {pick_bench: bench_01}
 ```
 
@@ -329,7 +342,7 @@ Same vocabulary, three delivery channels:
 
 ### In a sequence
 
-Lowest first: the test's own inline markers, the sequence's top-level values, the step. See [Reference → Configuration](../configuration.md#sequence-yaml) for every key.
+Lowest first: the test's own inline markers, the sequence's top-level values, the step. See [Reference → Configuration](../configuration.md#sequence--sequencesyaml) for every key.
 
 | Marker | Rule |
 |---|---|
@@ -348,7 +361,7 @@ A profile's `tests:` entries apply to bare pytest runs, not to sequence steps. O
 | `testerkit_retry`, `testerkit_connections`, `testerkit_characteristics` | One value is used, the nearest one: the profile beats the inline decorator on the method, which beats an inline marker on the class or module. The value is replaced whole, not merged. |
 | `testerkit_sweeps` | Not overridden. Inline sweeps and profile sweeps all parametrize the test (see [`testerkit_sweeps`](#testerkit_sweeps)). |
 
-CLI flags (`-k`, `-m`, `--mock-instruments`, etc.) compose with these rules rather than overriding them wholesale. In a sequence run, `-k`, `-m` and test paths narrow the sequence to the steps they match. See [Test configuration](../configuration.md#sequence-yaml) for the sequence file and [profiles](../../how-to/execution/profiles.md) for the profile.
+CLI flags (`-k`, `-m`, `--mock-instruments`, etc.) compose with these rules rather than overriding them wholesale. In a sequence run, `-k`, `-m` and test paths narrow the sequence to the steps they match. See [Test configuration](../configuration.md#sequence--sequencesyaml) for the sequence file and [profiles](../../how-to/execution/profiles.md) for the profile.
 
 ## Config marks vs inline decorators
 
@@ -360,7 +373,7 @@ def test_slow(dmm): ...
 ```
 
 ```yaml
-# profile
+# profiles/production.yaml (under steps:)
 steps:
   test_slow:
     marks:

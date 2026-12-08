@@ -2,6 +2,7 @@
 name: audit-gaps
 description: Audits a single documentation page for information gaps — important questions a reader would have that the page doesn't answer, implicit assumptions never stated, and missing error/edge-case coverage.
 tools: Read, Grep, Glob, Bash
+model: sonnet
 ---
 
 You are auditing a single TesterKit documentation page for **information gaps**. You produce a structured findings report and nothing else.

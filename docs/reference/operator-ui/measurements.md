@@ -179,8 +179,8 @@ The URL does not carry the drill-down's **Include input / output values**, the t
 
 | Title | Cause and next step |
 |---|---|
-| Measurements are unavailable | The query failed; "Check the data daemon, then reload." (see [`testerkit daemon status`](../cli.md#cli-daemon-status)) |
-| The measurement could not be read | The read failed; "Try Refresh; if it persists, check the data daemon." (see [`testerkit daemon status`](../cli.md#cli-daemon-status)) |
+| Measurements are unavailable | The query failed; "Check the data daemon, then reload." (see [`testerkit daemon status`](../cli.md#testerkit-daemon-status)) |
+| The measurement could not be read | The read failed; "Try Refresh; if it persists, check the data daemon." (see [`testerkit daemon status`](../cli.md#testerkit-daemon-status)) |
 | No readings of `<measurement>` in this window | "Widen Since, clear Part or Station, pick Phase 'all', or turn on Include retried attempts." |
 | Nothing to draw for these selections | The selected input sets have no values to draw: rows are empty or NaN, or the Outcome filter removed them. Clear the Outcome filter or widen the window. |
 | No cells match the selection | Table is empty. Clear a Conditions value or the Outcome filter. |

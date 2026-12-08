@@ -515,6 +515,21 @@ def test_lines_typed_between_a_take_and_the_re_show_are_discarded(
         keyboard.close(opened)
 
 
+def test_the_re_show_discards_what_was_typed_but_not_yet_read(relay: Any, terminal: Any) -> None:
+    """Y218 (132): the re-show drains the terminal before it stops discarding, so a line typed
+    before the re-show that the reader has not read yet is dropped, not stamped after it."""
+    keyboard = _keyboard_for(sys.stdin)  # no prompt open: nothing reads the terminal
+    keyboard._discarding = True  # as after another answerer took a question
+    terminal.type("typed-before-the-re-show\n")
+    assert select.select([sys.stdin], [], [], 1)[0], "the line never reached the terminal"
+    keyboard._show_again("Second?")
+    assert not select.select([sys.stdin], [], [], 0)[0], "the re-show left the line unread"
+    assert not _typed_lines(keyboard), "a line typed before the re-show was kept"
+    terminal.type("typed-after\n")
+    keyboard._drain()
+    assert [text for _arrived, text in _typed_lines(keyboard)] == ["typed-after"]
+
+
 def test_opening_a_prompt_cannot_deadlock_with_the_reader_or_a_taken_question(
     relay: Any, terminal: Any
 ) -> None:
@@ -528,7 +543,10 @@ def test_opening_a_prompt_cannot_deadlock_with_the_reader_or_a_taken_question(
     opener = threading.Thread(target=lambda: opens.append(keyboard.open()), daemon=True)
     with keyboard._read_lock:
         opener.start()
-        time.sleep(0.2)  # the opener is now waiting for the read lock
+        # The opener is now waiting for the read lock: it does not return while we hold it.
+        assert _stays(lambda: opener.is_alive() and not opens, seconds=0.5), (
+            "the opener returned although the read lock was held"
+        )
         done = threading.Event()
 
         def reader_side() -> None:

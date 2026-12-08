@@ -160,7 +160,7 @@ When the switch is a shared instrument, TesterKit keeps these records itself and
 
 ## Sync Points
 
-Use the [`sync`](../../reference/pytest/fixtures.md#sync-session) fixture to hold all sites at a named point until every site arrives:
+Use the [`sync`](../../reference/pytest/fixtures.md#sync--session) fixture to hold all sites at a named point until every site arrives:
 
 ```python
 def test_thermal_soak(dmm, sync):
@@ -213,9 +213,9 @@ Site stdout is prefixed with `[site:N]` in the terminal output:
 
 ## See also
 
-- [TesterKit fixtures → `sync`](../../reference/pytest/fixtures.md#sync-session) — the sync-point fixture's full API
+- [TesterKit fixtures → `sync`](../../reference/pytest/fixtures.md#sync--session) — the sync-point fixture's full API
 - [CLI reference](../../reference/cli.md) — every flag and environment variable used on this page
-- [Configuration reference → Fixture YAML](../../reference/configuration.md#fixture-yaml) — field-by-field `sites:` / `connections:` schema
+- [Configuration reference → Fixture YAML](../../reference/configuration.md#fixture--fixturesyaml) — field-by-field `sites:` / `connections:` schema
 - [Fixtures concept](../../concepts/configuration/fixtures.md) — shared connections, per-site overrides, fixture choice, switch protection
 - `examples/12-parallel-sites/fixtures/dual_site_bench.yaml` — a working two-site fixture
 - [Operator UI → Results detail](../../reference/operator-ui/results/detail.md) — the Execution Timeline tab in the browser

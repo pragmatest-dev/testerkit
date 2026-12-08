@@ -61,6 +61,7 @@ To control which pin and instrument appear on the measurement row, use the marke
 No phase requires linking by default. To make a phase refuse unlinked data, list `measurements_linked_to_spec` under that phase in `testerkit.yaml`:
 
 ```yaml
+# testerkit.yaml (under phases:)
 phases:
   production:
     require: [unit_serial_recorded, verify_limit_configured, measurements_linked_to_spec]

@@ -2,6 +2,7 @@
 name: audit-crosslinks
 description: Audits a single documentation page for cross-linking — missing links to defining pages, missing see-also entries, links pointing to the wrong page, and every first-use of a TesterKit-specific concept that needs a link.
 tools: Read, Grep, Glob, Bash
+model: haiku
 ---
 
 You are auditing a single TesterKit documentation page for **cross-linking quality**. You produce a structured findings report and nothing else.
@@ -12,10 +13,10 @@ You are auditing a single TesterKit documentation page for **cross-linking quali
 
 Every first use of a TesterKit-specific concept on this page should carry a link to its defining page — **unless** the concept is already defined on this same page. Check:
 
-- Fixture names (`verify`, `logger`, `context`, `pins`, `vectors`, etc.) → link to `reference/testerkit-fixtures.md#<fixture>`
-- Marker names (`testerkit_limits`, `testerkit_sweeps`, etc.) → link to `reference/testerkit-markers.md#<marker>`
+- Fixture names (`verify`, `logger`, `context`, `pins`, `vectors`, etc.) → link to `reference/pytest/fixtures.md#<fixture>`
+- Marker names (`testerkit_limits`, `testerkit_sweeps`, etc.) → link to `reference/pytest/markers.md#<marker>`
 - YAML entity names ("sidecar", "product spec", "station YAML", "fixture YAML", "profile") → link to `reference/configuration.md` or relevant concept page
-- Model names (`Limit`, `MeasurementLimitConfig`, `ProductContext`, `StationConfig`) → link to `reference/models.md`
+- Model names (`Limit`, `MeasurementLimitConfig`, `ProductContext`, `StationDefinition`) → link to `reference/data/models.md`
 - Concept terms ("capability matching", "vector", "SpecBand", "characteristics", "event log", "channel store", "parquet") → link to their concept page in `docs/concepts/`
 - CLI commands (`testerkit runs`, `testerkit show`, `testerkit serve`) → link to `reference/cli.md`
 - Source paths when referenced in prose → no link needed (code references, not docs)
@@ -63,13 +64,13 @@ Flag the same target linked three or more times within a short section — once 
 
 ```bash
 # Verify a link target exists
-ls /home/ryanf/repos/testerkit/docs/reference/testerkit-fixtures.md
+ls /home/ryanf/repos/testerkit/docs/reference/pytest/fixtures.md
 
 # Find where a concept is defined
 grep -rn "^# TesterKit fixtures\|^## verify" /home/ryanf/repos/testerkit/docs/ --include='*.md'
 
 # Check an anchor exists
-grep -n "^## <anchor>\|^### <anchor>" /home/ryanf/repos/testerkit/docs/reference/testerkit-fixtures.md
+grep -n "^## <anchor>\|^### <anchor>" /home/ryanf/repos/testerkit/docs/reference/pytest/fixtures.md
 ```
 
 ## Output format

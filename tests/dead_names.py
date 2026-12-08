@@ -1,0 +1,39 @@
+"""Names that no longer exist anywhere in TesterKit, shared by the doc/skill/agent drift tests.
+
+Only context-free names go here: a name that has no meaning in the product today, so a hit in
+a docs page, a skill or an agent brief is always stale (removed or renamed since v0.6.0, per the
+0.6 -> 0.7 handoff and CHANGELOG). A name that a page may legitimately cite while explaining
+that it was retired (`part_id` in a fixture, `station_type`) does not belong in this list: the
+YAML check rejects those in the context where they would be used.
+"""
+
+from __future__ import annotations
+
+import re
+
+DEAD_NAMES: dict[str, re.Pattern[str]] = {
+    "deleted 'testerkit refs' CLI": re.compile(r"testerkit refs\b"),
+    "retired 'catalog/' folder (now instruments/)": re.compile(r"(?<![\w/])catalog/"),
+    "removed model (fixtures use FixtureDefinition)": re.compile(r"\bFixtureConfig\b"),
+    "removed model (now StationDefinition)": re.compile(r"\bStationConfig\b"),
+    "removed model (sequences replaced sidecars)": re.compile(r"\bSidecarConfig\b"),
+    "removed limit model": re.compile(r"\b(?:LimitLookupConfig|LimitStepConfig)\b"),
+    "removed model (now InstrumentDefinition)": re.compile(r"\bInstrumentCatalogEntry\b"),
+    "removed model (assets/ files, AssetFile)": re.compile(r"\bInstrumentAssetFile\b"),
+    "removed condition-key model (condition names are free text)": re.compile(r"\bConditionKey\b"),
+    "removed error (verify without a limit is decided by the phase)": re.compile(
+        r"\bMissingLimitError\b"
+    ),
+    "removed LTTB decimation (now m4_table)": re.compile(r"\b(?:decimate_table|lttb_indices)\b"),
+    "removed store function (part manifests are gone)": re.compile(
+        r"\b(?:load|save)_manifest\b|\b(?:load|save)_station_type\b"
+    ),
+    "removed store function (assets are assets/ files)": re.compile(
+        r"\b(?:get|list|load|save)_instrument_assets?\b"
+    ),
+    "renamed measurement field 'characteristic_id' (now 'characteristic')": re.compile(
+        r"\bcharacteristic_id\b"
+    ),
+    "removed recorded field 'instrument_resource'": re.compile(r"\binstrument_resource\b"),
+    "removed station key 'supported_phases'": re.compile(r"\bsupported_phases\b"),
+}

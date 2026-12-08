@@ -15,7 +15,7 @@ Each step below adds one thing to that project. Steps 1 to 4 stay inside the sca
 | [1. First Test](01-first-test.md) | Run something | the bringup scaffold, `verify`, an inline limit |
 | [2. Running Without Hardware](02-mock-instruments.md) | Use mock mode | `mock_instruments` (flag, environment variable, `testerkit.yaml`), `Mock(DriverClass, ...)` |
 | [3. pytest-native tests](03-fixtures.md) | Log measurements | the core per-test [TesterKit fixtures](../reference/overview/pytest-native.md) — `context` is the ambient run/UUT/station/vector state (always available; carries sweep params when present, observations always), `verify` records the measurement row AND raises on FAIL, `measure` records the row without raising (plus 19 other public fixtures the plugin exposes — see [testerkit-fixtures](../reference/pytest/fixtures.md)) |
-| [4. Add Limits](04-limits.md) | Pass/fail criteria | [Limit](../reference/data/models.md), Measurement, [Outcome](../reference/data/models.md#enum-outcome) |
+| [4. Add Limits](04-limits.md) | Pass/fail criteria | [Limit](../reference/data/models.md), Measurement, [Outcome](../reference/data/models.md#outcome) |
 | [5. Test Configuration](05-configuration.md) | Configure in YAML | [sequence](05-configuration.md) (`sequences/<id>.yaml`: the steps a run executes, with their vectors and limits) |
 | [6. Part Specifications](06-specifications.md) | Define [parts](../concepts/configuration/parts.md) | parts/*.yaml, [characteristics](../concepts/configuration/capabilities.md) |
 | [7. Real Instruments](07-real-instruments.md) | Talk to hardware | [stations/*.yaml](../concepts/configuration/stations.md), VISA, simulation |

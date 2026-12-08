@@ -122,7 +122,7 @@ to one TesterKit run — the same record you get from:
 - `RunsQuery` in the [Python query API](../../data/query-api.md)
 
 For the full schema of one run row, see
-[Models reference → `RunSummary`](../../data/models.md#model-runsummary).
+[Models reference → `RunSummary`](../../data/models.md#runsummary).
 For the event log these run rows are derived from, see
 [Concepts → Event log](../../../concepts/data/event-log.md).
 
@@ -144,7 +144,7 @@ landing state, not the current view.
 
 ## See also
 
-- [`testerkit runs` CLI](../../cli.md#cli-runs) — the same data over the
+- [`testerkit runs` CLI](../../cli.md#testerkit-runs) — the same data over the
   command line
 - [Concepts → Outcomes](../../../concepts/execution/outcomes.md) — what each
   outcome value means and how rollups work

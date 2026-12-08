@@ -17,7 +17,7 @@ limit = {
 }
 ```
 
-Both `verify(name, value, limit=...)` and `measure(name, value, limit=...)` accept this dict directly. It's validated against the [`Limit`](../reference/data/models.md#model-limit) model. If you'd rather construct it explicitly — for IDE type-checking or a shared constant — `Limit` is re-exported from the top-level package:
+Both `verify(name, value, limit=...)` and `measure(name, value, limit=...)` accept this dict directly. It's validated against the [`Limit`](../reference/data/models.md#limit) model. If you'd rather construct it explicitly — for IDE type-checking or a shared constant — `Limit` is re-exported from the top-level package:
 
 ```python
 from testerkit import Limit
@@ -29,7 +29,7 @@ The dict form is what tutorials and examples use; reach for `Limit(...)` when yo
 
 ## How a measurement is checked
 
-`verify(...)` records a [`Measurement`](../reference/data/models.md#model-measurement) row with the value, units, and limit, compares the value to the limit, and raises on FAIL. `measure(...)` records the same row but never compares: its outcome is always `done`, even when you pass a `limit=` (the limit is stored on the row, not checked). Each row carries an `Outcome`:
+`verify(...)` records a [`Measurement`](../reference/data/models.md#measurement) row with the value, units, and limit, compares the value to the limit, and raises on FAIL. `measure(...)` records the same row but never compares: its outcome is always `done`, even when you pass a `limit=` (the limit is stored on the row, not checked). Each row carries an `Outcome`:
 
 | Outcome | String value | Meaning |
 |---------|--------------|---------|

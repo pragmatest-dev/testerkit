@@ -261,7 +261,7 @@ In every `*Definition` entity below, `id` is the YAML file name; an `id:` key in
 | Where to test | `StationDefinition` (a station design; `base:` builds one on another) | The station chosen for the run |
 | What to run | `SequenceConfig` + pytest collection | `TestRun` |
 | Single iteration | `SequenceStep` (one test, one configuration) | `TestVector` per swept row |
-| Expected value | [`Limit`](../../reference/data/models.md#model-limit) / [`SpecBand`](../../reference/data/models.md#model-specband) | [`Measurement`](../../reference/data/models.md#model-measurement) |
+| Expected value | [`Limit`](../../reference/data/models.md#limit) / [`SpecBand`](../../reference/data/models.md#specband) | [`Measurement`](../../reference/data/models.md#measurement) |
 
 ## Core Flows
 

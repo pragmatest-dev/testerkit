@@ -35,30 +35,27 @@ A fixture maps UUT pins to station instruments:
 ```yaml
 # fixtures/power_board_fixture.yaml
 name: "Power Board Test Fixture"
-part_id: power_board
+parts: [power_board]
 
 connections:
-  vin_supply:
-    name: vin_supply          # Required (by convention, the dict key)
+  vin_supply:                 # the key is the connection's name
     uut_pin: VIN              # From part spec
-    instrument: psu           # From station config
+    instrument_role: psu      # From station config
     instrument_channel: "1"
 
   vout_measure:
-    name: vout_measure
     uut_pin: VOUT
-    instrument: dmm
+    instrument_role: dmm
 
   gnd_supply:
-    name: gnd_supply
     uut_pin: GND
-    instrument: psu
+    instrument_role: psu
     instrument_channel: "GND"
 ```
 
 ## The pins Fixture
 
-With a fixture config, you can access instruments via pin names. The [`pins`](../reference/pytest/fixtures.md#pins-session) *fixture* is a dict keyed by part-pin name returning the instrument routed to that pin by the active fixture YAML — distinct from the `pins:` block in the part YAML, which declares the pin set itself ([concepts/parts](../concepts/configuration/parts.md)):
+With a fixture config, you can access instruments via pin names. The [`pins`](../reference/pytest/fixtures.md#pins--session) *fixture* is a dict keyed by part-pin name returning the instrument routed to that pin by the active fixture YAML — distinct from the `pins:` block in the part YAML, which declares the pin set itself ([concepts/parts](../concepts/configuration/parts.md)):
 
 ```python
 def test_output_voltage(pins, measure):
@@ -153,6 +150,7 @@ Set `default_sequence: production` in `testerkit.yaml` and bare `pytest` runs it
 ### retry: Per-Step Retry on Failure
 
 ```yaml
+# sequences/production.yaml
 steps:
   - name: margin
     test: tests/test_power_board.py::test_margin
@@ -165,6 +163,7 @@ steps:
 ### prompts: Operator Prompts
 
 ```yaml
+# sequences/production.yaml
 prompts:
   visual_inspection:
     message: "Verify LED is GREEN"
@@ -172,7 +171,7 @@ prompts:
     timeout_seconds: 30
 ```
 
-Put `prompts:` at the top of the sequence file or under a step. Reference the prompt from the test via the [`prompt()`](../reference/pytest/fixtures.md#prompt-function) fixture (TesterKit's operator-prompt helper for paused interactions).
+Put `prompts:` at the top of the sequence file or under a step. Reference the prompt from the test via the [`prompt()`](../reference/pytest/fixtures.md#prompt--function) fixture (TesterKit's operator-prompt helper for paused interactions).
 
 ### Ordering
 
@@ -182,6 +181,7 @@ Steps run in the order they are listed in the sequence file. Reorder the list to
 
 **parts/power_board.yaml:**
 ```yaml
+# parts/power_board.yaml
 name: "5V to 3.3V Converter"
 
 pins:
@@ -202,6 +202,7 @@ characteristics:
 
 **stations/bench_1.yaml:**
 ```yaml
+# stations/bench_1.yaml
 name: "Production Bench 1"
 
 instruments:
@@ -219,21 +220,21 @@ instruments:
 
 **fixtures/power_board_fixture.yaml:**
 ```yaml
-part_id: power_board
+# fixtures/power_board_fixture.yaml
+parts: [power_board]
 
 connections:
   vin_supply:
-    name: vin_supply
     uut_pin: VIN
-    instrument: psu
+    instrument_role: psu
   vout_measure:
-    name: vout_measure
     uut_pin: VOUT
-    instrument: dmm
+    instrument_role: dmm
 ```
 
 **sequences/production.yaml** (both `verify` calls need a limit):
 ```yaml
+# sequences/production.yaml
 limits:
   input_voltage: {low: 4.5, high: 5.5, nominal: 5.0, unit: V}
   output_voltage: {low: 3.135, high: 3.465, unit: V}
@@ -287,6 +288,7 @@ pytest --sequence production \
 A run's phase says how far its data can be trusted. Until now every run was `development`, which asks little of a run. To hold production runs to a higher standard, add what a production run requires to `testerkit.yaml`:
 
 ```yaml
+# testerkit.yaml (under phases:)
 phases:
   production:
     require:

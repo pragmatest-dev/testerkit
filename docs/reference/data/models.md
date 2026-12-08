@@ -17,7 +17,7 @@ For conceptual framing of the capability-side models (`InstrumentCapability`, `P
 These values are referenced from many of the per-module tables below.
 
 <!-- GENERATED:models-shared-enums:start -->
-### `Direction` {#enum-direction}
+### `Direction`
 
 Direction of signal flow for a capability.
 
@@ -28,7 +28,7 @@ Direction of signal flow for a capability.
 | `'bidir'` | Both (SMU, VNA) |
 | `'transform'` | Signal-path component (amplifier, filter, mixer) |
 
-### `MeasurementFunction` {#enum-measurementfunction}
+### `MeasurementFunction`
 
 Named signal measurement/stimulus functions.
 
@@ -103,7 +103,7 @@ Named signal measurement/stimulus functions.
 | `'susceptance'` | Imaginary admittance (siemens) |
 | `'dynamic_load'` | AC/transient electronic load mode |
 
-### `WaveformShape` {#enum-waveformshape}
+### `WaveformShape`
 
 Waveform shapes for function generator outputs.
 
@@ -118,7 +118,7 @@ Waveform shapes for function generator outputs.
 | `'noise'` |  |
 | `'dc'` |  |
 
-### `TerminalRole` {#enum-terminalrole}
+### `TerminalRole`
 
 Physical terminal on an instrument channel (ATE/IVI standard names).
 
@@ -137,7 +137,7 @@ Physical terminal on an instrument channel (ATE/IVI standard names).
 | `'lcur'` | Low current (impedance analyzer) |
 | `'lpot'` | Low potential (impedance analyzer) |
 
-### `GroundTopology` {#enum-groundtopology}
+### `GroundTopology`
 
 How channel grounds relate to each other and earth.
 
@@ -147,7 +147,7 @@ How channel grounds relate to each other and earth.
 | `'shared'` | All channels share common ground (typical scope, DMM) |
 | `'earth'` | Referenced to earth ground |
 
-### `ConnectorType` {#enum-connectortype}
+### `ConnectorType`
 
 Physical connector type on instrument.
 
@@ -176,7 +176,7 @@ Physical connector type on instrument.
 | `'d_sub_15'` |  |
 | `'proprietary'` |  |
 
-### `MatchDepth` {#enum-matchdepth}
+### `MatchDepth`
 
 How deep to check when matching capabilities.
 
@@ -188,7 +188,7 @@ How deep to check when matching capabilities.
 | `'accuracy'` |  |
 | `'resolution'` |  |
 
-### `Comparator` {#enum-comparator}
+### `Comparator`
 
 Limit comparators per ATML/IEEE 1671.
 
@@ -205,7 +205,7 @@ Limit comparators per ATML/IEEE 1671.
 | `'GTLE'` |  |
 | `'GTLT'` |  |
 
-### `InstrumentType` {#enum-instrumenttype}
+### `InstrumentType`
 
 Instrument classification vocabulary.
 
@@ -242,7 +242,7 @@ Instrument classification vocabulary.
 <!-- GENERATED:models-by-module:start -->
 ### Project & station YAML — `testerkit.models.project`
 
-#### `ProfileStep` {#model-profilestep}
+#### `ProfileStep`
 
 One ``steps:`` entry of a profile: overrides for the step at one path.
 
@@ -266,7 +266,7 @@ One ``steps:`` entry of a profile: overrides for the step at one path.
 | `prompt` | `PromptConfig \| None` | `None` |
 | `auto_answer` | `Any` | `None` |
 
-#### `ProfileConfig` {#model-profileconfig}
+#### `ProfileConfig`
 
 A profile: one flat file that picks a run's phase, fixture and sequence and overrides the sequence's steps by path.
 
@@ -284,7 +284,7 @@ A profile: one flat file that picks a run's phase, fixture and sequence and over
 | `auto_confirm` | `bool \| None` | `None` |
 | `on_fail` | `Literal['continue', 'stop'] \| None` | `None` |
 
-#### `ProfileEntry` {#model-profileentry}
+#### `ProfileEntry`
 
 A profile with its name, as listed by the browsing scan.
 
@@ -293,7 +293,7 @@ A profile with its name, as listed by the browsing scan.
 | `id` | `str` | *required* |
 | `config` | `ProfileConfig` | *required* |
 
-#### `MultiSiteConfig` {#model-multisiteconfig}
+#### `MultiSiteConfig`
 
 Multi-site orchestration knobs.
 
@@ -301,7 +301,7 @@ Multi-site orchestration knobs.
 |---|---|---|
 | `child_grace_seconds` | `float` | `5.0` |
 
-#### `PhasePolicy` {#model-phasepolicy}
+#### `PhasePolicy`
 
 What a run of one phase requires: ``phases.<phase>.require`` in ``testerkit.yaml``.
 
@@ -309,7 +309,7 @@ What a run of one phase requires: ``phases.<phase>.require`` in ``testerkit.yaml
 |---|---|---|
 | `require` | `list[Literal['unit_serial_recorded', 'fixture_serial_recorded', 'instruments_in_calibration', 'measurements_linked_to_spec', 'verify_limit_configured', 'required_inputs_recorded', 'bands_covered']]` | `[]` |
 
-#### `ServerConfig` {#model-serverconfig}
+#### `ServerConfig`
 
 TesterKit cloud server connection settings — ``server:`` in ``testerkit.yaml``.
 
@@ -317,7 +317,7 @@ TesterKit cloud server connection settings — ``server:`` in ``testerkit.yaml``
 |---|---|---|
 | `url` | `str \| None` | `None` |
 
-#### `ProjectConfig` {#model-projectconfig}
+#### `ProjectConfig`
 
 Schema for testerkit.yaml project config files — all fields at root.
 
@@ -344,7 +344,7 @@ Schema for testerkit.yaml project config files — all fields at root.
 
 ### Station — `testerkit.models.station`
 
-#### `StationInstrumentConfig` {#model-stationinstrumentconfig}
+#### `StationInstrumentConfig`
 
 Single instrument entry in a station file.
 
@@ -359,7 +359,7 @@ Single instrument entry in a station file.
 | `description` | `str \| None` | `None` |
 | `mock_config` | `dict[str, Any]` | `{}` |
 
-#### `StationDefinition` {#model-stationdefinition}
+#### `StationDefinition`
 
 Schema for stations/*.yaml files — all fields at root.
 
@@ -379,7 +379,7 @@ Schema for stations/*.yaml files — all fields at root.
 
 ### Part — `testerkit.models.part`
 
-#### `Pin` {#model-pin}
+#### `Pin`
 
 Physical pin/pad on the UUT (ATML: Port).
 
@@ -390,7 +390,7 @@ Physical pin/pad on the UUT (ATML: Port).
 | `type` | `PinRole` | `PinRole.SIGNAL` |
 | `description` | `str \| None` | `None` |
 
-#### `BusSignal` {#model-bussignal}
+#### `BusSignal`
 
 A signal within a bus group.
 
@@ -400,7 +400,7 @@ A signal within a bus group.
 | `role` | `str` | *required* |
 | `index` | `int \| None` | `None` |
 
-#### `SignalGroup` {#model-signalgroup}
+#### `SignalGroup`
 
 Grouped signals forming a bus interface (ATML: Bus).
 
@@ -411,7 +411,7 @@ Grouped signals forming a bus interface (ATML: Bus).
 | `parameters` | `dict[str, Any]` | `{}` |
 | `description` | `str \| None` | `None` |
 
-#### `PartCharacteristic` {#model-partcharacteristic}
+#### `PartCharacteristic`
 
 Part capability + physical interface + traceability (ATML: UUT Characteristic).
 
@@ -431,7 +431,7 @@ Part capability + physical interface + traceability (ATML: UUT Characteristic).
 | `signal_group` | `str \| None` | `None` |
 | `datasheet_ref` | `str \| None` | `None` |
 
-#### `PartDefinition` {#model-partdefinition}
+#### `PartDefinition`
 
 Part definition (ATML: UUT Description).
 
@@ -450,7 +450,7 @@ Part definition (ATML: UUT Description).
 | `signal_groups` | `dict[str, SignalGroup]` | `{}` |
 | `characteristics` | `dict[str, PartCharacteristic]` | `{}` |
 
-#### `PinRole` {#enum-pinrole}
+#### `PinRole`
 
 Role of a physical UUT pin in the test system.
 
@@ -463,7 +463,7 @@ Role of a physical UUT pin in the test system.
 
 ### Test config (markers, limits, fixtures) — `testerkit.models.test_config`
 
-#### `ParamRef` {#model-paramref}
+#### `ParamRef`
 
 ``{param: name}`` — a value taken from the sequence's declared params.
 
@@ -471,7 +471,7 @@ Role of a physical UUT pin in the test system.
 |---|---|---|
 | `param` | `str` | *required* |
 
-#### `GeneratorCall` {#model-generatorcall}
+#### `GeneratorCall`
 
 A single-key generator mapping ``{<generator name>: {named args}}``, held unexpanded.
 
@@ -480,7 +480,7 @@ A single-key generator mapping ``{<generator name>: {named args}}``, held unexpa
 | `name` | `str` | *required* |
 | `args` | `dict[str, Any]` | *required* |
 
-#### `SweepEntry` {#model-sweepentry}
+#### `SweepEntry`
 
 One sweep level: ``{argname: [values], ...}``.
 
@@ -488,7 +488,7 @@ One sweep level: ``{argname: [values], ...}``.
 |---|---|---|
 | `root` | `dict[str, list[Any]]` | *required* |
 
-#### `SequenceSweepEntry` {#model-sequencesweepentry}
+#### `SequenceSweepEntry`
 
 One sweep level of a sequence or step: ``{argname: argvalues, ...}``.
 
@@ -496,7 +496,7 @@ One sweep level of a sequence or step: ``{argname: argvalues, ...}``.
 |---|---|---|
 | `root` | `dict[str, list[Any] \| ParamRef \| GeneratorCall]` | *required* |
 
-#### `MockEntry` {#model-mockentry}
+#### `MockEntry`
 
 One per-test mock — a target plus arbitrary ``patch.object`` kwargs.
 
@@ -504,7 +504,7 @@ One per-test mock — a target plus arbitrary ``patch.object`` kwargs.
 |---|---|---|
 | `target` | `str` | *required* |
 
-#### `RetryConfig` {#model-retryconfig}
+#### `RetryConfig`
 
 Runner-neutral retry config — translates to ``flaky`` under pytest.
 
@@ -514,7 +514,7 @@ Runner-neutral retry config — translates to ``flaky`` under pytest.
 | `delay` | `float` | `0.0` |
 | `on` | `list[str] \| None` | `None` |
 
-#### `TestEntry` {#model-testentry}
+#### `TestEntry`
 
 The TesterKit-marker fields one test carries once its layers are merged.
 
@@ -529,7 +529,7 @@ The TesterKit-marker fields one test carries once its layers are merged.
 | `prompts` | `dict[str, PromptConfig]` | `{}` |
 | `marks` | `list[dict[str, Any]]` | `[]` |
 
-#### `Limit` {#model-limit}
+#### `Limit`
 
 A test limit with unit and optional spec reference.
 
@@ -543,7 +543,7 @@ A test limit with unit and optional spec reference.
 | `spec_ref` | `str \| None` | `None` |
 | `comparator` | `Comparator` | `Comparator.GELE` |
 
-#### `SwitchRoute` {#model-switchroute}
+#### `SwitchRoute`
 
 Switch routing for a fixture point.
 
@@ -553,7 +553,7 @@ Switch routing for a fixture point.
 | `channels` | `list[str]` | *required* |
 | `settling_ms` | `float` | `0` |
 
-#### `FixtureConnection` {#model-fixtureconnection}
+#### `FixtureConnection`
 
 A named connection on a test fixture.
 
@@ -569,7 +569,7 @@ A named connection on a test fixture.
 | `function` | `MeasurementFunction \| None` | `None` |
 | `route` | `SwitchRoute \| None` | `None` |
 
-#### `FixtureConnectionOverride` {#model-fixtureconnectionoverride}
+#### `FixtureConnectionOverride`
 
 The fields a site states for a connection the fixture already wires (Y122).
 
@@ -584,7 +584,7 @@ The fields a site states for a connection the fixture already wires (Y122).
 | `function` | `MeasurementFunction \| None` | `None` |
 | `route` | `SwitchRoute \| None` | `None` |
 
-#### `FixtureSite` {#model-fixturesite}
+#### `FixtureSite`
 
 A UUT site within a multi-UUT fixture.
 
@@ -595,7 +595,7 @@ A UUT site within a multi-UUT fixture.
 | `uut_resource_name` | `str \| None` | `None` |
 | `description` | `str \| None` | `None` |
 
-#### `FixtureDefinition` {#model-fixturedefinition}
+#### `FixtureDefinition`
 
 Test fixture definition (UUT interface).
 
@@ -618,7 +618,7 @@ Test fixture definition (UUT interface).
 | `sites` | `list[FixtureSite]` | `[]` |
 | `description` | `str \| None` | `None` |
 
-#### `PromptConfig` {#model-promptconfig}
+#### `PromptConfig`
 
 Configuration for operator prompts.
 
@@ -631,7 +631,7 @@ Configuration for operator prompts.
 | `unit` | `str \| None` | `None` |
 | `limit` | `MeasurementLimitConfig \| None` | `None` |
 
-#### `MeasurementLimitConfig` {#model-measurementlimitconfig}
+#### `MeasurementLimitConfig`
 
 Per-measurement limit policy — direct, characteristic-derived, banded, or callable.
 
@@ -653,7 +653,7 @@ Per-measurement limit policy — direct, characteristic-derived, banded, or call
 
 ### Capabilities (catalog signal/condition/control/attribute) — `testerkit.models.capability`
 
-#### `RangeSpec` {#model-rangespec}
+#### `RangeSpec`
 
 An interval: ``{low, high, comparator, unit}``, the one bound shape (Y22).
 
@@ -664,7 +664,7 @@ An interval: ``{low, high, comparator, unit}``, the one bound shape (Y22).
 | `comparator` | `Comparator` | `Comparator.GELE` |
 | `unit` | `str` | `''` |
 
-#### `PointSpec` {#model-pointspec}
+#### `PointSpec`
 
 A single numeric value with optional unit.
 
@@ -673,7 +673,7 @@ A single numeric value with optional unit.
 | `value` | `float` | *required* |
 | `unit` | `str` | `''` |
 
-#### `ListSpec` {#model-listspec}
+#### `ListSpec`
 
 A discrete set of allowed values with optional unit.
 
@@ -682,7 +682,7 @@ A discrete set of allowed values with optional unit.
 | `values` | `list[str \| float \| bool]` | *required* |
 | `unit` | `str` | `''` |
 
-#### `AccuracySpec` {#model-accuracyspec}
+#### `AccuracySpec`
 
 Specification for measurement accuracy.
 
@@ -693,7 +693,7 @@ Specification for measurement accuracy.
 | `absolute` | `float \| None` | `None` |
 | `unit` | `str \| None` | `None` |
 
-#### `ResolutionSpec` {#model-resolutionspec}
+#### `ResolutionSpec`
 
 Specification for measurement resolution.
 
@@ -704,7 +704,7 @@ Specification for measurement resolution.
 | `value` | `float \| None` | `None` |
 | `unit` | `str \| None` | `None` |
 
-#### `ChannelTopology` {#model-channeltopology}
+#### `ChannelTopology`
 
 Physical topology of a single instrument channel.
 
@@ -717,7 +717,7 @@ Physical topology of a single instrument channel.
 | `ground` | `GroundTopology` | `GroundTopology.SHARED` |
 | `optional` | `bool` | `False` |
 
-#### `SpecBand` {#model-specband}
+#### `SpecBand`
 
 Condition-dependent specification override for a parameter.
 
@@ -731,7 +731,7 @@ Condition-dependent specification override for a parameter.
 | `resolution` | `ResolutionSpec \| None` | `None` |
 | `qualifier` | `SpecQualifier \| None` | `None` |
 
-#### `Signal` {#model-signal}
+#### `Signal`
 
 A measurable/sourceable parameter — the primary signal dimension.
 
@@ -745,7 +745,7 @@ A measurable/sourceable parameter — the primary signal dimension.
 | `bands` | `list[SpecBand] \| None` | `None` |
 | `qualifier` | `SpecQualifier \| None` | `None` |
 
-#### `Condition` {#model-condition}
+#### `Condition`
 
 An operating condition that affects accuracy of other parameters.
 
@@ -757,7 +757,7 @@ An operating condition that affects accuracy of other parameters.
 | `default` | `float \| str \| bool \| None` | `None` |
 | `bands` | `list[SpecBand] \| None` | `None` |
 
-#### `Control` {#model-control}
+#### `Control`
 
 A user-configurable knob or setting.
 
@@ -770,7 +770,7 @@ A user-configurable knob or setting.
 | `resolution` | `ResolutionSpec \| None` | `None` |
 | `bands` | `list[SpecBand] \| None` | `None` |
 
-#### `Attribute` {#model-attribute}
+#### `Attribute`
 
 A fixed hardware fact or performance characteristic.
 
@@ -783,7 +783,7 @@ A fixed hardware fact or performance characteristic.
 | `bands` | `list[SpecBand] \| None` | `None` |
 | `qualifier` | `SpecQualifier \| None` | `None` |
 
-#### `Capability` {#model-capability}
+#### `Capability`
 
 What a signal endpoint can do — shared by parts and instruments.
 
@@ -798,7 +798,7 @@ What a signal endpoint can do — shared by parts and instruments.
 | `unit` | `str \| None` | `None` |
 | `bands` | `list[SpecBand]` | `[]` |
 
-#### `InstrumentCapability` {#model-instrumentcapability}
+#### `InstrumentCapability`
 
 Instrument capability + channels + operational metadata.
 
@@ -815,7 +815,7 @@ Instrument capability + channels + operational metadata.
 | `channels` | `str \| list[str]` | `[]` |
 | `readback` | `bool` | `False` |
 
-#### `SpecQualifier` {#enum-specqualifier}
+#### `SpecQualifier`
 
 Qualification level for a specification value.
 
@@ -828,7 +828,7 @@ Qualification level for a specification value.
 
 ### Catalog entry — `testerkit.models.catalog`
 
-#### `InstrumentDefinition` {#model-instrumentdefinition}
+#### `InstrumentDefinition`
 
 Structured capability data for a specific instrument make/model.
 
@@ -852,7 +852,7 @@ Structured capability data for a specific instrument make/model.
 
 ### Instrument record — `testerkit.models.instrument`
 
-#### `InstrumentInfo` {#model-instrumentinfo}
+#### `InstrumentInfo`
 
 Instrument identity queried from device.
 
@@ -863,7 +863,7 @@ Instrument identity queried from device.
 | `serial` | `str \| None` | `None` |
 | `firmware` | `str \| None` | `None` |
 
-#### `CalibrationInfo` {#model-calibrationinfo}
+#### `CalibrationInfo`
 
 Calibration status from configuration.
 
@@ -874,7 +874,7 @@ Calibration status from configuration.
 | `certificate` | `str \| None` | `None` |
 | `lab` | `str \| None` | `None` |
 
-#### `InstrumentRecord` {#model-instrumentrecord}
+#### `InstrumentRecord`
 
 Complete instrument record combining identity and calibration.
 
@@ -893,7 +893,7 @@ Complete instrument record combining identity and calibration.
 | `identity_reported` | `bool` | `False` |
 | `mocked` | `bool` | `False` |
 
-#### `ServedIdentity` {#model-servedidentity}
+#### `ServedIdentity`
 
 A served role's identity check, made once where it connects, handed to each site.
 
@@ -904,7 +904,7 @@ A served role's identity check, made once where it connects, handed to each site
 | `reported` | `bool` | `False` |
 | `mismatches` | `list[str]` | `[]` |
 
-#### `ChannelKind` {#enum-channelkind}
+#### `ChannelKind`
 
 Classification for instrument channels/attributes.
 
@@ -917,7 +917,7 @@ Classification for instrument channels/attributes.
 
 ### Asset records — `testerkit.models.asset`
 
-#### `AssetRole` {#model-assetrole}
+#### `AssetRole`
 
 One role's per-copy facts in a station or fixture asset.
 
@@ -926,7 +926,7 @@ One role's per-copy facts in a station or fixture asset.
 | `resource_name` | `str \| None` | `None` |
 | `serial_number` | `str \| None` | `None` |
 
-#### `_AssetBase` {#model-_assetbase}
+#### `_AssetBase`
 
 | Field | Type | Default |
 |---|---|---|
@@ -934,7 +934,7 @@ One role's per-copy facts in a station or fixture asset.
 | `serial_number` | `str` | *required* |
 | `location` | `str \| None` | `None` |
 
-#### `InstrumentAsset` {#model-instrumentasset}
+#### `InstrumentAsset`
 
 A physical copy of an instrument: its serial and calibration.
 
@@ -949,7 +949,7 @@ A physical copy of an instrument: its serial and calibration.
 | `cal_certificate` | `str \| None` | `None` |
 | `cal_lab` | `str \| None` | `None` |
 
-#### `StationAsset` {#model-stationasset}
+#### `StationAsset`
 
 A physical copy of a station: its machine and its instruments' connection strings.
 
@@ -962,7 +962,7 @@ A physical copy of a station: its machine and its instruments' connection string
 | `hostname` | `str \| None` | `None` |
 | `instruments` | `dict[str, AssetRole]` | `{}` |
 
-#### `FixtureAssetSite` {#model-fixtureassetsite}
+#### `FixtureAssetSite`
 
 One site's per-copy facts in a fixture asset.
 
@@ -970,7 +970,7 @@ One site's per-copy facts in a fixture asset.
 |---|---|---|
 | `uut_resource_name` | `str \| None` | `None` |
 
-#### `FixtureAsset` {#model-fixtureasset}
+#### `FixtureAsset`
 
 A physical copy of a fixture.
 
@@ -989,7 +989,7 @@ A physical copy of a fixture.
 | `cal_certificate` | `str \| None` | `None` |
 | `cal_lab` | `str \| None` | `None` |
 
-#### `AssetFile` {#model-assetfile}
+#### `AssetFile`
 
 Schema for assets/*.yaml: the kind is the one of ``instrument:``, ``fixture:``, ``station:`` that is present.
 
@@ -999,7 +999,7 @@ Schema for assets/*.yaml: the kind is the one of ``instrument:``, ``fixture:``, 
 
 ### Runtime data (events, runs, steps, measurements) — `testerkit.data.models`
 
-#### `Measurement` {#model-measurement}
+#### `Measurement`
 
 A single measurement with optional limit checking.
 
@@ -1022,7 +1022,7 @@ A single measurement with optional limit checking.
 | `instrument_channel` | `str \| None` | `None` |
 | `fixture_connection` | `str \| None` | `None` |
 
-#### `TestVector` {#model-testvector}
+#### `TestVector`
 
 A test vector execution with its input parameters and observations.
 
@@ -1046,7 +1046,7 @@ A test vector execution with its input parameters and observations.
 | `ended_at` | `datetime \| None` | `None` |
 | `message` | `str \| None` | `None` |
 
-#### `TestStep` {#model-teststep}
+#### `TestStep`
 
 A test step containing test vectors.
 
@@ -1070,7 +1070,7 @@ A test step containing test vectors.
 | `message` | `str \| None` | `None` |
 | `instrument_records` | `list[dict[str, Any]] \| None` | `None` |
 
-#### `CollectedItem` {#model-collecteditem}
+#### `CollectedItem`
 
 One planned step: the run's plan holds one entry per step, stored before its sweeps expand.
 
@@ -1086,7 +1086,7 @@ One planned step: the run's plan holds one entry per step, stored before its swe
 | `outer_sweeps` | `list[dict[str, Any]]` | `[]` |
 | `skip_reason` | `str \| None` | `None` |
 
-#### `UUT` {#model-uut}
+#### `UUT`
 
 Device under test identification.
 
@@ -1097,7 +1097,7 @@ Device under test identification.
 | `revision` | `str \| None` | `None` |
 | `lot_number` | `str \| None` | `None` |
 
-#### `RunSummary` {#model-runsummary}
+#### `RunSummary`
 
 Lightweight run header read from parquet index (no steps/measurements).
 
@@ -1124,7 +1124,7 @@ Lightweight run header read from parquet index (no steps/measurements).
 | `project_name` | `str \| None` | `None` |
 | `file_path` | `str \| None` | `None` |
 
-#### `TestRun` {#model-testrun}
+#### `TestRun`
 
 A complete test run with steps and measurements.
 
@@ -1173,7 +1173,7 @@ A complete test run with steps and measurements.
 | `collected_items` | `list[CollectedItem]` | `[]` |
 | `environment_json` | `str \| None` | `None` |
 
-#### `Waveform` {#model-waveform}
+#### `Waveform`
 
 Time-series waveform data with metadata.
 
@@ -1184,7 +1184,7 @@ Time-series waveform data with metadata.
 | `Y` | `list[float]` | *required* |
 | `attributes` | `dict[str, Any]` | `{}` |
 
-#### `XYData` {#model-xydata}
+#### `XYData`
 
 Paired x/y arrays for related-but-non-time-series data.
 
@@ -1197,7 +1197,7 @@ Paired x/y arrays for related-but-non-time-series data.
 | `x_name` | `str \| None` | `None` |
 | `y_name` | `str \| None` | `None` |
 
-#### `Outcome` {#enum-outcome}
+#### `Outcome`
 
 Canonical terminal outcome of a measurement / step / run.
 
@@ -1213,7 +1213,7 @@ Canonical terminal outcome of a measurement / step / run.
 
 ### Channel store records — `testerkit.data.channels.models`
 
-#### `WiringFilter` {#model-wiringfilter}
+#### `WiringFilter`
 
 Which of a name's streams a read selects, by wiring.
 
@@ -1224,7 +1224,7 @@ Which of a name's streams a read selects, by wiring.
 | `uut_pin` | `str \| None` | `None` |
 | `site` | `str \| None` | `None` |
 
-#### `ChannelDescriptor` {#model-channeldescriptor}
+#### `ChannelDescriptor`
 
 Metadata for a single channel, written once when first seen.
 
@@ -1243,7 +1243,7 @@ Metadata for a single channel, written once when first seen.
 | `attributes` | `dict[str, Any]` | `{}` |
 | `first_seen` | `datetime` | *via* `_utcnow()` |
 
-#### `ChannelRecent` {#model-channelrecent}
+#### `ChannelRecent`
 
 The recent-samples block of a stream's listing row: the sparkline series and the latest value (see ``channels_recent_query``).
 
@@ -1253,7 +1253,7 @@ The recent-samples block of a stream's listing row: the sparkline series and the
 | `samples` | `list[Any]` | `[]` |
 | `last_updated` | `str \| None` | `None` |
 
-#### `ChannelWithRecent` {#model-channelwithrecent}
+#### `ChannelWithRecent`
 
 A stream's descriptor plus its ``recent`` block — one row of ``/channels``.
 
@@ -1273,7 +1273,7 @@ A stream's descriptor plus its ``recent`` block — one row of ``/channels``.
 | `first_seen` | `datetime` | *via* `_utcnow()` |
 | `recent` | `ChannelRecent` | *via* `ChannelRecent()` |
 
-#### `ChannelStreamData` {#model-channelstreamdata}
+#### `ChannelStreamData`
 
 One stream's rows in a multi-stream query result.
 
@@ -1285,7 +1285,7 @@ One stream's rows in a multi-stream query result.
 | `site` | `str` | `''` |
 | `data` | `list[dict[str, Any]]` | `[]` |
 
-#### `ChannelQueryResult` {#model-channelqueryresult}
+#### `ChannelQueryResult`
 
 The result of a channel query: one stream's rows (``data``) or, when the name matched several streams, one entry per stream (``streams``).
 
@@ -1295,7 +1295,7 @@ The result of a channel query: one stream's rows (``data``) or, when the name ma
 | `data` | `list[dict[str, Any]] \| None` | `None` |
 | `streams` | `list[ChannelStreamData] \| None` | `None` |
 
-#### `ChannelSample` {#model-channelsample}
+#### `ChannelSample`
 
 A single channel data point delivered to subscribers.
 
@@ -1313,7 +1313,7 @@ A single channel data point delivered to subscribers.
 | `wiring` | `str` | `''` |
 | `site` | `str` | `''` |
 
-#### `SubscribePolicy` {#enum-subscribepolicy}
+#### `SubscribePolicy`
 
 How a live subscriber's ring handles samples it hasn't drained yet.
 
@@ -1324,7 +1324,7 @@ How a live subscriber's ring handles samples it hasn't drained yet.
 
 ### HTTP API request shapes — `testerkit.api.models`
 
-#### `LaunchRequest` {#model-launchrequest}
+#### `LaunchRequest`
 
 Request to launch a test run.
 
@@ -1351,7 +1351,7 @@ Request to launch a test run.
 | `auto_confirm` | `bool` | `False` |
 | `inputs` | `dict[str, str] \| None` | `None` |
 
-#### `RunStatus` {#model-runstatus}
+#### `RunStatus`
 
 Where a run stands, for any run in the project however it was started.
 
@@ -1366,7 +1366,7 @@ Where a run stands, for any run in the project however it was started.
 | `progress_pct` | `int` | `0` |
 | `current_step` | `str \| None` | `None` |
 
-#### `ActiveRun` {#model-activerun}
+#### `ActiveRun`
 
 Public summary of one tracked run: its ``RunStatus`` (one vocabulary for a run everywhere, read from the run's own record) with the unit and station it was launched for.
 
@@ -1383,7 +1383,7 @@ Public summary of one tracked run: its ``RunStatus`` (one vocabulary for a run e
 | `uut_serial_number` | `str \| None` | `None` |
 | `station_definition` | `str \| None` | `None` |
 
-#### `DialogRespondRequest` {#model-dialogrespondrequest}
+#### `DialogRespondRequest`
 
 Request body for responding to a dialog.
 
@@ -1395,7 +1395,7 @@ Request body for responding to a dialog.
 | `cancelled` | `bool` | `False` |
 | `answered_by` | `Literal['operator', 'agent']` | `'operator'` |
 
-#### `SaveRequest` {#model-saverequest}
+#### `SaveRequest`
 
 Request body for saving an entity via the unified save endpoint.
 
@@ -1406,7 +1406,7 @@ Request body for saving an entity via the unified save endpoint.
 
 ### HTTP API response shapes — `testerkit.api.responses`
 
-#### `RunsListResponse` {#model-runslistresponse}
+#### `RunsListResponse`
 
 ``GET /runs`` — list of recent runs (denormalized run-level summaries).
 
@@ -1414,7 +1414,7 @@ Request body for saving an entity via the unified save endpoint.
 |---|---|---|
 | `runs` | `list[RunRow]` | *required* |
 
-#### `MeasurementsListResponse` {#model-measurementslistresponse}
+#### `MeasurementsListResponse`
 
 ``GET /runs/{run_id}/measurements`` — flat measurement rows.
 
@@ -1422,7 +1422,7 @@ Request body for saving an entity via the unified save endpoint.
 |---|---|---|
 | `measurements` | `list[dict[str, Any]]` | *required* |
 
-#### `StepsListResponse` {#model-stepslistresponse}
+#### `StepsListResponse`
 
 ``GET /runs/{run_id}/steps`` — ordered step rows.
 
@@ -1430,7 +1430,7 @@ Request body for saving an entity via the unified save endpoint.
 |---|---|---|
 | `steps` | `list[StepRow]` | *required* |
 
-#### `StepsTreeResponse` {#model-stepstreeresponse}
+#### `StepsTreeResponse`
 
 ``GET /runs/{run_id}/steps/tree`` — hierarchical step tree.
 
@@ -1438,7 +1438,7 @@ Request body for saving an entity via the unified save endpoint.
 |---|---|---|
 | `tree` | `list[StepNode]` | *required* |
 
-#### `RunLaunchResponse` {#model-runlaunchresponse}
+#### `RunLaunchResponse`
 
 ``POST /runs`` — kick-off acknowledgement.
 
@@ -1447,7 +1447,7 @@ Request body for saving an entity via the unified save endpoint.
 | `run_id` | `str` | *required* |
 | `status` | `Literal['running']` | *required* |
 
-#### `ActiveRunsResponse` {#model-activerunsresponse}
+#### `ActiveRunsResponse`
 
 ``GET /active`` — currently-tracked runs.
 
@@ -1456,7 +1456,7 @@ Request body for saving an entity via the unified save endpoint.
 | `active_runs` | `list[ActiveRun]` | *required* |
 | `count` | `int` | *required* |
 
-#### `DialogsListResponse` {#model-dialogslistresponse}
+#### `DialogsListResponse`
 
 ``GET /dialogs`` — the open operator dialogs of the project.
 
@@ -1464,7 +1464,7 @@ Request body for saving an entity via the unified save endpoint.
 |---|---|---|
 | `dialogs` | `list[OpenDialog]` | *required* |
 
-#### `DialogRespondAck` {#model-dialogrespondack}
+#### `DialogRespondAck`
 
 ``POST /dialogs/{dialog_id}/respond`` — the answer was offered; the asking run decides.
 
@@ -1472,7 +1472,7 @@ Request body for saving an entity via the unified save endpoint.
 |---|---|---|
 | `status` | `Literal['offered']` | *required* |
 
-#### `StationResponse` {#model-stationresponse}
+#### `StationResponse`
 
 ``GET /stations/{id}`` — the station with its id.
 
@@ -1491,7 +1491,7 @@ Request body for saving an entity via the unified save endpoint.
 | `instruments` | `dict[str, StationInstrumentConfig]` | `{}` |
 | `files` | `DefinitionFiles` | *required* |
 
-#### `PartResponse` {#model-partresponse}
+#### `PartResponse`
 
 ``GET /parts/{id}`` — the part with its id.
 
@@ -1511,7 +1511,7 @@ Request body for saving an entity via the unified save endpoint.
 | `characteristics` | `dict[str, PartCharacteristic]` | `{}` |
 | `files` | `DefinitionFiles` | *required* |
 
-#### `SequenceResponse` {#model-sequenceresponse}
+#### `SequenceResponse`
 
 ``GET /sequences/{id}`` — the sequence with its id.
 
@@ -1531,7 +1531,7 @@ Request body for saving an entity via the unified save endpoint.
 | `on_fail` | `Literal['continue', 'stop'] \| None` | `None` |
 | `steps` | `list[SequenceStep \| CallStep \| PromptStep]` | `[]` |
 
-#### `FixtureResponse` {#model-fixtureresponse}
+#### `FixtureResponse`
 
 ``GET /fixtures/{id}`` — the fixture with its id.
 
@@ -1555,7 +1555,7 @@ Request body for saving an entity via the unified save endpoint.
 | `description` | `str \| None` | `None` |
 | `files` | `DefinitionFiles` | *required* |
 
-#### `InstrumentResponse` {#model-instrumentresponse}
+#### `InstrumentResponse`
 
 ``GET /instruments/{id}`` — the instrument definition with its id.
 
@@ -1578,7 +1578,7 @@ Request body for saving an entity via the unified save endpoint.
 | `capabilities` | `list[InstrumentCapability]` | `[]` |
 | `files` | `DefinitionFiles` | *required* |
 
-#### `PartsListResponse` {#model-partslistresponse}
+#### `PartsListResponse`
 
 ``GET /parts`` — each part as ``GET /parts/{id}`` returns it (Y218 (68)).
 
@@ -1587,7 +1587,7 @@ Request body for saving an entity via the unified save endpoint.
 | `parts` | `list[PartResponse]` | *required* |
 | `problems` | `list[ConfigProblem]` | *required* |
 
-#### `PartRequirementsResponse` {#model-partrequirementsresponse}
+#### `PartRequirementsResponse`
 
 ``GET /parts/{part_id}/requirements`` — required capabilities.
 
@@ -1596,7 +1596,7 @@ Request body for saving an entity via the unified save endpoint.
 | `part_id` | `str` | *required* |
 | `requirements` | `list[RequirementSummary]` | *required* |
 
-#### `StationsListResponse` {#model-stationslistresponse}
+#### `StationsListResponse`
 
 ``GET /stations`` — each station as ``GET /stations/{id}`` returns it (Y218 (68)).
 
@@ -1605,7 +1605,7 @@ Request body for saving an entity via the unified save endpoint.
 | `stations` | `list[StationResponse]` | *required* |
 | `problems` | `list[ConfigProblem]` | *required* |
 
-#### `SequenceSummary` {#model-sequencesummary}
+#### `SequenceSummary`
 
 One sequence in ``GET /sequences``: its id and interface, e.g. ``buck(temp=25, vin=5.0)``.
 
@@ -1616,7 +1616,7 @@ One sequence in ``GET /sequences``: its id and interface, e.g. ``buck(temp=25, v
 | `description` | `str \| None` | `None` |
 | `step_count` | `int` | *required* |
 
-#### `SequencesListResponse` {#model-sequenceslistresponse}
+#### `SequencesListResponse`
 
 ``GET /sequences`` — sequence summaries.
 
@@ -1625,7 +1625,7 @@ One sequence in ``GET /sequences``: its id and interface, e.g. ``buck(temp=25, v
 | `sequences` | `list[SequenceSummary]` | *required* |
 | `problems` | `list[ConfigProblem]` | *required* |
 
-#### `FixturesListResponse` {#model-fixtureslistresponse}
+#### `FixturesListResponse`
 
 ``GET /fixtures`` — each fixture as ``GET /fixtures/{id}`` returns it (Y218 (68)).
 
@@ -1634,7 +1634,7 @@ One sequence in ``GET /sequences``: its id and interface, e.g. ``buck(temp=25, v
 | `fixtures` | `list[FixtureResponse]` | *required* |
 | `problems` | `list[ConfigProblem]` | *required* |
 
-#### `ProfilesListResponse` {#model-profileslistresponse}
+#### `ProfilesListResponse`
 
 ``GET /profiles`` — every profile (each is its own file).
 
@@ -1643,7 +1643,7 @@ One sequence in ``GET /sequences``: its id and interface, e.g. ``buck(temp=25, v
 | `profiles` | `list[ProfileEntry]` | *required* |
 | `problems` | `list[ConfigProblem]` | *required* |
 
-#### `LimitOrigin` {#model-limitorigin}
+#### `LimitOrigin`
 
 One limit of a step and the layer it comes from.
 
@@ -1653,7 +1653,7 @@ One limit of a step and the layer it comes from.
 | `origin` | `Literal['profile', 'step', 'sequence default', 'removed by profile', 'removed by step']` | *required* |
 | `value` | `str \| None` | `None` |
 
-#### `SettingView` {#model-settingview}
+#### `SettingView`
 
 One resolved setting of a step (params, sweeps, retry, marks, on_fail) and its layer.
 
@@ -1663,7 +1663,7 @@ One resolved setting of a step (params, sweeps, retry, marks, on_fail) and its l
 | `value` | `str` | *required* |
 | `origin` | `Literal['profile', 'step', 'sequence default', 'profile default']` | *required* |
 
-#### `ProfileStepView` {#model-profilestepview}
+#### `ProfileStepView`
 
 One step of a profile's sequence as the profile leaves it.
 
@@ -1679,7 +1679,7 @@ One step of a profile's sequence as the profile leaves it.
 | `marks` | `list[str]` | *required* |
 | `settings` | `list[SettingView]` | `[]` |
 
-#### `ProfileKeyMatch` {#model-profilekeymatch}
+#### `ProfileKeyMatch`
 
 One ``steps:`` key of a profile and what it names.
 
@@ -1688,7 +1688,7 @@ One ``steps:`` key of a profile and what it names.
 | `key` | `str` | *required* |
 | `matched` | `list[str]` | *required* |
 
-#### `ProfileDetail` {#model-profiledetail}
+#### `ProfileDetail`
 
 ``GET /profiles/{id}``: a profile plus, when it names a sequence, its steps resolved.
 
@@ -1699,7 +1699,7 @@ One ``steps:`` key of a profile and what it names.
 | `steps` | `list[ProfileStepView]` | *required* |
 | `keys` | `list[ProfileKeyMatch]` | *required* |
 
-#### `StationCapabilitiesResponse` {#model-stationcapabilitiesresponse}
+#### `StationCapabilitiesResponse`
 
 ``GET /stations/{station_id}/capabilities`` — what the station provides.
 
@@ -1708,7 +1708,7 @@ One ``steps:`` key of a profile and what it names.
 | `station_id` | `str` | *required* |
 | `capabilities` | `list[CapabilitySummary]` | *required* |
 
-#### `InstrumentTypesResponse` {#model-instrumenttypesresponse}
+#### `InstrumentTypesResponse`
 
 ``GET /instruments/types`` — distinct catalog instrument types.
 
@@ -1717,7 +1717,7 @@ One ``steps:`` key of a profile and what it names.
 | `instrument_types` | `list[str]` | *required* |
 | `problems` | `list[ConfigProblem]` | *required* |
 
-#### `InstrumentsListResponse` {#model-instrumentslistresponse}
+#### `InstrumentsListResponse`
 
 ``GET /instruments`` — each as ``GET /instruments/{id}`` returns it (Y218 (68)).
 
@@ -1726,7 +1726,7 @@ One ``steps:`` key of a profile and what it names.
 | `instruments` | `list[InstrumentResponse]` | *required* |
 | `problems` | `list[ConfigProblem]` | *required* |
 
-#### `AssetRow` {#model-assetrow}
+#### `AssetRow`
 
 One asset record: a physical copy of an instrument, a fixture or a station.
 
@@ -1749,7 +1749,7 @@ One asset record: a physical copy of an instrument, a fixture or a station.
 | `cal_certificate` | `str \| None` | `None` |
 | `cal_lab` | `str \| None` | `None` |
 
-#### `AssetsResponse` {#model-assetsresponse}
+#### `AssetsResponse`
 
 ``GET /assets`` — asset records: one per physical copy of an instrument, fixture or station.
 
@@ -1758,7 +1758,7 @@ One asset record: a physical copy of an instrument, a fixture or a station.
 | `assets` | `list[AssetRow]` | *required* |
 | `problems` | `list[ConfigProblem]` | *required* |
 
-#### `MetricsResponse` {#model-metricsresponse}
+#### `MetricsResponse`
 
 Shared shape for ``GET /metrics/*`` endpoints.
 
@@ -1766,7 +1766,7 @@ Shared shape for ``GET /metrics/*`` endpoints.
 |---|---|---|
 | `data` | `list[dict[str, Any]]` | `[]` |
 
-#### `InputSetCellsResponse` {#model-inputsetcellsresponse}
+#### `InputSetCellsResponse`
 
 ``POST /metrics/input-set-cells`` — one cell per input set, scope, outcome, attempt and limit set over the requested window.
 
@@ -1774,7 +1774,7 @@ Shared shape for ``GET /metrics/*`` endpoints.
 |---|---|---|
 | `data` | `list[InputSetCell]` | *required* |
 
-#### `InputSetDaysResponse` {#model-inputsetdaysresponse}
+#### `InputSetDaysResponse`
 
 ``POST /metrics/input-set-days`` — the day rows behind the cells of the requested window, oldest day first.
 
@@ -1782,7 +1782,7 @@ Shared shape for ``GET /metrics/*`` endpoints.
 |---|---|---|
 | `data` | `list[MeasurementDaySummaryRow]` | *required* |
 
-#### `InputSetsResponse` {#model-inputsetsresponse}
+#### `InputSetsResponse`
 
 ``POST /metrics/input-sets`` — the input sets of one measurement identity: short code and full canonical set.
 
@@ -1790,7 +1790,7 @@ Shared shape for ``GET /metrics/*`` endpoints.
 |---|---|---|
 | `data` | `list[InputSetsCatalogRow]` | *required* |
 
-#### `MeasurementIdentitiesResponse` {#model-measurementidentitiesresponse}
+#### `MeasurementIdentitiesResponse`
 
 ``GET /metrics/measurement-identities`` — the measurement identities seen on each part and station.
 
@@ -1798,7 +1798,7 @@ Shared shape for ``GET /metrics/*`` endpoints.
 |---|---|---|
 | `data` | `list[MeasurementCombinationsCatalogRow]` | *required* |
 
-#### `StationDayLabelResponse` {#model-stationdaylabelresponse}
+#### `StationDayLabelResponse`
 
 ``GET /metrics/station-day-label`` — the label for the station days of the runs in view.
 
@@ -1806,7 +1806,7 @@ Shared shape for ``GET /metrics/*`` endpoints.
 |---|---|---|
 | `data` | `StationDayLabel` | *required* |
 
-#### `InputSetValuesResponse` {#model-inputsetvaluesresponse}
+#### `InputSetValuesResponse`
 
 ``POST /metrics/input-set-values`` — the raw measurement rows of one input set, with the requested ``include`` fields in each row's ``inputs`` / ``outputs`` (``file_path`` omitted).
 
@@ -1814,7 +1814,7 @@ Shared shape for ``GET /metrics/*`` endpoints.
 |---|---|---|
 | `data` | `list[InputSetValueRow]` | *required* |
 
-#### `GenericObjectResponse` {#model-genericobjectresponse}
+#### `GenericObjectResponse`
 
 Permissive passthrough for endpoints that return ad-hoc objects.
 
@@ -1822,7 +1822,7 @@ Permissive passthrough for endpoints that return ad-hoc objects.
 
 ### Definition files (in a definition's response) — `testerkit.models.definition_files`
 
-#### `DefinitionFile` {#model-definitionfile}
+#### `DefinitionFile`
 
 One file of a definition's chain: its id and its path (relative to ``relative_to``, or absolute for a file outside it).
 
@@ -1831,7 +1831,7 @@ One file of a definition's chain: its id and its path (relative to ``relative_to
 | `id` | `str` | *required* |
 | `path` | `str` | *required* |
 
-#### `DefinitionFiles` {#model-definitionfiles}
+#### `DefinitionFiles`
 
 The files a definition was merged from — itself first, then each base — and the folder their paths are relative to (Y218 (48)).
 
@@ -1842,7 +1842,7 @@ The files a definition was merged from — itself first, then each base — and 
 
 ### Capability matching (the `match` response) — `testerkit.matching.service`
 
-#### `CapabilityRequirement` {#model-capabilityrequirement}
+#### `CapabilityRequirement`
 
 A required instrument capability derived from a part characteristic.
 
@@ -1852,7 +1852,7 @@ A required instrument capability derived from a part characteristic.
 | `characteristic_name` | `str` | *required* |
 | `pins` | `list[str]` | `[]` |
 
-#### `StationCapability` {#model-stationcapability}
+#### `StationCapability`
 
 A capability provided by a station instrument.
 
@@ -1863,7 +1863,7 @@ A capability provided by a station instrument.
 | `role` | `str` | *required* |
 | `channel` | `str \| None` | `None` |
 
-#### `CapabilityMatch` {#model-capabilitymatch}
+#### `CapabilityMatch`
 
 Result of matching a single requirement to a capability.
 
@@ -1875,7 +1875,7 @@ Result of matching a single requirement to a capability.
 | `unspecified` | `list[str]` | `[]` |
 | `unchecked` | `list[str]` | `[]` |
 
-#### `MatchResult` {#model-matchresult}
+#### `MatchResult`
 
 Result of matching all requirements against available capabilities.
 
@@ -1888,7 +1888,7 @@ Result of matching all requirements against available capabilities.
 | `unchecked` | `list[str]` | `[]` |
 | `problems` | `list[str]` | `[]` |
 
-#### `StationMatch` {#model-stationmatch}
+#### `StationMatch`
 
 Summary of a station's compatibility with a part.
 
@@ -1899,7 +1899,7 @@ Summary of a station's compatibility with a part.
 | `compatible` | `bool` | *required* |
 | `match_result` | `MatchResult` | *required* |
 
-#### `PartialStationMatch` {#model-partialstationmatch}
+#### `PartialStationMatch`
 
 Summary of a station's partial compatibility with a part.
 
@@ -1913,7 +1913,7 @@ Summary of a station's partial compatibility with a part.
 | `total_count` | `int` | *required* |
 | `missing` | `list[str]` | `[]` |
 
-#### `MatchStationRow` {#model-matchstationrow}
+#### `MatchStationRow`
 
 One station's coverage of a part in ``GET /match?part_definition=X``.
 
@@ -1929,7 +1929,7 @@ One station's coverage of a part in ``GET /match?part_definition=X``.
 | `problems` | `list[str]` | `[]` |
 | `unchecked` | `list[str]` | `[]` |
 
-#### `MatchedBy` {#model-matchedby}
+#### `MatchedBy`
 
 The station capability that covers a requirement.
 
@@ -1939,7 +1939,7 @@ The station capability that covers a requirement.
 | `capability` | `str` | *required* |
 | `channel` | `str \| None` | `None` |
 
-#### `RequirementMatch` {#model-requirementmatch}
+#### `RequirementMatch`
 
 One requirement and what covers it (``None``: nothing does).
 
@@ -1950,7 +1950,7 @@ One requirement and what covers it (``None``: nothing does).
 | `direction` | `str` | *required* |
 | `matched_by` | `MatchedBy \| None` | `None` |
 
-#### `MatchSingleResponse` {#model-matchsingleresponse}
+#### `MatchSingleResponse`
 
 ``GET /match?part_definition=X&station_definition=Y`` — that station's row plus what covers each requirement (Y218 (47)).
 
@@ -1968,7 +1968,7 @@ One requirement and what covers it (``None``: nothing does).
 | `compatible` | `bool` | *required* |
 | `matches` | `list[RequirementMatch]` | *required* |
 
-#### `MatchBuckets` {#model-matchbuckets}
+#### `MatchBuckets`
 
 Stations grouped by how much of the part they cover.
 
@@ -1978,7 +1978,7 @@ Stations grouped by how much of the part they cover.
 | `partial` | `list[MatchStationRow]` | *required* |
 | `incompatible` | `list[MatchStationRow]` | *required* |
 
-#### `MatchAllResponse` {#model-matchallresponse}
+#### `MatchAllResponse`
 
 ``GET /match?part_definition=X`` — all-stations match result.
 
@@ -1989,7 +1989,7 @@ Stations grouped by how much of the part they cover.
 
 ### Query API row records — `testerkit.analysis.runs_query`
 
-#### `RunRow` {#model-runrow}
+#### `RunRow`
 
 One row from the ``runs`` table — denormalized run-level summary.
 
@@ -2041,7 +2041,7 @@ One row from the ``runs`` table — denormalized run-level summary.
 | `testerkit_version` | `str \| None` | `None` |
 | `env_fingerprint` | `str \| None` | `None` |
 
-#### `RefusedRunFiles` {#model-refusedrunfiles}
+#### `RefusedRunFiles`
 
 Run files the index refused: written by an older TesterKit, or unreadable.
 
@@ -2053,7 +2053,7 @@ Run files the index refused: written by an older TesterKit, or unreadable.
 
 ### Query API row records (steps) — `testerkit.analysis.steps_query`
 
-#### `StepRow` {#model-steprow}
+#### `StepRow`
 
 One row from the ``steps`` table — full denormalized run + step context.
 
@@ -2086,7 +2086,7 @@ One row from the ``steps`` table — full denormalized run + step context.
 | `inputs` | `dict[str, Any]` | `{}` |
 | `outputs` | `dict[str, Any]` | `{}` |
 
-#### `StepNode` {#model-stepnode}
+#### `StepNode`
 
 One node in a hierarchical step tree, built from ``step_path``.
 
@@ -2098,7 +2098,7 @@ One node in a hierarchical step tree, built from ``step_path``.
 
 ### Query API facets & filters — `testerkit.analysis.measurement_facets`
 
-#### `FieldRef` {#model-fieldref}
+#### `FieldRef`
 
 Reference to a named field, identified by (role, name).
 
@@ -2108,7 +2108,7 @@ Reference to a named field, identified by (role, name).
 | `name` | `str` | *required* |
 | `value_type` | `str \| None` | `None` |
 
-#### `FixedColumnDescriptor` {#model-fixedcolumndescriptor}
+#### `FixedColumnDescriptor`
 
 One plottable fixed column from the measurements view.
 
@@ -2117,7 +2117,7 @@ One plottable fixed column from the measurements view.
 | `name` | `str` | *required* |
 | `column_type` | `str` | *required* |
 
-#### `DynamicFieldDescriptor` {#model-dynamicfielddescriptor}
+#### `DynamicFieldDescriptor`
 
 One role-keyed field discovered in the catalog.
 
@@ -2127,7 +2127,7 @@ One role-keyed field discovered in the catalog.
 | `name` | `str` | *required* |
 | `value_types` | `list[str]` | *required* |
 
-#### `ColumnSchema` {#model-columnschema}
+#### `ColumnSchema`
 
 Return type of ``MeasurementsQuery.describe_columns()``.
 
@@ -2136,7 +2136,7 @@ Return type of ``MeasurementsQuery.describe_columns()``.
 | `fixed` | `list[FixedColumnDescriptor]` | *required* |
 | `fields` | `list[DynamicFieldDescriptor]` | *required* |
 
-#### `FacetSpec` {#model-facetspec}
+#### `FacetSpec`
 
 Self-describing definition of one filter facet.
 
@@ -2150,7 +2150,7 @@ Self-describing definition of one filter facet.
 | `param` | `str` | `''` |
 | `expr` | `str` | `''` |
 
-#### `FacetOption` {#model-facetoption}
+#### `FacetOption`
 
 One pickable value within a facet, with the row count it covers.
 
@@ -2159,7 +2159,7 @@ One pickable value within a facet, with the row count it covers.
 | `value` | `str` | *required* |
 | `count` | `int` | *required* |
 
-#### `SummaryCounts` {#model-summarycounts}
+#### `SummaryCounts`
 
 Cardinality stats for the cardinality badge — single query result.
 
@@ -2170,7 +2170,7 @@ Cardinality stats for the cardinality badge — single query result.
 | `distinct_measurements` | `int` | *required* |
 | `distinct_parts` | `int` | *required* |
 
-#### `ParametricRow` {#model-parametricrow}
+#### `ParametricRow`
 
 One long-format row from a scatter / line / bar parametric query.
 
@@ -2180,7 +2180,7 @@ One long-format row from a scatter / line / bar parametric query.
 | `y` | `float` | *required* |
 | `group` | `str` | `''` |
 
-#### `HistogramRow` {#model-histogramrow}
+#### `HistogramRow`
 
 One bin in a histogram result. ``x`` is the bin midpoint.
 
@@ -2191,7 +2191,7 @@ One bin in a histogram result. ``x`` is the bin midpoint.
 | `y` | `int` | *required* |
 | `group` | `str` | `''` |
 
-#### `YieldRow` {#model-yieldrow}
+#### `YieldRow`
 
 One row from :meth:`MeasurementsQuery.yield_summary` or :meth:`MeasurementsQuery.yield_overall`.
 
@@ -2217,7 +2217,7 @@ One row from :meth:`MeasurementsQuery.yield_summary` or :meth:`MeasurementsQuery
 | `dpmo` | `float \| None` | `None` |
 | `dppm` | `float \| None` | `None` |
 
-#### `ParetoRow` {#model-paretorow}
+#### `ParetoRow`
 
 One row from :meth:`MeasurementsQuery.pareto`.
 
@@ -2231,7 +2231,7 @@ One row from :meth:`MeasurementsQuery.pareto`.
 | `fail_count` | `int` | *required* |
 | `fail_rate` | `float \| None` | `None` |
 
-#### `PpkRow` {#model-ppkrow}
+#### `PpkRow`
 
 One row from :meth:`MeasurementsQuery.ppk` — one homogeneous population: one (part, station, measurement_name, characteristic, uut_pin) sharing a single spec limit pair. Splitting on characteristic / pin / limits keeps Ppk over a single distribution instead of pooling differing specs under a shared name.
 
@@ -2250,7 +2250,7 @@ One row from :meth:`MeasurementsQuery.ppk` — one homogeneous population: one (
 | `pp` | `float \| None` | `None` |
 | `ppk` | `float \| None` | `None` |
 
-#### `TrendRow` {#model-trendrow}
+#### `TrendRow`
 
 One row from :meth:`MeasurementsQuery.trend` — one (part, station, phase, period).
 
@@ -2264,7 +2264,7 @@ One row from :meth:`MeasurementsQuery.trend` — one (part, station, phase, peri
 | `passed` | `int` | *required* |
 | `yield_pct` | `float \| None` | `None` |
 
-#### `RetestRow` {#model-retestrow}
+#### `RetestRow`
 
 One row from :meth:`MeasurementsQuery.retest` — one (part, station, phase, period).
 
@@ -2279,7 +2279,7 @@ One row from :meth:`MeasurementsQuery.retest` — one (part, station, phase, per
 | `retest_rate` | `float \| None` | `None` |
 | `avg_retries` | `float \| None` | `None` |
 
-#### `TimeLossRow` {#model-timelossrow}
+#### `TimeLossRow`
 
 One row from :meth:`MeasurementsQuery.time_loss` — one (part, station, phase, period).
 
@@ -2294,7 +2294,7 @@ One row from :meth:`MeasurementsQuery.time_loss` — one (part, station, phase, 
 | `fail_time_s` | `float \| None` | `None` |
 | `error_time_s` | `float \| None` | `None` |
 
-#### `LimitBandRow` {#model-limitbandrow}
+#### `LimitBandRow`
 
 One point of a measurement's limit envelope, keyed by the chart's X.
 
@@ -2304,7 +2304,7 @@ One point of a measurement's limit envelope, keyed by the chart's X.
 | `low` | `float \| None` | `None` |
 | `high` | `float \| None` | `None` |
 
-#### `FilterSet` {#model-filterset}
+#### `FilterSet`
 
 Current filter state — URL-shareable, validated against ``MEASUREMENT_FACETS``.
 
@@ -2315,7 +2315,7 @@ Current filter state — URL-shareable, validated against ``MEASUREMENT_FACETS``
 | `since` | `date \| None` | `None` |
 | `until` | `date \| None` | `None` |
 
-#### `FieldRole` {#enum-fieldrole}
+#### `FieldRole`
 
 Which role a recorded field plays in a measurement vector.
 
@@ -2325,7 +2325,7 @@ Which role a recorded field plays in a measurement vector.
 | `'output'` |  |
 | `'measurement'` |  |
 
-#### `FacetKind` {#enum-facetkind}
+#### `FacetKind`
 
 How a facet's options are sourced and displayed in the UI.
 
@@ -2748,6 +2748,7 @@ erDiagram
 
 ## Capability matching at a glance
 
+<!-- skip: next "pseudo-code: arguments elided or a bare signature" -->
 ```python
 # Part defines what it needs tested
 part.characteristics["output_voltage"]
@@ -2771,6 +2772,6 @@ See [concepts/capabilities](../../concepts/configuration/capabilities.md) for th
 - [Event types](event-types.md) — every `EventBase` subclass
 - [Configuration](../configuration.md) — YAML schema reference (uses these same models)
 - [Parquet schema](parquet-schema.md) — the materialized row shape
-- [Catalog schema](../catalog/schema.md) — `InstrumentDefinition` in depth
+- [Instrument definition schema](../instruments/schema.md) — `InstrumentDefinition` in depth
 - [Capabilities (concept)](../../concepts/configuration/capabilities.md) — `InstrumentCapability` / `PartCharacteristic` design
 - [Context architecture (how-to)](../../how-to/execution/test-context.md) — the runtime `Context` class (not a `BaseModel`)

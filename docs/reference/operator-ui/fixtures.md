@@ -98,7 +98,7 @@ Fixtures are stored as YAML in `fixtures/*.yaml` under the project
 root.
 
 For the YAML schema, see
-[Configuration reference → Fixtures](../configuration.md#fixture-yaml).
+[Configuration reference → Fixtures](../configuration.md#fixture--fixturesyaml).
 For the concept, see [Concepts → Fixtures](../../concepts/configuration/fixtures.md).
 
 ## Common tasks
@@ -112,5 +112,5 @@ For the concept, see [Concepts → Fixtures](../../concepts/configuration/fixtur
 
 ## See also
 
-- [Configuration reference → Fixtures](../configuration.md#fixture-yaml)
+- [Configuration reference → Fixtures](../configuration.md#fixture--fixturesyaml)
 - [Concepts → Fixtures](../../concepts/configuration/fixtures.md)

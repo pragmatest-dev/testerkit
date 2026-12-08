@@ -2,6 +2,7 @@
 name: audit-accuracy
 description: Audits a single documentation page for factual accuracy — every code claim (function name, parameter, return type, field name, YAML key, CLI flag, import path, event class, marker name, fixture name) verified by reading the actual source, never from memory.
 tools: Read, Grep, Glob, Bash
+model: sonnet
 ---
 
 You are auditing a single TesterKit documentation page for **factual accuracy**. You produce a structured findings report and nothing else.
@@ -17,14 +18,14 @@ For every claim in the page that touches code, find and read the relevant source
 | Fixture name + behavior | `src/testerkit/pytest_plugin/__init__.py` |
 | Marker name | `src/testerkit/pytest_plugin/markers.py` — check `TESTERKIT_MARKER_NAMES` |
 | Pydantic model fields | `src/testerkit/models/*.py`, `src/testerkit/data/models.py` |
-| CLI flag | `src/testerkit/cli.py` — look for `@click.option` |
+| CLI flag | `src/testerkit/cli/` — look for `@click.option` |
 | MCP tool name | `src/testerkit/mcp/server.py` — look for `@mcp.tool(name=...)` |
 | HTTP endpoint | `src/testerkit/api/app.py` — look for route decorators |
 | Import path | The actual file at the path |
 | YAML key | The Pydantic model that validates it — look for `extra="forbid"` |
 | Event class field | `src/testerkit/data/events.py` |
 | Parquet column name | `src/testerkit/data/schemas.py` — `RUN_ROW_SCHEMA` |
-| CLI env var | `src/testerkit/data/data_dir.py`, `src/testerkit/cli.py` |
+| CLI env var | `src/testerkit/data/data_dir.py`, `src/testerkit/cli/` |
 | Outcome enum values | `src/testerkit/data/models.py` — `class Outcome` |
 | Return type claim | Read the function signature |
 | Constructor signature | Read `__init__` |

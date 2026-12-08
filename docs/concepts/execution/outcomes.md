@@ -63,6 +63,7 @@ Whether a measurement is judged depends on its limit, and a `verify` can find on
 ## Work that did not run
 
 ```yaml
+# sequences/flow.yaml
 limits:
   v_rail: {low: 3.2, high: 3.4, unit: V}
 steps:

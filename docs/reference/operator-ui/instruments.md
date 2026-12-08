@@ -100,7 +100,7 @@ the page opens the new type's detail page. Add capabilities by editing the defin
   plus observed-only instruments seen in run history (no YAML file)
 
 For the YAML schemas, see [Instrument definition schema](../instruments/schema.md) for
-catalog types and [Models → `AssetFile`](../data/models.md#model-assetfile)
+catalog types and [Models → `AssetFile`](../data/models.md#assetfile)
 for asset files.
 
 ## Common tasks
@@ -120,7 +120,7 @@ for asset files.
 - [Instrument definition schema](../instruments/schema.md)
 - [Concepts → Capabilities](../../concepts/configuration/capabilities.md) — how
   catalog capabilities feed station ↔ part matching
-- [`testerkit station setup`](../cli.md#cli-station-setup) — discover
+- [`testerkit station setup`](../cli.md#testerkit-station-setup) — discover
   instruments and write the station, definitions and asset YAML
-- [`testerkit station check`](../cli.md#cli-station-check) — connect each
+- [`testerkit station check`](../cli.md#testerkit-station-check) — connect each
   role and report identity, asset match and calibration

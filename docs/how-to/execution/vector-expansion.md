@@ -41,7 +41,7 @@ existing tests. Don't *mix* the two on a single test — pick one.
 Sweep one variable across some values. Test runs once per value:
 
 ```yaml
-# on a sequence step
+# sequences/buck.yaml (under sweeps:)
 sweeps:
   - {vin: [3.3, 5.0, 5.5]}
 ```
@@ -66,6 +66,7 @@ def test_x(vin, expected): ...
 ```
 
 ```yaml
+# sequences/buck.yaml
 sweeps:
   - {vin: [3.3, 5.0, 5.5], expected: [3.30, 3.31, 3.30]}
 ```
@@ -93,6 +94,7 @@ def test_x(temp, vin): ...
 ```
 
 ```yaml
+# sequences/buck.yaml
 sweeps:
   - {temp: [-40, 25, 85]}     # outer
   - {vin: [3.3, 5.0, 5.5]}     # inner
@@ -167,6 +169,7 @@ def test_x(temp, vin, expected): ...
 ```
 
 ```yaml
+# sequences/buck.yaml
 sweeps:
   - {temp: [-40, 25, 85]}
   - {vin: [3, 4], expected: [5, 6]}
@@ -181,6 +184,7 @@ reads as outer-to-inner**. Same as a nested `for` loop you'd write
 by hand. Put the **slow / expensive** parameter at the top so it
 changes least often:
 
+<!-- skip: next "pseudo-code: arguments elided or a bare signature" -->
 ```python
 @pytest.mark.testerkit_sweeps([
     {"temp": [-40, 25, 85]},              # outer — 20-min soak per change, runs 3 times
@@ -231,6 +235,7 @@ Chamber sets 3 times. PSU sets 9 times. Load sets 45 times. The
 Numeric sweeps usually want evenly-spaced or log-spaced values. In YAML, a sweep dimension can be a generator with named arguments instead of a list:
 
 ```yaml
+# sequences/buck.yaml
 sweeps:
   - {vin: {linear: {start: 3.3, stop: 5.5, count: 11}}}            # 11 evenly spaced
   - {load: {linear: {start: 0.0, stop: 0.9, step: 0.1}}}           # 0.0, 0.1, ... 0.9
@@ -255,6 +260,7 @@ The inline `testerkit_sweeps` marker takes plain lists. Write the values out, or
 When two paired variables both come from generators, put each as its own key. The list-length check catches mismatches:
 
 ```yaml
+# sequences/buck.yaml
 sweeps:
   - vin:      {linear: {start: 3.3, stop: 5.5, count: 5}}
     expected: {linear: {start: 3.30, stop: 3.32, count: 5}}
@@ -270,6 +276,7 @@ error pointing at the mismatch.
 `sweeps:` at the top of a sequence file loops every step, in file order, once per row. The loop key must be declared under the sequence's `params:`, and a step receives the value with `{param: name}`:
 
 ```yaml
+# sequences/buck.yaml
 params:
   temp: 25
 

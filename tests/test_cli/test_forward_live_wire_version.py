@@ -28,12 +28,12 @@ from tests.test_cli import (
     test_forward_live_files as files_tests,
 )
 
-# The paired server's rejection, word for word: testerkit_server/live_store.py
-# ``validate_push`` (line 137: "unsupported live wire version {push.v}"; line 140: "unsupported
-# live doc version {doc.v}") and the three live routes in testerkit_server/saas_app.py (lines
-# 1627, 1657, 1687). The server is not importable here, so these strings are pinned. Nothing
-# in the server's tests or the ``server-compat`` gate checks this wording: if the server's text
-# changes, update these strings (the bench otherwise falls back to its ordinary retry).
+# The paired server's rejection, word for word: ``validate_push`` in
+# testerkit_server/live_store.py ("unsupported live wire version {push.v}" and "unsupported
+# live doc version {doc.v}") and the three live routes in testerkit_server/saas_app.py. The
+# server is not importable here, so these strings are pinned. Nothing in the server's tests or
+# the ``server-compat`` gate checks this wording: if the server's text changes, update these
+# strings (the bench otherwise falls back to its ordinary retry).
 _REFUSAL = b'{"detail":"unsupported live wire version 2"}'
 _REFUSAL_NAMING_ITS_VERSION = b'{"detail":"unsupported live wire version 2; this server accepts 1"}'
 

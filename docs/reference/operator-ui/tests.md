@@ -90,7 +90,7 @@ A note below the header reads:
 > What actually runs depends on the active profile. See Profiles.
 
 "Profiles" is a link to `/profiles`. For the profile blocks, see
-[Profiles](../configuration.md#profile-blocks-under-profiles).
+[Profiles](../configuration.md#profile-files--profilesyaml).
 
 ### Test functions table
 

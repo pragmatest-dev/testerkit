@@ -2,6 +2,7 @@
 name: audit-coverage
 description: Audits the documentation corpus in the OPPOSITE direction of audit-accuracy — code → docs instead of docs → code. Enumerates every public surface in the TesterKit codebase by reading source, then reports which surfaces are undocumented, only mentioned in passing, or shallowly documented. Operates over the whole docs/ tree at once; produces one report, not per-page.
 tools: Read, Grep, Glob, Bash, Write
+model: sonnet
 ---
 
 You are the documentation **coverage** auditor. Where `audit-accuracy` walks the docs and asks "is each claim true?", you walk the **codebase** and ask: "what can a user do that we never tell them they can do?"
@@ -26,7 +27,7 @@ Run scope:
 | Per-role auto-fixtures | `src/testerkit/pytest_plugin/hooks.py:232-274` | the dynamic-registration mechanism (one rule, not enumerated) |
 | MCP tools | `src/testerkit/mcp/server.py` | every `@mcp.tool(name=...)` |
 | HTTP routes | `src/testerkit/api/app.py` | every `@router.get`, `@router.post`, etc. — record method, path, response_model |
-| CLI commands + flags | `src/testerkit/cli.py` (+ `src/testerkit/grafana/cli.py`) | every `@click.command` / `@<group>.command`; for each, every `@click.option` and `@click.argument` |
+| CLI commands + flags | `src/testerkit/cli/` (+ `src/testerkit/grafana/cli.py`) | every `@click.command` / `@<group>.command`; for each, every `@click.option` and `@click.argument` |
 | Pydantic models + fields | `src/testerkit/models/*.py`, `src/testerkit/data/models.py` | every `class X(BaseModel)`; for each, every field (name + type + default) |
 | Event classes + fields | `src/testerkit/data/events.py` | every `class X(EventBase)`; for each, every field |
 | Parquet columns | `src/testerkit/data/schemas.py` — `RUN_ROW_SCHEMA` | every column |
@@ -65,8 +66,8 @@ grep -E '@mcp\.tool\(name=' src/testerkit/mcp/server.py
 grep -E '@router\.(get|post|put|delete|patch)' src/testerkit/api/app.py
 
 # CLI commands
-grep -E '@(click|main|<group>)\.command' src/testerkit/cli.py
-grep -E '@click\.option|@click\.argument' src/testerkit/cli.py
+grep -rE '@(click|main|<group>)\.command' src/testerkit/cli/
+grep -rE '@click\.option|@click\.argument' src/testerkit/cli/
 
 # Pydantic models
 grep -rE '^class \w+\(BaseModel\)' src/testerkit/models/ src/testerkit/data/models.py
@@ -113,22 +114,22 @@ Use these as the "recommended home" column for ❌ UNDOCUMENTED items. Source: `
 
 | Surface | Recommended home |
 |---|---|
-| Pytest fixture | `docs/reference/testerkit-fixtures.md` |
-| Pytest marker | `docs/reference/testerkit-markers.md` |
-| MCP tool | `docs/reference/api.md` (MCP tools section) |
-| HTTP route | `docs/reference/api.md` (HTTP routes section) |
+| Pytest fixture | `docs/reference/pytest/fixtures.md` |
+| Pytest marker | `docs/reference/pytest/markers.md` |
+| MCP tool | `docs/reference/runtime/api.md` (MCP tools section) |
+| HTTP route | `docs/reference/runtime/api.md` (HTTP routes section) |
 | CLI command / flag | `docs/reference/cli.md` |
-| Pydantic model / field | `docs/reference/models.md` + relevant `docs/concepts/<entity>.md` |
-| Event class / field | `docs/reference/event-types.md` |
-| Parquet column | `docs/reference/parquet-schema.md` |
+| Pydantic model / field | `docs/reference/data/models.md` + relevant `docs/concepts/<entity>.md` |
+| Event class / field | `docs/reference/data/event-types.md` |
+| Parquet column | `docs/reference/data/parquet-schema.md` |
 | Environment variable | `docs/reference/cli.md` (Environment Variables section) |
 | Public YAML key | `docs/reference/configuration.md` |
 | Top-level package export | `docs/reference/index.md` mentions; details on the relevant model/function's home page |
-| `TesterKitClient.*` method | `docs/reference/client.md` |
-| `connect()` / `StationConnection.*` | `docs/reference/connect.md` |
-| `TestHarness.*` / `Context.*` | `docs/integration/harness.md` (or `docs/how-to/context-architecture.md` for Context) |
-| Range expander | `docs/reference/testerkit-markers.md` (`testerkit_sweeps` section) + `docs/how-to/vector-expansion.md` |
-| Enum value (Outcome, Comparator, Direction, MeasurementFunction) | `docs/reference/models.md` |
+| `TesterKitClient.*` method | `docs/reference/runtime/client.md` |
+| `connect()` / `StationConnection.*` | `docs/reference/runtime/connect.md` |
+| `TestHarness.*` / `Context.*` | `docs/integration/runtime/harness.md` (or `docs/how-to/execution/test-context.md` for Context) |
+| Range expander | `docs/reference/pytest/markers.md` (`testerkit_sweeps` section) + `docs/how-to/execution/vector-expansion.md` |
+| Enum value (Outcome, Comparator, Direction, MeasurementFunction) | `docs/reference/data/models.md` |
 
 ### Step 4 — Output
 
@@ -169,8 +170,8 @@ Structure:
 
 | Symbol | Source | Status | Defining page | Notes |
 |---|---|---|---|---|
-| `verify` | `src/testerkit/pytest_plugin/__init__.py:1008` | ✅ DEFINED | `docs/reference/testerkit-fixtures.md#verify` | |
-| `<fixture_name>` | `src/...:NNN` | ❌ UNDOCUMENTED | `docs/reference/testerkit-fixtures.md` | Recommended: add a section under "Recording measurements" |
+| `verify` | `src/testerkit/pytest_plugin/__init__.py:1008` | ✅ DEFINED | `docs/reference/pytest/fixtures.md#verify` | |
+| `<fixture_name>` | `src/...:NNN` | ❌ UNDOCUMENTED | `docs/reference/pytest/fixtures.md` | Recommended: add a section under "Recording measurements" |
 | ... | | | | |
 
 ## Pytest markers

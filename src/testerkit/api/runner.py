@@ -391,7 +391,8 @@ class TestRunner:
             record = record.model_copy(
                 update={
                     "message": f"the launch ended but the run's record had not ended after "
-                    f"{wait_seconds:.0f} s"
+                    f"{wait_seconds:.0f} s; the runs daemon's orphan sweep will end it: "
+                    "reload the page or run `testerkit runs`"
                 }
             )
         yield {

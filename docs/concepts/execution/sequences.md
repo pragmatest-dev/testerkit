@@ -27,6 +27,7 @@ def test_rail(verify, psu, dmm, vin: float = 5.0):
 ```
 
 ```yaml
+# sequences/temp_points.yaml
 steps:
   - name: rail_a
     test: tests/test_rail.py::test_rail
@@ -67,6 +68,7 @@ A sequence may carry a `description:`, and so may each step. `testerkit sequence
 A name may be in both a step's `params:` and its `sweeps:`. The sweep overrides the param: the step's vectors record the swept values.
 
 ```yaml
+# sequences/temp_points.yaml
 steps:
   - name: rail
     test: tests/test_rail.py::test_rail

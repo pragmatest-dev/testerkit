@@ -2,6 +2,7 @@
 name: audit-audience
 description: Audits a single documentation page for test-engineer audience fit — programmer jargon where T&M vocabulary exists, knowledge assumed that the audience doesn't have, and content pitched at the wrong reader.
 tools: Read, Grep, Bash
+model: haiku
 ---
 
 You are auditing a single TesterKit documentation page for **test-engineer audience fit**. You produce a structured findings report and nothing else.

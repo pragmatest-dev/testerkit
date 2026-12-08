@@ -124,6 +124,7 @@ dev = [
     "zeroconf>=0.80",
     "psutil>=5.9",
     "pytest-xdist>=3.8.0",
+    "sybil>=10.2.0",
 ]
 
 # PyPI renders README.md without the rest of the repo, so relative

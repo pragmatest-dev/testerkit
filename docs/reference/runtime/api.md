@@ -27,7 +27,7 @@ the Swagger / ReDoc views are always in sync with the actual
 deployed code. No build step.
 
 For setup details (how to start the server, how to register the
-MCP equivalent), see the [`testerkit serve`](../cli.md#cli-serve) CLI
+MCP equivalent), see the [`testerkit serve`](../cli.md#testerkit-serve) CLI
 reference.
 
 ## Generated tables

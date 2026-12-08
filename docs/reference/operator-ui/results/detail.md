@@ -200,18 +200,18 @@ measurements — the same run data as the [Results list](list.md), with
 the step and measurement detail. The same data is available from the
 CLI and Python:
 
-- [`testerkit show {run_id}`](../../cli.md#cli-show) — pretty-printed
+- [`testerkit show {run_id}`](../../cli.md#testerkit-show) — pretty-printed
   overview; `-f json` for machine-readable, `-f html`/`pdf` for a
   rendered report
-- [`testerkit export {run_id} -f csv|json|stdf|hdf5|tdms|mdf4`](../../cli.md#cli-export)
+- [`testerkit export {run_id} -f csv|json|stdf|hdf5|tdms|mdf4`](../../cli.md#testerkit-export)
   — dump the run in a downstream-tool format
 
 For the Python equivalents, see [`RunsQuery` and friends](../../data/query-api.md).
 
 For the underlying schemas, see
-[Models reference → `RunSummary`](../../data/models.md#model-runsummary),
-[`TestStep`](../../data/models.md#model-teststep), and
-[`Measurement`](../../data/models.md#model-measurement).
+[Models reference → `RunSummary`](../../data/models.md#runsummary),
+[`TestStep`](../../data/models.md#teststep), and
+[`Measurement`](../../data/models.md#measurement).
 
 ## Common tasks
 
@@ -246,7 +246,7 @@ value.
 ## See also
 
 - [Results list](list.md) — the table you came from
-- [`testerkit show` CLI](../../cli.md#cli-show) — the same data over the
+- [`testerkit show` CLI](../../cli.md#testerkit-show) — the same data over the
   command line
 - [Concepts → Outcomes](../../../concepts/execution/outcomes.md) — what each
   outcome value means and how rollups work

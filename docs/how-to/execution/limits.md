@@ -5,6 +5,7 @@ Limits define pass/fail criteria for measurements. `verify(...)` checks its valu
 ## Limit structure
 
 ```yaml
+# sequences/power_board.yaml (under limits:)
 measurement_name:
   low: 3.135          # lower limit
   high: 3.465         # upper limit
@@ -100,6 +101,7 @@ A sequence is the preferred home for operator-edited limits — non-developers c
 In a sequence (a step's `limits:` or the top-level `limits:`), a limit's `low`, `high`, `nominal` and `characteristic:`, and the `low` / `high` of a band, can read a [sequence param](sequences.md#sequence-params) with `{param: name}`:
 
 ```yaml
+# sequences/power_board.yaml
 params:
   vmin: 3.2
   vmax: 3.4
@@ -123,7 +125,7 @@ steps:
 When a single measurement needs different limits under different conditions, add a `bands:` list inside the limit dict. Each band carries a `when:` mapping plus its own limit fields. At measurement time the band whose `when:` holds for the active conditions wins, and that band is resolved on its own: the fields next to `bands:` are not merged into it, except the four a band inherits (see below).
 
 ```yaml
-# sequences/power_board.yaml (the sequence's top-level limits:)
+# sequences/power_board.yaml (under limits:)
 limits:
   output_voltage:
     unit: V                               # inherited by the bands; low/high below are the fallback
@@ -142,7 +144,7 @@ A `when:` name is any name you write. The band holds when a sweep, a `@pytest.ma
 To catch a misspelled name, list the names your project uses under `dimensions:` in `testerkit.yaml`. Each is a name with an optional `description:`:
 
 ```yaml
-# testerkit.yaml
+# testerkit.yaml (under dimensions:)
 dimensions:
   load_current: {description: Load on the rail}
   ambient:
@@ -159,6 +161,7 @@ A project that lists no `dimensions:` is never warned. See [Names and units](../
 A band's `unit:` says what its own numbers are written in. Bands of one name written in `mV` and `V` compare in the base unit of their quantity, and a sweep value or param, a bare number, is read in that base unit:
 
 ```yaml
+# sequences/power_board.yaml
 limits:
   output_voltage:
     unit: V
@@ -181,7 +184,8 @@ Matching rules:
 - Order does not matter. When several bands hold, the innermost one — the one that lies wholly inside the others — wins: at `input_voltage=5.0, load=0.1` the second band is used, at `input_voltage=5.0, load=0.8` the first.
 - Bands that overlap must be nested. Partly overlapping bands, or two bands for the same region, fail at load:
 
-  ```yaml invalid
+  ```yaml
+  # sequences/power_board.yaml (under limits:, invalid)
   limits:
     output_voltage:
       unit: V
@@ -217,6 +221,7 @@ Bands use the same policy fields as a flat limit: `low` / `high` / `nominal`, or
 A band also uses the test-wide characteristic. When exactly one characteristic is in scope for the test (the limit's `characteristic:`, or a single entry in `@pytest.mark.testerkit_characteristics`), a band without its own `characteristic:` uses it:
 
 ```yaml
+# sequences/power_board.yaml
 limits:
   output_voltage:
     characteristic: output_voltage              # inherited by every band
@@ -229,6 +234,7 @@ limits:
 A band that states only a `when:` and a `nominal` inherits the entry's tolerance:
 
 ```yaml
+# sequences/power_board.yaml
 limits:
   output_voltage:
     tolerance_pct: 2.0                          # inherited by the rows below
@@ -285,6 +291,7 @@ Use this when the part YAML is the source of truth and tests are thin wrappers.
 `comparator:` applies to limits with direct `low` / `high` / `nominal` values, in markers, sequences, profile, and `limit=` alike. `LT` / `LE` take only `high`; `GT` / `GE` take only `low`:
 
 ```yaml
+# sequences/power_board.yaml
 limits:
   startup_current: {high: 50, comparator: LE, unit: mA}    # upper bound only
   isolation:       {low: 100, comparator: GE, unit: Mohm}  # lower bound only
@@ -302,7 +309,8 @@ The other bound is a load error, and so is a missing own bound, unless the bound
 A band with a `value` and no `accuracy` is a window of one point: its edge is the value, so `LE` on `value: 1.2` gives `high: 1.2`. Each error names
 the fix:
 
-```yaml invalid
+```yaml
+# sequences/power_board.yaml (under limits:, invalid)
 limits:
   startup_current: {low: 5, comparator: LT}   # wrong side
   isolation:       {comparator: GE}           # own bound missing
@@ -327,6 +335,7 @@ checked this way.
 `guardband_pct:` on a limit tightens whatever the limit resolves to: a two-sided window loses half the percentage of its width at each end, an `LE` / `LT` limit lowers `high` by that percentage of it, and a `GE` / `GT` limit raises `low`. It works on direct `low` / `high`, on `characteristic:` and `tolerance_*` limits, and on `callable:` limits.
 
 ```yaml
+# sequences/power_board.yaml
 limits:
   output_voltage: {low: 1, high: 3, guardband_pct: 50}   # judged as 1.5 .. 2.5
 ```
@@ -338,6 +347,7 @@ There is no run-wide guardband option. A profile that wants a different margin n
 `callable:` computes the limit from the running test. Give a dotted path to a function that takes the context and returns a `Limit`, or an inline expression:
 
 ```yaml
+# sequences/power_board.yaml
 limits:
   output_voltage: {callable: my_limits.output_voltage}
   ripple:         {callable: "Limit(high=ctx.get_param('vin') * 0.01, unit='V')"}

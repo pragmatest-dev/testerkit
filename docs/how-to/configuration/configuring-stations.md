@@ -132,6 +132,7 @@ The fixtures are session-scoped — TesterKit connects each instrument once and 
 ### TCP/IP (LAN)
 
 ```yaml
+# stations/bench_01.yaml (under instruments.dmm:)
 resource_name: "TCPIP::192.168.1.100::INSTR"
 # With port:  resource_name: "TCPIP::192.168.1.100::5025::SOCKET"
 # DNS name:   resource_name: "TCPIP::dmm.lab.local::INSTR"
@@ -140,6 +141,7 @@ resource_name: "TCPIP::192.168.1.100::INSTR"
 ### GPIB
 
 ```yaml
+# stations/bench_01.yaml (under instruments.dmm:)
 resource_name: "GPIB0::5::INSTR"   # Board 0, address 5
 # Board 1, address 12:  resource_name: "GPIB1::12::INSTR"
 ```
@@ -147,6 +149,7 @@ resource_name: "GPIB0::5::INSTR"   # Board 0, address 5
 ### USB
 
 ```yaml
+# stations/bench_01.yaml (under instruments.dmm:)
 resource_name: "USB0::0x2A8D::0x0101::MY12345::INSTR"
 # Format: USB{board}::{vendor}::{part}::{serial}::INSTR
 ```
@@ -154,6 +157,7 @@ resource_name: "USB0::0x2A8D::0x0101::MY12345::INSTR"
 ### Serial
 
 ```yaml
+# stations/bench_01.yaml (under instruments.dmm:)
 resource_name: "ASRL/dev/ttyUSB0::INSTR"  # Linux
 # Windows:  resource_name: "ASRLCOM3::INSTR"
 ```
@@ -163,6 +167,7 @@ resource_name: "ASRL/dev/ttyUSB0::INSTR"  # Linux
 Configure default values for `--mock-instruments` mode:
 
 ```yaml
+# stations/bench_1.yaml
 instruments:
   dmm:
     type: dmm
@@ -221,7 +226,7 @@ instruments:
 An instrument asset records one physical unit: its serial number and calibration. TesterKit finds it at connect from what the driver reports, not from the role name:
 
 ```yaml
-# assets/keysight_34461a_MY12345678.yaml  (any file name works)
+# assets/keysight_34461a_MY12345678.yaml — any file name works
 instrument: keysight_34461a        # the instrument definition this unit is a copy of
 serial_number: "MY12345678"        # quoted: a serial is text
 cal_last: 2026-01-15
@@ -413,6 +418,7 @@ When a multi-UUT fixture runs sites in parallel and more than one site uses the 
 ### Single DMM
 
 ```yaml
+# stations/bench_1.yaml
 name: "Simple DMM Station"
 
 instruments:
@@ -425,6 +431,7 @@ instruments:
 ### Full Production
 
 ```yaml
+# stations/bench_1.yaml
 name: "Production Station"
 location: "Production Floor"
 

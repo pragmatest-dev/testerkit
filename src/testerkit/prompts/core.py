@@ -552,6 +552,7 @@ class _Keyboard:
         prompt appearing, so lines typed before it are discarded and later ones count."""
         with self._read_lock, self._lock:
             if self._discarding:
+                self._drain()  # what was typed before now but not yet read is discarded too
                 shown = time.monotonic()
                 self._purge(lambda arrived: arrived < shown)
                 self._discarding = False

@@ -6,13 +6,14 @@ For worked recipes (one per recurring datasheet shape), see the [instrument defi
 
 **Status:** Frozen at `CATALOG_SCHEMA_VERSION = "1.0"` for the 0.1.0 release. Schema evolution within `1.0` is additive only — new optional fields and new enum values are allowed; renames, removals, and type narrowing require a version bump.
 
-For the full Pydantic model surface backing every field below, see [models reference](../data/models.md#model-instrumentdefinition).
+For the full Pydantic model surface backing every field below, see [models reference](../data/models.md#instrumentdefinition).
 
 ## File shape
 
 An instrument definition is a single YAML document in the project's `instruments/` folder (any subfolder, except folders holding Python code). Every field below sits at the root of the document. **There is no wrapper key** — the file *is* the definition. The file name is the definition's id (`generic_psu.yaml` is `generic_psu`); an `id:` line is a load error. A key `scaffold:` is also a load error: delete it, and add `datasheet:` when the definition was checked against a datasheet.
 
 ```yaml
+# instruments/generic_psu.yaml
 manufacturer: Generic
 model: "PSU"
 name: "Generic DC Power Supply"
@@ -35,7 +36,9 @@ capabilities:                  # list[InstrumentCapability]
   - function: dc_voltage
     direction: output
     channels: ["CH1"]
-    signals: { ... }
+    signals:
+      voltage:
+        range: {low: 0, high: 30, unit: V}
 ```
 
 Field reference — `InstrumentDefinition`:
@@ -80,6 +83,7 @@ Unknown root-level keys are rejected at load time.
 Every entry in `capabilities[]` is an `InstrumentCapability` — a measurement or stimulus function with typed parameter dicts.
 
 ```yaml
+# instruments/keysight_34461a.yaml (under capabilities:)
 capabilities:
   - function: dc_voltage         # MeasurementFunction enum — see below
     direction: input             # input | output | bidir | transform
@@ -102,6 +106,7 @@ The capability-level `unit:` field is informational. Consumers fall back to it o
 Each `Signal` carries a `range`, optional `accuracy` and `resolution`, and optional `bands` for condition-dependent overrides.
 
 ```yaml
+# instruments/keysight_34461a.yaml (under capabilities[]:)
 signals:
   voltage:
     range:      {low: -10, high: 10, unit: V}
@@ -133,6 +138,7 @@ signals:
 Continuous (`range`) or discrete (`options`), with optional `bands` for nested overrides. Conditions are *not* user-set per measurement — they describe the operating envelope under which signals were characterized.
 
 ```yaml
+# instruments/keysight_34461a.yaml (under capabilities[]:)
 conditions:
   frequency:
     range: {low: 3, high: 300000, unit: Hz}
@@ -147,6 +153,7 @@ conditions:
 Discrete `options` or continuous `range`. Can carry `default`, `resolution` (step size), and `bands`. Reference these from `SpecBand` `when:` clauses.
 
 ```yaml
+# instruments/keysight_34461a.yaml (under capabilities[]:)
 controls:
   coupling:
     options: ["AC", "DC", "GND"]
@@ -166,6 +173,7 @@ controls:
 Capability-scoped facts that don't change with operating point — bandwidth, sample rate, input noise. May carry `bands` for facts that *do* vary with condition (e.g. test current that depends on resistance range).
 
 ```yaml
+# instruments/keysight_34461a.yaml (under attributes:)
 attributes:
   sample_rate:
     value: 5000000000
@@ -189,6 +197,7 @@ Each `Attribute` must carry exactly one of `value` (numeric, string, or bool), `
 Device-wide facts that don't belong to any single capability live at the root, *not* nested under a capability:
 
 ```yaml
+# instruments/keysight_34461a.yaml (under attributes:)
 attributes:
   operating_temperature: {range: {low: 0, high: 55, unit: degC}}
   storage_temperature:   {range: {low: -40, high: 71, unit: degC}}
@@ -209,6 +218,7 @@ A `SpecBand` says "at this operating point, here are the specs." Any field set o
 Each snippet below is a separate `bands:` list (one list per signal, control or attribute); the shapes are not meant to share a list.
 
 ```yaml
+# instruments/keysight_34461a.yaml (under capabilities[]:)
 bands:
   - when:
       rate: "SLOW"                              # string match
@@ -217,6 +227,7 @@ bands:
 ```
 
 ```yaml
+# instruments/keysight_34461a.yaml (under capabilities[]:)
 bands:
   - when:
       output_impedance: 50                      # scalar float match
@@ -224,6 +235,7 @@ bands:
 ```
 
 ```yaml
+# instruments/keysight_34461a.yaml (under capabilities[]:)
 bands:
   - when:
       output_impedance: [50, 600]               # list membership
@@ -231,6 +243,7 @@ bands:
 ```
 
 ```yaml
+# instruments/keysight_34461a.yaml (under capabilities[]:)
 bands:
   - when:
       frequency: {value: 100000000, unit: Hz}   # point with explicit unit
@@ -268,6 +281,7 @@ Multiple `when:` keys are ANDed (every clause must match). An empty `when: {}` i
 
 
 ```yaml
+# instruments/keysight_34461a.yaml (under capabilities[]:)
 signals:
   voltage:
     range:     {low: -10, high: 10, unit: V}
@@ -278,9 +292,9 @@ signals:
         qualifier: typical
 ```
 
-## `MeasurementFunction` enum {#measurementfunction-enum}
+## `MeasurementFunction` enum
 
-Pick the **most specific** value the datasheet supports. See [`MeasurementFunction` in the models reference](../data/models.md#enum-measurementfunction) for the full set (50+ values across DC, AC, RF, optical, environmental, motion).
+Pick the **most specific** value the datasheet supports. See [`MeasurementFunction` in the models reference](../data/models.md#measurementfunction) for the full set (50+ values across DC, AC, RF, optical, environmental, motion).
 
 Common mistakes:
 
@@ -292,11 +306,12 @@ Common mistakes:
 | Only `waveform` on a scope | Plus `dc_voltage`, `ac_voltage`, `frequency`, `rise_time`, `fall_time`, `pulse_width`, `duty_cycle`, `phase` | Scopes measure all of these |
 | `dc_voltage` for 10 MHz ref | `reference_clock` | Dedicated enum exists |
 
-## Channel topology {#channel-topology}
+## Channel topology
 
 Declare every channel referenced from `capabilities[].channels` in the file-root `channels:` dict. The loader does not check this; a reference with no entry loads and has no topology.
 
 ```yaml
+# instruments/keysight_34461a.yaml (under channels:)
 channels:
   "ch1":
     label: "Channel 1"                   # optional display name
@@ -309,13 +324,13 @@ channels:
     optional: false                      # true = not present on all configurations
 ```
 
-Allowed enum values (see [enums in the models reference](../data/models.md#enum-terminalrole) for the full lists):
+Allowed enum values (see [enums in the models reference](../data/models.md#terminalrole) for the full lists):
 
 - **terminals** — `hi`, `lo`, `sense_hi`, `sense_lo`, `guard`, `ground`, `signal`, `trigger`, plus the four-wire impedance roles `hcur`, `hpot`, `lcur`, `lpot`.
 - **connector** — physical connector at the chassis: `binding_post`, `banana`, `bnc`, `sma`, `smb`, `triax`, `terminal_block`, `screw_terminal`, `dsub`, `d_sub_9`, `d_sub_15`, `vhdci`, `phoenix`, `tekvpi`, `pxi`, `spring`, `probe`, `apc_3.5`, `type_n`, `k_2.4mm`, `v_1.85mm`, `proprietary`. (Bus / control interfaces — `usb`, `lan`, `gpib` — belong in the file-root `interfaces:` field, NOT in `connector:`.)
 - **ground** — `floating`, `shared`, `earth`.
 
-## Variants (option codes) {#variants-option-codes}
+## Variants (option codes)
 
 Hardware option codes ("Opt. 521", "Option S20") that change SKU and behavior live in their **own definition file** that points back at the base with `base:`. The loader merges the variant on top of the base at load time.
 ```yaml
@@ -360,7 +375,7 @@ channels:
   "2": null
 ```
 
-## Starting from a template {#starting-from-a-template}
+## Starting from a template
 
 Six generic definitions ship with TesterKit as templates: `generic_dmm`, `generic_psu`, `generic_oscilloscope`, `generic_eload`, `generic_fgen`, `generic_smu`. They are not looked up at run time. Copy one into the project:
 

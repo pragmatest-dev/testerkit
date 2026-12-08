@@ -18,11 +18,11 @@ After install, `testerkit` is on `$PATH`.
 ## Commands
 
 <!-- GENERATED:cli-commands:start -->
-### `testerkit asset` (group) {#cli-asset}
+### `testerkit asset` (group)
 
 Asset commands (the physical copies of instruments, fixtures and stations).
 
-#### `testerkit asset cal` {#cli-asset-cal}
+#### `testerkit asset cal`
 
 Update calibration information for an instrument or fixture asset.
 
@@ -34,7 +34,7 @@ Update calibration information for an instrument or fixture asset.
 | `--cert` | `text` | Certificate number |
 | `--lab` | `text` | Calibration lab name |
 
-#### `testerkit asset list` {#cli-asset-list}
+#### `testerkit asset list`
 
 List all asset files.
 
@@ -42,7 +42,7 @@ List all asset files.
 |---|---|---|
 | `--json` | `flag` | Output as JSON |
 
-#### `testerkit asset show` {#cli-asset-show}
+#### `testerkit asset show`
 
 Show an asset, by file name or by serial number.
 
@@ -51,7 +51,7 @@ Show an asset, by file name or by serial number.
 | `ASSET_REF` | `text` |  |
 | `--json` | `flag` | Output as JSON |
 
-### `testerkit benchmark` {#cli-benchmark}
+### `testerkit benchmark`
 
 Measure this machine's per-store performance.
 
@@ -62,7 +62,7 @@ Measure this machine's per-store performance.
 | `-o`/`--output` | `text` | Directory for the result folder  *(default: `.benchmarks`)* |
 | `--no-save` | `flag` | Print the summary but don't write a result folder |
 
-### `testerkit connect` {#cli-connect}
+### `testerkit connect`
 
 Enroll this machine with a TesterKit cloud server.
 
@@ -71,11 +71,11 @@ Enroll this machine with a TesterKit cloud server.
 | `--url` | `text` | Server base URL (or $TESTERKIT_SERVER_URL, or testerkit.yaml `server.url`) |
 | `--timeout` | `float` | Per-request HTTP timeout (seconds)  *(default: `30.0`)* |
 
-### `testerkit daemon` (group) {#cli-daemon}
+### `testerkit daemon` (group)
 
 Manage TesterKit background daemons (events / runs / channels).
 
-#### `testerkit daemon restart` {#cli-daemon-restart}
+#### `testerkit daemon restart`
 
 Restart selected daemons (SIGTERM the running process; respawn on next access).
 
@@ -84,13 +84,13 @@ Restart selected daemons (SIGTERM the running process; respawn on next access).
 | `TARGETS`... | `text` |  |
 | `--all` | `flag` | Restart every daemon under the project |
 
-#### `testerkit daemon status` {#cli-daemon-status}
+#### `testerkit daemon status`
 
 Show running daemons, their PIDs, refs, and locations.
 
 *(no options or arguments.)*
 
-#### `testerkit daemon stop` {#cli-daemon-stop}
+#### `testerkit daemon stop`
 
 Stop selected daemons without respawning.
 
@@ -99,11 +99,11 @@ Stop selected daemons without respawning.
 | `TARGETS`... | `text` |  |
 | `--all` | `flag` | Stop every daemon under the project |
 
-### `testerkit data` (group) {#cli-data}
+### `testerkit data` (group)
 
 Data retention and management.
 
-#### `testerkit data import` {#cli-data-import}
+#### `testerkit data import`
 
 Merge another ``data_dir`` into this one; the store daemons rebuild from the files.
 
@@ -112,11 +112,11 @@ Merge another ``data_dir`` into this one; the store daemons rebuild from the fil
 | `SOURCE` | `directory` |  |
 | `--data-dir` | `text` | Destination results dir (default: configured). |
 
-#### `testerkit data index` (group) {#cli-data-index}
+#### `testerkit data index` (group)
 
 Runs-index (DuckDB) epoch lifecycle tooling.
 
-##### `testerkit data index build` {#cli-data-index-build}
+##### `testerkit data index build`
 
 Eagerly build/warm the CURRENT runs-index epoch (blocks until warm).
 
@@ -126,7 +126,7 @@ Eagerly build/warm the CURRENT runs-index epoch (blocks until warm).
 | `--rebuild` | `flag` | Discard the current epoch first, so it rebuilds fresh from parquet. |
 | `--background` | `flag` | Start the daemon and return immediately; don't block until warm. |
 
-##### `testerkit data index list` {#cli-data-index-list}
+##### `testerkit data index list`
 
 List every runs-index epoch by fingerprint, versions, rows, size, last seen.
 
@@ -134,7 +134,7 @@ List every runs-index epoch by fingerprint, versions, rows, size, last seen.
 |---|---|---|
 | `--data-dir` | `text` | Results directory |
 
-##### `testerkit data index prune` {#cli-data-index-prune}
+##### `testerkit data index prune`
 
 Remove stale runs-index epochs by last-access (never the current epoch).
 
@@ -145,7 +145,7 @@ Remove stale runs-index epochs by last-access (never the current epoch).
 | `--older-than` | `text` | Never remove an epoch last seen more recently than this (e.g. 30d).  *(default: `30d`)* |
 | `--dry-run` | `flag` | Show what would be removed; delete nothing. |
 
-##### `testerkit data index rm` {#cli-data-index-rm}
+##### `testerkit data index rm`
 
 Delete one runs-index epoch file by fingerprint prefix.
 
@@ -155,7 +155,7 @@ Delete one runs-index epoch file by fingerprint prefix.
 | `--data-dir` | `text` | Results directory |
 | `--force` | `flag` | Also remove the CURRENT epoch (restarts its daemon first to release the lock). |
 
-#### `testerkit data promote` {#cli-data-promote}
+#### `testerkit data promote`
 
 Move a starter project's local runs + their referenced data to the global store.
 
@@ -165,7 +165,7 @@ Move a starter project's local runs + their referenced data to the global store.
 | `--dry-run` | `flag` | Show what would be promoted; write nothing. |
 | `--with-events` | `flag` | Also carry each run's session event timeline (audit-grade archive). |
 
-#### `testerkit data prune` {#cli-data-prune}
+#### `testerkit data prune`
 
 Delete date-partitioned data older than the specified period.
 
@@ -177,7 +177,7 @@ Delete date-partitioned data older than the specified period.
 | `--dry-run` | `flag` | Show what would be deleted |
 | `--ext` | `text` | Only prune files with these extensions (tiered retention, e.g. --ext tdms). Files only. |
 
-#### `testerkit data reindex` {#cli-data-reindex}
+#### `testerkit data reindex`
 
 Kill index daemons and rebuild on next access.
 
@@ -185,11 +185,11 @@ Kill index daemons and rebuild on next access.
 |---|---|---|
 | `--data-dir` | `text` | Results directory |
 
-### `testerkit dialogs` (group) {#cli-dialogs}
+### `testerkit dialogs` (group)
 
 Operator questions that runs are waiting on.
 
-#### `testerkit dialogs answer` {#cli-dialogs-answer}
+#### `testerkit dialogs answer`
 
 Offer an answer to an open question (an id, or the start of one).
 
@@ -202,7 +202,7 @@ Offer an answer to an open question (an id, or the start of one).
 | `--cancel` | `flag` | Cancel the question (ends the run) |
 | `--as-agent` | `flag` | This is an agent's own answer (accepted only in development or with mocks) |
 
-#### `testerkit dialogs list` {#cli-dialogs-list}
+#### `testerkit dialogs list`
 
 List the questions runs are waiting on.
 
@@ -212,7 +212,7 @@ List the questions runs are waiting on.
 | `--session` | `text` | Only this session's questions |
 | `--json` | `flag` | Output as JSON |
 
-### `testerkit discover` {#cli-discover}
+### `testerkit discover`
 
 Scan for available instruments.
 
@@ -225,11 +225,11 @@ Scan for available instruments.
 | `--identify`/`--no-identify` | `flag` | Query *IDN? for each instrument |
 | `--json` | `flag` | Output as JSON |
 
-### `testerkit docs` (group) {#cli-docs}
+### `testerkit docs` (group)
 
 Stream the shipped documentation to stdout.
 
-#### `testerkit docs list` {#cli-docs-list}
+#### `testerkit docs list`
 
 List available documentation pages, optionally filtered to SECTION.
 
@@ -237,7 +237,7 @@ List available documentation pages, optionally filtered to SECTION.
 |---|---|---|
 | `SECTION` | `text` |  |
 
-#### `testerkit docs show` {#cli-docs-show}
+#### `testerkit docs show`
 
 Print the named documentation page to stdout.
 
@@ -245,7 +245,7 @@ Print the named documentation page to stdout.
 |---|---|---|
 | `PATH` | `text` |  |
 
-### `testerkit export` {#cli-export}
+### `testerkit export`
 
 Export a test run or session to a different format via event replay.
 
@@ -256,11 +256,11 @@ Export a test run or session to a different format via event replay.
 | `-o`/`--output-dir` | `text` | Output directory |
 | `--data-dir` | `text` | Data directory |
 
-### `testerkit fixture` (group) {#cli-fixture}
+### `testerkit fixture` (group)
 
 Fixture definition commands.
 
-#### `testerkit fixture check` {#cli-fixture-check}
+#### `testerkit fixture check`
 
 Check a fixture: its wiring fits the part and station, and its hardware is as filed.
 
@@ -271,7 +271,7 @@ Check a fixture: its wiring fits the part and station, and its hardware is as fi
 | `--part` | `text` | Part whose pins to check against. |
 | `--fixture-serial` | `text` | Check the fixture copy with this serial. |
 
-#### `testerkit fixture list` {#cli-fixture-list}
+#### `testerkit fixture list`
 
 List fixture definitions.
 
@@ -279,7 +279,7 @@ List fixture definitions.
 |---|---|---|
 | `--json` | `flag` | Output as JSON |
 
-#### `testerkit fixture setup` {#cli-fixture-setup}
+#### `testerkit fixture setup`
 
 Scan for a fixture's own controller and built-in instruments and write the fixture file.
 
@@ -289,7 +289,7 @@ Scan for a fixture's own controller and built-in instruments and write the fixtu
 | `--protocol` | `text` | Scan only this instrument discovery plugin (repeatable). Default: every one. |
 | `--yes` | `flag` | Write the changes without asking. |
 
-#### `testerkit fixture show` {#cli-fixture-show}
+#### `testerkit fixture show`
 
 Show a resolved fixture definition as YAML.
 
@@ -297,7 +297,7 @@ Show a resolved fixture definition as YAML.
 |---|---|---|
 | `NAME` | `text` |  |
 
-### `testerkit forward` {#cli-forward}
+### `testerkit forward`
 
 Forward this bench's data artifacts to a central server (store-and-forward).
 
@@ -327,7 +327,7 @@ Forward this bench's data artifacts to a central server (store-and-forward).
 | `--live-keepalive-after` | `float` | Seconds with nothing acknowledged before a run sends a header-only keep-alive (default 45; keep it below the server's lease TK_LIVE_LEASE_S, default 90; or $TESTERKIT_LIVE_KEEPALIVE_AFTER_S). |
 | `--live-chunk-max-bytes` | `integer` | Largest body of one live push; bigger change sets go out as sequential parts (default 4194304, or $TESTERKIT_LIVE_CHUNK_MAX_BYTES). |
 | `--live-max-writes` | `integer` | Most documents in one live push (default and server cap 400, or $TESTERKIT_LIVE_MAX_WRITES_PER_PUSH). |
-| `--live-vector-bucket-width` | `integer` | Sweep points per live chunk document (default 16, or $TESTERKIT_LIVE_VECTOR_BUCKET_WIDTH). Wider means fewer documents written (the server bills per document) but each change rewrites a larger one; narrower is the reverse. The per-push docs/bytes log shows the effect. Set before a run starts. |
+| `--live-vector-bucket-width` | `integer` | Sweep points per live chunk document (default 16, or $TESTERKIT_LIVE_VECTOR_BUCKET_WIDTH). Wider means fewer documents written (the server bills per document) but each change rewrites a larger one; narrower is the reverse. The per-push log of document and byte counts shows the effect. Set before a run starts. |
 | `--live-files-linger-ms` | `float` | Wait up to this many ms after the first unsent live file update before sending, to pack more per request (default 0 = send as soon as produced, or $TESTERKIT_LIVE_FILES_LINGER_MS). Trades latency for fewer requests; the server bills per document written. |
 | `--live-files-max-in-flight` | `integer` | Live file requests in flight at once (default 1; only 1 is supported, larger is treated as 1, because a file's chunks must arrive in order; or $TESTERKIT_LIVE_FILES_MAX_IN_FLIGHT). |
 | `--live-files-chunk-max-bytes` | `integer` | Largest decoded data of one streamed-file chunk (default and ceiling 524288, the server's per-document limit; or $TESTERKIT_LIVE_FILES_CHUNK_MAX_BYTES). Smaller chunks mean more documents per byte. |
@@ -346,11 +346,11 @@ Forward this bench's data artifacts to a central server (store-and-forward).
 | `--live-channels-max-buffer-bytes` | `integer` | Most live channel sample data held while sends fail or lag; past it new samples become gaps and a count is logged (default 33554432, or $TESTERKIT_LIVE_CHANNELS_MAX_BUFFER_BYTES). Trades memory against live completeness; the durable upload still carries the samples. |
 | `--live-channels-descriptor-refresh-ms` | `float` | Shortest wait between two reads of the channels daemon's registry while a channel has no descriptor yet; its samples are held until it does (default 1000, or $TESTERKIT_LIVE_CHANNELS_DESCRIPTOR_REFRESH_MS). Trades daemon load against the delay of a late-registering channel's first live samples. |
 
-### `testerkit grafana` (group) {#cli-grafana}
+### `testerkit grafana` (group)
 
 Grafana dashboard provisioning and data server.
 
-#### `testerkit grafana export` {#cli-grafana-export}
+#### `testerkit grafana export`
 
 Export dashboards and provisioning templates for manual setup.
 
@@ -358,7 +358,7 @@ Export dashboards and provisioning templates for manual setup.
 |---|---|---|
 | `--output-dir`/`-o` | `path` | Output directory  *(default: `grafana-export`)* |
 
-#### `testerkit grafana serve` {#cli-grafana-serve}
+#### `testerkit grafana serve`
 
 Start the pgwire server for Grafana.
 
@@ -368,7 +368,7 @@ Start the pgwire server for Grafana.
 | `--port` | `integer` | PostgreSQL wire protocol port  *(default: `5433`)* |
 | `--data-dir` | `path` |  |
 
-#### `testerkit grafana setup` {#cli-grafana-setup}
+#### `testerkit grafana setup`
 
 Install provisioning config and dashboards into Grafana.
 
@@ -383,7 +383,7 @@ Install provisioning config and dashboards into Grafana.
 | `--port` | `integer` | pgwire port for datasource config  *(default: `5433`)* |
 | `--folder` | `text` | Grafana folder for dashboards  *(default: `TesterKit`)* |
 
-### `testerkit init` {#cli-init}
+### `testerkit init`
 
 Initialize a new TesterKit project.
 
@@ -399,11 +399,11 @@ Initialize a new TesterKit project.
 | `--no-ai` | `flag` | Skip AI tool integration. |
 | `--name` | `text` | Project name (overrides auto-detect) |
 
-### `testerkit instrument` (group) {#cli-instrument}
+### `testerkit instrument` (group)
 
 Instrument definition commands.
 
-#### `testerkit instrument datasheet` {#cli-instrument-datasheet}
+#### `testerkit instrument datasheet`
 
 Generate a formatted datasheet from an instrument definition YAML file.
 
@@ -413,7 +413,7 @@ Generate a formatted datasheet from an instrument definition YAML file.
 | `-f`/`--format` | `{html, pdf}` | Output format (default: html)  *(default: `html`)* |
 | `-o`/`--output` | `path` | Output file path |
 
-#### `testerkit instrument list` {#cli-instrument-list}
+#### `testerkit instrument list`
 
 List instrument definitions.
 
@@ -421,7 +421,7 @@ List instrument definitions.
 |---|---|---|
 | `--json` | `flag` | Output as JSON |
 
-#### `testerkit instrument new` {#cli-instrument-new}
+#### `testerkit instrument new`
 
 Copy a shipped generic definition into instruments/ as a starting point.
 
@@ -430,7 +430,7 @@ Copy a shipped generic definition into instruments/ as a starting point.
 | `NAME` | `text` |  |
 | `--from` | `text` | Shipped template to copy (e.g. generic_dmm) |
 
-#### `testerkit instrument show` {#cli-instrument-show}
+#### `testerkit instrument show`
 
 Show a resolved instrument definition as YAML.
 
@@ -438,11 +438,11 @@ Show a resolved instrument definition as YAML.
 |---|---|---|
 | `NAME` | `text` |  |
 
-### `testerkit mcp` (group) {#cli-mcp}
+### `testerkit mcp` (group)
 
 MCP server commands for AI-assisted workflows.
 
-#### `testerkit mcp serve` {#cli-mcp-serve}
+#### `testerkit mcp serve`
 
 Start the MCP server for AI agents.
 
@@ -450,11 +450,11 @@ Start the MCP server for AI agents.
 |---|---|---|
 | `--transport` | `text` | Transport type (stdio, sse)  *(default: `stdio`)* |
 
-### `testerkit metrics` (group) {#cli-metrics}
+### `testerkit metrics` (group)
 
 Manufacturing-test analytics (yield, pareto, ppk, trend, retest, time-loss).
 
-#### `testerkit metrics pareto` {#cli-metrics-pareto}
+#### `testerkit metrics pareto`
 
 Top failures (Pareto). Group by part / step / measurement.
 
@@ -472,7 +472,7 @@ Top failures (Pareto). Group by part / step / measurement.
 | `--top` | `integer` | Number of top failures  *(default: `10`)* |
 | `--group-by` | `{part, step, measurement}` | Lens for the pareto: ``part`` groups runs by ``uut_part_number`` (most-failing SKUs); ``step`` groups steps by ``step_path`` (most-failing tests); ``measurement`` groups limit-bearing measurements by name (the historical default).  *(default: `part`)* |
 
-#### `testerkit metrics ppk` {#cli-metrics-ppk}
+#### `testerkit metrics ppk`
 
 Process performance (Ppk/Pp) per measurement.
 
@@ -489,7 +489,7 @@ Process performance (Ppk/Pp) per measurement.
 | `--data-dir` | `text` | Results directory |
 | `--min-samples` | `integer` | Minimum sample count  *(default: `10`)* |
 
-#### `testerkit metrics retest` {#cli-metrics-retest}
+#### `testerkit metrics retest`
 
 Retest rates: how often UUTs are retried.
 
@@ -506,7 +506,7 @@ Retest rates: how often UUTs are retried.
 | `--data-dir` | `text` | Results directory |
 | `--period` | `{day, week, month}` | *(default: `day`)* |
 
-#### `testerkit metrics summary` {#cli-metrics-summary}
+#### `testerkit metrics summary`
 
 Yield summary: FPY, final yield, run counts, RTY, DPMO, DPPM, duration stats.
 
@@ -523,7 +523,7 @@ Yield summary: FPY, final yield, run counts, RTY, DPMO, DPPM, duration stats.
 | `--data-dir` | `text` | Results directory |
 | `--period` | `{day, week, month}` | *(default: `day`)* |
 
-#### `testerkit metrics time-loss` {#cli-metrics-time-loss}
+#### `testerkit metrics time-loss`
 
 Time lost to failures and errors.
 
@@ -540,7 +540,7 @@ Time lost to failures and errors.
 | `--data-dir` | `text` | Results directory |
 | `--period` | `{day, week, month}` | *(default: `day`)* |
 
-#### `testerkit metrics trend` {#cli-metrics-trend}
+#### `testerkit metrics trend`
 
 Yield trend over time.
 
@@ -557,7 +557,7 @@ Yield trend over time.
 | `--data-dir` | `text` | Results directory |
 | `--period` | `{day, week, month}` | *(default: `day`)* |
 
-### `testerkit new-test` {#cli-new-test}
+### `testerkit new-test`
 
 Scaffold a new test file.
 
@@ -565,11 +565,11 @@ Scaffold a new test file.
 |---|---|---|
 | `NAME` | `text` |  |
 
-### `testerkit part` (group) {#cli-part}
+### `testerkit part` (group)
 
 Part definition commands.
 
-#### `testerkit part list` {#cli-part-list}
+#### `testerkit part list`
 
 List part definitions.
 
@@ -577,7 +577,7 @@ List part definitions.
 |---|---|---|
 | `--json` | `flag` | Output as JSON |
 
-#### `testerkit part show` {#cli-part-show}
+#### `testerkit part show`
 
 Show a resolved part definition as YAML.
 
@@ -585,11 +585,11 @@ Show a resolved part definition as YAML.
 |---|---|---|
 | `NAME` | `text` |  |
 
-### `testerkit profile` (group) {#cli-profile}
+### `testerkit profile` (group)
 
 Profile commands.
 
-#### `testerkit profile list` {#cli-profile-list}
+#### `testerkit profile list`
 
 List profiles with their phase and sequence.
 
@@ -599,7 +599,7 @@ List profiles with their phase and sequence.
 | `--sequence` | `text` | Only profiles of this sequence |
 | `--json` | `flag` | Output as JSON |
 
-#### `testerkit profile show` {#cli-profile-show}
+#### `testerkit profile show`
 
 Show a profile as written (authoring syntax).
 
@@ -608,7 +608,7 @@ Show a profile as written (authoring syntax).
 | `NAME` | `text` |  |
 | `--json` | `flag` | Output as JSON |
 
-### `testerkit runs` {#cli-runs}
+### `testerkit runs`
 
 List recent test runs.
 
@@ -621,7 +621,7 @@ List recent test runs.
 | `--utc` | `flag` | Display timestamps in UTC (trailing Z) and interpret bare --since/--until values as UTC.  Also enabled by setting TESTERKIT_UTC=1 in the environment. |
 | `--json` | `flag` | Output as JSON |
 
-### `testerkit sbom` {#cli-sbom}
+### `testerkit sbom`
 
 Export CycloneDX SBOM for a test run's software environment.
 
@@ -631,11 +631,11 @@ Export CycloneDX SBOM for a test run's software environment.
 | `--data-dir` | `text` | Results directory |
 | `-o`/`--output` | `text` | Output file (default: stdout) |
 
-### `testerkit schema` (group) {#cli-schema}
+### `testerkit schema` (group)
 
 JSON Schema generation for YAML validation.
 
-#### `testerkit schema export` {#cli-schema-export}
+#### `testerkit schema export`
 
 Export JSON Schema files for all TesterKit YAML types.
 
@@ -643,7 +643,7 @@ Export JSON Schema files for all TesterKit YAML types.
 |---|---|---|
 | `--output-dir`/`-o` | `text` | Directory for .schema.json files  *(default: `schemas`)* |
 
-#### `testerkit schema refresh` {#cli-schema-refresh}
+#### `testerkit schema refresh`
 
 Refresh .vscode/schemas/ and .vscode/settings.json after a TesterKit upgrade.
 
@@ -651,11 +651,11 @@ Refresh .vscode/schemas/ and .vscode/settings.json after a TesterKit upgrade.
 |---|---|---|
 | `--project-dir` | `text` | Project root (defaults to current directory).  *(default: `.`)* |
 
-### `testerkit sequence` (group) {#cli-sequence}
+### `testerkit sequence` (group)
 
 Sequence commands.
 
-#### `testerkit sequence list` {#cli-sequence-list}
+#### `testerkit sequence list`
 
 List sequences with their interface (params and defaults).
 
@@ -663,7 +663,7 @@ List sequences with their interface (params and defaults).
 |---|---|---|
 | `--json` | `flag` | Output as JSON |
 
-#### `testerkit sequence show` {#cli-sequence-show}
+#### `testerkit sequence show`
 
 Show a sequence as written (authoring syntax).
 
@@ -671,7 +671,7 @@ Show a sequence as written (authoring syntax).
 |---|---|---|
 | `NAME` | `text` |  |
 
-### `testerkit serve` {#cli-serve}
+### `testerkit serve`
 
 Start the operator UI server.
 
@@ -681,11 +681,11 @@ Start the operator UI server.
 | `--port` | `integer` | Port to bind to  *(default: `8000`)* |
 | `--reload` | `flag` | Enable auto-reload for development |
 
-### `testerkit setup` (group) {#cli-setup}
+### `testerkit setup` (group)
 
 Configure AI tool integrations.
 
-#### `testerkit setup claude-code` {#cli-setup-claude-code}
+#### `testerkit setup claude-code`
 
 Configure TesterKit MCP server for Claude Code.
 
@@ -693,7 +693,7 @@ Configure TesterKit MCP server for Claude Code.
 |---|---|---|
 | `--print-only` | `flag` | Print config instead of installing |
 
-#### `testerkit setup claude-desktop` {#cli-setup-claude-desktop}
+#### `testerkit setup claude-desktop`
 
 Configure TesterKit for Claude Desktop.
 
@@ -702,7 +702,7 @@ Configure TesterKit for Claude Desktop.
 | `--legacy` | `flag` | Use legacy JSON config instead of .mcpb bundle |
 | `--print-only` | `flag` | Print config instead of installing |
 
-#### `testerkit setup cline` {#cli-setup-cline}
+#### `testerkit setup cline`
 
 Configure TesterKit MCP server for Cline (VS Code extension).
 
@@ -710,7 +710,7 @@ Configure TesterKit MCP server for Cline (VS Code extension).
 |---|---|---|
 | `--print-only` | `flag` | Print config instead of installing |
 
-#### `testerkit setup codex` {#cli-setup-codex}
+#### `testerkit setup codex`
 
 Configure TesterKit for OpenAI Codex.
 
@@ -718,7 +718,7 @@ Configure TesterKit for OpenAI Codex.
 |---|---|---|
 | `--print-only` | `flag` | Print config instead of installing |
 
-#### `testerkit setup copilot` {#cli-setup-copilot}
+#### `testerkit setup copilot`
 
 Configure TesterKit for GitHub Copilot (VS Code + CLI).
 
@@ -726,7 +726,7 @@ Configure TesterKit for GitHub Copilot (VS Code + CLI).
 |---|---|---|
 | `--print-only` | `flag` | Print config instead of installing |
 
-#### `testerkit setup cursor` {#cli-setup-cursor}
+#### `testerkit setup cursor`
 
 Configure TesterKit for Cursor.
 
@@ -734,13 +734,13 @@ Configure TesterKit for Cursor.
 |---|---|---|
 | `--print-only` | `flag` | Print config instead of installing |
 
-#### `testerkit setup show` {#cli-setup-show}
+#### `testerkit setup show`
 
 Show current MCP server configuration.
 
 *(no options or arguments.)*
 
-### `testerkit show` {#cli-show}
+### `testerkit show`
 
 Show details for a specific test run.
 
@@ -755,11 +755,11 @@ Show details for a specific test run.
 | `-v`/`--verbose` | `flag` | Show each step's full step_path (and the run's parquet file) as a location locator |
 | `--utc` | `flag` | Display timestamps in UTC (trailing Z).  Also enabled by setting TESTERKIT_UTC=1 in the environment. |
 
-### `testerkit station` (group) {#cli-station}
+### `testerkit station` (group)
 
 Station management commands.
 
-#### `testerkit station check` {#cli-station-check}
+#### `testerkit station check`
 
 Connect every role as a run does, without tests, and report each one.
 
@@ -768,13 +768,13 @@ Connect every role as a run does, without tests, and report each one.
 | `NAME` | `text` |  |
 | `--station-serial` | `text` | Check the station copy with this serial. |
 
-#### `testerkit station list` {#cli-station-list}
+#### `testerkit station list`
 
 List station definitions.
 
 *(no options or arguments.)*
 
-#### `testerkit station setup` {#cli-station-setup}
+#### `testerkit station setup`
 
 Scan for instruments and write the station, definitions and asset files.
 
@@ -783,7 +783,7 @@ Scan for instruments and write the station, definitions and asset files.
 | `--protocol` | `text` | Scan only this discovery plugin (repeatable). Default: every instrument plugin. |
 | `--yes` | `flag` | Write the changes without asking. |
 
-#### `testerkit station show` {#cli-station-show}
+#### `testerkit station show`
 
 Show a resolved station definition as YAML.
 
@@ -791,7 +791,7 @@ Show a resolved station definition as YAML.
 |---|---|---|
 | `NAME` | `text` |  |
 
-### `testerkit validate` {#cli-validate}
+### `testerkit validate`
 
 Validate YAML configuration files.
 

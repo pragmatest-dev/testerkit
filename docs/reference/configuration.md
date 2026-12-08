@@ -9,21 +9,22 @@ For the full field-by-field reference of each model, see [models.md](data/models
 <!-- GENERATED:configuration-file-index:start -->
 | File | Pydantic model | What it carries |
 |---|---|---|
-| `testerkit.yaml` | [`ProjectConfig`](data/models.md#model-projectconfig) | Project root — names, defaults, profiles, multi-site knobs. |
-| `stations/<id>.yaml` | [`StationDefinition`](data/models.md#model-stationdefinition) | Concrete station deployment — instruments, drivers, resources. |
-| `fixtures/<id>.yaml` | [`FixtureDefinition`](data/models.md#model-fixturedefinition) | UUT-pin ↔ instrument-channel routing (single-UUT) or per-site routing (multi-UUT). |
-| `parts/<id>.yaml` | [`PartDefinition`](data/models.md#model-partdefinition) | Part specification — pins, signal groups, characteristics. |
-| `instruments/<vendor>/<model>.yaml` | [`InstrumentDefinition`](data/models.md#model-instrumentdefinition) | Instrument capability catalog — see [the catalog schema](catalog/schema.md) for the full reference. |
-| `assets/<name>.yaml` (instrument) | [`InstrumentAsset`](data/models.md#model-instrumentasset) | Asset file — one physical instrument's serial and calibration. |
-| `assets/<name>.yaml` (station) | [`StationAsset`](data/models.md#model-stationasset) | Asset file — one physical copy of a station. |
-| `assets/<name>.yaml` (fixture) | [`FixtureAsset`](data/models.md#model-fixtureasset) | Asset file — one physical copy of a fixture. |
+| `testerkit.yaml` | [`ProjectConfig`](data/models.md#projectconfig) | Project root — names, defaults, profiles, multi-site knobs. |
+| `stations/<id>.yaml` | [`StationDefinition`](data/models.md#stationdefinition) | Concrete station deployment — instruments, drivers, resources. |
+| `fixtures/<id>.yaml` | [`FixtureDefinition`](data/models.md#fixturedefinition) | UUT-pin ↔ instrument-channel routing (single-UUT) or per-site routing (multi-UUT). |
+| `parts/<id>.yaml` | [`PartDefinition`](data/models.md#partdefinition) | Part specification — pins, signal groups, characteristics. |
+| `instruments/<vendor>/<model>.yaml` | [`InstrumentDefinition`](data/models.md#instrumentdefinition) | Instrument capability catalog — see [the instrument definition schema](instruments/schema.md) for the full reference. |
+| `assets/<name>.yaml` (instrument) | [`InstrumentAsset`](data/models.md#instrumentasset) | Asset file — one physical instrument's serial and calibration. |
+| `assets/<name>.yaml` (station) | [`StationAsset`](data/models.md#stationasset) | Asset file — one physical copy of a station. |
+| `assets/<name>.yaml` (fixture) | [`FixtureAsset`](data/models.md#fixtureasset) | Asset file — one physical copy of a fixture. |
 <!-- GENERATED:configuration-file-index:end -->
 
-## Project — `testerkit.yaml` {#project-testerkit-yaml}
+## Project — `testerkit.yaml`
 
-The project root. Lives at the repo root; every other YAML resolves relative to it. Validated by [`ProjectConfig`](data/models.md#model-projectconfig).
+The project root. Lives at the repo root; every other YAML resolves relative to it. Validated by [`ProjectConfig`](data/models.md#projectconfig).
 
 ```yaml
+# testerkit.yaml
 name: my_project                  # required — project name
 data_dir: data                    # optional — runs/, events/, channels/ subtree, relative to this file (default: the global per-user data directory, or `$TESTERKIT_HOME/data` when set)
 default_station: bench_1          # optional — used when no --station and no hostname match; a name with no file is an error
@@ -59,7 +60,7 @@ units:                            # optional — extra unit symbols
   - `default_fixture` applies when there is no `--fixture` and the active profile names no fixture. A name with no file is skipped; the only file in `fixtures/` is used if there is exactly one, otherwise the run has no fixture.
   - `default_profile` applies to a bare `pytest` (no `--test-profile`, no `--no-test-profile`) in a project that has profile files. Without it, no profile applies.
 
-### Phase requirements {#phase-requirements}
+### Phase requirements
 
 A phase (`development`, `characterization`, `validation`, `production`, or any name you use; only `development` means anything to TesterKit, the others are examples) says how far the data of a run can be trusted. `phases.<phase>.require` lists what a run of that phase must satisfy. A run is held to the list of the phase it is **stamped** with: a run that cannot produce trustworthy data (mock instruments, `--auto-confirm`, or uncommitted changes or no git) is stamped `development` whatever was requested, and `development`'s list applies.
 
@@ -68,7 +69,7 @@ A phase (`development`, `characterization`, `validation`, `production`, or any n
 | `unit_serial_recorded` | Each unit's serial is known: reported by the unit's driver, given with `--uut-serial` or `TESTERKIT_UUT_SERIAL`, or typed at a prompt. The default `--uut-serial` value `UUT001` does not count as a serial. | Before step 1 | The run does not start |
 | `fixture_serial_recorded` | The serial of a `serialized: true` fixture is known: reported by the fixture's own `driver:` (connected at session start, before the fixture-serial prompt; a serial given as well must match; only a `serialized: true` fixture is read or asked), given with `--fixture-serial` or `TESTERKIT_FIXTURE_SERIAL`, or typed at a prompt. | Before step 1 | The run does not start |
 | `required_inputs_recorded` | Every key declared under `required_inputs:` has a value: its flag, its environment variable, or the operator's answer. No effect when `required_inputs:` is empty. | Session start, before step 1 | The run does not start; the error names the flag, the environment variable and this requirement's line |
-| `instruments_in_calibration` | Every instrument that is not mocked has a calibration record (an [asset](data/models.md#model-instrumentasset) due date) that is not past, the date the instrument reports (when it reports one) agrees with the record, and its identity is reported by the instrument or pinned by the role's `serial_number`. A date the instrument reports about itself is never a record. The record is found through the role's `definition:` and serial. The instruments judged are those the run uses (the roles its selected tests take as arguments and its sequence steps name) that are not mocked; an instrument no selected test uses is not judged. In a multi-site run the shared instruments are judged by the orchestrator before any site starts. | After collection, before step 1 — before the run opens | The session stops before the first step and no step runs; the error lists each instrument with its reason |
+| `instruments_in_calibration` | Every instrument that is not mocked has a calibration record (an [asset](data/models.md#instrumentasset) due date) that is not past, the date the instrument reports (when it reports one) agrees with the record, and its identity is reported by the instrument or pinned by the role's `serial_number`. A date the instrument reports about itself is never a record. The record is found through the role's `definition:` and serial. The instruments judged are those the run uses (the roles its selected tests take as arguments and its sequence steps name) that are not mocked; an instrument no selected test uses is not judged. In a multi-site run the shared instruments are judged by the orchestrator before any site starts. | After collection, before step 1 — before the run opens | The session stops before the first step and no step runs; the error lists each instrument with its reason |
 | `measurements_linked_to_spec` | With a part in use, every measurement of the step names a `characteristic` or a `uut_pin`. | End of each step | That step is `FAILED` |
 | `verify_limit_configured` | A `verify` has a limit, or a `name: null` that removes it (see [`verify` with no limit](../how-to/execution/limits.md#verify-with-no-limit--the-phase-decides)). | When the step runs | That step is `ERRORED` |
 | `bands_covered` | The station's instruments cover every point the part needs: a point counts as a gap when the part gives every condition the instrument's bands use and no band (or top-level value) covers it. A point that lacks one of those condition names cannot be checked and is a warning. In no built-in list. | After collection, before step 1 | The run does not start; the error lists each gap |
@@ -93,9 +94,9 @@ testerkit: verify_limit_configured is built in for 'production' but not in phase
 
 Every stop or failure names the requirement, that line, what was found and the fix. When `instruments_in_calibration` is not required, every one of its findings (no calibration record, no identity, a due date that is past, a reported date that disagrees with the record) is a warning instead.
 
-### Profile files — `profiles/<name>.yaml` {#profile-blocks-under-profiles}
+### Profile files — `profiles/<name>.yaml`
 
-A profile is a [`ProfileConfig`](data/models.md#model-profileconfig): one file per run scenario, named by its file stem. Selected at session start with `--test-profile <name>` or `default_profile`. A `profiles:` or `runner:` key in `testerkit.yaml` is a load error.
+A profile is a [`ProfileConfig`](data/models.md#profileconfig): one file per run scenario, named by its file stem. Selected at session start with `--test-profile <name>` or `default_profile`. A `profiles:` or `runner:` key in `testerkit.yaml` is a load error.
 
 ```yaml
 # profiles/production.yaml
@@ -118,11 +119,12 @@ steps:                                 # overrides keyed by step path
 
 Each `steps:` entry takes the same fields as the sequence step it names. `skip: true` or `skip: "<reason>"` skips the step (recorded as `skipped by profile <name>[: <reason>]`); `skip: false` runs a step the sequence skips. The profile is the last layer: code < sequence < step < profile. A key that names no step of the sequence is an error. A step that `requires:` a skipped step is skipped too; a step un-skipped inside a skipped call does not run. See [how-to/profiles.md](../how-to/execution/profiles.md) for the workflow.
 
-## Station — `stations/<id>.yaml` {#station-yaml}
+## Station — `stations/<id>.yaml`
 
-Concrete station deployment. Validated by [`StationDefinition`](data/models.md#model-stationdefinition). The file name is the station's id.
+Concrete station deployment. Validated by [`StationDefinition`](data/models.md#stationdefinition). The file name is the station's id.
 
 ```yaml
+# stations/bench_1.yaml
 name: "Bench 1"                   # optional — display name (default: the file name)
 base: bench_01                    # optional — another station definition this one builds on
 hostname: bench-01.lab            # optional — auto-matches socket.gethostname() at session start
@@ -152,17 +154,18 @@ instruments:                      # dict[role, StationInstrumentConfig]; the key
 - A station definition with no `hostname:` and no `resource_name:` on any role, which another station names in `base:`, is a template. A template is never the "only station definition" and is left out of the list of stations in the several-definitions error. A definition with a `hostname:` or a `resource_name:` stays selectable when another station builds on it.
 - `base:` merges roles by name: a role the variant writes replaces the inherited one whole, a new name adds one, `<role>: null` removes one. See [Stations](../concepts/configuration/stations.md#a-station-design-built-on-another) and [Configuring stations](../how-to/configuration/configuring-stations.md#variants-with-base).
 - `mock_config` keys are driver method names (`measure_dc_voltage`, `set_voltage`), not signal names. See [how-to/mock-mode.md](../how-to/configuration/mock-mode.md).
-- `type:` loads with any string; the known values are the [`InstrumentType`](data/models.md#enum-instrumenttype) list.
+- `type:` loads with any string; the known values are the [`InstrumentType`](data/models.md#instrumenttype) list.
 - Validator: real-hardware instruments (`mock: false`) require at least one of `resource_name:` or `driver:`. Mock-only instruments don't.
 - A channel is named by a fixture connection's `instrument_channel`, not on the station.
 
-## Fixture — `fixtures/<id>.yaml` {#fixture-yaml}
+## Fixture — `fixtures/<id>.yaml`
 
-UUT-pin ↔ instrument-channel routing. Validated by [`FixtureDefinition`](data/models.md#model-fixturedefinition).
+UUT-pin ↔ instrument-channel routing. Validated by [`FixtureDefinition`](data/models.md#fixturedefinition).
 
 Single-UUT — top-level `connections:`:
 
 ```yaml
+# fixtures/power_board_fixture.yaml
 name: "Power Board Test Fixture"
 parts: [power_board]                   # parts this fixture accepts; every uut_pin must exist on each (omit = any part)
 stations: [bench_01, bench_hv]         # station definitions this fixture accepts (a variant passes when its base is listed; omit = any)
@@ -193,6 +196,7 @@ connections:                           # dict[name, FixtureConnection]; the key 
 Multi-UUT — shared `connections:` once, `sites:` state only what differs:
 
 ```yaml
+# fixtures/power_board_fixture.yaml
 name: "Quad Power Board Fixture"
 parts: [power_board]
 stations: [bench_4ch]
@@ -220,11 +224,12 @@ sites:                                 # list[FixtureSite] (ordered; index = pos
 
 See [concepts/fixtures.md](../concepts/configuration/fixtures.md) for the design rationale, [how-to/multi-uut-testing.md](../how-to/execution/multi-uut-testing.md) for site workflow.
 
-## Part — `parts/<id>.yaml` {#part-yaml}
+## Part — `parts/<id>.yaml`
 
-Part specification. Validated by [`PartDefinition`](data/models.md#model-partdefinition). The file name is the part's id.
+Part specification. Validated by [`PartDefinition`](data/models.md#partdefinition). The file name is the part's id.
 
 ```yaml
+# parts/power_board.yaml
 name: "DC-DC Power Board"             # optional — display name (default: the file name)
 part_number: PWR-CONV-001             # optional — operator-facing uut_part_number (default: the file name)
 base: power_board_base                # optional — inherits from another part (see Variants)
@@ -286,7 +291,7 @@ characteristics:                      # dict[name, PartCharacteristic]
 
 See [tutorial/06-specifications.md](../tutorial/06-specifications.md) for the workflow and [how-to/spec-driven-testing.md](../how-to/execution/spec-driven-testing.md) for spec-driven verify.
 
-## Sequence — `sequences/<id>.yaml` {#sequence-yaml}
+## Sequence — `sequences/<id>.yaml`
 
 An ordered list of steps, plus defaults for every step. A step is a test with its own limits, params and sweeps, a prompt that asks the operator, or a call of another sequence. The file name is the id; an `id:` key is a load error. The top level and each kind of step (`test:`, `prompt:`, `sequence:`) are validated separately; all reject unknown keys. For writing and running one, see [How-to → Sequences](../how-to/execution/sequences.md); for how the layers combine, see [Concepts → Sequences](../concepts/execution/sequences.md).
 
@@ -341,6 +346,7 @@ steps:
 The other two kinds of step, in one file:
 
 ```yaml
+# sequences/buck.yaml
 steps:
   - name: connect_uut                     # a prompt step: asks the operator, runs no test
     prompt: "Connect the UUT, then press Continue."
@@ -385,7 +391,7 @@ Keys of a test step (a step with `test:`):
 | `description` | Free text, shown by `testerkit sequence show`. |
 | `params` | Constants for the test's own non-fixture arguments. A value may be `{param: name}`. A name may also be a key in the step's `sweeps:`. |
 | `sweeps` | List of layers. Keys in one layer step together; layers multiply; a key in two layers is a load error. A value is a list, `{param: name}`, or a generator: `linear` (`start`, `stop`, and `step` or `count`), `logarithmic` (`start`, `stop`, `count`; real values, both above 0), `repeat` (`value`, `count`). |
-| `limits` | See [the limit entry model](data/models.md#model-measurementlimitconfig). Supports direct `{low, high, nominal, unit}`, characteristic-driven `{characteristic, tolerance_pct}`, conditional `{bands: [...]}`, and `callable:`, each with an optional `guardband_pct` — see [how-to/limits.md](../how-to/execution/limits.md). `name: null` removes an inherited limit. In a sequence, `{param: name}` is accepted in `low`, `high`, `nominal` and `characteristic:` (also inside `bands:`) and is a load error in any other limit field. |
+| `limits` | See [the limit entry model](data/models.md#measurementlimitconfig). Supports direct `{low, high, nominal, unit}`, characteristic-driven `{characteristic, tolerance_pct}`, conditional `{bands: [...]}`, and `callable:`, each with an optional `guardband_pct` — see [how-to/limits.md](../how-to/execution/limits.md). `name: null` removes an inherited limit. In a sequence, `{param: name}` is accepted in `low`, `high`, `nominal` and `characteristic:` (also inside `bands:`) and is a load error in any other limit field. |
 | `mocks` | List of mock entries: `target:` plus the keyword arguments of `unittest.mock.patch.object`. |
 | `retry` | `max_retries`, `delay`, `on`. Each entry in `on` is a regex matched against `"<ExceptionClassName>: <message>"`; see [markers](pytest/markers.md#testerkit_retry). |
 | `prompts` | `dict[name, PromptConfig]`. `name: null` removes an inherited prompt. |
@@ -399,7 +405,7 @@ Keys of a prompt step (a step with `prompt:`):
 | Key | Meaning |
 |---|---|
 | `name` | Required; as for a test step. |
-| `prompt` | Required. A message string (a confirm prompt) or a [`PromptConfig`](data/models.md#model-promptconfig): `message`, `prompt_type` (`confirm`, `choice`, `text` or `number`), `choices`, `timeout_seconds`, `unit` and `limit`. A `limit:` judges the answer: a number against `low` / `high`; a text or choice answer with a text `nominal` and `comparator: EQ` (the default) or `NE` (one of `choices`). A confirm prompt takes no `limit:`. |
+| `prompt` | Required. A message string (a confirm prompt) or a [`PromptConfig`](data/models.md#promptconfig): `message`, `prompt_type` (`confirm`, `choice`, `text` or `number`), `choices`, `timeout_seconds`, `unit` and `limit`. A `limit:` judges the answer: a number against `low` / `high`; a text or choice answer with a text `nominal` and `comparator: EQ` (the default) or `NE` (one of `choices`). A confirm prompt takes no `limit:`. |
 | `params`, `sweeps` | Values that fill `{name}` placeholders in the message. A prompt with `sweeps:` asks once per vector. |
 | `requires`, `on_fail`, `description` | As for a test step. |
 | `skip` | As for a test step: `true` or a reason; the prompt is not asked and the step is recorded as SKIPPED. |
@@ -427,7 +433,7 @@ A step or sequence that states `id`, `gate`, `expect`, `confirm`, `aliases` or `
 `pytest --sequence <id>` runs `sequences/<id>.yaml`; the argument is an id, not a path. `default_sequence: <id>` in `testerkit.yaml` runs that sequence when the command line gives no test paths. `pytest --no-sequence` ignores `default_sequence` for one run, and so does a selected profile with `steps:` and no `sequence:` (it sets steps for the plain pytest run; with `--sequence` as well, the run stops with an error naming both). With neither, the run is a bare pytest run. Test paths, `-k` and `-m` narrow the sequence to the steps they match; the steps left out are recorded as skipped.
 
 ```yaml
-# testerkit.yaml
+# testerkit.yaml (under default_sequence:)
 default_sequence: buck
 ```
 
@@ -442,11 +448,12 @@ Lowest first: the test's own markers, the sequence's top-level values, the step.
 
 The sequence's `sweeps:` and `params:` are not defaults for steps; see the table above.
 
-### Escape hatches {#escape-hatches}
+### Escape hatches
 
 `marks:` on a step or at the top of the sequence attaches plugin marks that have no key of their own, such as `timeout` from `pytest-timeout`. It is a list of single-key mappings; the key is the mark name and the value is its argument.
 
 ```yaml
+# sequences/buck.yaml
 marks:
   - timeout: 600            # every step
 
@@ -472,13 +479,14 @@ CLI flags compose with these layers rather than overriding them wholesale. For e
 
 See [pytest-native.md](overview/pytest-native.md) for pytest node IDs and [reference/markers.md](pytest/markers.md) for the full marker surface.
 
-## Instrument definition — `instruments/<vendor>/<model>.yaml` {#catalog-yaml}
+## Instrument definition — `instruments/<vendor>/<model>.yaml`
 
-Instrument capability catalog. Validated by [`InstrumentDefinition`](data/models.md#model-instrumentdefinition). Full reference: [catalog-schema.md](catalog/schema.md); worked recipes: [catalog-cookbook.md](catalog/cookbook.md).
+Instrument capability catalog. Validated by [`InstrumentDefinition`](data/models.md#instrumentdefinition). Full reference: [the instrument definition schema](instruments/schema.md); worked recipes: [the cookbook](instruments/cookbook.md).
 
 In brief — fields sit at the root, *not* under a `catalog_entry:` wrapper:
 
 ```yaml
+# instruments/keysight_34465a.yaml
 manufacturer: Keysight
 model: "34465A"
 type: dmm
@@ -494,7 +502,7 @@ capabilities:
         accuracy: {pct_reading: 0.0024, pct_range: 0.0005}
 ```
 
-Variant SKUs use a separate file with `base:` pointing at the parent — the loader merges capabilities by `(function, direction)` key and deep-merges signals/conditions/controls/attributes inside matching capabilities. See [catalog-schema.md#variants-option-codes](catalog/schema.md#variants-option-codes).
+Variant SKUs use a separate file with `base:` pointing at the parent — the loader merges capabilities by `(function, direction)` key and deep-merges signals/conditions/controls/attributes inside matching capabilities. See [Variants](instruments/schema.md#variants-option-codes).
 
 ## Names and units
 
@@ -503,6 +511,7 @@ The shipped list of units (what a `unit:` may be). Condition names (the `when:` 
 A project adds units under `units:` in `testerkit.yaml`, and may list the condition names it uses under `dimensions:`:
 
 ```yaml
+# testerkit.yaml (under units:)
 units:
   krpm: {quantity: frequency}                # symbol: its quantity (a quantity in the units table below)
 dimensions:
@@ -567,8 +576,8 @@ Every loader raises with the offending field path on type / shape errors and a c
 ## See also
 
 - [Models](data/models.md) — every Pydantic model with field tables
-- [Catalog schema](catalog/schema.md) — full `InstrumentDefinition` reference
-- [Catalog cookbook](catalog/cookbook.md) — recipes per datasheet shape
+- [Instrument definition schema](instruments/schema.md) — full `InstrumentDefinition` reference
+- [Instrument definition cookbook](instruments/cookbook.md) — recipes per datasheet shape
 - [Sequences (how-to)](../how-to/execution/sequences.md) — write, run and narrow a sequence
 - [Sequences (concepts)](../concepts/execution/sequences.md) — how a step's configuration is layered
 - [Profiles (how-to)](../how-to/execution/profiles.md) — workflow for the `profiles:` block

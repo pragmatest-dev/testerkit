@@ -105,6 +105,6 @@ Above 1,000 points the channels page automatically thins the trace for display, 
 
 - [The Three Test-Author Verbs](../../concepts/data/three-verbs.md) — when to use `observe` vs `stream`; why `verify` rejects `Waveform` directly
 - [Tutorial 11 — Waveforms and evidence](../../tutorial/11-waveforms-and-evidence.md) — build this pattern from scratch with a full walkthrough
-- [Models reference — `Limit`](../../reference/data/models.md#model-limit) — field reference for inline limits
-- [Models reference — `Waveform`](../../reference/data/models.md#model-waveform) — `Y`, `dt`, `t0`, `attributes` fields
+- [Models reference — `Limit`](../../reference/data/models.md#limit) — field reference for inline limits
+- [Models reference — `Waveform`](../../reference/data/models.md#waveform) — `Y`, `dt`, `t0`, `attributes` fields
 - [Fixtures reference — `observe` and `verify`](../../reference/pytest/fixtures.md) — full signatures and behavior

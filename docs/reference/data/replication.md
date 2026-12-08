@@ -6,6 +6,7 @@ Both functions operate on the [event log](../../concepts/data/event-log.md)'s on
 
 ## `read_segments`
 
+<!-- skip: next "pseudo-code: arguments elided or a bare signature" -->
 ```python
 def read_segments(
     events_dir: Path, *, cursor: dict[str, int] | None = None, scanner: WalScanner | None = None
@@ -125,6 +126,7 @@ Each send logs one line at debug level (channels, chunks, gaps, samples, bytes, 
 
 ## `ingest_replicated`
 
+<!-- skip: next "pseudo-code: arguments elided or a bare signature" -->
 ```python
 def ingest_replicated(data_dir: Path, table: pyarrow.Table) -> BatchDisposition
 ```

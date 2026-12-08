@@ -114,6 +114,7 @@ Resolution order (first match wins):
 To isolate a project's results from the shared pool, add to `testerkit.yaml`:
 
 ```yaml
+# testerkit.yaml
 name: my-project
 data_dir: data       # writes to ./data/ instead of the global pool
 ```
@@ -207,7 +208,7 @@ The rule: within one epoch, newer is a superset. An older TesterKit version read
 
 - [Reference → Parquet schema](../../reference/data/parquet-schema.md) — column-level reference for the materialized run rows
 - [Reference → Query API](../../reference/data/query-api.md) — `RunsQuery` / `StepsQuery` / `MeasurementsQuery` — the read path over the run store
-- [Reference → `testerkit data index`](../../reference/cli.md#cli-data-index) — full flag reference for `list` / `build` / `rm` / `prune`
+- [Reference → `testerkit data index`](../../reference/cli.md#testerkit-data-index-group) — full flag reference for `list` / `build` / `rm` / `prune`
 - [How-to → Querying events](../../how-to/data/querying-events.md), [Querying channels](../../how-to/data/querying-channels.md) — task recipes against each store
 - [How-to → Export results](../../how-to/data/export-results.md) — pulling rows out of the parquet store
 - [Integration → Lakehouse import](../../integration/data/lakehouse-import.md) — pulling TesterKit parquet into your warehouse

@@ -43,7 +43,7 @@ A power converter:
 
 **Part spec defines requirements** (excerpt — `characteristics:` only; each characteristic also needs `pins:`, as in [Step 6](06-specifications.md), and the part file also needs `name:`):
 ```yaml
-# parts/power_board.yaml (excerpt)
+# parts/power_board.yaml (under characteristics:)
 characteristics:
   input_voltage:
     function: dc_voltage
@@ -58,7 +58,7 @@ characteristics:
 
 **Station provides capabilities** (excerpt — `instruments:` only; the station file also needs `name:`, and each instrument also needs one of `mock: true`, `resource_name:` or `driver:` besides `type:` and `definition:`). `definition` names an instrument definition — a file in your project's `instruments/` folder, file name = id — that declares this instrument model's full capability shape. Matching reads only the project's own definitions. The hands-on exercise below copies the ones it needs. See the [instrument definition schema](../reference/instruments/schema.md).
 ```yaml
-# stations/bench_1.yaml (excerpt)
+# stations/bench_1.yaml (under instruments:)
 instruments:
   psu:
     type: psu             # Provides dc_voltage OUTPUT

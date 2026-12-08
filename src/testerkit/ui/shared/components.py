@@ -5,6 +5,7 @@ This module contains shared UI components used across pages.
 
 from __future__ import annotations
 
+import contextlib
 import inspect
 import json
 import logging
@@ -2078,10 +2079,10 @@ class InstrumentToggle:
         self._sync()
 
         # Subscribe to cross-process instrument events
+        self._unsub = None
         if station.event_store is not None:
             # This role's events (filtered), plus session ends (future only —
             # a replay of every past session.ended is unbounded).
-            self._unsub = None
             try:
                 unsub_role = ui_subscribe(station.event_store, self._on_instrument_event, role=role)
                 try:
@@ -2092,9 +2093,10 @@ class InstrumentToggle:
                         replay="none",
                     )
                 except BaseException:  # the second failed: do not leak the first
-                    unsub_role()
+                    with contextlib.suppress(Exception):  # a cleanup failure must not mask it
+                        unsub_role()
                     raise
-            except (FlightQueryError, OSError, RuntimeError) as exc:
+            except (ConfigError, FlightQueryError, OSError, RuntimeError) as exc:
                 # No cross-process status; the button still works for this session.
                 logger.warning("Instrument status from other sessions unavailable: %s", exc)
             else:
@@ -2104,8 +2106,6 @@ class InstrumentToggle:
                     unsub_ended()
 
                 self._unsub = _unsub_both
-        else:
-            self._unsub = None
 
     def _on_instrument_event(self, evt: dict) -> None:
         et = evt.get("event_type", "")

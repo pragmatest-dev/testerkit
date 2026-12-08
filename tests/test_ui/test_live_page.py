@@ -13,6 +13,7 @@ import pytest
 from nicegui import events, ui
 from nicegui.testing.user_simulation import user_simulation
 
+from testerkit.api.runner import get_runner
 from testerkit.data.event_store import EventStore
 from testerkit.prompts.relay import OpenDialogs
 from testerkit.ui.pages import live
@@ -245,3 +246,27 @@ async def test_the_answer_button_opens_that_sites_question(
                     ),
                 )
         await user.should_see("Right question", retries=50)
+
+
+async def _gives_up_waiting(_launch_id: str):
+    """A launch stream that completes with a run record that never ended (the cap)."""
+    yield {
+        "type": "complete",
+        "status": "running",
+        "outcome": None,
+        "message": "the launch ended but the run's record had not ended after 60 s",
+    }
+
+
+async def test_after_the_stream_gives_up_the_header_follows_the_sites_table(
+    launched: list[LaunchSite], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The cap leaves the header at RUNNING; once the runs daemon's sweep (or the run) ends the
+    sites, the sites table shows it and the header follows, instead of disagreeing."""
+    monkeypatch.setattr(get_runner(), "stream", _gives_up_waiting)
+    async with user_simulation(main_file=_MAIN) as user:
+        await user.open(f"/live/{uuid4()}")
+        await user.should_see("RUNNING", retries=50)
+        launched[:] = _sites(ended=True)
+        await user.should_see("PASSED / FAILED", retries=100)
+        await user.should_not_see("RUNNING")

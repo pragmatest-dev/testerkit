@@ -27,6 +27,18 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 pytestmark = pytest.mark.real_event_log
 
 
+@pytest.fixture(autouse=True)
+def _no_connect_attempt_outlives_the_test() -> Any:
+    """A background ``prompts-connect`` attempt must not write the failure or the connecting
+    flag after its test is over: join every one, then drop the subscription state."""
+    yield
+    for thread in threading.enumerate():
+        if thread.name == "prompts-connect":
+            thread.join(30)
+            assert not thread.is_alive(), "a prompts-connect attempt is still running"
+    dialogs_module.reset_open_dialogs()
+
+
 @pytest.fixture
 def broken_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """The served project is one whose ``testerkit.yaml`` does not load."""

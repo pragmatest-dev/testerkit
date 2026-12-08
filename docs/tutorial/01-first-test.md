@@ -36,6 +36,7 @@ It also writes `README.md`, `.gitignore` and `.vscode/`. `data/` appears after t
 ### `testerkit.yaml`
 
 ```yaml
+# testerkit.yaml
 name: "my_project"
 data_dir: "data"
 mock_instruments: true

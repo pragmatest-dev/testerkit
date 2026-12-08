@@ -39,6 +39,7 @@ my_project/
 `testerkit.yaml`:
 
 ```yaml
+# testerkit.yaml
 name: "my_project"
 data_dir: "data"
 mock_instruments: true

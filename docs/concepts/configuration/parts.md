@@ -59,6 +59,7 @@ A file that fails to load is listed as `<name>  (problem: <file>: <field>: <what
 **Pins** represent physical connection points on the UUT — connectors, test points, or pads. The key (`VIN`, `VOUT`) is the pin's name; `designator` is the label on the board.
 
 ```yaml
+# parts/power_board.yaml
 pins:
   VIN:
     designator: "J1.1"     # Physical designator
@@ -110,6 +111,7 @@ The `direction` field describes the UUT's perspective:
 A single pin can have multiple characteristics:
 
 ```yaml
+# parts/power_board.yaml
 pins:
   VOUT:
     designator: "J1.3"
@@ -141,6 +143,7 @@ characteristics:
 Each characteristic has one or more **spec bands** (the entries under `bands:`) that define expected values at specific operating conditions. A band's `when:` names conditions (`temperature`, `load`, `input_voltage`, …) and gives each one a bound `{low, high, comparator, unit}`, a single value, or a list of values:
 
 ```yaml
+# parts/power_board.yaml
 characteristics:
   output_voltage:
     direction: output
@@ -168,14 +171,23 @@ How bands are read:
 - **Order does not matter.** When a value falls in more than one band, the innermost band — the one that lies wholly inside the others — is used.
 - **Bands that overlap must be nested.** Two bands that partly overlap, or describe the same region, are an error when the part loads:
 
-  ```yaml invalid
-  bands:
-    - when: {temperature: {low: 0, high: 50, unit: degC}}
-      value: 3.3
-      accuracy: {pct_reading: 5}
-    - when: {temperature: {low: 40, high: 85, unit: degC}}
-      value: 3.3
-      accuracy: {pct_reading: 7}
+  ```yaml
+  # parts/overlap.yaml (invalid)
+  pins:
+    VOUT: {designator: "J1.3"}
+  characteristics:
+    output_voltage:
+      function: dc_voltage
+      direction: output
+      unit: V
+      pins: [VOUT]
+      bands:
+        - when: {temperature: {low: 0, high: 50, unit: degC}}
+          value: 3.3
+          accuracy: {pct_reading: 5}
+        - when: {temperature: {low: 40, high: 85, unit: degC}}
+          value: 3.3
+          accuracy: {pct_reading: 7}
   ```
 
   ```text
@@ -186,7 +198,7 @@ How bands are read:
 - **`dimensions:` in `testerkit.yaml` is optional.** It lists the condition names the project uses, each with an optional `description:`. Once it lists names, a `when:` name close to a listed one (`tempurature` for `temperature`) loads with a warning that names the listed spelling; a project that lists none is never warned. See [Names and units](../../reference/configuration.md#names-and-units).
 
   ```yaml
-  # testerkit.yaml
+  # testerkit.yaml (under dimensions:)
   dimensions:
     temperature:
       description: Ambient temperature at the UUT
@@ -214,6 +226,7 @@ A limit that takes its bounds from a characteristic with a one-sided comparator 
 Group related signals for protocols like I2C, SPI, or UART:
 
 ```yaml
+# parts/power_board.yaml
 pins:
   SDA:
     designator: "J2.1"
@@ -240,6 +253,7 @@ signal_groups:
 The simplest spec that works:
 
 ```yaml
+# parts/power_board.yaml
 name: "Minimal Example"
 
 pins:
@@ -263,6 +277,7 @@ characteristics:
 The `part_number` field is the manufacturing part number — the one printed or scanned on the unit. When a file does not set it, the part number is the file name. Every test result records it as `uut_part_number`, the operator-facing identifier (distinct from the part's file-name id, which results record as `part_definition`). Then filter yield by part number. See [traceability](../../how-to/execution/traceability.md).
 
 ```yaml
+# parts/power_board.yaml
 part_number: "DPB-001"
 name: "5V to 3.3V Converter"
 ```

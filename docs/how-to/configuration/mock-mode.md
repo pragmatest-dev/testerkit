@@ -34,7 +34,7 @@ sequences/example.yaml::output_voltage[vin=5.5] PASSED                   [100%]
 
 With more than one station file and no `--station`, no `default_station` and no `hostname:` match, the run stops before any test with `station: 2 station definitions found (...) and nothing selects one`. [Stations → How one station is chosen](../../concepts/configuration/stations.md#how-one-station-is-chosen) lists the rules.
 
-Take the [`mock_instruments`](../../reference/pytest/fixtures.md#mock_instruments-session) fixture inside a test if you need to branch:
+Take the [`mock_instruments`](../../reference/pytest/fixtures.md#mock_instruments--session) fixture inside a test if you need to branch:
 
 ```python
 @pytest.fixture
@@ -88,6 +88,7 @@ instruments:
 A constant return value produces no spread in distribution or Cpk views. To make a mocked reading vary, give it a noise spec instead of a scalar:
 
 ```yaml
+# stations/bench_01.yaml (under instruments.dmm:)
     mock_config:
       measure_dc_voltage: {nominal: 3.31, sigma: 0.02}   # gauss(3.31, 0.02) each read
       measure_current:    {nominal: 0.042, sigma: 0.003}
@@ -148,6 +149,7 @@ A `mocks:` stated by the step, or by the sequence's top level, replaces the `tes
 Yields one value per call:
 
 ```yaml
+# sequences/power.yaml
 steps:
   - name: settling
     test: tests/test_power.py::test_settling
@@ -313,7 +315,7 @@ The station entry has no field that points at an asset file; a real role's asset
 When a test has a limit, set the mock's return value to the limit's nominal. The test passes in mock mode and any real-hardware failure is a real failure, not a mock-config mismatch:
 
 ```yaml
-# stations/bench_1.yaml
+# stations/bench_1.yaml (under instruments:)
 instruments:
   dmm:
     mock_config:
@@ -337,6 +339,7 @@ steps:
 ### Use realistic values
 
 ```yaml
+# stations/bench_01.yaml (under instruments.dmm:)
 # Good — values you'd see on real hardware
 mock_config:
   measure_dc_voltage: 3.31
@@ -344,6 +347,7 @@ mock_config:
 ```
 
 ```yaml
+# stations/bench_01.yaml (under instruments.dmm:)
 # Bad — obvious sentinels make every test pass even when limits are wrong
 mock_config:
   measure_dc_voltage: 1234
@@ -355,10 +359,10 @@ A sequence supports sequence-level and per-step `mocks:` entries, but not per-ve
 
 ## See also
 
-- [TesterKit fixtures → `mock_instruments`](../../reference/pytest/fixtures.md#mock_instruments-session) — the boolean fixture this page demonstrates
+- [TesterKit fixtures → `mock_instruments`](../../reference/pytest/fixtures.md#mock_instruments--session) — the boolean fixture this page demonstrates
 - [TesterKit markers → `testerkit_mocks`](../../reference/pytest/markers.md#testerkit_mocks) — the marker whose YAML form is a step's `mocks:`
 - [Custom drivers](custom-drivers.md) — driver authoring, including the bringup-tier conftest pattern for hand-built mocks
-- [Configuration reference → Station YAML](../../reference/configuration.md#station-yaml) — `mock_config:`, `mock:` field shapes
+- [Configuration reference → Station YAML](../../reference/configuration.md#station--stationsyaml) — `mock_config:`, `mock:` field shapes
 - [Limits](../execution/limits.md) — limit resolution chain (what the nominal you matched feeds into)
 - [Sequences](../execution/sequences.md) — where a step's `mocks:` sit among the sequence defaults and the test's own marker
 - [Profiles](../execution/profiles.md) — profile cascade rules for bare `pytest` runs, including how `mocks:` lists merge

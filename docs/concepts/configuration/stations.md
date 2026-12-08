@@ -38,7 +38,7 @@ A real-hardware role needs at least one of `resource_name`, `driver`, `definitio
 
 `type` and `definition` answer different questions. `type` says what the role is (any DMM). `definition` says which model sits there (a 34461A), so the catalog can say what it measures and to what accuracy.
 
-The full key list with types is in the [station reference](../../reference/configuration.md#station-yaml) and the [`StationDefinition`](../../reference/data/models.md#model-stationdefinition) model. A key that is not in that list fails the load, naming the key.
+The full key list with types is in the [station reference](../../reference/configuration.md#station--stationsyaml) and the [`StationDefinition`](../../reference/data/models.md#stationdefinition) model. A key that is not in that list fails the load, naming the key.
 
 ## Definition and asset
 
@@ -89,7 +89,7 @@ An error in a base file names the base file and the field, not the variant.
 A station file with no `hostname:`, no `location:`, and no `resource_name:` or `serial_number:` on any role, that another station file names as its `base:` and that no station asset names with `station:`, is a **template**: a design with no bench behind it. Passing a template to `--station`, or naming one as `default_station`, is an error that tells you to name a station built on it.
 
 ```yaml
-# stations/bench_design.yaml  (template)
+# stations/bench_design.yaml — a template: no hostname, resource_name or serial_number
 instruments:
   psu:
     type: psu

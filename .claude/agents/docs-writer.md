@@ -89,14 +89,14 @@ If you find yourself unable to choose a quadrant for the artifact, the artifact 
    - a one-sentence definition inline at first use, OR
    - an explicit link to the page that defines it (`reference/`, `concepts/`, or `how-to/`).
 
-   "Cold references" — naming `verify`, `testerkit_sweeps`, `SidecarConfig`, `ProductContext`, etc. without grounding — are the single biggest contributor to docs that feel "written for someone who already knows." Catch them on every page.
+   "Cold references" — naming `verify`, `testerkit_sweeps`, `SequenceConfig`, `ProductContext`, etc. without grounding — are the single biggest contributor to docs that feel "written for someone who already knows." Catch them on every page.
 
 </discipline>
 
 <testerkit_specifics>
 - Source-of-truth docs live in `testerkit/docs/`. **Plain Markdown only — no MDX, no JSX in source files.** Two renderers consume the same files: in-app NiceGUI (`src/testerkit/ui/pages/docs/page.py`) and pragmatest.com (Next.js).
 - Rich rendering rides on fenced-code language hints — ` ```mermaid ` for diagrams, ` ```cli ` for terminal-styled command sessions. NiceGUI shows these as plain code blocks (acceptable degradation); pragmatest.com renders rich.
-- Pydantic models own validation. When documenting a YAML field, point at the model in `src/testerkit/config/models.py` or `src/testerkit/schemas.py` and link to the `reference/` page rather than re-describing the schema in prose.
+- Pydantic models own validation. When documenting a YAML field, point at the model in `src/testerkit/models/` and link to the `reference/` page rather than re-describing the schema in prose.
 - TesterKit does **not** ship instrument drivers. Users bring their own (PyMeasure, PyVISA, vendor libs). Never imply otherwise.
 - Operator-facing identifiers: product → `dut_part_number`, station → `station_hostname`. Never `product_id`, `station_id`, or `station_name` in user-facing examples.
 - `docs/_internal/` is contributor-only. Never link to it from public docs.

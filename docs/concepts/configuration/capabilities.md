@@ -255,6 +255,7 @@ Each function names one measurement precisely â€” a DMM measuring `dc_voltage` a
 For function generators and waveform sources, the `MeasurementFunction.WAVEFORM` is used with a `WaveformShape` parameter to specify supported shapes:
 
 ```yaml
+# instruments/generic_fgen.yaml (under capabilities[].shapes:)
 # Function generator waveform shapes
 - sine
 - square
@@ -295,6 +296,7 @@ A name can't appear in more than one of `signals` / `conditions` / `controls` â€
 Instrument accuracy often varies with operating conditions. A DMM's AC voltage accuracy depends on the input frequency. A `SpecBand` captures this:
 
 ```yaml
+# instruments/keysight_34461a.yaml (under capabilities[]:)
 signals:
   voltage:
     range: {low: 0.1, high: 750, unit: V}
@@ -352,7 +354,7 @@ Units follow the bound's `unit:`:
 A project can list the condition names it uses under `dimensions:` in `testerkit.yaml`. The list is opt-in; each name takes an optional `description:`:
 
 ```yaml
-# testerkit.yaml
+# testerkit.yaml (under dimensions:)
 dimensions:
   supply_ripple: {description: Ripple at the supply pin}
   fan_speed:
@@ -365,7 +367,7 @@ A `when:` name that is close to a listed name, and is not one itself, warns at l
 Channels describe the physical topology of each instrument channel:
 
 ```yaml
-# Structured channel topology (on an instrument definition):
+# instruments/keysight_e36312a.yaml (under channels:)
 channels:
   "1":
     label: "6V/5A Output"

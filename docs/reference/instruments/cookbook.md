@@ -7,6 +7,7 @@ Blocks that start at `signals:`, `conditions:`, `controls:` or `attributes:` are
 ## 1. Accuracy by frequency band → SpecBands
 
 ```yaml
+# instruments/keysight_34461a.yaml (under capabilities:)
 # Datasheet: AC voltage accuracy varies by frequency
 #   20-100 Hz: ±0.1% rdg + 0.02% range
 #   100-20kHz: ±0.05% rdg + 0.01% range
@@ -39,6 +40,7 @@ Blocks that start at `signals:`, `conditions:`, `controls:` or `attributes:` are
 Any table where a value varies by a condition MUST become SpecBands on a signal.
 
 ```yaml
+# instruments/keysight_34461a.yaml (under capabilities[]:)
 # Datasheet: reading rate varies by frequency band and acquisition mode
 #   Single, 20-100 Hz: 14 rdgs/s
 #   Single, 100-1kHz: 24 rdgs/s
@@ -77,6 +79,7 @@ Any table where a value varies by a condition MUST become SpecBands on a signal.
 Same pattern applies to sweep time, settling time, or ANY table with rows:
 
 ```yaml
+# instruments/keysight_34461a.yaml (under capabilities[]:)
 # Datasheet: Frequency sweep time varies by number of frequencies
 #   5 freqs: 0.2 s, 30 freqs: 1.1 s, 100 freqs: 3.5 s, 200 freqs: 6.9 s
 #
@@ -105,6 +108,7 @@ Same pattern applies to sweep time, settling time, or ANY table with rows:
 ## 3. Dual-unit values → two attributes
 
 ```yaml
+# instruments/keysight_34461a.yaml (under attributes:)
 # Datasheet: "Residual distortion: 0.004% or −87 dB"
 # These are alternate representations of the same fixed hardware floor.
 # Create BOTH as attributes:
@@ -116,6 +120,7 @@ attributes:
 ## 4. Accuracy with unit different from signal
 
 ```yaml
+# instruments/keysight_34461a.yaml (under capabilities[]:)
 # When the datasheet specifies accuracy in DIFFERENT units than the signal range,
 # add `unit:` to AccuracySpec. This applies to ANY measurement where accuracy
 # is expressed in a different unit system than the signal itself.
@@ -135,6 +140,7 @@ signals:
 ```
 
 ```yaml
+# instruments/keysight_34461a.yaml (under capabilities[]:)
 # Example: signal in watts, accuracy in dBm
 signals:
   power:
@@ -147,6 +153,7 @@ signals:
 These structured values have dedicated models — `AccuracySpec`, `ResolutionSpec`, `RangeSpec`. If a datasheet value fits one, use it — don't store it as a flat `Attribute`.
 
 ```yaml
+# instruments/keysight_34461a.yaml (under attributes:)
 # Datasheet: "Frequency Accuracy: ±0.01% of reading"
 # This is an AccuracySpec (pct_reading). NEVER flatten it.
 #
@@ -163,11 +170,13 @@ signals:
 If no frequency signal exists (subsystem spec), keep it as an attribute, but the name must NOT encode the accuracy type:
 
 ```yaml
+# instruments/keysight_34461a.yaml (under attributes:)
 attributes:
   frequency_accuracy: {value: 0.01, unit: "%"}
 ```
 
 ```yaml
+# instruments/keysight_34461a.yaml (under attributes:)
 # Datasheet: "Resolution: 6.5 digits"
 # This is a ResolutionSpec. NEVER flatten it.
 #
@@ -184,6 +193,7 @@ signals:
 ## 6. Ranges → conditions (NOT flat attribute pairs)
 
 ```yaml
+# instruments/keysight_34461a.yaml (under capabilities[]:)
 # Datasheet: "Harmonic Frequency Range: 40 Hz–50 kHz"
 # This is a range that bounds where the instrument operates.
 # Schema: "Frequency range, bandwidth" → conditions.X.range
@@ -201,6 +211,7 @@ conditions:
 ## 7. Shared controls — follow the datasheet's "applies to" EXACTLY
 
 ```yaml
+# instruments/keysight_34461a.yaml (under capabilities:)
 # A datasheet lists each user-selectable setting against the functions it
 # applies to. Put each control ONLY on the listed capabilities — match what
 # the datasheet states, don't guess.
@@ -246,6 +257,7 @@ conditions:
 ## 8. Shared attributes on ALL applicable capabilities
 
 ```yaml
+# instruments/keysight_34461a.yaml (under capabilities:)
 # Input impedance applies to ALL measurement capabilities on the same input.
 # It's a capability-level attribute (not a root-level attribute) because
 # different capabilities on the same instrument can have different impedances.
@@ -265,6 +277,7 @@ conditions:
 ## 9. Board-level vs capability-level attributes
 
 ```yaml
+# instruments/keysight_34461a.yaml (under attributes:)
 # Device-wide facts → the definition's root attributes: (ONE place, not on capabilities)
 # Capability-specific facts → capability attributes (repeated on each applicable cap)
 #
@@ -287,6 +300,7 @@ attributes:
 ## 10. Conditional attributes — use specs, NOT name-encoded keys
 
 ```yaml
+# instruments/keysight_34461a.yaml (under attributes:)
 # Datasheet: Test current depends on resistance range
 #   100 Ω range: 1 mA
 #   1 kΩ range: 1 mA
@@ -325,6 +339,7 @@ The `when` keys reference siblings (signals, conditions, or controls) on the sam
 ## 11. Comments — never put spec data in comments
 
 ```yaml
+# instruments/keysight_34461a.yaml (under capabilities[]:)
 # WRONG — spec value hidden in a comment:
 signals:
   distortion:
@@ -333,6 +348,7 @@ signals:
 ```
 
 ```yaml
+# instruments/keysight_34461a.yaml (under capabilities[]:)
 # RIGHT — frequency range in conditions, not comment:
 signals:
   distortion:
@@ -345,6 +361,7 @@ conditions:
 ## 12. Condition ranges must match the datasheet
 
 ```yaml
+# instruments/keysight_34461a.yaml (under capabilities[]:)
 # Datasheet says THD+N accuracy applies to "100 Hz to 20 kHz"
 # WRONG:
 conditions:
@@ -354,6 +371,7 @@ conditions:
 ```
 
 ```yaml
+# instruments/keysight_34461a.yaml (under capabilities[]:)
 # RIGHT:
 conditions:
   fundamental_frequency:
@@ -363,6 +381,7 @@ conditions:
 ## 13. Resolution — match signal unit
 
 ```yaml
+# instruments/keysight_34461a.yaml (under capabilities[]:)
 # Datasheet: "Resolution: 0.0001% or 0.00001 dB"
 # Signal uses dB → use dB form:
 signals:
@@ -373,6 +392,7 @@ signals:
 ```
 
 ```yaml
+# instruments/keysight_34461a.yaml (under capabilities[]:)
 # Signal uses % → use % form:
 signals:
   distortion:
@@ -383,6 +403,7 @@ signals:
 ## 14. Redundant SpecBands — don't repeat top-level accuracy
 
 ```yaml
+# instruments/keysight_34461a.yaml (under capabilities[]:)
 # If there's only ONE accuracy spec across the whole frequency range,
 # just use the top-level accuracy. Do NOT create a SpecBand that
 # duplicates it.
@@ -399,6 +420,7 @@ signals:
 ```
 
 ```yaml
+# instruments/keysight_34461a.yaml (under capabilities[]:)
 # RIGHT — just use top-level, no SpecBand needed:
 signals:
   distortion:

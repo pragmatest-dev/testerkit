@@ -97,6 +97,7 @@ The prompt takes `message`, `prompt_type`, `choices`, `timeout_seconds`, `unit` 
 **Fill the message from params.** A `{name}` in the message fills from the step's own `params:` or sweep values. The filled text is what the operator sees; the run's step row keeps the message as written, and the values are the vector's inputs. A `{name}` that is not a param or sweep key of the step is a load error. Write `{{` and `}}` for literal braces.
 
 ```yaml
+# sequences/bringup.yaml (under steps:)
   - name: set_input
     prompt: "Set the supply to {vin} V, then press Continue."
     sweeps:
@@ -119,6 +120,7 @@ A prompt step with `sweeps:` asks once per vector and records one vector row eac
 `level: run` on a prompt step lands the answer on the run record instead of the step. The run row carries it in `outputs`.
 
 ```yaml
+# sequences/bringup.yaml (under steps:)
   - name: lot_id
     prompt: {message: "Scan the lot number.", prompt_type: text}
     auto_answer: "LOT-7"
@@ -136,6 +138,7 @@ A `limit:` on the prompt takes the same keys as a [`limits:` entry](limits.md): 
 - A **confirm** prompt takes no `limit:`.
 
 ```yaml
+# sequences/bringup.yaml (under steps:)
   - name: led_colour
     prompt:
       message: "What colour is the status LED?"
@@ -163,6 +166,7 @@ def test_backlight(prompt):
 A later test step can take a prompt step's answer as a param with `{output: step_name}`:
 
 ```yaml
+# sequences/bringup.yaml (under steps:)
   - name: chamber_temp
     prompt: {message: "Enter the chamber temperature (degC).", prompt_type: number}
     auto_answer: 25
@@ -193,6 +197,7 @@ The stand-ins are judged like real answers: a stand-in outside the limit fails t
 A key under `auto_answers:` that names no prompt is a load error. A stand-in may be `{param: name}`. On a prompt step it takes the step's own param or sweep value, or a param the sequence declares. On a test step it takes the step's own `params:` or sweep value that the test receives; a sequence param reaches it only when the step passes it on with `params: {name: {param: name}}`. A name the stand-in cannot read is an error. A number prompt's stand-in must be a number, and a choice stand-in must be one of the prompt's `choices`; one that is not is a load error. Under `testerkit serve`, an automatic answer still appears in the run's dialog events, as an opened and responded pair.
 
 ```yaml
+# sequences/bringup.yaml (under steps:)
   - name: pick_fixture
     test: tests/test_rail.py::test_operator_choice
     auto_answers: {pick_bench: bench_01}

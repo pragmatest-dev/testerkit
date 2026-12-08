@@ -515,6 +515,8 @@ def test_the_launch_stream_stops_waiting_for_a_record_that_never_ends(
     events = asyncio.run(collect())
     assert events[-1]["type"] == "complete" and events[-1]["status"] == "running"
     assert "had not ended" in events[-1]["message"] and events[-1]["outcome"] is None
+    # ... and says what to do next
+    assert "orphan sweep" in events[-1]["message"] and "testerkit runs" in events[-1]["message"]
 
 
 # Steps that run more than once, a session closed under a run, and the cost of a poll, with the

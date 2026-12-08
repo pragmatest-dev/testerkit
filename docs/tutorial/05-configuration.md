@@ -42,6 +42,7 @@ def test_output_voltage(psu, dmm, verify, vin: float, load_current: float):
 Make it the project's default sequence in `testerkit.yaml`:
 
 ```yaml
+# testerkit.yaml (under default_sequence:)
 default_sequence: power
 ```
 
@@ -83,6 +84,7 @@ def test_sweep(vin, load, psu, dmm, measure):
 Vectors define test conditions. They work identically inline and on a sequence step.
 
 ```yaml
+# sequences/power.yaml
 sweeps:
   - {input_voltage: [4.5, 5.0, 5.5]}
   - {load_percent: [0, 50, 100]}
@@ -93,6 +95,7 @@ top entry is the outermost, slowest loop). To sweep two values together
 instead, put both in one entry — they zip:
 
 ```yaml
+# sequences/power.yaml
 sweeps:
   - {input_voltage: [4.5, 5.0, 5.5], load_percent: [0, 50, 100]}
 ```
@@ -131,6 +134,7 @@ The context provides:
 Instead of listing every value, use a range-expander to generate the list:
 
 ```yaml
+# sequences/power.yaml
 sweeps:
   - {voltage: {linear: {start: 3.0, stop: 5.0, count: 5}}}     # 5 evenly-spaced values
   - {frequency: {logarithmic: {start: 10, stop: 1000000, count: 6}}}     # 6 values 10^1 to 10^6
@@ -145,6 +149,7 @@ Available expanders: `linear` (with `step` or `count`), `logarithmic` and `repea
 Put slow-changing parameters first. Use `context.changed(key)` — True on the first iteration and whenever this iteration's value differs from the previous one — to skip work when an outer loop hasn't moved:
 
 ```yaml
+# sequences/power.yaml
 sweeps:
   - {temperature: [25, 85]}      # Outer (changes slowly)
   - {load: [0.1, 0.5]}           # Inner (changes fast)
@@ -179,6 +184,7 @@ def test_voltage(dmm, measure):
 `max_retries=2` allows up to two retries (three runs total); `delay` is the wait between them. On a sequence step, the same config goes under the step as a `retry:` block:
 
 ```yaml
+# sequences/power.yaml
 steps:
   - name: voltage
     test: tests/test_power.py::test_voltage

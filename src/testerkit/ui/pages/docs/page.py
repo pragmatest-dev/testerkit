@@ -6,6 +6,8 @@ from pathlib import Path
 
 from nicegui import ui
 
+from testerkit.ui.pages.docs.heading_ids import render_docs_html
+
 
 def _resolve_docs_dir() -> Path:
     """Locate the docs directory across wheel and editable installs.
@@ -479,6 +481,18 @@ def _render_sidebar_nav(section: str, current_page: str | None = None):
                     _render_link(title, slug, group_label)
 
 
+class _DocsMarkdown(ui.markdown):
+    """``ui.markdown`` whose headings get GitHub-style ids (the ids the site and GitHub use).
+
+    The ids power anchor links and the right-side TOC.
+    """
+
+    def _handle_content_change(self, content: str) -> None:
+        html = render_docs_html(content)
+        if self._props.get("innerHTML") != html:
+            self._props["innerHTML"] = html
+
+
 def _render_doc_page_content(section: str, page: str):
     """Render the content of a documentation page (without layout)."""
     md_path = DOCS_DIR / section / f"{page}.md"
@@ -495,19 +509,7 @@ def _render_doc_page_content(section: str, page: str):
         with ui.column().classes(f"docs-content p-6 {content_width}"):
             if md_path.exists():
                 content = md_path.read_text()
-                ui.markdown(
-                    content,
-                    extras=[
-                        "fenced-code-blocks",
-                        "tables",
-                        "strike",
-                        "task_list",
-                        # Adds id="..." to every heading. Powers anchor links
-                        # and the right-side TOC. Slug uses lowercase-dash
-                        # convention.
-                        "header-ids",
-                    ],
-                ).classes("prose prose-slate max-w-none")
+                _DocsMarkdown(content).classes("prose prose-slate max-w-none")
 
                 # Edit-on-GitHub footer. Links to the source on main.
                 # Source path is relative to the repo root.

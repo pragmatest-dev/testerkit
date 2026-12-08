@@ -6,7 +6,7 @@ import logging
 from collections import deque
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Protocol
 
 from nicegui import run, ui
 
@@ -403,6 +403,14 @@ async def _clear_filters(filters: _Filters, refresh: Callable[[], Awaitable[None
     await refresh()
 
 
+class _LiveBadge(Protocol):
+    """The two moves a channel's live badge makes (``LiveBadge`` and test doubles)."""
+
+    def mark_started(self) -> None: ...
+
+    def mark_closed(self) -> None: ...
+
+
 class _BadgeLifecycle:
     """Moves a channel's live badge from its ``channel.started`` / ``channel.ended`` events.
 
@@ -411,7 +419,7 @@ class _BadgeLifecycle:
     seen is a stream that was already live when the page opened: it closes the badge.
     """
 
-    def __init__(self, channel_id: str, badge: Any) -> None:
+    def __init__(self, channel_id: str, badge: _LiveBadge) -> None:
         self._channel_id = channel_id
         self._badge = badge
         self._last_started = ""

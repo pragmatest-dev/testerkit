@@ -4,6 +4,7 @@
 
 ## Function signature
 
+<!-- skip: next "pseudo-code: arguments elided or a bare signature" -->
 ```python
 from testerkit import connect
 

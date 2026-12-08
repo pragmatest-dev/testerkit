@@ -123,6 +123,7 @@ Set `mock: true` on the instrument in station YAML and list method return values
 `mock_config:`; run with `--mock-instruments` to force mock mode for every instrument:
 
 ```yaml
+# stations/bench_1.yaml
 instruments:
   dmm:
     type: dmm
@@ -268,7 +269,7 @@ A measurement row records `instrument_role` (and `instrument_channel` when the c
 An instrument asset records one physical unit's serial number and calibration. The unit's manufacturer and model live in its definition, not in the asset:
 
 ```yaml
-# assets/keysight_34461a_MY12345678.yaml   (any file name works)
+# assets/keysight_34461a_MY12345678.yaml — any file name works
 instrument: keysight_34461a        # the instrument definition this unit is a copy of
 serial_number: "MY12345678"        # quoted: a serial is text
 cal_last: 2024-06-15
