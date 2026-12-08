@@ -593,11 +593,24 @@ def load_project_data_dir(project_root: Path) -> Path | None:
     Raises:
         ConfigError: ``testerkit.yaml`` itself does not load.
     """
+    data_dir = load_project_file(project_root).data_dir
+    return project_root / data_dir if data_dir else None
+
+
+def load_project_file(project_root: Path) -> ProjectConfig:
+    """``testerkit.yaml`` of a project root read alone: no ``profiles/`` folder, no stations,
+    no parts. A default ``ProjectConfig(name="testerkit")`` when the file is absent.
+
+    Use it for settings that must not depend on anything else in the project loading
+    (``server.url``, ``files.backend``, ``data_dir``, ``default_station``, retention).
+
+    Raises:
+        ConfigError: ``testerkit.yaml`` itself does not load.
+    """
     path = project_root / "testerkit.yaml"
     if not path.exists():
-        return None
-    data_dir = _validate_yaml_file(ProjectConfig, path).data_dir
-    return project_root / data_dir if data_dir else None
+        return ProjectConfig(name="testerkit")
+    return _validate_yaml_file(ProjectConfig, path)
 
 
 def load_profile(path: Path) -> ProfileConfig:

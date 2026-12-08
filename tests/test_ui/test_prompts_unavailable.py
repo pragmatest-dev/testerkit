@@ -3,8 +3,11 @@
 
 from __future__ import annotations
 
+import threading
+import time
 import uuid
 from pathlib import Path
+from typing import Any
 
 import pytest
 from nicegui import ui
@@ -32,20 +35,31 @@ def broken_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return tmp_path
 
 
+def _failure_message() -> str:
+    """The reason the subscription could not open, once its background attempt has failed (the
+    read itself never waits for the attempt)."""
+
+    def probe() -> str | None:
+        try:
+            get_open_dialogs()
+        except PromptsUnavailableError as exc:
+            return str(exc)
+        return None
+
+    return wait_until(probe, timeout=60, what="the failed attempt to be reported")
+
+
 def test_a_project_that_cannot_be_read_is_an_error_not_another_data_folder(
     broken_project: Path,
 ) -> None:
-    with pytest.raises(PromptsUnavailableError) as raised:
-        get_open_dialogs()
-    assert str(raised.value), "the message says why"
+    assert _failure_message(), "the message says why"
     assert dialogs_module._watched is None, "nothing was cached"
 
 
 def test_a_failed_attempt_is_tried_again_so_a_fixed_project_recovers(
     broken_project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    with pytest.raises(PromptsUnavailableError):
-        get_open_dialogs()
+    _failure_message()
     # Within the pause the failure is answered without reading the project again.
     monkeypatch.setattr(dialogs_module, "served_project_root", lambda: Path("/nowhere"))
     with pytest.raises(PromptsUnavailableError):
@@ -53,7 +67,36 @@ def test_a_failed_attempt_is_tried_again_so_a_fixed_project_recovers(
     # After the pause, and with the project readable, the subscription opens.
     monkeypatch.setattr(dialogs_module, "_RETRY_SECONDS", 0.0)
     monkeypatch.setattr(dialogs_module, "served_project_root", lambda: REPO_ROOT)
-    assert get_open_dialogs() is not None
+    wait_until(
+        lambda: (get_open_dialogs(), dialogs_module._watched is not None)[1] or None,
+        timeout=60,
+        what="the subscription to open",
+    )
+
+
+def test_opening_the_subscription_never_blocks_the_caller(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The bell reads on the UI's event loop: the daemon start and the open-questions query
+    run in the background, and the read answers at once with no questions."""
+    release = threading.Event()
+    real = dialogs_module.watch_open_dialogs
+
+    def slow(store: EventStore) -> Any:
+        release.wait(30)
+        return real(store)
+
+    monkeypatch.setattr(dialogs_module, "watch_open_dialogs", slow)
+    started = time.monotonic()
+    assert get_open_dialogs() == []
+    assert get_open_dialogs() == []  # a second read does not start a second attempt
+    assert time.monotonic() - started < 1.0
+    release.set()
+    wait_until(
+        lambda: dialogs_module._watched is not None or None,
+        timeout=60,
+        what="the subscription to open",
+    )
 
 
 def test_a_broken_profile_does_not_move_the_data_folder(tmp_path: Path) -> None:

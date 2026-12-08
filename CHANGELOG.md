@@ -95,6 +95,37 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- The prompt bell (`testerkit serve`) starts from ONE open-questions query against the events
+  index (a `dialog.opened` with no `dialog.responded` whose run and session have not ended; Y218
+  (130)), then follows only the events that arrive after it: it no longer replays the project's
+  whole history of dialog, run-end and session-end events into the server, and what it holds
+  follows the open questions, not the project's age. `GET /api/dialogs`, `testerkit_dialogs` and
+  `testerkit dialogs` read the same single query (`EventStore.open_dialog_events`). The server
+  opens the subscription in the background, so a page build never waits on the events daemon;
+  the bell shows no questions for the moment it takes.
+- A multi-site launch id reports its site runs rolled up (Y218 (131)): `running` while any
+  site's run runs, `ended` once all have, the most severe site outcome, and a short per-site
+  `message` such as `3 sites: 2 passed, 1 failed`, from the stored site runs of the launch's
+  session. It applies to `/api/active`, `GET /api/runs/{id}/status`, `testerkit_run_status`, the
+  launch stream and the live page, and never reads "launch ended before a run started" when
+  site runs exist. The launch stream sends `complete` only when the run has ended (a launch
+  whose process died before the run recorded its end keeps reporting progress until the runs
+  daemon's sweep ends it). `/api/active` asks the event log only about runs not yet ended, keeps
+  the 50 most recent ended launches, and answers from what the launcher knows for a run whose
+  record cannot be read.
+- When another answerer takes one of several questions open at one terminal, the terminal prints
+  the notice and shows a question still open again (`Still waiting: ...`); typing is discarded
+  until that re-show (Y218 (132)). A `UnansweredInCIError` is built with the field `prompt`
+  (keyword-only `field`, `problem`, `fix`; the prompt's message is in `problem`), and pytest's
+  "Interrupted:" line for a run a prompt stopped gives the prompt's own reason (an operator
+  Stop, a timeout, or a CI prompt nobody can answer).
+- (breaking) The live runs wire version (`POST /ingest/live/runs/{run_id}`) goes from 1 to 2:
+  its document columns changed since v0.6.0, so a v0.6.x bench and a 0.7 server (or the reverse)
+  must be upgraded together (Y218 (133)). On the server's `422 unsupported live wire version N`
+  the forwarder stops retrying that route (runs, events, channels and files alike), logs ONE
+  error naming the wire version it speaks and that one side must be upgraded, keeps what it has
+  queued, and asks again every 5 minutes, resuming once the versions match. The Python surface
+  `testerkit.data.live_channels.Key` is replaced by `StreamId`.
 - A `channel://` link to a sample written before wiring that matches several streams reports
   "this link predates wiring and matches N streams", where N counts the streams of the name (not the
   rows at the offset), and the artifact viewer offers the whole channel's link; the ref endpoint
@@ -107,7 +138,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
   folder, and a `testerkit.yaml` that does not load is an error, not a silent fallback. With no
   project found, or one that names no `data_dir:`, the global per-user folder still applies. When
   the project cannot be read the header bell says "Prompts unavailable: <error>" and tries again
-  after a short pause, so a fixed file recovers without a restart. A `testerkit.yaml` that does not load is one error
+  after a short pause, so a file fixed while the server runs recovers without a restart. A `testerkit.yaml` that does not load is one error
   shape everywhere: the CLI prints it and exits 1, an MCP tool or HTTP route answers the 422
   problem, and a page shows the error card naming the file, the problem and the fix (the live
   updates of an open page are skipped with a log line). `server.url`, `files.backend`, the
@@ -393,8 +424,8 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
     `prompt:` step takes `level: run`.
   - The auto-answer switch (`--auto-confirm`, `TESTERKIT_AUTO_CONFIRM`) sets `test_phase` to
     `development` at run start. A prompt has no default timeout; only `timeout_seconds` ends it.
-  - A call step takes only `name`, `description`, `on_fail`, `requires`, `params`, `sweeps` and
-    `roles`; its `on_fail` is `continue`, `stop` or `propagate` (the default). `{param:}` is
+  - A call step takes only `name`, `description`, `on_fail`, `skip`, `requires`, `params`, `sweeps`
+    and `roles`; its `on_fail` is `continue` or `stop` (`propagate` is an error). `{param:}` is
     accepted in limit `low`, `high`, `nominal` and `characteristic:`. A sequence may declare
     `roles:` and carry a `description:`; a step's `roles:` re-point reaches every request for the
     role in that step. `requires:` is met only by PASSED or DONE. A name may be in both `params:`
@@ -543,10 +574,10 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
   the channels daemon's batch fan-out (`ChannelClient.on_channel_batch("*")`), live from now, with
   no new events, fields or polling. Samples go out as columnar chunks under their local column
   names (`sample_offset`, `received_at`, `sampled_at`, `value`, `source_method`, `unit`,
-  `sample_interval`); a `sample_offset` jump within a channel and session (the daemon's lossy
-  fan-out) is sent as a gap; each `(channel, session)` first sends a descriptor read from the
-  channel registry (`value_type`, `unit`, `hostname`, `instrument_role`, `resource`,
-  `attributes`). Every sample carries a session: rows without one are logged and skipped.
+  `sample_interval`); a `sample_offset` jump within a stream (the daemon's lossy
+  fan-out) is sent as a gap; each stream (`(channel, session, wiring)`) first sends a descriptor read
+  from the channel registry (`value_type`, `unit`, `hostname`, `instrument_role`,
+  `instrument_resource_name`, `attributes`). Every sample carries a session: rows without one are logged and skipped.
   Updates go out when produced and coalesce while a request is in flight. Tunables
   `--live-channels-linger-ms`, `--live-channels-max-in-flight`, `--live-channels-max-writes`,
   `--live-channels-chunk-max-bytes`, `--live-channels-max-buffer-bytes`,
@@ -567,7 +598,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
   feed of files while the bench produces them (`POST /ingest/live/files`), from signals the
   bench already emits, with no new events and no polling. Every file is keyed by its `uri`
   (the local catalog key) and entries carry the local catalog columns under their local names
-  (`size_bytes`, `extension`, `instrument_role`, `resource`, `attributes`, ...). Each catalog
+  (`size_bytes`, `extension`, `instrument_role`, `instrument_resource_name`, `attributes`, ...). Each catalog
   row the files daemon commits becomes an `on_bench` entry; a streaming file is keyed by the
   uri that rides every frame: a `streaming` entry from its first frame (`file.started` adds
   `name`/`format`), tail chunks carrying only the new bytes (progress-only for tdms/h5), gaps
@@ -600,7 +631,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
   page no longer forces `production` when no Phase is picked, and shows a "development hidden"
   chip when the rule hid development. `testerkit metrics pareto --phase all` now works for the
   Part and Step lenses (it matched no runs before).
-- Read models: the `measurements_catalog` and `inputs_measurements_catalog` identity grows from step and name to step, name, characteristic ID and pin (`measurements_catalog` rows gain `characteristic_id` and `uut_pin`; `inputs_measurements_catalog` rows gain `step_path`, `characteristic_id` and `uut_pin`). Both fingerprints move, so a server that keys catalog collections by fingerprint writes new collections and flips its pointer. Every other read model's fingerprint is unchanged.
+- Read models: the `measurements_catalog` and `inputs_measurements_catalog` identity grows from step and name to step, name, characteristic and pin (`measurements_catalog` rows gain `characteristic` and `uut_pin`; `inputs_measurements_catalog` rows gain `step_path`, `characteristic` and `uut_pin`). Both fingerprints move, so a server that keys catalog collections by fingerprint writes new collections and flips its pointer. Every other read model's fingerprint is unchanged.
 - Live runs: each push of a run with many collected-but-not-yet-run vectors (a long sweep, or a
   run with `-k`/`-m` deselecting most of it) now costs much less. The rows for items that have
   not run are projected once and reused instead of rebuilt on every push, only one step doc per
@@ -634,7 +665,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
   `FileRecord` gains a required `created_at` field.
 - The `/ingest/files` multipart `meta` now carries the local files-catalog columns under their
   local names (`uri`, `name`, `session_id`, `run_id`, `mime`, `extension`, `size_bytes`,
-  `instrument_role`, `resource`, `attributes`, `schema_version`, `created_at`). The invented `step_path` and the
+  `instrument_role`, `instrument_resource_name`, `attributes`, `schema_version`, `created_at`). The invented `step_path` and the
   `sidecar` copy are gone.
 
 - Live run updates are sent as soon as they happen. The 1 s / 5 s watched-unwatched

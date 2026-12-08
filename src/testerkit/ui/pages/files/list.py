@@ -19,10 +19,11 @@ from testerkit.ui.shared.components import (
     page_header,
     page_layout,
     push_url_state,
+    render_definition_error,
     render_no_data_card,
     session_filter_banner,
 )
-from testerkit.ui.shared.event_binding import ui_subscribe
+from testerkit.ui.shared.event_binding import ui_subscribe, unsubscribe_when_page_closes
 from testerkit.ui.shared.layout import create_layout
 from testerkit.ui.shared.services import files_dir_exists, list_recent_files
 
@@ -168,7 +169,11 @@ def files_page(
     # Walk once; filters apply in-memory against this snapshot. A
     # Refresh button re-walks the disk so newly-written artifacts
     # appear without a page reload.
-    all_entries = list_recent_files(limit=_LIST_LIMIT)
+    try:
+        all_entries = list_recent_files(limit=_LIST_LIMIT)
+    except ConfigError as exc:
+        render_definition_error(exc)  # testerkit.yaml does not load: the card names why
+        return
     mime_options = _mime_options_from_entries(all_entries)
     initial_mime = mime if mime in mime_options else ""
 
@@ -203,8 +208,10 @@ def files_page(
         # ○ done once it closes (catalog); the false-positive flood is the bug
         # to avoid here. (Same replay trap as the channel badge.)
         _since = datetime.now(UTC)
-        ui_subscribe(_event_store, _on_stream_started, event_type="file.started", since=_since)
-        ui_subscribe(_event_store, _on_stream_ended, event_type="file.ended", since=_since)
+        unsubscribe_when_page_closes(
+            ui_subscribe(_event_store, _on_stream_started, event_type="file.started", since=_since),
+            ui_subscribe(_event_store, _on_stream_ended, event_type="file.ended", since=_since),
+        )
     except (ConfigError, OSError, RuntimeError):
         pass
 

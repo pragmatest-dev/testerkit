@@ -2619,7 +2619,7 @@ def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
             ):
                 # The operator stopped the run at a prompt: finish this step, run teardown,
                 # start nothing else.
-                item.session.shouldstop = "the operator stopped the run at a prompt"
+                item.session.shouldstop = _prompt_stop_reason(outcome_obj.excinfo[1])
         finally:
             if outer_vec is not None:
                 logger_inst.end_outer_vector(outer_vec)
@@ -2666,6 +2666,17 @@ def _escalate_step_and_run(logger_inst: Any, step: Any, new_outcome: Outcome) ->
         step.outcome = escalate_outcome(step.outcome, new_outcome)
     else:
         logger_inst.record_external_outcome(new_outcome)
+
+
+def _prompt_stop_reason(exc: BaseException) -> str:
+    """pytest's "Interrupted:" text for a run a prompt stopped: why, in the prompt's own
+    words (an operator Stop, a timeout, a CI prompt nobody can answer)."""
+    reason = (exception_message(exc) or "").splitlines()
+    return (
+        f"the run was stopped at a prompt: {reason[0]}"
+        if reason
+        else "the run was stopped at a prompt"
+    )
 
 
 def _stated_reason(exc: BaseException) -> str | None:
@@ -2796,7 +2807,7 @@ def pytest_runtest_makereport(item: pytest.Item, call: Any) -> Iterator[None]:
     if stopped:
         new_outcome = Outcome.TERMINATED
         logger_inst.record_run_message(exception_message(call.excinfo.value))
-        item.session.shouldstop = "the operator stopped the run at a prompt"
+        item.session.shouldstop = _prompt_stop_reason(call.excinfo.value)
     elif issubclass(exc_type, pytest.skip.Exception):
         # Setup-phase skip is a normal control-flow case (``skipif``,
         # session-scoped fixture skipping). Find the step opened for

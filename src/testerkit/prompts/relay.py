@@ -29,9 +29,6 @@ DIALOG_ANSWER_OFFERED = "dialog.answer_offered"
 RUN_ENDED = "run.ended"
 SESSION_ENDED = "session.ended"
 
-# The events that decide whether a question is open.
-_OPEN_STATE_EVENTS = (DIALOG_OPENED, DIALOG_RESPONDED, RUN_ENDED, SESSION_ENDED)
-
 
 class OpenDialog(BaseModel):
     """A question a run is waiting on, as read from the event log."""
@@ -86,8 +83,9 @@ def answer_problem(
 class OpenDialogs:
     """The open questions, reduced from dialog, run-end and session-end events.
 
-    Feed it events in any order (a replay and the live stream interleave): an event that
-    closes a question also stops a later-arriving ``DialogOpened`` from opening it.
+    Feed it events in any order until :meth:`settle` (a read and the live stream interleave):
+    an event that closes a question also stops a later-arriving ``DialogOpened`` from opening
+    it.
     """
 
     def __init__(self) -> None:
@@ -96,6 +94,7 @@ class OpenDialogs:
         self._answered: set[str] = set()
         self._ended_runs: set[str] = set()
         self._ended_sessions: set[str] = set()
+        self._ordered = False  # True once events are known to arrive in order (see settle)
 
     def apply(self, evt: dict[str, Any]) -> None:
         """Take one event; events of other types are ignored."""
@@ -105,16 +104,29 @@ class OpenDialogs:
                 self._opened(evt)
             elif kind == DIALOG_RESPONDED:
                 dialog_id = str(evt.get("dialog_id"))
-                self._answered.add(dialog_id)
+                if not self._ordered:
+                    self._answered.add(dialog_id)
                 self._open.pop(dialog_id, None)
             elif kind == RUN_ENDED and evt.get("run_id"):
                 run_id = str(evt["run_id"])
-                self._ended_runs.add(run_id)
+                if not self._ordered:
+                    self._ended_runs.add(run_id)
                 self._drop(lambda d: d.run_id == run_id)
             elif kind == SESSION_ENDED:
                 session_id = str(evt.get("session_id"))
-                self._ended_sessions.add(session_id)
+                if not self._ordered:
+                    self._ended_sessions.add(session_id)
                 self._drop(lambda d: d.session_id == session_id)
+
+    def settle(self) -> None:
+        """Forget the ids kept to order events that arrive out of order (a live answer that
+        beat the first read of what is open). Call it once that read has been applied: from
+        then on events arrive in order, so the state follows the open questions alone."""
+        with self._lock:
+            self._ordered = True
+            self._answered.clear()
+            self._ended_runs.clear()
+            self._ended_sessions.clear()
 
     def _opened(self, evt: dict[str, Any]) -> None:
         dialog_id = str(evt.get("dialog_id"))
@@ -160,51 +172,42 @@ class OpenDialogs:
 def open_dialogs(
     store: EventStore, *, session_id: str | None = None, run_id: str | None = None
 ) -> list[OpenDialog]:
-    """The questions open now in the store's project.
-
-    Questions asked and not answered are found with two ``dialog.*`` queries (filtered in SQL
-    by session or run when given); a question whose run or session has ended is closed (the
-    session reaper ends a crashed run's), checked with one single-row read per session and run
-    that still has a question waiting, so the cost follows the open questions, not the
-    history. A pure reader: every read skips flushing this process's buffered events.
+    """The questions open now in the store's project (Y218 (130)): one query against the
+    events index, :meth:`EventStore.open_dialog_events` (a ``dialog.opened`` with no
+    ``dialog.responded`` whose run and session have not ended; the session reaper ends a
+    crashed run's). What is read and held follows the open questions, not the project's age.
+    Narrowed to one session and/or run when given. A pure reader: it flushes nothing.
     """
-    narrow: dict[str, Any] = {}
-    if session_id is not None:
-        narrow["session_id"] = UUID(session_id)
-    if run_id is not None:
-        narrow["run_id"] = UUID(run_id)
     reduced = OpenDialogs()
-    for kind in (DIALOG_RESPONDED, DIALOG_OPENED):
-        for evt in store.events(event_type=kind, flush=False, **narrow):
-            reduced.apply(evt)
-    waiting = reduced.open()
-    # The run-end and session-end checks are made only for the sessions and runs that still
-    # have an unanswered question: one narrow read each, whatever the project's history.
-    for session in dict.fromkeys(d.session_id for d in waiting):
-        for evt in store.events(
-            event_type=SESSION_ENDED, session_id=UUID(session), limit=1, flush=False
-        ):
-            reduced.apply(evt)
-    for run in dict.fromkeys(d.run_id for d in waiting if d.run_id):
-        for evt in store.events(event_type=RUN_ENDED, run_id=UUID(run), limit=1, flush=False):
-            reduced.apply(evt)
+    for evt in store.open_dialog_events(
+        session_id=UUID(session_id) if session_id is not None else None,
+        run_id=UUID(run_id) if run_id is not None else None,
+    ):
+        reduced.apply(evt)
     return reduced.open()
 
 
 def watch_open_dialogs(store: EventStore) -> tuple[OpenDialogs, Callable[[], None]]:
     """Keep the open questions of the whole project current (for a long-lived process).
 
-    Returns the reduced state and the unsubscribe function. History is replayed in the
-    background, so the state fills within a moment of the call.
+    Starts from the one open-questions query (:func:`open_dialogs`), then follows only the
+    events that arrive from that moment on: no history is replayed, and the ids the reducer
+    keeps to order events are dropped once the first answer is in, so what the process holds
+    follows what is open. Returns the reduced state and the unsubscribe function. Blocks for
+    the query, so a long-lived UI process calls it off its event loop.
     """
     reduced = OpenDialogs()
-    unsubscribes = [store.on_event(reduced.apply, event_type=kind) for kind in _OPEN_STATE_EVENTS]
-
-    def stop() -> None:
-        for unsubscribe in unsubscribes:
-            unsubscribe()
-
-    return reduced, stop
+    # Follow first, then read what is open: an event between the two reaches the reducer
+    # either way, and it takes events in any order.
+    unsubscribe = store.on_event(reduced.apply, replay="none")
+    try:
+        for evt in store.open_dialog_events():
+            reduced.apply(evt)
+    except BaseException:
+        unsubscribe()
+        raise
+    reduced.settle()
+    return reduced, unsubscribe
 
 
 def offer_answer(

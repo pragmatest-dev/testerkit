@@ -204,14 +204,11 @@ def resolve_server_url(explicit: str | None = None) -> str | None:
     # Project testerkit.yaml `server.url` — same ancestor-walk lookup
     # resolve_data_dir() uses for `data_dir`, deliberately lazy-imported to
     # avoid a module-load cycle with testerkit.connect (see resolve_data_dir).
-    try:
-        from testerkit.connect import _find_project_config
+    from testerkit.connect import _find_project_config
 
-        found = _find_project_config()
-        if found and found[1].server.url:
-            return found[1].server.url
-    except (ImportError, AttributeError, FileNotFoundError):
-        pass
+    found = _find_project_config()
+    if found and found[1].server.url:
+        return found[1].server.url
 
     from testerkit.store import load_global_config
 

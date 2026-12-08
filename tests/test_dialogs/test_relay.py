@@ -3,6 +3,7 @@ and the asking run as sole judge of the offers made to it."""
 
 from __future__ import annotations
 
+import contextvars
 import os
 import queue
 import select
@@ -23,7 +24,14 @@ from testerkit.api.app import create_api_router
 from testerkit.api.models import DialogRespondRequest
 from testerkit.cli import main
 from testerkit.data.event_store import EventStore
-from testerkit.data.events import DialogAnswer, DialogAnswerOffered, DialogOpened, DialogResponded
+from testerkit.data.events import (
+    DialogAnswer,
+    DialogAnswerOffered,
+    DialogOpened,
+    DialogResponded,
+    RunEnded,
+    SessionEnded,
+)
 from testerkit.execution._state import (
     set_current_site_index,
     set_current_site_name,
@@ -41,7 +49,7 @@ from testerkit.prompts.core import (
     set_agent_answers_allowed,
     set_terminal_scope,
 )
-from testerkit.prompts.relay import OpenDialogs
+from testerkit.prompts.relay import OpenDialogs, open_dialogs, watch_open_dialogs
 from tests.polling import wait_until
 
 
@@ -426,6 +434,7 @@ def test_from_the_moment_another_answerer_takes_a_question_typing_is_discarded(
         terminal.type("typed-after-the-take\n")
         assert _stays(lambda: not _typed_lines(keyboard)), "the line was queued"
         assert keyboard._thread is not None  # the reader was running, and dropped it
+        assert not select.select([sys.stdin], [], [], 0)[0], "the reader never read the line"
     finally:
         keyboard.close(opened)
 
@@ -447,19 +456,68 @@ def test_lines_typed_after_a_taken_question_never_answer_the_next_prompt(
     )
 
 
-def test_a_taken_question_with_another_still_open_discards_nothing(
-    relay: Any, terminal: Any
+def test_a_taken_question_with_another_still_open_discards_typing_until_that_one_shows_again(
+    relay: Any, terminal: Any, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """With two prompts open its lines may belong to the other one: they are kept."""
+    """Y218 (132): the still-open question is "the next prompt appearing". Lines typed from the
+    take until its re-show are discarded; the re-show says it is still waiting."""
     keyboard = _keyboard_for(sys.stdin)
     first, second = keyboard.open(), keyboard.open()
     try:
         keyboard.taken_elsewhere()
+        terminal.type("meant-for-the-taken-question\n")
+        assert _stays(lambda: not _typed_lines(keyboard)), "the line was queued"
+        keyboard._show_again("Second?")
+        assert "still waiting: second?" in capsys.readouterr().out.lower()
         terminal.type("for-the-other-prompt\n")
         wait_until(lambda: _typed_lines(keyboard) or None, what="the line to be queued")
+        assert [text for _, text in _typed_lines(keyboard)] == ["for-the-other-prompt"]
     finally:
         keyboard.close(first)
         keyboard.close(second)
+
+
+def test_with_two_questions_open_one_taken_elsewhere_the_other_shows_itself_again(
+    relay: Any, terminal: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Y218 (132) end to end: two prompts ask at one keyboard; another answerer takes the
+    first. The terminal says so, shows the second as still waiting, and what is typed after
+    that answers the second."""
+    answers: dict[str, Any] = {}
+
+    def ask_in_thread(message: str) -> threading.Thread:
+        context = contextvars.copy_context()
+
+        def run() -> None:
+            config = PromptConfig(message=message, prompt_type="text", timeout_seconds=30)
+            answers[message] = context.run(ask, config)
+
+        thread = threading.Thread(target=run, daemon=True)
+        thread.start()
+        return thread
+
+    first_thread = ask_in_thread("First?")
+    wait_until(lambda: len(_emitted(relay.scope, DialogOpened)) == 1 or None, what="first asked")
+    second_thread = ask_in_thread("Second?")
+    wait_until(lambda: len(_emitted(relay.scope, DialogOpened)) == 2 or None, what="second asked")
+    first_id = next(
+        e.dialog_id for e in _emitted(relay.scope, DialogOpened) if e.message == "First?"
+    )
+    relay.store.offer(first_id, DialogAnswer(value="from-ui"))
+    first_thread.join(10)
+    assert answers == {"First?": "from-ui"}
+    output = ""
+
+    def shown() -> str | None:
+        nonlocal output
+        output += capsys.readouterr().out
+        return output if "still waiting: second?" in output.lower() else None
+
+    wait_until(shown, what="the second question to show itself again")
+    assert output.lower().count("answered elsewhere") == 1
+    terminal.type("for-the-second\n")
+    second_thread.join(10)
+    assert answers == {"First?": "from-ui", "Second?": "for-the-second"}
 
 
 def test_a_question_the_keyboard_answered_keeps_the_lines_typed_ahead(
@@ -544,6 +602,121 @@ def test_a_run_end_that_arrives_first_still_closes_the_question() -> None:
     state.apply(_event("run.ended", run_id=run, session_id=session))
     state.apply(_opened(dialog, session, run))
     assert state.open() == []
+
+
+def _old_question(store: EventStore, *, closed_by: Literal["answer", "run", "session"]) -> None:
+    """A question in the project's history that is no longer open."""
+    session, run, dialog_id = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    store.emit(
+        DialogOpened(
+            session_id=session,
+            run_id=run,
+            dialog_id=dialog_id,
+            dialog_type="confirm",
+            title="Old",
+            message="Old question",
+        )
+    )
+    if closed_by == "answer":
+        store.emit(
+            DialogResponded(
+                session_id=session,
+                run_id=run,
+                dialog_id=dialog_id,
+                dialog_type="confirm",
+                response_type="answered",
+                duration_seconds=0.0,
+            )
+        )
+    elif closed_by == "run":
+        store.emit(RunEnded(session_id=session, run_id=run, outcome="passed"))
+    else:
+        store.emit(SessionEnded(session_id=session))
+
+
+def test_the_bell_starts_from_what_is_open_and_follows_only_what_comes_after(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Y218 (130): the real subscription (no stub) against the project's event log, under a
+    history of many ended questions, runs and sessions: one open-questions query, no replay of
+    that history, nothing kept for it, and the open question (and only it) is shown."""
+    store = EventStore.get_shared()
+    for kind in ("answer", "run", "session"):
+        for _ in range(60):
+            _old_question(store, closed_by=kind)  # type: ignore[arg-type]
+    session, dialog_id = uuid.uuid4(), uuid.uuid4()
+    store.emit(
+        DialogOpened(
+            session_id=session,
+            dialog_id=dialog_id,
+            dialog_type="confirm",
+            title="Open",
+            message="Cover closed?",
+        )
+    )
+    store.flush()
+    queries: list[str] = []
+    real_query = store._flight_query
+
+    def counted(sql: str) -> Any:
+        queries.append(sql)
+        return real_query(sql)
+
+    def forbidden(**_: Any) -> Any:
+        raise AssertionError("the bell replayed the event log")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(store, "_flight_query", counted)
+        patched.setattr(store, "events", forbidden)
+        reduced, stop = watch_open_dialogs(store)
+    try:
+        # The event cursor, and ONE open-questions query: the count does not follow history.
+        assert len(queries) <= 2, queries
+        assert [d.id for d in reduced.open(session_id=str(session))] == [dialog_id]
+        assert not any(d.title == "Old" for d in reduced.open())
+        # Nothing is kept for the history (the reducer holds only what is open).
+        assert not (reduced._answered or reduced._ended_runs or reduced._ended_sessions)
+        # From then on it follows the live stream.
+        _close_in_project_log(store, session, dialog_id)
+        wait_until(
+            lambda: not reduced.open(session_id=str(session)) or None,
+            timeout=30,
+            what="the answer to reach the bell",
+        )
+        assert not (reduced._answered or reduced._ended_runs or reduced._ended_sessions)
+    finally:
+        stop()
+        _close_in_project_log(store, session, dialog_id)
+
+
+def test_open_dialogs_is_that_one_query_and_agrees_with_the_bell() -> None:
+    store = EventStore.get_shared()
+    _old_question(store, closed_by="run")
+    session, dialog_id = uuid.uuid4(), uuid.uuid4()
+    store.emit(
+        DialogOpened(
+            session_id=session,
+            dialog_id=dialog_id,
+            dialog_type="confirm",
+            title="Open",
+            message="Ready?",
+        )
+    )
+    store.flush()
+    try:
+        wait_until(
+            lambda: open_dialogs(store, session_id=str(session)) or None,
+            timeout=30,
+            what="the question to be indexed",
+        )
+        reduced, stop = watch_open_dialogs(store)
+        try:
+            assert [d.id for d in open_dialogs(store, session_id=str(session))] == [dialog_id]
+            assert [d.id for d in reduced.open(session_id=str(session))] == [dialog_id]
+        finally:
+            stop()
+    finally:
+        _close_in_project_log(store, session, dialog_id)
 
 
 def test_the_http_routes_list_get_refuse_and_offer() -> None:

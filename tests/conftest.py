@@ -209,6 +209,17 @@ def use_project_root() -> Iterator[Callable[[Path | None], None]]:
 
 
 @pytest.fixture(autouse=True)
+def _keep_main_module() -> Iterator[None]:
+    """NiceGUI's user simulation runs a page entry file as ``__main__`` and drops the module
+    when it ends; a later test that starts a spawned process (multiprocessing) then fails with
+    ``KeyError: '__main__'``. Put it back."""
+    main = sys.modules.get("__main__")
+    yield
+    if main is not None:
+        sys.modules["__main__"] = main
+
+
+@pytest.fixture(autouse=True)
 def _reset_filestore_singleton():
     """Clear the process-wide ``get_filestore()`` singleton after each test.
 

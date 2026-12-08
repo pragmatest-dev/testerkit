@@ -19,7 +19,7 @@ SERVER-side by per-stream offset high-water mark (events by writer ``event_offse
 channels by ``sample_offset``): the server keeps only rows above what it already holds, so
 a resend or a re-chunked batch lands each row once. The one rule the bench owes it is to
 send each stream's rows in ascending offset order and never skip ahead. A channel batch's
-``rel_path`` is a range name (``{date}/{channel}_{session8}_{lo}-{hi}.arrow``); only
+``rel_path`` is a range name (``{date}/{channel}[~{wiring}]_{session8}_{lo}-{hi}.arrow``); only
 pre-offset segments (null ``sample_offset``) are sent one file per POST under their real
 ``rel_path``. File blobs dedup server-side by URI.
 
@@ -51,6 +51,7 @@ import json
 import logging
 import os
 import queue
+import re
 import tempfile
 import threading
 import time
@@ -82,6 +83,7 @@ from testerkit.data.live_channels import (
 )
 from testerkit.data.live_channels import (
     LIVE_CHANNELS_PATH,
+    LIVE_CHANNELS_WIRE_VERSION,
     ChannelsOutbox,
     LiveChannelDescriptor,
     LiveChannelsPush,
@@ -95,6 +97,7 @@ from testerkit.data.live_channels import MAX_DOCS_PER_PUSH as LIVE_CHANNELS_MAX_
 from testerkit.data.live_events import (
     DEFAULT_MAX_BUFFER,
     LIVE_EVENTS_PATH,
+    LIVE_EVENTS_WIRE_VERSION,
     EventsOutbox,
     LiveEventsPush,
     LiveEventsResponse,
@@ -104,6 +107,7 @@ from testerkit.data.live_events import MAX_BODY_BYTES as LIVE_EVENTS_MAX_BODY_BY
 from testerkit.data.live_events import MAX_EVENTS_PER_PUSH as LIVE_EVENTS_MAX_PER_PUSH
 from testerkit.data.live_files import (
     LIVE_FILES_PATH,
+    LIVE_FILES_WIRE_VERSION,
     MAX_CHUNK_BYTES,
     MAX_DOCS_PER_PUSH,
     FilesOutbox,
@@ -118,6 +122,7 @@ from testerkit.data.live_files import MAX_BODY_BYTES as LIVE_FILES_MAX_BODY_BYTE
 from testerkit.data.live_projection import LiveRunProjection, PartitionedAccumulator
 from testerkit.data.live_rows import (
     DEFAULT_VECTOR_BUCKET_WIDTH,
+    LIVE_WIRE_VERSION,
     MAX_BODY_BYTES,
     MAX_WRITES_PER_PUSH,
     LivePush,
@@ -229,7 +234,7 @@ def _save_cursor(path: Path, cursor: dict[str, int]) -> None:
 
 
 class ChannelsCursor(BaseModel):
-    """The channels forward cursor: per stream (``{date}/{channel}_{session8}``), the
+    """The channels forward cursor: per stream (``{date}/{channel}[~{wiring}]_{session8}``), the
     highest local segment sequence number already accepted by the server. A stream absent
     from the map starts from the first file."""
 
@@ -1202,6 +1207,58 @@ def _forward_all_once(  # noqa: PLR0913
 _LIVE_ATTACH_RETRY_S = 5.0
 _LIVE_RETRY_S = 1.0  # first retry gap after a failed / stale push; doubles per failure
 _LIVE_RETRY_MAX_S = 30.0
+# A route the server refused for its wire version is asked again this seldom: nothing changes
+# until one side is upgraded, and what it holds stays queued meanwhile.
+_LIVE_WIRE_RETRY_S = 300.0
+_WIRE_REFUSAL = re.compile(r"unsupported live (?:wire|doc) version")
+
+
+class _WireGate:
+    """One live route's answer to "does the server speak my wire version" (Y218 (133)).
+
+    The server refuses a push whose version it does not take with a 422 whose detail reads
+    ``unsupported live wire version N`` (``N`` is the version sent). :meth:`refused` recognises
+    it, logs ONE clear error per episode, and tells the pusher to wait
+    :data:`_LIVE_WIRE_RETRY_S` instead of backing off by seconds; the pusher keeps its queued
+    data, and the first push the server accepts (:meth:`accepted`) ends the episode.
+    """
+
+    def __init__(self, route: str, version: int) -> None:
+        self._route = route
+        self._version = version
+        self._refused = False
+
+    def refused(self, exc: BaseException) -> bool:
+        """Whether *exc* is the server refusing this route's wire version."""
+        if not isinstance(exc, urllib.error.HTTPError) or exc.code != 422:
+            return False
+        try:
+            detail = exc.read().decode("utf-8", "replace")
+        except Exception:  # noqa: BLE001 - an unreadable body is not a version refusal
+            return False
+        if not _WIRE_REFUSAL.search(detail):
+            return False
+        if not self._refused:
+            self._refused = True
+            log.error(
+                "live %s: the server refused wire version %d (this testerkit speaks version "
+                "%d; the server answered %r). Bench and server speak different versions: "
+                "upgrade whichever is older. The queued data is kept and sending resumes "
+                "once the versions match (asked again every %d s).",
+                self._route,
+                self._version,
+                self._version,
+                detail.strip(),
+                int(_LIVE_WIRE_RETRY_S),
+            )
+        return True
+
+    def accepted(self) -> None:
+        """The server took a push: versions match."""
+        if self._refused:
+            self._refused = False
+            log.warning("live %s: wire versions match again; sending resumed", self._route)
+
 
 _LIVE_LINGER_MS_ENV = "TESTERKIT_LIVE_LINGER_MS"
 _LIVE_MAX_IN_FLIGHT_ENV = "TESTERKIT_LIVE_MAX_IN_FLIGHT"
@@ -1419,6 +1476,7 @@ class LivePusher:
                 self._settings.max_in_flight,
             )
         self.stats = LiveStats()
+        self._wire = _WireGate("runs", LIVE_WIRE_VERSION)
         self._clock = clock
         self._perf = perf
         self._wall_ns = wall_ns
@@ -1524,9 +1582,13 @@ class LivePusher:
                 deadlines.append(max(gate, run.last_ack + self._settings.keepalive_after_s))
         return min(deadlines) if deadlines else None
 
-    def _fail(self, run: _LiveRun, now: float) -> None:
+    def _fail(self, run: _LiveRun, now: float, *, wire_refused: bool = False) -> None:
         run.fail_streak += 1
-        run.retry_at = now + min(_LIVE_RETRY_S * 2 ** (run.fail_streak - 1), _LIVE_RETRY_MAX_S)
+        run.retry_at = now + (
+            _LIVE_WIRE_RETRY_S
+            if wire_refused
+            else min(_LIVE_RETRY_S * 2 ** (run.fail_streak - 1), _LIVE_RETRY_MAX_S)
+        )
         run.pending = True
         run.dirty_since = now
 
@@ -1574,11 +1636,14 @@ class LivePusher:
             try:
                 resp = self._post(push)
             except Exception as exc:  # noqa: BLE001 — drop: the next push carries current state
-                log.debug("live: push for %s dropped: %s", run_id, exc)
+                refused = self._wire.refused(exc)
+                if not refused:
+                    log.debug("live: push for %s dropped: %s", run_id, exc)
                 self.stats.failures += 1
                 self._changes[run_id] = self._changes.get(run_id, 0) + changes
-                self._fail(run, self._clock())
+                self._fail(run, self._clock(), wire_refused=refused)
                 return
+            self._wire.accepted()
             send_s = self._perf() - sent_at
             docs = len(push.upserts) + len(push.deletes) + (push.header is not None)
             log.debug(
@@ -1936,6 +2001,7 @@ class FilesLivePusher:
         self._pending_since: float | None = None
         self._retry_at = 0.0
         self._fail_streak = 0
+        self._wire = _WireGate("files", LIVE_FILES_WIRE_VERSION)
         self._stop = threading.Event()
         self._wake = threading.Event()
         self._thread: threading.Thread | None = None
@@ -2205,6 +2271,7 @@ class FilesLivePusher:
             except Exception as exc:  # noqa: BLE001 — live is optional; never fail forward
                 self._fail(exc)
                 return
+            self._wire.accepted()
             send_s = self._perf() - started
             log.debug(
                 "live files push entries=%d chunks=%d gaps=%d bytes=%d send_ms=%.1f "
@@ -2233,8 +2300,11 @@ class FilesLivePusher:
         self._pending_since = None
 
     def _fail(self, exc: Exception) -> None:
-        log.debug("live files: push deferred: %s", exc)
         self.stats.failures += 1
+        if self._wire.refused(exc):
+            self._retry_at = self._clock() + _LIVE_WIRE_RETRY_S
+            return
+        log.debug("live files: push deferred: %s", exc)
         self._fail_streak += 1
         self._retry_at = self._clock() + min(
             _LIVE_RETRY_S * 2 ** (self._fail_streak - 1), _LIVE_RETRY_MAX_S
@@ -2471,6 +2541,7 @@ class EventsLivePusher:
         self._pending_since: float | None = None
         self._retry_at = 0.0
         self._fail_streak = 0
+        self._wire = _WireGate("events", LIVE_EVENTS_WIRE_VERSION)
         self._stop = threading.Event()
         self._wake = threading.Event()
         self._thread: threading.Thread | None = None
@@ -2548,6 +2619,7 @@ class EventsLivePusher:
             except Exception as exc:  # noqa: BLE001 — live is optional; never fail forward
                 self._fail(exc)
                 return
+            self._wire.accepted()
             send_s = self._perf() - started
             log.debug(
                 "live events push events=%d bytes=%d send_ms=%.1f written=%d skipped=%d",
@@ -2570,8 +2642,11 @@ class EventsLivePusher:
         self._pending_since = None
 
     def _fail(self, exc: Exception) -> None:
-        log.debug("live events: push deferred: %s", exc)
         self.stats.failures += 1
+        if self._wire.refused(exc):
+            self._retry_at = self._clock() + _LIVE_WIRE_RETRY_S
+            return
+        log.debug("live events: push deferred: %s", exc)
         self._fail_streak += 1
         self._retry_at = self._clock() + min(
             _LIVE_RETRY_S * 2 ** (self._fail_streak - 1), _LIVE_RETRY_MAX_S
@@ -2843,6 +2918,7 @@ class ChannelsLivePusher:
         self._pending_since: float | None = None
         self._retry_at = 0.0
         self._fail_streak = 0
+        self._wire = _WireGate("channels", LIVE_CHANNELS_WIRE_VERSION)
         self._stop = threading.Event()
         self._wake = threading.Event()
         self._thread: threading.Thread | None = None
@@ -2897,9 +2973,11 @@ class ChannelsLivePusher:
             if not row.get("session_id"):
                 continue
             try:
-                desc = descriptor_from_registry(row)
-                desc = desc.model_copy(
-                    update={"attributes": attributes.get((desc.channel_id, desc.wiring)) or None}
+                # The attributes are keyed by the stream's wiring tag, which the descriptor
+                # computes from the row: build it once for the tag, then with its attributes.
+                stream = descriptor_from_registry(row)
+                desc = descriptor_from_registry(
+                    row, attributes.get((stream.channel_id, stream.wiring))
                 )
             except (ValueError, ValidationError) as exc:
                 log.warning("live channels: registry row skipped: %s", exc)
@@ -3022,6 +3100,7 @@ class ChannelsLivePusher:
             except Exception as exc:  # noqa: BLE001 — live is optional; never fail forward
                 self._fail(exc)
                 return
+            self._wire.accepted()
             send_s = self._perf() - started
             log.debug(
                 "live channels push channels=%d chunks=%d gaps=%d rows=%d bytes=%d "
@@ -3052,8 +3131,11 @@ class ChannelsLivePusher:
         self._pending_since = None
 
     def _fail(self, exc: Exception) -> None:
-        log.debug("live channels: push deferred: %s", exc)
         self.stats.failures += 1
+        if self._wire.refused(exc):
+            self._retry_at = self._clock() + _LIVE_WIRE_RETRY_S
+            return
+        log.debug("live channels: push deferred: %s", exc)
         self._fail_streak += 1
         self._retry_at = self._clock() + min(
             _LIVE_RETRY_S * 2 ** (self._fail_streak - 1), _LIVE_RETRY_MAX_S

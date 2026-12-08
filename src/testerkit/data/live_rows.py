@@ -36,7 +36,7 @@ from testerkit.data.read_models import (
     VectorRow,
 )
 
-LIVE_WIRE_VERSION = 1
+LIVE_WIRE_VERSION = 2
 
 STEP_BUCKET_WIDTH = 128
 """Step-scoped measurement/IO rows per ``s`` chunk doc (docs/41 §2.2)."""

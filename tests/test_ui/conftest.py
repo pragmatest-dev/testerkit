@@ -11,9 +11,11 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from pathlib import Path
+from unittest.mock import create_autospec
 
 import pytest
 
+from testerkit.data.event_store import EventStore
 from testerkit.prompts.relay import OpenDialogs
 from testerkit.ui.shared import dialogs as dialogs_module
 
@@ -38,6 +40,7 @@ def _open_dialogs(
         monkeypatch.setattr(dialogs_module, "served_project_root", lambda: REPO_ROOT)
     else:
         monkeypatch.setattr(dialogs_module, "_watched", OpenDialogs())
-        monkeypatch.setattr(dialogs_module, "_store", object())  # the log it reads: none opened
+        # the log it reads: none opened (an offer on it fails readably, not with AttributeError)
+        monkeypatch.setattr(dialogs_module, "_store", create_autospec(EventStore, instance=True))
     yield
     dialogs_module.reset_open_dialogs()

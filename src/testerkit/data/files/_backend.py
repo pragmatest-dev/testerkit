@@ -52,14 +52,11 @@ def resolve_files_backend(
         env = os.environ.get(_ENV_BACKEND)
         if env:
             return env
-        try:
-            from testerkit.connect import _find_project_config
+        from testerkit.connect import _find_project_config
 
-            found = _find_project_config()
-            if found and found[1].files.backend:
-                return found[1].files.backend
-        except (ImportError, AttributeError, FileNotFoundError):
-            pass
+        found = _find_project_config()
+        if found and found[1].files.backend:
+            return found[1].files.backend
     return files_dir.as_uri()
 
 

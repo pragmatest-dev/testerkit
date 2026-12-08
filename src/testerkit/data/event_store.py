@@ -448,6 +448,39 @@ class EventStore:
 
         return [_parse_event_row(row) for row in rows]
 
+    def open_dialog_events(
+        self, *, session_id: UUID | None = None, run_id: UUID | None = None
+    ) -> list[dict]:
+        """The ``dialog.opened`` events of the questions open now, from ONE query.
+
+        A question is open while its ``dialog.opened`` has no ``dialog.responded`` and neither
+        its run nor its session has ended. The index answers it in place, so what crosses the
+        wire (and what the caller holds) is the open questions, whatever the project's age.
+        Narrowed to one session and/or run when given. A pure reader: this process's buffered
+        events are not flushed first.
+        """
+        narrow = ""
+        if session_id is not None:
+            narrow += f" AND o.session_id = '{_sql_escape(str(session_id))}'"
+        if run_id is not None:
+            narrow += f" AND o.run_id = '{_sql_escape(str(run_id))}'"
+        rows = self._flight_query(f"""
+            SELECT o.id, o.event_type, o.event_number, o.occurred_at, o.received_at,
+                   o.session_id, o.run_id, o.writer_key, o.event_offset, o.json
+            FROM events o
+            WHERE o.event_type = 'dialog.opened'{narrow}
+              AND NOT EXISTS (
+                  SELECT 1 FROM events r
+                  WHERE r.event_type = 'dialog.responded' AND r.dialog_id = o.dialog_id)
+              AND (o.run_id IS NULL OR NOT EXISTS (
+                  SELECT 1 FROM events e WHERE e.event_type = 'run.ended' AND e.run_id = o.run_id))
+              AND NOT EXISTS (
+                  SELECT 1 FROM events s
+                  WHERE s.event_type = 'session.ended' AND s.session_id = o.session_id)
+            ORDER BY o.received_at ASC, o.event_number ASC
+        """)
+        return [_parse_event_row(row) for row in rows]
+
     def _latest_rows(self, projection: str, conditions: list[str], limit: int) -> list[dict]:
         """The ``limit`` most recent rows matching ``conditions``, oldest first.
 

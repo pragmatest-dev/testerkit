@@ -541,3 +541,9 @@ def test_in_ci_a_prompt_in_a_fixture_stops_the_whole_run(
     (ended,) = _events(session, "run.ended")
     assert ended["outcome"] == "terminated", printed
     assert "TESTERKIT_AUTO_CONFIRM" in ended["message"]
+    # pytest's own "Interrupted:" line says why, as the run's message does (not "the operator
+    # stopped": nobody did).
+    interrupted = next(line for line in printed.splitlines() if "Interrupted" in line)
+    assert (
+        "the run was stopped at a prompt" in interrupted and "has no timeout_seconds" in interrupted
+    ), interrupted

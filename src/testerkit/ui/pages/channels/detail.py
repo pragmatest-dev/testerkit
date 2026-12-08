@@ -31,11 +31,16 @@ from testerkit.ui.shared.components import (
     info_field,
     lookup_session_label,
     push_url_state,
+    render_definition_error,
     render_no_data_card,
     session_filter_banner,
     utc_date_input,
 )
-from testerkit.ui.shared.event_binding import ui_channel_data, ui_subscribe
+from testerkit.ui.shared.event_binding import (
+    ui_channel_data,
+    ui_subscribe,
+    unsubscribe_when_page_closes,
+)
 from testerkit.ui.shared.layout import create_layout
 from testerkit.ui.shared.services import list_channels, query_channel
 from testerkit.ui.shared.timestamps import format_time_short
@@ -72,7 +77,12 @@ def channel_detail_page(
         uut_pin=uut_pin,
         site=site,
     )
-    named = [d for d in list_channels() if d.channel_id == channel_id]
+    try:
+        named = [d for d in list_channels() if d.channel_id == channel_id]
+    except ConfigError as exc:
+        create_layout(f"Channel {channel_id}")
+        render_definition_error(exc)  # testerkit.yaml does not load: the card names why
+        return
     streams = [d for d in named if wiring.matches(d)]
     page_label = (
         channel_stream_label(*streams[0].stream_key) if len(streams) == 1 else channel_id
@@ -159,10 +169,13 @@ def channel_detail_page(
         try:
             event_store = EventStore.get_shared(resolve_data_dir())
 
-            # channel.started/closed replay as two independent streams, so an
-            # older session's close must not mark a channel a newer session
-            # has reopened. Compare the latest start vs latest close timestamp
-            # (ISO strings sort chronologically) to decide the current state.
+            # Live = from page-open onward (the same trap as the Files page: without ``since``
+            # the subscription replays every channel.started / channel.ended of the project on
+            # each open). A channel already streaming when the page opens reads live from its
+            # sample activity; a start or end after the open moves the badge. Compare the
+            # latest start vs latest end timestamp (ISO strings sort chronologically) so an
+            # older session's end cannot close a channel a newer session reopened.
+            opened_at = datetime.now(UTC)
             last_started = [""]
             last_closed = [""]
 
@@ -188,8 +201,15 @@ def channel_detail_page(
                 last_closed[0] = max(last_closed[0], ts)
                 _apply_lifecycle()
 
-            ui_subscribe(event_store, _on_started, event_type="channel.started")
-            ui_subscribe(event_store, _on_closed, event_type="channel.ended")
+            unsubscribe_when_page_closes(
+                ui_subscribe(
+                    event_store,
+                    _on_started,
+                    event_type="channel.started",
+                    since=opened_at,
+                ),
+                ui_subscribe(event_store, _on_closed, event_type="channel.ended", since=opened_at),
+            )
         except (ConfigError, OSError, RuntimeError) as exc:
             logger.debug("Channel lifecycle badge updates unavailable: %s", exc)
 

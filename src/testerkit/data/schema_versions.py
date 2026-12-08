@@ -82,7 +82,7 @@ CURRENT_SCHEMA_VERSION: dict[SchemaStore, str] = {
 }
 
 # Older epochs a store still ships a read-time adapter for. Empty today
-# (0.1-only). Add an entry the *same commit* its ``vN -> current`` adapter
+# (0.1 is refused, with no adapter). Add an entry the *same commit* its ``vN -> current`` adapter
 # lands, so the whitelist reader starts accepting that version exactly when it
 # can transform it.
 _LEGACY_READABLE: dict[SchemaStore, frozenset[str]] = {store: frozenset() for store in SchemaStore}

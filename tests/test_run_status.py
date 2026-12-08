@@ -13,6 +13,7 @@ import textwrap
 import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -29,6 +30,7 @@ from testerkit.data.event_store import EventStore
 from testerkit.data.models import Outcome
 from testerkit.mcp.tools import run_status_tool
 from testerkit.models.data_options import resolve_orphan_timeout
+from testerkit.ui.shared.services import get_launch_sites
 from tests.polling import wait_until
 from tests.test_execution.test_sequence_run import INI
 
@@ -305,6 +307,82 @@ def test_a_launch_that_ended_before_a_run_started_has_no_outcome_and_says_why(
     assert run_status_tool(run_id)["message"] == expected
 
 
+_SITE_1_FAILS = (
+    "import os\n\n"
+    "def test_site():\n"
+    "    assert os.environ.get('_TESTERKIT_SITE_INDEX') != '1', 'site 1 missed its limit'\n"
+)
+
+
+def test_a_multi_site_launch_reports_its_site_runs_rolled_up(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Y218 (131): the launch id is no run's id; its status is the stored site runs of its
+    session rolled up: ended once all have, the most severe outcome, a per-site summary. The
+    same answer on ``/api/active``, ``/api/runs/{id}/status``, the launch stream and the live
+    page's sites table, and again from the stored runs with no launcher (a server restart)."""
+    project = _project(tmp_path, "sites", _SITE_1_FAILS)
+    (project / "fixture.yaml").write_text("sites:\n  - connections: {}\n  - connections: {}\n")
+    (project / "station.yaml").write_text("name: Bench\ninstruments: {}\n")
+    request = LaunchRequest(
+        test_path="test_x.py",
+        fixture_definition=str(project / "fixture.yaml"),
+        station_definition=str(project / "station.yaml"),
+        mock_instruments=True,
+    )
+    runner, run_id, complete = _launch(project, request)
+    expected = ("ended", "failed", "2 sites: 1 passed, 1 failed")
+    entry = _active_entry(runner, run_id, monkeypatch)
+    status = _client().get(f"/api/runs/{run_id}/status").json()
+    for answer in (status, entry, complete):
+        assert (answer["status"], answer["outcome"], answer["message"]) == expected
+    assert "before a run started" not in str(status)
+    assert [s.outcome for s in get_launch_sites(run_id)] == ["passed", "failed"]
+    restarted = status_of_run(run_id, launched=None)
+    assert restarted is not None
+    assert (restarted.status, restarted.outcome, restarted.message) == expected
+
+
+def test_a_launch_rolls_up_running_while_any_site_runs(monkeypatch: pytest.MonkeyPatch) -> None:
+    from testerkit.api import run_status as module
+
+    def row(ended: bool, outcome: str | None) -> RunRow:
+        return RunRow(
+            run_id=str(uuid.uuid4()),
+            started_at=datetime(2026, 1, 1, tzinfo=UTC),
+            ended_at=datetime(2026, 1, 1, 0, 1, tzinfo=UTC) if ended else None,
+            outcome=outcome,
+        )
+
+    class _Rows:
+        def __init__(self, *_: Any, **__: Any) -> None: ...
+        def __enter__(self) -> _Rows:
+            return self
+
+        def __exit__(self, *_: object) -> None: ...
+        def list_for_session(self, *_: Any, **__: Any) -> list[RunRow]:
+            return rows
+
+    monkeypatch.setattr(module, "RunsQuery", _Rows)
+    rows = [row(True, "passed"), row(False, None), row(True, "errored")]
+    status = module.launch_status("launch")
+    assert status is not None
+    assert (status.status, status.outcome, status.ended_at) == ("running", None, None)
+    rows[1] = row(True, "failed")
+    status = module.launch_status("launch")
+    assert status is not None
+    assert (status.status, status.outcome, status.message) == (
+        "ended",
+        Outcome.ERRORED,
+        "3 sites: 1 passed, 1 failed, 1 errored",
+    )
+    # A launcher whose process is still alive holds the launch running (a site may not have
+    # started its run yet).
+    alive = RunStatus(run_id="launch", status="running")
+    held = module.status_of_run("launch", launched=alive)
+    assert held is not None and (held.status, held.outcome) == ("running", None)
+
+
 @pytest.mark.parametrize(
     ("returncode", "message"),
     [
@@ -338,6 +416,72 @@ def test_a_process_exit_never_overrides_the_runs_own_record(
         status = status_of_run(run_id, launched=runner.get_status(run_id))
         assert status is not None
         assert (status.status, status.outcome, status.message) == ("running", None, None)
+
+
+def _ended_launch(runner: TestRunner) -> RunInfo:
+    info = RunInfo(str(uuid.uuid4()), LaunchRequest(), Path("."), Path("."))
+    info.status, info.returncode = "ended", -9
+    runner.runs[info.run_id] = info
+    return info
+
+
+def test_the_launch_stream_completes_only_when_the_run_has_ended(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A process that died before its run recorded an end reads running until the runs
+    daemon's sweep ends it: the stream keeps reporting progress, never ``complete`` on it."""
+    runner = TestRunner()
+    info = _ended_launch(runner)
+    answers = [
+        RunStatus(run_id=info.run_id, status="running"),
+        RunStatus(run_id=info.run_id, status="running"),
+        RunStatus(run_id=info.run_id, status="ended", outcome=Outcome.ABORTED),
+    ]
+    monkeypatch.setattr("testerkit.api.runner.status_of_run", lambda *a, **k: answers.pop(0))
+    monkeypatch.setattr("testerkit.api.runner._STREAM_POLL_SECONDS", 0.01)
+
+    async def collect() -> list[dict[str, Any]]:
+        return [event async for event in runner.stream(info.run_id)]
+
+    events = asyncio.run(collect())
+    assert [e["type"] for e in events] == ["progress", "progress", "complete"]
+    assert events[-1]["status"] == "ended" and events[-1]["outcome"] == "aborted"
+
+
+def test_active_runs_ask_the_log_only_about_runs_not_ended_and_survive_a_failing_store(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``/api/active`` costs nothing for an ended run (its record is kept), and one run whose
+    record cannot be read does not fail the others."""
+    runner = TestRunner()
+    done, broken = _ended_launch(runner), _ended_launch(runner)
+    asked: list[str] = []
+
+    def fake(run_id: str, **_: Any) -> RunStatus:
+        asked.append(run_id)
+        if run_id == broken.run_id:
+            raise OSError("the events daemon is down")
+        return RunStatus(run_id=run_id, status="ended", outcome=Outcome.PASSED)
+
+    monkeypatch.setattr("testerkit.api.runner.status_of_run", fake)
+    by_id: dict[str, Any] = {}
+    for _ in range(3):
+        by_id = {r.run_id: r for r in runner.list_active()}
+    assert by_id[done.run_id].outcome is Outcome.PASSED
+    assert by_id[broken.run_id].outcome is None  # what the launcher knows
+    assert asked.count(done.run_id) == 1
+    assert asked.count(broken.run_id) == 3
+
+
+def test_the_runner_forgets_the_oldest_ended_launches() -> None:
+    from testerkit.api import runner as module
+
+    runner = TestRunner()
+    for _ in range(module._KEEP_ENDED + 5):
+        _ended_launch(runner)
+    first = next(iter(runner.runs))
+    runner._prune()
+    assert len(runner.runs) == module._KEEP_ENDED and first not in runner.runs
 
 
 # Steps that run more than once, a session closed under a run, and the cost of a poll, with the

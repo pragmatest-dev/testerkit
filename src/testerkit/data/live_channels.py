@@ -520,11 +520,11 @@ __all__ = [
     "MAX_CHUNK_BYTES",
     "MAX_DOCS_PER_PUSH",
     "ChannelsOutbox",
-    "StreamId",
     "LiveChannelChunk",
     "LiveChannelDescriptor",
     "LiveChannelGap",
     "LiveChannelsPush",
     "LiveChannelsResponse",
+    "StreamId",
     "descriptor_from_registry",
 ]

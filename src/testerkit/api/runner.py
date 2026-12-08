@@ -67,6 +67,10 @@ def _launch_ended_message(returncode: int | None) -> str:
     return f"launch ended before a run started: pytest exit {returncode} ({name})"
 
 
+_KEEP_ENDED = 50  # ended launches the runner keeps track of
+_STREAM_POLL_SECONDS = 1.0  # between reads of a run whose launch ended but whose record has not
+
+
 @dataclass
 class RunInfo:
     """Information about a running or completed test run."""
@@ -85,6 +89,7 @@ class RunInfo:
     started_at: datetime = field(default_factory=lambda: datetime.now(UTC))
     ended_at: datetime | None = None
     message: str | None = None  # why the launch ended without a run
+    record: RunStatus | None = None  # the ended record, kept: an ended run never changes
 
 
 class TestRunner:
@@ -119,6 +124,7 @@ class TestRunner:
             project_root=project_root,
             data_dir=data_dir,
         )
+        self._prune()
         self.runs[run_id] = run_info
 
         # Start test execution in background. The run keeps the task: a task nothing refers to
@@ -270,23 +276,46 @@ class TestRunner:
         )
 
     def _record_of(self, info: RunInfo) -> RunStatus:
-        """The run's own record (event log), else what the launcher knows."""
+        """The run's own record (event log), else what the launcher knows.
+
+        An ended record is kept on the run, so a poll never asks the event log again about a
+        run that is over; a store that cannot answer (daemon down, ``testerkit.yaml`` not
+        loading) leaves that run with what the launcher knows, without failing the caller.
+        """
+        if info.record is not None:
+            return info.record
         launched = self._status_of(info)
-        return status_of_run(info.run_id, launched=launched, data_dir=info.data_dir) or launched
+        try:
+            record = (
+                status_of_run(info.run_id, launched=launched, data_dir=info.data_dir) or launched
+            )
+        except (OSError, RuntimeError, ConfigError) as exc:
+            logger.warning("Run %s: its record could not be read (%s)", info.run_id, exc)
+            return launched
+        if record.status == "ended" and record is not launched:
+            info.record = record
+        return record
+
+    def _prune(self) -> None:
+        """Forget the oldest ended launches beyond :data:`_KEEP_ENDED`: a run's status after
+        that is read from the event log by its id, as for any run nothing here launched."""
+        ended = [r for r in self.runs.values() if r.status == "ended"]
+        for old in ended[: max(0, len(ended) - _KEEP_ENDED)]:
+            del self.runs[old.run_id]
 
     def list_active(self) -> list[ActiveRun]:
         """Return a typed snapshot of every tracked run, each as its own record says.
 
-        Currently returns all runs (including ended ones) since the
-        endpoint that consumes this displays history alongside live runs.
+        Includes the most recent ended runs (the endpoint that consumes this displays history
+        alongside live runs); the event log is asked only about runs not yet ended.
         """
         return [
             ActiveRun(
-                **dict(self._record_of(info)),
+                **self._record_of(info).model_dump(),
                 uut_serial_number=info.request.uut_serial_number,
                 station_definition=info.request.station_definition,
             )
-            for info in self.runs.values()
+            for info in list(self.runs.values())
         ]
 
     async def stream(self, run_id: str) -> AsyncIterator[dict]:
@@ -321,9 +350,20 @@ class TestRunner:
         for line in new_lines:
             yield {"type": "output", "data": line}
 
-        # Send completion event: the run's own record (outcome, message), else why the launch
-        # ended without one
+        # The launch's process is over; the run it started is over when its own record says so.
+        # A process that died before the run recorded its end leaves the record running until
+        # the runs daemon's orphan sweep ends it, so keep reporting progress until then
+        # rather than complete on a record that has not ended (Y218 (123)).
         record = await asyncio.to_thread(self._record_of, run_info)
+        while record.status != "ended":
+            yield {
+                "type": "progress",
+                "status": record.status,
+                "progress_pct": record.progress_pct,
+                "current_step": record.current_step,
+            }
+            await asyncio.sleep(_STREAM_POLL_SECONDS)
+            record = await asyncio.to_thread(self._record_of, run_info)
         yield {
             "type": "complete",
             "run_id": run_id,

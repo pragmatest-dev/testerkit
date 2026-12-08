@@ -843,13 +843,15 @@ def stat_card(value: str, label: str, color_class: str = "text-slate-700") -> No
 class _PageShell(ui.column):
     """The page shell. A ``testerkit.yaml`` that does not load, found while the page is built
     inside it, ends the page with the definition-error card (file, problem, fix) instead of a
-    traceback."""
+    traceback: whatever was built before the error is cleared, and the card replaces it. The
+    error is handled, so the code after the ``with`` block still runs."""
 
     def __exit__(self, exc_type, exc, tb):  # type: ignore[no-untyped-def]
         super().__exit__(exc_type, exc, tb)
         if isinstance(exc, ConfigError):
             with self:
-                render_definition_error(exc)
+                self.clear()
+                config_error_card_for(exc, "definition")
             return True
         return None
 
@@ -2005,7 +2007,7 @@ def problems_list_link(file: str) -> str | None:
 def render_definition_error(exc: ConfigError) -> None:
     """A page that needs a definition which did not load: the error card instead of the page."""
     with ui.column().classes("w-full p-6 gap-6"):
-        config_error_card([ConfigProblem.from_error(exc, exc.file or Path("definition"))])
+        config_error_card_for(exc, "definition")
 
 
 def config_error_card_for(exc: ConfigError, name: str) -> None:

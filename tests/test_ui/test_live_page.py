@@ -6,12 +6,14 @@ from __future__ import annotations
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
+from unittest.mock import create_autospec
 from uuid import uuid4
 
 import pytest
 from nicegui import events, ui
 from nicegui.testing.user_simulation import user_simulation
 
+from testerkit.data.event_store import EventStore
 from testerkit.prompts.relay import OpenDialogs
 from testerkit.ui.pages import live
 from testerkit.ui.shared import dialogs as dialogs_module
@@ -69,7 +71,9 @@ def questions(monkeypatch: pytest.MonkeyPatch) -> OpenDialogs:
     """The open questions this UI process sees (what the event log's ``dialog.opened`` gives)."""
     state = OpenDialogs()
     monkeypatch.setattr(dialogs_module, "_watched", state)
-    monkeypatch.setattr(dialogs_module, "_store", object())  # the log the subscription reads
+    monkeypatch.setattr(
+        dialogs_module, "_store", create_autospec(EventStore, instance=True)
+    )  # the log the subscription reads
     return state
 
 

@@ -368,10 +368,12 @@ class _Keyboard:
     number or choice prompt). Each line carries when it arrived: a line already typed when a
     prompt opens is *typed ahead*. A text, number or choice prompt takes typed-ahead lines (a
     barcode scanner answering consecutive prompts); a confirm discards them, so a stray Enter
-    cannot confirm a prompt nobody saw. From the moment another answerer takes the only open
-    question (:meth:`taken_elsewhere`) every line is discarded until the next prompt opens
-    (Y218 (125)): no timing window decides which lines were meant for the taken question. A
-    question the keyboard answered itself keeps its typed-ahead lines for the next prompt.
+    cannot confirm a prompt nobody saw. From the moment another answerer takes a question
+    (:meth:`taken_elsewhere`) every line is discarded until the next prompt appears (Y218
+    (125)): no timing window decides which lines were meant for the taken question. When other
+    questions are still open on this keyboard, the first of them shows itself again ("still
+    waiting") and that re-show is the next prompt appearing (Y218 (132)). A question the
+    keyboard answered itself keeps its typed-ahead lines for the next prompt.
 
     End of input is final on a pipe or file; on a terminal (Ctrl-D) the next prompt reads again.
     """
@@ -381,19 +383,23 @@ class _Keyboard:
         self._fd = _selectable(stream)
         self._lines: queue.Queue[Any] = queue.Queue()  # (arrived, line) or an end-of-input mark
         self._partial = b""
-        self._lock = threading.Lock()  # the open count and the reading thread
+        # The open count, the reading thread and the discard state (re-entrant: a prompt opens
+        # and drains the terminal under it, and the drain stores lines through it).
+        self._lock = threading.RLock()
         self._read_lock = threading.Lock()  # one reader of the file descriptor at a time
         self._open = 0
         self._thread: threading.Thread | None = None
         self._eof = False
-        self._discarding = False  # another answerer took the question: lines are not kept
+        self._discarding = False  # another answerer took a question: lines are not kept
+        self._taken = 0  # how many questions another answerer has taken (readers compare)
 
     # -- reading ---------------------------------------------------------------------------
 
     def _put_text(self, text: str) -> None:
-        if self._discarding:
-            return
-        self._lines.put((time.monotonic(), text.rstrip("\r\n")))
+        with self._lock:
+            if self._discarding:
+                return
+            self._lines.put((time.monotonic(), text.rstrip("\r\n")))
 
     def _take_available(self, wait: float) -> _Read:
         """Read what the terminal holds (waiting up to *wait* s)."""
@@ -502,19 +508,48 @@ class _Keyboard:
             thread.join(_POLL_SECONDS * 5)  # the poll sees the prompt is closed and stops
 
     def taken_elsewhere(self) -> None:
-        """Another answerer took the question: lines are discarded until the next prompt
-        opens (Y218 (125)). Wakes the prompt's wait. With another question still open on this
-        keyboard its lines may be that one's, so nothing is discarded."""
+        """Another answerer took a question: lines are discarded (those already queued too)
+        until the next prompt appears (Y218 (125), (132)). Wakes every open prompt's wait: the
+        taken one ends, the others show themselves again."""
         with self._lock:
-            self._discarding = self._open <= 1
-        self.wake()
+            self._discarding = True
+            self._taken += 1
+            self._purge(lambda _arrived: True)
+            woken = max(self._open, 1)
+        for _ in range(woken):
+            self.wake()
 
-    def _say_answered_elsewhere(self) -> None:
-        if self._discarding:
-            sys.stdout.write(
-                "[Answered elsewhere: anything typed is discarded until the next prompt.]\n"
-            )
-            sys.stdout.flush()
+    def _purge(self, doomed: Callable[[float], bool]) -> None:
+        """Drop the queued lines for which ``doomed(arrived)`` holds (marks stay queued)."""
+        kept: list[Any] = []
+        while True:
+            try:
+                item = self._lines.get_nowait()
+            except queue.Empty:
+                break
+            if isinstance(item, tuple) and doomed(item[0]):
+                continue
+            kept.append(item)
+        for item in kept:
+            self._lines.put(item)
+
+    def _show_again(self, message: str) -> None:
+        """A prompt still open after another was taken shows itself again; that is the next
+        prompt appearing, so lines typed before it are discarded and later ones count."""
+        sys.stdout.write(f"\n[Still waiting: {message}]\n")
+        sys.stdout.flush()
+        with self._lock:
+            if self._discarding:
+                shown = time.monotonic()
+                self._purge(lambda arrived: arrived < shown)
+                self._discarding = False
+
+    @staticmethod
+    def _say_answered_elsewhere() -> None:
+        sys.stdout.write(
+            "[Answered elsewhere: anything typed is discarded until the next prompt.]\n"
+        )
+        sys.stdout.flush()
 
     def wake(self) -> None:
         """End a prompt's wait so it looks at whether an offer was taken."""
@@ -527,14 +562,17 @@ class _Keyboard:
         *,
         opened: float,
         typed_ahead: bool,
+        message: str = "",
     ) -> Callable[[str], str]:
         """``input`` that gives way to an offer taken from another process or to the
         prompt's timeout; without *typed_ahead* it skips lines typed before the prompt opened
-        (at *opened*)."""
+        (at *opened*). When another question is taken while this one stays open it shows
+        *message* again ("still waiting") with its prompt (Y218 (132))."""
 
         def read(prompt: str = "") -> str:
             sys.stdout.write(prompt)
             sys.stdout.flush()
+            seen = self._taken
             while True:
                 if watch is not None and watch.taken.is_set():
                     sys.stdout.write("\n")
@@ -544,6 +582,11 @@ class _Keyboard:
                 if remaining is not None and remaining <= 0:
                     sys.stdout.write("\n")
                     raise _TimedOut
+                if self._taken != seen:
+                    seen = self._taken
+                    self._show_again(message)
+                    sys.stdout.write(prompt)
+                    sys.stdout.flush()
                 # Never an untimed wait: Ctrl-C is not heard in one on Windows.
                 slice_seconds = _WAIT_SLICE if remaining is None else min(remaining, _WAIT_SLICE)
                 try:
@@ -635,8 +678,11 @@ def _ask_interactively(config: PromptConfig, recent: list[str]) -> Any:
     """
     if config.timeout_seconds is None and _in_ci():
         raise UnansweredInCIError(
-            field=config.message,
-            problem="the prompt has no timeout_seconds and CI is set, so nothing would answer it",
+            field="prompt",
+            problem=(
+                f"the prompt {config.message!r} has no timeout_seconds and CI is set, so "
+                "nothing would answer it"
+            ),
             fix=(
                 f"set {TESTERKIT_AUTO_CONFIRM}=1 (--auto-confirm) with a stand-in answer, pass "
                 "the answer up front (an identity flag, --fixture), or give the prompt a "
@@ -683,6 +729,7 @@ def _ask_at_terminal_or_relay(config: PromptConfig, recent: list[str]) -> Any:
                             deadline,
                             opened=opened,
                             typed_ahead=config.prompt_type != "confirm",
+                            message=config.message,
                         )
                         answer = _tty_handler(config, recent, read)
                     else:

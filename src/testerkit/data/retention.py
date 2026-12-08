@@ -49,28 +49,24 @@ def _is_project_owned(path: Path) -> bool:
     """
     resolved = path.resolve()
 
-    # Check if project explicitly defines data_dir
-    try:
-        from testerkit.connect import _find_project_config
+    from testerkit.connect import _find_project_config
 
-        found = _find_project_config()
-        if found:
-            root, project = found
-            if project.data_dir:
-                explicit = (root / project.data_dir).resolve()
-                try:
-                    resolved.relative_to(explicit)
-                    return True
-                except ValueError:
-                    pass
-            # Check if under the project repo folder
+    found = _find_project_config()
+    if found:
+        root, project = found
+        if project.data_dir:
+            explicit = (root / project.data_dir).resolve()
             try:
-                resolved.relative_to(root.resolve())
+                resolved.relative_to(explicit)
                 return True
             except ValueError:
                 pass
-    except (ImportError, OSError):
-        pass
+        # Check if under the project repo folder
+        try:
+            resolved.relative_to(root.resolve())
+            return True
+        except ValueError:
+            pass
 
     return False
 

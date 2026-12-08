@@ -15,9 +15,10 @@ from uuid import UUID
 
 from pydantic import BaseModel
 
+from testerkit.analysis.runs_query import RunsQuery
 from testerkit.api.models import RunStatus
 from testerkit.data.event_store import EventStore
-from testerkit.data.models import Outcome
+from testerkit.data.models import Outcome, escalate_outcome
 
 # A planned step has one entry; a step run again (under a swept class, or retried) writes a
 # StepStarted/StepEnded pair per execution, told apart by the sweep vector and the retry.
@@ -134,6 +135,58 @@ def run_status(run_id: str, *, data_dir: Path | None = None) -> RunStatus | None
     )
 
 
+def _label_severity(label: str) -> int:
+    return Outcome(label).severity if label != "no outcome" else -1
+
+
+def launch_status(launch_id: str, *, data_dir: Path | None = None) -> RunStatus | None:
+    """The status of a multi-site launch id: its site runs rolled up (Y218 (131)), or ``None``
+    when no run belongs to that launch.
+
+    A launch is its session, and every site's run carries the launch id as its session id (the
+    stored runs the live page's sites table shows), so this survives a server restart.
+    ``running`` while any site's run is running, ``ended`` once all have ended; then the
+    outcome is the most severe site outcome (the ladder of :func:`escalate_outcome`) and the
+    message a short per-site summary such as ``3 sites: 2 passed, 1 failed``.
+    """
+    with RunsQuery(_data_dir=data_dir) as runs_query:
+        runs = runs_query.list_for_session(launch_id, include_incomplete=True)
+    if not runs:
+        return None
+    ended = [r for r in runs if r.ended_at]
+    started = [r.started_at for r in runs if r.started_at]
+    progress = round(100 * len(ended) / len(runs))
+    if len(ended) < len(runs):
+        return RunStatus(
+            run_id=launch_id,
+            status="running",
+            started_at=min(started) if started else None,
+            progress_pct=min(99, progress),
+        )
+    outcome: Outcome | None = None
+    counts: dict[str, int] = {}
+    for run in runs:
+        site_outcome = _recorded_outcome(run.outcome)
+        outcome = escalate_outcome(outcome, site_outcome)
+        label = site_outcome.value if site_outcome else "no outcome"
+        counts[label] = counts.get(label, 0) + 1
+    # Least severe first, whatever order the sites ended in (the message is the same text for
+    # the same outcomes).
+    summary = ", ".join(
+        f"{n} {label}"
+        for label, n in sorted(counts.items(), key=lambda item: _label_severity(item[0]))
+    )
+    return RunStatus(
+        run_id=launch_id,
+        status="ended",
+        outcome=outcome,
+        message=f"{len(runs)} site{'s' if len(runs) != 1 else ''}: {summary}",
+        started_at=min(started) if started else None,
+        ended_at=max(r.ended_at for r in ended if r.ended_at),
+        progress_pct=100,
+    )
+
+
 def status_of_run(
     run_id: str, *, launched: RunStatus | None, data_dir: Path | None = None
 ) -> RunStatus | None:
@@ -143,8 +196,24 @@ def status_of_run(
 
     An outcome is never inferred from a launched process's exit (Y218 (123)): once the run
     recorded anything, the answer is that record, including the runs daemon's orphan-sweep
-    ``aborted`` for a run whose process died. A launch that ended before any run started has
-    no outcome (no run exists) and a message giving the reason.
+    ``aborted`` for a run whose process died. A multi-site launch id is no run's id: it
+    reports its site runs rolled up (:func:`launch_status`, Y218 (131)). A launch that ended
+    before any run started has no outcome (no run exists) and a message giving the reason.
     """
     logged = run_status(run_id, data_dir=data_dir)
+    if logged is None:
+        logged = launch_status(run_id, data_dir=data_dir)
+        if logged is not None and logged.status == "ended" and launched is not None:
+            if launched.status != "ended":
+                # The launcher's process is still alive: a site that has not started its run yet
+                # would make the launch look over (a restarted server has no launcher to ask).
+                logged = logged.model_copy(
+                    update={
+                        "status": "running",
+                        "outcome": None,
+                        "message": None,
+                        "ended_at": None,
+                        "progress_pct": 99,
+                    }
+                )
     return logged if logged is not None else launched

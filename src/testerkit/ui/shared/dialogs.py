@@ -20,11 +20,13 @@ from testerkit.prompts.relay import (
     watch_open_dialogs,
 )
 
-_watch_lock = threading.Lock()
+_watch_lock = threading.Lock()  # guards the fields below; never held across slow work
 _watched: OpenDialogs | None = None
 _store: EventStore | None = None  # the event log the subscription (and every offer) uses
 _unsubscribe: Callable[[], None] | None = None
 _failure: tuple[float, str] | None = None  # when the last attempt failed, and why
+_connecting = False  # a background attempt to open the subscription is under way
+_generation = 0  # bumped by a reset, so an attempt begun before it is dropped
 
 # How long a failed attempt to find the project's event log is not repeated.
 _RETRY_SECONDS = 5.0
@@ -42,47 +44,80 @@ def _first_line(exc: BaseException) -> str:
     return str(exc).splitlines()[0] if str(exc) else type(exc).__name__
 
 
-def _subscribe() -> tuple[OpenDialogs, EventStore]:
-    """The subscription to the served project's event log and the log it reads, opened once
-    and kept; a failed attempt is reported (and tried again after a pause), never turned into
-    another folder. Both come from one lock, so a reset cannot separate them."""
-    global _watched, _store, _unsubscribe, _failure
+def _connect(generation: int) -> None:
+    """Open the subscription to the served project's event log (daemon start, the one
+    open-questions query: slow, so never on the UI's event loop) and keep it."""
+    global _watched, _store, _unsubscribe, _failure, _connecting
+    try:
+        store = EventStore.get_shared(project_data_dir(served_project_root()))
+        watched, unsubscribe = watch_open_dialogs(store)
+    except Exception as exc:  # noqa: BLE001 - the page must survive any failure here
+        with _watch_lock:
+            if generation == _generation:
+                _failure = (time.monotonic(), _first_line(exc))
+                _connecting = False
+        return
+    with _watch_lock:
+        if generation == _generation:
+            _failure = None
+            _watched, _store, _unsubscribe = watched, store, unsubscribe
+            _connecting = False
+            return
+    unsubscribe()  # reset while this attempt ran
+
+
+def _subscribe() -> tuple[OpenDialogs, EventStore] | None:
+    """The subscription to the served project's event log and the log it reads, or ``None``
+    while it is still opening.
+
+    Never blocks: the first call starts opening it in a background thread, and the callers
+    (page builds, ``ui.timer`` callbacks on the event loop) carry on with no questions until
+    it is ready. A failed attempt is reported (and tried again after a pause), never turned
+    into another folder.
+
+    Raises:
+        PromptsUnavailableError: the last attempt failed; the message says why.
+    """
+    global _connecting
     with _watch_lock:
         if _watched is not None and _store is not None:
             return _watched, _store
         if _failure is not None and time.monotonic() - _failure[0] < _RETRY_SECONDS:
             raise PromptsUnavailableError(_failure[1])
-        try:
-            store = EventStore.get_shared(project_data_dir(served_project_root()))
-            watched, unsubscribe = watch_open_dialogs(store)
-        except Exception as exc:  # noqa: BLE001 - the page must survive any failure here
-            _failure = (time.monotonic(), _first_line(exc))
-            raise PromptsUnavailableError(_failure[1]) from exc
-        _failure = None
-        _watched, _store, _unsubscribe = watched, store, unsubscribe
-        return watched, store
+        if _connecting:
+            return None
+        _connecting = True
+        generation = _generation
+    threading.Thread(
+        target=_connect, args=(generation,), name="prompts-connect", daemon=True
+    ).start()
+    return None
 
 
 def reset_open_dialogs() -> None:
     """Drop the subscription (and a remembered failure); the next read opens a new one."""
-    global _watched, _store, _unsubscribe, _failure
+    global _watched, _store, _unsubscribe, _failure, _connecting, _generation
     with _watch_lock:
-        if _unsubscribe is not None:
-            _unsubscribe()
+        unsubscribe = _unsubscribe
         _watched = _store = _unsubscribe = _failure = None
+        _connecting = False
+        _generation += 1
+    if unsubscribe is not None:
+        unsubscribe()
 
 
 def get_open_dialogs(
     *, session_id: str | None = None, run_id: str | None = None
 ) -> list[OpenDialog]:
     """The project's open questions, from one subscription this process keeps on the event
-    log of the project it serves.
+    log of the project it serves. Empty for the moment the subscription takes to open.
 
     Raises:
         PromptsUnavailableError: the project's event log cannot be opened (a broken
             ``testerkit.yaml``, no daemon); the message says why.
     """
-    return _subscribe()[0].open(session_id=session_id, run_id=run_id)
+    subscription = _subscribe()
+    return subscription[0].open(session_id=session_id, run_id=run_id) if subscription else []
 
 
 def create_dialog_container(session_id: str | None = None) -> Callable[[str], None]:
@@ -118,8 +153,10 @@ def create_dialog_container(session_id: str | None = None) -> Callable[[str], No
 
     def offer(dialog: OpenDialog, answer: DialogAnswer) -> None:
         try:
-            _, store = _subscribe()  # the log the question came from
-            offer_answer(store, dialog, answer)
+            subscription = _subscribe()  # the log the question came from
+            if subscription is None:
+                raise PromptsUnavailableError("the prompts are still starting; try again")
+            offer_answer(subscription[1], dialog, answer)
         except (OSError, RuntimeError) as exc:  # PromptsUnavailableError is a RuntimeError
             ui.notify(f"The answer could not be sent: {_first_line(exc)}", type="negative")
             return
