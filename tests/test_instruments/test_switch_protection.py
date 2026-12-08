@@ -578,7 +578,10 @@ def _switch_project(pytester: pytest.Pytester, resource: str, test_source: str) 
     (pytester.path / "test_x.py").write_text(test_source)
 
 
-@pytest.mark.usefixtures("_tmp_lock_dir")
+# ``_tmp_lock_dir`` moves ``TESTERKIT_HOME`` under ``tmp_path`` (locks live there), so the
+# data dir of the scratch session (and of the in-process RunsQuery) is under it too and its
+# store daemons must be stopped.
+@pytest.mark.usefixtures("_tmp_lock_dir", "stop_scratch_project_daemons")
 class TestSessionOpensOrphansOnTheSwitchesItUses:
     def test_12_a_session_opens_a_dead_processs_channel_before_step_1_on_a_switch_it_uses(
         self, tmp_path: Path, pytester: pytest.Pytester
