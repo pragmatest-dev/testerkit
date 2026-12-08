@@ -22,6 +22,7 @@ pytest = no per-test daemon spawning.
 import fcntl
 import io
 import os
+import re
 import signal
 import sys
 import tempfile
@@ -156,23 +157,45 @@ os.environ.setdefault("TESTERKIT_HOME", str(_PROJECT_DATA.parent))
 (_PROJECT_DATA / "events").mkdir(parents=True, exist_ok=True)
 
 
-def _stop_scratch_daemons(data_dir: Path) -> None:
-    """SIGTERM any store daemon whose pid file lives under ``data_dir``.
-
-    All four store managers write a ``*_pid`` file (``_runs_duckdb_pid``,
-    ``_duckdb_pid``, ``_flight_pid``, ``_files_catalog_pid``). A stray
-    daemon left from a previous session would keep serving the
-    about-to-be-wiped dir (and leak its ~95 gRPC threads), so stop it
-    first. Best-effort: stale/dead/reused pids and permission errors are
-    ignored — tests respawn fresh daemons regardless.
-    """
+def _daemon_pids(data_dir: Path) -> list[int]:
+    """Pids of the live store daemons whose pid files sit under ``data_dir``, the runs daemon
+    first (it watches the events daemon, so it must be gone before that one is stopped)."""
+    pids: list[tuple[bool, int]] = []
     for pid_file in data_dir.rglob("*_pid"):
         try:
             pid = int(pid_file.read_text().strip())
-            os.kill(pid, 0)  # liveness probe — raises if not alive
-            os.kill(pid, signal.SIGTERM)
+            cmdline = Path(f"/proc/{pid}/cmdline").read_bytes()
         except (ValueError, OSError):
-            pass
+            continue  # unreadable, dead, or not a pid file of ours
+        if b"testerkit.data" in cmdline:  # not a pid some other process reused
+            pids.append((not pid_file.name.startswith("_runs"), pid))
+    return [pid for _, pid in sorted(pids)]
+
+
+def _stop_scratch_daemons(data_dir: Path) -> None:
+    """Stop every store daemon whose pid file lives under ``data_dir``, runs daemon first.
+
+    All four store managers write a ``*_pid`` file (``_runs_duckdb_pid``,
+    ``_duckdb_pid``, ``_flight_pid``, ``_files_catalog_pid``). A stray daemon would keep
+    serving the about-to-be-wiped dir (and leak its ~95 gRPC threads). Each is signalled and
+    waited for before the next, so the runs daemon cannot attach to, or bring back, the events
+    daemon after it is told to stop. Best-effort: dead or reused pids and permission errors are
+    ignored.
+    """
+    for pid in _daemon_pids(data_dir):
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except OSError:
+            continue
+        for _ in range(100):  # up to 5 s
+            if not Path(f"/proc/{pid}").exists():
+                break
+            time.sleep(0.05)
+        else:
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except OSError:
+                pass
 
 
 @pytest.fixture
@@ -187,6 +210,23 @@ def stop_scratch_project_daemons(tmp_path: Path) -> Iterator[None]:
     """
     yield
     _stop_scratch_daemons(tmp_path)
+
+
+@pytest.fixture(autouse=True)
+def _stop_daemons_a_test_left_in_its_scratch_dirs(
+    request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory
+) -> Iterator[None]:
+    """Safety net: whatever store daemons a test started under its own scratch folders
+    (``tmp_path``, ``pytester``: both are named after the test) are stopped when it ends, so
+    none outlives the run.
+
+    The convention is that tests use the project's data dir and never start a daemon in a
+    scratch folder; a test that cannot avoid a scratch project still leaves nothing behind.
+    """
+    yield
+    prefix = re.sub(r"\W", "_", request.node.name)[:30]
+    for folder in tmp_path_factory.getbasetemp().glob(f"{prefix}*"):
+        _stop_scratch_daemons(folder)
 
 
 @pytest.fixture

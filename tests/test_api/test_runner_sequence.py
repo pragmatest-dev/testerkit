@@ -17,6 +17,7 @@ from testerkit.api.models import LaunchRequest, RunStatus
 from testerkit.api.responses import RunLaunchResponse
 from testerkit.api.runner import RUNNING, TestRunner
 from testerkit.config_errors import ConfigError
+from testerkit.data.data_dir import resolve_data_dir
 from testerkit.mcp import tools
 from testerkit.mcp.server import create_mcp_server
 
@@ -56,7 +57,7 @@ def _launched(
     request = LaunchRequest(**fields)
 
     async def launch() -> None:
-        runner = TestRunner(data_dir=tmp_path)
+        runner = TestRunner(data_dir=resolve_data_dir())
         await _finished(runner, await runner.start(request, tmp_path))
 
     asyncio.run(launch())
@@ -247,7 +248,7 @@ def test_a_spawn_that_fails_ends_the_launch_with_the_reason_and_no_outcome(
     monkeypatch.setattr(asyncio, "create_subprocess_exec", no_uv)
 
     async def launch() -> tuple[dict[str, Any], RunStatus | None, list[str]]:
-        runner = TestRunner(data_dir=tmp_path)
+        runner = TestRunner(data_dir=resolve_data_dir())
         launched = await runner.start(LaunchRequest(), tmp_path)
         last = await _finished(runner, launched)
         return last, runner.get_status(launched.run_id), runner.runs[launched.run_id].output_lines
@@ -282,7 +283,7 @@ def test_output_that_is_not_utf8_does_not_end_the_run_as_failed(
     monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
 
     async def launch() -> dict[str, Any]:
-        runner = TestRunner(data_dir=tmp_path)
+        runner = TestRunner(data_dir=resolve_data_dir())
         return await _finished(runner, await runner.start(LaunchRequest(), tmp_path))
 
     finished = asyncio.run(launch())

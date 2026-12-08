@@ -82,6 +82,15 @@ def test_id_key_is_an_error(project: Path):
         load_sequence(path)
 
 
+def test_a_top_level_list_is_a_config_error(project: Path):
+    path = project / "sequences" / "listy.yaml"
+    path.write_text("- name: rail\n  test: tests/test_rail.py::test_rail\n")
+    with pytest.raises(ConfigError, match="top level is a list") as caught:
+        load_sequence(path)
+    assert caught.value.file == path
+    assert caught.value.fix
+
+
 def test_get_and_list(project: Path):
     assert get_sequence("buck", project_root=project) is not None
     assert get_sequence("nope", project_root=project) is None

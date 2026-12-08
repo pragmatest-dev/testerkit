@@ -115,6 +115,12 @@ def id_key_error(entity_id: str, file: Path | None = None) -> ConfigError:
 
 def _validate_with_filename_id(model_cls: type[_M], data: dict[str, Any], path: Path) -> _M:
     """Validate a definition; its id is the file name stem and an ``id:`` key is an error."""
+    if not isinstance(data, dict):
+        raise ConfigError(
+            file=path,
+            problem=f"the file's top level is a {type(data).__name__}, not a mapping of fields",
+            fix="write `field: value` lines at the top level, with no leading `-`",
+        )
     if "id" in data:
         raise id_key_error(path.stem, path)
     try:

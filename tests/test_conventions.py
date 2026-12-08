@@ -371,6 +371,17 @@ def test_scaffolding_tests_stop_their_daemons():
         )
 
 
+def test_a_test_cannot_leave_scratch_daemons_running():
+    """``tests/conftest.py`` has an autouse fixture that stops the store daemons a test starts
+    under its own ``tmp_path`` / ``pytester`` folder, so a daemon never outlives its test."""
+    text = (_TESTS_DIR / "conftest.py").read_text()
+    assert re.search(
+        r"@pytest\.fixture\(autouse=True\)\ndef _stop_daemons_a_test_left_in_its_scratch_dirs",
+        text,
+    ), "the autouse scratch-daemon sweep is missing from tests/conftest.py"
+    assert "getbasetemp()" in text
+
+
 _STORE_FOLDER_GLOBS = re.compile(r"\brglob\(|\.glob\(|\"\*\*\"")
 
 # Tests that run against the shared data folder (tens of thousands of run

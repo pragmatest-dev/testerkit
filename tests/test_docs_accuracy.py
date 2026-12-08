@@ -63,6 +63,13 @@ _DRIFT_FILE = Path(__file__).with_name("docs_known_drift.toml")
 
 # The known-drift list may only shrink: lower this when an entry is deleted.
 _MAX_KNOWN_DRIFT = 3
+# The vendor instrument definitions the docs name without showing. Any other unknown name,
+# a misspelling included, is an error.
+_EXAMPLE_DEFINITIONS = frozenset(
+    {"keysight_34461a", "keysight_34465a", "keysight_e36312a", "my_pkg.my_dmm"}
+)
+_DRIFT_SUMMARY = 40  # characters of the message a known-drift key carries
+_DRIFT_LINE = re.compile(r":\d+ ")
 
 _INFO_TOKEN = re.compile(r"[\w+-]*")
 _FIRST_LINE = re.compile(
@@ -93,8 +100,9 @@ class Problem:
 
     @property
     def drift_key(self) -> str:
-        """How ``docs_known_drift.toml`` names this problem: where, and which check."""
-        return f"{self.where} {self.check}"
+        """How ``docs_known_drift.toml`` names this problem: where, which check, and how it
+        starts, so two problems on one line are two entries."""
+        return f"{self.where} {self.check} {' '.join(self.message.split())[:_DRIFT_SUMMARY]}"
 
     def __str__(self) -> str:
         return f"{self.where}: [{self.check}] {self.message}"
@@ -333,11 +341,11 @@ class _Scratch:
     def stub_definition(self, name: str, station: Path) -> bool:
         """Write ``instruments/<name>.yaml`` as the generic template of the role's type.
 
-        Only the user's own definitions (``keysight_34461a``) are stubbed, since a page cannot show
-        every file a station names. A ``generic_*`` name is a shipped template and is never
-        stubbed: one the product does not ship (renamed, misspelled) stays an error.
+        Only the example vendor definitions in ``_EXAMPLE_DEFINITIONS`` are stubbed, since a page
+        cannot show every file a station names. Any other name, a ``generic_*`` one the product
+        does not ship (renamed, misspelled) included, stays an error.
         """
-        if name.startswith("generic_"):
+        if name not in _EXAMPLE_DEFINITIONS:
             return False
         template = "generic_dmm"
         roles = (yaml.safe_load(station.read_text()) or {}).get("instruments") or {}
@@ -704,6 +712,13 @@ def test_known_drift_entries_still_fail() -> None:
     """A known-drift entry that no longer fails is deleted, so the list cannot rot."""
     known = _known_drift()
     failing = {p.drift_key for p in _all_problems()}
+    by_place = {_DRIFT_LINE.sub(" ", key, count=1): key for key in failing}
+    moved = [
+        f"{key!r} now fails at {by_place[_DRIFT_LINE.sub(' ', key, count=1)]!r}: update the line"
+        for key in known
+        if key not in failing and _DRIFT_LINE.sub(" ", key, count=1) in by_place
+    ]
+    assert not moved, "known-drift entries whose line moved:\n  " + "\n  ".join(moved)
     stale = [key for key in known if key not in failing]
     assert not stale, (
         "known-drift entries that no longer fail (delete them from "
@@ -786,6 +801,19 @@ def test_a_generic_definition_the_product_does_not_ship_is_not_stubbed(tmp_path:
     assert _yaml_problems(tmp_path, station.format(name="keysight_34461a")) == []
     (problem,) = _yaml_problems(tmp_path, station.format(name="generic_dmm_hv"))
     assert "generic_dmm_hv" in problem.message
+
+
+def test_a_misspelled_vendor_definition_is_not_stubbed(tmp_path: Path) -> None:
+    station = "# stations/bench.yaml\ninstruments:\n  dmm: {{type: dmm, definition: {name}}}\n"
+    (problem,) = _yaml_problems(tmp_path, station.format(name="keysigth_34461a"))
+    assert "keysigth_34461a" in problem.message
+    assert problem.where == "probe.md:1"
+
+
+def test_two_problems_on_one_line_are_two_known_drift_keys() -> None:
+    first = Problem("page.md:3", "path", "cites scripts/a.py, which does not exist")
+    second = Problem("page.md:3", "path", "cites scripts/b.py, which does not exist")
+    assert first.drift_key != second.drift_key
 
 
 def test_an_example_is_checked_on_its_own_file_not_on_the_previous_example(tmp_path: Path) -> None:

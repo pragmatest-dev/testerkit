@@ -10,6 +10,7 @@ import pytest
 
 from testerkit.api.models import LaunchRequest
 from testerkit.api.runner import TestRunner
+from testerkit.data.data_dir import resolve_data_dir
 
 
 class _FakeProcess:
@@ -32,7 +33,7 @@ def _launched_command(
     monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
 
     async def launch() -> None:
-        runner = TestRunner(data_dir=tmp_path)
+        runner = TestRunner(data_dir=resolve_data_dir())
         launched = await runner.start(request, tmp_path)
         async for _ in runner.stream(launched.run_id):
             pass
