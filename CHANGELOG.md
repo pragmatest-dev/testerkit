@@ -95,6 +95,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- Terminal prompts: one lock order in the keyboard reader (a second prompt opening could deadlock with the reader thread or a question taken elsewhere). The launch stream waits for a run's record to end for the runs daemon's configured orphan timeout plus a minute (measured by the clock, query time included), and the live page then shows the run as still running with the stated message rather than as an error. Pages that follow the event log degrade (no live updates) when the log's cursor cannot be read, instead of failing. The prompt bell keeps saying prompts are unavailable while a retry runs on a broken project.
 - The prompt bell (`testerkit serve`) starts from ONE open-questions query against the events
   index (a `dialog.opened` with no `dialog.responded` whose run and session have not ended; Y218
   (130)), then follows only the events that arrive after it: it no longer replays the project's

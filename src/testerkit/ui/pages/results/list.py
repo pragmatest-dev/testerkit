@@ -8,6 +8,7 @@ from nicegui import run, ui
 
 from testerkit.analysis.runs_query import RefusedRunFiles
 from testerkit.config_errors import ConfigError
+from testerkit.data._flight_errors import FlightQueryError
 from testerkit.data.data_dir import display_data_dir
 from testerkit.ui.shared.components import (
     attach_status_chip,
@@ -137,7 +138,7 @@ async def results_page() -> None:
             subscribe_with_refresh(
                 event_store, ["run.started", "run.ended"], refresh, drawn_at=drawn_at
             )
-        except (ConfigError, OSError, RuntimeError) as exc:
+        except (ConfigError, FlightQueryError, OSError, RuntimeError) as exc:
             logger.warning("Live updates unavailable: %s", exc)
 
         def _patch_dialog_counts() -> None:

@@ -21,7 +21,7 @@ from testerkit.data.channels.models import (
     samples_to_batch,
 )
 from testerkit.ui.pages.channels import list as list_page
-from testerkit.ui.pages.channels.detail import _append_live_samples
+from testerkit.ui.pages.channels.detail import _append_live_samples, _BadgeLifecycle
 from testerkit.ui.shared import services
 from testerkit.ui.shared.components import channel_href
 
@@ -253,3 +253,36 @@ class TestSampleCarriesWiring:
     def test_a_batch_without_the_column_reads_as_unwired(self) -> None:
         batch = samples_to_batch([_live("", 1.0)]).drop_columns(["wiring"])
         assert batch_row_to_sample(batch, 0).wiring == ""
+
+
+class _Badge:
+    def __init__(self) -> None:
+        self.state = "unknown"
+
+    def mark_started(self) -> None:
+        self.state = "live"
+
+    def mark_closed(self) -> None:
+        self.state = "closed"
+
+
+def test_channel_badge_follows_the_latest_start_or_end() -> None:
+    badge = _Badge()
+    lifecycle = _BadgeLifecycle("ch", badge)
+    lifecycle.on_started({"channel_id": "ch", "occurred_at": "2026-01-01T10:00:00"})
+    assert badge.state == "live"
+    lifecycle.on_closed({"channel_id": "ch", "occurred_at": "2026-01-01T11:00:00"})
+    assert badge.state == "closed"
+    # An older session's end cannot close a channel a newer session reopened.
+    lifecycle.on_started({"channel_id": "ch", "occurred_at": "2026-01-01T12:00:00"})
+    lifecycle.on_closed({"channel_id": "ch", "occurred_at": "2026-01-01T09:00:00"})
+    assert badge.state == "live"
+    lifecycle.on_started({"channel_id": "other", "occurred_at": "2026-01-02T00:00:00"})
+    assert badge.state == "live"
+
+
+def test_channel_badge_closes_on_an_end_with_no_start_seen() -> None:
+    """A stream already live when the page opened: its end after the open closes the badge."""
+    badge = _Badge()
+    _BadgeLifecycle("ch", badge).on_closed({"channel_id": "ch", "occurred_at": "2026-01-01T11:00"})
+    assert badge.state == "closed"

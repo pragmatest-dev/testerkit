@@ -177,40 +177,18 @@ def channel_detail_page(
             # older session's end cannot close a channel a newer session reopened. An end after
             # the open closes the badge even for a stream that was already live at the open.
             opened_at = datetime.now(UTC)
-            last_started = [""]
-            last_closed = [""]
-
-            def _apply_lifecycle() -> None:
-                if not last_started[0] and not last_closed[0]:
-                    return
-                # An end with no start seen is a stream that was already live at page open.
-                if last_closed[0] >= last_started[0]:
-                    live_badge.mark_closed()
-                else:
-                    live_badge.mark_started()
-
-            def _on_started(evt: dict) -> None:
-                if evt.get("channel_id") != channel_id:
-                    return
-                ts = str(evt.get("received_at") or evt.get("occurred_at") or "")
-                last_started[0] = max(last_started[0], ts)
-                _apply_lifecycle()
-
-            def _on_closed(evt: dict) -> None:
-                if evt.get("channel_id") != channel_id:
-                    return
-                ts = str(evt.get("received_at") or evt.get("occurred_at") or "")
-                last_closed[0] = max(last_closed[0], ts)
-                _apply_lifecycle()
+            lifecycle = _BadgeLifecycle(channel_id, live_badge)
 
             unsubscribe_when_page_closes(
                 ui_subscribe(
                     event_store,
-                    _on_started,
+                    lifecycle.on_started,
                     event_type="channel.started",
                     since=opened_at,
                 ),
-                ui_subscribe(event_store, _on_closed, event_type="channel.ended", since=opened_at),
+                ui_subscribe(
+                    event_store, lifecycle.on_closed, event_type="channel.ended", since=opened_at
+                ),
             )
         except (ConfigError, OSError, RuntimeError) as exc:
             logger.debug("Channel lifecycle badge updates unavailable: %s", exc)
@@ -423,6 +401,45 @@ async def _clear_filters(filters: _Filters, refresh: Callable[[], Awaitable[None
     filters.since_handle.clear()
     filters.until_handle.clear()
     await refresh()
+
+
+class _BadgeLifecycle:
+    """Moves a channel's live badge from its ``channel.started`` / ``channel.ended`` events.
+
+    Compares the latest start with the latest end (ISO timestamps sort chronologically) so an
+    older session's end cannot close a channel a newer session reopened. An end with no start
+    seen is a stream that was already live when the page opened: it closes the badge.
+    """
+
+    def __init__(self, channel_id: str, badge: Any) -> None:
+        self._channel_id = channel_id
+        self._badge = badge
+        self._last_started = ""
+        self._last_closed = ""
+
+    @staticmethod
+    def _when(evt: dict) -> str:
+        return str(evt.get("received_at") or evt.get("occurred_at") or "")
+
+    def on_started(self, evt: dict) -> None:
+        if evt.get("channel_id") != self._channel_id:
+            return
+        self._last_started = max(self._last_started, self._when(evt))
+        self._apply()
+
+    def on_closed(self, evt: dict) -> None:
+        if evt.get("channel_id") != self._channel_id:
+            return
+        self._last_closed = max(self._last_closed, self._when(evt))
+        self._apply()
+
+    def _apply(self) -> None:
+        if not self._last_started and not self._last_closed:
+            return
+        if self._last_closed >= self._last_started:
+            self._badge.mark_closed()
+        else:
+            self._badge.mark_started()
 
 
 def _render_no_stream_card(channel_id: str, wiring: WiringFilter) -> None:

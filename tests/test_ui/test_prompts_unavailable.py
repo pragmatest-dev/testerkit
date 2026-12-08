@@ -106,17 +106,46 @@ def test_opening_the_subscription_never_blocks_the_caller(
 def test_an_interrupted_attempt_is_marked_over_so_the_next_read_tries_again(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    attempts: list[int] = []
+
     def interrupted(store: EventStore) -> Any:
-        raise KeyboardInterrupt
+        attempts.append(1)
+        if len(attempts) == 1:
+            raise KeyboardInterrupt
+        raise OSError("still broken")  # the retry, on its own thread
 
     monkeypatch.setattr(dialogs_module, "watch_open_dialogs", interrupted)
+    monkeypatch.setattr(dialogs_module, "_RETRY_SECONDS", 0.0)
     with dialogs_module._watch_lock:
         dialogs_module._connecting = True
         generation = dialogs_module._generation
     with pytest.raises(KeyboardInterrupt):
         dialogs_module._connect(generation)
-    assert dialogs_module._connecting is False, "the flag stayed set: no read would retry"
-    assert dialogs_module._failure is not None
+    # Behaviour: the next read says why (the failure stands) and starts another attempt.
+    with pytest.raises(PromptsUnavailableError):
+        get_open_dialogs()
+    wait_until(lambda: len(attempts) >= 2 or None, what="the next read to try again")
+
+
+def test_the_failure_keeps_showing_while_a_retry_runs(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The bell must not flicker to "connecting" each time a retry begins on a broken project."""
+    release = threading.Event()
+
+    def failing(store: EventStore) -> Any:
+        release.wait(30)
+        raise OSError("the event log cannot be opened")
+
+    monkeypatch.setattr(dialogs_module, "watch_open_dialogs", failing)
+    monkeypatch.setattr(dialogs_module, "_RETRY_SECONDS", 0.0)
+    with dialogs_module._watch_lock:
+        dialogs_module._failure = (time.monotonic() - 10, "an earlier failure")
+    try:
+        with pytest.raises(PromptsUnavailableError, match="an earlier failure"):
+            get_open_dialogs()  # starts the retry, still says unavailable
+        with pytest.raises(PromptsUnavailableError, match="an earlier failure"):
+            get_open_dialogs()  # while it runs
+    finally:
+        release.set()
 
 
 def test_until_the_subscription_opens_the_prompts_are_not_ready_not_empty(

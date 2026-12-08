@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import os
+import time
 import uuid
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
@@ -19,6 +20,7 @@ from testerkit.config_errors import ConfigError
 from testerkit.data._flight_errors import FlightQueryError
 from testerkit.data.data_dir import project_data_dir
 from testerkit.execution.profiles import required_input_key_to_cli_flag
+from testerkit.models.data_options import resolve_orphan_timeout
 from testerkit.models.names_and_units import find_project_root
 from testerkit.store import load_project_config
 
@@ -70,9 +72,15 @@ def _launch_ended_message(returncode: int | None) -> str:
 
 _KEEP_ENDED = 50  # ended launches the runner keeps track of
 _STREAM_POLL_SECONDS = 1.0  # between reads of a run whose launch ended but whose record has not
-#: How long the stream waits, after the launch's process ended, for the run's record to end
-#: (longer than the runs daemon's default orphan timeout), then completes saying so.
-_STREAM_RECORD_WAIT_SECONDS = 300.0
+#: How long past the runs daemon's orphan timeout the stream waits for the run's record to end.
+_STREAM_RECORD_WAIT_MARGIN_SECONDS = 60.0
+
+
+def _record_wait_seconds() -> float:
+    """How long the stream waits, after the launch's process ended, for the run's record to
+    end: the runs daemon's configured orphan timeout (it ends a run that went quiet) plus a
+    margin for its sweep, then the stream completes saying so."""
+    return resolve_orphan_timeout() + _STREAM_RECORD_WAIT_MARGIN_SECONDS
 
 
 @dataclass
@@ -367,9 +375,10 @@ class TestRunner:
         # A process that died before the run recorded its end leaves the record running until
         # the runs daemon's orphan sweep ends it, so keep reporting progress until then
         # rather than complete on a record that has not ended (Y218 (123)).
-        waited = 0.0
+        wait_seconds = _record_wait_seconds()
+        waiting_since = time.monotonic()  # the time a slow query takes counts too
         record = await asyncio.to_thread(self._record_of, run_info)
-        while record.status != "ended" and waited < _STREAM_RECORD_WAIT_SECONDS:
+        while record.status != "ended" and time.monotonic() - waiting_since < wait_seconds:
             yield {
                 "type": "progress",
                 "status": record.status,
@@ -377,13 +386,12 @@ class TestRunner:
                 "current_step": record.current_step,
             }
             await asyncio.sleep(_STREAM_POLL_SECONDS)
-            waited += _STREAM_POLL_SECONDS
             record = await asyncio.to_thread(self._record_of, run_info)
         if record.status != "ended":
             record = record.model_copy(
                 update={
                     "message": f"the launch ended but the run's record had not ended after "
-                    f"{_STREAM_RECORD_WAIT_SECONDS:.0f} s"
+                    f"{wait_seconds:.0f} s"
                 }
             )
         yield {

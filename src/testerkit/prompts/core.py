@@ -383,8 +383,8 @@ class _Keyboard:
         self._fd = _selectable(stream)
         self._lines: queue.Queue[Any] = queue.Queue()  # (arrived, line) or an end-of-input mark
         self._partial = b""
-        # The open count, the reading thread and the discard state (re-entrant: a prompt opens
-        # and drains the terminal under it, and the drain stores lines through it).
+        # The open count, the reading thread and the discard state (re-entrant: the drain in
+        # open() stores lines through it). Always taken after ``_read_lock``, never before.
         self._lock = threading.RLock()
         self._read_lock = threading.Lock()  # one reader of the file descriptor at a time
         self._open = 0
@@ -403,22 +403,26 @@ class _Keyboard:
 
     def _take_available(self, wait: float) -> _Read:
         """Read what the terminal holds (waiting up to *wait* s)."""
-        assert self._fd is not None
         with self._read_lock:
-            try:
-                ready, _, _ = select.select([self._fd], [], [], wait)
-                if not ready:
-                    return _Read.NOTHING
-                data = os.read(self._fd, 65536)
-            except (OSError, ValueError):  # the stream was closed
-                data = b""
-            if not data:
-                return _Read.END
-            self._partial += data
-            *whole, self._partial = self._partial.split(b"\n")
-            for raw in whole:
-                self._put_text(raw.decode(errors="replace"))
-            return _Read.LINES
+            return self._read_held(wait)
+
+    def _read_held(self, wait: float) -> _Read:
+        """:meth:`_take_available` for a caller that already holds ``_read_lock``."""
+        assert self._fd is not None
+        try:
+            ready, _, _ = select.select([self._fd], [], [], wait)
+            if not ready:
+                return _Read.NOTHING
+            data = os.read(self._fd, 65536)
+        except (OSError, ValueError):  # the stream was closed
+            data = b""
+        if not data:
+            return _Read.END
+        self._partial += data
+        *whole, self._partial = self._partial.split(b"\n")
+        for raw in whole:
+            self._put_text(raw.decode(errors="replace"))
+        return _Read.LINES
 
     def _end(self) -> None:
         self._eof = True
@@ -457,9 +461,10 @@ class _Keyboard:
             self._put_text(line)
 
     def _drain(self) -> None:
-        """Read everything the terminal already holds, without waiting."""
+        """Read everything the terminal already holds, without waiting. The caller holds
+        ``_read_lock`` (then ``_lock``)."""
         while self._fd is not None and not self._eof:
-            outcome = self._take_available(0)
+            outcome = self._read_held(0)
             if outcome is _Read.END:
                 self._end()
             elif outcome is _Read.NOTHING:
@@ -483,8 +488,11 @@ class _Keyboard:
 
     def open(self) -> float:
         """A prompt opens: what is already typed is typed-ahead; reading starts. Returns when
-        the prompt opened, to hand :meth:`reader` and :meth:`close`."""
-        with self._lock:
+        the prompt opened, to hand :meth:`reader` and :meth:`close`.
+
+        Lock order everywhere: ``_read_lock`` before ``_lock`` (the reader thread, this method,
+        :meth:`taken_elsewhere` and :meth:`_show_again` all take them so)."""
+        with self._read_lock, self._lock:
             if self._eof and _is_terminal(self.stream):
                 self._forget_end_of_input()
             self._open += 1
@@ -511,7 +519,7 @@ class _Keyboard:
         """Another answerer took a question: lines are discarded (those already queued too)
         until the next prompt appears (Y218 (125), (132)). Wakes every open prompt's wait: the
         taken one ends, the others show themselves again."""
-        with self._read_lock, self._lock:  # the reader thread adds no line mid-purge
+        with self._read_lock, self._lock:  # no line is added mid-purge
             self._discarding = True
             self._taken += 1
             self._purge(lambda _arrived: True)

@@ -215,5 +215,6 @@ def status_of_run(
                     status="running",
                     started_at=logged.started_at,
                     progress_pct=99,
+                    current_step=logged.current_step,
                 )
     return logged if logged is not None else launched

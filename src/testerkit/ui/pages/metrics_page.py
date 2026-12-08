@@ -12,6 +12,7 @@ from testerkit.analysis.measurements_query import MeasurementsQuery
 from testerkit.analysis.runs_query import RunsQuery
 from testerkit.analysis.steps_query import StepsQuery
 from testerkit.config_errors import ConfigError
+from testerkit.data._flight_errors import FlightQueryError
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.event_store import EventStore
 from testerkit.data.models import ensure_utc
@@ -555,7 +556,7 @@ async def metrics_page(
     try:
         event_store = EventStore.get_shared(resolve_data_dir())
         subscribe_with_refresh(event_store, ["run.ended"], _do_refresh, drawn_at=drawn_at)
-    except (ConfigError, OSError, RuntimeError) as exc:
+    except (ConfigError, FlightQueryError, OSError, RuntimeError) as exc:
         logger.warning("Live updates unavailable: %s", exc)
 
 

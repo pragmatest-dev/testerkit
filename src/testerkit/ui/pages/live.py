@@ -280,6 +280,14 @@ async def live_page(launch_id: str, site: str = ""):
                         step_label.set_text(event.get("current_step") or "")
                         status_label.set_text(event["status"].upper())
                     elif event["type"] == "complete":
+                        if event["status"] != "ended" and not event.get("outcome"):
+                            # The run's record never ended (the stream gave up waiting): say
+                            # so honestly, still running, not as a failure.
+                            status_label.set_text(event["status"].upper())
+                            step_label.set_text(event.get("message") or "")
+                            state["done"] = True
+                            await refresh_sites()
+                            break
                         progress.set_value(1.0)
                         # The run's own outcome (Y218 (123)); a launch that ended before any
                         # run started has none and says why.

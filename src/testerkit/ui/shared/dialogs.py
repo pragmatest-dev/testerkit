@@ -101,9 +101,13 @@ def _subscribe() -> tuple[OpenDialogs, EventStore] | None:
             return None
         _connecting = True
         generation = _generation
+        failure = _failure
     threading.Thread(
         target=_connect, args=(generation,), name="prompts-connect", daemon=True
     ).start()
+    if failure is not None:
+        # A retry just began: the last failure still stands (no flicker to "connecting").
+        raise PromptsUnavailableError(failure[1])
     return None
 
 

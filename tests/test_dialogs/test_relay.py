@@ -460,9 +460,7 @@ def test_a_question_still_open_after_another_is_taken_shows_itself_again_and_tak
     relay: Any, terminal: Any, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """Y218 (132): the still-open question is "the next prompt appearing": it says it is still
-    waiting, and what is typed after that answers it. (That a line typed between the take and
-    the re-show is discarded depends on which the keyboard's reader sees first, so only the
-    take's own discard is pinned, by the test above.)"""
+    waiting, and what is typed after that answers it."""
     keyboard = _keyboard_for(sys.stdin)
     first, second = keyboard.open(), keyboard.open()
     read = keyboard.reader(
@@ -486,10 +484,63 @@ def test_a_question_still_open_after_another_is_taken_shows_itself_again_and_tak
         reader_thread.join(10)
         assert answered == ["for-the-other-prompt"]
     finally:
-        terminal.type("\n")  # release the reader if the test failed before it was answered
-        reader_thread.join(10)
+        if reader_thread.is_alive():  # the test failed before it was answered
+            terminal.type("\n")
+            reader_thread.join(10)
         keyboard.close(first)
         keyboard.close(second)
+
+
+def test_lines_typed_between_a_take_and_the_re_show_are_discarded(
+    relay: Any, terminal: Any
+) -> None:
+    """Y218 (132): from the take until the still-open question shows itself again every line
+    is discarded; a line typed after the re-show is kept. (Driven in order: the take, the stale
+    line is read and dropped by the running reader, then the re-show, then a fresh line.)"""
+    keyboard = _keyboard_for(sys.stdin)
+    opened = keyboard.open()
+    try:
+        keyboard.taken_elsewhere()
+        terminal.type("stale\n")
+        wait_until(
+            lambda: not select.select([sys.stdin], [], [], 0)[0] or None,
+            what="the reader to take the stale line",
+        )
+        assert not _typed_lines(keyboard), "the stale line was kept"
+        keyboard._show_again("Second?")  # the still-open question shows itself again
+        terminal.type("fresh\n")
+        lines = wait_until(lambda: _typed_lines(keyboard) or None, what="the fresh line")
+        assert [text for _arrived, text in lines] == ["fresh"]
+    finally:
+        keyboard.close(opened)
+
+
+def test_opening_a_prompt_cannot_deadlock_with_the_reader_or_a_taken_question(
+    relay: Any, terminal: Any
+) -> None:
+    """One lock order everywhere (the read lock, then the state lock). The reader thread holds
+    the read lock while it waits on the terminal and then takes the state lock; a prompt
+    opening must not hold the state lock while it waits for the read lock. Here this thread
+    plays the reader (holds the read lock, then needs the state lock) while another prompt
+    opens; with the opposite order each waits for the other and the open never returns."""
+    keyboard = _keyboard_for(sys.stdin)
+    opens: list[float] = []
+    opener = threading.Thread(target=lambda: opens.append(keyboard.open()), daemon=True)
+    with keyboard._read_lock:
+        opener.start()
+        time.sleep(0.2)  # the opener is now waiting for the read lock
+        done = threading.Event()
+
+        def reader_side() -> None:
+            keyboard._taken_count()  # the state lock, as the reader's put or a take needs it
+            done.set()
+
+        side = threading.Thread(target=reader_side, daemon=True)
+        side.start()
+        assert done.wait(5), "the state lock is held by a prompt waiting for the read lock"
+    opener.join(10)
+    assert opens, "opening the prompt never returned"
+    keyboard.close(opens[0])
 
 
 def test_with_two_questions_open_one_taken_elsewhere_the_other_shows_itself_again(
@@ -538,8 +589,9 @@ def test_with_two_questions_open_one_taken_elsewhere_the_other_shows_itself_agai
         second_thread.join(10)
         assert answers == {"First?": "from-ui", "Second?": "for-the-second"}
     finally:
-        terminal.type("release\n")  # frees a prompt still waiting after a failure
         for thread in threads:
+            if thread.is_alive():  # frees a prompt still waiting after a failure
+                terminal.type("release\n")
             thread.join(10)
 
 

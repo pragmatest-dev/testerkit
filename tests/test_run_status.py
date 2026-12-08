@@ -506,7 +506,8 @@ def test_the_launch_stream_stops_waiting_for_a_record_that_never_ends(
         lambda *a, **k: RunStatus(run_id=info.run_id, status="running"),
     )
     monkeypatch.setattr("testerkit.api.runner._STREAM_POLL_SECONDS", 0.01)
-    monkeypatch.setattr("testerkit.api.runner._STREAM_RECORD_WAIT_SECONDS", 0.05)
+    monkeypatch.setenv("TESTERKIT_RUN_ORPHAN_TIMEOUT", "0")
+    monkeypatch.setattr("testerkit.api.runner._STREAM_RECORD_WAIT_MARGIN_SECONDS", 0.05)
 
     async def collect() -> list[dict[str, Any]]:
         return [event async for event in runner.stream(info.run_id)]

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import inspect
 import json
+import logging
 import re
 import time
 import uuid
@@ -20,9 +21,12 @@ from urllib.parse import quote, urlencode
 from nicegui import ui
 
 from testerkit.config_errors import ConfigError
+from testerkit.data._flight_errors import FlightQueryError
 from testerkit.data.channels.models import WiringFilter
 from testerkit.models.config_problem import ConfigProblem
 from testerkit.store import detect_file_type
+
+logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from uuid import UUID
@@ -852,6 +856,7 @@ class _PageShell(ui.column):
             with self:
                 self.clear()
                 config_error_card_for(exc, "definition")
+            # Swallow it: re-raising would replace the card with NiceGUI's bare 500 page.
             return True
         return None
 
@@ -2076,19 +2081,29 @@ class InstrumentToggle:
         if station.event_store is not None:
             # This role's events (filtered), plus session ends (future only —
             # a replay of every past session.ended is unbounded).
-            unsub_role = ui_subscribe(station.event_store, self._on_instrument_event, role=role)
-            unsub_ended = ui_subscribe(
-                station.event_store,
-                self._on_instrument_event,
-                event_type="session.ended",
-                replay="none",
-            )
+            self._unsub = None
+            try:
+                unsub_role = ui_subscribe(station.event_store, self._on_instrument_event, role=role)
+                try:
+                    unsub_ended = ui_subscribe(
+                        station.event_store,
+                        self._on_instrument_event,
+                        event_type="session.ended",
+                        replay="none",
+                    )
+                except BaseException:  # the second failed: do not leak the first
+                    unsub_role()
+                    raise
+            except (FlightQueryError, OSError, RuntimeError) as exc:
+                # No cross-process status; the button still works for this session.
+                logger.warning("Instrument status from other sessions unavailable: %s", exc)
+            else:
 
-            def _unsub_both() -> None:
-                unsub_role()
-                unsub_ended()
+                def _unsub_both() -> None:
+                    unsub_role()
+                    unsub_ended()
 
-            self._unsub = _unsub_both
+                self._unsub = _unsub_both
         else:
             self._unsub = None
 

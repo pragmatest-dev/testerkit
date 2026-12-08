@@ -27,7 +27,7 @@ from nicegui import run, ui
 from testerkit.analysis.measurement_facets import FieldRef, FieldRole
 from testerkit.analysis.measurements_query import IncludeFieldTypeError, MeasurementsQuery
 from testerkit.config_errors import ConfigError
-from testerkit.data._flight_errors import FlightPermanentError
+from testerkit.data._flight_errors import FlightPermanentError, FlightQueryError
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.event_store import EventStore
 from testerkit.data.models import Outcome
@@ -1342,7 +1342,7 @@ async def explore_page(request: Request):  # noqa: PLR0915
             event_store = EventStore.get_shared(resolve_data_dir())
             # no replay: the load just drew the page, so past run.ended events must not redraw it
             subscribe_with_refresh(event_store, ["run.ended"], _reload, replay="none")
-        except (ConfigError, OSError, RuntimeError) as exc:
+        except (ConfigError, FlightQueryError, OSError, RuntimeError) as exc:
             logger.warning("Live updates unavailable: %s", exc)
 
     ui.timer(0.0, _first_load, once=True)
