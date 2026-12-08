@@ -85,11 +85,11 @@ If you find yourself unable to choose a quadrant for the artifact, the artifact 
 
 **6. Reuse existing terms.** If the codebase calls it `dut_part_number`, the doc calls it `dut_part_number`. Never invent a "friendlier" synonym.
 
-**7. Establish before using.** A doc may not reference a TesterKit-specific concept (fixture, marker, model, pin role, profile, sidecar key, event type, etc.) without one of:
+**7. Establish before using.** A doc may not reference a TesterKit-specific concept (fixture, marker, model, pin role, profile, sequence key, event type, etc.) without one of:
    - a one-sentence definition inline at first use, OR
    - an explicit link to the page that defines it (`reference/`, `concepts/`, or `how-to/`).
 
-   "Cold references" — naming `verify`, `testerkit_sweeps`, `SequenceConfig`, `ProductContext`, etc. without grounding — are the single biggest contributor to docs that feel "written for someone who already knows." Catch them on every page.
+   "Cold references" — naming `verify`, `testerkit_sweeps`, `SequenceConfig`, `PartDefinition`, etc. without grounding — are the single biggest contributor to docs that feel "written for someone who already knows." Catch them on every page.
 
 </discipline>
 

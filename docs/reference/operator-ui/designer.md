@@ -108,7 +108,7 @@ yet. Wire pins to instrument channels above."
 A live YAML preview of the fixture data the designer saves to
 `fixtures/<fixture_id>.yaml`. The preview shows the saved file's shape:
 `name`, `parts` (a one-item list holding the selected part, present only when a part is selected) and `connections` (keyed by connection name, each with `instrument_role`) at the top level, with no `fixture:` wrapper. Cross-check this
-against the [Fixture YAML schema](../configuration.md#fixture--fixturesyaml)
+against the [Fixture YAML schema](../configuration.md#fixture--fixturesidyaml)
 to confirm the shape before you depend on the fixture in a run. Auto-save changes only `name`, `parts` and `connections`; `stations:`, `uut_resource_name:`, `sites:` and any other lines in the file stay. When a part is selected, `parts:` in the file becomes that one part, replacing any longer list. The saved `name` is the loaded fixture's own name (a new fixture gets one derived from its Fixture ID), and each connection keeps the `description`, `function` and `route` it already had.
 
 When the fixture has no connections, the tab shows: "No connections
@@ -153,7 +153,7 @@ the current state is bookmarkable.
 ## See also
 
 - [Fixtures](fixtures.md) — the entity reference for what gets saved
-- [Configuration reference → Fixture YAML](../configuration.md#fixture--fixturesyaml) — the schema the designer writes
+- [Configuration reference → Fixture YAML](../configuration.md#fixture--fixturesidyaml) — the schema the designer writes
 - [Concepts → Capabilities](../../concepts/configuration/capabilities.md) — the capability model Auto-Match draws on (it is not the station matcher)
 - [Stations](stations.md) — the station whose instruments populate the channel side
 - [Parts](parts.md) — the part whose pins populate the UUT side

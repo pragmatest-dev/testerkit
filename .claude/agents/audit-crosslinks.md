@@ -15,8 +15,8 @@ Every first use of a TesterKit-specific concept on this page should carry a link
 
 - Fixture names (`verify`, `logger`, `context`, `pins`, `vectors`, etc.) → link to `reference/pytest/fixtures.md#<fixture>`
 - Marker names (`testerkit_limits`, `testerkit_sweeps`, etc.) → link to `reference/pytest/markers.md#<marker>`
-- YAML entity names ("sidecar", "product spec", "station YAML", "fixture YAML", "profile") → link to `reference/configuration.md` or relevant concept page
-- Model names (`Limit`, `MeasurementLimitConfig`, `ProductContext`, `StationDefinition`) → link to `reference/data/models.md`
+- YAML entity names ("sequence YAML", "part spec", "station YAML", "fixture YAML", "profile") → link to `reference/configuration.md` or relevant concept page
+- Model names (`Limit`, `MeasurementLimitConfig`, `PartDefinition`, `StationDefinition`) → link to `reference/data/models.md`
 - Concept terms ("capability matching", "vector", "SpecBand", "characteristics", "event log", "channel store", "parquet") → link to their concept page in `docs/concepts/`
 - CLI commands (`testerkit runs`, `testerkit show`, `testerkit serve`) → link to `reference/cli.md`
 - Source paths when referenced in prose → no link needed (code references, not docs)

@@ -20,7 +20,7 @@ boundaries are.
 
 ## Architecture
 
-```
+```text
 runs daemon index      ┐
 events daemon index    │── answers each SQL statement
 channels daemon index  ┘          │

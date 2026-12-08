@@ -318,6 +318,8 @@ When a test has a limit, set the mock's return value to the limit's nominal. The
 # stations/bench_1.yaml (under instruments:)
 instruments:
   dmm:
+    type: dmm
+    mock: true
     mock_config:
       measure_dc_voltage: 3.3        # matches the nominal below
 ```
@@ -362,7 +364,7 @@ A sequence supports sequence-level and per-step `mocks:` entries, but not per-ve
 - [TesterKit fixtures → `mock_instruments`](../../reference/pytest/fixtures.md#mock_instruments--session) — the boolean fixture this page demonstrates
 - [TesterKit markers → `testerkit_mocks`](../../reference/pytest/markers.md#testerkit_mocks) — the marker whose YAML form is a step's `mocks:`
 - [Custom drivers](custom-drivers.md) — driver authoring, including the bringup-tier conftest pattern for hand-built mocks
-- [Configuration reference → Station YAML](../../reference/configuration.md#station--stationsyaml) — `mock_config:`, `mock:` field shapes
+- [Configuration reference → Station YAML](../../reference/configuration.md#station--stationsidyaml) — `mock_config:`, `mock:` field shapes
 - [Limits](../execution/limits.md) — limit resolution chain (what the nominal you matched feeds into)
 - [Sequences](../execution/sequences.md) — where a step's `mocks:` sit among the sequence defaults and the test's own marker
 - [Profiles](../execution/profiles.md) — profile cascade rules for bare `pytest` runs, including how `mocks:` lists merge

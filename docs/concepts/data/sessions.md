@@ -49,7 +49,7 @@ A run's *station day* is the date of its start time in station-local time, so a 
 - **Empty values.** On runs recorded before these fields existed, both are empty and the run counts on its UTC date. `station_timezone` can also be empty while the offset is set, when the machine's zone name can't be determined.
 - **Forward only.** Setting or changing `timezone:` affects runs that start afterward; recorded runs keep their offset and day.
 
-See [station days](../../reference/operator-ui/measurements.md#station-days), the [station YAML reference](../../reference/configuration.md#station--stationsyaml), [Configuring stations](../../how-to/configuration/configuring-stations.md) and the [parquet schema](../../reference/data/parquet-schema.md).
+See [station days](../../reference/operator-ui/measurements.md#station-days), the [station YAML reference](../../reference/configuration.md#station--stationsidyaml), [Configuring stations](../../how-to/configuration/configuring-stations.md) and the [parquet schema](../../reference/data/parquet-schema.md).
 
 Config files (station, fixture, part spec) are tracked via git — the `git_commit` field on each `RunStarted` identifies the exact code and config state.
 

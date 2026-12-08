@@ -60,7 +60,7 @@ pytest tests/ --station=bench_1 --no-mock-instruments --uut-serial=SN001
 
 The pytest header names the station and why it was chosen:
 
-```
+```text
 station:  bench_1   (--station)
 ```
 
@@ -144,7 +144,7 @@ testerkit discover
 
 Sample output:
 
-```
+```text
 Scanning for instruments...
 
 VISA: Found 3 instrument(s)
@@ -230,7 +230,7 @@ See [Instrument assets](../how-to/configuration/configuring-stations.md#instrume
 
 Run against the bench. The dmm's asset says its calibration is overdue, so the run warns:
 
-```
+```text
 UserWarning: dmm: CALIBRATION EXPIRED (due 2020-01-01, 2522 days overdue)
 ```
 
@@ -267,7 +267,7 @@ The instrument identifies itself through `manufacturer`, `model` and `serial` at
 
 The check runs before step 1, for every real role a selected test takes as an argument or a sequence step names. Take roles as test arguments (`def test_x(dmm)`) so they are connected and checked before step 1: a wrong instrument is then caught before the run starts. A role looked up by name in a test body (`instrument("dmm")`) connects and is checked the first time it is asked for; a mismatch there, or a role that cannot connect, errors that step and stops the run where it happens. A mismatch stops the run in every test phase, `development` included, and names the role, what was expected, what was found and the resource:
 
-```
+```text
 dmm: the instrument at 'TCPIP0::192.168.1.21::INSTR' is not the one the role declares (model: expected '34465A', found '34461A'). Fix: point the role's resource_name at the right instrument, or correct the definition's model / the role's serial_number.
 ```
 

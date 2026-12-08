@@ -116,7 +116,7 @@ A question is open from its `DialogOpened` until its `DialogResponded`, the run'
 
 A typical test session emits events in this order:
 
-```
+```text
 SessionStarted          # Session-wide metadata (station, operator)
 ├── RunStarted          # Run context (UUT, part, config snapshots)
 ├── InstrumentConnected # One per instrument role
@@ -149,7 +149,7 @@ The set of writers (Parquet, the live UI feed) is built in; adding a new output 
 
 Events are stored as Arrow files, date-partitioned:
 
-```
+```text
 <data_dir>/events/
 ├── 2026-03-10/
 │   ├── {session_id}-{pid}.arrow

@@ -29,25 +29,38 @@ _TRAILING_HASHES = re.compile(r"\s+#+\s*$")
 def plain_text(heading_markdown: str) -> str:
     """The text a reader sees for a heading: inline markdown removed, as in the rendered HTML."""
     text = _TRAILING_HASHES.sub("", heading_markdown.strip())
-    text = _CODE_SPAN.sub(lambda m: m.group(2).strip(), text)
+    # Markup is removed between code spans only: a code span keeps its text verbatim
+    # (`stations/<id>.yaml` keeps `<id>`).
+    pieces: list[str] = []
+    position = 0
+    for match in _CODE_SPAN.finditer(text):
+        pieces.append(_strip_markup(text[position : match.start()]))
+        pieces.append(match.group(2).strip())
+        position = match.end()
+    pieces.append(_strip_markup(text[position:]))
+    return "".join(pieces)
+
+
+def _strip_markup(text: str) -> str:
+    """Links, raw tags and emphasis removed from a stretch of heading text with no code span."""
     text = _IMAGE_OR_LINK.sub(r"\1", text)
     text = _REF_LINK.sub(r"\1", text)
     text = _HTML_TAG.sub("", text)
     text = _UNDERSCORE_EMPHASIS.sub(r"\2", text)
     text = _EMPHASIS.sub("", text)
-    text = _ESCAPED.sub(r"\1", text)
-    return html.unescape(text)
+    return html.unescape(_ESCAPED.sub(r"\1", text))
 
 
 def github_slug(text: str) -> str:
-    """github-slugger's ``slug``: lowercase, keep letters, numbers, marks, ``_`` and ``-``;
-    each space becomes ``-`` (hyphens are neither collapsed nor trimmed)."""
+    """github-slugger's ``slug``: lowercase, keep letters, decimal and letter numbers, marks, ``_``
+    and ``-`` (not other numbers such as ``②``, ``²``, ``½``); each space becomes
+    ``-`` (hyphens are neither collapsed nor trimmed)."""
     kept = []
     for char in text.lower():
         category = unicodedata.category(char)
         if char == " ":
             kept.append("-")
-        elif char in "-_" or category[0] in "LNM" or category == "Pc":
+        elif char in "-_" or category[0] in "LM" or category in {"Nd", "Nl"} or category == "Pc":
             kept.append(char)
     return "".join(kept)
 

@@ -74,7 +74,7 @@ sweeps:
 If the two lists differ in length (two vs three), collection stops with
 an error that names both lengths:
 
-```
+```text
 keys in one sweep layer step together and must have equal lengths: vin has 2, expected has 3. Put them in separate layers to multiply them.
 ```
 
@@ -122,7 +122,7 @@ class TestPowerSequence:
 Execution order is **condition-first** — full class sequence per
 voltage condition:
 
-```
+```text
 warmup[1] → load_regulation[1,4] → load_regulation[1,5] → load_regulation[1,6] → cooldown[1]
 warmup[2] → load_regulation[2,4] → load_regulation[2,5] → load_regulation[2,6] → cooldown[2]
 warmup[3] → load_regulation[3,4] → load_regulation[3,5] → load_regulation[3,6] → cooldown[3]
@@ -357,7 +357,7 @@ current}` so analytics queries can filter on either dimension.
 If you forget to declare the outer param in the signature, pytest
 will refuse to collect the test:
 
-```
+```text
 In test_response: function uses no argument 'voltage'
 ```
 

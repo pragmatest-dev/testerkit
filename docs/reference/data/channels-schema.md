@@ -4,7 +4,7 @@ Each TesterKit channel produces one or more **Arrow IPC stream files** (`.arrow`
 
 ## File layout
 
-```
+```text
 <data_dir>/channels/{date}/
 ├── {channel_id}_{session8}.arrow          # First segment for this channel + session
 ├── {channel_id}_{session8}_001.arrow      # Rotation: written when the segment reaches the flush threshold or the idle timer fires

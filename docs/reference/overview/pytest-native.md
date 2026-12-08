@@ -15,7 +15,7 @@ The bundled pytest plugin uses pytest's default collection — no custom file co
 
 What TesterKit adds at collection time:
 
-- With `--sequence <id>` (or `default_sequence` in `testerkit.yaml`), `sequences/<id>.yaml` is collected as one item per step, in file order. Each step's `limits`, `sweeps`, `mocks` and the other step keys become the item's TesterKit markers. `testerkit_sweeps` expands into one pytest case per row exactly as if you had written `@pytest.mark.parametrize` — pytest still owns the case multiplication. See [Sequence configuration](../configuration.md#sequence--sequencesyaml) and [How-to → Sequences](../../how-to/execution/sequences.md).
+- With `--sequence <id>` (or `default_sequence` in `testerkit.yaml`), `sequences/<id>.yaml` is collected as one item per step, in file order. Each step's `limits`, `sweeps`, `mocks` and the other step keys become the item's TesterKit markers. `testerkit_sweeps` expands into one pytest case per row exactly as if you had written `@pytest.mark.parametrize` — pytest still owns the case multiplication. See [Sequence configuration](../configuration.md#sequence--sequencesidyaml) and [How-to → Sequences](../../how-to/execution/sequences.md).
 - Profiles (`--test-profile=<name>`) can add marks, such as `skip`, to items through a `marks:` entry of its `steps:`.
 
 With no sequence selected, pytest collects tests as usual and the inline `testerkit_*` markers drive limits and sweeps.
@@ -131,7 +131,7 @@ A test that runs on a bringup tier with no station YAML and a test that runs on 
 
 - [TesterKit fixtures](../pytest/fixtures.md) — all the fixtures the plugin contributes
 - [TesterKit markers](../pytest/markers.md) — the nine `testerkit_*` markers and their sequence-step equivalents
-- [Sequence configuration](../configuration.md#sequence--sequencesyaml) — sequence file keys and how a step's fields combine
+- [Sequence configuration](../configuration.md#sequence--sequencesidyaml) — sequence file keys and how a step's fields combine
 - [CLI reference](../cli.md) — full flag list, including the non-pytest commands (`testerkit serve`, `testerkit runs`, etc.)
 - [pytest documentation](https://docs.pytest.org/en/stable/) — canonical reference for everything in the "pytest-native" half of this page
 

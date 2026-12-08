@@ -7,7 +7,7 @@ cd my_project
 pytest -v
 ```
 
-```
+```text
 testerkit: results → data (local — remove data_dir from testerkit.yaml for global storage)
 ...
 collecting ... collected 1 item
@@ -23,7 +23,7 @@ One test passed against a mock instrument. The measurement was checked against i
 
 ## What `init --tier bringup` wrote
 
-```
+```text
 my_project/
 ├── testerkit.yaml       # project config
 ├── pyproject.toml
@@ -66,7 +66,7 @@ def test_rail_within_spec(dmm, verify) -> None:
 testerkit runs
 ```
 
-```
+```text
 Run ID     Started                    UUT Serial      Project              Station              Outcome
 ----------------------------------------------------------------------------------------------------------
 77770c7d   2026-11-26T22:54:32-0700   UUT001          my_project                                passed
@@ -76,7 +76,7 @@ Run ID     Started                    UUT Serial      Project              Stati
 testerkit show 77770c7d
 ```
 
-```
+```text
 Test Run: 77770c7d-59e1-44b3-a8e5-035b9b7bddc0
   UUT Serial: UUT001
   Station:

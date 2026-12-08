@@ -342,7 +342,7 @@ Same vocabulary, three delivery channels:
 
 ### In a sequence
 
-Lowest first: the test's own inline markers, the sequence's top-level values, the step. See [Reference → Configuration](../configuration.md#sequence--sequencesyaml) for every key.
+Lowest first: the test's own inline markers, the sequence's top-level values, the step. See [Reference → Configuration](../configuration.md#sequence--sequencesidyaml) for every key.
 
 | Marker | Rule |
 |---|---|
@@ -361,7 +361,7 @@ A profile's `tests:` entries apply to bare pytest runs, not to sequence steps. O
 | `testerkit_retry`, `testerkit_connections`, `testerkit_characteristics` | One value is used, the nearest one: the profile beats the inline decorator on the method, which beats an inline marker on the class or module. The value is replaced whole, not merged. |
 | `testerkit_sweeps` | Not overridden. Inline sweeps and profile sweeps all parametrize the test (see [`testerkit_sweeps`](#testerkit_sweeps)). |
 
-CLI flags (`-k`, `-m`, `--mock-instruments`, etc.) compose with these rules rather than overriding them wholesale. In a sequence run, `-k`, `-m` and test paths narrow the sequence to the steps they match. See [Test configuration](../configuration.md#sequence--sequencesyaml) for the sequence file and [profiles](../../how-to/execution/profiles.md) for the profile.
+CLI flags (`-k`, `-m`, `--mock-instruments`, etc.) compose with these rules rather than overriding them wholesale. In a sequence run, `-k`, `-m` and test paths narrow the sequence to the steps they match. See [Test configuration](../configuration.md#sequence--sequencesidyaml) for the sequence file and [profiles](../../how-to/execution/profiles.md) for the profile.
 
 ## Config marks vs inline decorators
 

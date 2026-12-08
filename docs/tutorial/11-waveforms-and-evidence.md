@@ -140,7 +140,7 @@ uv run testerkit serve --reload
 
 The example keeps its data local (set via `data_dir: data` in `testerkit.yaml`):
 
-```
+```text
 data/
   channels/
     2026-06-03/

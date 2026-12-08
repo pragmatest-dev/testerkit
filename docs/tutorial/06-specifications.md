@@ -8,7 +8,7 @@ A part specification that documents your device and provides traceability for te
 
 ## Project Structure
 
-```
+```text
 my_project/
 ├── parts/
 │   └── power_board.yaml         # Part specification
@@ -168,7 +168,7 @@ limits:
 
 For production testing, you often want tighter limits than the spec allows. This is called guardbanding:
 
-```
+```text
 Spec:       3.3V ± 5%  = 3.135V to 3.465V
 Guardband:  10% tighter
 Production: 3.1515V to 3.4485V
@@ -312,7 +312,7 @@ def test_output_voltage(dmm, verify):
 
 ## Traceability Chain
 
-```
+```text
 Datasheet → Spec → Test Requirement → Sequence Limits → Test Code → Measurement
      ↓          ↓           ↓                ↓             ↓           ↓
   3.3V±5%   conditions   limit          low/high      verify     3.31V PASS

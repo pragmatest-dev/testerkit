@@ -51,7 +51,7 @@ short enough to read in full every time the skill matches. Anything that's
 already documented at length lives in the shipped docs, and the skill
 tells the agent to read it there instead of re-stating it:
 
-```
+```text
 ## Deeper
 Read the docs:
 testerkit docs show concepts/overview/tiers

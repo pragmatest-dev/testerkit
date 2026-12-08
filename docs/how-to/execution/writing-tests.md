@@ -76,7 +76,7 @@ class TestPowerSequence:
 
 Result: 9 step executions in **condition-first** order — full sequence per voltage:
 
-```
+```text
 voltage=1: warmup → load_regulation → cooldown
 voltage=2: warmup → load_regulation → cooldown
 voltage=3: warmup → load_regulation → cooldown

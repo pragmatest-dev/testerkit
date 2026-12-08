@@ -126,7 +126,7 @@ For reference on what the Channels page shows, see [Operator UI → Channels](..
 
 The example sets `data_dir: data` in `testerkit.yaml`, so everything lands under `examples/09-instrument-streaming/data/`:
 
-```
+```text
 data/
 ├── events/{date}/{session_id}-{pid}.arrow      ← SessionStarted, ChannelStarted, etc.
 └── channels/{date}/dmm.voltage_{session_short}.arrow   ← the recorded samples

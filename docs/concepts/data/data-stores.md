@@ -57,7 +57,7 @@ See [the three verbs](three-verbs.md) for how a test routes a value to the FileS
 
 ## How They Relate
 
-```
+```text
 Events (source of truth)
   ├── RunStore — per-run parquet, written when the run ends
   ├── ChannelStore — time-series; events carry a channel:// reference
@@ -71,7 +71,7 @@ Events (source of truth)
 
 ## Storage Layout
 
-```
+```text
 <data_dir>/
 ├── events/                    # EventStore
 │   ├── 2026-03-10/

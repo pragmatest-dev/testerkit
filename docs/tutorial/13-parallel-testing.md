@@ -51,7 +51,7 @@ A connection's name is its key under `connections:`; an inner `name:` is a load 
 
 `stations: [bench_dual]` lists the station definitions this fixture accepts; a run on any other station stops at session start, before the first test, with one error that names the list. This fixture has no `parts:` list, so it fits any part; `parts: [<part>]` restricts it to the listed part definitions. `left` is `site_index 0`, `right` is `site_index 1` — list position, not an authored field. Both sites route to the same instrument roles (`dmm`, `psu`) on the station, but each lands on its own `instrument_channel` — `left` on channel `"1"`, `right` on channel `"2"`. That's the whole trick: one physical DMM, one physical PSU, two UUT positions, no collision.
 
-Two or more sites makes this fixture **multi-site**, which is what fans a bare `pytest` invocation into parallel execution. One site is just the single-UUT case you already know — `connections:` directly on the fixture without `sites:`. If your test code talks to each UUT directly (a debug UART, say), set `uut_resource_name:` on the fixture and override it per site. For the full field-by-field schema, see [Fixture YAML reference](../reference/configuration.md#fixture--fixturesyaml); for the design rationale behind sites and shared instruments, see [Fixtures → Multi-UUT scaling](../concepts/configuration/fixtures.md#multi-uut-scaling-sites-shared-instruments-switching).
+Two or more sites makes this fixture **multi-site**, which is what fans a bare `pytest` invocation into parallel execution. One site is just the single-UUT case you already know — `connections:` directly on the fixture without `sites:`. If your test code talks to each UUT directly (a debug UART, say), set `uut_resource_name:` on the fixture and override it per site. For the full field-by-field schema, see [Fixture YAML reference](../reference/configuration.md#fixture--fixturesidyaml); for the design rationale behind sites and shared instruments, see [Fixtures → Multi-UUT scaling](../concepts/configuration/fixtures.md#multi-uut-scaling-sites-shared-instruments-switching).
 
 ## The station and the test don't change
 
@@ -121,7 +121,7 @@ cd examples/12-parallel-sites
 uv run pytest -q
 ```
 
-```
+```text
 [site:0] fixture:  dual_site_bench   (--fixture)
 [site:1] fixture:  dual_site_bench   (--fixture)
 [site:0] .                                                                        [100%]
@@ -149,7 +149,7 @@ Two workers means two independent runs, each with its own serial:
 uv run testerkit runs --limit 5
 ```
 
-```
+```text
 Run ID     Started                    UUT Serial      Project              Station              Outcome
 ----------------------------------------------------------------------------------------------------------
 437bdc0e   2026-07-01T18:00:00-0600   SN-B            parallel-sites-example bench_dual           passed
@@ -170,7 +170,7 @@ Give it a few seconds before querying — ingest lands a beat after the summary 
 uv run pytest -q --uut-serials SN1,SN2
 ```
 
-```
+```text
 [site:0] .                                                                        [100%]
 [site:0] 1 passed in 0.42s
 [site:1] .                                                                        [100%]
@@ -197,7 +197,7 @@ uv run pytest -q --uut-serials left=SN1,right=SN2
 uv run pytest -q --site left --uut-serial SN1
 ```
 
-```
+```text
 .                                                                        [100%]
 1 passed in 0.43s
 ```
@@ -218,7 +218,7 @@ You've taken a suite from a bare `conftest.py` with one mock fixture through pro
 
 - [Multi-UUT testing](../how-to/execution/multi-uut-testing.md) — the full recipe: sync points, environment variables, debugging failures
 - [Fixtures → Multi-UUT scaling](../concepts/configuration/fixtures.md#multi-uut-scaling-sites-shared-instruments-switching) — the design behind sites, shared instruments, and switched routing
-- [Configuration reference](../reference/configuration.md#fixture--fixturesyaml) — fixture YAML field-by-field
+- [Configuration reference](../reference/configuration.md#fixture--fixturesidyaml) — fixture YAML field-by-field
 - [CLI reference](../reference/cli.md) — every `testerkit` command
 
 ← [Step 12: Continuous Monitoring](12-continuous-monitoring.md)  |  [Tutorial index](index.md)

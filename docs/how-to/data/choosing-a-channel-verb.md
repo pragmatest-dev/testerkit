@@ -93,7 +93,7 @@ The live feeds (`latest`/`live`) show data from the moment you start watching. I
 
 ## At a glance
 
-```
+```text
 produce:   write(one-shot)         stream(continuous)
 consume:   latest(newest, live)    live(every sample, live)    query(range, read back)
            gauge / slow signal     chart / fast signal         analysis / report / poll

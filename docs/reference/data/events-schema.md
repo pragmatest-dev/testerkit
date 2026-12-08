@@ -6,7 +6,7 @@ This page covers the on-disk layout, the envelope columns every event row carrie
 
 ## On-disk layout
 
-```
+```text
 <data_dir>/events/{date}/
 ├── {session_id}-{pid}.arrow           # First segment for this writer
 ├── {session_id}-{pid}_0001.arrow      # Rotation: written once the segment reaches about 10,000 events

@@ -4,7 +4,7 @@ TesterKit persists non-numeric artifacts (images, waveforms, data logs, vendor f
 
 ## On-disk layout
 
-```
+```text
 <data_dir>/files/
 └── {date}/                        # UTC date of the write (YYYY-MM-DD)
     └── {session_id}/
@@ -30,13 +30,13 @@ The collision suffix preserves claim-check immutability: a repeated write never 
 
 Every artifact is identified by a `file://` URI:
 
-```
+```text
 file://{date}/{session_id}/{filename}
 ```
 
 Example:
 
-```
+```text
 file://2026-06-28/3f6b1a2c-0d4e-4f8a-b2c7-1e3d5a7f9b0e/abc12345_scope.ch1.capture.npz
 ```
 

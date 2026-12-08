@@ -146,14 +146,14 @@ profile returns a problem object with `status` 404, `title` `Not Found`, `type`
 tool error.
 
 For the full schema of a profile block, see
-[Configuration reference → Profile files](../configuration.md#profile-files--profilesyaml).
+[Configuration reference → Profile files](../configuration.md#profile-files--profilesnameyaml).
 
 For the workflow of authoring and selecting profiles, see
 [How-to → Profiles](../../how-to/execution/profiles.md).
 
 ## See also
 
-- [Configuration reference → Profile files](../configuration.md#profile-files--profilesyaml) —
+- [Configuration reference → Profile files](../configuration.md#profile-files--profilesnameyaml) —
   every field in a `ProfileConfig`
 - [How-to → Profiles](../../how-to/execution/profiles.md) — how to author and select profiles at session start
 - [Launch Test](launch.md) — the `/launch` page the detail page's Launch button

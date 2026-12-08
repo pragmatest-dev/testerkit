@@ -90,11 +90,17 @@ capabilities:
     channels: ["1", "2"]         # explicit list or range syntax "ai[0:7]"
     readback: false              # optional — true marks a built-in meter rather than the primary measurement
     unit: V                      # optional fallback when every signal shares units
-    signals: { ... }             # what's being measured / sourced
-    conditions: { ... }          # what affects the spec but the user doesn't dial
-    controls: { ... }            # user-adjustable knobs
-    attributes: { ... }          # fixed hardware facts for this capability
-    bands: [ ... ]               # capability-wide conditional overrides
+    signals:                     # what's being measured / sourced
+      voltage: {range: {low: 0.1, high: 1000, unit: V}}
+    conditions:                  # what affects the spec but the user doesn't dial
+      frequency: {range: {low: 3, high: 300, unit: Hz}}
+    controls:                    # user-adjustable knobs
+      range: {options: [0.1, 1, 10, 100, 1000]}
+    attributes:                  # fixed hardware facts for this capability
+      settling_time: {value: 0.5, unit: s}
+    bands:                       # capability-wide conditional overrides
+      - when: {frequency: {low: 3, high: 5, unit: Hz}}
+        accuracy: {pct_reading: 0.35}
 ```
 
 The four parameter dicts (`signals`, `conditions`, `controls`, `attributes`) are mutually exclusive: a single name may not appear in `signals` and `conditions`, `signals` and `controls`, or `conditions` and `controls`. (Names in `attributes` are not cross-checked against the other three — `attributes` describes inherent facts, while the other three describe operating parameters.)

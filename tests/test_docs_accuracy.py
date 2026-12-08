@@ -3,12 +3,16 @@
 Extends ``tests/test_ai_surfaces_accuracy.py`` (Y218 (135)-(138)). Sybil extracts the
 fenced code blocks of every page under ``docs/`` (not ``docs/_internal``); the checks:
 
-* every fence info string is ONE token (the in-app viewer renders anything else as text);
+* every fence has an info string, and it is ONE token (the in-app viewer renders anything else
+  as text; `text` marks output and diagrams);
 * every YAML example names its file in a visible first-line comment and is validated through
   the product's own loaders, by kind (the folder decides the kind): a page's whole files form
-  one scratch project, an excerpt (``(under key:)``) is validated in place under its key, a
-  deliberately wrong one (``(invalid)``) must be rejected, with the error text printed below
-  it matching the real error;
+  one scratch project per example; an excerpt (``(under key:)``, ``key[]`` for a list entry) is
+  merged onto a valid file (the page's own whole file of that name, else a minimal valid file of
+  the kind) and the merged file must load with zero errors, so a stale key in any example is
+  caught (``test_a_stale_key_in_every_example_is_caught``); a repeated key is an error; a
+  deliberately wrong example (``(invalid)``) must be rejected, and the error text printed in the
+  ``text`` fence right after it must match the real error (only that next fence is read);
 * every Python example parses and its ``testerkit`` imports resolve;
 * no dead name (``tests/dead_names.py``) appears in docs, skills or agent briefs;
 * every relative link and anchor resolves under GitHub's heading-id rule, and every repo path
@@ -22,13 +26,14 @@ entry that no longer fails fails the suite.
 from __future__ import annotations
 
 import ast
+import copy
 import importlib
 import re
 import shutil
 import tempfile
 import tomllib
 import warnings
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cache
 from pathlib import Path
 from typing import Any
@@ -41,7 +46,7 @@ from sybil.parsers.markdown.lexers import RawFencedCodeBlockLexer
 from sybil.parsers.markdown.skip import SkipParser
 
 import testerkit
-from testerkit.cli.docs_cmd import KNOWN_SECTIONS, _docs_dir
+from testerkit.cli.docs_cmd import KNOWN_SECTIONS
 from testerkit.config_errors import ConfigWarning
 from testerkit.models.names_and_units import project_root_for
 from testerkit.store import FILE_LOADERS, detect_file_type, read_yaml
@@ -63,7 +68,6 @@ _INFO_TOKEN = re.compile(r"[\w+-]*")
 _FIRST_LINE = re.compile(
     r"^# (?P<file>[\w./-]+\.ya?ml)(?: \((?P<notes>[^)]*)\))?(?:[ \t]+[\u2014-][ \t]+.*)?[ \t]*$"
 )
-_MISSING_MARKERS = ("type=missing", "Field required", " needs `", "must specify")
 _MISSING_DEFINITION = re.compile(r"there is no instrument definition '([^']+)'")
 _MISSING_COMPANION = re.compile(
     r"lists (?P<k1>station|part) `(?P<n1>[^`]+)`"
@@ -86,6 +90,11 @@ class Problem:
     where: str  # "<page>:<line>", the page relative to docs/ (or to the repo outside docs/)
     check: str
     message: str
+
+    @property
+    def drift_key(self) -> str:
+        """How ``docs_known_drift.toml`` names this problem: where, and which check."""
+        return f"{self.where} {self.check}"
 
     def __str__(self) -> str:
         return f"{self.where}: [{self.check}] {self.message}"
@@ -118,6 +127,12 @@ def _user_pages() -> list[Path]:
 _LEXER = RawFencedCodeBlockLexer(info_pattern=re.compile(r"(?P<info>[^\n]*)\n"))
 
 
+@dataclass(frozen=True)
+class _RawFence:
+    info: str
+    source: str
+
+
 def _fence_regions(document: Document):
     """Sybil parser: one region per fenced block (any info string, list-indented too)."""
     for region in _LEXER(document):
@@ -125,7 +140,7 @@ def _fence_regions(document: Document):
         yield Region(
             region.start,
             region.end,
-            parsed=(str(lexemes["info"]).strip(), str(lexemes["source"])),
+            parsed=_RawFence(str(lexemes["info"]).strip(), str(lexemes["source"])),
             evaluator=_mark_active,
         )
 
@@ -153,10 +168,11 @@ def _page(path: Path) -> Page:
             example.evaluate()
         except SkipTest:
             pass
-        if isinstance(example.parsed, tuple):
-            info, source = example.parsed
+        if isinstance(example.parsed, _RawFence):
             active = example.line in example.namespace.get("active", set())
-            fences.append(Fence(name, example.line, info, source, active))
+            fences.append(
+                Fence(name, example.line, example.parsed.info, example.parsed.source, active)
+            )
     return Page(path, name, document.text, tuple(fences))
 
 
@@ -174,16 +190,29 @@ def _blank_fences(page: Page) -> str:
 
 
 def _check_fences(page: Page) -> list[Problem]:
-    return [
-        Problem(
-            fence.where,
-            "fence",
-            f"the fence info string {fence.info!r} is not a single token; the in-app viewer "
-            "shows such a block as plain text (write one language word, nothing after it)",
-        )
-        for fence in page.fences
-        if not _INFO_TOKEN.fullmatch(fence.info)
-    ]
+    problems: list[Problem] = []
+    for fence in page.fences:
+        if not fence.info:
+            problems.append(
+                Problem(
+                    fence.where,
+                    "fence",
+                    "the fence has no language, so no check can tell what it shows; write one "
+                    "word after the backticks (`yaml`, `python`, `bash`, or `text` for output "
+                    "and diagrams)",
+                )
+            )
+        elif not _INFO_TOKEN.fullmatch(fence.info):
+            problems.append(
+                Problem(
+                    fence.where,
+                    "fence",
+                    f"the fence info string {fence.info!r} is not a single token; the in-app "
+                    "viewer shows such a block as plain text (write one language word, "
+                    "nothing after it)",
+                )
+            )
+    return problems
 
 
 # ── Check: YAML examples ────────────────────────────────────────────────────────
@@ -195,7 +224,6 @@ class _Example:
     file: str  # the file the first-line comment names
     under: tuple[str, ...] | None  # the key path of an excerpt, None for a whole file
     invalid: bool
-    data: Any = None
 
 
 def _first_line_error(fence: Fence) -> str | None:
@@ -229,28 +257,88 @@ def _parse_example(fence: Fence) -> _Example | Problem:
     return _Example(fence, match["file"], under, invalid)
 
 
-def _nest(data: Any, under: tuple[str, ...]) -> Any:
-    """Put an excerpt where its first-line comment says it sits (a block that already starts
-    with the last key is taken as that key's whole entry)."""
-    if isinstance(data, dict) and list(data) == [under[-1]]:
-        under = under[:-1]
-    for key in reversed(under):
-        data = {key: data}
-    return data
+_MINIMAL_BASES: dict[str, dict[str, Any]] = {
+    "project": {"name": "docs_scratch"},
+    "station": {"description": "stub"},
+    "part": {"description": "stub"},
+    "sequence": {"steps": [{"name": "step", "test": "tests/test_rail.py::test_rail"}]},
+    "profile": {},
+    "fixture": {},
+    "asset": {},
+}
+
+
+def _key_path(under: tuple[str, ...]) -> list[tuple[str, bool]]:
+    """``capabilities[].shapes`` -> ``[("capabilities", True), ("shapes", False)]``."""
+    return [(part[:-2], True) if part.endswith("[]") else (part, False) for part in under]
+
+
+def _graft(base: Any, path: list[tuple[str, bool]], excerpt: Any) -> Any:
+    """*base* with *excerpt* in place at *path*.
+
+    A dict excerpt over a dict node overrides that node's keys (so a role excerpt that shows only
+    ``definition:`` keeps the ``type:`` the base gives it); a ``key[]`` step is a list entry, and a
+    dict excerpt there is an entry, or the part of one it shows, over the base's first entry.
+    """
+    node = copy.deepcopy(base) if isinstance(base, dict) else {}
+    if not path:
+        return {**node, **excerpt} if isinstance(excerpt, dict) else excerpt
+    (key, is_list), rest = path[0], path[1:]
+    current = node.get(key)
+    if is_list:
+        items = list(current) if isinstance(current, list) and current else [{}]
+        if rest:
+            items[0] = _graft(items[0], rest, excerpt)
+        elif isinstance(excerpt, dict):
+            items[0] = _graft(items[0], [], excerpt)
+        else:
+            items = excerpt
+        node[key] = items
+    else:
+        node[key] = _graft(current, rest, excerpt) if rest or isinstance(current, dict) else excerpt
+    return node
+
+
+def _excerpt_document(base: Any, under: tuple[str, ...], excerpt: Any) -> Any:
+    """The whole file an excerpt sits in: *base* with the excerpt at its place (a block that
+    writes the last key shows that key where it sits, so its keys land on the parent)."""
+    path = _key_path(under)
+    if isinstance(excerpt, dict) and path[-1][0] in excerpt:
+        path = path[:-1]
+    return _graft(base, path, excerpt)
 
 
 class _Scratch:
-    """One scratch project per page: the page's whole files, ready for the loaders."""
+    """A scratch project for one example: the page's whole files as shown, ready for the loaders.
 
-    def __init__(self, root: Path) -> None:
+    Each example gets its own, so one example's stubs and excerpt cannot reach another.
+    """
+
+    def __init__(self, root: Path, shown: dict[str, str]) -> None:
         self.root = root
-        (root / "instruments").mkdir(exist_ok=True)
+        (root / "instruments").mkdir(parents=True, exist_ok=True)
         for template in sorted(_TEMPLATES.glob("generic_*.yaml")):
             shutil.copy(template, root / "instruments" / template.name)
-        self._written: dict[str, str] = {}
+        for rel, text in shown.items():
+            self.place(rel, text)
+        if "testerkit.yaml" not in shown:
+            self.place("testerkit.yaml", "name: docs_scratch\n")
 
-    def stub_definition(self, name: str, station: Path) -> None:
-        """Write ``instruments/<name>.yaml`` as the generic template of the role's type."""
+    def place(self, rel: str, text: str) -> Path:
+        path = self.root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+        return path
+
+    def stub_definition(self, name: str, station: Path) -> bool:
+        """Write ``instruments/<name>.yaml`` as the generic template of the role's type.
+
+        Only the user's own definitions (``keysight_34461a``) are stubbed, since a page cannot show
+        every file a station names. A ``generic_*`` name is a shipped template and is never
+        stubbed: one the product does not ship (renamed, misspelled) stays an error.
+        """
+        if name.startswith("generic_"):
+            return False
         template = "generic_dmm"
         roles = (yaml.safe_load(station.read_text()) or {}).get("instruments") or {}
         for role, config in roles.items():
@@ -259,17 +347,10 @@ class _Scratch:
                 if (_TEMPLATES / f"generic_{role_type}.yaml").exists():
                     template = f"generic_{role_type}"
         shutil.copy(_TEMPLATES / f"{template}.yaml", self.root / "instruments" / f"{name}.yaml")
-
-    def place(self, rel: str, text: str) -> Path:
-        path = self.root / rel
-        if self._written.get(rel) != text or not path.exists():
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(text)
-            self._written[rel] = text
-        return path
+        return True
 
 
-def _errors(path: Path, kind: str | None, scratch: _Scratch | None = None) -> list[str]:
+def _errors(path: Path, kind: str | None, scratch: _Scratch) -> list[str]:
     """What the product's own loader says about *path* (syntax only when it has no kind).
 
     A file the page names but does not show is stubbed, so the check is about the file shown: a
@@ -279,20 +360,18 @@ def _errors(path: Path, kind: str | None, scratch: _Scratch | None = None) -> li
     errors: list[str] = []
     for _ in range(8):
         errors = _loader_errors(path, kind)
-        if scratch is None:
-            return errors
         joined = " ".join(errors)
         definition = _MISSING_DEFINITION.search(joined)
         companion = _MISSING_COMPANION.search(joined)
-        if definition is not None:
-            scratch.stub_definition(definition[1], path)
-        elif companion is not None:
+        if definition is not None and scratch.stub_definition(definition[1], path):
+            continue
+        if companion is not None:
             folder = "stations" if (companion["k1"] or companion["k2"]) == "station" else "parts"
             scratch.place(
                 f"{folder}/{companion['n1'] or companion['n2']}.yaml", "description: stub\n"
             )
-        else:
-            return errors
+            continue
+        return errors
     return errors
 
 
@@ -314,7 +393,11 @@ def _loader_errors(path: Path, kind: str | None) -> list[str]:
             return [f"{type(exc).__name__}: {exc}"]
 
 
-def _check_yaml(page: Page, scratch_root: Path) -> list[Problem]:
+def _examples_with_context(
+    page: Page,
+) -> tuple[list[Problem], list[tuple[_Example, dict[str, str]]]]:
+    """The page's active YAML examples, each with the whole files the page shows by then (a file
+    shown only later is already there), and the problems with their first-line comments."""
     problems: list[Problem] = []
     examples: list[_Example] = []
     for fence in page.fences:
@@ -330,14 +413,8 @@ def _check_yaml(page: Page, scratch_root: Path) -> list[Problem]:
             continue
         examples.append(example)
 
-    scratch = _Scratch(scratch_root)
-    wholes = [e for e in examples if e.under is None]
-    if not any(e.file == "testerkit.yaml" for e in wholes):
-        scratch.place("testerkit.yaml", "name: docs_scratch\n")
-
+    contexts = []
     for index, example in enumerate(examples):
-        fence = example.fence
-        # Each file as the page shows it at this point; a file shown only later is already there.
         shown: dict[str, str] = {}
         for other in examples[: index + 1]:
             if other.under is None and not other.invalid:
@@ -345,40 +422,27 @@ def _check_yaml(page: Page, scratch_root: Path) -> list[Problem]:
         for other in examples[index + 1 :]:
             if other.under is None and not other.invalid:
                 shown.setdefault(other.file, other.fence.source)
-        for rel, text in shown.items():
-            scratch.place(rel, text)
+        contexts.append((example, shown))
+    return problems, contexts
 
-        problem = _validate_example(page, scratch, example)
+
+def _check_yaml(page: Page, scratch_root: Path) -> list[Problem]:
+    problems, contexts = _examples_with_context(page)
+    for index, (example, shown) in enumerate(contexts):
+        scratch = _Scratch(scratch_root / str(index), shown)
+        problem = _validate_example(page, scratch, example, shown)
         if problem is not None:
             problems.append(problem)
-        # text block that follows an (invalid) example shows the loader's error
     return problems
 
 
-def _validate_example(page: Page, scratch: _Scratch, example: _Example) -> Problem | None:
+def _validate_example(
+    page: Page, scratch: _Scratch, example: _Example, shown: dict[str, str]
+) -> Problem | None:
     fence = example.fence
-    try:
-        data = yaml.safe_load(fence.source)
-    except yaml.YAMLError as exc:
-        if example.invalid:
-            return None
-        return Problem(fence.where, "yaml", f"not valid YAML: {str(exc).splitlines()[0]}")
-
-    syntax_only = example.under is not None and any("[" in key for key in example.under)
-    if syntax_only:
-        # Sits inside a list entry (``capabilities[]``) or another place the loader cannot
-        # be pointed at: the example must still be valid YAML.
-        path = scratch.place("_excerpts/syntax_only.yaml", fence.source)
-        kind = None
-    else:
-        text = fence.source
-        if example.under is not None:
-            text = yaml.safe_dump(_nest(data, example.under), sort_keys=False)
-        path = scratch.place(example.file, text)
-        kind = detect_file_type(path, project_root=scratch.root)
-    errors = _errors(path, kind, scratch)
-    if example.under is not None:
-        errors = [e for e in errors if not any(m in e for m in _MISSING_MARKERS)]
+    errors = _loader_errors(scratch.place("_raw.yaml", fence.source), None)  # syntax, duplicates
+    if not errors:
+        errors = _document_errors(scratch, example, shown)
     if example.invalid:
         if not errors:
             return Problem(fence.where, "yaml", "marked (invalid) but the loader accepts it")
@@ -388,10 +452,39 @@ def _validate_example(page: Page, scratch: _Scratch, example: _Example) -> Probl
     return None
 
 
+def _excerpt_base(kind: str | None, under: tuple[str, ...], shown: str | None) -> dict[str, Any]:
+    """A valid file for an excerpt to sit in: the page's own whole file of that name where it
+    shows one, over a minimal valid file of the kind (the shipped generic DMM for an instrument)."""
+    if kind == "instrument":
+        minimal = yaml.safe_load((_TEMPLATES / "generic_dmm.yaml").read_text())
+    else:
+        minimal = copy.deepcopy(_MINIMAL_BASES.get(kind or "", {}))
+    if kind == "station" and len(under) == 2 and under[0] == "instruments":
+        # An excerpt under one role sits in a role that has a type and is mocked.
+        role = under[1]
+        role_type = role if (_TEMPLATES / f"generic_{role}.yaml").exists() else "dmm"
+        minimal["instruments"] = {role: {"type": role_type, "mock": True}}
+    return {**minimal, **(yaml.safe_load(shown) if shown else {})}
+
+
+def _document_errors(scratch: _Scratch, example: _Example, shown: dict[str, str]) -> list[str]:
+    """The loader's errors for the whole file the example is, or sits in."""
+    text = example.fence.source
+    if example.under is not None:
+        probe = scratch.place(example.file, "")
+        kind = detect_file_type(probe, project_root=scratch.root)
+        base = _excerpt_base(kind, example.under, shown.get(example.file))
+        merged = _excerpt_document(base, example.under, yaml.safe_load(text))
+        text = yaml.safe_dump(merged, sort_keys=False)
+    path = scratch.place(example.file, text)
+    return _errors(path, detect_file_type(path, project_root=scratch.root), scratch)
+
+
 def _check_shown_error(
     page: Page, fence: Fence, errors: list[str], scratch_root: Path
 ) -> Problem | None:
-    """When the block after an (invalid) example is ``text``, its lines must be in the error."""
+    """The error an (invalid) example shows must be the loader's. It is read from the fence right
+    after the example, when that is a ``text`` block (its lines must all be in the error)."""
     following = [f for f in page.fences if f.line > fence.line]
     if not following or following[0].info != "text":
         return None
@@ -555,7 +648,7 @@ def _check_cited_paths(label: str, path: Path) -> list[Problem]:
         for match in _DOCS_SHOW.finditer(line):
             cited = match.group(1)
             rel = cited if cited.endswith(".md") else f"{cited}.md"
-            if rel.split("/", 1)[0] not in KNOWN_SECTIONS or not (_docs_dir() / rel).exists():
+            if rel.split("/", 1)[0] not in KNOWN_SECTIONS or not (_DOCS / rel).exists():
                 problems.append(
                     Problem(
                         f"{label}:{number}",
@@ -601,7 +694,7 @@ _CHECKS = ["fence", "yaml", "python", "dead-name", "link", "path"]
 def test_docs_have_no_drift(check: str) -> None:
     """Nothing the docs, skills or agent briefs say fails its check (known drift aside)."""
     known = _known_drift()
-    failing = [p for p in _all_problems() if p.check == check and p.where not in known]
+    failing = [p for p in _all_problems() if p.check == check and p.drift_key not in known]
     assert not failing, f"{len(failing)} {check} problem(s):\n" + "\n".join(
         f"  {p}" for p in failing
     )
@@ -610,14 +703,15 @@ def test_docs_have_no_drift(check: str) -> None:
 def test_known_drift_entries_still_fail() -> None:
     """A known-drift entry that no longer fails is deleted, so the list cannot rot."""
     known = _known_drift()
-    failing = {p.where for p in _all_problems()}
-    stale = [where for where in known if where not in failing]
+    failing = {p.drift_key for p in _all_problems()}
+    stale = [key for key in known if key not in failing]
     assert not stale, (
         "known-drift entries that no longer fail (delete them from "
         f"tests/docs_known_drift.toml and lower _MAX_KNOWN_DRIFT): {stale}"
     )
-    assert len(known) <= _MAX_KNOWN_DRIFT, (
-        f"{len(known)} known-drift entries; the list may only shrink (max {_MAX_KNOWN_DRIFT})"
+    assert len(known) == _MAX_KNOWN_DRIFT, (
+        f"{len(known)} known-drift entries but _MAX_KNOWN_DRIFT is {_MAX_KNOWN_DRIFT}: the list "
+        "may only shrink, and the constant is lowered with every deletion (never raised)"
     )
 
 
@@ -630,7 +724,7 @@ def _yaml_problems(tmp_path: Path, *sources: str) -> list[Problem]:
         for index, source in enumerate(sources)
     )
     page = Page(_DOCS / "probe.md", "probe.md", "", fences)
-    return _check_yaml(page, tmp_path)
+    return _check_yaml(page, Path(tempfile.mkdtemp(dir=tmp_path)))
 
 
 def test_a_valid_example_passes_and_a_wrong_one_names_the_loader_error(tmp_path: Path) -> None:
@@ -660,3 +754,116 @@ def test_an_excerpt_is_checked_in_place_under_its_key(tmp_path: Path) -> None:
     assert _yaml_problems(tmp_path, good) == []
     (problem,) = _yaml_problems(tmp_path, bad)
     assert "nope" in problem.message
+
+
+def test_an_excerpt_is_merged_onto_a_valid_file_with_no_error_left_out(tmp_path: Path) -> None:
+    """``key[]`` excerpts are checked as an entry of that list, and a missing sibling is not
+    excused: the instrument excerpt below is valid on the shipped template, a stale key is not."""
+    entry = "# instruments/keysight_34461a.yaml (under capabilities[]:)\nsignals:\n  voltage:\n"
+    good = entry + "    range: {low: 0.1, high: 10, unit: V}\n"
+    assert _yaml_problems(tmp_path, good) == []
+    (problem,) = _yaml_problems(tmp_path, good + "    nope: 1\n")
+    assert "nope" in problem.message
+    (problem,) = _yaml_problems(
+        tmp_path,
+        "# stations/bench_01.yaml (under instruments.dmm:)\nmock_config: {a: 1}\nnope: 1\n",
+    )
+    assert "nope" in problem.message
+
+
+def test_a_repeated_key_in_an_excerpt_is_caught(tmp_path: Path) -> None:
+    source = (
+        "# sequences/flow.yaml (under steps:)\n"
+        "- name: a\n  test: tests/test_a.py::test_a\n  name: b\n"
+    )
+    (problem,) = _yaml_problems(tmp_path, source)
+    assert "name" in problem.message
+
+
+def test_a_generic_definition_the_product_does_not_ship_is_not_stubbed(tmp_path: Path) -> None:
+    station = "# stations/bench.yaml\ninstruments:\n  dmm: {{type: dmm, definition: {name}}}\n"
+    assert _yaml_problems(tmp_path, station.format(name="generic_dmm")) == []
+    assert _yaml_problems(tmp_path, station.format(name="keysight_34461a")) == []
+    (problem,) = _yaml_problems(tmp_path, station.format(name="generic_dmm_hv"))
+    assert "generic_dmm_hv" in problem.message
+
+
+def test_an_example_is_checked_on_its_own_file_not_on_the_previous_example(tmp_path: Path) -> None:
+    project = "# testerkit.yaml (under dimensions:)\ndimensions:\n  fan_speed:\n"
+    station = "# stations/bench.yaml\ninstruments:\n  dmm: {type: dmm, mock: true}\n"
+    assert _yaml_problems(tmp_path, project, station) == []
+
+
+def test_an_invalid_example_that_is_not_yaml_still_has_its_shown_error_checked(
+    tmp_path: Path,
+) -> None:
+    broken = "# stations/bench.yaml (invalid)\ninstruments: [dmm\n"
+    wrong = "text", "the loader says something else entirely"
+    page = Page(
+        _DOCS / "probe.md",
+        "probe.md",
+        "",
+        (
+            Fence("probe.md", 1, "yaml", broken, True),
+            Fence("probe.md", 10, wrong[0], wrong[1], True),
+        ),
+    )
+    (problem,) = _check_yaml(page, Path(tempfile.mkdtemp(dir=tmp_path)))
+    assert problem.where == "probe.md:10" and "not what the loader says" in problem.message
+
+
+def test_a_fence_without_a_language_is_a_problem() -> None:
+    page = Page(_DOCS / "probe.md", "probe.md", "", (Fence("probe.md", 3, "", "a: 1\n", True),))
+    (problem,) = _check_fences(page)
+    assert problem.where == "probe.md:3" and "no language" in problem.message
+
+
+_STALE_KEY = "zz_stale_key"
+_KEY_LINE = re.compile(r"^(\s*)(- )?([A-Za-z_][\w-]*):")
+
+
+def _with_stale_key(source: str) -> str | None:
+    """*source* with a key no schema has, written next to its first key (in its first list item
+    when the block is a list); None when the block shows no key."""
+    lines = source.split("\n")
+    for number, line in enumerate(lines):
+        match = _KEY_LINE.match(line)
+        if match is None:
+            continue
+        indent = match[1]
+        if match[2]:
+            lines[number : number + 1] = [
+                f"{indent}- {_STALE_KEY}: 1",
+                f"{indent}  {line[len(indent) + 2 :]}",
+            ]
+        else:
+            lines.insert(number, f"{indent}{_STALE_KEY}: 1")
+        return "\n".join(lines)
+    return None
+
+
+def test_a_stale_key_in_every_example_is_caught() -> None:
+    """Every YAML example, whole or excerpt, fails when it gains a key the schema does not have:
+    an excerpt is checked on a valid file it is merged into, so it cannot slip through as
+    syntax-only. (A file with no schema, such as a CI workflow, cannot catch one.)"""
+    misses: list[str] = []
+    checked = 0
+    with tempfile.TemporaryDirectory(prefix="docs-stale-") as tmp:
+        for path in _user_pages():
+            page = _page(path)
+            for example, shown in _examples_with_context(page)[1]:
+                mutated_source = _with_stale_key(example.fence.source)
+                scratch_root = Path(tmp) / str(checked)
+                if example.invalid or mutated_source is None:
+                    continue
+                if detect_file_type(scratch_root / example.file, project_root=scratch_root) is None:
+                    continue
+                checked += 1
+                mutated = replace(example, fence=replace(example.fence, source=mutated_source))
+                if example.under is None:
+                    shown = {**shown, example.file: mutated_source}
+                problem = _validate_example(page, _Scratch(scratch_root, shown), mutated, shown)
+                if problem is None or _STALE_KEY not in problem.message:
+                    misses.append(example.fence.where)
+    assert checked > 200, f"only {checked} examples were probed"
+    assert not misses, f"a stale key is not caught in {len(misses)} example(s): {misses}"

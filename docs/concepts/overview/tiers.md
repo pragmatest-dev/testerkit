@@ -8,7 +8,7 @@ cd my_project
 pytest -v
 ```
 
-```
+```text
 tests/test_example.py::test_rail_within_spec PASSED                      [100%]
 
 ============================== 1 passed in 0.06s ===============================

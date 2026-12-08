@@ -92,7 +92,7 @@ A single `--uut-serials` string is positional **or** keyed, never both — any `
 
 After a multi-UUT run, the terminal shows a per-site summary:
 
-```
+```text
 ============================================================
 Multi-UUT Results
 ============================================================
@@ -191,7 +191,7 @@ Inside a site's test process these identify the UUT, so your test or a serial-po
 
 Site stdout is prefixed with `[site:N]` in the terminal output:
 
-```
+```text
 [site:0] PASSED test_voltage
 [site:1] FAILED test_voltage - AssertionError: 3.2 < 3.0
 ```
@@ -215,7 +215,7 @@ Site stdout is prefixed with `[site:N]` in the terminal output:
 
 - [TesterKit fixtures → `sync`](../../reference/pytest/fixtures.md#sync--session) — the sync-point fixture's full API
 - [CLI reference](../../reference/cli.md) — every flag and environment variable used on this page
-- [Configuration reference → Fixture YAML](../../reference/configuration.md#fixture--fixturesyaml) — field-by-field `sites:` / `connections:` schema
+- [Configuration reference → Fixture YAML](../../reference/configuration.md#fixture--fixturesidyaml) — field-by-field `sites:` / `connections:` schema
 - [Fixtures concept](../../concepts/configuration/fixtures.md) — shared connections, per-site overrides, fixture choice, switch protection
 - `examples/12-parallel-sites/fixtures/dual_site_bench.yaml` — a working two-site fixture
 - [Operator UI → Results detail](../../reference/operator-ui/results/detail.md) — the Execution Timeline tab in the browser

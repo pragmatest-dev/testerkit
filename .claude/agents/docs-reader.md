@@ -47,7 +47,7 @@ Every finding gets exactly one category tag:
 - 📍 **AUDIENCE** — Page is written for application developers / managers / theorists, not test engineers; assumes pytest expertise; or buries the hardware-bench framing under software-engineering framing.
 - 🪧 **HEDGE** — "TesterKit aims to," "you should be able to," "in most cases," "typically." Reader can't tell what the framework actually does.
 - 🎯 **PROMISE** — A page promises something and doesn't deliver: heading says "X" but body covers "Y"; tutorial step says "by the end you'll have Z" but the code doesn't produce Z.
-- 🪵 **COLD-CONCEPT** — Page uses a TesterKit-specific term (a fixture name like `verify`, a marker like `testerkit_sweeps`, a model like `SequenceConfig`, a pin role, a profile, a sidecar key, an event type) without establishing what it is or linking to its defining page. The reader has to know already. This is the dominant cause of docs that feel written for insiders.
+- 🪵 **COLD-CONCEPT** — Page uses a TesterKit-specific term (a fixture name like `verify`, a marker like `testerkit_sweeps`, a model like `SequenceConfig`, a pin role, a profile, a sequence key, an event type) without establishing what it is or linking to its defining page. The reader has to know already. This is the dominant cause of docs that feel written for insiders.
 
 A category-less finding doesn't go in the report. If you can't categorize it, the finding isn't sharp enough.
 </categories>

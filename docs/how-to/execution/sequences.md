@@ -69,7 +69,7 @@ A sequence can carry a `description:` at the top of the file, shown by `testerki
 
 `testerkit validate sequences/buck.yaml` checks the file, imports each step's test to confirm it resolves and has an argument for each of the step's `params:`, and prints a preview line for every step that loops:
 
-```
+```text
 sequences/buck.yaml OK
   rail_holds_across_input: vin(3) = [3.3, 5.0, 5.5]
   rail_holds_across_input: 3 vectors = vin(3)
@@ -79,7 +79,7 @@ sequences/buck.yaml OK
 
 A step's preview has one line per loop level, outermost first (the sequence's own `sweeps:`, then the step's). Keys that step together share a level and show in parentheses, `(vin, load)(4)`. A level written as a generator shows the definition, then the values it expands to, with a long list shortened to its first three and last two values. The last line is the total, the levels joined by `×`:
 
-```
+```text
   rail: vin(31) = {linear: {start: 3.0, stop: 6.0, step: 0.1}} = [3.0, 3.1, 3.2, ..., 5.9, 6.0]
   rail: load(2) = [0.1, 0.5]
   rail: 62 vectors = vin(31) × load(2)
@@ -104,7 +104,7 @@ default_sequence: buck
 
 The session header names the sequence and why it was chosen:
 
-```
+```text
 sequence:  buck   (default_sequence)
 ```
 

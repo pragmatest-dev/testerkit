@@ -12,7 +12,7 @@ A production-ready sequence with:
 
 ## Complete Project Structure
 
-```
+```text
 my_project/
 ├── parts/                       # WHAT you're testing
 │   └── power_board.yaml
@@ -356,7 +356,7 @@ for name, value, unit in rows:
 
 Every measurement now traces back through the chain:
 
-```
+```text
 Measurement: output_voltage = 3.31V PASS
     ↓
 UUT Pin: VOUT (from fixture)

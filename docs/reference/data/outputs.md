@@ -4,7 +4,7 @@ TesterKit produces test data through a fixed pipeline — four on-disk stores pl
 
 ## What's always on
 
-```
+```text
 test execution
     └→ events/   (typed event log)
     └→ runs/     (sealed per-run Parquet — analysis-ready)

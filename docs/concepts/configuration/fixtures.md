@@ -101,7 +101,7 @@ Run `testerkit fixture list` to list the fixtures in a project and `testerkit fi
 The simplest fixture: each UUT pin gets one connection, one instrument, one channel.
 
 ```yaml
-# fixtures/power_board_bench.yaml
+# fixtures/simple_bench.yaml
 name: "Power Board Test Fixture"
 parts: [power_board]
 stations: [bench_1]
@@ -147,14 +147,14 @@ def test_output_voltage(pins, verify):
 
 A fixture holds one connection per `(pin, function)`. Two connections on one pin that both omit `function:`, or that give the same one, are a load error naming both:
 
-```
+```text
 connections `vout_a` and `vout_b` both wire pin `VOUT` with no `function:`
 ```
 
 To wire one pin to different instruments for different measurements, give each connection its own `function:`:
 
 ```yaml
-# fixtures/power_board_bench.yaml
+# fixtures/power_board_two_functions.yaml
 connections:
   vout_dc:
     uut_pin: VOUT
@@ -180,7 +180,7 @@ How a lookup picks among them:
 `base:` names another fixture definition to build on, the same way [stations](stations.md#a-station-design-built-on-another) and [parts](parts.md) do:
 
 ```yaml
-# fixtures/power_board_bench.yaml
+# fixtures/rail_bench.yaml
 connections:
   VIN: {uut_pin: VIN, instrument_role: psu}
   GND: {uut_pin: GND, instrument_role: dmm}
@@ -189,8 +189,8 @@ connections:
 A variant of it:
 
 ```yaml
-# fixtures/power_board_bench_hv.yaml
-base: power_board_bench
+# fixtures/rail_bench_hv.yaml
+base: rail_bench
 connections:
   VIN:
     uut_pin: VIN
@@ -283,7 +283,7 @@ Locking is per **resource** (the VISA address, COM port, or other connection ide
 For a single instrument fanned out to multiple UUT positions through a relay matrix, add a `route` to the connection:
 
 ```yaml
-# fixtures/power_board_bench.yaml
+# fixtures/power_board_matrix.yaml
 connections:
   vout:
     uut_pin: VOUT

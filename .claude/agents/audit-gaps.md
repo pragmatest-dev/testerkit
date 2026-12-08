@@ -41,7 +41,7 @@ Check for:
 
 6. **Missing "why would I do this differently" branching** — when two approaches exist, the page presents one without acknowledging the tradeoff with the other:
    - Shows `verify` without mentioning when you'd use `logger.measure` instead
-   - Shows sidecar YAML without mentioning when inline markers are better
+   - Shows sequence YAML without mentioning when inline markers are better
 
 ## Process
 

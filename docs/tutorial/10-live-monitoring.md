@@ -51,7 +51,7 @@ pytest tests/ -s
 
 The UI updates in real time as tests execute:
 
-```
+```text
 pytest run → events recorded → UI updates live
 ```
 
@@ -111,7 +111,7 @@ curl http://localhost:8000/api/channels
 
 Or with the MCP tools:
 
-```
+```text
 testerkit_sessions()
 testerkit_events(session_id="...")
 testerkit_channels(channel_id="dmm.voltage")

@@ -85,7 +85,7 @@ timezone: America/Los_Angeles
 - **Name format.** Use a standard IANA zone name in `Region/City` form, such as `America/Los_Angeles` or `Europe/Berlin`. Write names exactly as listed, with this capitalization: on Linux `america/los_angeles` fails.
 - **Bad name.** pytest stops before any test runs with a usage error that contains the validation message:
 
-  ```
+  ```text
   ERROR: stations/bench_1.yaml: timezone: Value error, timezone 'america/los_angeles' is not a known IANA zone name
   ```
 

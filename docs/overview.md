@@ -101,7 +101,7 @@ Jump to [Reference](reference/runtime/api.md) for API documentation, configurati
 
 ## Project Structure
 
-```
+```text
 testerkit/
 ├── models/          # Pydantic models for every YAML entity (project, station, part, capability, ...)
 ├── store.py         # Canonical YAML I/O — every read/write of catalog / station / part / fixture YAML

@@ -14,13 +14,17 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 - A docs drift test (Y218 (135)-(138)): `tests/test_docs_accuracy.py` reads the user-facing docs
   with Sybil and checks every YAML example through the product's own loaders (the first-line
-  comment names its file; `(under key:)` marks an excerpt, validated in place; `(invalid)` marks
-  a deliberately wrong one that must be rejected, with the error text printed below it matching
-  the real one), that Python examples parse and their `testerkit` imports resolve, that no fence
-  info string has a second word (the in-app viewer shows such a block as plain text), that
+  comment names its file; `(under key:)` marks an excerpt, merged onto a valid file of the kind and
+  loaded with zero errors, so a stale key or a repeated key in any example fails; `(invalid)` marks
+  a deliberately wrong one that must be rejected, with the error text in the `text` fence right
+  after it matching the real one), that Python examples parse and their `testerkit` imports resolve, that every fence has
+  a one-word info string (the in-app viewer shows any other block as plain text), that
   no name removed since v0.6.0 appears in docs, skills or agent briefs, and that every relative
   link, anchor and cited repo path exists. The three `yaml invalid` fences use the new convention.
-  `tests/docs_known_drift.toml` lists the examples that still need a rewrite and may only shrink.
+  `tests/docs_known_drift.toml` lists the examples that still need a rewrite (keyed by page:line
+  and check) and may only shrink; a pre-commit hook runs the test on docs-only commits. The
+  viewer's heading ids equal `github-slugger`'s for every heading (a code span keeps its `<id>`
+  text; `②`, `²` and `½` are dropped), pinned against fixtures from the real pipeline.
 - A stream is its producer plus its signal (Y218 (104)): in a multi-site launch the site (its name,
   else its index) is part of a stream's identity, so sites that write the same name and wiring in
   one session are separate streams, each counting its own `sample_offset` from 0, where before the

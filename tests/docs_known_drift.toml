@@ -1,9 +1,10 @@
 # Docs examples and citations whose content has drifted and still need a rewrite.
-# `page:line` (the page relative to docs/, or to the repo outside docs/) -> why it fails.
+# `page:line check` (the page relative to docs/, or to the repo outside docs/; the check is the
+# name the failure reports, e.g. `yaml`) -> why it fails.
 # tests/test_docs_accuracy.py reads this file. It may only shrink: an entry that no longer fails
 # fails the suite, and `_MAX_KNOWN_DRIFT` there is lowered with every deletion.
 
 [drift]
-"how-to/execution/limits.md:320" = "Shows three invalid limits and the three errors the loader reports, but the loader raises only the first error of a limits block; the example needs splitting into one block per error."
-"src/testerkit/skills/testerkit-datasheets/references/catalog-pipeline.md:203" = "Cites scripts/audit_catalog.py, a mechanical audit script that no longer exists; the pipeline step needs its replacement decided."
-"src/testerkit/skills/testerkit-datasheets/references/catalog-pipeline.md:243" = "Cites scripts/audit_catalog.py (the full audit without --capabilities); same missing script."
+"how-to/execution/limits.md:320 yaml" = "Shows three invalid limits and the three errors the loader reports, but the loader raises only the first error of a limits block; the example needs splitting into one block per error."
+"src/testerkit/skills/testerkit-datasheets/references/catalog-pipeline.md:203 path" = "Cites scripts/audit_catalog.py, a mechanical audit script that no longer exists; the pipeline step needs its replacement decided."
+"src/testerkit/skills/testerkit-datasheets/references/catalog-pipeline.md:243 path" = "Cites scripts/audit_catalog.py (the full audit without --capabilities); same missing script."

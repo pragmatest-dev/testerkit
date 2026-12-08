@@ -170,7 +170,7 @@ Structure:
 
 | Symbol | Source | Status | Defining page | Notes |
 |---|---|---|---|---|
-| `verify` | `src/testerkit/pytest_plugin/__init__.py:1008` | ✅ DEFINED | `docs/reference/pytest/fixtures.md#verify` | |
+| `verify` | `src/testerkit/pytest_plugin/__init__.py:985` | ✅ DEFINED | `docs/reference/pytest/fixtures.md#verify` | |
 | `<fixture_name>` | `src/...:NNN` | ❌ UNDOCUMENTED | `docs/reference/pytest/fixtures.md` | Recommended: add a section under "Recording measurements" |
 | ... | | | | |
 

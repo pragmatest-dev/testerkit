@@ -35,7 +35,7 @@ Every session records the station, operator, and config it ran under (see [event
 
 ### MCP Tool
 
-```
+```text
 # List all sessions
 testerkit_sessions()
 

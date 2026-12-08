@@ -38,7 +38,7 @@ A real-hardware role needs at least one of `resource_name`, `driver`, `definitio
 
 `type` and `definition` answer different questions. `type` says what the role is (any DMM). `definition` says which model sits there (a 34461A), so the catalog can say what it measures and to what accuracy.
 
-The full key list with types is in the [station reference](../../reference/configuration.md#station--stationsyaml) and the [`StationDefinition`](../../reference/data/models.md#stationdefinition) model. A key that is not in that list fails the load, naming the key.
+The full key list with types is in the [station reference](../../reference/configuration.md#station--stationsidyaml) and the [`StationDefinition`](../../reference/data/models.md#stationdefinition) model. A key that is not in that list fails the load, naming the key.
 
 ## Definition and asset
 
@@ -134,7 +134,7 @@ A pytest run uses exactly one station. TesterKit picks it in this order, first m
 
 `--station` and `default_station` are explicit choices: one that names no station file stops the run and lists the stations found, it never falls through to rule 4. For example `pytest --station nope` prints:
 
-```
+```text
 ERROR: --station: --station 'nope' matches no station definition (found: bench_01, starter)
   Fix: name an existing station definition, or add stations/nope.yaml
 ```
@@ -143,7 +143,7 @@ Rule 2 loads every station file, so a `hostname:` that a station inherits throug
 
 Rule 5 prints:
 
-```
+```text
 ERROR: station: 2 station definitions found (bench_01, starter) and nothing selects one
   Fix: pass --station <id>, or set default_station in testerkit.yaml
 ```
@@ -154,14 +154,14 @@ A project with no station file runs without a station; that is the bringup case 
 
 Fixtures and profiles can restrict which stations they accept with a `stations:` list of station definition names. The check runs once, at session start, for a profile and for a fixture with one site or several. A selected station that is not in the list stops the run before any test with one error that names the list:
 
-```
+```text
 ERROR: stations: station 'starter' is not in the `stations:` list of fixture 'example_fixture': ['bench_01']
   Fix: choose one of those stations (--station <id>), or add 'starter' to fixture 'example_fixture''s `stations:`
 ```
 
 A profile with a `stations:` list also requires a station: when none can be detected (the project has no station file), the run stops before any test and the error names the list:
 
-```
+```text
 ERROR: stations: no station can be detected, and the profile's `stations:` lists ['bench_02']
   Fix: add a station definition, pass --station <id>, or give a listed station a `hostname:` that matches this machine
 ```
@@ -172,7 +172,7 @@ A sequence that declares `roles:` binds them to the station's roles by name: a d
 
 Before any of this, pytest checks every definition folder (`stations/`, `parts/`, `fixtures/`, `assets/`, `sequences/`, `profiles/`, `instruments/`) for two files with the same id and stops on the first pair:
 
-```
+```text
 ERROR: .../stations/bench_02.yaml: station id 'bench_02' is also defined in .../stations/old/bench_02.yaml
   Fix: rename one of the files, the file name is the id
 ```

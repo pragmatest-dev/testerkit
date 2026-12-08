@@ -4,7 +4,7 @@ This page is the single reference for TesterKit's run-data hierarchy: what each 
 
 ## The hierarchy
 
-```
+```text
 Run                                  ← one per pytest session
 └── Step (step_type = sequence)      ← one per test class (all iterations share one row), or per call of another sequence (group)
     └── Step (step_type = test)      ← one per pytest item (test method)
@@ -105,7 +105,7 @@ class TestPower:
 
 Event stream for the first class iteration (`vi` = `vector_index`, `voi` = `vector_outer_index`):
 
-```
+```text
 StepStarted   ("TestPower",     step_type=sequence, vi=None, voi=None)
 VectorStarted ("TestPower",     vi=0, voi=None, inputs={voltage:1})
   StepStarted   ("test_warmup", vi=None, voi=0, inputs={voltage:1})
@@ -151,7 +151,7 @@ class TestPower:
 
 Event stream for the first class iteration:
 
-```
+```text
 StepStarted   ("test_load", vi=None, voi=0, inputs={voltage:1})
 VectorStarted ("test_load", vi=0, voi=0, inputs={voltage:1, current:4})
 MeasurementRecorded("vout", inputs={voltage:1, current:4})
@@ -171,7 +171,7 @@ The step and its vectors agree on `vector_outer_index`; each vector row has its 
 
 ## Outcome rollup chain
 
-```
+```text
 measurement.outcome
    ↓ escalate (severity-max ladder)
 vector.outcome       (per condition point)
@@ -231,7 +231,7 @@ steps:
 
 A run that stops early (`on_fail: stop`, operator Stop, Ctrl-C) still has a record for everything it planned. Here `rail_a` runs, `bad` fails and stops the run, and `rail_b` and `later` never start. The rows, abbreviated:
 
-```
+```text
 step    rail_a          sequence  passed   inputs: vin=3.3
 step    rail_a/rail     test      passed
 step    bad             test      failed

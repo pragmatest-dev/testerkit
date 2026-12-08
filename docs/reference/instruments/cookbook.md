@@ -153,7 +153,7 @@ signals:
 These structured values have dedicated models — `AccuracySpec`, `ResolutionSpec`, `RangeSpec`. If a datasheet value fits one, use it — don't store it as a flat `Attribute`.
 
 ```yaml
-# instruments/keysight_34461a.yaml (under attributes:)
+# instruments/keysight_34461a.yaml (under capabilities[]:)
 # Datasheet: "Frequency Accuracy: ±0.01% of reading"
 # This is an AccuracySpec (pct_reading). NEVER flatten it.
 #
@@ -176,7 +176,7 @@ attributes:
 ```
 
 ```yaml
-# instruments/keysight_34461a.yaml (under attributes:)
+# instruments/keysight_34461a.yaml (under capabilities[]:)
 # Datasheet: "Resolution: 6.5 digits"
 # This is a ResolutionSpec. NEVER flatten it.
 #

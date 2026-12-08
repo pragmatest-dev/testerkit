@@ -210,7 +210,7 @@ pytest -m "not testerkit"        # only unit tests
 
 ### Separate directories
 
-```
+```text
 tests/
 ├── unit/           # plain pytest, no TesterKit surface
 │   └── test_*.py

@@ -20,7 +20,7 @@ A capability has three core fields:
 
 ### Model Hierarchy
 
-```
+```text
 Capability (base)
 ├── InstrumentCapability    — adds channels, readback
 └── PartCharacteristic   — adds pin / pins / net / signal_group, datasheet_ref
@@ -96,7 +96,7 @@ capabilities:
 
 The key insight is that **directions pair** between parts and instruments:
 
-```
+```text
 Part Characteristic          Required Instrument Capability
 ─────────────────────          ────────────────────────────────
 output_voltage (OUTPUT)   →    dc_voltage (INPUT) — need to measure
@@ -109,7 +109,7 @@ When a part **outputs** voltage, the instrument needs to **input** (measure) tha
 
 When a part **inputs** power, the instrument needs to **output** (source) that power.
 
-```
+```text
 Part (UUT)                    Instrument
 ────────────                     ──────────
 
@@ -156,7 +156,7 @@ for match in matches:
 
 An instrument signal can carry `bands` with no top-level `range`, `accuracy` or `resolution` to fall back on. If the requirement's operating point (its signal value plus its conditions) lies in a gap between those bands, nothing the instrument states covers it. Matching still counts the capability as a match on function, direction and range, and lists the gap in the match result's `problems`:
 
-```
+```text
 psu dc_voltage_output voltage: unspecified at voltage=5, temperature=150; no band covers this point
 ```
 
@@ -164,7 +164,7 @@ A phase that requires `bands_covered` ([Phase requirements](../../reference/conf
 
 A point that lacks a condition name the bands use is reported as "can't check" instead, with both name lists:
 
-```
+```text
 psu dc_voltage_output voltage: can't check: the instrument's bands use `frequency`; the part gives `freq`, `voltage`
 ```
 
@@ -255,16 +255,11 @@ Each function names one measurement precisely — a DMM measuring `dc_voltage` a
 For function generators and waveform sources, the `MeasurementFunction.WAVEFORM` is used with a `WaveformShape` parameter to specify supported shapes:
 
 ```yaml
-# instruments/generic_fgen.yaml (under capabilities[].shapes:)
-# Function generator waveform shapes
-- sine
-- square
-- triangle
-- ramp
-- pulse
-- arbitrary
-- noise
-- dc
+# instruments/generic_fgen.yaml (under capabilities[]:)
+# Function generator waveform shapes: the options of a `waveforms` attribute
+attributes:
+  waveforms:
+    options: [sine, square, triangle, ramp, pulse, arbitrary, noise, dc]
 ```
 
 Per IEEE 1641 (the test-vocabulary standard underlying ATML), waveform shapes are **characteristics of the signal**, not distinct signal types. Function generators should have a single `function: waveform` capability rather than separate capabilities for each shape.
@@ -390,7 +385,7 @@ capabilities:
 
 Capability data lives at three levels:
 
-```
+```text
 instruments/keysight_34461a.yaml   ← Instrument definition: "what can this MODEL do" (file name = id)
 assets/keysight_34461a_MY12345678.yaml ← One physical copy: serial_number, cal_due, cal_last (found by definition + serial)
 stations/bench_01.yaml             ← Project-local: type, driver, resource_name, definition
@@ -464,7 +459,7 @@ capabilities:
 
 ## The full picture
 
-```
+```text
 Instrument definition (instruments/full_dmm.yaml) — what an instrument CAN do
 ─────────────────────────────────────────────────────────────────────────────
 manufacturer: Acme

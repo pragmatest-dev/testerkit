@@ -9,7 +9,7 @@ cd my_project
 pytest -v
 ```
 
-```
+```text
 tests/test_example.py::test_rail_within_spec PASSED                      [100%]
 
 ============================== 1 passed in 0.06s ===============================
@@ -21,7 +21,7 @@ You now have a project with one mock instrument and one passing measurement, wit
 
 ## What `init --tier bringup` created
 
-```
+```text
 my_project/
 ├── testerkit.yaml
 ├── pyproject.toml
@@ -75,7 +75,7 @@ def test_rail_within_spec(dmm, verify) -> None:
 testerkit runs
 ```
 
-```
+```text
 Run ID     Started                    UUT Serial      Project              Station              Outcome
 ----------------------------------------------------------------------------------------------------------
 77770c7d   2026-11-26T22:54:32-0700   UUT001          my_project                                passed
@@ -85,7 +85,7 @@ Run ID     Started                    UUT Serial      Project              Stati
 testerkit show 77770c7d
 ```
 
-```
+```text
 Step Results:
    0. test_rail_within_spec: passed (1 measurements)
 

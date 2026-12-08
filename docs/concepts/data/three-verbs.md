@@ -212,7 +212,7 @@ with testerkit.files.stream("camera", format="mp4") as cam:
 
 A long-running stream is not one giant file. ChannelStore files are partitioned by date and by session:
 
-```
+```text
 data/channels/2026-06-03/env_temp_aaaa1111.arrow    ← Session A, day 1
 data/channels/2026-06-04/env_temp_aaaa1111.arrow    ← Session A, day 2
 data/channels/2026-06-03/env_temp_bbbb2222.arrow    ← Session B, day 1

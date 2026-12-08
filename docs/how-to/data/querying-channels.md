@@ -22,7 +22,7 @@ When a name matches more than one stream, the HTTP and MCP response lists them: 
 
 ## MCP Tool: `testerkit_channels`
 
-```
+```text
 # Get channel data
 testerkit_channels(channel_id="dmm.voltage")
 

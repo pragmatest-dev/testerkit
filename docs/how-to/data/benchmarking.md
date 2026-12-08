@@ -18,7 +18,7 @@ testerkit benchmark
 The fast tier takes about half a minute on a typical laptop. Each case ticks
 past, then you get a capacity report:
 
-```
+```text
 TesterKit performance on this machine
 
   Intel(R) Core(TM) Ultra 9 275HX · 24 cores · 15.34 GB RAM · Linux 6.6.87 (WSL2) · testerkit 0.2.0 · duckdb 1.5.0 · pyarrow 23.0.0 · fast tier · 35s
@@ -117,4 +117,4 @@ limit or something specific to your machine.
 - [Reference → Performance limits](../../reference/data/performance-limits.md) — reference numbers the benchmark feeds
 - [Reference → CLI](../../reference/cli.md) — full `testerkit benchmark` flag list
 - [Concepts → Data](../../concepts/data/index.md) — the four stores being measured
-```
+```text

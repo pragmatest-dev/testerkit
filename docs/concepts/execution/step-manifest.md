@@ -20,7 +20,7 @@ FAILED tests/test_a.py::test_sweep[5.0]
 1 failed, 1 passed
 ```
 
-```
+```text
 record_type  step_path   vector_index  step_outcome  vector_outcome  message
 step         test_sweep  NULL          failed        NULL            NULL
 step         test_later  NULL          NULL          NULL            not started: the run ended before it started
@@ -90,7 +90,7 @@ A swept step's `step_outcome` is the worst outcome across its variants. See [Out
 
 There is **one parquet file per run**. Run, step, and vector records share the same file; the [`record_type`](../../reference/data/parquet-schema.md) column says which kind each row is. Measurements are nested inside the row that recorded them: a vector row for swept steps, a step row for steps that measure directly:
 
-```
+```text
 <data_dir>/runs/runs/{date}/
 └── {timestamp}_{run_id8}[_{serial}].parquet  # All rows for one run, e.g. 20261127T021142Z_7743cd3d_UUT001.parquet
    ├── record_type='run'                  # exactly one row, run-level metadata

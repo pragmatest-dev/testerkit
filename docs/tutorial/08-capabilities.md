@@ -14,7 +14,7 @@ How do you know which station can test which part?
 
 Every part characteristic implies a required capability:
 
-```
+```text
 Part: output_voltage (function: dc_voltage, direction: OUTPUT)
          ↓
 Required: dc_voltage measurement capability (direction: INPUT)
@@ -41,7 +41,7 @@ A power converter:
 
 ## How Matching Works
 
-**Part spec defines requirements** (excerpt — `characteristics:` only; each characteristic also needs `pins:`, as in [Step 6](06-specifications.md), and the part file also needs `name:`):
+**Part spec defines requirements** (excerpt — `characteristics:` only; the part file also needs `name:` and the `pins:` list from [Step 6](06-specifications.md)):
 ```yaml
 # parts/power_board.yaml (under characteristics:)
 characteristics:
@@ -49,11 +49,13 @@ characteristics:
     function: dc_voltage
     direction: input       # UUT needs input voltage
     unit: V
+    pins: [VIN]
 
   output_voltage:
     function: dc_voltage
     direction: output      # UUT outputs voltage
     unit: V
+    pins: [VOUT]
 ```
 
 **Station provides capabilities** (excerpt — `instruments:` only; the station file also needs `name:`, and each instrument also needs one of `mock: true`, `resource_name:` or `driver:` besides `type:` and `definition:`). `definition` names an instrument definition — a file in your project's `instruments/` folder, file name = id — that declares this instrument model's full capability shape. Matching reads only the project's own definitions. The hands-on exercise below copies the ones it needs. See the [instrument definition schema](../reference/instruments/schema.md).
@@ -207,7 +209,7 @@ for station_id in ("station_a", "station_b"):
     print(station_id, "compatible:", result.compatible)
 ```
 
-```
+```text
 station_a compatible: False
 station_b compatible: True
 ```
@@ -258,7 +260,7 @@ if result and not result.compatible:
 `check_station_compatibility(part_id, station_id)` takes the part and station IDs (not loaded objects) and returns the same object as `GET /api/match` for one station: that station's coverage row plus `compatible` and `matches`. If the station can't test the part, each entry under `missing` names the unmet requirement in words — its function and direction.
 
 Output:
-```
+```text
 Need: waveform output
 ```
 

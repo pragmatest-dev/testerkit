@@ -6,7 +6,7 @@ Three ways to query events: MCP tool (AI agents), HTTP API (any client), or Pyth
 
 ## MCP Tool: `testerkit_events`
 
-```
+```text
 # All events for a session
 testerkit_events(session_id="<session-id>")
 

@@ -41,7 +41,7 @@ TesterKit should appear in the list. If it doesn't, re-run `testerkit setup clau
 
 Open Claude Code in your project directory. Start a new conversation with this prompt:
 
-```
+```text
 Run the datasheet-to-test workflow on this datasheet:
 ./datasheets/my_part.pdf
 ```
@@ -126,7 +126,7 @@ Claude shows you the results table — rows are measurements, columns are sweep 
 
 After the workflow completes, your project tree has:
 
-```
+```text
 my_project/
 ├── testerkit.yaml                          # set by testerkit_project init
 ├── parts/

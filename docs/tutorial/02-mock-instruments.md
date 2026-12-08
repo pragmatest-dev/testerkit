@@ -73,7 +73,7 @@ def psu() -> MagicMock:
 
 The scaffold's `testerkit.yaml` has `mock_instruments: true`, so plain `pytest` runs mocked:
 
-```
+```text
 $ pytest -v
 tests/test_example.py::test_rail_within_spec PASSED                      [100%]
 
@@ -82,7 +82,7 @@ tests/test_example.py::test_rail_within_spec PASSED                      [100%]
 
 Turn mock mode off and the fixture builds the real driver. This placeholder driver has no instrument behind it:
 
-```
+```text
 $ pytest -v --no-mock-instruments
 tests/test_example.py::test_rail_within_spec FAILED                      [100%]
 ...

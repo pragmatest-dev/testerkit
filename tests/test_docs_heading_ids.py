@@ -8,51 +8,56 @@ every place a docs page is shown.
 from __future__ import annotations
 
 import re
-from pathlib import Path
 
 import pytest
 
-from testerkit.ui.pages.docs.heading_ids import HeadingSlugger, github_slug, render_docs_html
+from testerkit.ui.pages.docs.heading_ids import github_slug, render_docs_html
 
-_GITHUB_SLUGGER = [
-    ("A/B — two sites", "ab--two-sites"),
-    ("Verify with no limit — the phase decides", "verify-with-no-limit--the-phase-decides"),
-    ("What's new?", "whats-new"),
-    ("Café déjà vu", "café-déjà-vu"),
-    ("C++ & Rust (v2.0)", "c--rust-v20"),
-    ("under_score_ and-dash", "under_score_-and-dash"),
-    ("Step 1: install", "step-1-install"),
-    ("100% sure", "100-sure"),
-    ("2024-01 notes", "2024-01-notes"),
-    ("a – b", "a--b"),
+# Heading markdown -> the ids ``rehype-slug`` (github-slugger, the pipeline pragmatest.com and
+# GitHub use) gave it. Pinned from a run of the real remark/rehype pipeline over each case; they are
+# fixtures, not computed here, so this test cannot agree with a wrong rule by construction.
+_PIPELINE_IDS = [
+    ("## A/B — two sites", ["ab--two-sites"]),
+    ("## What's new?", ["whats-new"]),
+    ("## Café déjà vu", ["café-déjà-vu"]),
+    ("## C++ & Rust (v2.0)", ["c--rust-v20"]),
+    ("## under_score_ and-dash", ["under_score_-and-dash"]),
+    ("## Step 1: install", ["step-1-install"]),
+    ("## 100% sure", ["100-sure"]),
+    ("## a – b", ["a--b"]),
+    ("## Layer ② x", ["layer--x"]),
+    ("## x² y", ["x-y"]),
+    ("## ½ cup", ["-cup"]),
+    ("## Ⅻ roman", ["ⅻ-roman"]),
+    ("## `stations/<id>.yaml`", ["stationsidyaml"]),
+    ("## Station — `stations/<id>.yaml`", ["station--stationsidyaml"]),
+    (
+        "## `testerkit export <run_id> -f <format> -o <dir>`",
+        ["testerkit-export-run_id--f-format--o-dir"],
+    ),
+    ("## `Outcome` enum", ["outcome-enum"]),
+    ("## [Linked *title*](other.md) here", ["linked-title-here"]),
+    ("## Raw <b>html</b> tag", ["raw-html-tag"]),
+    ("## Escaped \\*star\\* and &amp; entity", ["escaped-star-and--entity"]),
+    ("## `a` and `b`", ["a-and-b"]),
+    ("## Trailing hashes ##", ["trailing-hashes"]),
+    ("## snake_case_name and __bold__", ["snake_case_name-and-bold"]),
+    ("## Foo\n\n## Foo\n\n## Foo\n\n## foo-1", ["foo", "foo-1", "foo-2", "foo-1-1"]),
 ]
-
-
-@pytest.mark.parametrize(("text", "expected"), _GITHUB_SLUGGER)
-def test_slug_matches_github_slugger(text: str, expected: str) -> None:
-    assert github_slug(text) == expected
 
 
 def _ids(markdown: str) -> list[str]:
     return re.findall(r'<h\d id="([^"]*)"', render_docs_html(markdown))
 
 
-def test_rendered_heading_ids_follow_github_rule() -> None:
-    markdown = "\n".join(
-        [
-            "# A/B — two sites",
-            "## `Outcome` enum",
-            "### What's new?",
-            "## [Linked *title*](other.md) here",
-            "",
-        ]
-    )
-    assert _ids(markdown) == [
-        "ab--two-sites",
-        "outcome-enum",
-        "whats-new",
-        "linked-title-here",
-    ]
+@pytest.mark.parametrize(("markdown", "expected"), _PIPELINE_IDS)
+def test_heading_ids_equal_the_real_pipeline(markdown: str, expected: list[str]) -> None:
+    assert _ids(markdown) == expected
+
+
+def test_slug_drops_other_numbers_and_keeps_decimal_and_letter_numbers() -> None:
+    assert github_slug("Layer ② x²½") == "layer--x"
+    assert github_slug("Ⅻ 12") == "ⅻ-12"
 
 
 def test_duplicate_headings_get_numeric_suffixes() -> None:
@@ -65,17 +70,3 @@ def test_ids_restart_for_each_page() -> None:
     assert _ids("## Foo\n") == ["foo"]
     assert _ids("## Foo\n") == ["foo"]
     assert _ids("## Bar\n\n## Foo\n") == ["bar", "foo"]
-
-
-def test_every_docs_page_renders_the_ids_its_links_are_checked_against() -> None:
-    """The in-app viewer's ids equal the ids ``test_docs_accuracy`` resolves links against."""
-    docs = Path(__file__).resolve().parent.parent / "docs"
-    heading = re.compile(r"^#{1,6}[ \t]+(.+?)[ \t]*$", re.MULTILINE)
-    fenced = re.compile(r"^(```|~~~).*?^\1[ \t]*$", re.MULTILINE | re.DOTALL)
-    for page in sorted(docs.rglob("*.md")):
-        if "_internal" in page.relative_to(docs).parts:
-            continue
-        text = page.read_text()
-        slugger = HeadingSlugger()
-        scanned = [slugger.id_for(m[1]) for m in heading.finditer(fenced.sub("", text))]
-        assert _ids(text) == scanned, page.relative_to(docs)

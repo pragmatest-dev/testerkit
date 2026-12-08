@@ -16,7 +16,7 @@ combine a two-tab browser pass with a parquet query.
 
 Open each run in its own browser tab:
 
-```
+```text
 http://localhost:8000/results/<run_id_a>
 http://localhost:8000/results/<run_id_b>
 ```

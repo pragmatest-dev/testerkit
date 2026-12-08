@@ -83,7 +83,7 @@ The parametrize cases are paired `(25, 0.5)` and `(85, 1.0)`, not crossed. A cro
 
 `spec_ref` on the recorded row reflects the matched band's conditions in **alphabetical order by key**:
 
-```
+```text
 spec_ref = "Section 7.2 @ load=0.5, temperature=25"
 ```
 
@@ -99,7 +99,7 @@ spec = PartContext.from_file("parts/power_board.yaml")
 limit = spec.get_limit("output_voltage", guardband_pct=10.0, temperature=25)
 ```
 
-```
+```text
 spec:                                  3.3 V ± 5 %      → 3.135 .. 3.465
 with 10 % guardband (tighten by 10 %):                  → 3.152 .. 3.449
 ```

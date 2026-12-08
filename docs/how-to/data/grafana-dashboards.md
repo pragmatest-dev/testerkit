@@ -88,7 +88,7 @@ Instrument inventory with identity, calibration status, and total usage time. Ac
 
 ## Architecture
 
-```
+```text
 Grafana (PostgreSQL datasource)
     |
     | PostgreSQL wire protocol
@@ -116,7 +116,7 @@ Every query is answered by the store's daemon from its index, so a dashboard cos
 
 ## CLI Reference
 
-```
+```text
 testerkit grafana serve [OPTIONS]
     --host TEXT       Bind address (default: 0.0.0.0)
     --port INTEGER    pgwire port (default: 5433)
