@@ -72,13 +72,13 @@ You do not need a template to write the quick entry: the YAML in step 2.2 is com
 testerkit instrument new [NAME] --from <template id>
 ```
 
-This command writes the file immediately, to `instruments/<NAME>.yaml` (`NAME` defaults to the template id; it takes letters, digits, `_` and `-` only). That file is a separate definition from the one you save in Phase 3 (`instruments/{manufacturer}/...`): the copy has an empty `model:` and stays in `instruments/` until someone deletes it. Only copy a template with the user's agreement, and give a `NAME` so it is clear which file is which.
+This command writes the file immediately, to `instruments/<NAME>.yaml` (`NAME` defaults to the template id; it takes letters, digits, `_` and `-` only). That file is a separate definition from the one you save in Phase 3 (`instruments/{manufacturer}/...`): the copy has an empty `model:` and stays in `instruments/` until someone deletes it. Only copy a template with the user's agreement, and give a `NAME` that differs from the Phase 3 id (`{manufacturer}_{model}`): two files with the same id break `instrument list` and `instrument show`.
 
 If the command fails with "the instrument definition already exists", `instruments/<NAME>.yaml` is already there: pass a different `NAME`, or use the existing file. The command never overwrites.
 
 A variant definition (an option code on a base instrument) can name a `base:` definition inside the project's `instruments/` folder, only there. A quick entry does not set `base:`; for variants see `testerkit docs show reference/instruments/schema`, section "Variants (option codes)".
 
-If the instrument's type is not one of these six (a spectrum analyzer, DAQ, LCR meter, counter, power meter and so on), there is no template. Write step 2.2's YAML with that type's canonical name, taken from the `type` row of the "File shape" section of the same schema reference, and use the channel and capability shapes from that page. If you are not confident about the type's capabilities, recommend the catalog pipeline and stop.
+If the instrument's type is not one of these six (a spectrum analyzer, DAQ, LCR meter, counter, power meter and so on), there is no template. Write step 2.2's YAML with that type's canonical name, taken from the `InstrumentType` list (`testerkit docs show reference/data/models`), and use the channel and capability shapes from the instrument schema reference (`testerkit docs show reference/instruments/schema`). If you are not confident about the type's capabilities, recommend the catalog pipeline and stop.
 </step>
 
 <step id="2.2">
@@ -105,7 +105,7 @@ Each `capabilities:` entry has `function`, `direction` and `signals` (a range pe
 Key rules for quick entries:
 - Quote `model`: a model that is all digits (a Keithley "2400") fails to load unquoted
 - If you list nothing under `channels:` or `capabilities:`, delete the key (or write `{}` / `[]`); a key left with only comments fails to load
-- `type` is a canonical instrument type name (the six above, or another type from the schema page's "File shape" table); a synonym such as `scope` or `power_supply` loads with a warning and is stored under the canonical name, so write the canonical name
+- `type` is a canonical instrument type name (the six above, or another name from the `InstrumentType` list; `type` is advisory, so an unknown name such as `lcr` loads as written with no warning — check the spelling against the list); a synonym such as `scope` or `power_supply` loads with a warning and is stored under the canonical name, so write the canonical name
 - Do not write `scaffold: true` or `id:`; both are load errors (the file name is the id)
 - Optional provenance keys: `datasheet:` (path or URL, set only when the definition was checked against a datasheet) and `revision:` (the datasheet or hardware revision the definition describes)
 - Ranges should be CONSERVATIVE (understate rather than overstate)
@@ -133,7 +133,7 @@ Validate from the project root with:
 ```bash
 testerkit validate --type instrument instruments/{manufacturer}/{manufacturer}_{model}.yaml
 ```
-If it reports errors, fix the file and validate again before reporting success. `testerkit instrument show {manufacturer}_{model}` prints the definition as the loader resolves it.
+If it reports errors, fix the file and validate again. Then run `testerkit instrument list`: it fails when two files share an id, which validating one file does not catch. Only then report success. `testerkit instrument show {manufacturer}_{model}` prints the definition as the loader resolves it.
 </step>
 
 <step id="3.3">
