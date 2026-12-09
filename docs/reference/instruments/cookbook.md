@@ -1,10 +1,20 @@
 # Instrument definition cookbook
 
-Worked recipes for the recurring datasheet shapes you'll meet when authoring an instrument definition in `instruments/`. One recipe per shape — each names the antipattern and the right YAML side-by-side. Read the [instrument definition schema reference](schema.md) first for the field definitions and the "what goes WHERE" decision tree, then come here for the worked YAML.
+Worked recipes for the recurring datasheet shapes you'll meet when authoring an instrument definition in `instruments/`. One recipe per shape, most with the wrong YAML and the right YAML side-by-side. Read the [instrument definition schema reference](schema.md) first for the field definitions and the [decision tree](schema.md#decision-tree--where-does-this-datasheet-spec-go) for where each datasheet spec goes, then come here for the worked YAML.
 
-Blocks that start at `signals:`, `conditions:`, `controls:` or `attributes:` are fragments: they sit inside one entry of a definition's `capabilities:` list (next to its `function:` and `direction:`), or at the file root for `attributes:`.
+Blocks that start at `signals:`, `conditions:`, `controls:` or `attributes:` are fragments. The first-line comment of each block says where it sits: `(under capabilities[]:)` is inside one entry of a definition's `capabilities:` list (next to its `function:` and `direction:`), `(under capabilities:)` is a list of capability entries, and `(under attributes:)` is the file root, where the `attributes:` key holds instrument-wide facts. A bare `attributes:` inside a capability block is that capability's own attributes.
+
+Three rules recur through the recipes:
+
+- A [`SpecBand`](schema.md#specband--condition-dependent-overrides) is a spec that applies only at certain operating points. Its `when:` keys must each name a signal, condition or control on the same capability. A key that names nothing still loads, but its band never matches, so check the names in `testerkit instrument show`.
+- A signal's top-level `accuracy` (or `value`) is the fallback for any operating point no band covers. Bands override it field by field.
+- A band with a `comparator: GELT` range includes its low edge and excludes its high edge. Two bands that share an edge must give it to one of them, or the file fails to load with a "make the shared edge belong to one row" error.
+
+After writing a recipe into a file, run `testerkit instrument list` to confirm the file loads, and `testerkit instrument show NAME` to see the resolved definition. See [Validating a definition](schema.md#validating-a-definition).
 
 ## 1. Accuracy by frequency band → SpecBands
+
+Any value that varies by an operating condition becomes SpecBands on the signal. The top-level `accuracy` below is the best-case value, used where no band applies; each band overrides it for its frequency range. The first two bands carry `comparator: GELT` so they own their low edge and give up their high edge; the third band meets the second at 20 kHz, which the second has already given up, so it needs no comparator.
 
 ```yaml
 # instruments/keysight_34461a.yaml (under capabilities:)
@@ -35,9 +45,9 @@ Blocks that start at `signals:`, `conditions:`, `controls:` or `attributes:` are
       range: {low: 20, high: 100000, unit: Hz}
 ```
 
-## 2. Multi-row performance table → SpecBands (NEVER flat attributes)
+## 2. Multi-row performance table → SpecBands (not flat attributes)
 
-Any table where a value varies by a condition MUST become SpecBands on a signal.
+Any table where a value varies by a condition becomes SpecBands on a signal.
 
 ```yaml
 # instruments/keysight_34461a.yaml (under capabilities[]:)
@@ -50,8 +60,9 @@ Any table where a value varies by a condition MUST become SpecBands on a signal.
 #   reading_rate_single_20hz: {value: 14}
 #   reading_rate_auto_400hz: {value: 6.6}
 #
-# RIGHT — SpecBands on a signal (every when: key is a declared sibling;
-# the acquisition_mode control matches by option value, not a range):
+# RIGHT — SpecBands on a signal (every when: key names a signal, condition
+# or control on this capability; the acquisition_mode control matches by
+# option value, not a range):
   signals:
     reading_rate:
       range: {low: 5.5, high: 28}
@@ -76,10 +87,10 @@ Any table where a value varies by a condition MUST become SpecBands on a signal.
       options: ["single", "automatic"]
 ```
 
-Same pattern applies to sweep time, settling time, or ANY table with rows:
+The same pattern applies to sweep time, settling time, or any table with rows. Rows that give a value at exact points are written as a range with equal `low` and `high`. Gaps between rows are not interpolated: with no top-level `value` and no band covering `num_frequencies: 10`, that operating point is unspecified, which is a warning outside production and an error at run start in production.
 
 ```yaml
-# instruments/keysight_34461a.yaml (under capabilities[]:)
+# instruments/audio_analyzer.yaml (under capabilities[]:)
 # Datasheet: Frequency sweep time varies by number of frequencies
 #   5 freqs: 0.2 s, 30 freqs: 1.1 s, 100 freqs: 3.5 s, 200 freqs: 6.9 s
 #
@@ -108,9 +119,10 @@ Same pattern applies to sweep time, settling time, or ANY table with rows:
 ## 3. Dual-unit values → two attributes
 
 ```yaml
-# instruments/keysight_34461a.yaml (under attributes:)
+# instruments/audio_analyzer.yaml (under capabilities[]:)
 # Datasheet: "Residual distortion: 0.004% or −87 dB"
-# These are alternate representations of the same fixed hardware floor.
+# These are alternate representations of the same fixed hardware floor,
+# specific to the distortion measurement, so they sit on that capability.
 # Create BOTH as attributes:
 attributes:
   residual_distortion_pct: {value: 0.004, unit: "%"}
@@ -119,17 +131,10 @@ attributes:
 
 ## 4. Accuracy with unit different from signal
 
+When the datasheet states accuracy in a different unit than the signal, such as distortion in % with accuracy in dB, power in W with accuracy in dBm, or gain in V/V with accuracy in dB, add `unit:` to the `accuracy:` entry. The `unit:` describes the `absolute` term only; `pct_reading` and `pct_range` are always percent of reading and percent of range.
+
 ```yaml
-# instruments/keysight_34461a.yaml (under capabilities[]:)
-# When the datasheet specifies accuracy in DIFFERENT units than the signal range,
-# add `unit:` to AccuracySpec. This applies to ANY measurement where accuracy
-# is expressed in a different unit system than the signal itself.
-#
-# Common cases:
-#   - Distortion in % but accuracy in dB
-#   - Power in W but accuracy in dBm
-#   - Gain in V/V but accuracy in dB
-#
+# instruments/audio_analyzer.yaml (under capabilities[]:)
 # Example: signal range in percent, accuracy specified as ±0.8 dB
 signals:
   distortion:
@@ -140,7 +145,7 @@ signals:
 ```
 
 ```yaml
-# instruments/keysight_34461a.yaml (under capabilities[]:)
+# instruments/power_meter.yaml (under capabilities[]:)
 # Example: signal in watts, accuracy in dBm
 signals:
   power:
@@ -148,16 +153,16 @@ signals:
     accuracy: {absolute: 0.5, unit: dBm}
 ```
 
-## 5. Use typed models — NEVER flatten structured values into attributes
+## 5. Accuracy, resolution and range go in their own fields
 
-These structured values have dedicated models — `AccuracySpec`, `ResolutionSpec`, `RangeSpec`. If a datasheet value fits one, use it — don't store it as a flat `Attribute`.
+Accuracy, resolution and range each have their own fields on a signal: `accuracy:` ([`AccuracySpec`](../data/models.md#accuracyspec)), `resolution:` ([`ResolutionSpec`](../data/models.md#resolutionspec)) and `range:` ([`RangeSpec`](../data/models.md#rangespec)). If a datasheet value fits one, put it there. Don't store it as a named [`Attribute`](../data/models.md#attribute).
 
 ```yaml
 # instruments/keysight_34461a.yaml (under capabilities[]:)
 # Datasheet: "Frequency Accuracy: ±0.01% of reading"
-# This is an AccuracySpec (pct_reading). NEVER flatten it.
+# This is an accuracy spec (pct_reading). Don't store it as an attribute.
 #
-# WRONG — flat attribute:
+# WRONG — flat attribute on the capability:
 attributes:
   frequency_accuracy_pct_reading: {value: 0.01, unit: "%"}
 #
@@ -167,10 +172,10 @@ signals:
     accuracy: {pct_reading: 0.01}
 ```
 
-If no frequency signal exists (subsystem spec), keep it as an attribute, but the name must NOT encode the accuracy type:
+If the capability has no frequency signal of its own, such as a spec for a counter subsystem that is not a measured signal, keep it as an attribute on the capability. The name must not encode the accuracy type:
 
 ```yaml
-# instruments/keysight_34461a.yaml (under attributes:)
+# instruments/keysight_34461a.yaml (under capabilities[]:)
 attributes:
   frequency_accuracy: {value: 0.01, unit: "%"}
 ```
@@ -178,7 +183,7 @@ attributes:
 ```yaml
 # instruments/keysight_34461a.yaml (under capabilities[]:)
 # Datasheet: "Resolution: 6.5 digits"
-# This is a ResolutionSpec. NEVER flatten it.
+# This is a resolution spec. Don't store it as an attribute.
 #
 # WRONG:
 attributes:
@@ -190,13 +195,14 @@ signals:
     resolution: {digits: 6.5}
 ```
 
-## 6. Ranges → conditions (NOT flat attribute pairs)
+## 6. Ranges → conditions (not flat attribute pairs)
 
 ```yaml
-# instruments/keysight_34461a.yaml (under capabilities[]:)
+# instruments/audio_analyzer.yaml (under capabilities[]:)
 # Datasheet: "Harmonic Frequency Range: 40 Hz–50 kHz"
 # This is a range that bounds where the instrument operates.
-# Schema: "Frequency range, bandwidth" → conditions.X.range
+# Schema decision tree: "Frequency / temperature / humidity envelope"
+#   → capabilities[].conditions.X.range
 #
 # WRONG — flat attributes:
 #   harmonic_frequency_min: {value: 40, unit: Hz}
@@ -208,20 +214,20 @@ conditions:
     range: {low: 40, high: 50000, unit: Hz}
 ```
 
-## 7. Shared controls — follow the datasheet's "applies to" EXACTLY
+## 7. Shared controls — follow the datasheet's "applies to"
 
 ```yaml
 # instruments/keysight_34461a.yaml (under capabilities:)
 # A datasheet lists each user-selectable setting against the functions it
-# applies to. Put each control ONLY on the listed capabilities — match what
-# the datasheet states, don't guess.
+# applies to. Put each control only on the listed capabilities. Match what
+# the datasheet states; don't add a control the datasheet doesn't list.
 #
 # Example — settings and the functions they apply to:
 #   range → all: dc_voltage, ac_voltage, resistance
 #   filter_type → ac_voltage, resistance only
 #   averaging_count → dc_voltage only
 #
-# RIGHT — each control appears ONLY where the datasheet lists it:
+# RIGHT — each control appears only where the datasheet lists it:
 
 - function: dc_voltage
   direction: input
@@ -254,12 +260,12 @@ conditions:
 # WRONG — putting averaging_count on ac_voltage/resistance (datasheet doesn't list them)
 ```
 
-## 8. Shared attributes on ALL applicable capabilities
+## 8. Shared attributes on all applicable capabilities
 
 ```yaml
-# instruments/keysight_34461a.yaml (under capabilities:)
-# Input impedance applies to ALL measurement capabilities on the same input.
-# It's a capability-level attribute (not a root-level attribute) because
+# instruments/audio_analyzer.yaml (under capabilities:)
+# Input impedance applies to every measurement capability on the same input.
+# It's a capability-level attribute (not a file-root attribute) because
 # different capabilities on the same instrument can have different impedances.
 - function: thd
   direction: input
@@ -274,18 +280,18 @@ conditions:
     input_capacitance: {value: 100, unit: pF}       # repeated
 ```
 
-## 9. Board-level vs capability-level attributes
+## 9. Instrument-wide vs capability-level attributes
 
 ```yaml
-# instruments/keysight_34461a.yaml (under attributes:)
-# Device-wide facts → the definition's root attributes: (ONE place, not on capabilities)
-# Capability-specific facts → capability attributes (repeated on each applicable cap)
+# instruments/audio_analyzer.yaml (under attributes:)
+# Instrument-wide facts → the file root attributes: (one place, not on capabilities)
+# Capability-specific facts → that capability's attributes: (repeated on each
+# capability they apply to)
 #
-# Board-level (root attributes:) — use range for low/high, value for scalars:
+# Instrument-wide (file root attributes:) — use range for low/high, value for scalars:
 attributes:
   operating_temperature: {range: {low: 0, high: 55, unit: degC}}
   storage_temperature: {range: {low: -40, high: 71, unit: degC}}
-  weight: {value: 157}
   warmup_time: {value: 900, unit: s}
 #
 # WRONG — _min/_max suffix pairs:
@@ -297,10 +303,12 @@ attributes:
 #   residual_distortion (specific to distortion measurement)
 ```
 
-## 10. Conditional attributes — use specs, NOT name-encoded keys
+The file-root attribute names conventionally used are listed under [Board-level `attributes:`](schema.md#board-level-attributes-file-root).
+
+## 10. Conditional attributes — use bands, not name-encoded keys
 
 ```yaml
-# instruments/keysight_34461a.yaml (under attributes:)
+# instruments/keysight_34461a.yaml (under capabilities[]:)
 # Datasheet: Test current depends on resistance range
 #   100 Ω range: 1 mA
 #   1 kΩ range: 1 mA
@@ -309,12 +317,17 @@ attributes:
 #   1 MΩ range: 5 µA
 #   10 MΩ range: 500 nA
 #
-# WRONG — name-encoded antipattern:
+# WRONG — keys that encode the range in the name:
 #   test_current_100ohm: {value: 0.001, unit: A}
 #   test_current_10kohm: {value: 0.0001, unit: A}
 #   test_current_1mohm: {value: 0.000005, unit: A}
 #
-# RIGHT — conditional attribute with bands:
+# RIGHT — conditional attribute with bands. The range control sits on the
+# same capability, so each when: key names a control that exists there:
+controls:
+  range:
+    options: [100, 1000, 10000, 100000, 1000000, 10000000]
+    unit: ohm
 attributes:
   test_current:
     value: 0.001              # default / best-case
@@ -334,12 +347,12 @@ attributes:
         value: 0.0000005
 ```
 
-The `when` keys reference siblings (signals, conditions, or controls) on the same capability — same rules as signal SpecBands.
+Put a conditional attribute on the capability, next to the control it depends on. The `when` keys name signals, conditions or controls on the same capability, under the same rules as signal SpecBands. A band on a file-root `attributes:` entry has no capability to name, so its `when:` keys are not checked.
 
 ## 11. Comments — never put spec data in comments
 
 ```yaml
-# instruments/keysight_34461a.yaml (under capabilities[]:)
+# instruments/audio_analyzer.yaml (under capabilities[]:)
 # WRONG — spec value hidden in a comment:
 signals:
   distortion:
@@ -348,7 +361,7 @@ signals:
 ```
 
 ```yaml
-# instruments/keysight_34461a.yaml (under capabilities[]:)
+# instruments/audio_analyzer.yaml (under capabilities[]:)
 # RIGHT — frequency range in conditions, not comment:
 signals:
   distortion:
@@ -358,20 +371,22 @@ conditions:
     range: {low: 100, high: 20000, unit: Hz}
 ```
 
+This is the [comments policy](schema.md#comments-policy) in practice.
+
 ## 12. Condition ranges must match the datasheet
 
 ```yaml
-# instruments/keysight_34461a.yaml (under capabilities[]:)
+# instruments/audio_analyzer.yaml (under capabilities[]:)
 # Datasheet says THD+N accuracy applies to "100 Hz to 20 kHz"
 # WRONG:
 conditions:
   fundamental_frequency:
-    range: {low: 20, high: 20000, unit: Hz}   # 20 Hz is wrong!
+    range: {low: 20, high: 20000, unit: Hz}   # low edge should be 100 Hz
 
 ```
 
 ```yaml
-# instruments/keysight_34461a.yaml (under capabilities[]:)
+# instruments/audio_analyzer.yaml (under capabilities[]:)
 # RIGHT:
 conditions:
   fundamental_frequency:
@@ -381,7 +396,7 @@ conditions:
 ## 13. Resolution — match signal unit
 
 ```yaml
-# instruments/keysight_34461a.yaml (under capabilities[]:)
+# instruments/audio_analyzer.yaml (under capabilities[]:)
 # Datasheet: "Resolution: 0.0001% or 0.00001 dB"
 # Signal uses dB → use dB form:
 signals:
@@ -392,7 +407,7 @@ signals:
 ```
 
 ```yaml
-# instruments/keysight_34461a.yaml (under capabilities[]:)
+# instruments/audio_analyzer.yaml (under capabilities[]:)
 # Signal uses % → use % form:
 signals:
   distortion:
@@ -403,24 +418,24 @@ signals:
 ## 14. Redundant SpecBands — don't repeat top-level accuracy
 
 ```yaml
-# instruments/keysight_34461a.yaml (under capabilities[]:)
-# If there's only ONE accuracy spec across the whole frequency range,
-# just use the top-level accuracy. Do NOT create a SpecBand that
+# instruments/audio_analyzer.yaml (under capabilities[]:)
+# If there's only one accuracy spec across the whole frequency range,
+# just use the top-level accuracy. Don't create a SpecBand that
 # duplicates it.
 #
-# WRONG — vacuous SpecBand:
+# WRONG — redundant SpecBand:
 signals:
   distortion:
     accuracy: {absolute: 0.8}
     bands:
       - when:
           fundamental_frequency: {low: 20, high: 20000, unit: Hz}
-        accuracy: {absolute: 0.8}  # same as top-level!
+        accuracy: {absolute: 0.8}  # same as top-level
 
 ```
 
 ```yaml
-# instruments/keysight_34461a.yaml (under capabilities[]:)
+# instruments/audio_analyzer.yaml (under capabilities[]:)
 # RIGHT — just use top-level, no SpecBand needed:
 signals:
   distortion:
@@ -428,12 +443,13 @@ signals:
     # No bands needed — accuracy doesn't vary
 ```
 
-
 ## See also
 
 **Related quadrants:**
 
-- [Concepts](../../concepts/index.md) — concepts entry point for this category
+- [Instrument definition schema](schema.md) — field definitions and the decision tree these recipes apply
+- [Concepts → Capabilities](../../concepts/configuration/capabilities.md) — why definitions are shaped this way, and how matching reads them
+- [Tutorial → Capability matching](../../tutorial/08-capabilities.md) — introduces instrument definitions
+- [How-to → Datasheet to test](../../how-to/instruments/datasheet-to-test.md) — the workflow that writes this YAML
 - [How-to → Instruments](../../how-to/instruments/index.md) — how-to entry point for this category
-- [Integration](../../integration/index.md) — integration entry point for this category
-- [Tutorial](../../tutorial/index.md) — tutorial entry point for this category
+- [Models reference → InstrumentDefinition](../data/models.md#instrumentdefinition) — the model behind the file
