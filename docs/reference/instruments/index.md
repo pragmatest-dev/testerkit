@@ -4,7 +4,7 @@ An instrument definition (`InstrumentDefinition`) describes what one instrument 
 
 The file name, without `.yaml`, is the name that station roles and `base:` refer to the definition by. Subfolders such as `instruments/keysight/n5183b.yaml` are allowed and are not part of that name. Two files with the same name in different subfolders are a load error.
 
-A station role points at a definition with `definition: <name>`. The field is optional. Without it, a role has nothing for capability matching against part characteristics, the model check in the identity check, or the calibration-record lookup. See [configuration](../configuration.md) for how stations use it.
+A station role points at a definition with `definition: <name>`. A role that names one takes its `type` from the definition when it sets none, and its driver when it sets no `driver:`. The field is optional when the role sets `type:` itself; a role with neither fails to load. Without a definition, a role has nothing for capability matching against part characteristics, the model check in the identity check, or the calibration-record lookup. See [configuration](../configuration.md) for how stations use it.
 
 To get a first definition, copy a shipped `generic_*` template into the project with `testerkit instrument new [NAME] --from generic_dmm`. `testerkit init` already copies `generic_psu` and `generic_dmm`. The templates are never looked up at run time.
 
