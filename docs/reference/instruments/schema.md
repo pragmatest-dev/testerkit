@@ -4,20 +4,20 @@ Authoritative shape of an instrument definition file in the project's `instrumen
 
 For worked recipes (one per recurring datasheet shape), see the [instrument definition cookbook](cookbook.md).
 
-**Status:** Frozen at `CATALOG_SCHEMA_VERSION = "1.0"` for the 0.1.0 release. Schema evolution within `1.0` is additive only — new optional fields and new enum values are allowed; renames, removals, and type narrowing require a version bump.
+The definition file carries no version field; a `schema_version:` key is rejected like any other unknown root key.
 
-For the full Pydantic model surface backing every field below, see [models reference](../data/models.md#instrumentdefinition).
+For the full field list of every model below, see the [models reference](../data/models.md#instrumentdefinition). A station role points at a definition with `definition: <id>` (see [Definition and asset](../../concepts/configuration/stations.md#definition-and-asset)); the YAML files are listed in the [configuration reference](../configuration.md#instrument-definition--instrumentsvendormodelyaml).
 
 ## File shape
 
-An instrument definition is a single YAML document in the project's `instruments/` folder (any subfolder, except folders holding Python code). Every field below sits at the root of the document. **There is no wrapper key** — the file *is* the definition. The file name is the definition's id (`generic_psu.yaml` is `generic_psu`); an `id:` line is a load error. A key `scaffold:` is also a load error: delete it, and add `datasheet:` when the definition was checked against a datasheet.
+An instrument definition is a single YAML document in the project's `instruments/` folder (any subfolder, except a folder holding an `__init__.py`; files whose names start with `_` or contain `.variants.` are skipped). Every field below sits at the root of the document. **There is no wrapper key** — the file *is* the definition. The file name is the definition's id (`bench_psu.yaml` is `bench_psu`); two files with the same name in different subfolders are a duplicate-id load error, so rename one; an `id:` line is a load error. A key `scaffold:` is also a load error: delete it, and add `datasheet:` when the definition was checked against a datasheet.
 
 ```yaml
-# instruments/generic_psu.yaml
+# instruments/bench_psu.yaml
 manufacturer: Generic
 model: "PSU"
 name: "Generic DC Power Supply"
-description: "Programmable DC power supply for sourcing voltage and current to UUT"
+description: "Programmable DC power supply for sourcing voltage and current to the DUT"
 type: psu                      # an InstrumentType name: dmm | psu | oscilloscope | function_generator | smu | electronic_load | …
 datasheet: datasheets/e36312a.pdf  # optional — path or URL; set when checked against the datasheet
 revision: "A"                  # optional — datasheet / hardware revision described
@@ -25,14 +25,14 @@ interfaces: [usb, lan, gpib]   # optional — supported control interfaces
 form_factor: bench             # optional — bench | pxi | modular | …
 driver: pymeasure.instruments.keysight.KeysightE36312A  # optional default driver
 base: null                     # optional — variant inheritance (see Variants below)
-channels:                      # dict[name, ChannelTopology]
+channels:                      # channel name -> topology
   "CH1":
     terminals: [hi, lo]
     connector: binding_post
     ground: floating
-attributes:                    # dict[name, Attribute] — board-level facts
+attributes:                    # name -> attribute — board-level facts
   weight: {value: 157}
-capabilities:                  # list[InstrumentCapability]
+capabilities:                  # list of capabilities
   - function: dc_voltage
     direction: output
     channels: ["CH1"]
@@ -49,20 +49,22 @@ Field reference — `InstrumentDefinition`:
 | `model` | `str` | yes | |
 | `name` | `str \| None` | no | Defaults to `"{manufacturer} {model}"` |
 | `description` | `str \| None` | no | |
-| `type` | `str` | yes | Advisory `InstrumentType` name: `dmm`, `oscilloscope`, `function_generator`, `psu`, `electronic_load`, `smu`, … A synonym (`scope`, `fgen`, `eload`, `power_supply`, …) loads with a warning and is stored as the canonical name. A custom name loads lowercased and stripped, otherwise as written. |
+| `type` | `str` | yes | Advisory [`InstrumentType`](../data/models.md#instrumenttype) name (it does not change matching): `dmm`, `oscilloscope`, `function_generator`, `psu`, `electronic_load`, `smu`, … A synonym (`scope`, `fgen`, `eload`, `power_supply`, …) loads with a warning and is stored as the canonical name. A custom name loads lowercased and stripped, otherwise as written. |
 | `base` | `str \| None` | no | Id of the instrument definition to inherit from; resolves only to a definition file inside the project's `instruments/` folder (see Variants) |
-| `datasheet` | `str \| None` | no | Path or URL of the manufacturer's datasheet; set when the definition was checked against it |
+| `datasheet` | `str \| None` | no | Path or URL of the manufacturer's datasheet; set it when you checked the definition against the datasheet. `testerkit instrument datasheet` takes a definition file path, not this field |
 | `revision` | `str \| None` | no | The datasheet / hardware revision the definition describes |
-| `driver` | `str \| None` | no | Dotted path used as default when a station omits `driver:` |
+| `driver` | `str \| None` | no | Dotted path used as the default when the [station](../../concepts/configuration/stations.md) role that uses this definition omits `driver:` (see [custom drivers](../../how-to/configuration/custom-drivers.md)) |
 | `interfaces` | `list[str]` | no | |
 | `form_factor` | `str \| None` | no | |
-| `channels` | `dict[str, ChannelTopology]` | no | List every channel that the capabilities below reference. Not enforced at load time — typos resolve to an empty channel and quietly fail at runtime. |
+| `channels` | `dict[str, ChannelTopology]` | no | List every channel that the capabilities below reference. Not enforced at load time — a capability channel with no entry here loads and has no topology. |
 | `attributes` | `dict[str, Attribute]` | no | Board-level facts that don't belong to a single capability |
 | `capabilities` | `list[InstrumentCapability]` | no | The measurement and source functions this model can do |
 
-Unknown root-level keys are rejected at load time.
+The loader rejects unknown root-level keys.
 
 ## Decision tree — where does this datasheet spec go?
+
+If a quantity could be a signal, condition, control or attribute, see [Same quantity, different roles](#same-quantity-different-roles) first: ask "if I remove this, does the capability still make sense?"
 
 | Datasheet spec | Schema location |
 |---|---|
@@ -70,7 +72,8 @@ Unknown root-level keys are rejected at load time.
 | Accuracy (±% rdg + % range + offset) | `capabilities[].signals.X.accuracy` |
 | Accuracy that varies by frequency / range / mode | `capabilities[].signals.X.bands[]` (`SpecBand`) |
 | Display digits, ADC bits, resolution value | `capabilities[].signals.X.resolution` |
-| Frequency / temperature / humidity envelope | `capabilities[].conditions.X.range` |
+| Frequency / temperature / humidity envelope the accuracy is specified over | `capabilities[].conditions.X.range` |
+| Operating or storage temperature / humidity of the instrument itself | `attributes.X` at the root (board-level) |
 | Coupling, impedance, NPLC, filter, sense mode | `capabilities[].controls.X` |
 | Sample rate, memory depth, input noise | `capabilities[].attributes.X` (per capability) |
 | Weight, warmup time, calibration interval, max altitude | `attributes.X` at the root (board-level) |
@@ -80,19 +83,19 @@ Unknown root-level keys are rejected at load time.
 
 ## Capabilities
 
-Every entry in `capabilities[]` is an `InstrumentCapability` — a measurement or stimulus function with typed parameter dicts.
+Every entry in `capabilities[]` is an `InstrumentCapability` — a measurement or stimulus function with typed `signals`, `conditions`, `controls` and `attributes` sections.
 
 ```yaml
 # instruments/keysight_34461a.yaml (under capabilities:)
 capabilities:
   - function: dc_voltage         # MeasurementFunction enum — see below
-    direction: input             # input | output | bidir | transform
-    channels: ["1", "2"]         # explicit list or range syntax "ai[0:7]"
-    readback: false              # optional — true marks a built-in meter rather than the primary measurement
-    unit: V                      # optional fallback when every signal shares units
+    direction: input             # input | output | bidir | transform — see below
+    channels: ["1", "2"]         # explicit list or range syntax "ai[0:7]" (ai0 through ai7, end included)
+    readback: false              # optional — true marks a built-in meter; the designer leaves it out of pin matching
+    unit: V                      # optional — a unit symbol, checked at load
     signals:                     # what's being measured / sourced
       voltage: {range: {low: 0.1, high: 1000, unit: V}}
-    conditions:                  # what affects the spec but the user doesn't dial
+    conditions:                  # what affects the spec but you don't dial
       frequency: {range: {low: 3, high: 300, unit: Hz}}
     controls:                    # user-adjustable knobs
       range: {options: [0.1, 1, 10, 100, 1000]}
@@ -103,13 +106,17 @@ capabilities:
         accuracy: {pct_reading: 0.35}
 ```
 
-The four parameter dicts (`signals`, `conditions`, `controls`, `attributes`) are mutually exclusive: a single name may not appear in `signals` and `conditions`, `signals` and `controls`, or `conditions` and `controls`. (Names in `attributes` are not cross-checked against the other three — `attributes` describes inherent facts, while the other three describe operating parameters.)
+`direction` is from the DUT's point of view: `input` is a signal coming from the DUT (a DMM), `output` drives the DUT (a PSU), `bidir` does both (an SMU or VNA), and `transform` is a signal-path part (amplifier, filter, mixer). Matching compares direction, so a wrong value means no match (see [Direction pairing](../../concepts/configuration/capabilities.md#direction-pairing)).
 
-The capability-level `unit:` field is informational. Consumers fall back to it only when the signal's own unit isn't set; the model itself accepts whatever you write.
+`channels:` accepts a list of names or a range such as `ai[0:7]` (ai0 through ai7, end included, unlike a Python slice) or `1:4` (1, 2, 3, 4). Leave it out and the capability is one entry with no channel.
+
+The four sections (`signals`, `conditions`, `controls`, `attributes`) are mutually exclusive: a single name may not appear in `signals` and `conditions`, `signals` and `controls`, or `conditions` and `controls`. (Names in `attributes` are not cross-checked against the other three — `attributes` describes inherent facts, while the other three describe operating parameters.)
+
+The capability-level `unit:` field is optional and must be a known unit symbol (the shipped units plus any under `units:` in `testerkit.yaml`; see [Names and units](../configuration.md#names-and-units)). An unknown unit fails to load with a suggestion. Station matching does not read it.
 
 ### signals — measured or sourced dimensions
 
-Each `Signal` carries a `range`, optional `accuracy` and `resolution`, and optional `bands` for condition-dependent overrides.
+Each `Signal` carries an optional `range`, optional `accuracy` and `resolution`, and optional `bands` for condition-dependent overrides.
 
 ```yaml
 # instruments/keysight_34461a.yaml (under capabilities[]:)
@@ -127,13 +134,13 @@ signals:
 
 | Field | Type |
 |---|---|
-| `range` | `RangeSpec` |
+| `range` | `RangeSpec` (`low`, `high`, `unit`, `comparator`) |
 | `accuracy` | `AccuracySpec` |
 | `resolution` | `ResolutionSpec` |
 | `value` | `float` (part-side scalar — instruments use `range`) |
 | `unit` | `str` |
 | `bands` | `list[SpecBand]` |
-| `qualifier` | `SpecQualifier` |
+| `qualifier` | `SpecQualifier` (see [qualifier](#qualifier--spec-grade)) |
 
 **`AccuracySpec`** — `pct_reading`, `pct_range`, `absolute`, `unit` (optional; only when the absolute term's unit differs from the signal's, e.g. dB on a percent-range signal).
 
@@ -156,7 +163,7 @@ conditions:
 
 ### controls — user-configurable knobs
 
-Discrete `options` or continuous `range`. Can carry `default`, `resolution` (step size), and `bands`. Reference these from `SpecBand` `when:` clauses.
+Discrete `options` or continuous `range`. Can carry `default`, `resolution` (step size), and `bands`. Reference these from [`SpecBand`](#specband--condition-dependent-overrides) `when:` clauses.
 
 ```yaml
 # instruments/keysight_34461a.yaml (under capabilities[]:)
@@ -219,7 +226,7 @@ Conventional names (not enforced, but consistent across vendors): `operating_tem
 
 ## `SpecBand` — condition-dependent overrides
 
-A `SpecBand` says "at this operating point, here are the specs." Any field set on the band overrides the parent default; any field left `None` inherits.
+A `SpecBand` says "at this operating point, here are the specs." Any field set on the band overrides the parent default; any field you omit inherits. Bands that overlap must be nested, and the innermost holds. A band with `when: {}` is unconditional.
 
 Each snippet below is a separate `bands:` list (one list per signal, control or attribute); the shapes are not meant to share a list.
 
@@ -256,7 +263,7 @@ bands:
     accuracy: {pct_reading: 0.05}
 ```
 
-**`when:` keys** name a `signals`, `conditions` or `controls` entry on the *same capability*. The loader does not reject an unknown key: a key that is close to, but not exactly, a name the project declares under `dimensions:` in `testerkit.yaml` loads with a warning, and any other key loads as written (see [Names and units](../configuration.md#names-and-units)). A misspelled key therefore never matches an operating point. Bands that overlap must be nested, and the innermost holds; rows that meet at an edge end the first with `comparator: GELT`.
+**`when:` keys** name a `signals`, `conditions` or `controls` entry on the *same capability*. The loader does not reject an unknown key: a key that is close to, but not exactly, a name the project declares under `dimensions:` in `testerkit.yaml` loads with a warning, and any other key loads as written (see [Names and units](../configuration.md#names-and-units)). A misspelled key therefore never matches an operating point. Rows that meet at an edge end the first with `comparator: GELT`. The comparator is one of `GELE` (default, `low <= val <= high`), `GELT` (`low <= val < high`), `GTLE` (`low < val <= high`) or `GTLT` (`low < val < high`).
 
 **`when:` values** — pick by what you need to express:
 
@@ -270,17 +277,17 @@ bands:
 | `true` | bare bool — exact equality |
 | `[50, 600, "HiZ"]` | bare list — membership |
 
-When a `RangeSpec` / `PointSpec` / `ListSpec` `when:` value omits `unit:`, the validator copies it from the sibling whose `range.unit` the key references. Bare scalars and lists carry no unit — only use them when the sibling unit is unambiguous.
+When a `RangeSpec` / `PointSpec` / `ListSpec` `when:` value omits `unit:`, the loader copies it from the sibling whose `range.unit` the key references. Bare scalars and lists carry no unit: matching reads them in the quantity's base unit (a bare `20` against a sibling written in `kHz` means 20 Hz, while `{low: 20, high: 300}` takes `kHz`).
 
 Multiple `when:` keys are ANDed (every clause must match). An empty `when: {}` is unconditional and always applies.
 
-## `qualifier` — calibration confidence
+## `qualifier` — spec grade
 
-`Signal`, `Attribute`, and `SpecBand` carry an optional `qualifier:` indicating how trusted the value is. There is no implied default — omit it when unknown; setting it carries the meaning below.
+`Signal`, `Attribute`, and `SpecBand` carry an optional `qualifier:` giving the datasheet grade of the value. There is no implied default — omit it when unknown; setting it carries the meaning below.
 
 | Value | Meaning |
 |---|---|
-| `guaranteed` | Warranted specification, tested and traceable |
+| `guaranteed` | Warranted specification; the part must meet it, guardbanded for measurement uncertainty |
 | `typical` | Measured across representative units, not warranted |
 | `nominal` | Design target, not individually tested |
 | `supplemental` | Informational, not warranted |
@@ -314,7 +321,7 @@ Common mistakes:
 
 ## Channel topology
 
-Declare every channel referenced from `capabilities[].channels` in the file-root `channels:` dict. The loader does not check this; a reference with no entry loads and has no topology.
+Declare every channel referenced from `capabilities[].channels` in the file-root `channels:` dict (see [`ChannelTopology`](../data/models.md#channeltopology)). The loader does not check this; a reference with no entry loads and has no topology.
 
 ```yaml
 # instruments/keysight_34461a.yaml (under channels:)
@@ -330,7 +337,7 @@ channels:
     optional: false                      # true = not present on all configurations
 ```
 
-Allowed enum values (see [enums in the models reference](../data/models.md#terminalrole) for the full lists):
+Allowed enum values (see [enums in the models reference](../data/models.md#terminalrole), [`ConnectorType`](../data/models.md#connectortype) and [`GroundTopology`](../data/models.md#groundtopology) for the full lists):
 
 - **terminals** — `hi`, `lo`, `sense_hi`, `sense_lo`, `guard`, `ground`, `signal`, `trigger`, plus the four-wire impedance roles `hcur`, `hpot`, `lcur`, `lpot`.
 - **connector** — physical connector at the chassis: `binding_post`, `banana`, `bnc`, `sma`, `smb`, `triax`, `terminal_block`, `screw_terminal`, `dsub`, `d_sub_9`, `d_sub_15`, `vhdci`, `phoenix`, `tekvpi`, `pxi`, `spring`, `probe`, `apc_3.5`, `type_n`, `k_2.4mm`, `v_1.85mm`, `proprietary`. (Bus / control interfaces — `usb`, `lan`, `gpib` — belong in the file-root `interfaces:` field, NOT in `connector:`.)
@@ -389,28 +396,30 @@ Six generic definitions ship with TesterKit as templates: `generic_dmm`, `generi
 $ testerkit instrument new bench_dmm --from generic_dmm
 ```
 
-`NAME` defaults to the template id and must be a plain id (letters, digits, `_` and `-`); the command refuses to overwrite an existing file. `testerkit init`'s starter copies `generic_psu` and `generic_dmm`.
+The file lands in `instruments/` under the name you give (`NAME`). `NAME` defaults to the template id and must be a plain id (letters, digits, `_` and `-`); the command refuses to overwrite an existing file. [`testerkit init`](../cli.md#testerkit-init)'s starter copies `generic_psu` and `generic_dmm`.
 
-A template's `model:` is empty, so a role built on an unedited copy accepts whatever instrument answers at its resource. Set `model:` to the real model (for example `"34461A"`) to have the run stop when a different instrument answers; see [the identity check](../../tutorial/07-real-instruments.md#identity-check).
+A template's `model:` is empty, so a station role built on an unedited copy (see [What a role entry says](../../concepts/configuration/stations.md#what-a-role-entry-says)) accepts whatever instrument answers at its resource. Set `model:` to the real model (for example `"34461A"`) to have the run stop when a different instrument answers; see [the identity check](../../tutorial/07-real-instruments.md#identity-check).
 
 ## Inspecting definitions
+
+The commands are documented in the [CLI reference](../cli.md#testerkit-instrument-group).
 
 | Command | Does |
 |---|---|
 | `testerkit instrument list [--json]` | Lists definitions in `instruments/`; a file that fails to load is listed with its problem |
-| `testerkit instrument show NAME` | Prints the resolved definition (`base:` chain applied) as YAML in authoring syntax: defaults, empty fields and computed fields are left out, and a band row with rows nested inside it carries a `# minus bands[N]` note. The output leaves out `base:` and starts with a comment naming each file it merged |
+| `testerkit instrument show NAME` | Prints the resolved definition (`base:` chain applied) as YAML in authoring syntax: defaults, empty fields and computed fields are left out, and a band row with rows nested inside it carries a `# minus bands[N]` note (that row's range excludes the rows nested inside it). The output leaves out `base:`; for a definition built on a base it starts with a comment naming each file it merged |
 | `testerkit instrument new [NAME] --from TEMPLATE` | Copies a template into `instruments/` |
 | `testerkit instrument datasheet YAML_PATH` | Writes a formatted datasheet (HTML or PDF) from a definition file |
 
-HTTP: `GET /api/instruments` (definitions and load problems), `GET /api/instruments/{id}`, `GET /api/instruments/types`.
+HTTP ([API reference](../runtime/api.md#instruments)): `GET /api/instruments` (definitions and load problems), `GET /api/instruments/{id}`, `GET /api/instruments/types`.
 
 ## Same quantity, different roles
 
-The same physical quantity can be a signal, condition, control, or attribute depending on its role. The decision question: **"If I remove this, does the capability still make sense?"** No → `signal`. Yes → one of the supporting three.
+The same physical quantity can be a signal, condition, control, or attribute depending on its role. The decision question: **"If you remove this, does the capability still make sense?"** No → `signal`. Yes → one of the supporting three.
 
 | Quantity | Signal | Condition | Control | Attribute |
 |---|---|---|---|---|
-| **Frequency** | `function: frequency` (counter), `reference_clock`, `rf_cw` / `rf_sweep` carrier | Affects accuracy of AC measurements | `function: waveform` (user dials freq, output is voltage) | Fixed bandwidth, sample rate |
+| **Frequency** | `function: frequency` (counter), `reference_clock`, `rf_cw` / `rf_sweep` carrier | Affects accuracy of AC measurements | `function: waveform` (you dial freq, output is voltage) | Fixed bandwidth, sample rate |
 | **Voltage** | DMM, PSU, scope waveform | Input voltage affects output accuracy | — | Max input voltage, trigger threshold |
 | **Current** | DMM, SMU, electronic load | Load current derates PSU output | — | Max output current limit |
 | **Temperature** | `function: temperature` (probe, controller readback) | Operating range for guaranteed specs | Setpoint on temperature controller | — |
@@ -420,7 +429,9 @@ The same physical quantity can be a signal, condition, control, or attribute dep
 
 ## What station matching reads
 
-Station matching compares each part characteristic's function, direction and range against the definition's capabilities. Ranges are compared in standard units, so a `mA` range matches against an `A` capability. Accuracy and resolution tiers, characteristic-level bands, and `attributes` are not read by matching. An operating point that no band covers, with no top-level value to fall back on, is reported `unspecified`: a warning outside production, an error at run start in production. See [Capabilities](../../concepts/configuration/capabilities.md) for the matching model.
+Station matching compares each [part characteristic's](../../concepts/configuration/parts.md#characteristics) function, direction and range against the definition's capabilities. Matching converts ranges to standard units, so a `mA` range matches against an `A` capability. Matching does not read accuracy and resolution tiers, characteristic-level bands, or `attributes`.
+
+An operating point that no band covers, with no top-level value to fall back on, is [`unspecified`](../../concepts/configuration/capabilities.md#unspecified-operating-points). Matching still counts the capability and lists the gap in the match result's `problems`. A phase that lists `bands_covered` under its `require` stops the run before step 1 on a gap and warns on a point it cannot check (see [Phase requirements](../configuration.md#phase-requirements)); no built-in requirement list includes it, so by default nothing is checked at run start. See [Capability matching](../../concepts/configuration/capabilities.md#capability-matching) for the matching model.
 
 ## Validating a definition
 
@@ -429,15 +440,21 @@ $ testerkit instrument list
 $ testerkit instrument show n5183b_opt_521
 ```
 
-`instrument list` shows every file that loads and names the problem for every file that does not. `instrument show` prints the resolved definition, merged with the definitions it builds on, in the syntax you would write in the file: defaults, empty fields and computed fields are left out, and a band row with rows nested inside it carries a `# minus bands[N]` note. The output leaves out `base:` and starts with a comment naming each file it merged, for example `# n5183b_opt_521 (instruments/n5183b_opt_521.yaml), built on n5183b (instruments/n5183b.yaml)`. A second comment line names the folder those paths are relative to: the project folder, or the current folder when no `testerkit.yaml` is found. The loader names the offending field on type / shape mismatches (extra keys, wrong type, missing required field), and on the semantic check that a name does not appear in more than one of `signals` / `conditions` / `controls` on the same capability.
+`instrument list` shows every file that loads and names the problem for every file that does not. `instrument show` prints the resolved definition, merged with the definitions it builds on, in the syntax you would write in the file: defaults, empty fields and computed fields are left out, and a band row with rows nested inside it carries a `# minus bands[N]` note. The output starts with `instrument: <id>` and leaves out `base:`. For a definition built on a base, a comment follows naming each file it merged, for example `# n5183b_opt_521 (instruments/n5183b_opt_521.yaml), built on n5183b (instruments/n5183b.yaml)`, and a second comment line names the folder those paths are relative to: the project folder, or the current folder when no `testerkit.yaml` is found. A definition with no `base:` gets no comment. The loader names the offending field on type / shape mismatches (extra keys, wrong type, missing required field), on a name that appears in more than one of `signals` / `conditions` / `controls` on the same capability, on an unknown unit, and on overlapping `when:` bands that are not nested.
+
+A misspelled channel name or `when:` key does not fail to load. Check them in the `instrument show` output.
 
 ## Comments policy
 
-No comments in definition YAML that carry spec data. All metadata belongs in the schema — extend the model rather than dropping a `#` note.
+Do not put spec data in `#` comments in definition YAML. Anything the page's fields can hold belongs in a field, where matching and the datasheet render read it.
 
 ## See also
 
 - [Instrument definition cookbook](cookbook.md) — worked recipes per datasheet shape
 - [Capabilities](../../concepts/configuration/capabilities.md) — what definitions enable (matching, profile selection)
 - [Tutorial: capabilities](../../tutorial/08-capabilities.md) — introduces the schema in context
-- [Models reference](../data/models.md) — full Pydantic model surface
+- [Models reference](../data/models.md) — full field list of every model
+- [CLI reference](../cli.md#testerkit-instrument-group) — the `testerkit instrument` commands
+- [Configuration reference](../configuration.md#instrument-definition--instrumentsvendormodelyaml) — the instrument definition among the YAML files
+- [Stations](../../concepts/configuration/stations.md) — how a role uses a definition
+- [How-to: datasheet to test](../../how-to/instruments/datasheet-to-test.md) — authoring a definition from a datasheet
