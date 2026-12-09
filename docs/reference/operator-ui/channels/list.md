@@ -2,21 +2,23 @@
 
 **URL:** `/channels`
 
-Every channel TesterKit has seen — streaming numeric / array signals
-captured during test runs (scope traces, PSU readback, sensor logs).
+Every channel stream TesterKit has seen — streaming numeric / array
+signals captured during test runs (scope traces, PSU readback, sensor
+logs). A stream is a channel name plus its wiring (and, in a multi-site
+launch, its site), so one channel name wired to two places is two rows.
 Each row shows a live sparkline of the last 50 samples and the
 latest value; values update in place as new samples arrive. Click a
-row to drill into the [single-channel chart](detail.md).
+row to drill into the [single-channel chart](detail.md) for that stream.
 
 ## Table
 
 ![Channels — table](../../../_assets/operator-ui/channels/table.png)
 
-A count above the table tells you how many channels have been seen.
+A count above the table tells you how many streams have been seen ("N of M" when filters narrow it).
 
 | Column | What it shows |
 |---|---|
-| Channel ID | The channel's identifier — typically `<instrument-role>.<signal>` or `<channel-name>` |
+| Channel | The channel's name followed by its wiring: the UUT pin (`v_sense · TP1`), else the instrument role and channel (`v_sense · dmm:ch1`), else just the name. A stream of a multi-site launch ends with its site (`v_sense · TP1 @ left`). |
 | Latest | The most recent sample, with units appended when known. `—` when no samples yet. |
 | History | An inline sparkline of the last 50 samples (or `—` for series with fewer than 2 samples). |
 | Type | Sample data type (e.g. `scalar:float`, `array:float`) from the channel descriptor |
@@ -58,7 +60,7 @@ first-class CLI equivalent today.
 
 - **Watch a sensor live during a test** — open `/channels`, find the
   row, watch the Latest column and sparkline update.
-- **Drill into one channel's full history** — click any row to open
+- **Drill into one stream's full history** — click any row to open
   the [single-channel detail](detail.md) with a full chart + raw data
   table + session/date filters.
 

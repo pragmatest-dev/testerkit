@@ -2,7 +2,7 @@
 
 The platform exposes its operations as **typed tool calls** an AI client can drive — over an MCP server (the open protocol AI assistants use to call external tools) for clients that speak it, or via the CLI for any agent with a terminal: discovery, capability matching, run launching, results query, config validation, datasheet extraction, test scaffolding. It does not embed an LLM client itself — the user brings their own assistant (Claude Code, Cursor, Cline, Claude Desktop, Copilot CLI, …), and TesterKit is the typed surface the assistant drives.
 
-The cost of any structured platform is the upfront encoding work — getting existing instruments and parts encoded as catalog and spec YAML. AI integration is the platform's answer to that cost. An agent reads a datasheet PDF, drafts the catalog YAML, lands it as a file you can diff and review. The structured approach becomes worth adopting because the encoding work shrinks from hours to minutes.
+The cost of any structured platform is the upfront encoding work — getting existing instruments and parts encoded as instrument definition and part spec YAML. AI integration is the platform's answer to that cost. An agent reads a datasheet PDF, drafts the instrument definition YAML, lands it as a file you can diff and review. The structured approach becomes worth adopting because the encoding work shrinks from hours to minutes.
 
 The rest of this page documents the integration's boundary: what changes for the user, why it's safe to lean on without losing visibility, what it deliberately doesn't do, and the adoption ramp.
 
@@ -46,12 +46,12 @@ Three adoption levels — pick whichever matches the user's trust level today:
 
 2. **The `testerkit-datasheets` skill as a starting draft.** Point it at a new part's datasheet PDF. Treat the YAML files it produces as a first draft, then hand-edit. Often faster than starting from a blank file.
 
-3. **Full datasheet → tests pipeline.** Run the `testerkit-datasheets` skill end-to-end — instrument catalog entries, part spec, station wiring, and test scaffold, in one gated pipeline. Operator approval gates at every phase. See [how-to/datasheet-to-test](../../how-to/instruments/datasheet-to-test.md) for the walkthrough.
+3. **Full datasheet → tests pipeline.** Run the `testerkit-datasheets` skill end-to-end — instrument definitions, part spec, station wiring, and test scaffold, in one gated pipeline. Operator approval gates at every phase. See [how-to/datasheet-to-test](../../how-to/instruments/datasheet-to-test.md) for the walkthrough.
 
 ## See also
 
 - [How-to: AI-assisted test development via MCP](../../how-to/overview/mcp-integration.md) — registering the MCP server with each supported AI client
 - [How-to: datasheet-to-test walkthrough](../../how-to/instruments/datasheet-to-test.md) — the `testerkit-datasheets` skill end-to-end
-- [Reference: skills](../../reference/overview/skills.md) — the 11 Agent Skills, MCP tools, and CLI
+- [Reference: skills](../../reference/overview/skills.md) — the 12 Agent Skills, MCP tools, and CLI
 - [Reference: MCP server + HTTP API](../../reference/runtime/api.md) — the operations AI clients call over MCP
 - [Reference: CLI](../../reference/cli.md) — the operations AI clients call via the terminal

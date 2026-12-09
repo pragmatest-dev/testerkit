@@ -104,13 +104,13 @@ Jump to [Reference](reference/runtime/api.md) for API documentation, configurati
 ```text
 testerkit/
 ├── models/          # Pydantic models for every YAML entity (project, station, part, capability, ...)
-├── store.py         # Canonical YAML I/O — every read/write of catalog / station / part / fixture YAML
+├── store.py         # Canonical YAML I/O — every read/write of instrument / station / part / fixture YAML
 ├── instruments/     # Instrument base classes (Instrument, VisaInstrument) + Mock factory
 ├── matching/        # Capability matching service
 ├── pytest_plugin/   # pytest plugin (fixtures, markers, sweeps, hooks)
 ├── execution/       # Test-execution helpers (verify, limits, cascade, sequence layering, run and session scope, sites)
 ├── data/            # Parquet schema + backend, event log/store, run store, channel store
-├── mcp/             # MCP server (19 `testerkit_*` tools)
+├── mcp/             # MCP server (21 `testerkit_*` tools)
 ├── api/             # HTTP API (FastAPI)
 ├── ui/              # Operator UI (NiceGUI)
 └── client.py        # Python client library

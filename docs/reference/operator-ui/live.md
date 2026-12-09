@@ -16,9 +16,13 @@ per site appears and takes you to `/results/{run_id}` (a single link for a one-s
 A strip at the top of the page: the launch's state pill, the current step label, the launch
 id (small and muted so the URL stays copyable) and a progress bar.
 
-- **Launch** — current state pill. Starts at `Starting...`, then shifts to an uppercase
-  status (`RUNNING`, `PASSED`, `FAILED`, `ERROR`) as the launch runs. Colors track state
-  (blue while active, green on pass, red on fail / error).
+- **Launch** — current state pill. Starts at `Starting...`, then reads the run's status
+  (`PENDING`, `RUNNING`) as the launch runs. When the run ends the pill shows the run's own
+  outcome, uppercased: `PASSED`, `FAILED`, `ERRORED`, `TERMINATED`, `ABORTED`, `SKIPPED`. Colors
+  track it (blue while active, green on pass, red on fail or abort, amber on errored or
+  terminated, grey on skipped). A launch that ended before any run started has no outcome: the pill
+  reads `ENDED` in the errored amber, and the step label shows why (for example a pytest usage
+  error).
 
 ## Sites table
 
@@ -77,17 +81,16 @@ The run's `test_phase` is set to `development`. With
 A prompt with no `timeout_seconds` waits until it is answered. If the
 operator cancels a modal, or a `timeout_seconds` that was set runs out, the run's outcome is `TERMINATED`, and a step with `retry:` is
 not asked again. The current step finishes, teardown runs, and nothing else
-starts. The launch pill on this page reads `FAILED` (it shows `PASSED` on exit
-code 0 and `FAILED` otherwise); the `TERMINATED` outcome appears on the
-Results page.
+starts. The launch pill on this page reads `TERMINATED`, the same outcome the
+Results page shows.
 
 For prompt-design guidance, see
 [Design operator prompts](../../how-to/execution/operator-prompts.md).
 
 ## When the run finishes
 
-- The launch's state pill turns green or red based on the runner's exit
-  code.
+- The launch's state pill shows the run's own outcome and takes that outcome's
+  color; the process exit code does not decide it.
 - The progress bar fills to 100%.
 - The Events tab keeps the full timeline of the completed launch.
 - A "View Full Results →" link appears for each site's run — click to
@@ -126,8 +129,7 @@ auto-retry — refresh to reconnect.
 - **Respond to an operator dialog** — when a test pauses, the
   amber sidebar row brings you back to this URL; the modal opens
   automatically.
-- **Drill into a completed run** — once the launch pill turns
-  green or red, click "View Full Results →" (one link per site) for the per-step
+- **Drill into a completed run** — once the launch pill shows an outcome, click "View Full Results →" (one link per site) for the per-step
   detail view at [`/results/{run_id}`](results/detail.md).
 
 ## See also

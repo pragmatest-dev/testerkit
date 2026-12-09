@@ -99,7 +99,7 @@ usually environmental. No tool lists channels, so get the channel ids
 from the session's `channel.started` events:
 
 `testerkit_events(session_id="<session_id>", event_type="channel.started")`
-returns one event per channel, each with its `channel_id`.
+returns one event per stream (a channel name plus its wiring, and its site in a multi-site launch), each with its `channel_id`; a name read at two pins or through two instruments has one event for each.
 
 > Show me the last 300 rows of the supply-rail channel from session
 > <session_id>.
@@ -112,7 +112,7 @@ inspects for brown-outs, glitches, or thermal drift coincident with the
 failure window, matching row timestamps against the step's `started_at`.
 `max_points` reduces a large series to at most that many rows
 ([details](querying-channels.md)) when it has too many points to
-return in one response.
+return in one response. When the name matches more than one stream, the response lists them under `streams` (each with its wiring and, in a multi-site launch, its `site`); narrow with `instrument_role`, `instrument_channel`, `uut_pin` or `site`, as described in [querying channels](querying-channels.md).
 
 ### 6. Hand off to a human if needed
 
