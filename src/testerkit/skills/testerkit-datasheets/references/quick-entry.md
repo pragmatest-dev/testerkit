@@ -25,13 +25,13 @@ Use the catalog pipeline (`references/catalog-pipeline.md`) instead when:
 |-------|----------|-------------|
 | manufacturer | Yes | Instrument manufacturer (e.g., "Keysight") |
 | model | Yes | Model number (e.g., "34461A") |
-| project | Yes | Project root path |
+| project | Yes | Project root path (has `testerkit.yaml` and an `instruments/` folder). Run every command below from this folder |
 </inputs>
 
 <rules>
 - Use your knowledge of the instrument - do NOT hallucinate specs you're unsure of
 - If you don't know the instrument well, say so and suggest the catalog pipeline (`references/catalog-pipeline.md`)
-- Do NOT add `datasheet:` - that key means the definition was checked against a datasheet, and a quick entry was not. Add it later, after checking
+- Do NOT add `datasheet:` - that key means the definition was checked against a datasheet, and a quick entry was not. Add it later, after you or the user check the definition against the instrument's datasheet
 - Use conservative/approximate ranges - better to understate than overstate
 - Include only capabilities you're confident about
 </rules>
@@ -53,6 +53,10 @@ If confidence is LOW, recommend the catalog pipeline (`references/catalog-pipeli
 Ask the user to confirm the instrument type if there's any ambiguity.
 </step>
 
+<step id="1.3">
+Check the project does not already define this instrument: run `testerkit instrument list` and look for the manufacturer and model. If a definition exists, tell the user and stop; do not create a second file with the same id (two files with one id fail to load).
+</step>
+
 </phase>
 
 ---
@@ -60,16 +64,21 @@ Ask the user to confirm the instrument type if there's any ambiguity.
 <phase id="2" name="Generate Instrument Definition">
 
 <step id="2.1">
-Pick the matching generic template for reference. The generic definitions are templates, not run-time lookups; copy one into the project with
-`testerkit instrument new [NAME] --from <generic>`:
-- DMM: `testerkit instrument new --from generic_dmm`
-- PSU: `testerkit instrument new --from generic_psu`
-- Oscilloscope: `testerkit instrument new --from generic_oscilloscope`
-- Electronic Load: `testerkit instrument new --from generic_eload`
-- Function Generator: `testerkit instrument new --from generic_fgen`
-- SMU: `testerkit instrument new --from generic_smu`
+TesterKit ships six generic definitions as templates, one per type: DMM (`generic_dmm`), PSU (`generic_psu`), oscilloscope (`generic_oscilloscope`), electronic load (`generic_eload`), function generator (`generic_fgen`) and SMU (`generic_smu`). The template ids use short forms; the `type:` value you write in step 2.2 must use the full canonical name (`electronic_load`, `function_generator`).
 
-A definition's `base:` resolves only to a definition inside the project's `instruments/` folder, so copy the template first.
+You do not need a template to write the quick entry: the YAML in step 2.2 is complete on its own, and a template is not read during a run. To see a template's shape first, read the shipped file or copy it with:
+
+```bash
+testerkit instrument new [NAME] --from <template id>
+```
+
+This command writes the file immediately, to `instruments/<NAME>.yaml` (`NAME` defaults to the template id; it takes letters, digits, `_` and `-` only). That file is a separate definition from the one you save in Phase 3 (`instruments/{manufacturer}/...`): the copy has an empty `model:` and stays in `instruments/` until someone deletes it. Only copy a template with the user's agreement, and give a `NAME` so it is clear which file is which.
+
+If the command fails with "the instrument definition already exists", `instruments/<NAME>.yaml` is already there: pass a different `NAME`, or use the existing file. The command never overwrites.
+
+A variant definition (an option code on a base instrument) can name a `base:` definition inside the project's `instruments/` folder, only there. A quick entry does not set `base:`; for variants see `testerkit docs show reference/instruments/schema`, section "Variants (option codes)".
+
+If the instrument's type is not one of these six (a spectrum analyzer, DAQ, LCR meter, counter, power meter and so on), there is no template. Write step 2.2's YAML with that type's canonical name, taken from the `type` row of the "File shape" section of the same schema reference, and use the channel and capability shapes from that page. If you are not confident about the type's capabilities, recommend the catalog pipeline and stop.
 </step>
 
 <step id="2.2">
@@ -77,7 +86,7 @@ Generate the instrument YAML with:
 
 ```yaml
 manufacturer: {Manufacturer}
-model: {Model}
+model: "{Model}"
 name: {Manufacturer} {Model} {brief description}
 description: {One-line description of the instrument}
 type: {dmm|psu|oscilloscope|function_generator|electronic_load|smu}
@@ -91,12 +100,15 @@ capabilities:
   # Include function, direction, signals with ranges
 ```
 
+Each `capabilities:` entry has `function`, `direction` and `signals` (a range per signal, with a unit); the full shape, the allowed `function` values (the `MeasurementFunction` list) and the `channels:` shape are in `testerkit docs show reference/instruments/schema`, sections "Capabilities", "MeasurementFunction enum" and "Channel topology". Follow that page when you write the entries; a made-up `function` name fails to load.
+
 Key rules for quick entries:
-- `type` must be a canonical instrument type name (oscilloscope, function_generator, electronic_load, psu, dmm, smu) - never scope, fgen, eload or power_supply
-- Do not write `scaffold: true` - that key is a load error ("delete it; add `datasheet:` when the definition was checked against one")
-- The optional keys are `datasheet:` (path or URL, set when the definition was checked against a datasheet) and `revision:`
+- Quote `model`: a model that is all digits (a Keithley "2400") fails to load unquoted
+- If you list nothing under `channels:` or `capabilities:`, delete the key (or write `{}` / `[]`); a key left with only comments fails to load
+- `type` is a canonical instrument type name (the six above, or another type from the schema page's "File shape" table); a synonym such as `scope` or `power_supply` loads with a warning and is stored under the canonical name, so write the canonical name
+- Do not write `scaffold: true` or `id:`; both are load errors (the file name is the id)
+- Optional provenance keys: `datasheet:` (path or URL, set only when the definition was checked against a datasheet) and `revision:` (the datasheet or hardware revision the definition describes)
 - Ranges should be CONSERVATIVE (understate rather than overstate)
-- Only include capabilities you're confident about
 - Channel count should match your knowledge of the model
 </step>
 
@@ -113,14 +125,15 @@ Show the draft to the user for approval before saving.
 <step id="3.1">
 Save to: instruments/{manufacturer}/{manufacturer}_{model}.yaml
 
-Create the manufacturer directory if it doesn't exist.
+Use lowercase letters, digits and `_` in the file name (for example `keysight/keysight_34461a.yaml`). The file name stem is the definition's id, which a station's `definition:` and another definition's `base:` refer to. Create the manufacturer directory if it doesn't exist.
 </step>
 
 <step id="3.2">
-Validate with:
+Validate from the project root with:
 ```bash
-uv run python -c "from pathlib import Path; from testerkit.store import load_catalog_entry; load_catalog_entry(Path('instruments/{manufacturer}/{manufacturer}_{model}.yaml'))"
+testerkit validate --type instrument instruments/{manufacturer}/{manufacturer}_{model}.yaml
 ```
+If it reports errors, fix the file and validate again before reporting success. `testerkit instrument show {manufacturer}_{model}` prints the definition as the loader resolves it.
 </step>
 
 <step id="3.3">
@@ -153,8 +166,15 @@ Claude: I know this instrument well (high confidence):
 User: quick entry Acme XYZ-9000
 
 Claude: I don't have reliable information about the Acme XYZ-9000.
-I recommend using the catalog pipeline (`references/catalog-pipeline.md`) with the part datasheet
+I recommend using the catalog pipeline (`references/catalog-pipeline.md`) with the instrument's datasheet
 to ensure accurate specifications.
 ```
 
 </examples>
+
+<see_also>
+- `../SKILL.md` - routing between the pipelines
+- `testerkit docs show reference/instruments/schema` - the definition YAML shape
+- `testerkit docs show reference/instruments/cookbook` - worked recipes
+- the `testerkit-stations` skill - how a station uses the definition
+</see_also>
