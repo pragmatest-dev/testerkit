@@ -10,7 +10,7 @@ import textwrap
 import pytest
 
 from testerkit.analysis.steps_query import StepsQuery
-from testerkit.execution.sequence import effective_step
+from testerkit.execution.sequence import effective_step, unused_params
 from testerkit.models.sequence import SequenceConfig, SequenceStep
 from tests.test_execution.test_sequence_run import (
     DEFAULTS,
@@ -301,3 +301,15 @@ def test_the_marker_gives_a_bare_test_an_argument_with_no_default(
         )
     )
     pytester.runpytest_subprocess().assert_outcomes(passed=1)
+
+
+def test_a_param_used_only_in_the_sequences_own_limits_is_not_unused() -> None:
+    sequence = SequenceConfig.model_validate(
+        {
+            "id": "buck",
+            "params": {"vmax": 3.4, "spare": 1},
+            "limits": {"v_rail": {"low": 3.0, "high": {"param": "vmax"}}},
+            "steps": [{"name": "rail_a", "test": "tests/test_rail.py::test_rail"}],
+        }
+    )
+    assert unused_params(sequence) == ["spare"]

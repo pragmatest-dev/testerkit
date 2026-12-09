@@ -365,6 +365,15 @@ def _stand_in_refs(step: Step) -> Iterator[str]:
         yield from _walk_refs(step.auto_answers)
 
 
+def _sequence_refs(sequence: SequenceConfig) -> dict[str, Iterator[str]]:
+    """The refs in each of the sequence's own fields that accept ``{param: name}``, by field."""
+    return {
+        "sweeps": _walk_refs(sequence.sweeps),
+        "limits": _walk_refs(sequence.limits),
+        "auto_answers": _walk_refs(sequence.auto_answers),
+    }
+
+
 def check_declared_params(sequence: SequenceConfig, file: Path) -> None:
     """A sequence's own sweeps and its steps may reference only names it declares.
 
@@ -373,9 +382,7 @@ def check_declared_params(sequence: SequenceConfig, file: Path) -> None:
     """
     declared = sorted(sequence.params)
     layers: list[tuple[str, Iterator[str], set[str]]] = [
-        ("sweeps", _walk_refs(sequence.sweeps), set()),
-        ("limits", _walk_refs(sequence.limits), set()),
-        ("auto_answers", _walk_refs(sequence.auto_answers), set()),
+        (field, refs, set()) for field, refs in _sequence_refs(sequence).items()
     ]
     for step in sequence.steps:
         layers.append((f"steps.{step.name}", _step_refs(step), set()))
@@ -425,8 +432,8 @@ def check_auto_answer_names(
 
 
 def unused_params(sequence: SequenceConfig) -> list[str]:
-    """Declared sequence params that no step (or the sequence's own sweeps) references."""
-    used = set(_walk_refs(sequence.sweeps)) | set(_walk_refs(sequence.auto_answers))
+    """Declared sequence params that no step or field of the sequence itself references."""
+    used = {name for refs in _sequence_refs(sequence).values() for name in refs}
     for step in sequence.steps:
         used.update(_step_refs(step))
         used.update(_stand_in_refs(step))
