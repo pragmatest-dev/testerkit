@@ -22,7 +22,9 @@ id (small and muted so the URL stays copyable) and a progress bar.
   track it (blue while active, green on pass, red on fail or abort, amber on errored or
   terminated, grey on skipped). A launch that ended before any run started has no outcome: the pill
   reads `ENDED` in the errored amber, and the step label shows why (for example a pytest usage
-  error).
+  error). If the stream fails, the pill reads `ERROR` in red and a notification names the failure.
+  If the run's record had not ended when the page stopped waiting, the pill stays blue and the
+  step label says so; the pill then follows the sites table once every site has ended.
 
 ## Sites table
 

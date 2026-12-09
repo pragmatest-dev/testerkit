@@ -14,11 +14,11 @@ row to drill into the [single-channel chart](detail.md) for that stream.
 
 ![Channels — table](../../../_assets/operator-ui/channels/table.png)
 
-A count above the table tells you how many streams have been seen ("N of M" when filters narrow it).
+A count above the table reads `N channel(s)`, or `N of M channel(s)` when filters narrow it.
 
 | Column | What it shows |
 |---|---|
-| Channel | The channel's name followed by its wiring: the UUT pin (`v_sense · TP1`), else the instrument role and channel (`v_sense · dmm:ch1`), else just the name. A stream of a multi-site launch ends with its site (`v_sense · TP1 @ left`). |
+| Channel | The channel's name followed by its wiring: the UUT pin (`v_sense · TP1`), else the instrument role and channel (`v_sense · dmm:ch1`; with only one of the two, `v_sense · dmm`), else just the name. A stream of a multi-site launch ends with its site (`v_sense · TP1 @ left`). |
 | Latest | The most recent sample, with units appended when known. `—` when no samples yet. |
 | History | An inline sparkline of the last 50 samples (or `—` for series with fewer than 2 samples). |
 | Type | Sample data type (e.g. `scalar:float`, `array:float`) from the channel descriptor |

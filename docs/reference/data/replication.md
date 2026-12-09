@@ -55,7 +55,7 @@ While a run executes, `testerkit forward` pushes its rows to the server's live v
 
 The other live run settings are listed in [the CLI reference](../cli.md#testerkit-forward).
 
-The live runs and channels requests are wire version 2, so a bench and a server from before 0.7 must be upgraded together. When the server answers a live route with `422 unsupported live wire version N`, the forwarder stops sending on every live route, logs one error that names the version it speaks (and the version the server accepts, when the server says), keeps what it has queued, and asks again every 5 minutes; it resumes once the versions match. The upload is not affected.
+The live runs and channels requests are wire version 2, so a bench and a server from before 0.7 must be upgraded together. When the server answers a live route with `422 unsupported live wire version N`, the forwarder stops sending on that live route, logs one error for it that names the version it speaks (and the version the server accepts, when the server says), keeps what it has queued, and asks again every 5 minutes; it resumes once the versions match. The other live routes keep sending unless the server refuses them too. The upload is not affected.
 
 ## Forwarding files
 

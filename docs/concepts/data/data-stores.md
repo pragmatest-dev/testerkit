@@ -27,7 +27,7 @@ Instrument reads that produce arrays, waveforms, or high-frequency scalar stream
 
 - **Write path:** samples are buffered and written to rotating Arrow segments (each closed and readable after every flush).
 - **Read path:** query the channel back, with optional downsampling for plotting.
-- **Storage:** `<data_dir>/channels/{date}/{channel_id}_{session_short}.arrow`, or `{channel_id}~{wiring}_{session_short}.arrow` when the reading came through an instrument or fixture connection (the `~{wiring}` tag identifies that wiring); rotated segments get a numeric suffix (`..._001.arrow`). See the [channels schema](../../reference/data/channels-schema.md#file-layout).
+- **Storage:** `<data_dir>/channels/{date}/{channel_id}_{session_short}.arrow`, or `{channel_id}~{wiring}_{session_short}.arrow` when the reading came through an instrument or fixture connection, or in a multi-site run (the `~{wiring}` tag identifies that wiring and site); rotated segments get a numeric suffix (`..._001.arrow`). See the [channels schema](../../reference/data/channels-schema.md#file-layout).
 
 A stream (a channel name plus its wiring, and its site in a multi-site launch) gets its own IPC file with a schema inferred from the first write. Segment rotation ensures files are always readable (closed after each flush).
 
