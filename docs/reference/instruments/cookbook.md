@@ -87,7 +87,7 @@ Any table where a value varies by a condition becomes SpecBands on a signal.
       options: ["single", "automatic"]
 ```
 
-The same pattern applies to sweep time, settling time, or any table with rows. Rows that give a value at exact points are written as a range with equal `low` and `high`. Gaps between rows are not interpolated: with no top-level `value` and no band covering `num_frequencies: 10`, that operating point is unspecified, which is a warning outside production and an error at run start in production.
+The same pattern applies to sweep time, settling time, or any table with rows. Rows that give a value at exact points are written as a range with equal `low` and `high`. Gaps between rows are not interpolated: an operating point that no band covers, with no top-level value to fall back on, is [unspecified](../../concepts/configuration/capabilities.md#unspecified-operating-points). A run checks for such gaps only when its phase requires `bands_covered` (see [the schema reference](schema.md) and [Phase requirements](../configuration.md#phase-requirements)); no built-in phase does.
 
 ```yaml
 # instruments/audio_analyzer.yaml (under capabilities[]:)
@@ -347,7 +347,7 @@ attributes:
         value: 0.0000005
 ```
 
-Put a conditional attribute on the capability, next to the control it depends on. The `when` keys name signals, conditions or controls on the same capability, under the same rules as signal SpecBands. A band on a file-root `attributes:` entry has no capability to name, so its `when:` keys are not checked.
+Put a conditional attribute on the capability, next to the control it depends on. The `when` keys name signals, conditions or controls on the same capability, under the same rules as signal SpecBands. A band on a file-root `attributes:` entry has no capability beside it, so there is nothing for its `when:` keys to name.
 
 ## 11. Comments — never put spec data in comments
 
