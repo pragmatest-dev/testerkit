@@ -333,7 +333,9 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
     `get_observer_class(driver_library)`, and the `observer_protocols` attribute is
     `driver_libraries`. No alias is kept.
   - Matching compares ranges in standard units and reports an operating point no band covers as
-    unspecified (a `ConfigError` in production, a warning in any other phase). `GET /api/match` for
+    unspecified. A run checks band coverage only when a phase's `require:` lists `bands_covered`
+    (in no built-in list): then a gap stops the run before step 1 and an operating point the bands
+    can't be checked against warns; match responses list those as `unchecked`. `GET /api/match` for
     all stations no longer fails; its response lists `compatible`, `partial` and `incompatible`
     stations. Ad-hoc requirement keys `range_min` / `range_max` are `low` / `high`. The MCP
     `discover` key `catalog_ref` is `definition`.
