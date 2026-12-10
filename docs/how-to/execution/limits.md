@@ -16,7 +16,7 @@ measurement_name:
   characteristic: "..."    # delegate to a part-spec characteristic
 ```
 
-This shape is what a marker, a `limits:` entry in a [sequence](sequences.md), or a profile accepts. A limit needs at least one policy field that tells `verify` what to check. The flat-scalar shape above (`low` / `high` / `nominal` / `characteristic`) is the common case; the [Condition-indexed bands](#condition-indexed-bands) section below covers the `bands:` shape. To set a window, state a `nominal` and add `tolerance_pct` or `tolerance_abs` (percent or absolute): `{nominal: 3.3, tolerance_pct: 5}` judges 3.135 to 3.465. To take the nominal from the part spec instead, leave `nominal` out and add the tolerance alongside a `characteristic:`, either the entry's own or the test's single characteristic in scope. A tolerance with neither a `nominal` nor a characteristic errors the step when its limit resolves with a part selected (``the limit states a tolerance but no `nominal` and no `characteristic:` ``); with no part the limit is skipped. `low` / `high` and a tolerance are two ways to write one window, so an entry states one of them.
+This shape is what a marker, a `limits:` entry in a [sequence](sequences.md), or a profile accepts. A limit needs at least one policy field that tells `verify` what to check. The flat-scalar shape above (`low` / `high` / `nominal` / `characteristic`) is the common case; the [Condition-indexed bands](#condition-indexed-bands) section below covers the `bands:` shape. To set a window, state a `nominal` and add `tolerance_pct` or `tolerance_abs` (percent or absolute): `{nominal: 3.3, tolerance_pct: 5}` judges 3.135 to 3.465. To take the nominal from the part spec instead, leave `nominal` out and add the tolerance alongside a `characteristic:`, either the entry's own or the test's single characteristic in scope. A tolerance with neither a `nominal` nor a characteristic errors the step when its limit resolves with a part selected (``the limit states a tolerance but no `nominal` and no `characteristic:` ``); with no part the step has no limit, which errors (`has no limit`) in every built-in phase because each requires `verify_limit_configured`. `low` / `high` and a tolerance are two ways to write one window, so an entry states one of them.
 
 The explicit `limit=` argument takes a narrower shape; see [Explicit `limit=` kwarg](#explicit-limit-kwarg).
 
@@ -356,7 +356,7 @@ limits:
   output_voltage: {low: 1, high: 3, guardband_pct: 50}   # judged as 1.5 .. 2.5
 ```
 
-There is no run-wide guardband option. A profile that wants a different margin names the limit again with the margin it wants; a profile's entry replaces an inline marker's whole (a profile's limits do not reach sequence steps).
+There is no run-wide guardband option. A profile that wants a different margin names the limit again with the margin it wants; a profile's entry replaces the marker's or sequence's whole.
 
 ## Callable limits
 
