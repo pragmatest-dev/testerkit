@@ -192,12 +192,14 @@ Inside a site's test process these identify the UUT, so your test or a serial-po
 
 ### Viewing Per-Site Output
 
-Site stdout is prefixed with `[site:N]` in the terminal output:
+When output is piped or logged (not a terminal), site stdout is prefixed with `[site:N]`:
 
 ```text
 [site:0] PASSED test_voltage
 [site:1] FAILED test_voltage - AssertionError: 3.2 < 3.0
 ```
+
+In a terminal the parent shows one live row per site instead (the site's name, a mark per finished test, done/total, the failed count) and asks each site's operator questions at its keyboard, labelled with the site's name (`[left] Connect the probe?`), one at a time, oldest first. The worker sites have no keyboard. Another answerer (the operator UI, `testerkit dialogs answer`, an agent) can still answer first; the parent then drops that question. The run ends with the `Multi-UUT Results` block and a final line counting the sites by outcome.
 
 ### Common Issues
 

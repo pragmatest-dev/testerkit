@@ -58,7 +58,7 @@ from testerkit.execution.sites import site_label
 from testerkit.models.bounds import COMPARATOR_CHECKS
 from testerkit.models.names_and_units import get_project_root
 from testerkit.models.test_config import ParamRef, PromptConfig, is_param_ref
-from testerkit.prompts.relay import OfferWatch, answer_problem, parse_number_text
+from testerkit.prompts.relay import OfferWatch, OpenDialog, answer_problem, parse_number_text
 from testerkit.store import load_local_state, save_local_state
 from testerkit.verbs import measure, verify
 
@@ -679,6 +679,12 @@ def set_terminal_scope(
     return previous
 
 
+def terminal_scope() -> AbstractContextManager[None]:
+    """What a caller wraps around its own use of the terminal (output and keyboard): the
+    installed terminal scope, which hands the terminal back from output capture."""
+    return _terminal_scope()
+
+
 def _in_ci() -> bool:
     """Whether the standard ``CI`` environment variable is set (truthy)."""
     return os.environ.get("CI", "").strip().lower() not in ("", "0", "false")
@@ -769,6 +775,71 @@ def _ask_at_terminal_or_relay(config: PromptConfig, recent: list[str]) -> Any:
     finally:
         if keyboard is not None:
             keyboard.close(opened)
+
+
+def ask_open_dialog(
+    dialog: OpenDialog, label: str, is_open: Callable[[], bool]
+) -> DialogAnswer | None:
+    """Ask another process's open question at this terminal, shown as ``[label] message``
+    (a multi-site parent asks for its sites, Y218 (148)), with the keyboard rules of a run's
+    own prompt: a confirm takes only what is typed after it appears, text, number and choice
+    keep typed-ahead lines (Y218 (119)). Returns the typed answer, or ``None`` when
+    *is_open* turns false first (another answerer took the question): typing is then
+    discarded until the next prompt appears (Y218 (125), (132)). The caller offers the
+    answer."""
+    config = PromptConfig(
+        message=dialog.message,
+        prompt_type=(
+            "number"
+            if dialog.input_type == "number"
+            else "text"
+            if dialog.type == "input"
+            else dialog.type
+        ),
+        choices=dialog.choices if dialog.type == "choice" else None,
+    )
+    keyboard = _keyboard_for(sys.stdin)
+    watch = _ClosedWatch()
+    finished = threading.Event()
+
+    def follow() -> None:
+        while not finished.wait(_POLL_SECONDS):
+            if not is_open():
+                watch.taken.set()
+                keyboard.taken_elsewhere()
+                return
+
+    watcher = threading.Thread(target=follow, daemon=True, name="prompt-dialog-open")
+    opened = keyboard.open()
+    watcher.start()
+    try:
+        read = keyboard.reader(
+            watch,  # type: ignore[arg-type]  # duck-typed: the reader needs only ``taken``
+            None,
+            opened=opened,
+            typed_ahead=config.prompt_type != "confirm",
+            message=f"[{label}] {config.message}",
+        )
+        result = _tty_handler(config, dialog.suggestions, read, label)
+    except _OfferTaken:
+        return None
+    finally:
+        finished.set()
+        watcher.join()
+        keyboard.close(opened)
+    if config.prompt_type == "confirm":
+        return DialogAnswer(confirmed=True)
+    if config.prompt_type == "choice":
+        return DialogAnswer(choice=(config.choices or []).index(result))
+    return DialogAnswer(value=str(result))
+
+
+class _ClosedWatch:
+    """What the keyboard reader waits on for a question that is not this process's own: set
+    when the question closes."""
+
+    def __init__(self) -> None:
+        self.taken = threading.Event()
 
 
 def _take_offer(config: PromptConfig, record: _Exchange, watch: OfferWatch) -> Any:
@@ -982,8 +1053,9 @@ def _tty_handler(
     config: PromptConfig,
     recent: list[str] | None = None,
     read: Callable[[str], str] = input,
+    label: str = "Prompt",
 ) -> Any:
-    print(f"\n[Prompt] {config.message}")
+    print(f"\n[{label}] {config.message}")
     if recent and config.prompt_type in ("text", "number"):
         print(f"  Recent: {', '.join(recent)}  (type one, or a new value)")
     if config.prompt_type == "confirm":

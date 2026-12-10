@@ -12,6 +12,10 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Added
 
+- A multi-site run at a terminal (Y218 (148), (149)): the parent redraws one live row per site
+  (name, a mark per finished test, done/total, failed count; built with Rich, now a dependency)
+  and asks each site's operator question at its keyboard, labelled `[left] ...`, one at a time,
+  oldest first. Workers get no stdin there. Piped or logged output keeps the `[site:N]` lines.
 - A docs drift test (Y218 (135)-(138)): `tests/test_docs_accuracy.py` reads the user-facing docs
   with Sybil and checks every YAML example through the product's own loaders (the first-line
   comment names its file; `(under key:)` marks an excerpt, merged onto a valid file of the kind and

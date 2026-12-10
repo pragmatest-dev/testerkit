@@ -140,7 +140,16 @@ Multi-UUT Results
 ========================== 2 sites: 2 passed in 1.56s ==========================
 ```
 
-A fixture with 2+ sites is what triggers this. The parent process (the **orchestrator**) chooses the fixture once, before any site starts ([how one fixture is chosen](../concepts/configuration/fixtures.md#how-one-fixture-is-chosen)), then spawns one **worker** subprocess per site and passes its choice to each as `--fixture`, so no worker chooses again. Each worker runs the full test session against its own site's connections. `[site:N]` prefixes each worker's stdout as it streams back — the two lines interleave as the workers run concurrently, so `[site:1]` sometimes reports before `[site:0]`; the order isn't guaranteed. The `fixture:` line is each worker confirming the choice the orchestrator passed it. Below the per-site output, the `Multi-UUT Results` block is the orchestrator's own summary once both workers exit.
+That is what a run shows when its output is piped or logged. In a terminal the parent instead redraws one row per site in place, each with a mark per test as it finishes (`.` passed, `F` failed, `E` errored), done/total and the failed count, and ends with the `Multi-UUT Results` block and the final line shown above:
+
+```text
+left   ..                                             2/2  0 failed  passed
+right  ..                                             2/2  0 failed  passed
+```
+
+If a test asks the operator a question, the parent asks it at your keyboard, labelled with the site's name (`[left] Connect the probe?`). Questions from several sites queue one at a time, oldest first, and the rows pause while one shows. The operator UI, `testerkit dialogs answer` and an agent can still answer; the first valid answer wins.
+
+A fixture with 2+ sites is what triggers this. The parent process (the **orchestrator**) chooses the fixture once, before any site starts ([how one fixture is chosen](../concepts/configuration/fixtures.md#how-one-fixture-is-chosen)), then spawns one **worker** subprocess per site and passes its choice to each as `--fixture`, so no worker chooses again. Each worker runs the full test session against its own site's connections. In the piped form, `[site:N]` prefixes each worker's stdout as it streams back — the two lines interleave as the workers run concurrently, so `[site:1]` sometimes reports before `[site:0]`; the order isn't guaranteed. The `fixture:` line is each worker confirming the choice the orchestrator passed it. Below the per-site output, the `Multi-UUT Results` block is the orchestrator's own summary once both workers exit.
 
 The final line is the orchestrator's own pytest line. It counts the sites by outcome (`2 sites: 2 passed`, or `3 sites: 2 passed, 1 failed`), not tests, since the workers did the collecting.
 

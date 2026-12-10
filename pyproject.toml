@@ -60,6 +60,7 @@ dependencies = [
     "pytz>=2025.2",
     "duckdb>=1.5.2",  # 1.5.0: heap corruption on large composite-PK inserts (index rebuild)
     "orjson>=3.9",
+    "rich>=14.3.1",  # the multi-site run's live per-site rows
     # pytest is a runtime dependency, not a dev tool — TesterKit is a
     # pytest plugin (see [project.entry-points.pytest11]), and the
     # starter project's tests + every tutorial expect `pytest` to be

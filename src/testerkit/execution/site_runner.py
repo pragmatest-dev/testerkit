@@ -16,14 +16,17 @@ Usage:
 
 from __future__ import annotations
 
+import codecs
+import io
 import logging
 import os
 import subprocess
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any
+from io import BufferedReader, TextIOWrapper
+from typing import IO, TYPE_CHECKING, Any, cast
 from uuid import UUID, uuid4
 
 from testerkit.config_errors import ConfigError
@@ -31,6 +34,7 @@ from testerkit.data._process import SITE_COUNT_ENV
 from testerkit.data.models import UUT, Outcome, summarize_site_outcomes
 from testerkit.execution._state import get_current_run_scope
 from testerkit.execution.phase_policy import enforce_calibration, requirement_in_force
+from testerkit.execution.site_console import SiteConsole
 from testerkit.execution.sites import ResolvedSite
 from testerkit.instruments.lifecycle import (
     IdentityMismatch,
@@ -54,6 +58,7 @@ from testerkit.models.instrument import (
     InstrumentRecord,
     ServedIdentity,
 )
+from testerkit.prompts.core import terminal_scope
 
 if TYPE_CHECKING:
     import pytest
@@ -97,6 +102,22 @@ def _build_site_env(
     if uut.lot_number:
         env["TESTERKIT_UUT_LOT_NUMBER"] = uut.lot_number
     return env
+
+
+def _pieces(pipe: IO[str]) -> Iterator[str]:
+    """The text a worker writes, in whatever pieces arrive (a line is not waited for), with
+    newlines read as a text stream reads them."""
+    stream = cast(TextIOWrapper, pipe)  # a Popen text pipe
+    decoder = io.IncrementalNewlineDecoder(
+        codecs.getincrementaldecoder(stream.encoding or "utf-8")(errors="replace"),
+        translate=True,
+    )
+    raw = cast(BufferedReader, stream.buffer)
+    while data := raw.read1(65536):
+        if text := decoder.decode(data):
+            yield text
+    if text := decoder.decode(b"", final=True):
+        yield text
 
 
 @dataclass
@@ -195,6 +216,8 @@ class SiteRunner:
         env: dict[str, str] | None = None,
         sync: bool = True,
         on_output: Callable[[int, str], None] | None = None,
+        on_chars: Callable[[int, str], None] | None = None,
+        no_keyboard: bool = False,
         event_store: EventStore | None = None,
     ) -> dict[int, SiteResult]:
         """Spawn one subprocess per site, optionally coordinate sync.
@@ -205,6 +228,9 @@ class SiteRunner:
             sync: If True, coordinate sync points via EventStore.
             on_output: Callback ``(site_index, line)`` for each stdout line.
                 If None, output is collected silently in SiteResult.
+            on_chars: Callback ``(site_index, text)`` for each piece of output as it arrives,
+                before a line is complete.
+            no_keyboard: Give the workers no stdin (the parent owns the terminal).
             event_store: Pre-existing EventStore for sync coordination.
                 If None, a new one is created when ``sync=True``.
 
@@ -278,6 +304,7 @@ class SiteRunner:
                     cmd,
                     stdout=subprocess.PIPE,
                     stderr=subprocess.STDOUT,
+                    stdin=subprocess.DEVNULL if no_keyboard else None,
                     env=site_env,
                     text=True,
                 )
@@ -301,7 +328,7 @@ class SiteRunner:
                 # don't deadlock.
                 t = threading.Thread(
                     target=self._monitor_site,
-                    args=(proc, result, coordinator, on_output),
+                    args=(proc, result, coordinator, on_output, on_chars),
                     name=f"testerkit-site-{site.site_index}",
                     daemon=True,
                 )
@@ -362,17 +389,26 @@ class SiteRunner:
         result: SiteResult,
         coordinator: SyncCoordinator | None,
         on_output: Callable[[int, str], None] | None = None,
+        on_chars: Callable[[int, str], None] | None = None,
     ) -> None:
         """Read stdout and wait for exit. Notifies coordinator immediately
         when a child dies so blocked sync points don't deadlock."""
-        # Read stdout line by line
+        # Read stdout as it arrives, hand out each line when it is complete
         if proc.stdout is not None:
             try:
-                for line in proc.stdout:
-                    stripped = line.rstrip("\n")
-                    result.output_lines.append(stripped)
+                buffer = ""
+                for piece in _pieces(proc.stdout):
+                    if on_chars is not None:
+                        on_chars(result.site_index, piece)
+                    *lines, buffer = (buffer + piece).split("\n")
+                    for line in lines:
+                        result.output_lines.append(line)
+                        if on_output is not None:
+                            on_output(result.site_index, line + "\n")
+                if buffer:
+                    result.output_lines.append(buffer)
                     if on_output is not None:
-                        on_output(result.site_index, line)
+                        on_output(result.site_index, buffer)
             finally:
                 # Close the pipe this thread owns, so its file handle doesn't
                 # leak (ResourceWarning) when the Popen is later GC'd. Race-free:
@@ -853,11 +889,25 @@ def _run_subprocess_mode(
         # children before the orchestrator's own teardown unwinds.
         set_active_site_runner(runner)
         try:
-            results = runner.run(
-                child_cmd,
-                on_output=_stream_output,
-                event_store=scope.event_store,
-            )
+            # The parent owns the terminal (Y218 (148), (149)): output capture hands it back.
+            with terminal_scope():
+                console = SiteConsole(
+                    sites,
+                    len(session.items),
+                    screen=sys.stdout.isatty(),
+                    keyboard=sys.stdin.isatty(),
+                    store=scope.event_store,
+                    session_id=session_id,
+                )
+                with console:
+                    results = runner.run(
+                        child_cmd,
+                        on_output=None if console.board else _stream_output,
+                        on_chars=console.on_chars,
+                        no_keyboard=console.owns_keyboard,
+                        event_store=scope.event_store,
+                    )
+                    console.finish({i: r.outcome for i, r in results.items()})
         finally:
             set_active_site_runner(None)
 
