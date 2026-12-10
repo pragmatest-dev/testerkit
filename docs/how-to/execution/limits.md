@@ -1,6 +1,6 @@
 # Test Limits
 
-Limits define pass/fail criteria for measurements. `verify(...)` checks its value against the configured limit and records PASSED or FAILED (a failure also raises `LimitFailure`). `measure(...)` stamps the limit on the row but never judges: its outcome is always `DONE`.
+Limits define pass/fail criteria for measurements. `verify(...)` checks its value against the configured limit and records PASSED or FAILED (a failure also raises `LimitFailure`; a `None` value records ERRORED). `measure(...)` stamps the limit on the row but never judges: its outcome is always `DONE`.
 
 ## Limit structure
 
@@ -16,7 +16,7 @@ measurement_name:
   characteristic: "..."    # delegate to a part-spec characteristic
 ```
 
-This shape is what a marker, a `limits:` entry in a [sequence](sequences.md), or a profile accepts. A limit needs at least one policy field that tells `verify` what to check. The flat-scalar shape above (`low` / `high` / `nominal` / `characteristic`) is the common case; the [Condition-indexed bands](#condition-indexed-bands) section below covers the `bands:` shape. To set a window, state a `nominal` and add `tolerance_pct` or `tolerance_abs` (percent or absolute): `{nominal: 3.3, tolerance_pct: 5}` judges 3.135 to 3.465. To take the nominal from the part spec instead, leave `nominal` out and add the tolerance alongside a `characteristic:`, either the entry's own or the test's single characteristic in scope. A tolerance with neither a `nominal` nor a characteristic errors the step when its limit resolves (`the limit states a tolerance but no nominal and no characteristic:`). `low` / `high` and a tolerance are two ways to write one window, so an entry states one of them.
+This shape is what a marker, a `limits:` entry in a [sequence](sequences.md), or a profile accepts. A limit needs at least one policy field that tells `verify` what to check. The flat-scalar shape above (`low` / `high` / `nominal` / `characteristic`) is the common case; the [Condition-indexed bands](#condition-indexed-bands) section below covers the `bands:` shape. To set a window, state a `nominal` and add `tolerance_pct` or `tolerance_abs` (percent or absolute): `{nominal: 3.3, tolerance_pct: 5}` judges 3.135 to 3.465. To take the nominal from the part spec instead, leave `nominal` out and add the tolerance alongside a `characteristic:`, either the entry's own or the test's single characteristic in scope. A tolerance with neither a `nominal` nor a characteristic errors the step when its limit resolves with a part selected (``the limit states a tolerance but no `nominal` and no `characteristic:` ``); with no part the limit is skipped. `low` / `high` and a tolerance are two ways to write one window, so an entry states one of them.
 
 The explicit `limit=` argument takes a narrower shape; see [Explicit `limit=` kwarg](#explicit-limit-kwarg).
 
@@ -98,7 +98,7 @@ steps:
 
 A sequence is the preferred home for operator-edited limits — non-developers can tune without touching Python.
 
-In a sequence (a step's `limits:` or the top-level `limits:`), a limit's `low`, `high`, `nominal` and `characteristic:`, and the `low` / `high` of a band, can read a [sequence param](sequences.md#sequence-params) with `{param: name}`:
+In a sequence (a step's `limits:` or the top-level `limits:`), a limit's `low`, `high`, `nominal` and `characteristic:`, and the same four fields of a band, can read a [sequence param](sequences.md#sequence-params) with `{param: name}`:
 
 ```yaml
 # sequences/power_board.yaml
@@ -137,7 +137,7 @@ limits:
       - {when: {input_voltage: 3.3},             unit: V, low: 3.1,   high: 3.5}
 ```
 
-A `when:` value is a single value, a list of values, or a bound `{low, high, comparator, unit}` (`input_voltage: {low: 3, high: 4, unit: V}`). A bound takes only `low`, `high`, `comparator` and `unit`.
+A `when:` value is a single value, a list of values, or a bound `{low, high, comparator, unit}` (`input_voltage: {low: 3, high: 4, unit: V}`); a bound takes only `low`, `high`, `comparator` and `unit`. A single value or a list can also carry a unit: `{value: 5, unit: V}` or `{values: [3.3, 5], unit: V}`.
 
 A `when:` name is any name you write. The band holds when a sweep, a `@pytest.mark.parametrize` argument or a param of the same name supplies a value (a default on the test function's own argument does not); the match is exact, so a part's `when: {load_current: ...}` and a test's `sweeps: [{load_current: [...]}]` use the same spelling. A `when:` name that no param, sweep or `parametrize` of the step supplies, and no loop of the sequence, is a load error.
 
@@ -253,7 +253,7 @@ A limit without `bands:` is the flat scalar shape (`output_voltage: {low: 3.2, h
 measure("v", val, limit={"low": 3.2, "high": 3.4, "unit": "V"})
 ```
 
-Same shape works on `verify(name, value, limit={...})`. The dict is validated as a `Limit`: it takes `low`, `high`, `nominal`, `unit`, `comparator`, `spec_ref`, and `characteristic`. `unit` is required. Here `characteristic` labels the row and fills its traceability (the pin); it never supplies the limit. Part-spec derivation, `bands`, and `tolerance_*` are not accepted here; use a marker, a sequence, or a profile for those. An explicit limit is used as given, so `comparator` works here exactly as in the table below. Need the model object for type-checking or as a shared constant? Import from the top-level package: `from testerkit import Limit`.
+Same shape works on `verify(name, value, limit={...})`. The dict is validated as a `Limit`: it takes `low`, `high`, `nominal`, `unit`, `comparator`, `spec_ref`, and `characteristic`. `unit` is required. Here `characteristic` only labels the row; it never supplies the limit, and the pin and other traceability come from the fixture connection or a part characteristic named like the measurement. Part-spec derivation, `bands`, and `tolerance_*` are not accepted here; use a marker, a sequence, or a profile for those. An explicit limit is used as given, so `comparator` works here exactly as in the table below. Need the model object for type-checking or as a shared constant? Import from the top-level package: `from testerkit import Limit`.
 
 ## Part-spec delegation (`characteristic:`)
 
@@ -267,7 +267,7 @@ def test_rails(context, dmm, verify):
         verify("output_voltage", float(dmm.measure_dc_voltage()))
 ```
 
-The `characteristic:` limit puts that characteristic in scope, so a fixture connection on its pin makes the test iterate `context.connections`. A test that never iterates it ends with an ERROR at teardown (`declared connections but did not iterate ctx.connections`). Without a fixture connection on the pin, the loop runs zero times.
+The `characteristic:` limit puts that characteristic in scope, so a fixture connection on its pin makes the test iterate `context.connections`. A test that never iterates it ends with an ERROR at teardown (`declared connections but did not iterate ctx.connections`). Without a fixture connection on the pin, the loop runs zero times; with no fixture selected, iterating `context.connections` errors the step.
 
 Use this when the part YAML is the source of truth and tests are thin wrappers.
 
@@ -297,7 +297,7 @@ limits:
   isolation:       {low: 100, comparator: GE, unit: Mohm}  # lower bound only
 ```
 
-The other bound is a load error, and so is a missing own bound, unless the bound comes from the part spec or a tolerance. A one-sided comparator takes the matching edge of the window: the top for `LE` / `LT`, the bottom for `GE` / `GT`. With `output_voltage` at `value: 3.3` and `accuracy: {pct_reading: 2}` in the part:
+The other bound is a load error, and so is a missing own bound, unless the bound comes from the part spec, a tolerance or a `callable:`. A one-sided comparator takes the matching edge of the window: the top for `LE` / `LT`, the bottom for `GE` / `GT`. With `output_voltage` at `value: 3.3` and `accuracy: {pct_reading: 2}` in the part:
 
 | Limit entry | Resolves to |
 |-------------|-------------|
@@ -307,21 +307,37 @@ The other bound is a load error, and so is a missing own bound, unless the bound
 | `{nominal: 3.3, tolerance_pct: 5, comparator: GE}` | `low: 3.135` |
 
 A band with a `value` and no `accuracy` is a window of one point: its edge is the value, so `LE` on `value: 1.2` gives `high: 1.2`. Each error names
-the fix:
+the fix; the loader raises the first error of a `limits:` block, so each invalid entry below is its own block:
 
 ```yaml
 # sequences/power_board.yaml (under limits:, invalid)
 limits:
   startup_current: {low: 5, comparator: LT}   # wrong side
-  isolation:       {comparator: GE}           # own bound missing
-  ripple:          {max: 20}                  # not a limit key
 ```
 
 ```text
 comparator LT uses only 'high'; 'low' is not allowed.
   Fix: write {high: 5, comparator: LT}, or use GT/GE for a lower bound.
+```
+
+```yaml
+# sequences/power_board.yaml (under limits:, invalid)
+limits:
+  isolation: {comparator: GE}                 # own bound missing
+```
+
+```text
 comparator GE uses only 'low'; 'low' is required.
   Fix: write {low: 5, comparator: GE}.
+```
+
+```yaml
+# sequences/power_board.yaml (under limits:, invalid)
+limits:
+  ripple: {max: 20}                           # not a limit key
+```
+
+```text
 'max' is not a limit key. Did you mean 'high'?
 ```
 
@@ -340,7 +356,7 @@ limits:
   output_voltage: {low: 1, high: 3, guardband_pct: 50}   # judged as 1.5 .. 2.5
 ```
 
-There is no run-wide guardband option. A profile that wants a different margin names the limit again with the margin it wants; a profile's entry replaces the marker's or sequence's whole.
+There is no run-wide guardband option. A profile that wants a different margin names the limit again with the margin it wants; a profile's entry replaces an inline marker's whole (a profile's limits do not reach sequence steps).
 
 ## Callable limits
 

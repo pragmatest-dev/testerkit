@@ -63,7 +63,7 @@ _TEMPLATES = Path(testerkit.__file__).parent / "instruments"
 _DRIFT_FILE = Path(__file__).with_name("docs_known_drift.toml")
 
 # The known-drift list may only shrink: lower this when an entry is deleted.
-_MAX_KNOWN_DRIFT = 3
+_MAX_KNOWN_DRIFT = 2
 # The vendor instrument definitions the docs name without showing. Any other unknown name,
 # a misspelling included, is an error.
 _EXAMPLE_DEFINITIONS = frozenset(

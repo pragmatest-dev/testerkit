@@ -29,7 +29,7 @@ specific wins). Routing of the prompt itself is automatic. The run publishes the
 - `testerkit dialogs answer <id>` in another terminal, or the `/api/dialogs` HTTP routes;
 - the keyboard, when the run has a terminal on stdin. The keyboard is read only while a prompt is open, so a test's own `input()` or `pdb` keeps its lines, and the prompt shows and takes typed answers under pytest's default output capture, without `-s`. A text, number or choice prompt takes lines already typed when it appears, so a barcode scanner or a paste that sends several lines at once answers several prompts in turn. A confirm takes only a line typed after it appears, so a stray Enter cannot confirm a prompt nobody saw. From the moment another answerer (the UI, MCP, HTTP or the CLI) takes a question, everything typed at the keyboard is discarded until the next prompt appears, and the terminal says the question was answered elsewhere and the typing was discarded. When other questions are still open at that keyboard, the first of them is shown again (`Still waiting: ...`) and that is the next prompt appearing: typing before it is discarded, typing after it answers it. A question the keyboard answered itself still carries lines typed ahead to the next prompt. The run takes exactly one answer per question, and the keyboard cannot tell in the same instant that another answerer has taken it: if an answer from elsewhere lands within about a millisecond of a line you type, the typed-ahead lines at that moment may be discarded. The cost is a lost typed-ahead line (a scan you have to repeat), never a wrong recorded answer. On Windows the keyboard is read one line at a time, so the line being read when a prompt closes can be taken by a test's own `input()` or a debugger, or kept for the next prompt.
 
-The first valid answer wins. Every run publishes its question and waits, however it was started: a terminal, an IDE test runner, `pytest | tee`, an agent's own shell, CI, or a launch from the UI or MCP. A run with no keyboard prints one line naming the question and the command that answers it, `testerkit dialogs answer <id> ...`. A run with no terminal and no session to publish its question through cannot ask, and raises `PromptUnavailableError`; give it `--auto-confirm` or a terminal. Under `CI` (the standard environment variable, set to anything but empty, `0` or `false`) a prompt with no `timeout_seconds` and no auto-confirm stand-in stops the whole run, the way a prompt timeout does, wherever it is asked: at session start (an identity prompt or the fixture choice) the run ends before any test with an error naming `TESTERKIT_AUTO_CONFIRM`, and inside a test or a fixture's setup or teardown the step is `terminated`, no later test runs, nothing is retried, and the run's message names `TESTERKIT_AUTO_CONFIRM`, since nobody is there to answer it; this includes the built-in identity prompts (serial, part, revision, lot, operator) and the fixture choice, so pass those as flags in CI or give the prompt a `timeout_seconds`.
+The first valid answer wins. Every run publishes its question and waits, however it was started: a terminal, an IDE test runner, `pytest | tee`, an agent's own shell, CI, or a launch from the UI or MCP. A run with no keyboard prints one line naming the question and the command that answers it, `testerkit dialogs answer <id> ...`. A run with no terminal and no session to publish its question through cannot ask, and raises `PromptUnavailableError`; give it `--auto-confirm` or a terminal. Under `CI` (the standard environment variable, set to anything but empty, `0` or `false`) and the auto-confirm switch off, a prompt with no `timeout_seconds` stops the whole run, the way a prompt timeout does, wherever it is asked: at session start (an identity prompt or the fixture choice) the run ends before any test with an error naming `TESTERKIT_AUTO_CONFIRM`, and inside a test or a fixture's setup or teardown the step is `terminated`, no later test runs, nothing is retried, and the run's message names `TESTERKIT_AUTO_CONFIRM`, since nobody is there to answer it; this includes the built-in identity prompts (serial, part, revision, lot, operator) and the fixture choice, so pass those as flags in CI or give the prompt a `timeout_seconds`.
 
 With `--auto-confirm` (the same switch as `TESTERKIT_AUTO_CONFIRM=confirm`) nobody is asked on any of these routes; see [Answer prompts in CI](#answer-prompts-in-ci).
 
@@ -52,7 +52,7 @@ A prompt has no timeout. It waits until it is answered. Set `timeout_seconds` (w
 
 ## Answer from another process
 
-Every question a run is waiting on is visible to every answerer on the project, whichever process started the run. `testerkit dialogs list` and the `testerkit_dialogs` tool list them (narrow with `--run` or `--session`); a question closes when it is answered, when its run ends, or when its session ends.
+Every question a run is waiting on is visible to every answerer on the project, whichever process started the run. `testerkit dialogs list` and the `testerkit_dialogs` tool list them (narrow with `--run` or `--session` on the CLI, `run_id` or `session_id` on the tool); a question closes when it is answered, when its run ends, or when its session ends.
 
 ```bash
 testerkit dialogs list
@@ -90,7 +90,7 @@ steps:
     requires: [connect_uut]
 ```
 
-A prompt step takes `name`, `prompt`, `params`, `sweeps`, `requires`, `on_fail`, `description`, `level` and `auto_answer`. See [Sequences](sequences.md#flow-control) for `requires:` and `on_fail:`.
+A prompt step takes `name`, `prompt`, `params`, `sweeps`, `requires`, `on_fail`, `description`, `level`, `auto_answer` and `skip` (`true` or a reason). See [Sequences](sequences.md#flow-control) for `requires:` and `on_fail:`.
 
 The prompt takes `message`, `prompt_type`, `choices`, `timeout_seconds`, `unit` and `limit`. A `choice` prompt must list its `choices`, and `unit` must be a known unit symbol.
 
@@ -194,7 +194,7 @@ The stand-ins are judged like real answers: a stand-in outside the limit fails t
 | A test step | `auto_answers: {<prompt name>: <value>}` on the step, or at the top of the sequence file as a default for every step |
 | A test with no sequence | `@pytest.mark.testerkit_auto_answers(<prompt name>=<value>)` on the test |
 
-A key under `auto_answers:` that names no prompt is a load error. A stand-in may be `{param: name}`. On a prompt step it takes the step's own param or sweep value, or a param the sequence declares. On a test step it takes the step's own `params:` or sweep value that the test receives; a sequence param reaches it only when the step passes it on with `params: {name: {param: name}}`. A name the stand-in cannot read is an error. A number prompt's stand-in must be a number, and a choice stand-in must be one of the prompt's `choices`; one that is not is a load error. Under `testerkit serve`, an automatic answer still appears in the run's dialog events, as an opened and responded pair.
+In a sequence, a key under `auto_answers:` that names no prompt is a load error; the `testerkit_auto_answers` marker is not checked at load, and a key that names no prompt is unused. A stand-in may be `{param: name}`. On a prompt step it takes the step's own param or sweep value, or a param the sequence declares. On a test step it takes the step's own `params:` or sweep value that the test receives; a sequence param reaches it only when the step passes it on with `params: {name: {param: name}}`. A name the stand-in cannot read is an error. In a sequence, a number prompt's stand-in must be a number and a choice stand-in must be one of the prompt's `choices`; one that is not is a load error. For a marker, the same mistake errors when the test asks. An automatic answer still appears in the run's dialog events, as an opened and responded pair.
 
 ```yaml
 # sequences/bringup.yaml (under steps:)
@@ -286,7 +286,7 @@ When a run is launched from the operator UI, each prompt becomes a modal at the 
 - An amber row in the **ACTIVE TESTS** sidebar block (visible from
   every page) showing "N dialog(s) waiting".
 - A modal at the live monitor (`/live/<launch_id>`) with the message,
-  the choices / input field, a **Confirm** button and a **Cancel** button. Cancel ends the run `TERMINATED`.
+  the choices / input field, an **OK** button (**Confirm** on a confirm dialog) and a **Cancel** button. Cancel ends the run `TERMINATED`.
 
 Test from the bench: run `testerkit serve`, launch a run that asks a
 prompt from the [Launch Test](../../reference/operator-ui/launch.md) form, then walk through what an operator would see. If

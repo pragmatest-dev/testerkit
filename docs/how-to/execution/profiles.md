@@ -47,14 +47,14 @@ testerkit: no profile (available: characterization, production — use --test-pr
 ```
 
 A project with no profile files prints nothing about profiles.
-`--no-test-profile` runs with no profile and prints no tip.
+`--no-test-profile` runs with no profile and prints no tip, unless `TESTERKIT_TEST_PROFILE` is set: the variable then still selects its profile.
 
 ## What a profile holds
 
 | Key                | Meaning |
 |--------------------|---------|
-| `description`      | Free text shown where the profile is listed. |
-| `test_phase`       | The run's phase: `development`, `validation`, `characterization` or `production`. |
+| `description`      | Free text; `profile show` and the JSON views carry it. |
+| `test_phase`       | The run's phase; the conventional values are `development`, `validation`, `characterization` and `production`. |
 | `sequence`         | The sequence this profile runs. `--sequence` naming a different one is an error. |
 | `params`           | The sequence's parameters, set for this profile (needs `sequence`). |
 | `roles`            | The sequence's role names mapped to the station's (needs `sequence`). |
@@ -63,9 +63,9 @@ A project with no profile files prints nothing about profiles.
 | `stations`         | The station definitions this profile accepts. A station outside the list stops the run at start; omit the key to accept any. |
 | `mock_instruments` | `true` or `false`: whether the run mocks instruments. |
 | `auto_confirm`     | `true`: prompts are answered with their configured stand-ins. |
-| `on_fail`          | The run's default for a step with no `on_fail` of its own. |
+| `on_fail`          | The run's default for a step with no `on_fail` of its own (sequence runs only). |
 
-Any other key is an error that names the key and where it moved. A profile does
+Any other key is an error that names the key; a key that used to exist also says where it moved. A profile does
 not extend another one: a setting every scenario shares goes in the sequence.
 A profile does not select tests or set pytest options: pass `-k`, `-m`, `-n`,
 `-x` and `--junitxml` on the command line, and put project-wide options in
@@ -81,7 +81,7 @@ writes:
   entry replaces that limit whole, and `v_rail: null` removes it.
 - Every other field (`sweeps`, `mocks`, `retry`, `marks`, ...) replaces the
   step's value whole.
-- `skip: true` or `skip: "<reason>"` skips the step; its row says `skipped by profile <name>[: <reason>]`. `skip: false` runs a step the sequence skips, and lifts a `@pytest.mark.skip` on the test function itself. A step that requires a skipped step is skipped too (`requires 'rail_a', which was skipped`); `testerkit validate` and the profile page list those steps with their cause. A skipped call skips every step inside it, so a step the profile un-skips inside a skipped call does not run, and the profile page says why (`skipped by profile <name> (call <call>)`). It is not an error: to run the step, un-skip the call.
+- `skip: true` or `skip: "<reason>"` skips the step; its row says `skipped by profile <name>[: <reason>]`. `skip: false` runs a step the sequence skips, and lifts a `@pytest.mark.skip` on the test function itself. A step that requires a skipped step is skipped too (`requires 'rail_a', which was skipped`); `testerkit validate` and the profile page list those steps with their cause. A skipped call skips every step inside it, so a step the profile un-skips inside a skipped call does not run, and the profile page says why (`skipped by <layer> <name>[: <reason>] (call <call>)`). It is not an error: to run the step, un-skip the call.
 
 The profile is the last layer: **code < sequence < step < profile**.
 
@@ -151,8 +151,7 @@ testerkit profile show production                # the profile as written
 ```
 
 `profile show` prints the profile as written; `--json` gives the resolved view: each
-step of its sequence with the layer every limit comes from (`profile`, `step` or
-`sequence default`) and the marks the step carries, and what each `steps:` key
+step of its sequence with the layer every limit comes from (`profile`, `step`, `sequence default`, or `removed by profile` / `removed by step` for a `null` limit) and the marks the step carries, and what each `steps:` key
 names. The resolved view is the same as `GET /api/profiles/{name}` and the MCP
 `profile` kind. A profile with no sequence also lists its `steps:` keys with the
 tests they name.
