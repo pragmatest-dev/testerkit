@@ -35,8 +35,8 @@ SAMPLES = 120
 # the seed needs believable sparkline data, not a live instrument.
 TRACES = {
     "psu.voltage": (5.0, 0.02),
-    "psu.current": (0.05, 0.004),
-    "dmm.dc_voltage": (3.30, 0.015),
+    "psu.current": (0.05, 0.0018),
+    "dmm.dc_voltage": (3.30, 0.006),
 }
 
 

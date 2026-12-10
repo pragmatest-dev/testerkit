@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import subprocess
 import threading
 from collections.abc import Callable
@@ -522,6 +523,41 @@ def _extract_pytest_summary(output_lines: list[str]) -> str:
     return "(no summary)"
 
 
+_SUMMARY_COUNT = re.compile(
+    r"(\d+) (passed|failed|errors?|warnings?|skipped|deselected|xfailed|xpassed)"
+)
+
+
+def _site_outcome_counts(result: SiteResult) -> dict[str, int]:
+    """One site's per-outcome test counts, read from its pytest summary line.
+
+    A site that did not pass but reports no failed or error count (it crashed before
+    summarising) counts as one error, so the parent's final line cannot read as a pass.
+    """
+    counts: dict[str, int] = {}
+    for match in _SUMMARY_COUNT.finditer(_extract_pytest_summary(result.output_lines)):
+        kind = match.group(2)
+        key = {"errors": "error", "warning": "warnings"}.get(kind, kind)
+        counts[key] = counts.get(key, 0) + int(match.group(1))
+    if result.outcome != "passed" and not (counts.get("failed") or counts.get("error")):
+        counts["error"] = 1
+    return counts
+
+
+class _CountedTest:
+    """Stands in for a report of a test a site ran, so the parent's terminal summary counts it."""
+
+
+def _add_site_counts_to_terminal_summary(session, results: dict[int, SiteResult]) -> None:
+    """Make the parent's final pytest line show the sites' summed outcome counts."""
+    reporter = session.config.pluginmanager.get_plugin("terminalreporter")
+    if reporter is None:
+        return
+    for result in results.values():
+        for kind, count in _site_outcome_counts(result).items():
+            reporter.stats.setdefault(kind, []).extend(_CountedTest() for _ in range(count))
+
+
 def _report_site_results(session, results: dict[int, SiteResult]) -> None:
     """Report per-site results from subprocess mode."""
     import sys
@@ -539,6 +575,7 @@ def _report_site_results(session, results: dict[int, SiteResult]) -> None:
 
     failed_sites = [idx for idx, r in results.items() if r.outcome != "passed"]
     session.testsfailed = len(failed_sites)
+    _add_site_counts_to_terminal_summary(session, results)
 
 
 def _check_shared_identity(record: InstrumentRecord, inst_cfg: Any, driver: Any) -> ServedIdentity:

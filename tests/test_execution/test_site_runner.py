@@ -7,10 +7,17 @@ from typing import cast
 from uuid import uuid4
 
 import pytest
+from _pytest.config import Config
+from _pytest.terminal import TerminalReporter
 from pytest import Session
 
 from testerkit.data.models import UUT
-from testerkit.execution.site_runner import SiteRunner, orchestrator_session_id
+from testerkit.execution.site_runner import (
+    SiteResult,
+    SiteRunner,
+    _report_site_results,
+    orchestrator_session_id,
+)
 from testerkit.execution.sites import ResolvedSite
 from testerkit.pytest_plugin.helpers import SESSION_ID_KEY
 
@@ -178,3 +185,34 @@ class TestSiteRunnerValidation:
         results = runner.run(cmd, sync=False, env={"MY_CUSTOM_VAR": "hello"})
 
         assert results[0].output_lines[0] == "hello"
+
+
+class TestParentFinalLineCountsSiteTests:
+    """The parent's own pytest line sums the sites' test counts (not "no tests ran")."""
+
+    @staticmethod
+    def _final_line(results: dict[int, SiteResult]) -> str:
+        reporter = TerminalReporter(Config.fromdictargs({}, []))
+        session = SimpleNamespace(
+            testsfailed=0,
+            config=SimpleNamespace(
+                pluginmanager=SimpleNamespace(get_plugin=lambda _name: reporter)
+            ),
+        )
+        _report_site_results(session, results)
+        parts, _color = reporter.build_summary_stats_line()
+        return ", ".join(text for text, _ in parts)
+
+    def test_passing_sites_sum(self):
+        results = {
+            0: SiteResult(0, "passed", 0, ["==== 1 passed in 0.5s ===="]),
+            1: SiteResult(1, "passed", 0, ["==== 1 passed in 0.6s ===="]),
+        }
+        assert self._final_line(results) == "2 passed"
+
+    def test_failing_site_counts_failed_and_passed(self):
+        results = {
+            0: SiteResult(0, "passed", 0, ["==== 1 passed in 0.5s ===="]),
+            1: SiteResult(1, "failed", 1, ["==== 1 failed in 0.6s ===="]),
+        }
+        assert self._final_line(results) == "1 failed, 1 passed"

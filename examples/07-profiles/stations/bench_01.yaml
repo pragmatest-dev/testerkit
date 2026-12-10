@@ -12,14 +12,16 @@ instruments:
       # {nominal, sigma} → a gaussian draw each read, so runs vary
       # (real distributions / Cpk / yield instead of one flat value).
       measure_voltage: {nominal: 5.0, sigma: 0.02}
-      # idle_current spec is 0.05 (limit 0.04–0.06) — center here, not at
-      # the old 0.042 which sat on the lower limit and failed under noise.
-      measure_current: {nominal: 0.05, sigma: 0.004}
+      # idle_current spec is 0.05 (limit 0.04–0.06, ±0.01): sigma 0.0018 keeps
+      # every reading 5.5σ inside it, so a run never fails on mock noise.
+      measure_current: {nominal: 0.05, sigma: 0.0018}
   dmm:
     type: dmm
     driver: drivers.DMM
     resource_name: TCPIP::192.168.1.102::INSTR
     definition: bench_dmm
     mock_config:
-      measure_dc_voltage: {nominal: 3.30, sigma: 0.015}
+      # rail_3v3 is 3.3 V; the tightest limit (production, ±1% = ±0.033 V) is 5.5σ
+      # from nominal at sigma 0.006.
+      measure_dc_voltage: {nominal: 3.30, sigma: 0.006}
       measure_dc_current: {nominal: 0.042, sigma: 0.003}
