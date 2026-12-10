@@ -99,6 +99,9 @@ Multi-UUT Results
   site[0]: PASS  1 passed in 2.34s
   site[1]: FAIL  1 failed in 2.51s
 ============================================================
+
+
+======================= 2 sites: 1 passed, 1 failed in 2.55s =======================
 ```
 
 ### Execution Timeline

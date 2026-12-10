@@ -135,11 +135,14 @@ Multi-UUT Results
   site[0]: PASS  1 passed in 0.43s
   site[1]: PASS  1 passed in 0.43s
 ============================================================
+
+
+========================== 2 sites: 2 passed in 1.56s ==========================
 ```
 
 A fixture with 2+ sites is what triggers this. The parent process (the **orchestrator**) chooses the fixture once, before any site starts ([how one fixture is chosen](../concepts/configuration/fixtures.md#how-one-fixture-is-chosen)), then spawns one **worker** subprocess per site and passes its choice to each as `--fixture`, so no worker chooses again. Each worker runs the full test session against its own site's connections. `[site:N]` prefixes each worker's stdout as it streams back — the two lines interleave as the workers run concurrently, so `[site:1]` sometimes reports before `[site:0]`; the order isn't guaranteed. The `fixture:` line is each worker confirming the choice the orchestrator passed it. Below the per-site output, the `Multi-UUT Results` block is the orchestrator's own summary once both workers exit.
 
-You'll also see pytest print `no tests ran` from the orchestrator process itself — it collected zero tests directly (both workers did the real collecting), so this line is harmless.
+The final line is the orchestrator's own pytest line. It counts the sites by outcome (`2 sites: 2 passed`, or `3 sites: 2 passed, 1 failed`), not tests, since the workers did the collecting.
 
 ## Reading the result
 
@@ -182,6 +185,9 @@ Multi-UUT Results
   site[0]: PASS  1 passed in 0.42s
   site[1]: PASS  1 passed in 0.42s
 ============================================================
+
+
+========================== 2 sites: 2 passed in 1.56s ==========================
 ```
 
 **Indexed** (`site_index=serial`, any order) and **named** (`site_name=serial`) produce the same 2-worker run — only how the serial maps to a site differs:

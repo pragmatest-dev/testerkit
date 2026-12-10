@@ -52,6 +52,9 @@ Multi-UUT Results
   site[0]: PASS  1 passed in 0.43s
   site[1]: PASS  1 passed in 0.43s
 ============================================================
+
+
+========================== 2 sites: 2 passed in 1.56s ==========================
 ```
 
 `[site:N]` prefixes both workers' output as they run concurrently. Site 0

@@ -18,7 +18,7 @@ from pydantic import BaseModel
 from testerkit.analysis.runs_query import RunsQuery
 from testerkit.api.models import RunStatus
 from testerkit.data.event_store import EventStore
-from testerkit.data.models import Outcome, escalate_outcome
+from testerkit.data.models import Outcome, escalate_outcome, summarize_site_outcomes
 
 # A planned step has one entry; a step run again (under a swept class, or retried) writes a
 # StepStarted/StepEnded pair per execution, told apart by the sweep vector and the retry.
@@ -166,24 +166,14 @@ def launch_status(launch_id: str, *, data_dir: Path | None = None) -> RunStatus 
             progress_pct=min(99, progress),
         )
     outcome: Outcome | None = None
-    counts: dict[Outcome | None, int] = {}
-    for run in runs:
-        site_outcome = _recorded_outcome(run.outcome)
+    site_outcomes = [_recorded_outcome(run.outcome) for run in runs]
+    for site_outcome in site_outcomes:
         outcome = escalate_outcome(outcome, site_outcome)
-        counts[site_outcome] = counts.get(site_outcome, 0) + 1
-    # Least severe first, whatever order the sites ended in (the message is the same text for
-    # the same outcomes).
-    summary = ", ".join(
-        f"{n} {site_outcome.value if site_outcome else 'no outcome'}"
-        for site_outcome, n in sorted(
-            counts.items(), key=lambda item: item[0].severity if item[0] else -1
-        )
-    )
     return RunStatus(
         run_id=launch_id,
         status="ended",
         outcome=outcome,
-        message=f"{len(runs)} site{'s' if len(runs) != 1 else ''}: {summary}",
+        message=summarize_site_outcomes(site_outcomes),
         started_at=min(started) if started else None,
         ended_at=max(r.ended_at for r in ended if r.ended_at),
         progress_pct=100,

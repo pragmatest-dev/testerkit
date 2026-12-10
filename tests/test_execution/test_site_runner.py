@@ -187,8 +187,8 @@ class TestSiteRunnerValidation:
         assert results[0].output_lines[0] == "hello"
 
 
-class TestParentFinalLineCountsSiteTests:
-    """The parent's own pytest line sums the sites' test counts (not "no tests ran")."""
+class TestParentFinalLineCountsSites:
+    """The parent's own pytest line counts the sites by outcome (not "no tests ran")."""
 
     @staticmethod
     def _final_line(results: dict[int, SiteResult]) -> str:
@@ -203,16 +203,16 @@ class TestParentFinalLineCountsSiteTests:
         parts, _color = reporter.build_summary_stats_line()
         return ", ".join(text for text, _ in parts)
 
-    def test_passing_sites_sum(self):
+    def test_passing_sites(self):
         results = {
             0: SiteResult(0, "passed", 0, ["==== 1 passed in 0.5s ===="]),
             1: SiteResult(1, "passed", 0, ["==== 1 passed in 0.6s ===="]),
         }
-        assert self._final_line(results) == "2 passed"
+        assert self._final_line(results) == "2 sites: 2 passed"
 
     def test_failing_site_counts_failed_and_passed(self):
         results = {
             0: SiteResult(0, "passed", 0, ["==== 1 passed in 0.5s ===="]),
             1: SiteResult(1, "failed", 1, ["==== 1 failed in 0.6s ===="]),
         }
-        assert self._final_line(results) == "1 failed, 1 passed"
+        assert self._final_line(results) == "2 sites: 1 passed, 1 failed"

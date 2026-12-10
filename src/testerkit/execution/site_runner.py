@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import logging
 import os
-import re
 import subprocess
 import threading
 from collections.abc import Callable
@@ -29,7 +28,7 @@ from uuid import UUID, uuid4
 
 from testerkit.config_errors import ConfigError
 from testerkit.data._process import SITE_COUNT_ENV
-from testerkit.data.models import UUT
+from testerkit.data.models import UUT, Outcome, summarize_site_outcomes
 from testerkit.execution._state import get_current_run_scope
 from testerkit.execution.phase_policy import enforce_calibration, requirement_in_force
 from testerkit.execution.sites import ResolvedSite
@@ -523,39 +522,16 @@ def _extract_pytest_summary(output_lines: list[str]) -> str:
     return "(no summary)"
 
 
-_SUMMARY_COUNT = re.compile(
-    r"(\d+) (passed|failed|errors?|warnings?|skipped|deselected|xfailed|xpassed)"
-)
-
-
-def _site_outcome_counts(result: SiteResult) -> dict[str, int]:
-    """One site's per-outcome test counts, read from its pytest summary line.
-
-    A site that did not pass but reports no failed or error count (it crashed before
-    summarising) counts as one error, so the parent's final line cannot read as a pass.
-    """
-    counts: dict[str, int] = {}
-    for match in _SUMMARY_COUNT.finditer(_extract_pytest_summary(result.output_lines)):
-        kind = match.group(2)
-        key = {"errors": "error", "warning": "warnings"}.get(kind, kind)
-        counts[key] = counts.get(key, 0) + int(match.group(1))
-    if result.outcome != "passed" and not (counts.get("failed") or counts.get("error")):
-        counts["error"] = 1
-    return counts
-
-
-class _CountedTest:
-    """Stands in for a report of a test a site ran, so the parent's terminal summary counts it."""
-
-
-def _add_site_counts_to_terminal_summary(session, results: dict[int, SiteResult]) -> None:
-    """Make the parent's final pytest line show the sites' summed outcome counts."""
+def _count_sites_in_terminal_summary(session, results: dict[int, SiteResult]) -> None:
+    """Make the parent's final pytest line count the sites by outcome (Y218 (147)), in the
+    words of a launch's message (``2 sites: 2 passed``), not a "no tests ran" it never ran."""
     reporter = session.config.pluginmanager.get_plugin("terminalreporter")
     if reporter is None:
         return
-    for result in results.values():
-        for kind, count in _site_outcome_counts(result).items():
-            reporter.stats.setdefault(kind, []).extend(_CountedTest() for _ in range(count))
+    outcomes = [Outcome(results[idx].outcome) for idx in sorted(results)]
+    text = summarize_site_outcomes(outcomes)
+    color = "green" if all(o is Outcome.PASSED for o in outcomes) else "red"
+    reporter.build_summary_stats_line = lambda: ([(text, {color: True})], color)
 
 
 def _report_site_results(session, results: dict[int, SiteResult]) -> None:
@@ -575,7 +551,7 @@ def _report_site_results(session, results: dict[int, SiteResult]) -> None:
 
     failed_sites = [idx for idx, r in results.items() if r.outcome != "passed"]
     session.testsfailed = len(failed_sites)
-    _add_site_counts_to_terminal_summary(session, results)
+    _count_sites_in_terminal_summary(session, results)
 
 
 def _check_shared_identity(record: InstrumentRecord, inst_cfg: Any, driver: Any) -> ServedIdentity:

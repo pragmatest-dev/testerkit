@@ -159,6 +159,26 @@ def escalate_outcome(
     return current if cur_sev >= inc_sev else incoming
 
 
+def summarize_site_outcomes(outcomes: Iterable[Outcome | None]) -> str:
+    """The sites of a multi-site run counted by outcome, such as ``3 sites: 2 passed, 1 failed``.
+
+    Least severe first, whatever order the sites ended in, so the same outcomes always read
+    the same. One wording for the launch message and the pytest final line (Y218 (131), (147)).
+    """
+    counts: dict[Outcome | None, int] = {}
+    total = 0
+    for outcome in outcomes:
+        counts[outcome] = counts.get(outcome, 0) + 1
+        total += 1
+    summary = ", ".join(
+        f"{n} {outcome.value if outcome else 'no outcome'}"
+        for outcome, n in sorted(
+            counts.items(), key=lambda item: item[0].severity if item[0] else -1
+        )
+    )
+    return f"{total} site{'s' if total != 1 else ''}: {summary}"
+
+
 def _vector_identity(step: TestStep) -> int | None:
     """The index of the vector a step ran: what tells the vectors of one sequence step apart.
 
