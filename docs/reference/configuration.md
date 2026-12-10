@@ -57,7 +57,7 @@ units:                            # optional — extra unit symbols
 - The run's `operator_id` is the first of these that has a value: `--operator` (or the launch page's Operator field), the `operator_id` required input, then the OS login user. It stays empty only when the login user cannot be read. A multi-site run records the same value in every site: the orchestrator settles it and passes it to each worker as `--operator`.
 - Each `default_*` key is a fallback behind an explicit choice; the three differ when nothing is found:
   - `default_station` applies when there is no `--station` and no `hostname:` match. A name with no station file stops the run with an error listing the stations found. With no `default_station`, the project's only station definition is used; several definitions and nothing to choose between them stop the run. See [How one station is chosen](../concepts/configuration/stations.md#how-one-station-is-chosen).
-  - `default_fixture` applies when there is no `--fixture` and the active profile names no fixture. A name with no file is skipped; the only file in `fixtures/` is used if there is exactly one, otherwise the run has no fixture.
+  - `default_fixture` applies when there is no `--fixture` and the active profile names no fixture. A name with no file stops the run with an error. With nothing named, a fixture is chosen only when a selected step needs one: the only fixture that fits the part and the station is used; when several fit, `development` stops with an error listing them and other phases ask the operator (a headless run gets the same error); when none fits, the run stops with an error naming the step.
   - `default_profile` applies to a bare `pytest` (no `--test-profile`, no `--no-test-profile`) in a project that has profile files. Without it, no profile applies.
 
 ### Phase requirements
@@ -134,7 +134,7 @@ description: "RF + thermal characterization bench"
 
 instruments:                      # dict[role, StationInstrumentConfig]; the key is the role name
   dmm:
-    type: dmm                     # required — what kind of instrument fills the role
+    type: dmm                     # what kind of instrument fills the role; required unless `definition:` gives it
     driver: pymeasure.instruments.keysight.Keysight34461A
     resource_name: "TCPIP0::192.168.1.50::INSTR"   # passed to the driver class as its first argument
     definition: keysight_34461a   # optional — catalog entry for this instrument model
@@ -151,11 +151,11 @@ instruments:                      # dict[role, StationInstrumentConfig]; the key
     resource_name: "USB0::0x1AB1::0x0E11::DP8B240500001::INSTR"
 ```
 
-- A station definition with no `hostname:` and no `resource_name:` on any role, which another station names in `base:`, is a template. A template is never the "only station definition" and is left out of the list of stations in the several-definitions error. A definition with a `hostname:` or a `resource_name:` stays selectable when another station builds on it.
+- A station definition with no `hostname:`, no `location:`, and no `resource_name:` or `serial_number:` on any role, which another station names in `base:` and which no station asset names, is a template. A template is never the "only station definition" and is left out of the list of stations in the several-definitions error. A definition with any of those facts stays selectable when another station builds on it.
 - `base:` merges roles by name: a role the variant writes replaces the inherited one whole, a new name adds one, `<role>: null` removes one. See [Stations](../concepts/configuration/stations.md#a-station-design-built-on-another) and [Configuring stations](../how-to/configuration/configuring-stations.md#variants-with-base).
 - `mock_config` keys are driver method names (`measure_dc_voltage`, `set_voltage`), not signal names. See [how-to/mock-mode.md](../how-to/configuration/mock-mode.md).
 - `type:` loads with any string; the known values are the [`InstrumentType`](data/models.md#instrumenttype) list.
-- Validator: real-hardware instruments (`mock: false`) require at least one of `resource_name:` or `driver:`. Mock-only instruments don't.
+- Validator: real-hardware instruments (`mock: false`) require at least one of `resource_name:`, `driver:`, `definition:` or `serial_number:`. Mock-only instruments don't.
 - A channel is named by a fixture connection's `instrument_channel`, not on the station.
 
 ## Fixture — `fixtures/<id>.yaml`
@@ -220,7 +220,7 @@ sites:                                 # list[FixtureSite] (ordered; index = pos
 - Two connections on one pin need distinct `function:` values; the same pin and function twice in one site is a load error naming both. A lookup that meets more than one candidate is an error naming them; entry order never decides.
 - `sites:` is an ordered list; each site's 0-based position is its `site_index` (never authored in YAML). The `name:` on a site is optional.
 - A site's connection entry changes only the fields it names. A key that is not in the shared `connections:` adds a site-only connection and must be complete: `uut_pin` or `net`, plus `instrument_role`. A site's `uut_resource_name` falls back to the fixture's.
-- `base:` builds a fixture on another: connections merge by name (`<name>: null` removes one); any other key the variant states replaces the base's.
+- `base:` builds a fixture on another: connections and instruments merge by name (`<name>: null` removes one); any other key the variant states replaces the base's.
 
 See [concepts/fixtures.md](../concepts/configuration/fixtures.md) for the design rationale, [how-to/multi-uut-testing.md](../how-to/execution/multi-uut-testing.md) for site workflow.
 
@@ -284,10 +284,10 @@ characteristics:                      # dict[name, PartCharacteristic]
 
 - `bands:` lives inside each characteristic. There is no top-level `bands:` on `PartDefinition`.
 - `PartCharacteristic` fields: `function`, `direction`, `unit`, `pin`, `pins`, `net`, `signal_group`, `datasheet_ref`, plus the inherited `signals`/`conditions`/`controls`/`attributes`/`bands` from `Capability`. There is no `channel:` / `channels:` / `schematic_ref:` on characteristics — the loader rejects unknown keys.
-- `bands:` entries may overlap only when one lies wholly inside the other; the innermost band holds. A `when:` bound is `{low, high, comparator, unit}` (default comparator `GELE`, both ends included), a single value, or a list of values, and its name is a shipped or project dimension, or any name you write (see [Names and units](#names-and-units)).
+- `bands:` entries may overlap only when one lies wholly inside the other (two identical rows are a load error); the innermost band holds. A `when:` bound is `{low, high, comparator, unit}` (default comparator `GELE`, both ends included), a single value, or a list of values, and its name is a project dimension, or any name you write (see [Names and units](#names-and-units)).
 - `pins:` entries take `designator`, `net`, `type` and `description`. A characteristic entry takes no `name:`: the entry's key is its name.
 - `base:` lets a part inherit from another. The loader finds the base by file name anywhere under `parts/`; the same name in two files is a load error naming both. `pins`, `signal_groups` and `characteristics` merge by name (the variant's entry replaces the inherited one whole; `name: null` removes it); every other key the variant states replaces the base's, and keys it leaves out are inherited. Circular and missing-base references raise an error at load time.
-- The part for a run is chosen by `--uut-part-number` (matched against `part_number:`), else the project's only part file.
+- The part for a run is chosen by `--uut-part-number` or `TESTERKIT_UUT_PART_NUMBER` (matched against `part_number:`; a number no file claims is an error), else the project's only part file. With several part files and no number given, the run stops with an error listing the part numbers, or the operator is asked at session start when a prompt is allowed.
 
 See [tutorial/06-specifications.md](../tutorial/06-specifications.md) for the workflow and [how-to/spec-driven-testing.md](../how-to/execution/spec-driven-testing.md) for spec-driven verify.
 
@@ -373,7 +373,7 @@ Top-level keys of a sequence file:
 | `sweeps` | Loops the whole sequence, one pass per row. Every key must be declared under `params:`. |
 | `limits`, `prompts` | Defaults for every step; merge by name with the step's own. |
 | `retry`, `mocks` | Defaults for every step; a step that states the field replaces the default whole. |
-| `auto_answers` | Stand-in answers for CI, a default for every test step, call step and prompt step; a step's own value wins. A key is a prompt step's name or the name of a prompt a test step asks; a key that names neither is a load error. |
+| `auto_answers` | Stand-in answers for CI, a default for every test step and prompt step; a step's own value wins. A call step cannot set it, and the calling sequence's `auto_answers` do not reach inside the called sequence. A key is a prompt step's name or the name of a prompt a test step asks; a key that names neither is a load error. |
 | `on_fail` | `continue` (default) or `stop`; the default for every step inside it. A step's own value wins. |
 | `marks` | Plugin marks for every step; see [Escape hatches](#escape-hatches). |
 | `steps` | The ordered list of steps. |
@@ -384,7 +384,7 @@ Keys of a test step (a step with `test:`):
 |---|---|
 | `name` | Required. Letters, digits and underscores, starting with a letter or underscore; unique in the sequence. |
 | `test` | Required. `path/to/file.py::function`, `path/to/file.py::TestClass::method` or `package.module::function`. |
-| `requires` | Names of earlier steps of this sequence that must have passed, or the step is skipped. A name that is no step, a later step or a cycle is a load error. |
+| `requires` | Names of earlier steps of this sequence that must have passed (or ended `DONE`, with no verdict), or the step is skipped. A name that is no step, a later step or a cycle is a load error. |
 | `on_fail` | `continue` or `stop`. `stop` ends the run when the step fails after its retries. Unset: the sequence's `on_fail`, else `continue`. |
 | `skip` | `true`, or a reason (`skip: "no load fitted"`): the step is recorded as SKIPPED with the reason `skipped by sequence <id>[: <reason>]`, and no fixture of its own sets up. A profile can override it (`skip: false` runs it). A step that `requires:` a skipped step is skipped too. Call steps and prompt steps take `skip` too; a skipped call skips every step in it. |
 | `auto_answers` | `{prompt name: answer}`: the stand-in answers `--auto-confirm` gives the test's prompts. A value may be `{param: name}`, where `name` is one of the step's own `params:` or sweep keys (pass a sequence param on with `params: {name: {param: name}}`). A name that is no prompt of the step is a load error. |
@@ -430,7 +430,7 @@ A step or sequence that states `id`, `gate`, `expect`, `confirm`, `aliases` or `
 
 ### Selecting a sequence
 
-`pytest --sequence <id>` runs `sequences/<id>.yaml`; the argument is an id, not a path. `default_sequence: <id>` in `testerkit.yaml` runs that sequence when the command line gives no test paths. `pytest --no-sequence` ignores `default_sequence` for one run, and so does a selected profile with `steps:` and no `sequence:` (it sets steps for the plain pytest run; with `--sequence` as well, the run stops with an error naming both). With neither, the run is a bare pytest run. Test paths, `-k` and `-m` narrow the sequence to the steps they match; the steps left out are recorded as skipped.
+`pytest --sequence <id>` runs `sequences/<id>.yaml`; the argument is an id, not a path. With neither flag, the active profile's `sequence:` selects the sequence; `--sequence <other>` and `--no-sequence` both conflict with it and stop the run with an error. `default_sequence: <id>` in `testerkit.yaml` runs that sequence when the command line gives no test paths. `pytest --no-sequence` ignores `default_sequence` for one run, and so does a selected profile with `steps:` and no `sequence:` (it sets steps for the plain pytest run; with `--sequence` as well, the run stops with an error naming both). With neither, the run is a bare pytest run. Test paths, `-k` and `-m` narrow the sequence to the steps they match; the steps left out are recorded as skipped.
 
 ```yaml
 # testerkit.yaml (under default_sequence:)
@@ -473,9 +473,9 @@ A step that states `marks:` replaces the sequence's `marks:` whole. Four entries
 | `parametrize` | `sweeps:` |
 | `usefixtures` | put `@pytest.mark.usefixtures(...)` on the test, or use an autouse fixture in `conftest.py` |
 
-In a bare pytest run (no sequence), the inline `@pytest.mark.<name>(...)` decorators on the test's class and method apply, then the profile chain (parent-first, last-wins) injected as markers at collection time. See [Markers → Where markers live](pytest/markers.md#where-markers-live).
+In a bare pytest run (no sequence), the inline `@pytest.mark.<name>(...)` decorators on the test's class and method apply, then the `steps:` entries of the active profile (a profile with `steps:` and no `sequence:`) injected as markers at collection time. See [Markers → Where markers live](pytest/markers.md#where-markers-live).
 
-CLI flags compose with these layers rather than overriding them wholesale. For example `--mock-instruments` overrides `ProjectConfig.mock_instruments`; `-k` / `-m` compose with `runner.keyword` / `runner.markexpr`.
+CLI flags compose with these layers rather than overriding them wholesale. For example `--mock-instruments` overrides `ProjectConfig.mock_instruments`; `-k` / `-m` narrow the tests of the run.
 
 See [pytest-native.md](overview/pytest-native.md) for pytest node IDs and [reference/markers.md](pytest/markers.md) for the full marker surface.
 
@@ -502,7 +502,7 @@ capabilities:
         accuracy: {pct_reading: 0.0024, pct_range: 0.0005}
 ```
 
-Variant SKUs use a separate file with `base:` pointing at the parent — the loader merges capabilities by `(function, direction)` key and deep-merges signals/conditions/controls/attributes inside matching capabilities. See [Variants](instruments/schema.md#variants-option-codes).
+Variant SKUs use a separate file with `base:` pointing at the parent — the loader merges `channels` and `attributes` by name; a variant that states `capabilities` replaces the base's list whole, so it restates every capability. See [Variants](instruments/schema.md#variants-option-codes).
 
 ## Names and units
 
@@ -571,7 +571,7 @@ project = load_project(Path("testerkit.yaml"))
 station = load_station(Path("stations/bench_1.yaml"))
 ```
 
-Every loader raises with the offending field path on type / shape errors and a clear message on semantic problems (unknown SpecBand `when:` keys, namespace overlap, mutually-exclusive fields). See [models.md](data/models.md) for the full model surface, [api.md](runtime/api.md) for the JSON / MCP entry points.
+Every loader raises with the offending field path on type / shape errors and a clear message on semantic problems (overlapping `bands:`, namespace overlap, mutually-exclusive fields). See [models.md](data/models.md) for the full model surface, [api.md](runtime/api.md) for the JSON / MCP entry points.
 
 ## See also
 

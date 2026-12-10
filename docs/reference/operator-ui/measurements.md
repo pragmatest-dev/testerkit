@@ -93,8 +93,8 @@ If the URL asks for a dimmed preset, the page falls back to the default. The pro
 
 | Control | What it does |
 |---|---|
-| X | Which varying input sits on X. Defaults to the first varying input by name. Hidden on Trend. |
-| Panels by | One panel per value of the chosen input. Defaults to the first varying input other than X on Multi-vari. Every panel shares one Y range. Needs a condition value chosen first. |
+| X | Which varying input sits on X. Defaults to the first varying input by name. Hidden on Trend and when no input varies. |
+| Panels by | One panel per value of the chosen input. Defaults to the first varying input other than X on Multi-vari. Every panel shares one Y range. Needs a condition value chosen first. Hidden on Trend. |
 | Group by | Splits and colours cells by Station, Part, Outcome or Phase. Without a group, readings from every station, part, outcome and phase are combined into one cell. Hidden on Stations, which always groups by station. On Trend there is no "none": the group is Outcome unless you choose another. |
 | Connect | Offered only when X is numeric. Off by default. **Envelope band** joins each X value's min-max and mean ± standard deviation across X; **Line through means** joins the means. |
 
@@ -119,7 +119,7 @@ Readings with no value, or a NaN or infinite value, draw nothing and count in no
 
 ## Narrow by
 
-A calendar trend draws one trend per input set, so it needs at least one condition value chosen. Without one, and with several input sets that differ in some input, the chart area shows **Select a condition value to see trends** and lists each varying input's values with how many input sets choosing that value would leave. Click a value to choose it. Three similar prompts list the same choices:
+A calendar trend draws one trend per input set, so it needs at least one condition value chosen. Without one, and with several input sets that differ in some input, the chart area shows **Select a condition value to see trends** and lists the values of each varying input you have not yet chosen a value for, with how many input sets choosing that value would leave. Click a value to choose it. Three similar prompts list the same choices:
 
 - **Narrow the selection to see trends**: more than 10 input sets are selected for a trend.
 - **Too many cells to draw**: more than 5,000 cells match. This applies to every preset except Trend (Conditions, Multi-vari and Stations). It suggests narrowing by an input, part, station or window.
