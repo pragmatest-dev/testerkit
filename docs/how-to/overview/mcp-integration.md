@@ -204,14 +204,14 @@ testerkit_project(action="read", path="template:test", project=project)
 
 **Entity types depend on the action:**
 
-- `list` / `get` accept: `station`, `part`, `sequence`, `fixture`, `instrument`, `asset`, `run`
+- `list` / `get` accept: `station`, `part`, `sequence`, `fixture`, `instrument`, `asset`, `profile`, `run`
 - `save` accepts: `station`, `part`, `sequence`, `fixture`, `instrument`, `asset`, `test`
 
-`test` is save-only; `run` is read-only. `project` is not a type — it's the path argument every other call passes.
+`test` is save-only; `run` and `profile` are read-only (a profile is a file you write under `profiles/`). `list` of `profile` takes optional `test_phase` and `sequence` filters. `project` is not a type — it's the path argument every other call passes.
 
 #### Saving test code with `action="save", type="test"`
 
-When `type="test"`, the tool writes a **Python file** under `<project_root>/tests/`. The `id` is treated as the path, and if it doesn't end in `.py` the tool appends `.py`. Test configuration (limits, sweeps, mocks) goes in a [sequence](../execution/sequences.md) saved with `type="sequence"`; the `id` is the file name under `sequences/`, and the content is validated against the sequence schema on save.
+When `type="test"`, the tool writes a **Python file** under `<project_root>/tests/` (an `id` that starts with `tests/` or `parts/` is taken relative to the project root instead). The `content` must hold the file's source as `code`. The `id` is treated as the path, and if it doesn't end in `.py` the tool appends `.py`. Test configuration (limits, sweeps, mocks) goes in a [sequence](../execution/sequences.md) saved with `type="sequence"`; the `id` is the file name under `sequences/`, and the content is validated against the sequence schema on save.
 
 ### `testerkit_run`
 
@@ -312,6 +312,6 @@ Then hand the agent the datasheet. See [Datasheet → tests](../instruments/data
 - [capabilities](../../concepts/configuration/capabilities.md) — characteristics, SpecBand, the matching model
 - [limits](../execution/limits.md) — the full limit-resolution chain (sequence step / marker / part spec / inline)
 - [vector-expansion](../execution/vector-expansion.md) — `sweeps:` shape (cross-product vs zipped), range expanders
-- [spec-driven-testing](../execution/spec-driven-testing.md) — `testerkit_characteristics` + part-spec workflow
+- [spec-driven-testing](../execution/spec-driven-testing.md) — the part-spec `characteristics:` workflow
 - [mock-mode](../configuration/mock-mode.md) — `--mock-instruments`, `mock_config:`, the substitution pipeline
 - [writing-tests](../execution/writing-tests.md) — pytest-test authoring patterns (for tests written by hand, not by an AI agent)
