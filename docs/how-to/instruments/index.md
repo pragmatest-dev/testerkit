@@ -1,16 +1,16 @@
 # How-To — Instrument definitions
 
-Getting instrument definitions (`instruments/*.yaml` in your project) in place, and the AI-assisted workflow that turns a part datasheet PDF into part YAML, station config and tests, with your approval at every step. The walkthrough starts from a part datasheet and assumes you already have instrument definitions in `instruments/`; it covers writing one only as an optional side path.
+Getting instrument definitions ([`instruments/*.yaml`](../../reference/instruments/schema.md) in your project) in place, and the AI-assisted workflow that turns a part datasheet PDF into part YAML, station config and tests, with your approval at every step. The walkthrough starts from a part datasheet and assumes you already have instrument definitions in `instruments/`; it covers writing one only as an optional side path.
 
-- [Datasheet → tests with Claude Code](datasheet-to-test.md) — end-to-end walkthrough of the `datasheet-to-test` workflow: part datasheet PDF to part spec, instrument picks, station config and a runnable pytest suite. Needs Claude Code (or another MCP client) and a part datasheet PDF.
+- [Datasheet → tests with Claude Code](datasheet-to-test.md) — end-to-end walkthrough of the `datasheet-to-test` workflow: part datasheet PDF to part spec, instrument picks, station config and a runnable pytest suite. Needs Claude Code (or another [MCP client](../overview/mcp-integration.md)) and a part datasheet PDF.
 
 ## Getting an instrument definition
 
-Definitions are found only in the project's `instruments/` folder. The shipped `generic_*` files are templates to copy, not a lookup location. Three ways to get one, covered in [rung 4 of the walkthrough](datasheet-to-test.md#rung-4-optional-station-and-instrument-definitions):
+TesterKit looks for definitions only in the project's `instruments/` folder. The shipped `generic_*` files are templates to copy, not a lookup location. Three ways to get one, covered in [rung 4 of the walkthrough](datasheet-to-test.md#rung-4-optional-station-and-instrument-definitions):
 
 - **Template, no AI client needed:** [`testerkit instrument new [NAME] --from generic_dmm`](../../reference/cli.md#testerkit-instrument-new) copies a shipped template into `instruments/` of the directory you run it in. Approximate capabilities, fine for mocked development.
 - **Quick entry:** ask Claude to write one from the model number alone. No `datasheet:` key, so it is not checked against a datasheet.
-- **From the instrument's datasheet PDF:** ask Claude to run the `testerkit-datasheets` pipeline on it, for the definition a production station relies on.
+- **From the instrument's datasheet PDF:** ask Claude to run the `testerkit-datasheets` catalog pipeline on it, for the definition a production station relies on.
 
 You can also write the file by hand against the [schema](../../reference/instruments/schema.md).
 

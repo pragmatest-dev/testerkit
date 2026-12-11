@@ -1,6 +1,6 @@
 # Step 13: Parallel Testing
 
-**Goal:** Scale one bench from one UUT to two, tested at the same time, with zero changes to test code.
+**Goal:** Scale one bench from one UUT to two, tested at the same time, with no changes to test code.
 
 ## Prerequisites
 
@@ -9,7 +9,7 @@
 
 ## The scenario
 
-One bench, two UUT positions, tested in parallel. Each position is a **site** — the same parallel-position concept STDF calls `SITE_NUM` and NI TestStand calls a "test socket." A fixture that declares two or more sites turns a bare `pytest` invocation into a parallel run: no test rewrite, no per-UUT script, and no `--fixture` flag once the project's `default_fixture` names it.
+One bench, two UUT positions, tested in parallel. Each position is a **site** — (see [Sites](../concepts/configuration/fixtures.md#sites-parallel-uut-positions)). A fixture that declares two or more sites turns a bare `pytest` invocation into a parallel run: no test rewrite, no per-UUT script, and no `--fixture` flag once the project's `default_fixture` names it.
 
 A site's identity is its **0-based position in the fixture's `sites:` list** — `site_index`. It's never a field you set; it's just where the site sits in the list. Each site can also carry an optional `name:` label — a human-readable tag like `left` that has no bearing on execution order.
 
@@ -49,7 +49,7 @@ sites:
 
 A connection's name is its key under `connections:`; an inner `name:` is a load error. `instrument_role` names a role in the station's `instruments:` (the old key `instrument:` is a load error). A site entry under a shared key overrides only the fields it names, so `right.vout` is `dmm`, `TP_VOUT`, channel `"2"`. `left` has no `connections:` of its own, so it uses the shared wiring unchanged.
 
-`stations: [bench_dual]` lists the station definitions this fixture accepts; a run on any other station stops at session start, before the first test, with one error that names the list. This fixture has no `parts:` list, so it fits any part; `parts: [<part>]` restricts it to the listed part definitions. `left` is `site_index 0`, `right` is `site_index 1` — list position, not an authored field. Both sites route to the same instrument roles (`dmm`, `psu`) on the station, but each lands on its own `instrument_channel` — `left` on channel `"1"`, `right` on channel `"2"`. That's the whole trick: one physical DMM, one physical PSU, two UUT positions, no collision.
+`stations: [bench_dual]` lists the station definitions this fixture accepts; a run on any other station stops at session start, before the first test, with one error that names the list. This fixture has no `parts:` list, so it fits any part; `parts: [<part>]` restricts it to the listed part definitions. `left` is `site_index 0`, `right` is `site_index 1` — list position, not an authored field. Both sites route to the same instrument roles (`dmm`, `psu`) on the station, but each lands on its own `instrument_channel` — `left` on channel `"1"`, `right` on channel `"2"`. One physical DMM, one physical PSU, two UUT positions, no collision.
 
 Two or more sites makes this fixture **multi-site**, which is what fans a bare `pytest` invocation into parallel execution. One site is just the single-UUT case you already know — `connections:` directly on the fixture without `sites:`. If your test code talks to each UUT directly (a debug UART, say), set `uut_resource_name:` on the fixture and override it per site. For the full field-by-field schema, see [Fixture YAML reference](../reference/configuration.md#fixture--fixturesidyaml); for the design rationale behind sites and shared instruments, see [Fixtures → Multi-UUT scaling](../concepts/configuration/fixtures.md#multi-uut-scaling-sites-shared-instruments-switching).
 
@@ -116,6 +116,8 @@ steps:
 addopts = --mock-instruments --uut-serials left=SN-A,right=SN-B
 ```
 
+With two or more sites, the process you start (the **orchestrator**) chooses the fixture once, then spawns one **worker** subprocess per site; each worker runs the full test session against its own site's connections. In the output below, `[site:N]` prefixes each worker's lines, and `fixture: ... (--fixture)` is each worker confirming the fixture the orchestrator passed it.
+
 ```cli
 cd examples/12-parallel-sites
 uv run pytest -q
@@ -140,16 +142,16 @@ Multi-UUT Results
 ========================== 2 sites: 2 passed in 1.56s ==========================
 ```
 
-That is what a run shows when its output is piped or logged. In a terminal the parent instead redraws one row per site in place, each with a mark per test as it finishes (`.` passed, `F` failed, `E` errored), done/total and the failed count. The block stays at the bottom of the terminal as it updates, and one final copy remains when the sites finish. Then each failed site's own failure details (pytest's `FAILURES` or `ERRORS` section through its short summary) print under the site's name; passing sites print nothing extra. The run ends with the `Multi-UUT Results` block and the final line shown above:
+That is what a run shows when its output is piped or logged. In a terminal the orchestrator instead redraws one row per site in place, each with a mark per test as it finishes (`.` passed, `F` failed, `E` errored), done/total and the failed count. The block stays at the bottom of the terminal as it updates, and one final copy remains when the sites finish. Then each failed site's own failure details (pytest's `FAILURES` or `ERRORS` section through its short summary) print under the site's name; passing sites print nothing extra. The run ends with the `Multi-UUT Results` block and the final line shown above:
 
 ```text
 left   ..                                             2/2  0 failed  passed
 right  ..                                             2/2  0 failed  passed
 ```
 
-If a test asks the operator a question, the parent asks it at your keyboard, labelled with the site's name (`[left] Connect the probe?`). Questions from several sites queue one at a time, oldest first, and the rows are erased while one shows. Each answered question stays in the scrollback as one line, such as `[left] Connect the probe? → Continue`. The operator UI, `testerkit dialogs answer` and an agent can still answer; the first valid answer wins.
+If a test asks the operator a question, the orchestrator asks it at your keyboard, labelled with the site's name (`[left] Connect the probe?`). Questions from several sites queue one at a time, oldest first, and the rows are erased while one shows. Each answered question stays in the scrollback as one line, such as `[left] Connect the probe? → Continue`. The operator UI, `testerkit dialogs answer` and an agent can still answer; the first valid answer wins.
 
-A fixture with 2+ sites is what triggers this. The parent process (the **orchestrator**) chooses the fixture once, before any site starts ([how one fixture is chosen](../concepts/configuration/fixtures.md#how-one-fixture-is-chosen)), then spawns one **worker** subprocess per site and passes its choice to each as `--fixture`, so no worker chooses again. Each worker runs the full test session against its own site's connections. In the piped form, `[site:N]` prefixes each worker's stdout as it streams back — the two lines interleave as the workers run concurrently, so `[site:1]` sometimes reports before `[site:0]`; the order isn't guaranteed. The `fixture:` line is each worker confirming the choice the orchestrator passed it. Below the per-site output, the `Multi-UUT Results` block is the orchestrator's own summary once both workers exit.
+A fixture with 2+ sites is what triggers this. The orchestrator chooses the fixture once, before any site starts ([how one fixture is chosen](../concepts/configuration/fixtures.md#how-one-fixture-is-chosen)), then spawns one worker subprocess per site and passes its choice to each as `--fixture`, so no worker chooses again. Each worker runs the full test session against its own site's connections. In the piped form, `[site:N]` prefixes each worker's stdout as it streams back — the two lines interleave as the workers run concurrently, so `[site:1]` sometimes reports before `[site:0]`; the order isn't guaranteed. The `fixture:` line is each worker confirming the choice the orchestrator passed it. Below the per-site output, the `Multi-UUT Results` block is the orchestrator's own summary once both workers exit.
 
 The final line is the orchestrator's own pytest line. It counts the sites by outcome (`2 sites: 2 passed`, or `3 sites: 2 passed, 1 failed`), not tests, since the workers did the collecting.
 
@@ -168,9 +170,9 @@ Run ID     Started                    UUT Serial      Project              Stati
 7fa161df   2026-07-01T18:00:00-0600   SN-A            parallel-sites-example bench_dual           passed
 ```
 
-Site 0 (`left`) ran as `SN-A`, site 1 (`right`) ran as `SN-B`. Each run's parquet carries the `site_index` / `site_name` it was frozen with at start — `SN-A` recorded `site_index=0, site_name="left"`, `SN-B` recorded `site_index=1, site_name="right"`. That freeze point matters: rename a site in the fixture YAML next month and this run's rows still read the name that was active when it ran. See [Multi-UUT testing → Parquet Data](../how-to/execution/multi-uut-testing.md#parquet-data) for the DuckDB query shape over those columns.
+Site 0 (`left`) ran as `SN-A`, site 1 (`right`) ran as `SN-B`. Each run's parquet carries the `site_index` / `site_name` it was recorded with at run start — `SN-A` recorded `site_index=0, site_name="left"`, `SN-B` recorded `site_index=1, site_name="right"`. This matters: rename a site in the fixture YAML next month and this run's rows still read the name that was active when it ran. See [Multi-UUT testing → Parquet Data](../how-to/execution/multi-uut-testing.md#parquet-data) for the DuckDB query shape over those columns.
 
-Give it a few seconds before querying — ingest lands a beat after the summary prints. If `testerkit runs` comes back empty right after the run, re-run the command.
+Give it a few seconds before querying — the data lands a few seconds after the summary prints. If `testerkit runs` comes back empty right after the run, re-run the command.
 
 ## Experimenting with serial assignment
 
@@ -221,7 +223,7 @@ No `[site:N]` prefix, no `Multi-UUT Results` banner — this ran in the current 
 
 ## Why the shared instrument doesn't collide
 
-`psu` and `dmm` are one physical box each in this example, shared by both sites. TesterKit serializes calls to a shared instrument so `left` and `right` never talk to it at the same instant — you didn't write a lock anywhere in `test_dual_rail.py` for that to be true. Mock instruments are the one exception: under `--mock-instruments` each site gets its own mock state, so a fault injected on one site's `dmm` never leaks into the other's.
+`psu` and `dmm` are one physical box each in this example, shared by both sites. TesterKit runs calls to a shared instrument one at a time, so `left` and `right` never talk to it at the same instant — you didn't write a lock anywhere in `test_dual_rail.py` for that to be true. Mock instruments are the one exception: under `--mock-instruments` each site gets its own mock state, so a fault injected on one site's `dmm` never leaks into the other's.
 
 For sync points, per-site environment variables, and debugging a hung or failing site, see [Multi-UUT testing](../how-to/execution/multi-uut-testing.md) — the full reference this chapter walked through.
 

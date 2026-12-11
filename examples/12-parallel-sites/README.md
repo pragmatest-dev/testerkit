@@ -1,8 +1,9 @@
 # Stage 12 — Multi-site parallel testing
 
+The worked example for [tutorial Step 13](../../docs/tutorial/13-parallel-testing.md).
+
 Two UUT positions on one bench, tested at the same time. Each position is
-a **site** — the same parallel-position concept STDF calls `SITE_NUM` and
-NI TestStand calls a test socket. `fixtures/dual_site_bench.yaml` declares
+a **site**. `fixtures/dual_site_bench.yaml` declares
 two named sites, `left` and `right`, that share the bench's `psu` and `dmm`
 but land on different instrument channels (`left` → channel `"1"`,
 `right` → channel `"2"`). A fixture with 2+ sites `is_multi_site`, and
@@ -72,8 +73,8 @@ a3a0978f   2026-07-01T17:48:28-0600   SN-B            parallel-sites-example ben
 78a953bc   2026-07-01T17:48:28-0600   SN-A            parallel-sites-example bench_dual           passed
 ```
 
-Each run's parquet carries the `site_index` / `site_name` it was frozen
-with at start: `SN-A` → `site_index=0, site_name="left"`, `SN-B` →
+Each run's parquet carries the `site_index` / `site_name` it was recorded
+with at run start: `SN-A` → `site_index=0, site_name="left"`, `SN-B` →
 `site_index=1, site_name="right"`.
 
 ## CLI overrides
@@ -123,7 +124,7 @@ single-process, even against a multi-site fixture; pair it with
 
 A shared instrument (`psu`, `dmm`) is one physical box in this example
 (and would be one physical box on a real 2-up bench too) — TesterKit
-serializes calls to it so `left` and `right` never collide mid-measurement,
+runs calls to it one at a time so `left` and `right` never collide mid-measurement,
 without either test author writing a lock. Under `--mock-instruments`
 each site additionally gets its **own** mock state, so a fault injected on
 one site's `dmm` never leaks into the other's.

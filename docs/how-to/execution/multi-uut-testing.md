@@ -1,6 +1,6 @@
 # Multi-UUT Testing
 
-TesterKit runs multiple UUTs in parallel, one **site** per UUT — the same parallel-position concept STDF calls `SITE_NUM` and NI TestStand calls a "test socket." Each site is isolated, and a shared instrument (one physical DMM or PSU) can drive every site without sites colliding on it. This page shows how to define the sites and run them.
+TesterKit runs multiple UUTs in parallel, one **site** per UUT — (see [Sites](../../concepts/configuration/fixtures.md#sites-parallel-uut-positions)). Each site is isolated, and a shared instrument (one physical DMM or PSU) can drive every site without sites colliding on it. This page shows how to define the sites and run them.
 
 > **Prerequisites.** Single-UUT tests already working against your station — multi-UUT is a layer on top, not a replacement (see [tutorial step 7](../../tutorial/07-real-instruments.md)). A fixture YAML defining at least two sites (template in this page). Instruments that can be channel-shared or one physical instrument per site.
 
@@ -51,7 +51,7 @@ pytest tests/ \
   --uut-serials 0=SN001,1=SN002
 ```
 
-The fixture is chosen once, in the parent process, before any site starts: `--fixture`, then the active profile's `fixture:`, then the project's `default_fixture`, then the only fixture that fits. The parent passes its choice to each site worker as `--fixture`, so no worker chooses or prompts again. See [How one fixture is chosen](../../concepts/configuration/fixtures.md#how-one-fixture-is-chosen).
+The fixture is chosen once, by the orchestrator (the process you start; it spawns one worker subprocess per site, as in [tutorial Step 13](../../tutorial/13-parallel-testing.md#launching-a-parallel-run)), before any site starts: `--fixture`, then the active profile's `fixture:`, then the project's `default_fixture`, then the only fixture that fits. The orchestrator passes its choice to each worker as `--fixture`, so no worker chooses or prompts again. See [How one fixture is chosen](../../concepts/configuration/fixtures.md#how-one-fixture-is-chosen).
 
 ### CLI Options
 
@@ -65,7 +65,7 @@ The fixture is chosen once, in the parent process, before any site starts: `--fi
 
 ## Serial Assignment
 
-`--uut-serials` takes one string, auto-detected as one of three forms. All three are **dense** — every site the fixture config declares needs a serial in the string, or the run fails at launch with `No UUT serial for site N`. There is no way to leave a configured site idle for one launch; the fixture's `sites:` list is what defines which sites exist for every run against it.
+`--uut-serials` takes one string, auto-detected as one of three forms. All three need a serial for every site the fixture declares, or the run fails at launch with `No UUT serial for site N`. You cannot leave a declared site idle for one launch; the fixture's `sites:` list is what defines which sites exist for every run against it.
 
 **Positional** — no `=`, one serial per site in list order (first serial → `site_index 0`):
 ```bash
@@ -130,21 +130,17 @@ Per-run parquet files live under `<data_dir>/runs/{date}/{timestamp}_{run_id8}_{
 
 ### Events
 
-`site_index` / `site_name` aren't columns bolted onto the query layer after the fact — they're stamped at emit time and carried through:
-
-- The parent process that dispatches the per-site subprocesses (the **orchestrator**) records the total site count in its own session-open event, before any site subprocess (a **worker**) starts.
-- Each worker emits its own run-start event carrying **its** `site_index` and `site_name` — this is the freeze point. Rename a site in the fixture YAML next month and this run's row still reads the name that was active when it ran.
-- Per-site start/end events mark when each worker begins and finishes, independent of the individual test steps inside it.
+`site_index` and `site_name` are recorded when each worker starts its run, so renaming a site in the fixture YAML later does not change what a historical run's rows say.
 
 See [event-types reference](../../reference/data/event-types.md) for the full field list on each event.
 
 ## Sharing One Instrument Across Sites
 
-When two sites map to the same instrument role, TesterKit connects it once and lets every site use it safely — calls are serialized so two sites never talk to it at the same time. You write your test exactly as in the single-UUT case; the shared connection is transparent.
+When two sites map to the same instrument role, TesterKit connects it once and lets every site use it safely — calls run one at a time, so two sites never talk to it at the same time. You write your test exactly as in the single-UUT case; the shared connection is transparent.
 
-A shared role the selected tests take is connected, identity-checked and calibration-judged before any site starts. A role a test reaches only by name (`instrument("dmm")`) is connected the first time a site asks for it and checked then; a mismatch errors that site's step, as a local lookup does. Each site records the identity check for the shared instruments it uses. If any shared instrument is not the one its role declares, every site stops before step 1 with the same message, and the calibration check and the switch recovery are skipped. A site that finishes disconnects only itself; the shared instrument stays connected for the others.
+TesterKit connects a shared role the selected tests take, checks its identity and judges its calibration before any site starts. A role a test reaches only by name (`instrument("dmm")`) is connected the first time a site asks for it and checked then; a mismatch errors that site's step, as a local lookup does. Each site records the identity check for the shared instruments it uses. If any shared instrument is not the one its role declares, every site stops before step 1 with the same message, and the calibration check and the switch recovery are skipped. A site that finishes disconnects only itself; the shared instrument stays connected for the others.
 
-Mock instruments are NOT shared — each site gets its own mock so mock state never leaks between sites.
+Mock instruments are not shared — each site gets its own mock so mock state never leaks between sites.
 
 ## Channel Streams Per Site
 
@@ -199,7 +195,7 @@ When output is piped or logged (not a terminal), site stdout is prefixed with `[
 [site:1] FAILED test_voltage - AssertionError: 3.2 < 3.0
 ```
 
-In a terminal the parent shows one live row per site instead (the site's name, a mark per finished test, done/total, the failed count) and asks each site's operator questions at its keyboard, labelled with the site's name (`[left] Connect the probe?`), one at a time, oldest first. The worker sites have no keyboard. Another answerer (the operator UI, `testerkit dialogs answer`, an agent) can still answer first; the parent then drops that question. The run ends with the `Multi-UUT Results` block and a final line counting the sites by outcome.
+In a terminal the orchestrator shows one live row per site instead (the site's name, a mark per finished test, done/total, the failed count) and asks each site's operator questions at its keyboard, labelled with the site's name (`[left] Connect the probe?`), one at a time, oldest first. The worker sites have no keyboard. Another answerer (the operator UI, `testerkit dialogs answer`, an agent) can still answer first; the orchestrator then drops that question. The run ends with the `Multi-UUT Results` block and a final line counting the sites by outcome.
 
 ### Common Issues
 

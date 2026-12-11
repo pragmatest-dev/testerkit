@@ -1,5 +1,7 @@
 # Quick Start
 
+Requires Python 3.11 or newer.
+
 ```bash
 pip install testerkit
 testerkit init my_project --tier bringup
@@ -17,9 +19,7 @@ tests/test_example.py::test_rail_within_spec PASSED                      [100%]
 ============================== 1 passed in 0.06s ===============================
 ```
 
-One test passed against a mock instrument. The measurement was checked against its limit and recorded under `data/`. No station, part or hardware is involved. Requires Python 3.11+.
-
-> **Explore without installing.** [![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/pragmatest-dev/testerkit-starter) opens a browser sandbox with mock-instrument tests, the operator UI, analytics and AI integration. Real instrument control needs a local install.
+One test passed against a mock instrument. The measurement was checked against its limit and recorded under `data/`. No station, part or hardware is involved. The `results → data` line above appears because `testerkit.yaml` (shown below) sets `data_dir`; remove that key for global storage.
 
 ## What `init --tier bringup` wrote
 
@@ -34,7 +34,7 @@ my_project/
 └── reports/             # generated reports (gitignored)
 ```
 
-`init` also writes `README.md`, `.gitignore` and `.vscode/` with JSON schemas for editing TesterKit YAML.
+[`testerkit init`](../reference/cli.md#testerkit-init) also writes `README.md`, `.gitignore` and `.vscode/` with JSON schemas for editing TesterKit YAML.
 
 `testerkit.yaml`:
 
@@ -99,7 +99,9 @@ Run IDs and timestamps differ on your machine. The operator UI shows the same ru
 testerkit serve    # http://localhost:8000
 ```
 
-`init` also ran `git init` in `my_project/` (pass `--no-git` to skip it). Each run is one parquet file under `data/runs/runs/<date>/`, where `<date>` is the UTC date, named `<timestamp>_<run id prefix>_<serial>.parquet`. [Query API](../reference/data/query-api.md) covers reading runs from Python.
+Each run is one Parquet file (columnar, readable with DuckDB or pandas) under `data/runs/runs/<date>/`, where `<date>` is the UTC date, named `<timestamp>_<run id prefix>_<serial>.parquet`. [Query API](../reference/data/query-api.md) covers reading runs from Python.
+
+`init` also ran `git init` in `my_project/` (pass `--no-git` to skip it).
 
 ## Next
 
@@ -108,3 +110,5 @@ testerkit serve    # http://localhost:8000
 - Add a station, part and fixture: `testerkit init <name> --tier bench`, covered from [Step 6](06-specifications.md) on. See [Tiers](../concepts/overview/tiers.md) for what each `--tier` adds.
 - AI assistance is optional: `testerkit setup claude-code`, `testerkit setup claude-desktop` or `testerkit setup copilot` ([MCP integration](../how-to/overview/mcp-integration.md)).
 - [Writing Tests](../how-to/execution/writing-tests.md) and the [Configuration Reference](../reference/configuration.md).
+
+> **Try it without installing.** [![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/pragmatest-dev/testerkit-starter) opens a browser sandbox with mock-instrument tests, the operator UI, analytics and AI integration. Real instrument control needs a local install.
