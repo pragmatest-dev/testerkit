@@ -1,6 +1,6 @@
 # Multi-UUT Testing
 
-TesterKit runs multiple UUTs in parallel, one **site** per UUT — (see [Sites](../../concepts/configuration/fixtures.md#sites-parallel-uut-positions)). Each site is isolated, and a shared instrument (one physical DMM or PSU) can drive every site without sites colliding on it. This page shows how to define the sites and run them.
+TesterKit runs multiple UUTs in parallel, one **site** per UUT (see [Sites](../../concepts/configuration/fixtures.md#sites-parallel-uut-positions)). Each site is isolated, and a shared instrument (one physical DMM or PSU) can drive every site without sites colliding on it. This page shows how to define the sites and run them.
 
 > **Prerequisites.** Single-UUT tests already working against your station — multi-UUT is a layer on top, not a replacement (see [tutorial step 7](../../tutorial/07-real-instruments.md)). A fixture YAML defining at least two sites (template in this page). Instruments that can be channel-shared or one physical instrument per site.
 

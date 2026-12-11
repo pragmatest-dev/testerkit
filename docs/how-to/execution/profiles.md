@@ -46,7 +46,7 @@ and the header prints a tip:
 testerkit: no profile (available: characterization, production — use --test-profile <name>)
 ```
 
-A profile name that matches no file stops the run, whether it came from `--test-profile` or `default_profile`: `Unknown --test-profile='prod'; known profiles: characterization, production`.
+A profile name that matches no file stops the run, whether it came from `--test-profile` or `default_profile` (a project with no profile files ignores `default_profile`): `Unknown --test-profile='prod'; known profiles: characterization, production`.
 
 A project with no profile files prints nothing about profiles.
 `--no-test-profile` runs with no profile and prints no tip. If `TESTERKIT_TEST_PROFILE` is set, the variable still selects its profile.

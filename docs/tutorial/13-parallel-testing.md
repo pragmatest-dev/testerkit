@@ -9,7 +9,7 @@
 
 ## The scenario
 
-One bench, two UUT positions, tested in parallel. Each position is a **site** — (see [Sites](../concepts/configuration/fixtures.md#sites-parallel-uut-positions)). A fixture that declares two or more sites turns a bare `pytest` invocation into a parallel run: no test rewrite, no per-UUT script, and no `--fixture` flag once the project's `default_fixture` names it.
+One bench, two UUT positions, tested in parallel. Each position is a **site** (see [Sites](../concepts/configuration/fixtures.md#sites-parallel-uut-positions)). A fixture that declares two or more sites turns a bare `pytest` invocation into a parallel run: no test rewrite, no per-UUT script, and no `--fixture` flag once the project's `default_fixture` names it.
 
 A site's identity is its **0-based position in the fixture's `sites:` list** — `site_index`. It's never a field you set; it's just where the site sits in the list. Each site can also carry an optional `name:` label — a human-readable tag like `left` that has no bearing on execution order. A name that is only digits (`"1"`) is rejected, because `--site` reads a number as an index; use `pos1` or similar.
 
