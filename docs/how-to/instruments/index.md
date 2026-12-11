@@ -8,7 +8,7 @@ Getting instrument definitions ([`instruments/*.yaml`](../../reference/instrumen
 
 TesterKit looks for definitions only in the project's `instruments/` folder. The shipped `generic_*` files are templates to copy, not a lookup location. Three ways to get one, covered in [rung 4 of the walkthrough](datasheet-to-test.md#rung-4-optional-station-and-instrument-definitions):
 
-- **Template, no AI client needed:** [`testerkit instrument new [NAME] --from generic_dmm`](../../reference/cli.md#testerkit-instrument-new) copies a shipped template into `instruments/` of the directory you run it in. Approximate capabilities, fine for mocked development.
+- **Template, no AI client needed:** [`testerkit instrument new [NAME] --from generic_dmm`](../../reference/cli.md#testerkit-instrument-new) copies a shipped template (`generic_dmm`, `generic_psu`, `generic_oscilloscope`, `generic_eload`, `generic_fgen` or `generic_smu`) into `instruments/` of the directory you run it in. A wrong template name lists the valid ones; a `NAME` that already has a file stops with an error and leaves it alone. Approximate capabilities, fine for mocked development.
 - **Quick entry:** ask Claude to write one from the model number alone. No `datasheet:` key, so it is not checked against a datasheet.
 - **From the instrument's datasheet PDF:** ask Claude to run the `testerkit-datasheets` catalog pipeline on it, for the definition a production station relies on.
 

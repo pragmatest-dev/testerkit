@@ -1,6 +1,6 @@
 # Quick Start
 
-Requires Python 3.11 or newer.
+Requires Python 3.11 or newer. Run the commands inside a virtual environment (`python -m venv .venv`, then activate it) so `pip` installs into the project.
 
 ```bash
 pip install testerkit

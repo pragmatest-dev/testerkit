@@ -46,6 +46,8 @@ and the header prints a tip:
 testerkit: no profile (available: characterization, production — use --test-profile <name>)
 ```
 
+A profile name that matches no file stops the run, whether it came from `--test-profile` or `default_profile`: `Unknown --test-profile='prod'; known profiles: characterization, production`.
+
 A project with no profile files prints nothing about profiles.
 `--no-test-profile` runs with no profile and prints no tip. If `TESTERKIT_TEST_PROFILE` is set, the variable still selects its profile.
 
@@ -54,13 +56,13 @@ A project with no profile files prints nothing about profiles.
 | Key                | Meaning |
 |--------------------|---------|
 | `description`      | Free text; `profile show` and the JSON views carry it. |
-| `test_phase`       | The run's phase; the conventional values are `development`, `validation`, `characterization` and `production`. |
+| `test_phase`       | The run's phase; the conventional values are `development`, `validation`, `characterization` and `production`. Any other text is accepted and given the same built-in requirements as every phase except `development`. |
 | `sequence`         | The sequence this profile runs. `--sequence` naming a different one is an error. |
 | `params`           | The sequence's parameters, set for this profile (needs `sequence`). |
 | `roles`            | The sequence's role names mapped to the station's (needs `sequence`). |
 | `steps`            | Overrides, keyed by step path (see below). |
 | `fixture`          | The fixture id for this scenario. `--fixture` wins over it. |
-| `stations`         | The station definitions this profile accepts. A station outside the list stops the run at start; omit the key to accept any. |
+| `stations`         | The station ids this profile accepts. A station outside the list stops the run at start, unless it builds on a listed one with `base:`; omit the key to accept any. |
 | `mock_instruments` | `true` or `false`: whether the run mocks instruments. |
 | `auto_confirm`     | `true`: prompts are answered with their configured stand-ins. |
 | `on_fail`          | The run's default for a step with no `on_fail` of its own (sequence runs only). |
@@ -129,7 +131,7 @@ The run's phase is, in order: the profile's `test_phase`, then `--test-phase` or
 flag naming a different phase is an error.
 
 A run is recorded as `development` when mock instruments are on, auto-confirm is on,
-or the working tree is not committed. The profile still applies; the run record
+or the working tree is not committed (any uncommitted change, including a new untracked file, and any project outside a git repository). The profile still applies; the run record
 is recorded as `development` so production data never includes it. When that
 happens the run prints one line saying why:
 

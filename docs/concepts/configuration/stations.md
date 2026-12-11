@@ -30,7 +30,7 @@ TesterKit ships no instrument drivers. `driver:` points at a class you bring (Py
 | `driver` | Dotted import path of your driver class. |
 | `resource_name` | VISA address, COM port or other connection string. TesterKit passes it to the driver class as its first argument. |
 | `definition` | The id of an instrument definition in the project's `instruments/` folder. A name with no such file fails the load. The definition lists what the model can measure or source; capability matching reads it. See [Capabilities](capabilities.md). |
-| `serial_number` | Optional. The serial number of the unit this role must find, written as quoted text. A real role compares it with the serial the instrument reports; a difference stops the run. |
+| `serial_number` | Optional. The serial number of the unit this role must find, written as quoted text. A real role compares it with the serial the instrument reports the first time a test uses the role (the same check covers the definition's `model`); a difference stops the run with a message naming the role, what was expected and what was found. |
 | `mock`, `mock_config` | Run this role as a stand-in, and the canned values it returns. See [Mock mode](../../how-to/configuration/mock-mode.md). |
 | `description` | Free text. |
 

@@ -173,6 +173,8 @@ def test_thermal_soak(dmm, sync):
 
 `sync.wait("label", timeout=...)` blocks each site until every site reaches the same labeled point, then releases them together. If a site fails or exits before reaching the point, TesterKit releases the remaining sites automatically so the run does not get stuck.
 
+A wait that outlasts `timeout=` raises `SyncError` in that site's test, so the test errors; with no `timeout=` the site waits until every other site arrives or exits. `sync` is `None` when the run is a single process: a one-site fixture, or any run with `--site`. Keep the `if sync:` guard so the same test runs in both.
+
 ## Debugging Failures
 
 ### Environment Variables
@@ -200,6 +202,8 @@ In a terminal the orchestrator shows one live row per site instead (the site's n
 ### Common Issues
 
 **Sites appear to hang:** A `sync.wait()` may be waiting on a site that already failed. TesterKit releases the other sites automatically when a site exits, but shorten a too-long `timeout=` if the wait is the bottleneck.
+
+**One site fails:** The other sites keep running to the end. The `Multi-UUT Results` block marks the failed site `FAIL`, and the run exits non-zero.
 
 **One serial for several sites:** `--uut-serial` with a multi-site fixture stops the run before any site starts; give each site its own serial with `--uut-serials`.
 

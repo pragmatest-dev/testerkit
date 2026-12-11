@@ -36,6 +36,8 @@ for the full site model reference this example exercises.
 
 ## Run it
 
+Run `uv sync` once at the repository root first, so `uv run` finds TesterKit.
+
 ```bash
 cd examples/12-parallel-sites
 uv run pytest -q

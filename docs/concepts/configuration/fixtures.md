@@ -373,7 +373,7 @@ A route activates on demand. The first time a test touches that connection's ins
 Closing a relay can connect a supply to a load, so a closed route is owned:
 
 - **Per channel, across processes.** The process that closes a channel owns it. Roles on two stations that name the same physical matrix (the same VISA address or port) share that ownership, so they collide as they should.
-- **A conflicting route waits, then fails.** A route whose channel another process owns waits `lock_timeout` (30 seconds) and then fails with an error naming the owner: its pid, station, site, connection and the time it took the channel.
+- **A conflicting route waits, then fails.** A route whose channel another process owns waits 30 seconds (not configurable) and then fails with an error naming the owner: its pid, station, site, connection and the time it took the channel.
 - **Whole-switch use.** A step that takes a (non-mocked) switch role as a pytest fixture holds the whole switch for the step, and other processes' routes on that switch wait. The step fails if another process already owns a channel. `open_all` on the switch is refused while another process owns channels; the error lists each channel and its owner. Your own routes need no `open_all`: they open at the end of the test.
 - **Teardown opens only your own routes**, by channel. It never calls `open_all`.
 - **After a crash**, the dead process's closed channels stay recorded as orphaned. The next route that wants such a channel opens it before closing, and a new session whose selected tests take that switch opens every orphaned channel on it before step 1.

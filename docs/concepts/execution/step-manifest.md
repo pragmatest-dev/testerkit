@@ -104,7 +104,7 @@ Key step-row columns (full list in [Parquet schema](../../reference/data/parquet
 
 ## Querying step results
 
-With DuckDB:
+With DuckDB, from the project folder (`data/` is the project's `data_dir`, so use that path if `testerkit.yaml` sets another; the `**` covers the [file layout](../../reference/data/parquet-schema.md#file-layout)). A run has a parquet file only after it ends; for a run in progress use the Python query below with `include_incomplete=True`.
 
 ```sql
 -- Step summary for one run
