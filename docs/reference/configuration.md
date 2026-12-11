@@ -13,7 +13,9 @@ For the full field-by-field reference of each model, see [models.md](data/models
 | `stations/<id>.yaml` | [`StationDefinition`](data/models.md#stationdefinition) | Concrete station deployment — instruments, drivers, resources. |
 | `fixtures/<id>.yaml` | [`FixtureDefinition`](data/models.md#fixturedefinition) | UUT-pin ↔ instrument-channel routing (single-UUT) or per-site routing (multi-UUT). |
 | `parts/<id>.yaml` | [`PartDefinition`](data/models.md#partdefinition) | Part specification — pins, signal groups, characteristics. |
-| `instruments/<vendor>/<model>.yaml` | [`InstrumentDefinition`](data/models.md#instrumentdefinition) | Instrument capability catalog — see [the instrument definition schema](instruments/schema.md) for the full reference. |
+| `sequences/<id>.yaml` | `SequenceConfig` | Ordered steps with defaults for every step — see [Sequence](#sequence--sequencesidyaml). |
+| `profiles/<name>.yaml` | [`ProfileConfig`](data/models.md#profileconfig) | One run scenario — phase, sequence, station and fixture choice, per-step overrides. |
+| `instruments/<id>.yaml` | [`InstrumentDefinition`](data/models.md#instrumentdefinition) | Instrument capability catalog — see [the instrument definition schema](instruments/schema.md) for the full reference. |
 | `assets/<name>.yaml` (instrument) | [`InstrumentAsset`](data/models.md#instrumentasset) | Asset file — one physical instrument's serial and calibration. |
 | `assets/<name>.yaml` (station) | [`StationAsset`](data/models.md#stationasset) | Asset file — one physical copy of a station. |
 | `assets/<name>.yaml` (fixture) | [`FixtureAsset`](data/models.md#fixtureasset) | Asset file — one physical copy of a fixture. |
@@ -51,7 +53,9 @@ units:                            # optional — extra unit symbols
   krpm: {quantity: frequency}
 ```
 
-- `required_inputs:` is `dict[str, PromptConfig]`, not a list. Each value is resolved once, at session start: the `--<key>` flag (`operator_id` is `--operator-id`), then the environment variable `TESTERKIT_<KEY>`, then the prompt. A value not given is asked only when the run's phase requires `required_inputs_recorded` (built in for every phase except `development`; `development` asks too when its own `require:` lists it); then the run publishes the question and waits for an answer like any prompt; when the prompt's `timeout_seconds` runs out unanswered, the run stops before step 1 with an error naming the flag, the environment variable and the requirement's line. Give the flag or the variable in CI. Without the requirement the input is never asked and never warned about: a value given by flag or environment is still recorded, otherwise it is left out (the `operator_id` column still falls back to the OS login user). A prompt offers the last three values answered for that key, newest first: a text or number prompt as an editable dropdown in the operator UI, a hint at the terminal and a `suggestions` list in `testerkit dialogs list` and the `testerkit_dialogs` tool, a choice prompt (part number, revision) with those choices listed first. The operator always picks or types; an empty answer takes no recent value. They are kept in `.testerkit/local.yaml`, a per-checkout file that TesterKit creates together with a `.gitignore` inside `.testerkit/`, so the folder never appears as an untracked change. No input whose name contains `serial` is ever kept. The file is read only when a prompt is shown. A site worker of a multi-site run never prompts: the values the orchestrator resolved reach it as flags.
+- `required_inputs:` is `dict[str, PromptConfig]`, not a list. Each value is resolved once, at session start: the `--<key>` flag (`operator_id` is `--operator-id`), then the environment variable `TESTERKIT_<KEY>`, then the prompt. A value not given is asked only when the run's phase requires `required_inputs_recorded` (built in for every phase except `development`; `development` asks too when its own `require:` lists it); then the run publishes the question and waits for an answer like any prompt; when the prompt's `timeout_seconds` runs out unanswered, the run stops before step 1 with an error naming the flag, the environment variable and the requirement's line. Give the flag or the variable in CI. Without the requirement the input is never asked and never warned about: a value given by flag or environment is still recorded, otherwise it is left out (the `operator_id` column still falls back to the OS login user).
+- A prompt offers the last three values answered for that key, newest first: a text or number prompt as an editable dropdown in the operator UI, a hint at the terminal and a `suggestions` list in `testerkit dialogs list` and the `testerkit_dialogs` tool, a choice prompt (part number, revision) with those choices listed first. The operator always picks or types; an empty answer takes no recent value. They are kept per checkout, and never for an input whose name contains `serial`.
+- A site worker of a multi-site run never prompts: the values the orchestrator resolved reach it as flags.
 - A `required_inputs:` key named like a run column also fills that column: `operator_id` fills the run's `operator_id` and `uut_lot_number` fills `uut_lot_number`. Any other key is recorded in the run's session inputs only. A value given with `--operator` (or the launch page's Operator field) or `--uut-lot-number` wins, and that input is then not asked. A phase that needs a named person lists `operator_id` here, so the operator is always asked.
 - A key may not be a value TesterKit records itself: a run column (other than `operator_id` and `uut_lot_number`) or a built-in flag in key form (`uut_serial`, `station`, `test_phase`, …). Such a key fails to load, and the error names the flag and environment variable to use instead, when there is one.
 - The run's `operator_id` is the first of these that has a value: `--operator` (or the launch page's Operator field), the `operator_id` required input, then the OS login user. It stays empty only when the login user cannot be read. A multi-site run records the same value in every site: the orchestrator settles it and passes it to each worker as `--operator`.
@@ -62,7 +66,7 @@ units:                            # optional — extra unit symbols
 
 ### Phase requirements
 
-A phase (`development`, `characterization`, `validation`, `production`, or any name you use; only `development` means anything to TesterKit, the others are examples) says how far the data of a run can be trusted. `phases.<phase>.require` lists what a run of that phase must satisfy. A run is held to the list of the phase it is **stamped** with: a run that cannot produce trustworthy data (mock instruments, `--auto-confirm`, or uncommitted changes or no git) is stamped `development` whatever was requested, and `development`'s list applies.
+A phase (`development`, `characterization`, `validation`, `production`, or any name you use; only `development` means anything to TesterKit, the others are examples) says how far the data of a run can be trusted. `phases.<phase>.require` lists what a run of that phase must satisfy. A run is held to the list of the phase it is **recorded** with: a run that cannot produce trustworthy data (mock instruments, `--auto-confirm`, or uncommitted changes or no git) is recorded as `development` whatever was requested, and `development`'s list applies.
 
 | Requirement | Checks | When | If not met |
 |-------------|--------|------|------------|
@@ -93,31 +97,6 @@ testerkit: verify_limit_configured is built in for 'production' but not in phase
 ```
 
 Every stop or failure names the requirement, that line, what was found and the fix. When `instruments_in_calibration` is not required, every one of its findings (no calibration record, no identity, a due date that is past, a reported date that disagrees with the record) is a warning instead.
-
-### Profile files — `profiles/<name>.yaml`
-
-A profile is a [`ProfileConfig`](data/models.md#profileconfig): one file per run scenario, named by its file stem. Selected at session start with `--test-profile <name>` or `default_profile`. A `profiles:` or `runner:` key in `testerkit.yaml` is a load error.
-
-```yaml
-# profiles/production.yaml
-description: "Production line"
-test_phase: production                 # the run's phase
-sequence: buck                         # the sequence this profile runs
-params: {vin: 12}                      # the sequence's parameters (needs sequence)
-roles: {supply: psu1}                  # sequence role -> station role (needs sequence)
-stations: [bench_1]                    # station definitions this profile accepts; the selected station, or one it builds on with `base:`, must be listed
-fixture: buck_3v3_bench                # bind a fixture (--fixture wins)
-mock_instruments: false                # mocks on or off for this profile
-auto_confirm: false                    # answer prompts with their stand-ins
-on_fail: stop                          # default for a step with no on_fail of its own
-steps:                                 # overrides keyed by step path
-  rail:
-    limits:
-      v_rail: {characteristic: rail_3v3, tolerance_pct: 1}
-  lid: {skip: true}
-```
-
-Each `steps:` entry takes the same fields as the sequence step it names. `skip: true` or `skip: "<reason>"` skips the step (recorded as `skipped by profile <name>[: <reason>]`); `skip: false` runs a step the sequence skips. The profile is the last layer: code < sequence < step < profile. A key that names no step of the sequence is an error. A step that `requires:` a skipped step is skipped too; a step un-skipped inside a skipped call does not run. See [how-to/profiles.md](../how-to/execution/profiles.md) for the workflow.
 
 ## Station — `stations/<id>.yaml`
 
@@ -155,7 +134,7 @@ instruments:                      # dict[role, StationInstrumentConfig]; the key
 - `base:` merges roles by name: a role the variant writes replaces the inherited one whole, a new name adds one, `<role>: null` removes one. See [Stations](../concepts/configuration/stations.md#a-station-design-built-on-another) and [Configuring stations](../how-to/configuration/configuring-stations.md#variants-with-base).
 - `mock_config` keys are driver method names (`measure_dc_voltage`, `set_voltage`), not signal names. See [how-to/mock-mode.md](../how-to/configuration/mock-mode.md).
 - `type:` loads with any string; the known values are the [`InstrumentType`](data/models.md#instrumenttype) list.
-- Validator: real-hardware instruments (`mock: false`) require at least one of `resource_name:`, `driver:`, `definition:` or `serial_number:`. Mock-only instruments don't.
+- Check: real-hardware instruments (`mock: false`) require at least one of `resource_name:`, `driver:`, `definition:` or `serial_number:`. Mock-only instruments don't.
 - A channel is named by a fixture connection's `instrument_channel`, not on the station.
 
 ## Fixture — `fixtures/<id>.yaml`
@@ -375,7 +354,7 @@ Top-level keys of a sequence file:
 | `retry`, `mocks` | Defaults for every step; a step that states the field replaces the default whole. |
 | `auto_answers` | Stand-in answers for CI, a default for every test step and prompt step; a step's own value wins. A call step cannot set it, and the calling sequence's `auto_answers` do not reach inside the called sequence. A key is a prompt step's name or the name of a prompt a test step asks; a key that names neither is a load error. |
 | `on_fail` | `continue` (default) or `stop`; the default for every step inside it. A step's own value wins. |
-| `marks` | Plugin marks for every step; see [Escape hatches](#escape-hatches). |
+| `marks` | pytest marks for every step; see [Other pytest marks](#other-pytest-marks). |
 | `steps` | The ordered list of steps. |
 
 Keys of a test step (a step with `test:`):
@@ -398,7 +377,7 @@ Keys of a test step (a step with `test:`):
 | `characteristics` | List of part characteristic ids the test binds to. |
 | `connections` | A list of fixture-connection names, or a mapping of instrument to channels. |
 | `roles` | `{role_the_test_uses: station_role}`. The target must be a role of the active station. |
-| `marks` | Plugin marks for the step; see [Escape hatches](#escape-hatches). |
+| `marks` | pytest marks for the step; see [Other pytest marks](#other-pytest-marks). |
 
 Keys of a prompt step (a step with `prompt:`):
 
@@ -448,9 +427,11 @@ Lowest first: the test's own markers, the sequence's top-level values, the step.
 
 The sequence's `sweeps:` and `params:` are not defaults for steps; see the table above.
 
-### Escape hatches
+CLI flags compose with these layers rather than overriding them wholesale. For example `--mock-instruments` overrides `ProjectConfig.mock_instruments`; `-k` / `-m` narrow the tests of the run.
 
-`marks:` on a step or at the top of the sequence attaches plugin marks that have no key of their own, such as `timeout` from `pytest-timeout`. It is a list of single-key mappings; the key is the mark name and the value is its argument.
+### Other pytest marks
+
+`marks:` on a step or at the top of the sequence attaches pytest marks that have no key of their own, such as `timeout` from `pytest-timeout`. It is a list of single-key mappings; the key is the mark name and the value is its argument.
 
 ```yaml
 # sequences/buck.yaml
@@ -475,15 +456,38 @@ A step that states `marks:` replaces the sequence's `marks:` whole. Four entries
 
 In a bare pytest run (no sequence), the inline `@pytest.mark.<name>(...)` decorators on the test's class and method apply, then the `steps:` entries of the active profile (a profile with `steps:` and no `sequence:`) injected as markers at collection time. See [Markers → Where markers live](pytest/markers.md#where-markers-live).
 
-CLI flags compose with these layers rather than overriding them wholesale. For example `--mock-instruments` overrides `ProjectConfig.mock_instruments`; `-k` / `-m` narrow the tests of the run.
-
 See [pytest-native.md](overview/pytest-native.md) for pytest node IDs and [reference/markers.md](pytest/markers.md) for the full marker surface.
 
-## Instrument definition — `instruments/<vendor>/<model>.yaml`
+## Profile files — `profiles/<name>.yaml`
+
+A profile is a [`ProfileConfig`](data/models.md#profileconfig): one file per run scenario, named by its file stem. Selected at session start with `--test-profile <name>` or `default_profile`. A `profiles:` or `runner:` key in `testerkit.yaml` is a load error.
+
+```yaml
+# profiles/production.yaml
+description: "Production line"
+test_phase: production                 # the run's phase
+sequence: buck                         # the sequence this profile runs
+params: {vin: 12}                      # the sequence's parameters (needs sequence)
+roles: {supply: psu1}                  # sequence role -> station role (needs sequence)
+stations: [bench_1]                    # station definitions this profile accepts; the selected station, or one it builds on with `base:`, must be listed
+fixture: buck_3v3_bench                # bind a fixture (--fixture wins)
+mock_instruments: false                # mocks on or off for this profile
+auto_confirm: false                    # answer prompts with their stand-ins
+on_fail: stop                          # default for a step with no on_fail of its own
+steps:                                 # overrides keyed by step path
+  rail:
+    limits:
+      v_rail: {characteristic: rail_3v3, tolerance_pct: 1}
+  lid: {skip: true}
+```
+
+Each `steps:` entry takes the same fields as the sequence step it names. `skip: true` or `skip: "<reason>"` skips the step (recorded as `skipped by profile <name>[: <reason>]`); `skip: false` runs a step the sequence skips. The profile is the last layer: code < sequence < step < profile. A key that names no step of the sequence is an error. A step that `requires:` a skipped step is skipped too; a step un-skipped inside a skipped call does not run. See [how-to/profiles.md](../how-to/execution/profiles.md) for the workflow.
+
+## Instrument definition — `instruments/<id>.yaml`
 
 Instrument capability catalog. Validated by [`InstrumentDefinition`](data/models.md#instrumentdefinition). Full reference: [the instrument definition schema](instruments/schema.md); worked recipes: [the cookbook](instruments/cookbook.md).
 
-In brief — fields sit at the root, *not* under a `catalog_entry:` wrapper:
+In brief, fields sit at the root:
 
 ```yaml
 # instruments/keysight_34465a.yaml
@@ -571,7 +575,7 @@ project = load_project(Path("testerkit.yaml"))
 station = load_station(Path("stations/bench_1.yaml"))
 ```
 
-Every loader raises with the offending field path on type / shape errors and a clear message on semantic problems (overlapping `bands:`, namespace overlap, mutually-exclusive fields). See [models.md](data/models.md) for the full model surface, [api.md](runtime/api.md) for the JSON / MCP entry points.
+Every loader raises with the offending field path on type / shape errors and a clear message on semantic problems (overlapping `bands:`, overlapping names, mutually-exclusive fields). See [models.md](data/models.md) for the full model surface, [api.md](runtime/api.md) for the JSON / MCP entry points.
 
 ## See also
 

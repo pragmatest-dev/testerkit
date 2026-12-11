@@ -506,7 +506,17 @@ _CONFIG_FILES: list[tuple[str, str, str]] = [
         "Part specification — pins, signal groups, characteristics.",
     ),
     (
-        "`instruments/<vendor>/<model>.yaml`",
+        "`sequences/<id>.yaml`",
+        "testerkit.models.sequence.SequenceConfig",
+        "Ordered steps with defaults for every step — see [Sequence](#sequence--sequencesidyaml).",
+    ),
+    (
+        "`profiles/<name>.yaml`",
+        "testerkit.models.project.ProfileConfig",
+        "One run scenario — phase, sequence, station and fixture choice, per-step overrides.",
+    ),
+    (
+        "`instruments/<id>.yaml`",
         "testerkit.models.catalog.InstrumentDefinition",
         "Instrument capability catalog"
         " — see [the instrument definition schema](instruments/schema.md) for the full reference.",
@@ -529,6 +539,10 @@ _CONFIG_FILES: list[tuple[str, str, str]] = [
 ]
 
 
+# Models the models reference does not list; their file-index row names the class unlinked.
+_UNLINKED_CONFIG_MODELS = {"SequenceConfig"}
+
+
 def _generate_configuration(*, check: bool) -> bool:
     target = DOCS_DIR / "configuration.md"
 
@@ -538,6 +552,9 @@ def _generate_configuration(*, check: bool) -> bool:
     ]
     for pattern, dotted, purpose in _CONFIG_FILES:
         cls_name = dotted.rsplit(".", 1)[1]
+        if cls_name in _UNLINKED_CONFIG_MODELS:
+            rows.append(f"| {pattern} | `{cls_name}` | {purpose} |")
+            continue
         model_anchor = f"data/models.md#{cls_name.lower()}"
         rows.append(f"| {pattern} | [`{cls_name}`]({model_anchor}) | {purpose} |")
 

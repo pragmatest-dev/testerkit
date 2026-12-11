@@ -54,7 +54,7 @@ A station's zone comes from the machine's own setting, or from the `timezone:` k
 
 To check what a run recorded, read its `station_utc_offset_minutes` and `station_timezone` fields ([parquet schema](../data/parquet-schema.md)), or read the axis label below after running one test.
 
-**Runs in view.** The axis label below is worked out from the runs whose station day is inside the Since / Until window and that match Part and Station. It ignores the selected measurement, Phase, Outcome and Include retried attempts. A run the chart hides, or one that never recorded this measurement, can still change the label, including adding `; older runs in UTC`. Runs without an offset that fall before Since add no suffix; widen Since to include them and it appears.
+**Runs in view.** The axis label below is worked out from the runs whose station day is inside the Since / Until window and that match Part and Station. A run the chart hides can still change it, including adding `; older runs in UTC`.
 
 The day axis of the [Trend preset](#presets) says how the runs in view cut their days. Each row below applies to the runs that have an offset:
 
@@ -72,7 +72,7 @@ When stations in different zones share a chart without a group, one day combines
 
 ### Development hidden
 
-TesterKit stamps a run `development` when no phase is set, the git tree is dirty, or instruments are mocked; see [test phase](../cli.md#test-phase) and [profiles](../../how-to/execution/profiles.md).
+TesterKit records a run as `development` when no phase is set, the git tree is dirty, or instruments are mocked; see [test phase](../cli.md#test-phase) and [profiles](../../how-to/execution/profiles.md).
 
 The page hides `development` runs only when the selected measurement's own readings, under the Part, Station, window and Include retried attempts filters, include another phase. A run with no phase counts as another phase: it stays on the chart and it hides development. The chip **development hidden** then appears beside the filters; click it to include development runs (it sets Phase to `all`). The page remembers that choice in this browser, so development runs stay visible on later visits. To return to the default rule, clear Phase. When development is the only phase the measurement has in view, the page shows it and says so: "Showing development runs. None are production or validation yet." Another measurement's phases do not decide this. The rule does not apply once you pick a phase or `all`.
 
@@ -100,7 +100,7 @@ If the URL asks for a dimmed preset, the page falls back to the default. The pro
 
 Cells are never joined by lines otherwise.
 
-Every cell is drawn at its own input value. Cells that share an X value in one panel are spread a few pixels apart so they do not hide each other. The spread grows with the number of cells sharing that X, stops at 24 pixels either side, and shrinks further when the panel's X values lie close together (it stays within 40% of the smallest gap between them). With Connect on there is no spread, so the line passes through the drawn cells.
+Cells that share an X value in one panel are spread slightly so they do not overlap. With Connect on there is no spread, so the line passes through the drawn cells.
 
 ## Reading a cell
 
@@ -119,7 +119,7 @@ Readings with no value, or a NaN or infinite value, draw nothing and count in no
 
 ## Narrow by
 
-A calendar trend draws one trend per input set, so it needs at least one condition value chosen. Without one, and with several input sets that differ in some input, the chart area shows **Select a condition value to see trends** and lists the values of each varying input you have not yet chosen a value for, with how many input sets choosing that value would leave. Click a value to choose it. Three similar prompts list the same choices:
+A trend draws one line per input set, by day, so it needs at least one condition value chosen. Without one, and with several input sets that differ in some input, the chart area shows **Select a condition value to see trends** and lists the values of each varying input you have not yet chosen a value for, with how many input sets choosing that value would leave. Click a value to choose it. Three similar prompts list the same choices:
 
 - **Narrow the selection to see trends**: more than 10 input sets are selected for a trend.
 - **Too many cells to draw**: more than 5,000 cells match. This applies to every preset except Trend (Conditions, Multi-vari and Stations). It suggests narrowing by an input, part, station or window.

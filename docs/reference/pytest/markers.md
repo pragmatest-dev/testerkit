@@ -365,7 +365,7 @@ CLI flags (`-k`, `-m`, `--mock-instruments`, etc.) compose with these rules rath
 
 ## Config marks vs inline decorators
 
-A [profile](../../how-to/execution/profiles.md) can attach ecosystem marks (`flaky`, `skip`, `timeout`, ...) under a step's `marks:`, in a sequence or in a profile's `steps:`. For a sequence step, see [Escape hatches](../configuration.md#escape-hatches). Those marks are placed ahead of the inline decorators on the test, so for a single-valued mark the config value is the closest mark and wins:
+A [profile](../../how-to/execution/profiles.md) can attach ecosystem marks (`flaky`, `skip`, `timeout`, ...) under a step's `marks:`, in a sequence or in a profile's `steps:`. For a sequence step, see [Escape hatches](../configuration.md#other-pytest-marks). Those marks are placed ahead of the inline decorators on the test, so for a single-valued mark the config value is the closest mark and wins:
 
 ```python
 @pytest.mark.timeout(5)

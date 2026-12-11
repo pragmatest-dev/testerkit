@@ -21,9 +21,7 @@ number of profiles that loaded; problem rows are not counted.
 | Fixture | The fixture ID this profile selects, or `—` if unset |
 | Steps | Count of entries in this profile's `steps:` block |
 
-The table has no Configured / Observed chip or filter. Profiles are declared in YAML
-and have no run-history backing, so the merged-with-badge pattern does not apply —
-every row is configured-only by definition.
+The table has no Configured / Observed chip or filter: profiles have no run history, so every row is configured-only.
 
 Clicking a row navigates to `/profiles/{name}`.
 
@@ -126,38 +124,11 @@ profile's `stations:`. For how a station is chosen, see
 
 ## Underlying data
 
-Profiles are loaded from the `profiles/*.yaml` files in the project root (subfolders included), by filename stem.
+TesterKit loads profiles from the `profiles/*.yaml` files in the project root (subfolders included), by filename stem.
 
 ### API and MCP
 
-`GET /api/profiles` returns `{"profiles": [...], "problems": [...]}`. The optional `test_phase`
-and `sequence` query parameters keep only the profiles with that phase or sequence; `problems`
-is always returned unfiltered. Each entry in
-`profiles` is `{"id": "<name>", "config": {...}}`, where `config` holds every field of the
-profile (`test_phase`, `sequence`, `stations`, `fixture`, `steps`, ...), unset fields as `null`
-or empty.
-Each entry in `problems` carries `id`, `file`, `line`, `field`, `problem`, `fix`.
-
-`GET /api/profiles/{id}` returns `{"id", "config", "steps", "keys"}`: `steps` lists the profile's
-sequence step by step with each limit's resolved value and the layer it comes from, the step's
-effective marks (each layer replaces the list whole) and its resolved settings; `keys` lists each
-`steps:` key with what it names (step paths of the sequence, or, for a profile without a sequence,
-the test node ids found in the project's test files). It is 404 when no profile has that ID. A
-profile file that did not load returns 422 `application/problem+json`:
-`{"type": "definition-not-loaded", "title", "status", "detail", "problems": [...]}`, where
-`problems` holds the same problem object as above. A profile that loads but fails the checks a
-run makes against its sequence (a missing sequence, a `steps:` key that names no step, a field
-its step kind does not take, a `params:` or `roles:` entry the sequence does not declare) returns
-422 `{"type": "about:blank", "title": "Unprocessable Content", "status", "detail"}` with the
-error and its fix in `detail` and no `problems` key.
-
-The MCP tools return the same objects: listing entities of kind `profile`
-returns what `GET /api/profiles` returns, and getting kind `profile` by ID
-returns what `GET /api/profiles/{id}` returns, including the
-`definition-not-loaded` body for a profile file that did not load. An ID with no
-profile returns a problem object with `status` 404, `title` `Not Found`, `type`
-`about:blank` and `detail` `Profile '<id>' not found`; the MCP client sees it as a
-tool error.
+`GET /api/profiles` and `GET /api/profiles/{id}` return the list and the detail this page shows, and the MCP tools return the same objects for kind `profile`. A profile file that did not load comes back as an error (HTTP 422) that says why. The routes and response types are in the [API reference](../runtime/api.md).
 
 For the full schema of a profile block, see
 [Configuration reference → Profile files](../configuration.md#profile-files--profilesnameyaml).

@@ -6,7 +6,7 @@ For worked recipes (one per recurring datasheet shape), see the [instrument defi
 
 The definition file carries no version field; a `schema_version:` key is rejected like any other unknown root key.
 
-For the full field list of every model below, see the [models reference](../data/models.md#instrumentdefinition). A station role points at a definition with `definition: <id>` (see [Definition and asset](../../concepts/configuration/stations.md#definition-and-asset)); the YAML files are listed in the [configuration reference](../configuration.md#instrument-definition--instrumentsvendormodelyaml).
+For the full field list of every model below, see the [models reference](../data/models.md#instrumentdefinition). A station role points at a definition with `definition: <id>` (see [Definition and asset](../../concepts/configuration/stations.md#definition-and-asset)); the YAML files are listed in the [configuration reference](../configuration.md#instrument-definition--instrumentsidyaml).
 
 ## File shape
 
@@ -455,6 +455,6 @@ Do not put spec data in `#` comments in definition YAML. Anything the page's fie
 - [Tutorial: capabilities](../../tutorial/08-capabilities.md) — introduces the schema in context
 - [Models reference](../data/models.md) — full field list of every model
 - [CLI reference](../cli.md#testerkit-instrument-group) — the `testerkit instrument` commands
-- [Configuration reference](../configuration.md#instrument-definition--instrumentsvendormodelyaml) — the instrument definition among the YAML files
+- [Configuration reference](../configuration.md#instrument-definition--instrumentsidyaml) — the instrument definition among the YAML files
 - [Stations](../../concepts/configuration/stations.md) — how a role uses a definition
 - [How-to: datasheet to test](../../how-to/instruments/datasheet-to-test.md) — authoring a definition from a datasheet
