@@ -907,7 +907,10 @@ def _run_subprocess_mode(
                         no_keyboard=console.owns_keyboard,
                         event_store=scope.event_store,
                     )
-                    console.finish({i: r.outcome for i, r in results.items()})
+                    console.finish(
+                        {i: r.outcome for i, r in results.items()},
+                        {i: r.output_lines for i, r in results.items()},
+                    )
         finally:
             set_active_site_runner(None)
 

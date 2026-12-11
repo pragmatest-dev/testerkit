@@ -10,7 +10,12 @@ from uuid import uuid4
 from rich.console import Console
 
 from testerkit.data.events import DialogAnswer
-from testerkit.execution.site_console import ProgressBoard, PromptDesk, SiteProgress
+from testerkit.execution.site_console import (
+    ProgressBoard,
+    PromptDesk,
+    SiteProgress,
+    failure_section,
+)
 from testerkit.execution.site_runner import SiteResult, SiteRunner
 from testerkit.models.test_config import PromptConfig
 from testerkit.prompts.core import _tty_handler
@@ -157,3 +162,74 @@ class TestWorkerOutputPieces:
         assert lines == ["a.py .F\n", "next\n"]
         assert result.output_lines == ["a.py .F", "next"]
         assert result.outcome == "passed"
+
+
+class TestFailureSection:
+    OUTPUT = [
+        "collected 2 items",
+        "..F",
+        "=================== FAILURES ===================",
+        "___ test_x ___",
+        "E   assert 1 == 2",
+        "=========== short test summary info ===========",
+        "FAILED a.py::test_x - assert 1 == 2",
+        "=========== 1 failed, 1 passed in 0.05s ===========",
+    ]
+
+    def test_runs_from_the_header_through_the_short_summary(self):
+        section = failure_section(self.OUTPUT)
+        assert section[0].endswith("FAILURES ===================")
+        assert section[-1].startswith("FAILED a.py::test_x")
+        assert not any("1 passed" in line for line in section)
+
+    def test_no_failure_header_is_no_section(self):
+        assert failure_section(["..", "=== 2 passed in 0.1s ==="]) == []
+
+    def test_only_failed_sites_print_under_their_name(self):
+        out = io.StringIO()
+        board = ProgressBoard([(0, "left"), (1, "right")], 2, Console(file=out, width=80))
+        board.stop({0: "failed", 1: "passed"})
+        out.seek(0)
+        out.truncate()
+        board.failure_report({0: self.OUTPUT, 1: ["=== FAILURES ===", "x"]})
+        text = out.getvalue()
+        assert text.splitlines()[1] == "left" and "assert 1 == 2" in text
+        assert "right" not in text
+
+
+def test_an_answered_question_is_logged_one_line():
+    dialogs = [_dialog("Site left", "Connect the probe?")]
+    logged: list[str] = []
+
+    def offer(dialog, answer):
+        dialogs.remove(dialog)
+
+    desk = PromptDesk(
+        {"Site left": "left"},
+        lambda: list(dialogs),
+        lambda d, label, is_open: DialogAnswer(confirmed=True),
+        offer,
+        log=logged.append,
+        poll_seconds=0.01,
+    )
+    desk.start()
+    for _ in range(200):
+        if logged:
+            break
+        threading.Event().wait(0.01)
+    desk.stop()
+    assert logged == ["[left] Connect the probe? → Continue"]
+
+
+def test_the_live_block_is_transient_and_the_final_block_stays():
+    out = io.StringIO()
+    console = Console(file=out, width=80, force_terminal=True, color_system=None)
+    board = ProgressBoard([(0, "left")], 2, console)
+    board.start()
+    board.feed(0, "a.py .")
+    board.pause()
+    board.log("[left] Q? → Continue")
+    board.stop({0: "passed"})
+    lines = [line for line in out.getvalue().splitlines() if "left" in line]
+    assert any("Q?" in line for line in lines)
+    assert lines[-1].rstrip().endswith("passed")

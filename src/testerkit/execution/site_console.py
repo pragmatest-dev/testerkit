@@ -1,4 +1,4 @@
-"""What a multi-site run shows at a terminal while its sites run (Y218 (148), (149)).
+"""What a multi-site run shows at a terminal while its sites run (Y218 (148), (149), (151), (152)).
 
 The parent process owns the terminal: it redraws one live row per site (:class:`ProgressBoard`)
 and asks each site's operator question there (:class:`PromptDesk`). Workers have no keyboard.
@@ -39,8 +39,23 @@ _VERBOSE_MARK = {
     "XFAIL": "x",
     "XPASS": "X",
 }
+_SECTION_HEADER = re.compile(r"^=+ (FAILURES|ERRORS) =+$")
+_FINAL_LINE = re.compile(r"^=+ .*\bin \d[\d.:]*s?\b.* =+$")
 _FAIL_MARKS = "FE"
 _FIXED_WIDTH = 30  # columns a row uses besides its name and marks
+
+
+def failure_section(lines: list[str]) -> list[str]:
+    """The part of a pytest run's output from its first ``FAILURES`` / ``ERRORS`` header through
+    the short test summary: everything before the closing ``=== N failed in Xs ===`` line."""
+    clean = [_ANSI.sub("", line).rstrip("\r") for line in lines]
+    start = next((i for i, line in enumerate(clean) if _SECTION_HEADER.match(line)), None)
+    if start is None:
+        return []
+    end = len(clean)
+    while end > start and (not clean[end - 1].strip() or _FINAL_LINE.match(clean[end - 1])):
+        end -= 1
+    return clean[start:end]
 
 
 @dataclass
@@ -109,11 +124,16 @@ class ProgressBoard:
                     refresh_per_second=8,
                     redirect_stdout=False,
                     redirect_stderr=False,
+                    transient=True,  # a stale copy is erased, the block stays at the bottom
                 )
                 self._live.start()
 
+    def log(self, line: str) -> None:
+        """Print one plain line above the block (it stays in the scrollback)."""
+        self._console.print(Text(line))
+
     def pause(self) -> None:
-        """Freeze the block where it is (no-op when it is not drawing)."""
+        """Erase the block so a question can show (no-op when it is not drawing)."""
         with self._lock:
             live, self._live = self._live, None
         if live is not None:
@@ -122,11 +142,26 @@ class ProgressBoard:
     resume = start
 
     def stop(self, outcomes: dict[int, str]) -> None:
-        """Draw the block a last time with each site's outcome and leave it on screen."""
+        """Leave one final block on screen, each row with its site's outcome."""
         with self._lock:
             for index, outcome in outcomes.items():
                 self._rows[index].outcome = outcome
         self.pause()
+        self._console.print(self)
+
+    def failure_report(self, output: dict[int, list[str]]) -> None:
+        """Print each failed site's failure section under its name (Y218 (151)); passing sites
+        print nothing."""
+        with self._lock:
+            failed = [
+                (i, r.name) for i, r in self._rows.items() if r.outcome not in (None, "passed")
+            ]
+        for index, name in failed:
+            section = failure_section(output.get(index, []))
+            if section:
+                self._console.print(Text(f"\n{name}", style="bold red"))
+                for line in section:
+                    self._console.print(Text(line), highlight=False)
 
     def __rich_console__(self, console: Console, options: ConsoleOptions) -> RenderResult:
         with self._lock:
@@ -150,6 +185,16 @@ class ProgressBoard:
         return text
 
 
+def _answer_text(dialog: OpenDialog, answer: DialogAnswer) -> str:
+    if answer.cancelled:
+        return "Cancelled"
+    if dialog.type == "choice" and answer.choice is not None:
+        return (dialog.choices or [])[answer.choice]
+    if dialog.type == "input":
+        return answer.value or ""
+    return "Continue"
+
+
 class PromptDesk:
     """Asks, at the parent's terminal, each site's open question, one at a time, oldest first,
     labelled with the site's name (Y218 (148)). An answer is offered as ``testerkit dialogs
@@ -171,6 +216,7 @@ class PromptDesk:
         *,
         pause: Callable[[], None] = lambda: None,
         resume: Callable[[], None] = lambda: None,
+        log: Callable[[str], None] = lambda line: None,
         poll_seconds: float = 0.1,
     ) -> None:
         self._titles = titles
@@ -179,6 +225,7 @@ class PromptDesk:
         self._offer = offer
         self._pause = pause
         self._resume = resume
+        self._log = log
         self._poll = poll_seconds
         self._asked: set[object] = set()
         self._stopped = threading.Event()
@@ -226,6 +273,8 @@ class PromptDesk:
                 is None
             ):
                 self._offer(dialog, answer)
+                label = self._titles[dialog.title]
+                self._log(f"[{label}] {dialog.message} \u2192 {_answer_text(dialog, answer)}")
         if paused:
             self._resume()
 
@@ -288,17 +337,20 @@ class SiteConsole:
                 lambda dialog, answer: offer_answer(self._store, dialog, answer),
                 pause=self.board.pause if self.board else lambda: None,
                 resume=self.board.resume if self.board else lambda: None,
+                log=self.board.log if self.board else print,
             )
             self._desk.start()
         return self
 
-    def finish(self, outcomes: dict[int, str]) -> None:
-        """The sites are done: draw each row a last time with its outcome."""
+    def finish(self, outcomes: dict[int, str], output: dict[int, list[str]] | None = None) -> None:
+        """The sites are done: leave the final block with each row's outcome, then each failed
+        site's failure section from its *output* lines."""
         if self._desk is not None:
             self._desk.stop()
             self._desk = None
         if self.board is not None:
             self.board.stop(outcomes)
+            self.board.failure_report(output or {})
 
     def __exit__(self, *_: object) -> None:
         if self._desk is not None:
