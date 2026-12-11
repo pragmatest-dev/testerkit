@@ -10,15 +10,12 @@ Tools:
 
 import json
 import logging
-import os
-import threading
 from collections.abc import Callable
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any, Literal, cast
 from uuid import UUID
 
-from click.testing import CliRunner
 from pydantic import TypeAdapter, ValidationError
 
 from testerkit.api.config_lists import (
@@ -51,7 +48,7 @@ from testerkit.api.responses import (
 from testerkit.api.run_status import status_of_run
 from testerkit.api.runner import get_runner, served_project_root
 from testerkit.cli.docs_cmd import docs_page_text
-from testerkit.cli.validate import validate as validate_command
+from testerkit.cli.validate import validate_project
 from testerkit.config_errors import ConfigError, did_you_mean
 from testerkit.data.channels.models import (
     ChannelDescriptor,
@@ -78,6 +75,7 @@ from testerkit.models.config_problem import (
     is_problem,
     problem,
 )
+from testerkit.models.project import ProfileConfig
 from testerkit.store import (
     check_asset_save,
     copy_instrument_template,
@@ -89,6 +87,7 @@ from testerkit.store import (
     id_key_error,
     list_stations,
     save_asset,
+    save_profile,
 )
 from testerkit.utils.enum_meta import lookup_enum as _lookup_enum_fn
 from testerkit.utils.enum_meta import render_enum_reference as _render_enum_reference_fn
@@ -296,11 +295,8 @@ def _new_instrument(template: str, name: str | None, project: str) -> dict[str, 
     return {"success": True, "path": target.relative_to(root).as_posix(), "template": template}
 
 
-_VALIDATE_LOCK = threading.Lock()
-
-
 def _validate_path(path: str, project: str) -> dict[str, Any]:
-    """What ``testerkit validate --json`` returns for *path*, run from the project root.
+    """What ``testerkit validate --json`` returns for *path*, checked against the project root.
 
     ``{"files": [{"file", "status", "errors"}], "passed": n, "failed": n}``.
     """
@@ -310,18 +306,10 @@ def _validate_path(path: str, project: str) -> dict[str, Any]:
         return problem(422, "Path must be within project directory")
     if not target.exists():
         return problem(404, f"File not found: {path}")
-    # The command reads the project from the working directory, so it runs from there.
-    with _VALIDATE_LOCK:
-        before = Path.cwd()
-        os.chdir(root)
-        try:
-            result = CliRunner().invoke(validate_command, [str(target), "--json"])
-        finally:
-            os.chdir(before)
-    try:
-        return json.loads(result.stdout)
-    except ValueError:
-        return problem(500, f"validate produced no report: {result.output.strip()}")
+    report = validate_project(root, [target])
+    return report.model_dump(
+        mode="json", exclude_none=True, exclude={"files": {"__all__": {"previews"}}}
+    )
 
 
 # =============================================================================
@@ -422,6 +410,7 @@ SAVEABLE_TYPES = [
     "fixture",
     "instrument",
     "asset",
+    "profile",
     "test",
 ]
 
@@ -623,7 +612,8 @@ def _validate_against_schema(
             return [((), str(exc))]
 
     try:
-        model.model_validate({"id": entity_id} | content)
+        # A profile has no ``id`` field: its file name is its name.
+        model.model_validate(content if entity_type == "profile" else {"id": entity_id} | content)
         return []
     except ValidationError as e:
         return [(tuple(str(loc) for loc in err["loc"]), err["msg"]) for err in e.errors()]
@@ -705,6 +695,11 @@ def _save_entity(
         return _save_generic_yaml(
             InstrumentDefinition, save_catalog_entry, "instruments", id, content, project
         )
+
+    if entity_type == "profile":
+        profile = ProfileConfig.model_validate(content)
+        path = save_profile(id, profile, project_root=get_project_root(project))
+        return {"success": True, "id": id, "path": str(path)}
 
     if entity_type == "asset":
         asset = AssetFile.model_validate({"id": id} | content).root
@@ -1703,7 +1698,6 @@ def channels_liveness_query(
     freshness window — there is no universal "live" without a rate expectation,
     so a channel with no sample within it reads ``open_stale``, not ``live``.
     """
-    import json
 
     from testerkit.data.channels.client import channel_query_client
     from testerkit.data.event_store import EventStore

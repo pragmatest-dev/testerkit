@@ -212,14 +212,14 @@ testerkit_project(action="new", type="instrument", id="bench_dmm",
 testerkit_project(action="validate", path="instruments/bench_dmm.yaml", project=project)
 ```
 
-`new` takes only `type="instrument"`; `id` is the new definition's name (default: the template's id), and a name that is already taken is a 422 problem object. `validate` returns `{"files": [{"file", "status", "errors"}], "passed", "failed"}` with file names relative to the project. `read` of a `docs:` page is also served by `GET /api/read`. `new` and `validate` have no HTTP route yet.
+`new` takes only `type="instrument"`; `id` is the new definition's name (default: the template's id), and a name that is already taken is a 422 problem object. `validate` returns `{"files": [{"file", "status", "errors"}], "passed", "failed"}` with file names relative to the project. `read` of a `docs:` page is also served by `GET /api/read`. `new` is `POST /api/new/instrument` (body `template`, optional `id`, optional `project`) and `validate` is `GET /api/validate?path=...`.
 
 **Entity types depend on the action:**
 
 - `list` / `get` accept: `station`, `part`, `sequence`, `fixture`, `instrument`, `asset`, `profile`, `run`
-- `save` accepts: `station`, `part`, `sequence`, `fixture`, `instrument`, `asset`, `test`
+- `save` accepts: `station`, `part`, `sequence`, `fixture`, `instrument`, `asset`, `profile`, `test`
 
-`test` is save-only; `run` and `profile` are read-only (a profile is a file you write under `profiles/`). `list` of `profile` takes optional `test_phase` and `sequence` filters. `project` is not a type — it's the path argument every other call passes.
+`test` is save-only; `run` is read-only. A saved `profile`'s `content` has no `id`: the id is its file name under `profiles/`. `list` of `profile` takes optional `test_phase` and `sequence` filters. `project` is not a type — it's the path argument every other call passes.
 
 #### Saving test code with `action="save", type="test"`
 

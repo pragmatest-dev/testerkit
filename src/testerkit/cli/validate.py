@@ -4,15 +4,19 @@ from __future__ import annotations
 
 import json
 import sys
+from collections.abc import Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Literal
 
 import click
+from pydantic import BaseModel, Field
 
 from testerkit.cli.root import main
 from testerkit.config_errors import ConfigError, with_file
 from testerkit.execution.profile_steps import skip_effects
 from testerkit.execution.sequence import load_called
+from testerkit.models.names_and_units import reset_project_root, set_project_root
+from testerkit.schema_export import FileType
 
 if TYPE_CHECKING:
     from testerkit.models.part import PartDefinition
@@ -59,6 +63,69 @@ def validate(paths, file_type, as_json):
         testerkit validate sequences/
         testerkit validate
     """
+    report = validate_project(Path.cwd(), [Path(p) for p in paths], file_type)
+    if as_json and (report.files or report.not_checked):
+        click.echo(
+            report.model_dump_json(
+                indent=2, exclude_none=True, exclude={"files": {"__all__": {"previews"}}}
+            )
+        )
+    elif as_json:
+        click.echo(json.dumps({"files": [], "passed": 0, "failed": 0}))
+    elif not report.files:
+        click.echo("No YAML files found.")
+    else:
+        for result in report.files:
+            if result.status == "OK":
+                click.echo(click.style(f"{result.file} OK", fg="green"))
+                for line in result.previews:
+                    click.echo(f"  {line}")
+            else:
+                click.echo(click.style(f"{result.file} FAIL", fg="red"))
+                for err in result.errors:
+                    click.echo(err)
+        if report.not_checked:
+            click.echo(report.not_checked)
+        click.echo(f"\n{report.passed} passed, {report.failed} failed")
+    if report.failed:
+        raise SystemExit(1)
+
+
+class FileResult(BaseModel):
+    """One validated file: ``status`` is ``OK`` or ``FAIL``; ``previews`` are the run-time notes."""
+
+    file: str
+    status: Literal["OK", "FAIL"]
+    errors: list[str] = Field(default_factory=list)
+    previews: list[str] = Field(default_factory=list)
+
+
+class ValidationReport(BaseModel):
+    """What ``testerkit validate --json`` prints; ``not_checked`` says why the rest was skipped."""
+
+    files: list[FileResult] = Field(default_factory=list)
+    passed: int = 0
+    failed: int = 0
+    not_checked: str | None = Field(default=None)
+
+
+def validate_project(
+    root: Path, paths: Sequence[Path] = (), file_type: FileType | None = None
+) -> ValidationReport:
+    """Validate *paths* (relative ones against *root*), or the project's standard folders.
+
+    The project is *root*: nothing reads or changes the working directory.
+    """
+    token = set_project_root(root)
+    try:
+        return _validate_project(root, paths, file_type)
+    finally:
+        reset_project_root(token)
+
+
+def _validate_project(
+    root: Path, paths: Sequence[Path], file_type: FileType | None
+) -> ValidationReport:
     from testerkit.execution.profile_steps import check_discovered_steps, check_profile
     from testerkit.execution.sequence import check_sequence
     from testerkit.pytest_plugin.step_code import code_layers, import_step_test
@@ -75,11 +142,10 @@ def validate(paths, file_type, as_json):
     )
     from testerkit.validation import validate_yaml
 
-    root = Path.cwd()
     files: list[Path] = []
+    paths = [root / p for p in paths]  # an absolute path stays itself
     if paths:
         for p in paths:
-            p = Path(p)
             if p.is_dir():
                 files.extend(definition_files(p, project_root=root))
             else:
@@ -104,21 +170,22 @@ def validate(paths, file_type, as_json):
     # shipped definition. A project file that does not load is reported on
     # ``testerkit.yaml`` alone: the scans read its units and names, so they wait.
     project_errors: dict[Path, list[str]] = {}
-    scanning = not paths or any(Path(p).is_dir() for p in paths)
+    scanning = not paths or any(p.is_dir() for p in paths)
     project_yaml = root / "testerkit.yaml"
     project_problem = _project_problem(root)
     if project_problem is not None:
         # Nothing else is checked: the scans and every file's checks read ``testerkit.yaml``.
-        json_results: list[dict[str, Any]] = []
-        _report_failure(_relative(project_yaml), [project_problem], as_json, json_results)
-        _report_summary(
-            json_results,
-            0,
-            1,
-            as_json,
+        return ValidationReport(
+            files=[
+                FileResult(
+                    file=str(_relative(project_yaml, root)),
+                    status="FAIL",
+                    errors=[project_problem],
+                )
+            ],
+            failed=1,
             not_checked="fix testerkit.yaml first; other files were not checked",
         )
-        raise SystemExit(1)
     if scanning:
         try:
             for scan in (
@@ -149,24 +216,17 @@ def validate(paths, file_type, as_json):
     stations = _selectable_stations(root)
     templates = _station_template_files(root)
 
-    if not files:
-        if as_json:
-            click.echo(json.dumps({"files": [], "passed": 0, "failed": 0}))
-        else:
-            click.echo("No YAML files found.")
-        return
-
-    passed = 0
-    failed = 0
-    json_results = []
+    report = ValidationReport()
 
     for f in files:
-        rel = _relative(f)
+        rel = _relative(f, root)
         # An error that opens with another file's path is that file's to report.
         errors = [
-            err for err in validate_yaml(f, file_type=file_type) if not _belongs_elsewhere(err, f)
+            err
+            for err in validate_yaml(f, file_type=file_type, project_root=root)
+            if not _belongs_elsewhere(err, f)
         ]
-        kind = file_type or detect_file_type(f)
+        kind = file_type or detect_file_type(f, project_root=root)
         previews: list[str] = []
         if not errors and kind == "sequence":
             try:
@@ -214,21 +274,17 @@ def validate(paths, file_type, as_json):
             errors = [
                 err for err in project_errors.get(f.resolve(), []) if not _belongs_elsewhere(err, f)
             ]
+        status: Literal["OK", "FAIL"] = "FAIL" if errors else "OK"
+        report.files.append(
+            FileResult(
+                file=str(rel), status=status, errors=errors, previews=[] if errors else previews
+            )
+        )
         if errors:
-            _report_failure(rel, errors, as_json, json_results)
-            failed += 1
+            report.failed += 1
         else:
-            if as_json:
-                json_results.append({"file": str(rel), "status": "OK", "errors": []})
-            else:
-                click.echo(click.style(f"{rel} OK", fg="green"))
-                for line in previews:
-                    click.echo(f"  {line}")
-            passed += 1
-
-    _report_summary(json_results, passed, failed, as_json)
-    if failed:
-        raise SystemExit(1)
+            report.passed += 1
+    return report
 
 
 def _skip_lines(
@@ -242,40 +298,9 @@ def _skip_lines(
     ]
 
 
-def _relative(path: Path) -> Path:
-    """*path* relative to the working directory when it is inside it."""
-    return path.relative_to(Path.cwd()) if path.is_relative_to(Path.cwd()) else path
-
-
-def _report_failure(
-    rel: Path, errors: list[str], as_json: bool, json_results: list[dict[str, Any]]
-) -> None:
-    """Report one file that failed: collected for ``--json``, printed otherwise."""
-    if as_json:
-        json_results.append({"file": str(rel), "status": "FAIL", "errors": errors})
-    else:
-        click.echo(click.style(f"{rel} FAIL", fg="red"))
-        for err in errors:
-            click.echo(err)
-
-
-def _report_summary(
-    json_results: list[dict[str, Any]],
-    passed: int,
-    failed: int,
-    as_json: bool,
-    not_checked: str | None = None,
-) -> None:
-    """The closing report; ``not_checked`` says why the rest of the project was not checked."""
-    if as_json:
-        data: dict[str, Any] = {"files": json_results, "passed": passed, "failed": failed}
-        if not_checked:
-            data["not_checked"] = not_checked
-        click.echo(json.dumps(data, indent=2))
-    else:
-        if not_checked:
-            click.echo(not_checked)
-        click.echo(f"\n{passed} passed, {failed} failed")
+def _relative(path: Path, root: Path) -> Path:
+    """*path* relative to the project root when it is inside it."""
+    return path.relative_to(root) if path.is_relative_to(root) else path
 
 
 def _project_problem(root: Path) -> str | None:

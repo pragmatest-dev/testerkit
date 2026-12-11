@@ -314,7 +314,7 @@ Read testerkit_project(action="read", path="docs:how-to/execution/profiles") and
 </step>
 
 <step id="6.2">
-testerkit_project(action="save") has no `profile` type yet. Hand the profile YAML to the user to place in `profiles/`, or write the file with your own file tools if your client has them, then check it: testerkit_project(action="validate", path="profiles/<name>.yaml", project=project_root).
+Show the user the profile you propose, and on approval save it: testerkit_project(action="save", type="profile", id="<name>", content={...}, project=project_root). `content` is the profile's fields (no `id`; the file name is the name). Then check it: testerkit_project(action="validate", path="profiles/<name>.yaml", project=project_root).
 </step>
 
 <checkpoint phase="6">

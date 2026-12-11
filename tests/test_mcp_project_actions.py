@@ -176,3 +176,63 @@ def test_the_http_read_route_serves_a_docs_page_too() -> None:
     assert reply.json() == mcp_tools.testerkit_tool(
         action="read", path="docs:how-to/execution/sequences"
     )
+
+
+def test_profile_saves_through_the_store_and_validates(project: str) -> None:
+    saved = mcp_tools.testerkit_tool(
+        action="save",
+        type="profile",
+        id="bench",
+        content={"test_phase": "development"},
+        project=project,
+    )
+    bad = mcp_tools.testerkit_tool(
+        action="save", type="profile", id="oops", content={"id": "x"}, project=project
+    )
+
+    assert saved["success"] is True and saved["id"] == "bench"
+    assert (Path(project) / "profiles" / "bench.yaml").is_file()
+    assert bad["status"] == 422
+    assert not (Path(project) / "profiles" / "oops.yaml").exists()
+    report = mcp_tools.testerkit_tool(
+        action="validate", path="profiles/bench.yaml", project=project
+    )
+    assert report["passed"] == 1
+
+
+def test_validate_never_changes_the_working_directory(
+    project: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(_path: object) -> None:
+        raise AssertionError("validate changed the working directory")
+
+    monkeypatch.setattr("os.chdir", refuse)
+    mcp_tools.testerkit_tool(
+        action="new", type="instrument", id="d1", template="generic_dmm", project=project
+    )
+
+    report = mcp_tools.testerkit_tool(
+        action="validate", path="instruments/d1.yaml", project=project
+    )
+
+    assert report["passed"] == 1
+
+
+def test_the_http_new_and_validate_routes_match_the_actions(project: str) -> None:
+    app = FastAPI()
+    app.include_router(create_api_router())
+    client = TestClient(app)
+
+    made = client.post(
+        "/api/new/instrument", json={"template": "generic_dmm", "id": "h1", "project": project}
+    )
+    checked = client.get(
+        "/api/validate", params={"path": "instruments/h1.yaml", "project": project}
+    )
+    missing = client.get(
+        "/api/validate", params={"path": "instruments/none.yaml", "project": project}
+    )
+
+    assert made.status_code == 200 and made.json()["path"] == "instruments/h1.yaml"
+    assert checked.status_code == 200 and checked.json()["passed"] == 1
+    assert missing.status_code == 404

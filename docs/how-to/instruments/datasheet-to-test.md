@@ -106,7 +106,7 @@ Claude shows you the results, with measurements as rows and a pass or fail per j
 
 ### Rung 5 (optional): profiles
 
-Claude shows the [profile](../execution/profiles.md) shape from the shipped docs (`testerkit_project(action="read", path="docs:how-to/execution/profiles")`). `testerkit_project(action="save")` has no profile type, so Claude hands you the YAML to place in `profiles/` (or writes it with its own file tools), then validates it with `testerkit_project(action="validate", path="profiles/<name>.yaml")`.
+Claude shows the [profile](../execution/profiles.md) shape from the shipped docs (`testerkit_project(action="read", path="docs:how-to/execution/profiles")`). On your approval it saves the profile with `testerkit_project(action="save", type="profile", ...)`, then validates it with `testerkit_project(action="validate", path="profiles/<name>.yaml")`.
 
 ## What's saved to your project
 

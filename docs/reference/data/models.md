@@ -1395,6 +1395,16 @@ Request body for responding to a dialog.
 | `cancelled` | `bool` | `False` |
 | `answered_by` | `Literal['operator', 'agent']` | `'operator'` |
 
+#### `NewRequest`
+
+Request body for creating an entity from a template via ``POST /new/{entity_type}``.
+
+| Field | Type | Default |
+|---|---|---|
+| `template` | `str` | *required* |
+| `id` | `str \| None` | `None` |
+| `project` | `str \| None` | `None` |
+
 #### `SaveRequest`
 
 Request body for saving an entity via the unified save endpoint.

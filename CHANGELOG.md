@@ -15,6 +15,10 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 - `testerkit_project` MCP actions `new` (copy a shipped generic instrument definition to
   `instruments/<id>.yaml`), `validate` (what `testerkit validate --json` returns) and
   `read path="docs:<page>"` (what `testerkit docs show` prints) (Y218 (150), (153)).
+- `testerkit_project` `save` takes `type="profile"` (Y218 (157)); `new` and `validate` have HTTP
+  routes, `POST /api/new/{entity_type}` and `GET /api/validate`. `validate` takes the project root
+  explicitly and no longer changes the working directory; `testerkit validate --json` and the
+  action share one function.
 - A multi-site run at a terminal (Y218 (148), (149)): the parent redraws one live row per site
   (name, a mark per finished test, done/total, failed count; built with Rich, now a dependency)
   and asks each site's operator question at its keyboard, labelled `[left] ...`, one at a time,

@@ -17,6 +17,7 @@ def validate_yaml(
     *,
     file_type: FileType | None = None,
     catalog_dir: Path | None = None,
+    project_root: Path | None = None,
 ) -> list[str]:
     """Validate a single YAML file against its TesterKit schema.
 
@@ -25,11 +26,12 @@ def validate_yaml(
         file_type: Explicit type to validate as. If None, auto-detects
             from the file's folder.
         catalog_dir: Root catalog directory (needed for catalog inheritance).
+        project_root: The project the file belongs to (default: the working directory).
 
     Returns:
         List of error strings (empty means valid).
     """
-    resolved_type = file_type or detect_file_type(path)
+    resolved_type = file_type or detect_file_type(path, project_root=project_root)
 
     if resolved_type is None:
         if not path.exists():

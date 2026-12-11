@@ -85,6 +85,16 @@ class DialogRespondRequest(BaseModel):
     answered_by: Literal["operator", "agent"] = "operator"
 
 
+class NewRequest(BaseModel):
+    """Request body for creating an entity from a template via ``POST /new/{entity_type}``."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    template: str
+    id: str | None = None
+    project: str | None = None
+
+
 class SaveRequest(BaseModel):
     """Request body for saving an entity via the unified save endpoint."""
 

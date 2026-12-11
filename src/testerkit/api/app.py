@@ -41,6 +41,7 @@ from testerkit.api.config_lists import (
 from testerkit.api.dialogs.routes import dialog_router
 from testerkit.api.models import (
     LaunchRequest,
+    NewRequest,
     RunStatus,
     SaveRequest,
 )
@@ -1367,6 +1368,34 @@ def create_api_router() -> APIRouter:
 
         result = testerkit_tool(action="read", path=path, project=project)
         return _tool_reply(result)
+
+    @router.post("/new/{entity_type}", response_model=GenericObjectResponse)
+    def new_entity(entity_type: str, request: NewRequest):
+        """Create an entity from a shipped template (an instrument definition).
+
+        HTTP equivalent of testerkit_project(action='new', ...) MCP tool action.
+        """
+        from testerkit.mcp.tools import testerkit_tool
+
+        return _tool_reply(
+            testerkit_tool(
+                action="new",
+                type=entity_type,
+                id=request.id,
+                template=request.template,
+                project=request.project,
+            )
+        )
+
+    @router.get("/validate", response_model=GenericObjectResponse)
+    def validate_file(path: str, project: str | None = None):
+        """Validate a project file or folder, as ``testerkit validate --json`` does.
+
+        HTTP equivalent of testerkit_project(action='validate', ...) MCP tool action.
+        """
+        from testerkit.mcp.tools import testerkit_tool
+
+        return _tool_reply(testerkit_tool(action="validate", path=path, project=project))
 
     @router.get("/enum/{abbrev}", response_model=GenericObjectResponse)
     def lookup_enum(abbrev: str):

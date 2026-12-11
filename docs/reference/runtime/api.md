@@ -240,6 +240,8 @@ Every route is mounted under the `/api/` prefix. Field shapes for request / resp
 | `GET` | `/api/profiles/{profile_id}` | `ProfileDetail` | Get a profile by id, with its sequence's steps resolved. |
 | `GET` | `/api/assets` | `AssetsResponse` | List asset records (physical copies of instruments, fixtures, stations) and those that did not load. |
 | `GET` | `/api/assets/{asset_id}` | `AssetRow` | Get an asset by file name, or by serial number when only one asset has it. |
+| `POST` | `/api/new/{entity_type}` | `GenericObjectResponse` | Create an entity from a shipped template (an instrument definition). |
+| `GET` | `/api/validate` | `GenericObjectResponse` | Validate a project file or folder, as ``testerkit validate --json`` does. |
 <!-- GENERATED:api-http-routes:end -->
 
 ### Response format
