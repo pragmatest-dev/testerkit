@@ -10,6 +10,8 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-11
+
 ### Added
 
 - `testerkit_project` MCP actions `new` (copy a shipped generic instrument definition to
@@ -1466,7 +1468,8 @@ Initial public release on PyPI as `testerkit`.
   transports (`s3`, `gcs`, `azure`, `sftp`), and integrations (`pymeasure`,
   `ni`, `lxi`, `grafana`, `pdf`, `sbom`)
 
-[Unreleased]: https://github.com/pragmatest-dev/testerkit/compare/v0.5.1...HEAD
+[Unreleased]: https://github.com/pragmatest-dev/testerkit/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/pragmatest-dev/testerkit/compare/v0.6.0...v0.7.0
 [0.5.1]: https://github.com/pragmatest-dev/testerkit/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/pragmatest-dev/testerkit/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/pragmatest-dev/testerkit/compare/v0.3.1...v0.4.0
