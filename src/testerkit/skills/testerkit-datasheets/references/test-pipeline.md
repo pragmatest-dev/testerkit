@@ -31,6 +31,7 @@ This is a collaborative workflow — the user approves at every gate. After rung
 - Pass project= to ALL MCP calls after init.
 - Every step below is an MCP tool call. Read a schema with testerkit_schema before saving YAML of that kind.
 - Part characteristics use the full Capability schema (signals, conditions, controls, attributes). Read it with testerkit_project(action="read", path="docs:reference/instruments/schema").
+- When `validate` reports a file with status `FAIL`, show the user its errors, fix the file and validate again before moving to the next step.
 - A sequence is written only at rung 2. Instrument matching (testerkit_match) runs only once definitions exist, at rung 4.
 </rules>
 
@@ -116,31 +117,7 @@ Read the pattern: testerkit_project(action="read", path="template:test", project
 </step>
 
 <step id="2.2">
-Save mock instrument fixtures for the roles the test uses (examples/03-inline-limits does the same), replacing the scaffold's `tests/conftest.py`:
-
-```python
-testerkit_project(action="save", type="test", id="tests/conftest.py", content={"code": """
-from unittest.mock import MagicMock
-
-import pytest
-
-
-@pytest.fixture
-def dmm() -> MagicMock:
-    inst = MagicMock()
-    inst.measure_dc_voltage.return_value = 3.3
-    return inst
-
-
-@pytest.fixture
-def psu() -> MagicMock:
-    inst = MagicMock()
-    inst.measure_voltage.return_value = 5.0
-    return inst
-"""}, project=project_root)
-```
-
-Use the roles and return values that fit this part's datasheet.
+Draft mock instrument fixtures for the roles the test uses (examples/03-inline-limits does the same). The draft replaces the scaffold's `tests/conftest.py` and is saved after gate 2, in step 2.5. Use the roles and return values that fit this part's datasheet.
 </step>
 
 <step id="2.3">
@@ -168,7 +145,7 @@ Notes for good generation:
 </step>
 
 <step id="2.4">
-Draft `tests/test_<part>.py` as the `content` of a save. Show the files for review.
+Draft `tests/test_<part>.py` as the `content` of a save. Show it and the step 2.2 fixtures for review.
 </step>
 
 <gate id="2">
@@ -178,7 +155,31 @@ Emit: <gate-result phase="2" action="approved|revised" />
 </gate>
 
 <step id="2.5">
-Save with testerkit_project(action="save", type="test", id="tests/test_<part>.py", content={"code": "..."}, project=project_root).
+Save the fixtures, replacing the scaffold's `tests/conftest.py`, then the test:
+
+```python
+testerkit_project(action="save", type="test", id="tests/conftest.py", content={"code": """
+from unittest.mock import MagicMock
+
+import pytest
+
+
+@pytest.fixture
+def dmm() -> MagicMock:
+    inst = MagicMock()
+    inst.measure_dc_voltage.return_value = 3.3
+    return inst
+
+
+@pytest.fixture
+def psu() -> MagicMock:
+    inst = MagicMock()
+    inst.measure_voltage.return_value = 5.0
+    return inst
+"""}, project=project_root)
+```
+
+testerkit_project(action="save", type="test", id="tests/test_<part>.py", content={"code": "..."}, project=project_root).
 </step>
 
 <step id="2.6">
