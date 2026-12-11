@@ -7,7 +7,7 @@ description: Quickly create an instrument definition from Claude's knowledge of 
 
 <overview>
 Create a basic instrument definition for a known instrument using Claude's existing knowledge.
-This is a FAST path for common instruments - no PDF parsing, no multi-phase extraction.
+This path needs no PDF parsing and no multi-phase extraction; use it for common instruments.
 
 Use this when:
 - Discovered an instrument with no definition in the project's `instruments/` folder
@@ -66,13 +66,13 @@ Check the project does not already define this instrument: call `testerkit_proje
 <step id="2.1">
 TesterKit ships six generic definitions as templates, one per type: DMM (`generic_dmm`), PSU (`generic_psu`), oscilloscope (`generic_oscilloscope`), electronic load (`generic_eload`), function generator (`generic_fgen`) and SMU (`generic_smu`). The template ids use short forms; the `type:` value you write in step 2.2 must use the full canonical name (`electronic_load`, `function_generator`).
 
-You do not need a template to write the quick entry: the YAML in step 2.2 is complete on its own, and a template is not read during a run. To see a template's shape first, read the shipped file or copy it with:
+You do not need a template to write the quick entry: the YAML in step 2.2 is complete on its own, and a template is not read during a run. To see a template's shape first, read the shipped file. Copy it only after the user approves the draft in step 2.3, because the call writes the file immediately:
 
 ```python
 testerkit_project(action="new", type="instrument", id="<NAME>", template="<template id>", project=project)
 ```
 
-(the CLI equivalent is `testerkit instrument new [NAME] --from <template id>`). This call writes the file immediately, to `instruments/<NAME>.yaml` (`NAME` defaults to the template id; it takes letters, digits, `_` and `-` only). That file is a separate definition from the one you save in Phase 3 (`instruments/{manufacturer}_{model}.yaml`): the copy has an empty `model:` and stays in `instruments/` until someone deletes it. Only copy a template with the user's agreement, and give a `NAME` that differs from the Phase 3 id (`{manufacturer}_{model}`): two files with the same id break the instrument list.
+(the CLI equivalent is `testerkit instrument new [NAME] --from <template id>`). This call writes the file immediately, to `instruments/<NAME>.yaml` (`NAME` defaults to the template id; it takes letters, digits, `_` and `-` only). That file is a separate definition from the one you save in Phase 3 (`instruments/{manufacturer}_{model}.yaml`): the copy has an empty `model:` and stays in `instruments/` until the user deletes it. Only copy a template with the user's agreement, and give a `NAME` that differs from the Phase 3 id (`{manufacturer}_{model}`): two files with the same id break the instrument list.
 
 If the command fails with "the instrument definition already exists", `instruments/<NAME>.yaml` is already there: pass a different `NAME`, or use the existing file. The command never overwrites.
 
@@ -108,7 +108,7 @@ Key rules for quick entries:
 - `type` is a canonical instrument type name (the six above, or another name from the `InstrumentType` list; `type` is advisory, so an unknown name such as `lcr` loads as written with no warning — check the spelling against the list); a synonym such as `scope` or `power_supply` loads with a warning and is stored under the canonical name, so write the canonical name
 - Do not write `scaffold: true` or `id:`; both are load errors (the file name is the id)
 - Optional provenance keys: `datasheet:` (path or URL, set only when the definition was checked against a datasheet) and `revision:` (the datasheet or hardware revision the definition describes)
-- Ranges should be CONSERVATIVE (understate rather than overstate)
+- Ranges should be conservative (understate rather than overstate)
 - Channel count should match your knowledge of the model
 </step>
 

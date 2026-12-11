@@ -19,7 +19,7 @@ Then it offers each of these, optional and in order:
 4. for real hardware: a station and instrument definitions (examples/06-station-instruments)
 5. profiles (examples/07-profiles)
 
-This is a COLLABORATIVE workflow — the user approves at every gate. After rung 1 and after each offered rung, ask whether to continue to the next one or stop.
+This is a collaborative workflow — the user approves at every gate. After rung 1 and after each offered rung, ask whether to continue to the next one or stop.
 </overview>
 
 <rules>
@@ -168,7 +168,7 @@ Notes for good generation:
 </step>
 
 <step id="2.4">
-Save with testerkit_project(action="save", type="test", id="tests/test_<part>.py", content={"code": "..."}, project=project_root). Show the files for review.
+Draft `tests/test_<part>.py` as the `content` of a save. Show the files for review.
 </step>
 
 <gate id="2">
@@ -178,6 +178,10 @@ Emit: <gate-result phase="2" action="approved|revised" />
 </gate>
 
 <step id="2.5">
+Save with testerkit_project(action="save", type="test", id="tests/test_<part>.py", content={"code": "..."}, project=project_root).
+</step>
+
+<step id="2.6">
 Run it on the mock instruments: testerkit_run(project=project_root, test_path="tests/test_<part>.py", uut_serial_number="TEST001"), poll testerkit_run_status(run_id=...), then show the results table and suggest next steps. The fixtures from step 2.2 are mocks, so no hardware is needed.
 </step>
 
@@ -213,7 +217,7 @@ A `@pytest.mark.parametrize` on the step's test is honoured; a step that states 
 </step>
 
 <step id="3.2">
-testerkit_schema(yaml_type="sequence"), then testerkit_project(action="save", type="sequence", id="<part>", content={...}, project=project_root). Check it: testerkit_project(action="validate", path="sequences/<part>.yaml", project=project_root). Validation does not check the test's fixtures or arguments; running does.
+testerkit_schema(yaml_type="sequence"). Draft the sequence (`content={...}`) from the schema.
 </step>
 
 <gate id="3">
@@ -223,6 +227,10 @@ Emit: <gate-result phase="3" action="approved|revised" />
 </gate>
 
 <step id="3.3">
+Save it: testerkit_project(action="save", type="sequence", id="<part>", content={...}, project=project_root). Check it: testerkit_project(action="validate", path="sequences/<part>.yaml", project=project_root). Validation does not check the test's fixtures or arguments; running does.
+</step>
+
+<step id="3.4">
 Run it: testerkit_run(project=project_root, sequence="<part>", uut_serial_number="TEST001"), poll testerkit_run_status(run_id=...), show results. Then ask whether to continue to the next rung.
 </step>
 
@@ -236,10 +244,6 @@ Goal: save the datasheet's characteristics as a part spec so limits can bind to 
 
 <step id="4.1">
 testerkit_schema(yaml_type="part"). Show the draft spec (YAML preview) built from the phase 1 extraction. Highlight any uncertainties or missing fields. Characteristics use the Capability schema — the same four dicts (signals, conditions, controls, attributes) and SpecBand matching as instrument definitions.
-</step>
-
-<step id="4.2">
-Save with testerkit_project(action="save", type="part", id="<part_id>", content={...}, project=project_root) — the schema is validated server-side.
 </step>
 
 <step id="4.3">
@@ -256,6 +260,10 @@ Do NOT proceed until the user responds.
 Emit: <gate-result phase="4" action="approved|revised" />
 </gate>
 
+<step id="4.4">
+Save with testerkit_project(action="save", type="part", id="<part_id>", content={...}, project=project_root) — the schema is validated server-side.
+</step>
+
 </phase>
 
 ---
@@ -265,7 +273,7 @@ Emit: <gate-result phase="4" action="approved|revised" />
 Goal: for real hardware, define the instruments and the station that holds them. Instrument matching and quick entry for a missing instrument happen here.
 
 <step id="5.1">
-Consider passive components first: not every UUT pin needs a programmable instrument. A power resistor or voltage divider may suffice for fixed operating points. Recommend programmable instruments only when the test needs dynamic control.
+Consider passive components first: not every UUT pin needs a programmable instrument. A power resistor or voltage divider suffices for fixed operating points. Recommend programmable instruments only when the test needs dynamic control.
 </step>
 
 <step id="5.2">
@@ -288,7 +296,7 @@ With definitions in the project, testerkit_match(part_definition="<part_id>", pr
 </step>
 
 <step id="5.5">
-testerkit_schema(yaml_type="station"). Build the station with each role's `definition:` naming an instrument id, a `resource_name` for real hardware, or `mock: true` with `mock_config` keys that are method names (e.g. measure_voltage, measure_current). Show it for approval, then save with testerkit_project(action="save", type="station", id="<station_id>", content={...}, project=project_root). The instrument fixtures are registered from the station's `instruments:` roles; tests take role names (`dmm`, `psu`) as arguments, so remove the mock fixtures from `tests/conftest.py` (step 2.2) once the station provides them.
+testerkit_schema(yaml_type="station"). Build the station with each role's `definition:` naming an instrument id, a `resource_name` for real hardware, or `mock: true` with `mock_config` keys that are method names (e.g. measure_voltage, measure_current). Show it for approval.
 </step>
 
 <gate id="5">
@@ -298,6 +306,10 @@ Emit: <gate-result phase="5" action="approved|revised" />
 </gate>
 
 <step id="5.6">
+Save with testerkit_project(action="save", type="station", id="<station_id>", content={...}, project=project_root). The instrument fixtures are registered from the station's `instruments:` roles; tests take role names (`dmm`, `psu`) as arguments, so remove the mock fixtures from `tests/conftest.py` (step 2.2) once the station provides them.
+</step>
+
+<step id="5.7">
 Confirm run parameters with the user, then testerkit_run(project=project_root, test_path=... or sequence=..., station_definition="<station_id>", uut_serial_number="SERIAL"). Poll testerkit_run_status(run_id=...), then read the stored run with testerkit_runs. With neither `test_path` nor `sequence` the project's `default_sequence` runs. Show results and suggest next steps.
 </step>
 

@@ -5,7 +5,7 @@ description: Use when a user wants different limits, sweeps, mocks, or fixture/s
 
 # Scenario-varying runs with profiles
 
-A **profile** is one file, `profiles/<name>.yaml`, that says how a run of a
+A **profile** (guide: `testerkit docs show how-to/execution/profiles`) is one file, `profiles/<name>.yaml`, that says how a run of a
 sequence differs for one scenario. You pick it by name with `--test-profile`.
 Reach for one only when the request is a **recurring scenario**
 ("production", "characterization") — not a one-off knob (use a CLI flag) and
@@ -67,7 +67,7 @@ test's own code → sequence → step → profile → CLI flags
 ```
 
 The profile is the last file layer. A mock-instruments run, an auto-confirm run
-or an uncommitted tree is stamped `development` whatever the profile's phase,
+or an uncommitted tree is recorded as `development` whatever the profile's phase,
 and the run prints one line saying why.
 
 ## What a phase requires is not in the profile
@@ -78,7 +78,7 @@ loosen it (there is no command-line switch either). `phases.<phase>.require`
 lists any of `unit_serial_recorded`, `fixture_serial_recorded`,
 `instruments_in_calibration`, `measurements_linked_to_spec`,
 `verify_limit_configured`, `required_inputs_recorded` and `bands_covered`; a written list replaces the phase's built-in one.
-Requirements follow the stamped phase, so a mock run is held to `development`'s
+Requirements follow the recorded phase, so a mock run is held to `development`'s
 list. The start banner lists what is in force. See
 `testerkit docs show reference/configuration` (Phase requirements).
 
