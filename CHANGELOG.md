@@ -12,6 +12,9 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Added
 
+- `testerkit_project` MCP actions `new` (copy a shipped generic instrument definition to
+  `instruments/<id>.yaml`), `validate` (what `testerkit validate --json` returns) and
+  `read path="docs:<page>"` (what `testerkit docs show` prints) (Y218 (150), (153)).
 - A multi-site run at a terminal (Y218 (148), (149)): the parent redraws one live row per site
   (name, a mark per finished test, done/total, failed count; built with Rich, now a dependency)
   and asks each site's operator question at its keyboard, labelled `[left] ...`, one at a time,
@@ -112,6 +115,12 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- The datasheet-to-test workflow is one text, the `testerkit-datasheets` skill's
+  `test-pipeline.md`; the MCP `datasheet-to-test` prompt returns that file. It climbs the
+  examples' ladder (one test, sequence, part spec, station and instruments, profiles), uses MCP
+  calls throughout, picks an existing project first, and saves every instrument definition flat
+  (`instruments/<id>.yaml`, quick entry's id stays `{manufacturer}_{model}`) (Y218 (145), (146),
+  (150), (155), (156)).
 - Heading ids are GitHub's everywhere (Y218 (137)): the in-app docs viewer produces the ids
   GitHub and pragmatest.com produce (lowercase, punctuation dropped, spaces to hyphens, repeats
   numbered `-1`, `-2`), the reference generator no longer writes `{#id}` anchors, and the links

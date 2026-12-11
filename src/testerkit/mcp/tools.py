@@ -8,13 +8,17 @@ Tools:
 - testerkit_open: Get browser URL
 """
 
+import json
 import logging
+import os
+import threading
 from collections.abc import Callable
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any, Literal, cast
 from uuid import UUID
 
+from click.testing import CliRunner
 from pydantic import TypeAdapter, ValidationError
 
 from testerkit.api.config_lists import (
@@ -46,6 +50,8 @@ from testerkit.api.responses import (
 )
 from testerkit.api.run_status import status_of_run
 from testerkit.api.runner import get_runner, served_project_root
+from testerkit.cli.docs_cmd import docs_page_text
+from testerkit.cli.validate import validate as validate_command
 from testerkit.config_errors import ConfigError, did_you_mean
 from testerkit.data.channels.models import (
     ChannelDescriptor,
@@ -74,6 +80,7 @@ from testerkit.models.config_problem import (
 )
 from testerkit.store import (
     check_asset_save,
+    copy_instrument_template,
     get_asset,
     get_fixture,
     get_part,
@@ -185,16 +192,30 @@ def testerkit_tool(
     project: str | None = None,
     test_phase: str | None = None,
     sequence: str | None = None,
+    template: str | None = None,
 ) -> dict[str, Any]:
     """Unified CRUD operations dispatcher.
 
     Args:
-        project: Project root path. Required for list/get/save/read actions.
+        project: Project root path. Required for list/get/save/read/new/validate actions
+                 (``read`` of a ``docs:`` page needs none).
                  For init action, use 'path' parameter instead.
+        template: With ``new`` of an ``instrument``: the shipped generic definition to copy
+                  (``generic_dmm``); ``id`` is the new definition's name.
         test_phase: With ``list`` of ``profile``: only profiles of this phase.
         sequence: With ``list`` of ``profile``: only profiles of this sequence.
     """
-    valid_actions = ["init", "list", "get", "save", "read", "lookup_enum", "enum_reference"]
+    valid_actions = [
+        "init",
+        "list",
+        "get",
+        "save",
+        "read",
+        "new",
+        "validate",
+        "lookup_enum",
+        "enum_reference",
+    ]
     if action not in valid_actions:
         return problem(400, f"Unknown action '{action}'. Valid: {valid_actions}")
 
@@ -206,6 +227,9 @@ def testerkit_tool(
 
     if action == "init":
         return _init_project(path, create, scaffold)
+
+    if action == "read" and path and path.startswith(DOCS_PREFIX):
+        return _read_docs_page(path.removeprefix(DOCS_PREFIX))
 
     # All other actions require project parameter
     if not project:
@@ -237,8 +261,67 @@ def testerkit_tool(
         if not path:
             return problem(400, "action='read' requires 'path' parameter")
         return _read_file(path, project)
+    elif action == "new":
+        if type != "instrument":
+            return problem(400, "action='new' requires type='instrument'")
+        if not template:
+            return problem(400, "action='new' requires 'template' parameter (e.g. generic_dmm)")
+        return _new_instrument(template, id, project)
+    elif action == "validate":
+        if not path:
+            return problem(400, "action='validate' requires 'path' parameter")
+        return _validate_path(path, project)
 
     return problem(501, "Not implemented")
+
+
+DOCS_PREFIX = "docs:"
+
+
+def _read_docs_page(page: str) -> dict[str, Any]:
+    """A shipped docs page by its path under ``docs/`` (what ``testerkit docs show`` prints)."""
+    text = docs_page_text(page)
+    if text is None:
+        return NotFoundProblem(detail=f"No docs page {page!r}").body()
+    return {"type": "docs", "path": f"{DOCS_PREFIX}{page}", "content": text}
+
+
+def _new_instrument(template: str, name: str | None, project: str) -> dict[str, Any]:
+    """Copy a shipped generic definition to ``instruments/<name>.yaml``."""
+    try:
+        target = copy_instrument_template(template, name, project_root=get_project_root(project))
+    except ConfigError as exc:
+        return definition_problem(exc)
+    root = get_project_root(project)
+    return {"success": True, "path": target.relative_to(root).as_posix(), "template": template}
+
+
+_VALIDATE_LOCK = threading.Lock()
+
+
+def _validate_path(path: str, project: str) -> dict[str, Any]:
+    """What ``testerkit validate --json`` returns for *path*, run from the project root.
+
+    ``{"files": [{"file", "status", "errors"}], "passed": n, "failed": n}``.
+    """
+    root = get_project_root(project)
+    target = (root / path).resolve()
+    if not target.is_relative_to(root.resolve()):
+        return problem(422, "Path must be within project directory")
+    if not target.exists():
+        return problem(404, f"File not found: {path}")
+    # The command reads the project from the working directory, so it runs from there.
+    with _VALIDATE_LOCK:
+        before = Path.cwd()
+        os.chdir(root)
+        try:
+            result = CliRunner().invoke(validate_command, [str(target), "--json"])
+        finally:
+            os.chdir(before)
+    try:
+        return json.loads(result.stdout)
+    except ValueError:
+        return problem(500, f"validate produced no report: {result.output.strip()}")
 
 
 # =============================================================================

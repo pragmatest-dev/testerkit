@@ -1,6 +1,6 @@
 ---
 name: datasheet-to-test
-description: Create hardware tests from a part datasheet using TesterKit MCP tools. Guides through spec extraction, station setup, and test generation with step-by-step approval.
+description: Create hardware tests from a part datasheet using TesterKit MCP tools. Climbs a ladder from one runnable test to sequences, a part spec, a station with instrument definitions, and profiles, and stops where the user needs, with approval at every step.
 ---
 
 # Datasheet to Test Workflow
@@ -8,63 +8,77 @@ description: Create hardware tests from a part datasheet using TesterKit MCP too
 <overview>
 Create hardware tests from a part datasheet using TesterKit.
 
-Flow: Datasheet → Part Spec → Station → Tests → Results
-         1           2            3         4        5
+The workflow climbs the same ladder as the `examples/` chapters and stops where the user needs:
 
-This is a COLLABORATIVE workflow — the user approves at every gate.
+1. datasheet → one test with inline limits, runnable with mock instruments (examples/03-inline-limits)
+
+Then it offers each of these, optional and in order:
+
+2. move the limits into a sequence (examples/04-sequence)
+3. a part spec from the datasheet (examples/05-part-spec)
+4. for real hardware: a station and instrument definitions (examples/06-station-instruments)
+5. profiles (examples/07-profiles)
+
+This is a COLLABORATIVE workflow — the user approves at every gate. After rung 1 and after each offered rung, ask whether to continue to the next one or stop.
 </overview>
 
 <rules>
-- Execute every phase in order. No skipping. No reordering.
+- Execute every phase you start in order. No reordering. A rung the user declines is skipped, and every later rung is still offered.
 - STOP and wait for user approval at every gate. Never assume approval.
 - Be a guide, not a form. Use contextual, knowledgeable questions specific to what you found — not generic boilerplate.
 - Present choices as numbered lists at the END of your message.
 - ALWAYS use ask_user_input_v0 (or AskUserQuestion in Claude Code) at approval gates — never present options as text like [A]pprove [E]dit.
 - Pass project= to ALL MCP calls after init.
-- Part characteristics use the full Capability schema (signals, conditions, controls, attributes). See docs/reference/instruments/schema.md.
+- Every step below is an MCP tool call. Read a schema with testerkit_schema before saving YAML of that kind.
+- Part characteristics use the full Capability schema (signals, conditions, controls, attributes). Read it with testerkit_project(action="read", path="docs:reference/instruments/schema").
+- A sequence is written only at rung 2. Instrument matching (testerkit_match) runs only once definitions exist, at rung 4.
 </rules>
 
 <tools>
 | Tool | Purpose |
 |------|---------|
 | testerkit_project(action="init", path="...") | Initialize project, returns project_root |
-| testerkit_project(action="save", type="...", id="...", content={...}, project=...) | Save part/station/test |
-| testerkit_project(action="read", path="...", project=...) | Read files or templates |
-| testerkit_match(part_definition, station_definition, project) | Check compatibility |
-| testerkit_run(test_path="..." or sequence="...", station_definition="...", uut_serial_number="...", project=...) | Start a run, returns `{run_id, status}` (`test_path` and `sequence` optional) |
-| testerkit_run_status(run_id="...") | Status, outcome and progress of any run in the project, however it was started |
-| testerkit_open(type="...", id="...") | Get browser URL for viewing/editing |
+| testerkit_project(action="save", type="part\|station\|sequence\|instrument\|test", id="...", content={...}, project=...) | Save a definition or test file |
+| testerkit_project(action="list", type="instrument\|part\|station", project=...) | See what the project already defines |
+| testerkit_project(action="read", path="...", project=...) | Read a project file or `template:` |
+| testerkit_project(action="read", path="docs:<page>") | Read a shipped docs page (e.g. `docs:how-to/execution/sequences`) |
+| testerkit_project(action="new", type="instrument", id="<name>", template="generic_dmm", project=...) | Copy a shipped generic instrument definition to `instruments/<name>.yaml` |
+| testerkit_project(action="validate", path="<file or folder>", project=...) | Validate a file as `testerkit validate --json` does: `{files: [{file, status, errors}], passed, failed}` |
 | testerkit_project(action="lookup_enum", id="FRES") | Resolve datasheet abbreviation to enum value |
 | testerkit_project(action="enum_reference") | Full enum abbreviation table (markdown) |
-| testerkit_discover() | Scan for VISA instruments |
+| testerkit_schema(yaml_type="part\|station\|instrument\|sequence\|fixture") | JSON Schema for a YAML kind |
+| testerkit_discover() | Scan for connected instruments |
+| testerkit_match(part_definition="...", project=...) | Check part against the project's stations |
+| testerkit_run(project=..., test_path="..." or sequence="...", station_definition="...", uut_serial_number="...") | Start a run, returns `{run_id, status}` |
+| testerkit_run_status(run_id="...") | Status, outcome and progress of any run in the project |
+| testerkit_open(type="...", id="...") | Get browser URL for viewing/editing |
 </tools>
 
 ---
 
-<phase id="1" name="Parse Datasheet">
+<phase id="1" name="Project and Datasheet">
 
-Goal: Extract electrical characteristics, pins, and test conditions from the datasheet.
+Goal: Pick the project and extract electrical characteristics, pins, and test conditions from the datasheet.
 
 <step id="1.1">
-Ask the user where to create the project — suggest ~/testerkit-<part_number> but let them choose.
+Choose the project folder.
+- If the current folder, or a folder above it, has a `testerkit.yaml`, use that project and say so: `testerkit_project(action="init", path="<that folder>")` returns its `project_root`.
+- Otherwise ask the user where to create it, suggesting `~/testerkit-<part_number>`, then call `testerkit_project(action="init", path="<user's chosen path>")`.
+- A client with no current folder (Claude Desktop, for example) always asks.
 </step>
 
 <step id="1.2">
-Initialize project: testerkit_project(action="init", path="<user's chosen path>")
-</step>
-
-<step id="1.3">
 Read the datasheet file the user provides.
 </step>
 
-<step id="1.4">
+<step id="1.3">
 Use testerkit_project(action="lookup_enum", id="...") to resolve datasheet abbreviations
 (e.g. "FRES" → resistance_4w, "DCV" → dc_voltage) to correct MeasurementFunction enum values.
 </step>
 
-<step id="1.5">
+<step id="1.4">
 Extract key information:
-- Part ID, name, description
+- Part number, name, description
 - Pin definitions (designator, type, net)
 - Electrical characteristics (voltage, current, power, timing)
 - Test conditions (temperature, load, input voltage)
@@ -74,7 +88,7 @@ Pin types: power (supply/output rails), ground (return/reference),
 signal (measured/stimulated, default), reference (voltage ref, not driven).
 </step>
 
-<step id="1.6">
+<step id="1.5">
 Show the user:
 1. Part summary with part number, name, datasheet info
 2. Pin table (designator, type, net, purpose)
@@ -93,188 +107,147 @@ Emit: <gate-result phase="1" action="approved|revised" />
 
 ---
 
-<phase id="2" name="Save Part Spec">
+<phase id="2" name="Rung 1: One Test with Inline Limits">
 
-Goal: Save the extracted spec and let user refine it.
+Goal: a runnable test whose limits sit in the test file, running on mock instruments.
 
 <step id="2.1">
-Show the draft spec structure (YAML preview).
-Highlight any uncertainties or missing fields.
-Use ``testerkit_project(action="schema", type="part")`` to fetch the live
-part schema (server-side Pydantic). Characteristics use the
-Capability schema — same four dicts (signals, conditions, controls,
-attributes) and SpecBand matching as catalog entries.
+Read the pattern: testerkit_project(action="read", path="template:test", project=project_root), and `testerkit_project(action="read", path="docs:concepts/data/three-verbs")` for `verify` / `observe` / `stream`.
 </step>
 
 <step id="2.2">
-Save with testerkit_project(action="save", type="part", ...) — schema is validated server-side.
+Save mock instrument fixtures for the roles the test uses (examples/03-inline-limits does the same), replacing the scaffold's `tests/conftest.py`:
+
+```python
+testerkit_project(action="save", type="test", id="tests/conftest.py", content={"code": """
+from unittest.mock import MagicMock
+
+import pytest
+
+
+@pytest.fixture
+def dmm() -> MagicMock:
+    inst = MagicMock()
+    inst.measure_dc_voltage.return_value = 3.3
+    return inst
+
+
+@pytest.fixture
+def psu() -> MagicMock:
+    inst = MagicMock()
+    inst.measure_voltage.return_value = 5.0
+    return inst
+"""}, project=project_root)
+```
+
+Use the roles and return values that fit this part's datasheet.
 </step>
 
 <step id="2.3">
-End with specific observations about the spec — missing guardbands, additional
-testable specs you noticed, anything that looks off.
-Ask a CONTEXTUAL question, e.g.:
-- "I notice the efficiency spec varies with load. Should we test at all three load points?"
-- "The thermal limits assume natural convection. Are you adding a heatsink?"
-</step>
-
-<gate id="2">
-Present choices to the user via ask_user_input_v0 / AskUserQuestion.
-Do NOT proceed until the user responds.
-Emit: <gate-result phase="2" action="approved|revised" />
-</gate>
-
-</phase>
-
----
-
-<phase id="2b" name="Recommend Instruments">
-
-Goal: Find catalog instruments that can measure/source the extracted characteristics.
-
-<step id="2b.1">
-Consider passive components first: Not every UUT pin needs a programmable instrument.
-A power resistor or voltage divider may suffice for fixed operating points.
-Only recommend programmable instruments when the test needs dynamic control.
-</step>
-
-<step id="2b.2">
-Call testerkit_match(part_definition="<part_id>", project=project_root) —
-the platform derives requirements from the saved part characteristics automatically.
-Do NOT build requirements manually.
-</step>
-
-<step id="2b.3">
-With only `part_definition`, testerkit_match returns the project's stations in three buckets
-(`compatible`, `partial`, `incompatible`), each row with its `coverage` and what is `missing`.
-Present the stations that cover the part, or the `missing` list of the closest ones.
-If the project has no stations, or none cover the part, ask the user what instruments they have:
-
-"What test equipment do you have available?"
-
-Handle responses:
-- **Specific model** (e.g., "Keysight 34461A") → Use the quick-entry path (`references/quick-entry.md`) to create entry
-- **Generic type** (e.g., "some DMM", "a power supply") → Copy a generic template into the project: `testerkit instrument new --from generic_dmm` (or generic_psu, etc.)
-- **Nothing yet** → Copy generic templates for all required types, explain this is for planning/mocking
-
-The generic definitions (generic_dmm, generic_psu, generic_oscilloscope, generic_eload, generic_fgen, generic_smu) are templates. Each is copied into the project's `instruments/` folder with `testerkit instrument new [NAME] --from generic_dmm`; they are not looked up at run time.
-
-Once copied, they provide baseline capabilities sufficient for mocked testing and test development.
-Real instruments can be added later.
-</step>
-
-<step id="2b.4">
-For any instruments not in catalog, present options:
-1. Use the quick-entry path (`references/quick-entry.md`) (fast, uses Claude's knowledge of common instruments)
-2. Copy a generic_{type} template with `testerkit instrument new --from generic_{type}` (fastest, approximate capabilities)
-3. Use the catalog pipeline (`references/catalog-pipeline.md`) with PDF (thorough, for exact specs)
-
-Recommend option 1 for well-known instruments, option 2 for unknowns or "just get started".
-</step>
-
-<gate id="2b">
-Let the user pick instruments before generating station config.
-Present choices via ask_user_input_v0 / AskUserQuestion.
-Do NOT proceed until the user responds.
-Emit: <gate-result phase="2b" action="approved|revised" />
-</gate>
-
-</phase>
-
----
-
-<phase id="3" name="Create Station Config">
-
-Goal: Configure the test station with instruments and mock values.
-
-<step id="3.1">
-Use the instruments selected in Phase 2b, or use testerkit_discover().
-</step>
-
-<step id="3.2">
-Build station config with realistic mock values — schema is
-validated server-side. Use ``testerkit_project(action="schema", type="station")``
-for the live shape.
-</step>
-
-<step id="3.3">
-Show config for approval.
-</step>
-
-<gate id="3">
-Present choices via ask_user_input_v0 / AskUserQuestion.
-Do NOT proceed until the user responds.
-Emit: <gate-result phase="3" action="approved|revised" />
-</gate>
-
-</phase>
-
----
-
-<phase id="4" name="Generate Tests">
-
-Goal: Create pytest test code that exercises all characteristics.
-
-<step id="4.1">
-Generate **pytest-native** test code. Tests are plain pytest — no decorator, no base class. Use the TesterKit fixtures (`context`, `verify`, `observe`) and the single `testerkit_limits` marker for inline limits. Sweeps use native `@pytest.mark.parametrize` or the `testerkit_sweeps` marker; see the project's `examples/` chapters for full patterns.
-
-Skeleton to follow:
+Generate **pytest-native** test code. Tests are plain pytest — no decorator, no base class. Use the TesterKit fixtures (`context`, `verify`, `observe`) and the `testerkit_limits` marker for inline limits. Sweeps use native `@pytest.mark.parametrize` or the `testerkit_sweeps` marker.
 
 ```python
 # tests/test_<part>.py
 import pytest
 
-class TestRails:
-    @pytest.mark.parametrize("load", [0.1, 0.4])
-    @pytest.mark.parametrize("vin", [4.5, 5.0, 5.5])
-    def test_output_voltage(self, vin, load, context, verify, psu, dmm):
-        if context.changed("vin"):
-            psu.set_voltage(vin)
-        # set the load for this vector through the station's load instrument role
-        for _ in context.connections:
-            verify("output_voltage", dmm.measure_dc_voltage())
+
+@pytest.mark.testerkit_limits(v_rail={"low": 3.2, "high": 3.4, "unit": "V"})
+@pytest.mark.parametrize("vin", [4.5, 5.0, 5.5])
+def test_rail_within_spec(vin, verify, psu, dmm):
+    psu.set_voltage(vin)
+    psu.enable_output()
+    verify("v_rail", dmm.measure_dc_voltage())
 ```
 
-Take only fixtures the station provides (instrument roles such as `psu` and `dmm`, plus the TesterKit fixtures). A test argument that is neither a fixture nor a sweep or param value is a load error when the sequence runs. When a limit is `{characteristic: ...}`, the part's fixture declares connections and the test must iterate `context.connections`, as above.
-
 Notes for good generation:
-- Use `verify(name, v)` for judgment-bearing measurements — limits resolve from active part/sequence/profile; raises `LimitFailure` on out-of-band, with no limit configured the step is ERRORED when the phase requires `verify_limit_configured` (else DONE plus a warning)
-- Use `observe(name, v)` for record-only measurements and evidence (setup readouts, characterization, captures) — no judgment, never raises. Routes by shape: scalars land inline, arrays / `Waveform` go to ChannelStore, blobs / images go to FileStore as a `file://` artifact auto-linked from the run
-- Use `stream(name, sample)` to push one time-series sample to ChannelStore across a sweep (e.g. a rail logged under increasing load)
-- `observe` / `verify` / `stream` are the three test-author verbs — see `testerkit docs show concepts/data/three-verbs`
+- Use `verify(name, v)` for judgment-bearing measurements — limits resolve by name from the marker, sequence or profile; raises `LimitFailure` on out-of-band
+- Use `observe(name, v)` for record-only measurements and evidence — no judgment, never raises
+- Use `stream(name, sample)` to push one time-series sample across a sweep
 - Use `context.changed(k)` in parametrized sweeps to skip expensive reconfig
-- Prefer native `@pytest.mark.parametrize` for code-owned sweeps; use a sequence step's `sweeps:` for operator-edited sweeps
+- Take only fixtures that exist (the roles saved in step 2.2, plus the TesterKit fixtures and the sweep's argument names)
 </step>
 
-<step id="4.2">
-When operators need to edit limits or sweeps without touching code, create a **sequence** (`sequences/<part>.yaml`; see `testerkit docs show how-to/execution/sequences`). Each step names a test (`path.py::function` or `path.py::TestClass::method`) and carries any combination of `sweeps:`, `limits:`, `mocks:`, `characteristics:`. A sequence is for operator-editable values; inline markers are for values that belong with the code. Limit shapes: `{low, high, unit, nominal?, comparator?}` for an explicit band, or `{characteristic: <id>, tolerance_pct: <n>}` to bind to a part characteristic.
+<step id="2.4">
+Save with testerkit_project(action="save", type="test", id="tests/test_<part>.py", content={"code": "..."}, project=project_root). Show the files for review.
+</step>
 
-A `@pytest.mark.parametrize` on the step's test is honoured: its values become the step's sweeps. A step that states `sweeps:` for the same argument names replaces them.
+<gate id="2">
+Present choices via ask_user_input_v0 / AskUserQuestion.
+Do NOT proceed until the user responds.
+Emit: <gate-result phase="2" action="approved|revised" />
+</gate>
 
-Example (the step runs the class method from step 4.1; its `sweeps:` replace the method's `parametrize` values):
+<step id="2.5">
+Run it on the mock instruments: testerkit_run(project=project_root, test_path="tests/test_<part>.py", uut_serial_number="TEST001"), poll testerkit_run_status(run_id=...), then show the results table and suggest next steps. The fixtures from step 2.2 are mocks, so no hardware is needed.
+</step>
+
+<gate id="2-run">
+Show the results. Ask whether to stop here or continue to rung 2 (sequence), rung 3 (part spec), rung 4 (station and instrument definitions for real hardware), or rung 5 (profiles).
+Emit: <gate-result phase="2-run" action="stop|continue" />
+</gate>
+
+</phase>
+
+---
+
+<phase id="3" name="Rung 2 (optional): Limits in a Sequence">
+
+Goal: operators edit limits and sweeps without touching code.
+
+<step id="3.1">
+Read testerkit_project(action="read", path="docs:how-to/execution/sequences"). Move the inline limits and sweeps into `sequences/<part>.yaml`. Each step names a test (`path.py::function` or `path.py::TestClass::method`) and carries any combination of `sweeps:`, `limits:`, `mocks:`, `characteristics:`. Limit shapes: `{low, high, unit, nominal?, comparator?}` for an explicit band, or `{characteristic: <id>, tolerance_pct: <n>}` to bind to a part characteristic (needs rung 3).
 
 ```yaml
 # sequences/<part>.yaml
 limits:
-  efficiency:     {low: 55, high: 100, unit: "%"}
-  output_voltage: {characteristic: "output_voltage"}    # delegates to part spec
+  v_rail: {low: 3.2, high: 3.4, unit: V}
 
 steps:
-  - name: output_voltage_sweep
-    test: tests/test_<part>.py::TestRails::test_output_voltage
+  - name: rail_within_spec
+    test: tests/test_<part>.py::test_rail_within_spec
     sweeps:
       - {vin: [4.5, 5.0, 5.5]}
-      - {load: [0.1, 0.4, 0.8]}
-    mocks:
-      - target: dmm.measure_dc_voltage
-        return_value: 3.3
 ```
 
-Check the YAML with `testerkit validate sequences/<part>.yaml` (it does not check the test's fixtures or arguments; `pytest --sequence` does that when it collects), then run it with `pytest --sequence <part>`.
+A `@pytest.mark.parametrize` on the step's test is honoured; a step that states `sweeps:` for the same argument names replaces it. Remove the marker limits the sequence now carries from the test.
+</step>
+
+<step id="3.2">
+testerkit_schema(yaml_type="sequence"), then testerkit_project(action="save", type="sequence", id="<part>", content={...}, project=project_root). Check it: testerkit_project(action="validate", path="sequences/<part>.yaml", project=project_root). Validation does not check the test's fixtures or arguments; running does.
+</step>
+
+<gate id="3">
+Present the sequence via ask_user_input_v0 / AskUserQuestion.
+Do NOT proceed until the user responds.
+Emit: <gate-result phase="3" action="approved|revised" />
+</gate>
+
+<step id="3.3">
+Run it: testerkit_run(project=project_root, sequence="<part>", uut_serial_number="TEST001"), poll testerkit_run_status(run_id=...), show results. Then ask whether to continue to the next rung.
+</step>
+
+</phase>
+
+---
+
+<phase id="4" name="Rung 3 (optional): Part Spec">
+
+Goal: save the datasheet's characteristics as a part spec so limits can bind to them.
+
+<step id="4.1">
+testerkit_schema(yaml_type="part"). Show the draft spec (YAML preview) built from the phase 1 extraction. Highlight any uncertainties or missing fields. Characteristics use the Capability schema — the same four dicts (signals, conditions, controls, attributes) and SpecBand matching as instrument definitions.
+</step>
+
+<step id="4.2">
+Save with testerkit_project(action="save", type="part", id="<part_id>", content={...}, project=project_root) — the schema is validated server-side.
 </step>
 
 <step id="4.3">
-Show the files for review: the test `.py`, plus the sequence `.yaml` when the user asked for operator-editable values (otherwise all config lives in markers).
+End with specific observations about the spec — missing guardbands, additional testable specs you noticed, anything that looks off. Ask a CONTEXTUAL question, e.g.:
+- "I notice the efficiency spec varies with load. Should we test at all three load points?"
+- "The thermal limits assume natural convection. Are you adding a heatsink?"
+
+If a sequence exists (rung 2), offer to bind its limits to the characteristics with `{characteristic: <id>, tolerance_pct: <n>}`.
 </step>
 
 <gate id="4">
@@ -287,30 +260,65 @@ Emit: <gate-result phase="4" action="approved|revised" />
 
 ---
 
-<phase id="5" name="Execute and Analyze">
+<phase id="5" name="Rung 4 (optional): Station and Instrument Definitions">
 
-Goal: Run the tests and help analyze results.
+Goal: for real hardware, define the instruments and the station that holds them. Instrument matching and quick entry for a missing instrument happen here.
 
 <step id="5.1">
-Confirm test execution parameters with user.
+Consider passive components first: not every UUT pin needs a programmable instrument. A power resistor or voltage divider may suffice for fixed operating points. Recommend programmable instruments only when the test needs dynamic control.
 </step>
 
-<gate id="5-pre">
-Present run parameters via ask_user_input_v0 / AskUserQuestion.
-Do NOT execute until the user confirms.
-Emit: <gate-result phase="5-pre" action="confirmed" />
-</gate>
-
 <step id="5.2">
-Run the bare test file with testerkit_run(test_path="tests/test_x.py", station_definition="station_id", uut_serial_number="SERIAL", project=project_root), or run the sequence from step 4.2 with testerkit_run(sequence="<part>", station_definition="station_id", uut_serial_number="SERIAL", project=project_root). `testerkit_run` returns `{run_id, status}` at once: poll testerkit_run_status(run_id=...), then read the stored run with testerkit_runs. `test_path` is optional; with neither `test_path` nor `sequence` the project's `default_sequence` runs.
+See what the project has: testerkit_project(action="list", type="instrument", project=project_root), testerkit_project(action="list", type="station", project=project_root), and testerkit_discover() for connected hardware.
 </step>
 
 <step id="5.3">
-Show results table, analyze, suggest next steps.
+For each instrument the part needs, ask what test equipment the user has:
+- **Specific model** (e.g. "Keysight 34461A") with no definition in the project → the quick-entry path (`references/quick-entry.md`); it saves `instruments/{manufacturer}_{model}.yaml`
+- **Exact specs wanted** → the catalog pipeline (`references/catalog-pipeline.md`) with the instrument's PDF
+- **Generic type** (e.g. "some DMM") or **nothing yet** → copy a shipped generic definition: testerkit_project(action="new", type="instrument", id="<name>", template="generic_dmm", project=project_root). Templates: generic_dmm, generic_psu, generic_oscilloscope, generic_eload, generic_fgen, generic_smu. They give baseline capabilities for mocked testing; real instruments can replace them later.
+
+Every instrument definition is one flat file, `instruments/<id>.yaml` (the file name is the id). Users can regroup them into subfolders later.
+
+Check each saved file: testerkit_project(action="validate", path="instruments/<id>.yaml", project=project_root).
 </step>
 
-<checkpoint phase="5">
-Emit: <phase-complete id="5" />
+<step id="5.4">
+With definitions in the project, testerkit_match(part_definition="<part_id>", project=project_root) returns the project's stations in three buckets (`compatible`, `partial`, `incompatible`), each row with its `coverage` and what is `missing`. Needs the part spec (rung 3). Present the stations that cover the part, or the `missing` list of the closest ones. Do NOT build requirements manually.
+</step>
+
+<step id="5.5">
+testerkit_schema(yaml_type="station"). Build the station with each role's `definition:` naming an instrument id, a `resource_name` for real hardware, or `mock: true` with `mock_config` keys that are method names (e.g. measure_voltage, measure_current). Show it for approval, then save with testerkit_project(action="save", type="station", id="<station_id>", content={...}, project=project_root). The instrument fixtures are registered from the station's `instruments:` roles; tests take role names (`dmm`, `psu`) as arguments, so remove the mock fixtures from `tests/conftest.py` (step 2.2) once the station provides them.
+</step>
+
+<gate id="5">
+Present choices via ask_user_input_v0 / AskUserQuestion.
+Do NOT proceed until the user responds.
+Emit: <gate-result phase="5" action="approved|revised" />
+</gate>
+
+<step id="5.6">
+Confirm run parameters with the user, then testerkit_run(project=project_root, test_path=... or sequence=..., station_definition="<station_id>", uut_serial_number="SERIAL"). Poll testerkit_run_status(run_id=...), then read the stored run with testerkit_runs. With neither `test_path` nor `sequence` the project's `default_sequence` runs. Show results and suggest next steps.
+</step>
+
+</phase>
+
+---
+
+<phase id="6" name="Rung 5 (optional): Profiles">
+
+Goal: one sequence, different limits and sweeps per test phase (development, characterization, production).
+
+<step id="6.1">
+Read testerkit_project(action="read", path="docs:how-to/execution/profiles") and show the user the profile shape. Profiles live in `profiles/<name>.yaml`; list existing ones with testerkit_project(action="list", type="profile", project=project_root).
+</step>
+
+<step id="6.2">
+testerkit_project(action="save") has no `profile` type yet. Hand the profile YAML to the user to place in `profiles/`, or write the file with your own file tools if your client has them, then check it: testerkit_project(action="validate", path="profiles/<name>.yaml", project=project_root).
+</step>
+
+<checkpoint phase="6">
+Emit: <phase-complete id="6" />
 </checkpoint>
 
 </phase>
@@ -320,6 +328,7 @@ Emit: <phase-complete id="5" />
 <reference name="Key Rules">
 - mock_config keys are method names (e.g., measure_voltage, measure_current)
 - Standard Python math: Instruments return float. Use standard arithmetic.
-- Characteristics: use ``testerkit_project(action="schema", type="capability")`` to discover valid MeasurementFunction values. Set `function:` + `direction:` (input/output).
-- Instrument fixtures are auto-registered from the active station's `instruments:` dict — no conftest.py boilerplate. Tests use role names (e.g. `dmm`, `psu`) as fixture parameters directly.
+- Characteristics: set `function:` + `direction:` (input/output); valid MeasurementFunction values are in testerkit_schema(yaml_type="part").
+- Instrument fixtures are auto-registered from the active station's `instruments:` dict — no conftest.py boilerplate once a station exists. Tests use role names (e.g. `dmm`, `psu`) as fixture parameters directly.
+- Instrument definitions are saved flat: `instruments/<id>.yaml`.
 </reference>

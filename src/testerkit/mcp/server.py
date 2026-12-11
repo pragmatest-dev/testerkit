@@ -191,28 +191,12 @@ Use the most interactive/clear method available in your client:
 - **Cursor/Cline/Others:** Present numbered choices clearly at end of message
 - **Claude Code CLI:** Ask clear yes/no or multiple choice questions
 
-Approval gates (stop at each):
-0. Before init — ask user where to create the project
-1. After datasheet parsing — approve extracted characteristics
-2. After part spec — approve before saving
-3. After instrument recommendations — choose instruments
-4. After station config — approve instruments and mock values
-5. After test generation — approve test code and config
-6. Before execution — confirm test run parameters
-
 **NEVER proceed without explicit user approval at each gate.**
 
-## Workflow (All Steps Required)
+## Workflow
 
-```
-1. Ask user where to create the project → testerkit_project(action="init", path="...")
-2. testerkit_schema(yaml_type="part") → Get exact part schema
-3. Extract specs from datasheet → Show to user → Ask approval → Save part
-4. testerkit_schema(yaml_type="station") → Get exact station schema
-5. testerkit_discover() → Show station config → Ask approval → Save station
-6. Show test plan → Ask approval → Save BOTH test .py AND config.yaml
-7. Confirm ready → testerkit_run() → testerkit_run_status() → testerkit_runs() → Show results
-```
+To create tests from a datasheet, get the `datasheet-to-test` prompt and follow it exactly: it
+is the one workflow (the `testerkit-datasheets` skill's test pipeline), with its approval gates.
 
 **Pass `project=<path>` to ALL calls after init.**
 
@@ -273,63 +257,18 @@ Do NOT guess field names — if the schema doesn't have it, don't use it.
 """
 
 
+WORKFLOW_FILE = (
+    Path(__file__).resolve().parent.parent
+    / "skills"
+    / "testerkit-datasheets"
+    / "references"
+    / "test-pipeline.md"
+)
+
+
 def _build_workflow_prompt() -> str:
-    """Build the datasheet-to-test workflow prompt."""
-    return """\
-# Datasheet to Test Workflow
-
-You are helping create hardware tests from a part datasheet.
-This is COLLABORATIVE — propose and wait for approval at each step.
-
-## Workflow Steps
-
-1. **Ask where to create the project** — suggest `~/testerkit-<part_number>` (user chooses).
-   Then: `testerkit_project(action="init", path="<user's chosen path>")`
-   - Returns `project_root` — USE THIS in all subsequent calls
-
-2. **Get Part Schema**: `testerkit_schema(yaml_type="part")`
-   - Read the schema carefully. Part YAML has three top-level keys:
-     `part:` (header), `pins:` (physical interface), `characteristics:` (specs)
-   - Characteristics use `function` (MeasurementFunction enum), `direction`,
-     `unit`, `pin`/`pins`, and `specs` (list of SpecBand)
-   - SpecBand has: `value`, `accuracy` (pct_reading/pct_range/absolute), `when` (dict of RangeSpec)
-
-3. **Extract & Save Part Spec**: Parse datasheet, propose characteristics,
-   ask approval, save with `testerkit_project(action="save", type="part", ...)`
-
-4. **Get Station Schema**: `testerkit_schema(yaml_type="station")`
-   - Run `testerkit_discover()` first. Use real addresses if instruments found,
-     otherwise use `mock: true` with `mock_config`.
-
-5. **Create Station Config**: Show config, ask approval, save.
-
-6. **Create Test Files**: create the test file and a sequence
-   - `tests/test_<part>.py` — plain pytest test using the ``context`` and
-     ``verify`` fixtures (no decorator)
-   - `sequences/<part>.yaml` — one step per test, with the step's ``limits``,
-     ``sweeps`` and ``mocks``
-   ```python
-   testerkit_project(action="save", type="test", id="tests/test_part.py", content={
-       "code": "def test_foo(context, verify): ..."
-   }, project=project_root)
-   ```
-
-7. **Run Tests**:
-   ```python
-   testerkit_run(test_path="tests/test_part.py", station_definition="test_bench",
-              uut_serial_number="TEST001", project=project_root)
-   ```
-
-## CRITICAL Rules
-
-1. **STOP and ASK** before each step — never proceed without approval
-2. **Pass project=** to ALL calls after init
-3. **testerkit_schema() before ANY save** — the schema is the ONLY source of truth
-4. **Instrument types**: use short names (psu, dmm, eload, scope, fgen, smu)
-5. **Create the test file and its sequence**: .py AND sequences/<part>.yaml
-6. **Mocks in the sequence**: a step's `mocks:` holds per-step mock values
-7. **Choice format**: ALWAYS use numbered lists for choices. NEVER use [A], [B] letter codes.
-"""
+    """The datasheet-to-test workflow: the testerkit-datasheets skill's workflow file."""
+    return WORKFLOW_FILE.read_text()
 
 
 def create_mcp_server() -> FastMCP:
@@ -356,8 +295,9 @@ def create_mcp_server() -> FastMCP:
         project: str | None = None,
         test_phase: str | None = None,
         sequence: str | None = None,
+        template: str | None = None,
     ) -> list[dict[str, Any]] | dict[str, Any] | ToolResult:
-        """Unified TesterKit operations: init, list, get, save, read.
+        """Unified TesterKit operations: init, list, get, save, read, new, validate.
 
         Actions:
         - init: Initialize project directory (returns project_root to use in subsequent calls)
@@ -376,6 +316,16 @@ def create_mcp_server() -> FastMCP:
         - read: Read project file or template
           testerkit_project(action="read", path="parts/x.yaml", project="/path/to/project")
           testerkit_project(action="read", path="template:test", project="/path/to/project")
+          testerkit_project(action="read", path="docs:how-to/execution/sequences")
+          (a shipped docs page, as `testerkit docs show` prints it; needs no project)
+
+        - new: Copy a shipped generic instrument definition into instruments/<id>.yaml
+          testerkit_project(action="new", type="instrument", id="bench_dmm",
+                 template="generic_dmm", project="/path/to/project")
+
+        - validate: Validate a file or folder, as `testerkit validate --json` does
+          testerkit_project(action="validate", path="instruments/bench_dmm.yaml",
+                 project="/path/to/project")
 
         - lookup_enum: Resolve datasheet abbreviations to enum values
           testerkit_project(action="lookup_enum", id="FRES") → resistance_4w
@@ -385,11 +335,11 @@ def create_mcp_server() -> FastMCP:
           testerkit_project(action="enum_reference")
 
         Args:
-            action: One of: init, list, get, save, read
+            action: One of: init, list, get, save, read, new, validate
             type: Entity type for list/get/save
                 (part, station, sequence, fixture, instrument, asset, run, test)
             id: Entity ID for get/save
-            path: Path for init/read actions
+            path: Path for init/read/validate actions (read also takes docs:<page>)
             content: Content dict for save action
             create: For init - create directory if missing (default True)
             scaffold: For init - create folder structure (default True)
@@ -397,6 +347,7 @@ def create_mcp_server() -> FastMCP:
                 - use path from init response)
             test_phase: For list of profile: only profiles of this test phase
             sequence: For list of profile: only profiles of this sequence
+            template: For new - the shipped generic definition to copy (e.g. generic_dmm)
 
         Returns:
             Action-specific results.
@@ -413,6 +364,7 @@ def create_mcp_server() -> FastMCP:
                 project,
                 test_phase,
                 sequence,
+                template,
             )
         )
 

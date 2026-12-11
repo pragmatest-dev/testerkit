@@ -25,7 +25,7 @@ Use the catalog pipeline (`references/catalog-pipeline.md`) instead when:
 |-------|----------|-------------|
 | manufacturer | Yes | Instrument manufacturer (e.g., "Keysight") |
 | model | Yes | Model number (e.g., "34461A") |
-| project | Yes | Project root path (has `testerkit.yaml` and an `instruments/` folder). Run every command below from this folder |
+| project | Yes | Project root path (has `testerkit.yaml` and an `instruments/` folder). Pass it as `project=` in every call below |
 </inputs>
 
 <rules>
@@ -54,7 +54,7 @@ Ask the user to confirm the instrument type if there's any ambiguity.
 </step>
 
 <step id="1.3">
-Check the project does not already define this instrument: run `testerkit instrument list` and look for the manufacturer and model. If a definition exists, tell the user and stop; do not create a second file with the same id (two files with one id fail to load).
+Check the project does not already define this instrument: call `testerkit_project(action="list", type="instrument", project=project)` and look for the manufacturer and model. If a definition exists, tell the user and stop; do not create a second file with the same id (two files with one id fail to load).
 </step>
 
 </phase>
@@ -68,17 +68,17 @@ TesterKit ships six generic definitions as templates, one per type: DMM (`generi
 
 You do not need a template to write the quick entry: the YAML in step 2.2 is complete on its own, and a template is not read during a run. To see a template's shape first, read the shipped file or copy it with:
 
-```bash
-testerkit instrument new [NAME] --from <template id>
+```python
+testerkit_project(action="new", type="instrument", id="<NAME>", template="<template id>", project=project)
 ```
 
-This command writes the file immediately, to `instruments/<NAME>.yaml` (`NAME` defaults to the template id; it takes letters, digits, `_` and `-` only). That file is a separate definition from the one you save in Phase 3 (`instruments/{manufacturer}/...`): the copy has an empty `model:` and stays in `instruments/` until someone deletes it. Only copy a template with the user's agreement, and give a `NAME` that differs from the Phase 3 id (`{manufacturer}_{model}`): two files with the same id break `instrument list` and `instrument show`.
+(the CLI equivalent is `testerkit instrument new [NAME] --from <template id>`). This call writes the file immediately, to `instruments/<NAME>.yaml` (`NAME` defaults to the template id; it takes letters, digits, `_` and `-` only). That file is a separate definition from the one you save in Phase 3 (`instruments/{manufacturer}_{model}.yaml`): the copy has an empty `model:` and stays in `instruments/` until someone deletes it. Only copy a template with the user's agreement, and give a `NAME` that differs from the Phase 3 id (`{manufacturer}_{model}`): two files with the same id break the instrument list.
 
 If the command fails with "the instrument definition already exists", `instruments/<NAME>.yaml` is already there: pass a different `NAME`, or use the existing file. The command never overwrites.
 
-A variant definition (an option code on a base instrument) can name a `base:` definition inside the project's `instruments/` folder, only there. A quick entry does not set `base:`; for variants see `testerkit docs show reference/instruments/schema`, section "Variants (option codes)".
+A variant definition (an option code on a base instrument) can name a `base:` definition inside the project's `instruments/` folder, only there. A quick entry does not set `base:`; for variants see `testerkit_project(action="read", path="docs:reference/instruments/schema")`, section "Variants (option codes)".
 
-If the instrument's type is not one of these six (a spectrum analyzer, DAQ, LCR meter, counter, power meter and so on), there is no template. Write step 2.2's YAML with that type's canonical name, taken from the `InstrumentType` list (`testerkit docs show reference/data/models`), and use the channel and capability shapes from the instrument schema reference (`testerkit docs show reference/instruments/schema`). If you are not confident about the type's capabilities, recommend the catalog pipeline and stop.
+If the instrument's type is not one of these six (a spectrum analyzer, DAQ, LCR meter, counter, power meter and so on), there is no template. Write step 2.2's YAML with that type's canonical name, taken from the `InstrumentType` list (`testerkit_project(action="read", path="docs:reference/data/models")`), and use the channel and capability shapes from the instrument schema reference (`testerkit_project(action="read", path="docs:reference/instruments/schema")`). If you are not confident about the type's capabilities, recommend the catalog pipeline and stop.
 </step>
 
 <step id="2.2">
@@ -100,7 +100,7 @@ capabilities:
   # Include function, direction, signals with ranges
 ```
 
-Each `capabilities:` entry has `function`, `direction` and `signals` (a range per signal, with a unit); the full shape, the allowed `function` values (the `MeasurementFunction` list) and the `channels:` shape are in `testerkit docs show reference/instruments/schema`, sections "Capabilities", "MeasurementFunction enum" and "Channel topology". Follow that page when you write the entries; a made-up `function` name fails to load.
+Each `capabilities:` entry has `function`, `direction` and `signals` (a range per signal, with a unit); the full shape, the allowed `function` values (the `MeasurementFunction` list) and the `channels:` shape are in `testerkit_project(action="read", path="docs:reference/instruments/schema")`, sections "Capabilities", "MeasurementFunction enum" and "Channel topology". Follow that page when you write the entries; a made-up `function` name fails to load.
 
 Key rules for quick entries:
 - Quote `model`: a model that is all digits (a Keithley "2400") fails to load unquoted
@@ -123,17 +123,11 @@ Show the draft to the user for approval before saving.
 <phase id="3" name="Save Definition">
 
 <step id="3.1">
-Save to: instruments/{manufacturer}/{manufacturer}_{model}.yaml
-
-Use lowercase letters, digits and `_` in the file name (for example `keysight/keysight_34461a.yaml`). The file name stem is the definition's id, which a station's `definition:` and another definition's `base:` refer to. Create the manufacturer directory if it doesn't exist.
+Save flat, with `testerkit_project(action="save", type="instrument", id="{manufacturer}_{model}", content={...}, project=project)`: it writes `instruments/{manufacturer}_{model}.yaml` (for example `instruments/keysight_34461a.yaml`). Use lowercase letters, digits and `_` in the id. The file name stem is the definition's id, which a station's `definition:` and another definition's `base:` refer to. Users can regroup definitions into subfolders later (a variant moves with its base).
 </step>
 
 <step id="3.2">
-Validate from the project root with:
-```bash
-testerkit validate --type instrument instruments/{manufacturer}/{manufacturer}_{model}.yaml
-```
-If it reports errors, fix the file and validate again. Then run `testerkit instrument list`: it fails when two files share an id, which validating one file does not catch. Only then report success. `testerkit instrument show {manufacturer}_{model}` prints the definition as the loader resolves it.
+Validate with `testerkit_project(action="validate", path="instruments/{manufacturer}_{model}.yaml", project=project)`; it returns `{files: [{file, status, errors}], passed, failed}`. If it reports errors, fix the file and validate again. Then call `testerkit_project(action="list", type="instrument", project=project)`: it names each file that did not load, including two files that share an id, which validating one file does not catch. Only then report success.
 </step>
 
 <step id="3.3">
@@ -174,7 +168,7 @@ to ensure accurate specifications.
 
 <see_also>
 - `../SKILL.md` - routing between the pipelines
-- `testerkit docs show reference/instruments/schema` - the definition YAML shape
-- `testerkit docs show reference/instruments/cookbook` - worked recipes
+- `testerkit_project(action="read", path="docs:reference/instruments/schema")` - the definition YAML shape
+- `testerkit_project(action="read", path="docs:reference/instruments/cookbook")` - worked recipes
 - the `testerkit-stations` skill - how a station uses the definition
 </see_also>

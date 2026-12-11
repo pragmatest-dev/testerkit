@@ -6,7 +6,7 @@ Getting instrument definitions (`instruments/*.yaml` in your project) in place, 
 
 ## Getting an instrument definition
 
-Definitions are found only in the project's `instruments/` folder. The shipped `generic_*` files are templates to copy, not a lookup location. Three ways to get one, covered in [Phase 2b of the walkthrough](datasheet-to-test.md#phase-2b--recommend-instruments):
+Definitions are found only in the project's `instruments/` folder. The shipped `generic_*` files are templates to copy, not a lookup location. Three ways to get one, covered in [rung 4 of the walkthrough](datasheet-to-test.md#rung-4-optional-station-and-instrument-definitions):
 
 - **Template, no AI client needed:** [`testerkit instrument new [NAME] --from generic_dmm`](../../reference/cli.md#testerkit-instrument-new) copies a shipped template into `instruments/` of the directory you run it in. Approximate capabilities, fine for mocked development.
 - **Quick entry:** ask Claude to write one from the model number alone. No `datasheet:` key, so it is not checked against a datasheet.

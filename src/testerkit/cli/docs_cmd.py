@@ -34,6 +34,16 @@ def _docs_dir() -> Path:
     return pkg_root.parent.parent / "docs"
 
 
+def docs_page_text(path: str) -> str | None:
+    """The text of the shipped docs page at *path* (with or without ``.md``), or ``None``."""
+    root = _docs_dir()
+    rel = path if path.endswith(".md") else f"{path}.md"
+    doc_path = (root / rel).resolve()
+    if rel.split("/", 1)[0] not in KNOWN_SECTIONS or not doc_path.is_relative_to(root.resolve()):
+        return None
+    return doc_path.read_text() if doc_path.is_file() else None
+
+
 @main.group()
 def docs():
     """Stream the shipped documentation to stdout.
@@ -90,11 +100,8 @@ def docs_show(path: str):
         testerkit docs show concepts/data/three-verbs
         testerkit docs show how-to/execution/operator-prompts
     """
-    root = _docs_dir()
-    rel = path if path.endswith(".md") else f"{path}.md"
-    top_section = rel.split("/", 1)[0]
-    doc_path = root / rel
-    if top_section not in KNOWN_SECTIONS or not doc_path.exists():
+    text = docs_page_text(path)
+    if text is None:
         available = ", ".join(KNOWN_SECTIONS)
         raise click.ClickException(f"Unknown doc path {path!r}. Available sections: {available}")
-    click.echo(doc_path.read_text(), nl=False)
+    click.echo(text, nl=False)

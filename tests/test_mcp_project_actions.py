@@ -1,0 +1,178 @@
+"""``testerkit_project`` actions ``new``, ``validate`` and ``read path="docs:<page>"`` (Y218 (153)),
+and the ``datasheet-to-test`` prompt returning the skill's workflow file (Y218 (150))."""
+
+from __future__ import annotations
+
+import asyncio
+from pathlib import Path
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from mcp.types import TextContent
+
+from testerkit.api.app import create_api_router
+from testerkit.mcp import tools as mcp_tools
+from testerkit.mcp.server import WORKFLOW_FILE, create_mcp_server
+
+
+@pytest.fixture
+def project(tmp_path: Path) -> str:
+    result = mcp_tools.testerkit_tool(action="init", path=str(tmp_path / "proj"))
+    return result["project_root"]
+
+
+def test_new_copies_the_template_flat(project: str) -> None:
+    result = mcp_tools.testerkit_tool(
+        action="new", type="instrument", id="bench_dmm", template="generic_dmm", project=project
+    )
+
+    assert result == {
+        "success": True,
+        "path": "instruments/bench_dmm.yaml",
+        "template": "generic_dmm",
+    }
+    assert (Path(project) / "instruments" / "bench_dmm.yaml").is_file()
+
+
+def test_new_defaults_the_id_to_the_template(project: str) -> None:
+    result = mcp_tools.testerkit_tool(
+        action="new", type="instrument", template="generic_psu", project=project
+    )
+
+    assert result["path"] == "instruments/generic_psu.yaml"
+
+
+def test_new_refuses_an_existing_file_and_an_unknown_template(project: str) -> None:
+    def new(name: str, template: str) -> dict:
+        return mcp_tools.testerkit_tool(
+            action="new", type="instrument", id=name, template=template, project=project
+        )
+
+    new("d1", "generic_dmm")
+    again = new("d1", "generic_dmm")
+    unknown = new("d2", "generic_nope")
+
+    assert again["status"] == 422
+    assert "already exists" in again["problems"][0]["problem"]
+    assert unknown["status"] == 422
+    assert "no instrument template" in unknown["detail"]
+
+
+def test_new_needs_a_type_and_a_template(project: str) -> None:
+    no_type = mcp_tools.testerkit_tool(action="new", template="generic_dmm", project=project)
+    no_template = mcp_tools.testerkit_tool(action="new", type="instrument", project=project)
+
+    assert no_type["status"] == 400
+    assert no_template["status"] == 400
+
+
+def test_validate_returns_the_cli_json_report(project: str) -> None:
+    mcp_tools.testerkit_tool(
+        action="new", type="instrument", id="d1", template="generic_dmm", project=project
+    )
+    (Path(project) / "instruments" / "bad.yaml").write_text("manufacturer: Acme\nbogus_key: 1\n")
+
+    ok = mcp_tools.testerkit_tool(action="validate", path="instruments/d1.yaml", project=project)
+    bad = mcp_tools.testerkit_tool(action="validate", path="instruments/bad.yaml", project=project)
+    folder = mcp_tools.testerkit_tool(action="validate", path="instruments", project=project)
+
+    assert ok == {
+        "files": [{"file": "instruments/d1.yaml", "status": "OK", "errors": []}],
+        "passed": 1,
+        "failed": 0,
+    }
+    assert bad["failed"] == 1
+    assert bad["files"][0]["status"] == "FAIL"
+    assert any("model" in err for err in bad["files"][0]["errors"])
+    assert (folder["passed"], folder["failed"]) == (1, 1)
+
+
+def test_validate_stays_inside_the_project_and_restores_the_working_directory(
+    project: str,
+) -> None:
+    before = Path.cwd()
+
+    outside = mcp_tools.testerkit_tool(action="validate", path="../elsewhere.yaml", project=project)
+    missing = mcp_tools.testerkit_tool(
+        action="validate", path="instruments/x.yaml", project=project
+    )
+    no_path = mcp_tools.testerkit_tool(action="validate", project=project)
+
+    assert (outside["status"], missing["status"], no_path["status"]) == (422, 404, 400)
+    assert Path.cwd() == before
+
+
+def test_read_docs_page_needs_no_project() -> None:
+    result = mcp_tools.testerkit_tool(action="read", path="docs:how-to/execution/sequences")
+
+    assert result["type"] == "docs"
+    assert result["path"] == "docs:how-to/execution/sequences"
+    assert result["content"].lstrip().startswith("#")
+
+
+def test_read_unknown_or_escaping_docs_page_is_404() -> None:
+    for page in ("docs:nope/missing", "docs:../../pyproject", "docs:_internal/x"):
+        assert mcp_tools.testerkit_tool(action="read", path=page)["status"] == 404
+
+
+def test_the_datasheet_prompt_returns_the_workflow_file() -> None:
+    server = create_mcp_server()
+
+    prompt = asyncio.run(server.get_prompt("datasheet-to-test"))
+    rendered = asyncio.run(prompt.render())
+
+    content = rendered[0].content
+    assert isinstance(content, TextContent)
+    text = content.text
+    assert text == WORKFLOW_FILE.read_text()
+    assert WORKFLOW_FILE.parts[-3:] == (
+        "testerkit-datasheets",
+        "references",
+        "test-pipeline.md",
+    )
+
+
+def test_the_workflow_uses_only_mcp_calls_and_flat_instruments() -> None:
+    text = WORKFLOW_FILE.read_text()
+    quick_entry = WORKFLOW_FILE.with_name("quick-entry.md").read_text()
+
+    assert "testerkit instrument new" not in text
+    assert "testerkit docs show" not in text
+    assert "instruments/{manufacturer}/" not in quick_entry
+    assert "instruments/{manufacturer}_{model}.yaml" in quick_entry
+
+
+def test_end_to_end_on_a_scratch_project(project: str) -> None:
+    """The workflow's calls, in order: template, save, validate, list, read."""
+    mcp_tools.testerkit_tool(
+        action="new", type="instrument", id="bench_psu", template="generic_psu", project=project
+    )
+    saved = mcp_tools.testerkit_tool(
+        action="save",
+        type="instrument",
+        id="acme_x1",
+        content={"manufacturer": "Acme", "model": "X1", "name": "Acme X1", "type": "dmm"},
+        project=project,
+    )
+    report = mcp_tools.testerkit_tool(
+        action="validate", path="instruments/acme_x1.yaml", project=project
+    )
+    listed = mcp_tools.testerkit_tool(action="list", type="instrument", project=project)
+
+    assert Path(saved["path"]) == Path(project) / "instruments" / "acme_x1.yaml"
+    assert report["failed"] == 0
+    assert {"bench_psu", "acme_x1"} <= {i["id"] for i in listed["instruments"]}
+    docs = mcp_tools.testerkit_tool(action="read", path="docs:reference/instruments/schema")
+    assert docs["type"] == "docs"
+
+
+def test_the_http_read_route_serves_a_docs_page_too() -> None:
+    app = FastAPI()
+    app.include_router(create_api_router())
+    reply = TestClient(app).get("/api/read", params={"path": "docs:how-to/execution/sequences"})
+
+    assert reply.status_code == 200
+    assert reply.json() == mcp_tools.testerkit_tool(
+        action="read", path="docs:how-to/execution/sequences"
+    )

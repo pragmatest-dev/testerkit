@@ -49,7 +49,7 @@ Add a server entry to your AI client's MCP config pointing at the above. See `te
 
 | Tool | Purpose | Detail |
 |---|---|---|
-| `testerkit_project` | Unified CRUD: init, list, get, save, read | [details below](#testerkit_project) |
+| `testerkit_project` | Unified CRUD: init, list, get, save, read, new, validate | [details below](#testerkit_project) |
 | `testerkit_discover` | Scan for connected instruments across all registered protocols (VISA, NI, serial, …) | Returns the list of resources reachable on this host |
 | `testerkit_match` | Find compatible instruments and stations | Two modes: requirements (catalog recommendation) and part (compatibility check; returns the same object as `GET /api/match`: every station's coverage, or one station's row plus `compatible` and `matches`) |
 | `testerkit_run` | Start a run and return `{run_id, status}` at once | [details below](#testerkit_run) |
@@ -200,7 +200,19 @@ testerkit_project(action="save", type="part", id="tps54302",
 # Read a file or a template
 testerkit_project(action="read", path="parts/tps54302.yaml", project=project)
 testerkit_project(action="read", path="template:test", project=project)
+
+# Read a shipped docs page (what `testerkit docs show` prints); needs no project
+testerkit_project(action="read", path="docs:how-to/execution/sequences")
+
+# Copy a shipped generic instrument definition to instruments/bench_dmm.yaml
+testerkit_project(action="new", type="instrument", id="bench_dmm",
+               template="generic_dmm", project=project)
+
+# Validate a file or folder; returns what `testerkit validate --json` prints
+testerkit_project(action="validate", path="instruments/bench_dmm.yaml", project=project)
 ```
+
+`new` takes only `type="instrument"`; `id` is the new definition's name (default: the template's id), and a name that is already taken is a 422 problem object. `validate` returns `{"files": [{"file", "status", "errors"}], "passed", "failed"}` with file names relative to the project. `read` of a `docs:` page is also served by `GET /api/read`. `new` and `validate` have no HTTP route yet.
 
 **Entity types depend on the action:**
 
