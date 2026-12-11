@@ -26,7 +26,7 @@ TesterKit ships no instrument drivers. `driver:` points at a class you bring (Py
 
 | Key | Meaning |
 |---|---|
-| `type` | What kind of instrument fills the role: `dmm`, `psu`, `electronic_load`, `oscilloscope`, `smu`, and so on. A role needs `type`, or a `definition` that gives one. The file loads with any string; the known values are the `InstrumentType` list. |
+| `type` | What kind of instrument fills the role: `dmm`, `psu`, `electronic_load`, `oscilloscope`, `smu`, and so on. A role needs `type`, or a `definition` that gives one. The file loads with any string; the known values are the [`InstrumentType`](../../reference/data/models.md#instrumenttype) list. |
 | `driver` | Dotted import path of your driver class. |
 | `resource_name` | VISA address, COM port or other connection string. TesterKit passes it to the driver class as its first argument. |
 | `definition` | The id of an instrument definition in the project's `instruments/` folder. A name with no such file fails the load. The definition lists what the model can measure or source; capability matching reads it. See [Capabilities](capabilities.md). |
@@ -52,16 +52,16 @@ A **definition** is a design: what a kind of thing is. An **asset** is one physi
 
 An asset is its definition plus its `serial_number`, which is text and so is quoted in YAML. The file name is free. The definition holds what every copy shares and the asset only what differs between copies, so a second bench of the same design is a station asset, not a second station file. Asset fields and examples: [Configuring stations](../../how-to/configuration/configuring-stations.md#instrument-assets).
 
-An instrument asset is matched at connect, by the role's definition and the serial the driver reports (or the role's `serial_number` pin), never by the role name or the reported model. Serials compare exactly as written, apart from surrounding spaces. A run records, per instrument, where its identity and calibration came from: `reported` (the driver), `config` or `none`. For identity, `config` means the role's `serial_number` pin; for calibration, it means an asset record supplied the date. A mocked role never looks up an asset. [Mock mode](../../how-to/configuration/mock-mode.md#how-it-works) shows what a mocked run reads.
+TesterKit matches an instrument asset at connect, by the role's definition and the serial the driver reports (or the role's `serial_number` pin), never by the role name or the reported model. Serials compare exactly as written, apart from surrounding spaces. A run records, per instrument, where its identity and calibration came from: `reported` (the driver), `config` or `none`. For identity, `config` means the role's `serial_number` pin; for calibration, it means an asset record supplied the date. A mocked role never looks up an asset. [Mock mode](../../how-to/configuration/mock-mode.md#how-it-works) shows what a mocked run reads.
 
 ### Where an instrument belongs
 
-A role is declared in one of two places, by what happens to the instrument when the fixture is swapped:
+Declare a role in one of two places, by what happens to the instrument when the fixture is swapped:
 
 - **It stays on the bench: the station's `instruments:`.** The bench's DMM and PSU stay where they are when you change fixtures.
 - **It leaves with the fixture: the fixture's `instruments:`.** A programmable load board or an ID reader built into one fixture goes where that fixture goes. See [Fixtures: serialized and active fixtures](fixtures.md#serialized-and-active-fixtures).
 
-Station roles and fixture roles share one namespace, because a test names a role as a pytest fixture and a connection's `instrument_role` names it too. A role name on both the station and the chosen fixture is a load error naming both files.
+Station roles and fixture roles share one set of names, because a test names a role as a pytest fixture and a connection's `instrument_role` names it too. A role name on both the station and the chosen fixture is a load error naming both files.
 
 ## A station design built on another
 
@@ -120,6 +120,13 @@ A base that carries a `hostname:` or a `resource_name:` on any role is a bench i
 
 ## How one station is chosen
 
+Before it picks, pytest checks every definition folder (`stations/`, `parts/`, `fixtures/`, `assets/`, `sequences/`, `profiles/`, `instruments/`) for two files with the same id and stops on the first pair:
+
+```text
+ERROR: .../stations/bench_02.yaml: station id 'bench_02' is also defined in .../stations/old/bench_02.yaml
+  Fix: rename one of the files, the file name is the id
+```
+
 A pytest run uses exactly one station. TesterKit picks it in this order, first match wins, and prints which rule picked it in the pytest header:
 
 | Order | Rule | Header line |
@@ -148,8 +155,6 @@ ERROR: station: 2 station definitions found (bench_01, starter) and nothing sele
   Fix: pass --station <id>, or set default_station in testerkit.yaml
 ```
 
-When a profile with a `stations:` list is active, the same error line ends with the list: ``nothing selects one; the profile's `stations:` lists ['bench_02']``.
-
 A project with no station file runs without a station; that is the bringup case in [Tiers](../overview/tiers.md).
 
 Fixtures and profiles can restrict which stations they accept with a `stations:` list of station definition names. The check runs once, at session start, for a profile and for a fixture with one site or several. A selected station that is not in the list stops the run before any test with one error that names the list:
@@ -166,16 +171,11 @@ ERROR: stations: no station can be detected, and the profile's `stations:` lists
   Fix: add a station definition, pass --station <id>, or give a listed station a `hostname:` that matches this machine
 ```
 
+The rule 5 error also ends with the profile's list when a profile with a `stations:` list is active: ``nothing selects one; the profile's `stations:` lists ['bench_02']``.
+
 With no station chosen, a fixture's list is not checked. A variant passes when its base is in the list. See [Fixtures](fixtures.md) and [Profiles](../../how-to/execution/profiles.md).
 
-A sequence that declares `roles:` binds them to the station's roles by name: a declared role the station does not have fails the sequence's collection with ``roles: `scope` is not a role of station 'bench_01'``. See [Roles in the sequence how-to](../../how-to/execution/sequences.md#roles).
-
-Before any of this, pytest checks every definition folder (`stations/`, `parts/`, `fixtures/`, `assets/`, `sequences/`, `profiles/`, `instruments/`) for two files with the same id and stops on the first pair:
-
-```text
-ERROR: .../stations/bench_02.yaml: station id 'bench_02' is also defined in .../stations/old/bench_02.yaml
-  Fix: rename one of the files, the file name is the id
-```
+A sequence that declares `roles:` maps them to the station's roles by name: a declared role the station does not have fails the sequence's collection with ``roles: `scope` is not a role of station 'bench_01'``. See [Roles in the sequence how-to](../../how-to/execution/sequences.md#roles).
 
 Check what a project holds without running a test:
 

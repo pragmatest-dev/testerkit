@@ -1,6 +1,6 @@
 # Step Hierarchy — runs, steps, vectors, measurements
 
-This page is the single reference for TesterKit's run-data hierarchy: what each level represents, how the levels nest, and how they're identified in the event log and the materialized tables. Pair it with [Outcomes](outcomes.md) for what each level's verdict means and where it gets set, and [Step Manifest](step-manifest.md) for the planned-vs-executed reconciliation.
+This page is the single reference for TesterKit's run-data hierarchy: what each level represents, how the levels nest, and how they're identified in the event log and the stored tables. Pair it with [Outcomes](outcomes.md) for what each level's verdict means and where it gets set, and [Step Manifest](step-manifest.md) for the planned-vs-executed reconciliation.
 
 ## The hierarchy
 
@@ -12,7 +12,7 @@ Run                                  ← one per pytest session
             └── Measurement          ← one per `measure` / `verify` call
 ```
 
-Each level emits its own events in the run log. Each level rolls its outcome up to the next via the severity-max ladder (see [Outcomes](outcomes.md)). `verify` and `measure` are pytest [fixtures](../../reference/pytest/fixtures.md); `vectors` is the [self-loop fixture](../../how-to/execution/vector-expansion.md).
+Each level emits its own events in the run log. Each level rolls its outcome up to the next: the worst outcome wins at each level (see [Outcomes](outcomes.md)). `verify` and `measure` are pytest [fixtures](../../reference/pytest/fixtures.md); `vectors` is the [`vectors` fixture](../../how-to/execution/vector-expansion.md).
 
 A vector is a condition point: one set of commanded inputs and the outputs observed under them. A step only has vector rows when it loops. A step that measures directly, with no sweep of its own, has none — its row carries its own `inputs`, `outputs` and `measurements`.
 
@@ -80,7 +80,7 @@ Events: `MeasurementRecorded`. Its `inputs` carry the full effective condition �
 | `message` (on `StepEnded` / `VectorEnded` / `RunEnded`) | A stated reason for how the record ended; column `step_message` / `vector_message` / `run_message` | Why a record was skipped, errored or stopped |
 | `inputs` (on `VectorStarted` / `MeasurementRecorded`) | Class sweep values plus the vector's own params | Full per-row sweep context |
 
-Keys in the materialized rows:
+Row keys in the stored data:
 
 - step row: `(step_path, step_retry, vector_outer_index)`
 - vector row: `(step_path, vector_outer_index, vector_index, vector_retry)`
@@ -173,9 +173,9 @@ The step and its vectors agree on `vector_outer_index`; each vector row has its 
 
 ```text
 measurement.outcome
-   ↓ escalate (severity-max ladder)
+   ↓ worst outcome wins
 vector.outcome       (per condition point)
-   ↓ escalate
+   ↓ worst outcome wins
 StepEnded.outcome    (a method call's verdict; the step row takes the worst across its calls)
    ↓ retry-aware rollup
 container.outcome    (the class iteration's verdict, on its StepEnded)
@@ -187,7 +187,7 @@ Severity ladder: `ABORTED > TERMINATED > ERRORED > FAILED > PASSED > DONE > SKIP
 
 The container and the run use a retry-aware rollup: test steps that share a `step_path`, `step_target` and vector collapse to their last attempt, then the worst of the remaining rows wins. A test that failed and then passed on rerun contributes `PASSED`; the earlier attempt stays in the step rows as retest history. A container only rolls up its own iteration's direct children. Full mapping and producer sites in [Outcomes](outcomes.md).
 
-## Materialized record identity
+## Stored row keys
 
 The at-rest per-run parquet contains three `record_type` values: `run`, `step` and `vector`. Querying also exposes a `measurement` record type, expanded from the measurements nested in vector rows and in step rows (a step that measures directly).
 
@@ -247,7 +247,7 @@ vector  rail_b/rail  1  (none)   inputs: load=0.2   message: not started: ...
 - A step that loops gets a vector row for each unrun vector: no outcome, the vector's sweep values as `inputs`.
 - A step narrowed out of the run at collection is `skipped` with the reason `not selected (narrowed by ...)`.
 
-These records come from the plan, one entry per step. See [Step Manifest](step-manifest.md) for the plan and [results storage reference](../../reference/data/parquet-schema.md#records-for-work-that-did-not-run) for the columns.
+These records come from the run's step plan, one entry per step. See [Step Manifest](step-manifest.md) for how the plan is built and [results storage reference](../../reference/data/parquet-schema.md#records-for-work-that-did-not-run) for the columns.
 
 ## See also
 

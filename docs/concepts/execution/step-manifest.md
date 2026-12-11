@@ -35,17 +35,11 @@ The step manifest is that full list: the steps that ran with their real outcome,
 
 ## Why record planned steps
 
-Without a record of the plan, you only know about steps that actually executed. If a run aborts after step 3 of 10, the Parquet file would only have 3 rows of evidence.
-
-That matters for:
-
-- **Yield analysis** — A 3/3 pass result is not the same as a 3/10 partial result.
-- **Coverage tracking** — Which steps are consistently skipped or never reached?
-- **Compliance** — Auditors need to know the full test plan, not just what ran.
+Without a record of the plan, you only know about steps that actually executed. If a run aborts after step 3 of 10, the Parquet file would only have 3 rows of evidence. Recording the plan keeps yield honest (a 3/3 pass is not a 3/10 partial result), shows which steps are consistently never reached, and gives an auditor the full test plan, not just what ran.
 
 ## The plan: one entry per step
 
-The `StepsDiscovered` event (`test.steps_discovered`) fires at run start, after the declared instrument entries and before any step executes. Its `items` list holds the plan: **one entry per step**. A step swept over 1000 vectors is one entry, so the plan does not grow with the vector count.
+The [`StepsDiscovered` event](../../reference/data/event-types.md#teststeps_discovered--stepsdiscovered) (`test.steps_discovered`) fires at run start, after the declared instrument entries and before any step executes. Its `items` list holds the plan: **one entry per step**. A step swept over 1000 vectors is one entry, so the plan does not grow with the vector count.
 
 An entry holds:
 
@@ -136,25 +130,17 @@ WHERE record_type = 'vector'
   AND vector_outcome IS NULL AND vector_started_at IS NULL;
 ```
 
-From Python (via `RunStore`):
+From Python, through the [Query API](../../reference/data/query-api.md#stepsquery):
 
 ```python
-from testerkit.data.run_store import RunStore
+from testerkit.queries import StepsQuery
 
-steps = RunStore().get_steps("abc123")  # run_id prefix is enough
-for step in steps:
-    print(f"{step['step_name']}: {step['outcome']}")
+with StepsQuery() as steps:
+    for step in steps.list_for_run("abc123"):  # run_id prefix is enough
+        print(f"{step.step_name}: {step.outcome}")
 ```
 
-From the event store, the plan itself:
-
-```python
-from uuid import UUID
-from testerkit.data.event_store import EventStore
-
-sid = UUID("...")  # the run's session_id
-EventStore().events(event_type="test.steps_discovered", session_id=sid)
-```
+The plan itself is the `test.steps_discovered` event in the [event log](../data/event-log.md).
 
 ## See also
 
