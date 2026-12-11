@@ -16,7 +16,7 @@ measurement_name:
   characteristic: "..."    # delegate to a part-spec characteristic
 ```
 
-This shape is what a marker, a `limits:` entry in a [sequence](sequences.md), or a profile accepts. A limit needs at least one policy field that tells `verify` what to check. The flat-scalar shape above (`low` / `high` / `nominal` / `characteristic`) is the common case; the [Condition-indexed bands](#condition-indexed-bands) section below covers the `bands:` shape. To set a window, state a `nominal` and add `tolerance_pct` or `tolerance_abs` (percent or absolute): `{nominal: 3.3, tolerance_pct: 5}` judges 3.135 to 3.465. To take the nominal from the part spec instead, leave `nominal` out and add the tolerance alongside a `characteristic:`, either the entry's own or the test's single characteristic in scope. A tolerance with neither a `nominal` nor a characteristic errors the step when its limit resolves with a part selected (``the limit states a tolerance but no `nominal` and no `characteristic:` ``); with no part the step has no limit, which errors (`has no limit`) in every built-in phase because each requires `verify_limit_configured`. `low` / `high` and a tolerance are two ways to write one window, so an entry states one of them.
+This shape is what a marker, a `limits:` entry in a [sequence](sequences.md), or a profile accepts. A limit needs at least one policy field that tells `verify` what to check. The flat-scalar shape above (`low` / `high` / `nominal` / `characteristic`) is the common case; the [Condition-indexed bands](#condition-indexed-bands) section below covers the `bands:` shape. To set a window, state a `nominal` and add `tolerance_pct` or `tolerance_abs` (percent or absolute): `{nominal: 3.3, tolerance_pct: 5}` judges 3.135 to 3.465. To take the nominal from the part spec instead, leave `nominal` out and add the tolerance alongside a `characteristic:`, either the entry's own or the test's single characteristic in scope. A tolerance with neither a `nominal` nor a characteristic errors the step when its limit resolves with a part selected (``the limit states a tolerance but no `nominal` and no `characteristic:` ``); with no part the step has no limit (see [`verify` with no limit](#verify-with-no-limit--the-phase-decides)). `low` / `high` and a tolerance are two ways to write one window, so an entry states one of them.
 
 The explicit `limit=` argument takes a narrower shape; see [Explicit `limit=` kwarg](#explicit-limit-kwarg).
 
@@ -31,7 +31,7 @@ The explicit `limit=` argument takes a narrower shape; see [Explicit `limit=` kw
 | `characteristic` |          | Delegate to `part.<char_name>` (limits and unit come from the part spec) |
 | `tolerance_pct` / `tolerance_abs` |  | Window around `nominal`, or around the characteristic's nominal when the entry names no `nominal`; not combined with `low` / `high` |
 | `guardband_pct`  |          | Tightens the resolved limit by this percentage (see [Guardband](#guardband)) |
-| `callable`       |          | Dotted function path (`pkg.module.function`) or inline `Limit(...)` expression that returns the limit; see [Callable limits](#callable-limits) |
+| `callable`       |          | Dotted function path (`pkg.module.function`) or inline [`Limit`](../../reference/data/models.md#limit)`(...)` expression that returns the limit; see [Computed limits](#computed-limits) |
 | `bands`          |          | Condition-indexed list, see [Condition-indexed bands](#condition-indexed-bands) |
 
 \* At least one policy field is required: `low`, `high`, `nominal`, `characteristic`, `tolerance_pct`, `tolerance_abs`, `callable`, or `bands`. An entry with none of them fails at load.
@@ -40,12 +40,12 @@ The explicit `limit=` argument takes a narrower shape; see [Explicit `limit=` kw
 
 `verify` and `measure` look up the limit the same way, and both stamp the resolved limit on the row. If you pass `limit=` explicitly, it's used as-is and nothing else is checked. Otherwise the lookup tries, in order, and the **first match wins**:
 
-1. **Explicit `limit=`** — `verify("v", val, limit={"low": ..., "high": ..., "unit": "V"})` (dict literal or `Limit(...)`).
+1. **Explicit `limit=`** — `verify("v", val, limit={"low": ..., "high": ..., "unit": "V"})` (dict literal or [`Limit`](../../reference/data/models.md#limit)`(...)`).
 2. **Active limits for `name`** — merged from the marker / sequence / profile cascade (precedence below).
-3. **Part spec** — if nothing matched and a part is selected, an unmatched `name` falls back to the part-spec characteristic of the same name, read at the active vector's values. If that characteristic is condition-indexed (its bands use `when:`) and no band holds those values, the step errors with a `ConfigError` naming the characteristic and the values; it is never silently unchecked. A `name` that is not a characteristic of the part gets no limit from this step (see [Spec-driven testing](spec-driven-testing.md#condition-indexed-example--when-accuracy-varies-with-operating-point)).
+3. **Part spec** — if nothing matched and a part is selected, an unmatched `name` falls back to the part-spec characteristic of the same name, read at the active vector's values (the sweep point the step is running; see [Step Hierarchy](../../concepts/execution/step-hierarchy.md)). If that characteristic is condition-indexed (its bands use `when:`) and no band holds those values, the step errors with a `ConfigError` naming the characteristic and the values; it is never silently unchecked. A `name` that is not a characteristic of the part gets no limit from this step (see [Spec-driven testing](spec-driven-testing.md#condition-indexed-example--when-accuracy-varies-with-operating-point)).
 4. **None** — nothing sets a limit. `measure` records the value with `outcome = DONE` and no limit. For `verify` the run's phase decides, see [`verify` with no limit](#verify-with-no-limit--the-phase-decides).
 
-**Cascade precedence** (weakest → strongest, last to set a key wins): inline class marker → inline method marker → sequence `limits:` → step `limits:`. So a sequence entry overrides an inline decorator, and a step entry overrides the sequence's. A profile's `limits:` apply to bare `pytest` runs, on top of the inline markers; they do not apply to sequence steps.
+**Cascade precedence** (weakest → strongest, last to set a key wins): inline class marker → inline method marker → sequence `limits:` → step `limits:`. So a sequence entry overrides an inline decorator, and a step entry overrides the sequence's. A profile's `steps.<name>.limits` is the last layer, over all of these, for a sequence step and for a bare test alike (see [Profiles](profiles.md)).
 
 ## Marker form
 
@@ -253,7 +253,7 @@ A limit without `bands:` is the flat scalar shape (`output_voltage: {low: 3.2, h
 measure("v", val, limit={"low": 3.2, "high": 3.4, "unit": "V"})
 ```
 
-Same shape works on `verify(name, value, limit={...})`. The dict is validated as a `Limit`: it takes `low`, `high`, `nominal`, `unit`, `comparator`, `spec_ref`, and `characteristic`. `unit` is required. Here `characteristic` only labels the row; it never supplies the limit, and the pin and other traceability come from the fixture connection or a part characteristic named like the measurement. Part-spec derivation, `bands`, and `tolerance_*` are not accepted here; use a marker, a sequence, or a profile for those. An explicit limit is used as given, so `comparator` works here exactly as in the table below. Need the model object for type-checking or as a shared constant? Import from the top-level package: `from testerkit import Limit`.
+Same shape works on `verify(name, value, limit={...})`. The dict is validated as a [`Limit`](../../reference/data/models.md#limit): it takes `low`, `high`, `nominal`, `unit`, `comparator`, `spec_ref`, and `characteristic`. `unit` is required. Here `characteristic` only labels the row; it never supplies the limit, and the pin and other traceability come from the fixture connection or a part characteristic named like the measurement. Part-spec derivation, `bands`, and `tolerance_*` are not accepted here; use a marker, a sequence, or a profile for those. An explicit limit is used as given, so `comparator` works here exactly as in the table below. Need the model object for type-checking or as a shared constant? Import from the top-level package: `from testerkit import Limit`.
 
 ## Part-spec delegation (`characteristic:`)
 
@@ -358,9 +358,9 @@ limits:
 
 There is no run-wide guardband option. A profile that wants a different margin names the limit again with the margin it wants; a profile's entry replaces the marker's or sequence's whole.
 
-## Callable limits
+## Computed limits
 
-`callable:` computes the limit from the running test. Give a dotted path to a function that takes the context and returns a `Limit`, or an inline expression:
+`callable:` computes the limit from the running test. Give a dotted path to a function that takes the context and returns a [`Limit`](../../reference/data/models.md#limit), or an inline expression:
 
 ```yaml
 # sequences/power_board.yaml
@@ -396,7 +396,7 @@ For "nothing is set", the phase's `verify_limit_configured` requirement (see [ph
 - **The phase requires it.** The run's stamped phase decides. Every built-in list includes it. The step ends `ERRORED`, a configuration mistake rather than a failed unit. The message names the measurement, the phase, the requirement with the `testerkit.yaml` line that turned it on (or `built in`), and the fix.
 - **The phase does not require it.** A phase whose written `require:` list leaves it out does not. The value is recorded and the step ends `DONE`, with one warning per measurement name for the run.
 
-An `ERRORED` step is not a failure of the unit, but an `ERRORED` run is not a pass, so the yield views count it against yield today; how yield is defined belongs to the planned metrics redesign. To run a phase without the check, write that phase's `require:` list without `verify_limit_configured`; to record one measurement without judging it, remove its limit with `name: null` or use `measure(name, value)`, which always records the value with `outcome = DONE`. The two methods divide cleanly: `verify` if a pass/fail decision belongs on the row, `measure` if not.
+An `ERRORED` step is not a failure of the unit, but an `ERRORED` run is not a pass, so the yield views count it against yield. To run a phase without the check, write that phase's `require:` list without `verify_limit_configured`; to record one measurement without judging it, remove its limit with `name: null` or use `measure(name, value)`, which always records the value with `outcome = DONE`. The two methods divide cleanly: `verify` if a pass/fail decision belongs on the row, `measure` if not.
 
 ## Best practices
 

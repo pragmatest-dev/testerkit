@@ -47,7 +47,7 @@ testerkit: no profile (available: characterization, production — use --test-pr
 ```
 
 A project with no profile files prints nothing about profiles.
-`--no-test-profile` runs with no profile and prints no tip, unless `TESTERKIT_TEST_PROFILE` is set: the variable then still selects its profile.
+`--no-test-profile` runs with no profile and prints no tip. If `TESTERKIT_TEST_PROFILE` is set, the variable still selects its profile.
 
 ## What a profile holds
 
@@ -74,7 +74,7 @@ A profile does not select tests or set pytest options: pass `-k`, `-m`, `-n`,
 ## Step overrides
 
 `steps:` is keyed by the step's path: its `name` in the sequence, or
-`call/child` for a step inside a call step. An entry changes only the fields it
+`call/child` for a step inside a [call step](../../concepts/execution/sequences.md). An entry changes only the fields it
 writes:
 
 - `limits`, `params`, `prompts` and `auto_answers` merge by name. A limit
@@ -114,8 +114,8 @@ steps:
 ```
 
 A profile with `steps:` and no `sequence:` is for the plain pytest run, so
-`default_sequence` gives way while it is selected: the run is a plain pytest run,
-as with `--no-sequence`. Selecting it together with `--sequence` stops the run
+`default_sequence` ([configuration reference](../../reference/configuration.md)) gives way while it is selected: the run is a plain pytest run,
+as with `--no-sequence` ([configuration reference](../../reference/configuration.md)). Selecting it together with `--sequence` stops the run
 with an error naming both:
 
 ```cli
@@ -128,9 +128,9 @@ The run's phase is, in order: the profile's `test_phase`, then `--test-phase` or
 `TESTERKIT_TEST_PHASE`, then `development`. A profile with a `test_phase` and a
 flag naming a different phase is an error.
 
-A run is stamped `development` when mock instruments are on, auto-confirm is on,
+A run is recorded as `development` when mock instruments are on, auto-confirm is on,
 or the working tree is not committed. The profile still applies; the run record
-is stamped `development` so production data never includes it. When that
+is recorded as `development` so production data never includes it. When that
 happens the run prints one line saying why:
 
 ```cli
@@ -156,7 +156,7 @@ names. The resolved view is the same as `GET /api/profiles/{name}` and the MCP
 `profile` kind. A profile with no sequence also lists its `steps:` keys with the
 tests they name.
 
-## Provenance
+## Traceability
 
 The profile's name is recorded on the run as `profile_id`. The run row also
 carries `test_phase`, `git_commit`, `git_branch` and `git_remote`. To reproduce a
@@ -167,4 +167,4 @@ run, check out the recorded commit and repeat the same command line.
 - [sequences.md](sequences.md) — the steps a profile overrides
 - [Concepts → Sequences](../../concepts/execution/sequences.md) — the override order
 - [Reference → Configuration](../../reference/configuration.md) — the `profiles/` schema
-- Example `examples/07-profiles` — one sequence, three profiles
+- [Example 07-profiles](../../../examples/07-profiles/README.md) — one sequence, three profiles
