@@ -228,6 +228,7 @@ class PromptDesk:
         self._log = log
         self._poll = poll_seconds
         self._asked: set[object] = set()
+        self._paused = False
         self._stopped = threading.Event()
         self._thread: threading.Thread | None = None
 
@@ -246,37 +247,50 @@ class PromptDesk:
         ]
 
     def _run(self) -> None:
-        paused = False
         while not self._stopped.is_set():
-            pending = self._pending()
-            if not pending:
-                if paused:
-                    self._resume()
-                    paused = False
-                self._stopped.wait(self._poll)
-                continue
-            dialog = pending[0]
-            self._asked.add(dialog.id)
-            if not paused:
-                self._pause()
-                paused = True
-            answer = self._ask(
-                dialog,
-                self._titles[dialog.title],
-                lambda: not self._stopped.is_set()
-                and any(d.id == dialog.id for d in self._open_dialogs()),
-            )
-            if answer is not None and (
-                answer_problem(
-                    dialog.type, answer, choices=dialog.choices, input_type=dialog.input_type
+            try:
+                self._step()
+            except Exception as exc:  # noqa: BLE001 - the desk must outlive one bad question
+                self._log(
+                    f"prompt desk: {type(exc).__name__}: {exc}; "
+                    "answer the question with `testerkit dialogs`"
                 )
-                is None
-            ):
-                self._offer(dialog, answer)
-                label = self._titles[dialog.title]
-                self._log(f"[{label}] {dialog.message} \u2192 {_answer_text(dialog, answer)}")
-        if paused:
+                self._unpause()
+                self._stopped.wait(self._poll)
+        self._unpause()
+
+    def _unpause(self) -> None:
+        if self._paused:
+            self._paused = False
             self._resume()
+
+    def _step(self) -> None:
+        """One pass: ask the oldest pending question, or resume the block when none is left."""
+        pending = self._pending()
+        if not pending:
+            self._unpause()
+            self._stopped.wait(self._poll)
+            return
+        dialog = pending[0]
+        self._asked.add(dialog.id)
+        if not self._paused:
+            self._paused = True
+            self._pause()
+        answer = self._ask(
+            dialog,
+            self._titles[dialog.title],
+            lambda: not self._stopped.is_set()
+            and any(d.id == dialog.id for d in self._open_dialogs()),
+        )
+        if answer is not None and (
+            answer_problem(
+                dialog.type, answer, choices=dialog.choices, input_type=dialog.input_type
+            )
+            is None
+        ):
+            self._offer(dialog, answer)
+            label = self._titles[dialog.title]
+            self._log(f"[{label}] {dialog.message} \u2192 {_answer_text(dialog, answer)}")
 
 
 class SiteConsole:

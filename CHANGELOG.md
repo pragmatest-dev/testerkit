@@ -119,6 +119,11 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- A multi-site pytest run's final line counts sites, for example `2 sites: 2 passed`. In a
+  terminal, a failed site's failure details print after the live rows, and answered questions
+  stay in the scrollback.
+- `unused_params` counts a param referenced by a sequence limit or by `auto_answers` as used
+  (shipped in 5417529f).
 - The datasheet-to-test workflow is one text, the `testerkit-datasheets` skill's
   `test-pipeline.md`; the MCP `datasheet-to-test` prompt returns that file. It climbs the
   examples' ladder (one test, sequence, part spec, station and instruments, profiles), uses MCP
@@ -734,6 +739,13 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Fixed
 
+- Metrics: the headline cards (yield, runs, failed) follow the page's filters, and a section with
+  nothing to show says why and what to change (the filter or the date range) instead of staying
+  blank.
+- The Results page no longer errors when runs exist, and the Tests page no longer errors when
+  runs have mixed last-run times.
+- A multi-site prompt that cannot be asked at the terminal (stdin closed, say) is logged and the
+  progress block resumes; the question stays open to answer from the UI or `testerkit dialogs`.
 - The Lot filter on the Metrics page now applies. It was never read, so every tab ignored it.
   `MeasurementsQuery` (every analytics method, including the development-rule checks),
   `RunsQuery.pareto` and `StepsQuery.pareto` take an optional `lot` (matched on

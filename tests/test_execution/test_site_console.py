@@ -233,3 +233,40 @@ def test_the_live_block_is_transient_and_the_final_block_stays():
     lines = [line for line in out.getvalue().splitlines() if "left" in line]
     assert any("Q?" in line for line in lines)
     assert lines[-1].rstrip().endswith("passed")
+
+
+def test_an_ask_that_raises_is_logged_the_block_resumes_and_the_desk_goes_on():
+    dialogs = [_dialog("Site left", "First?"), _dialog("Site left", "Second?")]
+    logged: list[str] = []
+    events: list[str] = []
+    offered: list[str] = []
+
+    def ask(dialog, label, is_open):
+        if dialog.message == "First?":
+            raise EOFError("stdin closed")
+        return DialogAnswer(confirmed=True)
+
+    def offer(dialog, answer):
+        offered.append(dialog.message)
+        dialogs.remove(dialog)
+
+    desk = PromptDesk(
+        {"Site left": "left"},
+        lambda: list(dialogs),
+        ask,
+        offer,
+        pause=lambda: events.append("pause"),
+        resume=lambda: events.append("resume"),
+        log=logged.append,
+        poll_seconds=0.01,
+    )
+    desk.start()
+    for _ in range(200):
+        if offered:
+            break
+        threading.Event().wait(0.01)
+    desk.stop()
+    assert offered == ["Second?"]
+    assert any("EOFError" in line and "testerkit dialogs" in line for line in logged)
+    assert events[:3] == ["pause", "resume", "pause"]
+    assert [d.message for d in dialogs] == ["First?"]  # still open for the UI / CLI

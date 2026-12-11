@@ -115,3 +115,55 @@ def test_label_is_read_for_the_filters(monkeypatch: pytest.MonkeyPatch) -> None:
         {"part": ["PN"], "station": ["bench"], "since": "2026-09-01", "until": "2026-09-30"},
         {"part": ["A", "B"], "station": None, "since": None, "until": None},
     ]
+
+
+class _CountingQuery:
+    """A RunsQuery stand-in: `total` runs match, of which `passed` passed; records the filters."""
+
+    seen: list[dict[str, Any]] = []
+    passed = 0
+    total = 0
+
+    def __init__(self, **_: Any) -> None: ...
+
+    def __enter__(self) -> _CountingQuery:
+        return self
+
+    def __exit__(self, *_: Any) -> None: ...
+
+    def count(self, outcome: str | None = None, **filters: Any) -> int:
+        type(self).seen.append(filters)
+        if outcome is None:
+            return type(self).total
+        return type(self).passed if outcome == "passed" else 0
+
+
+def test_run_level_counts_pass_the_filters_to_every_count(monkeypatch: pytest.MonkeyPatch) -> None:
+    _CountingQuery.seen, _CountingQuery.passed, _CountingQuery.total = [], 2, 3
+    monkeypatch.setattr(metrics_page, "RunsQuery", _CountingQuery)
+    counts = metrics_page._fetch_run_level_counts(
+        "d", ["production"], ["PN"], ["bench"], "2026-09-01", "2026-09-30", ["L1"]
+    )
+    assert counts == {"passed": 2, "failed": 0, "errored": 0, "other": 1}
+    assert len(_CountingQuery.seen) == 4
+    assert all(
+        f
+        == {
+            "phase": ["production"],
+            "part": ["PN"],
+            "station": ["bench"],
+            "lot": ["L1"],
+            "since": "2026-09-01",
+            "until": "2026-09-30",
+        }
+        for f in _CountingQuery.seen
+    )
+
+
+def test_run_level_counts_filtered_to_zero_sum_to_zero_which_shows_the_empty_card(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _CountingQuery.seen, _CountingQuery.passed, _CountingQuery.total = [], 0, 0
+    monkeypatch.setattr(metrics_page, "RunsQuery", _CountingQuery)
+    counts = metrics_page._fetch_run_level_counts("d", None, ["nope"], None, None, None)
+    assert sum(counts.values()) == 0 and counts  # not the error path's empty dict

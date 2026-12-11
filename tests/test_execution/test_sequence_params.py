@@ -10,7 +10,7 @@ import textwrap
 import pytest
 
 from testerkit.analysis.steps_query import StepsQuery
-from testerkit.execution.sequence import effective_step, unused_params
+from testerkit.execution.sequence import check_declared_params, effective_step, unused_params
 from testerkit.models.sequence import SequenceConfig, SequenceStep
 from tests.test_execution.test_sequence_run import (
     DEFAULTS,
@@ -313,3 +313,18 @@ def test_a_param_used_only_in_the_sequences_own_limits_is_not_unused() -> None:
         }
     )
     assert unused_params(sequence) == ["spare"]
+
+
+def test_a_param_used_only_in_the_sequences_own_auto_answers_is_neither_unused_nor_undeclared(
+    tmp_path,
+) -> None:
+    sequence = SequenceConfig.model_validate(
+        {
+            "id": "buck",
+            "params": {"operator": "ci", "spare": 1},
+            "auto_answers": {"Who are you?": {"param": "operator"}},
+            "steps": [{"name": "rail_a", "test": "tests/test_rail.py::test_rail"}],
+        }
+    )
+    assert unused_params(sequence) == ["spare"]
+    check_declared_params(sequence, tmp_path / "buck.yaml")  # raises if a ref were undeclared
