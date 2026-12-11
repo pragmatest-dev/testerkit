@@ -213,9 +213,9 @@ async def metrics_page(
             return
 
         if data is None:
-            outcomes = await run.io_bound(_fetch_run_level_counts, data_dir)
-            summary_container.clear()
-            _render_run_level_fallback_body(summary_container, outcomes)
+            outcomes = await run.io_bound(
+                _fetch_run_level_counts, data_dir, phase_, part_, station_, since_, until_, lot_
+            )
             if phase_ is None or _PHASE_ALL in phase_:
                 scope_msg = "No runs in the selected window. Widen the date range."
             else:
@@ -223,12 +223,16 @@ async def metrics_page(
                     f"No {', '.join(phase_)} runs in the selected window. Change the "
                     "Phase filter or widen the date range."
                 )
+            summary_container.clear()
+            if sum(outcomes.values()) == 0 and any((phase_, part_, station_, since_, until_, lot_)):
+                render_empty_card(summary_container, "Run summary", scope_msg)
+            else:
+                _render_run_level_fallback_body(summary_container, outcomes)
+            # The skeletons must go: render_empty_card appends, it does not clear.
+            trend_chart_container.clear()
+            time_stats_container.clear()
             render_empty_card(trend_chart_container, "Yield trend", scope_msg)
-            render_empty_card(
-                time_stats_container,
-                "Test time statistics",
-                scope_msg,
-            )
+            render_empty_card(time_stats_container, "Test time statistics", scope_msg)
             return
 
         _render_summary_cards(
@@ -253,6 +257,7 @@ async def metrics_page(
             _fetch_yield_data, data_dir, phase_, part_, station_, since_, until_, lot_
         )
         if data is None:
+            ppk_table_container.clear()
             render_empty_card(
                 ppk_table_container,
                 "Process Performance (Ppk)",
@@ -706,11 +711,33 @@ def _fetch_yield_data(
     }
 
 
-def _fetch_run_level_counts(data_dir: str) -> dict[str, int]:
-    """Return outcome → count dict from RunsQuery. Empty dict on error."""
+def _fetch_run_level_counts(
+    data_dir: str,
+    phase: str | list[str] | None,
+    part: str | list[str] | None,
+    station: str | list[str] | None,
+    since: str | None,
+    until: str | None,
+    lot: str | list[str] | None = None,
+) -> dict[str, int]:
+    """Return outcome → count over the page's filters from RunsQuery. Empty dict on error."""
+    phases = [p for p in (phase if isinstance(phase, list) else [phase]) if p]
+    filters: dict[str, Any] = {
+        "phase": None if _PHASE_ALL in phases else (phases or None),
+        "part": part,
+        "station": station,
+        "lot": lot,
+        "since": since or None,
+        "until": until or None,
+    }
     try:
         with RunsQuery(_data_dir=data_dir) as q:
-            return q.count_by_outcome()
+            counts = {
+                outcome: q.count(outcome=outcome, **filters)
+                for outcome in ("passed", "failed", "errored")
+            }
+            counts["other"] = q.count(**filters) - sum(counts.values())
+            return counts
     except (OSError, ValueError, RuntimeError):
         return {}
 

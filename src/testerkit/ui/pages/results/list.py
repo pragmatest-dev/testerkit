@@ -9,7 +9,7 @@ from nicegui import run, ui
 from testerkit.analysis.runs_query import RefusedRunFiles
 from testerkit.config_errors import ConfigError
 from testerkit.data._flight_errors import FlightQueryError
-from testerkit.data.data_dir import display_data_dir
+from testerkit.data.data_dir import display_data_dir, resolve_data_dir
 from testerkit.ui.shared.components import (
     attach_status_chip,
     data_table,
@@ -130,7 +130,6 @@ async def results_page() -> None:
         drawn_at = datetime.now(UTC)  # the snapshot instant, for the subscribe below
         await refresh()
 
-        from testerkit.data.data_dir import resolve_data_dir
         from testerkit.data.event_store import EventStore
 
         try:

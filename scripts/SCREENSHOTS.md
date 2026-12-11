@@ -18,7 +18,7 @@ cd examples/07-profiles
 # many distinct serials under the production profile → a real yield
 # distribution (FPY < 100 %, a measurement pareto, finite Cpk):
 for i in $(seq 1 24); do
-  uv run pytest --test-phase=production --uut-serial="SN-$(printf %03d $i)" -q
+  uv run pytest --test-profile=production --uut-serial="SN-$(printf %03d $i)" -q
 done
 # the test suite records runs/measurements but does not stream channels,
 # and the channel registry is populated only by live writes — seed a few

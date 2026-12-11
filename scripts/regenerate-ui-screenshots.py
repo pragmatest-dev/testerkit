@@ -135,22 +135,22 @@ MANIFEST: list[Shot] = [
     ),
     # /metrics — yield / pareto / ppk / retest / time-loss / assets
     Shot(
-        url="/metrics?phase=production",
+        url="/metrics?phase=development",
         selector="[data-testid='metrics-filters']",
         output_path="metrics/filters.png",
     ),
     Shot(
-        url="/metrics?phase=production",
+        url="/metrics?phase=development",
         selector="[data-testid='metrics-yield']",
         output_path="metrics/yield.png",
     ),
     Shot(
-        url="/metrics?tab=Pareto&phase=production&pareto_group=measurement",
+        url="/metrics?tab=Pareto&phase=development&pareto_group=measurement",
         selector="[data-testid='metrics-pareto']",
         output_path="metrics/pareto.png",
     ),
     Shot(
-        url="/metrics?tab=Ppk&phase=production",
+        url="/metrics?tab=Ppk&phase=development",
         selector="[data-testid='metrics-ppk']",
         output_path="metrics/ppk.png",
     ),

@@ -3,7 +3,7 @@
 NO direct YAML parsing or Path I/O here — all persistence goes through testerkit.store.
 """
 
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
@@ -1082,7 +1082,7 @@ def observed_only_step_paths(modules: list[TestModuleRow]) -> list[TestRunStats]
     all_stats = step_path_stats()
     expected = _expected_step_paths(modules)
     orphans = [stats for sp, stats in all_stats.items() if sp not in expected]
-    orphans.sort(key=lambda s: s.last_run or datetime.min, reverse=True)
+    orphans.sort(key=lambda s: s.last_run or datetime.min.replace(tzinfo=UTC), reverse=True)
     return orphans
 
 
