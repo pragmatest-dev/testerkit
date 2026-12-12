@@ -86,6 +86,9 @@ _HEADING = re.compile(r"^(?P<hashes>#{1,6})[ \t]+(?P<text>.+?)[ \t]*$", re.MULTI
 _HTML_ANCHOR = re.compile(r"""<a\s[^>]*?(?:id|name)=["']([^"']+)["']""")
 _CODE_SPAN = re.compile(r"`[^`\n]*`")
 _CITED_PATH = re.compile(r"(?<![\w/.<{*-])((?:src|docs|tests|examples|scripts)/[\w./-]+)([<{*]?)")
+# An example's `data/` folder is its run output (`.gitignore`: /examples/*/data/): a fresh
+# checkout has none until the example runs, so a page citing it is not citing a missing file.
+_EXAMPLE_RUN_OUTPUT = re.compile(r"examples/[^/]+/data(?:/|$)")
 _DOCS_SHOW = re.compile(r"testerkit docs show\s+([a-zA-Z0-9_/-]+)")
 _PATH_PLACEHOLDERS = ("<", "*", "{", "…", "...", "NN")
 
@@ -649,6 +652,8 @@ def _check_cited_paths(label: str, path: Path) -> list[Problem]:
                 continue
             if in_this_repo and cited.startswith("tests/"):
                 continue
+            if _EXAMPLE_RUN_OUTPUT.match(cited):
+                continue  # an example's run output (gitignored); exists only after it runs
             if not (_REPO / cited).exists():
                 problems.append(
                     Problem(f"{label}:{number}", "path", f"cites {cited}, which does not exist")
