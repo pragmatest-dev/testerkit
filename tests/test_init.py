@@ -1,9 +1,11 @@
 """Tests for testerkit init project scaffolding."""
 
+import os
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import pytest
 import yaml
 from click.testing import CliRunner
 
@@ -401,3 +403,33 @@ class TestScaffoldTextMatchesTier:
             assert "\ndata/\n" not in (project / ".gitignore").read_text()
             assert "\nreports/\n" in (project / ".gitignore").read_text()
             assert "| `stations/` |" in readme
+
+
+@pytest.mark.usefixtures("stop_scratch_project_daemons")
+def test_init_git_ignores_inherited_git_env(tmp_path: Path, monkeypatch) -> None:
+    """`git init` must not honour an inherited GIT_DIR (set under commit hooks)."""
+    import subprocess
+
+    clean = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    victim = tmp_path / "victim"
+    victim.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=victim, env=clean, check=True)
+
+    def bare() -> str:
+        out = subprocess.run(
+            ["git", "config", "--file", str(victim / ".git" / "config"), "core.bare"],
+            env=clean,
+            capture_output=True,
+            text=True,
+        )
+        return out.stdout.strip()
+
+    assert bare() == "false"
+    monkeypatch.setenv("GIT_DIR", str(victim / ".git"))
+
+    target = tmp_path / "target"
+    target.mkdir()
+    init_project(target, git=True)
+
+    assert bare() != "true"
+    assert (target / ".git").exists()

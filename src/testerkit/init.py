@@ -5,6 +5,7 @@ Shared between CLI and MCP tool for consistent project initialization.
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -527,6 +528,9 @@ testerkit runs                     # list recent runs
                     cwd=str(path),
                     capture_output=True,
                     check=True,
+                    # Under a commit hook GIT_DIR points at the repo being
+                    # committed; inheriting it would re-initialise that repo.
+                    env={k: v for k, v in os.environ.items() if not k.startswith("GIT_")},
                 )
                 git_initialized = True
             except subprocess.CalledProcessError:
