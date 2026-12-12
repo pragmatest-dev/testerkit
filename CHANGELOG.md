@@ -10,6 +10,12 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ## [Unreleased]
 
+### Fixed
+
+- `/explore` opens faster on a long history: its Phase list now comes from the runs (the
+  same list as the Results filter) instead of grouping every measurement ever recorded
+  (about 650 ms → 100 ms at 100,000 runs).
+
 ## [0.7.0] - 2026-12-11
 
 ### Added
