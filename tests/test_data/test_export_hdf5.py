@@ -230,4 +230,4 @@ def test_two_events_for_one_role_write_one_group(tmp_path: Path) -> None:
     out = tmp_path / "exports" / "hdf5" / f"{str(run_id)[:8]}.hdf5"
     with h5py.File(out, "r") as f:
         assert list(_group(f["instruments"]).keys()) == ["dmm"]
-        assert _group(f["instruments"]["dmm"]).attrs["definition"] == "acme_dmm"
+        assert _group(_group(f["instruments"])["dmm"]).attrs["definition"] == "acme_dmm"
