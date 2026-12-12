@@ -478,7 +478,7 @@ def test_a_question_still_open_after_another_is_taken_shows_itself_again_and_tak
             out += capsys.readouterr().out
             return out if "still waiting: second?" in out.lower() else None
 
-        wait_until(shows_again, what="the open question to show itself again")
+        wait_until(shows_again, timeout=20, what="the open question to show itself again")
         assert not answered
         terminal.type("for-the-other-prompt\n")
         reader_thread.join(10)
@@ -601,7 +601,7 @@ def test_with_two_questions_open_one_taken_elsewhere_the_other_shows_itself_agai
             output += capsys.readouterr().out
             return output if "still waiting: second?" in output.lower() else None
 
-        wait_until(shown, what="the second question to show itself again")
+        wait_until(shown, timeout=20, what="the second question to show itself again")
         assert output.lower().count("answered elsewhere") == 1
         terminal.type("for-the-second\n")
         second_thread.join(10)

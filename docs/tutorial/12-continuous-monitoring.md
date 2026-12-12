@@ -124,7 +124,7 @@ For reference on what the Channels page shows, see [Operator UI → Channels](..
 
 ## What lands on disk
 
-The example sets `data_dir: data` in `testerkit.yaml`, so everything lands under `examples/09-instrument-streaming/data/`:
+The example sets `data_dir: data` in `testerkit.yaml`, so everything lands in the example's own `data/` folder:
 
 ```text
 data/
