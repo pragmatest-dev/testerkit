@@ -689,13 +689,14 @@ _IDENTITY_COLUMNS: tuple[str, ...] = (
     "characteristic",
     "uut_pin",
 )
-# The summary key after the identity and the input-set code: scope (part, station, phase),
-# outcome, attempt (final | retried), and the limit set. The limits stay FLOAT64 columns, so
-# grouping on them is lossless (no rounded string key).
+# The summary key after the identity and the input-set code: scope (part, station, phase,
+# sequence), outcome, attempt (final | retried), and the limit set. The limits stay FLOAT64
+# columns, so grouping on them is lossless (no rounded string key).
 _SUMMARY_KEY_TAIL: tuple[str, ...] = (
     "uut_part_number",
     "station_hostname",
     "test_phase",
+    "sequence_id",
     "measurement_outcome",
     "attempt",
     "limit_low",
@@ -718,6 +719,7 @@ MEASUREMENTS_RUN_SUMMARY_COLUMNS: tuple[tuple[str, str], ...] = (
     ("uut_part_number", "STRING"),
     ("station_hostname", "STRING"),
     ("test_phase", "STRING"),
+    ("sequence_id", "STRING"),
     ("measurement_outcome", "STRING"),
     ("attempt", "STRING"),
     ("limit_low", "FLOAT64"),
@@ -845,7 +847,7 @@ def measurements_run_summary_over(rows_sql: str, vectors_sql: str) -> str:
     `input_set` text and `input_set_code` (see :func:`with_input_set`; DuckDB), ranked against
     `vectors_sql`, the run's vector records (:func:`vector_attempts_select`). One row per key —
     the measurement identity, the input set (as its short code), station day (see
-    :func:`station_day_expr`), part, station, phase,
+    :func:`station_day_expr`), part, station, phase, sequence,
     outcome, attempt (`final` or `retried`) and limit set — with the run's `row_count`, `n`,
     `mean`, `m2`, `vmin` and `vmax`. NULL, NaN and infinite values stay out of the statistics.
     `m2` is the sum of squared deviations from the key's mean (two passes, in DOUBLE), so a
@@ -864,7 +866,8 @@ def measurements_run_summary_over(rows_sql: str, vectors_sql: str) -> str:
                 {station_day_expr("r.run_started_at", "r.station_utc_offset_minutes")} AS day,
                 r.step_path, r.measurement_name, r.characteristic, r.uut_pin,
                 r.input_set_code,
-                r.uut_part_number, r.station_hostname, r.test_phase, r.measurement_outcome,
+                r.uut_part_number, r.station_hostname, r.test_phase, r.sequence_id,
+                r.measurement_outcome,
                 CASE WHEN b.best IS NOT NULL AND {_attempt_rank("r.")} < b.best
                     THEN 'retried' ELSE 'final' END AS attempt,
                 r.limit_low, r.limit_high, r.limit_comparator, r.measurement_unit,
@@ -1126,9 +1129,9 @@ def merge_stats(parts: Sequence[StatsPart]) -> StatsPart:
 class InputSetCellsRequest(BaseModel):
     """Which cells to read: one measurement identity over a window of station days (`since` and
     `until` are the stations' local dates, not converted), optionally
-    narrowed to a part, station and a list of phases (a cell folded across phases drills down
-    with exactly those phases; an empty list or none is every phase). Final attempts only
-    unless `include_retried`."""
+    narrowed to a part, station, a list of phases (a cell folded across phases drills down
+    with exactly those phases; an empty list or none is every phase) and a sequence. Final
+    attempts only unless `include_retried`."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -1141,6 +1144,7 @@ class InputSetCellsRequest(BaseModel):
     uut_part_number: str | None = None
     station_hostname: str | None = None
     test_phase: list[str] | None = None
+    sequence_id: str | None = None
     include_retried: bool = False
 
 
@@ -1213,6 +1217,8 @@ def _cells_source(request: InputSetCellsRequest, source_table: str, dialect: Dia
             where.append(f"{column} = {_string_literal(value, dialect)}")
     if request.test_phase:
         where.append(_phase_in("test_phase", request.test_phase, dialect))
+    if request.sequence_id is not None:
+        where.append(f"sequence_id = {_string_literal(request.sequence_id, dialect)}")
     if not request.include_retried:
         where.append("attempt = 'final'")
     return f"(SELECT * FROM {table} WHERE {' AND '.join(where)})"
@@ -1232,7 +1238,8 @@ def input_set_days_select(
 ) -> str:
     """The per-day query: the day rows `input_set_cells_select` folds, unfolded, ordered by
     day (the same filters as the cells query)."""
-    order = "day, input_set_code, uut_part_number, station_hostname, test_phase, attempt"
+    order = "day, input_set_code, uut_part_number, station_hostname, test_phase, sequence_id"
+    order += ", attempt"
     order += ", measurement_outcome, limit_low, limit_high, limit_comparator"
     return f"SELECT * FROM {_cells_source(request, source_table, dialect)} ORDER BY {order}"
 
@@ -1250,7 +1257,7 @@ class InputSetValuesRequest(InputSetCellsRequest):
     `include_retried` (final attempts only, by default) and each row says which it is.
 
     Or give `cell`, a row of the cells call exactly as it returned it: every key field of the
-    cell (part, station, phase, outcome, attempt, limit set) is then matched exactly, null
+    cell (part, station, phase, sequence, outcome, attempt, limit set) is then matched exactly, null
     matching null, and only that attempt's rows come back. `cell` replaces the separate
     filters above, so naming any of them with it is an error, and its identity fields
     (`step_path`, `measurement_name`, `characteristic`, `uut_pin`, `input_set_code`) must
@@ -1281,6 +1288,7 @@ class InputSetValuesRequest(InputSetCellsRequest):
                 ("uut_part_number", self.uut_part_number is not None),
                 ("station_hostname", self.station_hostname is not None),
                 ("test_phase", self.test_phase is not None),
+                ("sequence_id", self.sequence_id is not None),
                 ("include_retried", self.include_retried),
                 ("outcome", self.outcome is not None),
                 ("limit_low / limit_high / limit_comparator", self.filters_limit_set),
@@ -1400,6 +1408,7 @@ def _input_set_picked_ctes(request: InputSetValuesRequest) -> str:
             ("r.uut_part_number", cell.uut_part_number),
             ("r.station_hostname", cell.station_hostname),
             ("r.test_phase", cell.test_phase),
+            ("r.sequence_id", cell.sequence_id),
             ("mm.measurement_outcome", cell.measurement_outcome),
             ("mm.limit_comparator", cell.limit_comparator),
         ):
@@ -1419,6 +1428,8 @@ def _input_set_picked_ctes(request: InputSetValuesRequest) -> str:
                 where.append(f"r.{column} = {_string_literal(value, 'duckdb')}")
         if request.test_phase:
             where.append(_phase_in("r.test_phase", request.test_phase, "duckdb"))
+        if request.sequence_id is not None:
+            where.append(f"r.sequence_id = {_string_literal(request.sequence_id, 'duckdb')}")
         if request.outcome is not None:
             where.append(f"mm.measurement_outcome = {_string_literal(request.outcome, 'duckdb')}")
         if request.filters_limit_set:
@@ -1519,7 +1530,7 @@ def local_measurement_rows_select(*, measurements: str, runs: str) -> str:
     Finalized rows only (the tables are the ingested index)."""
     return f"""
         SELECT m.run_id, r.started_at AS run_started_at, r.station_utc_offset_minutes,
-            r.uut_part_number, r.station_hostname, r.test_phase,
+            r.uut_part_number, r.station_hostname, r.test_phase, r.sequence_id,
             m.step_path, m.step_index, m.step_retry,
             m.vector_index, m.vector_outer_index, m.vector_retry,
             m.measurement_name, m.measurement_value, m.measurement_outcome,
@@ -2249,6 +2260,7 @@ class MeasurementDaySummaryRow(BaseModel):
     uut_part_number: str | None = None
     station_hostname: str | None = None
     test_phase: str | None = None
+    sequence_id: str | None = None
     measurement_outcome: str | None = None
     attempt: Literal["final", "retried"]
     limit_low: float | None = None
@@ -2278,6 +2290,7 @@ class MeasurementRunSummaryRow(BaseModel):
     uut_part_number: str | None = None
     station_hostname: str | None = None
     test_phase: str | None = None
+    sequence_id: str | None = None
     measurement_outcome: str | None = None
     attempt: Literal["final", "retried"]
     limit_low: float | None = None
@@ -2306,6 +2319,7 @@ class InputSetCell(BaseModel):
     uut_part_number: str | None = None
     station_hostname: str | None = None
     test_phase: str | None = None
+    sequence_id: str | None = None
     measurement_outcome: str | None = None
     attempt: Literal["final", "retried"]
     limit_low: float | None = None

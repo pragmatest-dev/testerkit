@@ -95,7 +95,7 @@ If the URL asks for a dimmed preset, the page falls back to the default. The pro
 |---|---|
 | X | Which varying input sits on X. Defaults to the first varying input by name. Hidden on Trend and when no input varies. |
 | Panels by | One panel per value of the chosen input. Defaults to the first varying input other than X on Multi-vari. Every panel shares one Y range. Needs a condition value chosen first. Hidden on Trend. |
-| Group by | Splits and colours cells by Station, Part, Outcome or Phase. Without a group, readings from every station, part, outcome and phase are combined into one cell. Hidden on Stations, which always groups by station. On Trend there is no "none": the group is Outcome unless you choose another. |
+| Group by | Splits and colours cells by Station, Part, Outcome or Phase. Without a group, readings from every station, part, outcome, phase and sequence are combined into one cell. Hidden on Stations, which always groups by station. On Trend there is no "none": the group is Outcome unless you choose another. |
 | Connect | Offered only when X is numeric. Off by default. **Envelope band** joins each X value's min-max and mean ± standard deviation across X; **Line through means** joins the means. |
 
 Cells are never joined by lines otherwise.

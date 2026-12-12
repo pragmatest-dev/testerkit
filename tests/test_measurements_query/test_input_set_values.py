@@ -161,6 +161,85 @@ def test_cells_and_values_take_a_list_of_phases(phased_part: str) -> None:
             assert len(rows) == len(expected)
 
 
+@pytest.fixture(scope="module")
+def sequenced_part() -> str:
+    """One part with the same measurement (one input set, one step path) in sequence A,
+    sequence B and no sequence, one run each."""
+    part = f"PN-SEQUENCED-{uuid4().hex[:8]}"
+    for sequence_id in ("seq-a", "seq-b", None):
+        path, _ = _synthetic_run(
+            Path("."),
+            [_Meas(value=3.0, vector_index=0, inputs={"vin": 5.0})],
+            part=part,
+            started=_DAY1,
+            sequence_id=sequence_id,
+            output_dir=resolve_data_dir() / "runs" / "test-input-set-values",
+        )
+        notifier = RunStore()
+        try:
+            notifier.notify_new_run(path)
+        finally:
+            notifier.close()
+    return part
+
+
+def test_sequences_land_in_separate_cells(sequenced_part: str) -> None:
+    with MeasurementsQuery() as q:
+        cells = q.input_set_cells(_cells_request(sequenced_part))
+        days = q.input_set_days(_cells_request(sequenced_part))
+    assert sorted(c.sequence_id or "" for c in cells) == ["", "seq-a", "seq-b"]
+    assert all(c.n == 1 for c in cells)  # folded separately, never together
+    assert sorted(d.sequence_id or "" for d in days) == ["", "seq-a", "seq-b"]
+
+
+def test_sequence_id_filters_cells_days_and_values(sequenced_part: str) -> None:
+    base = _cells_request(sequenced_part).model_dump()
+    only_a = read_models.InputSetCellsRequest.model_validate({**base, "sequence_id": "seq-a"})
+    with MeasurementsQuery() as q:
+        cells = q.input_set_cells(only_a)
+        assert [c.sequence_id for c in cells] == ["seq-a"]
+        assert [d.sequence_id for d in q.input_set_days(only_a)] == ["seq-a"]
+        code = cells[0].input_set_code
+        rows = q.input_set_values(_request(sequenced_part, code, sequence_id="seq-a"))
+        assert {r.sequence_id for r in rows} == {"seq-a"}
+        assert len(q.input_set_values(_request(sequenced_part, code))) == 3
+
+
+def test_cell_drill_down_is_exact_on_sequence_id(sequenced_part: str) -> None:
+    with MeasurementsQuery() as q:
+        cells = q.input_set_cells(_cells_request(sequenced_part))
+        assert any(c.sequence_id is None for c in cells)
+        for cell in cells:
+            request = InputSetValuesRequest.model_validate(
+                {
+                    "step_path": "sum/step",
+                    "measurement_name": "v_out",
+                    "since": _DAY1.date(),
+                    "input_set_code": cell.input_set_code,
+                    "cell": cell.model_dump(),
+                }
+            )
+            rows = q.input_set_values(request)
+            assert len(rows) == cell.row_count, cell
+            assert {r.sequence_id for r in rows} == {cell.sequence_id}, cell
+
+
+def test_cell_excludes_the_sequence_filter(sequenced_part: str) -> None:
+    with MeasurementsQuery() as q:
+        cell = q.input_set_cells(_cells_request(sequenced_part))[0]
+    with pytest.raises(ValueError, match="cell is given"):
+        InputSetValuesRequest.model_validate(
+            {
+                "step_path": "sum/step",
+                "measurement_name": "v_out",
+                "since": _DAY1.date(),
+                "input_set_code": cell.input_set_code,
+                "cell": cell.model_dump(),
+                "sequence_id": "seq-a",
+            }
+        )
+
+
 def test_include_an_unknown_field_is_null_on_every_row(values_part: str) -> None:
     """The key is present with a null value: a field no picked row holds is not an error."""
     code = _code_of_mean(values_part, 3.0)

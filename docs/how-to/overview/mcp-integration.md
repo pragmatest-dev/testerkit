@@ -77,7 +77,7 @@ Then hand the agent the datasheet. See [Datasheet → tests](../instruments/data
 | `testerkit_metrics` | Compute yield / Pareto / Ppk / retest / time-loss | Aggregations over a date range |
 | `testerkit_measurement_identities` | List the measurements seen on each part and station | One row per measurement, part and station; optional `uut_part_number` (a part number) and `station_hostname` (a station hostname) narrow the list; [details below](#reading-a-measurement-by-test-condition) |
 | `testerkit_input_sets` | List the input sets of one measurement | Returns each set's `input_set_code` and its full set as JSON text |
-| `testerkit_input_set_cells` | Summarize one measurement by test condition over a window of station days | Returns one cell per input set, part, station, phase, outcome, attempt and limit set, with `row_count`, `n`, `mean`, `vmin` and `vmax` |
+| `testerkit_input_set_cells` | Summarize one measurement by test condition over a window of station days | Returns one cell per input set, part, station, phase, sequence, outcome, attempt and limit set, with `row_count`, `n`, `mean`, `vmin` and `vmax` |
 | `testerkit_input_set_days` | Return the same cells one station day at a time | Takes the arguments of `testerkit_input_set_cells`; a cell's trend is its rows across the days |
 | `testerkit_station_day_label` | Return the label for the station days of a part or station | Returns `data.label`, for example `Day (station time, America/Los_Angeles)`, or `UTC day` when no run recorded an offset; optional `part`, `station`, `since` and `until` narrow it; [details below](#station-days-and-the-day-label) |
 | `testerkit_input_set_values` | Return the raw readings behind one cell | Takes a cell row from `testerkit_input_set_cells` as `cell`; optional `include` adds the vector's input or output values to each row |
@@ -213,7 +213,7 @@ Five calls answer "how does this measurement behave at each test condition, and 
 - **Input set**: the input values a measurement was recorded at, such as `vin=5 V, load=1 A`, taken from the vector it ran in (see [vector expansion](../execution/vector-expansion.md)). Each set has a short `input_set_code`.
 - **Limit set**: the measurement's `limit_low`, `limit_high` and `limit_comparator` (see [limits](../execution/limits.md)).
 - **Station day**: the calendar date of a run's start at the station that ran it, from the UTC offset the run recorded when it started. A run that crosses local midnight stays on its start day. A run recorded without an offset (before TesterKit stored one) counts on its UTC date. See [station time](../../concepts/data/sessions.md#station-time) and [station days](../../reference/operator-ui/measurements.md#station-days); the zone comes from the machine's clock unless the station sets [`timezone:`](../configuration/configuring-stations.md#setting-the-stations-time-zone).
-- **Cell**: an input set split further by part (`uut_part_number`), station (`station_hostname`), test phase (`test_phase`), outcome (`measurement_outcome`), attempt (`final`, or `retried` for a superseded attempt) and limit set. One input set with two parts, or two limit sets, is two or more cells. Its statistics are `row_count` (every row in the cell), `n` (the rows that hold a value), `mean`, `m2` (the sum of squared deviations from the mean) and `vmin` / `vmax`. See [`MeasurementsQuery.input_set_cells`](../../reference/data/query-api.md#measurementsqueryinput_set_cells).
+- **Cell**: an input set split further by part (`uut_part_number`), station (`station_hostname`), test phase (`test_phase`), sequence (`sequence_id`), outcome (`measurement_outcome`), attempt (`final`, or `retried` for a superseded attempt) and limit set. One input set with two parts, or two limit sets, is two or more cells. Its statistics are `row_count` (every row in the cell), `n` (the rows that hold a value), `mean`, `m2` (the sum of squared deviations from the mean) and `vmin` / `vmax`. See [`MeasurementsQuery.input_set_cells`](../../reference/data/query-api.md#measurementsqueryinput_set_cells).
 
 Two read-only calls tell you what to ask the others, and neither takes a time window:
 
@@ -238,11 +238,11 @@ Because these two discovery calls cover all time, an identity can return an empt
 
 `testerkit_input_set_values` also requires `input_set_code`, and takes `day` to narrow to one station day of the window.
 
-`characteristic` (the part-spec characteristic the measurement verifies, see [traceability](../execution/traceability.md)) and `uut_pin` (the part pin it was taken at, see [fixtures](../../concepts/configuration/fixtures.md)) match exactly: leave them out and you match only measurements that have none, not any. The same exact match applies to `testerkit_input_sets`. The three calls apply no default phase filter: leave out `test_phase`, or pass `[]`, to include every phase, or pass a list such as `["production", "validation"]`. The window and these filters narrow the cells you get back; they are the same for all three calls, so build them once, but leave `test_phase` out of the arguments you reuse for a drill-down: alongside `cell`, any `test_phase`, even `[]`, is an error.
+`characteristic` (the part-spec characteristic the measurement verifies, see [traceability](../execution/traceability.md)) and `uut_pin` (the part pin it was taken at, see [fixtures](../../concepts/configuration/fixtures.md)) match exactly: leave them out and you match only measurements that have none, not any. The same exact match applies to `testerkit_input_sets`. The three calls apply no default phase filter: leave out `test_phase`, or pass `[]`, to include every phase, or pass a list such as `["production", "validation"]`. The window and these filters narrow the cells you get back; they are the same for all three calls, so build them once, but leave `test_phase` out of the arguments you reuse for a drill-down: alongside `cell`, any `test_phase`, even `[]`, is an error. `sequence_id` narrows the cells to one sequence (the run's `sequence_id`, exact match); leave it out for every sequence. A run that recorded no sequence has `null` for `sequence_id` and cannot be selected with the filter; read it from the unfiltered cells. Like `test_phase`, leave `sequence_id` out of the arguments you reuse for a drill-down.
 
 The five calls return `{"data": [...]}`; the separate [`testerkit_station_day_label`](#station-days-and-the-day-label) returns `{"data": {"label": ...}}`. The cells, days and values calls return a problem object instead for bad arguments (a malformed `since`, an `include` entry with a measurement role): `type`, `title`, `status` (422 for a value that cannot be used) and `detail`, marked as a tool error, so check for an error before you read `data`. A `since` later than `until` is not an error: `data` is empty. An empty `data` list means nothing matched: check `characteristic`, `uut_pin` and the window first.
 
-One cell, as `testerkit_input_set_cells` returns it (a cell with no limits has `null` for all three limit fields; no part, station, phase or outcome is `null` too):
+One cell, as `testerkit_input_set_cells` returns it (a cell with no limits has `null` for all three limit fields; no part, station, phase, sequence or outcome is `null` too):
 
 ```json
 {
@@ -250,14 +250,14 @@ One cell, as `testerkit_input_set_cells` returns it (a cell with no limits has `
   "characteristic": null, "uut_pin": null,
   "input_set_code": "3f9c1a7e5b2d4c80",
   "uut_part_number": "PN-100", "station_hostname": "bench-2", "test_phase": "production",
-  "measurement_outcome": "failed", "attempt": "final",
+  "sequence_id": "regulation-sweep", "measurement_outcome": "failed", "attempt": "final",
   "limit_low": 4.95, "limit_high": 5.05, "limit_comparator": "GELE",
   "measurement_unit": "V", "row_count": 3, "n": 3,
   "mean": 5.08, "m2": 0.0008, "vmin": 5.06, "vmax": 5.1
 }
 ```
 
-To drill from a cell to its readings, call `testerkit_input_set_values` with the cell as `cell`, passing the cell's `input_set_code` too. Every key field of the cell is matched exactly, null included, and only the cell's own rows come back, including its attempt. Give `cell` instead of `uut_part_number`, `station_hostname`, `test_phase`, `include_retried`, `outcome` and the limit fields; naming any of them with a value alongside `cell` returns an error (HTTP 422) that says why (over MCP, `include_retried=false` and empty limits look the same as leaving them out). For a hand-written query without a cell, those separate filters still work.
+To drill from a cell to its readings, call `testerkit_input_set_values` with the cell as `cell`, passing the cell's `input_set_code` too. Every key field of the cell is matched exactly, null included, and only the cell's own rows come back, including its attempt. Give `cell` instead of `uut_part_number`, `station_hostname`, `test_phase`, `sequence_id`, `include_retried`, `outcome` and the limit fields; naming any of them with a value alongside `cell` returns an error (HTTP 422) that says why (over MCP, `include_retried=false` and empty limits look the same as leaving them out). For a hand-written query without a cell, those separate filters still work.
 
 ```python
 # The project root; the testerkit_project init call above returns it. Leave

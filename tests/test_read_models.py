@@ -800,10 +800,14 @@ _MOVED_FINGERPRINTS: dict[str, str] = {
     ),
 }
 
+# D28 summary key: `sequence_id` joined the key, in the scope group right after `test_phase`
+# (owner ruling, docs/48 2026-12-11), so `measurements_run_summary` and
+# `measurements_day_summary` moved on purpose (before: run summary f7dacb71..., day summary
+# bf4f9c73...). Each forks its server store (`X__{fp8}`).
 # D28 P1's new models, pinned in full.
 _D28_MODELS: dict[str, str] = {
-    "measurements_run_summary": "f7dacb7110d93d5419eaee7d415442d58f7d71cb6a4feecffac2f114b9fcf66a",
-    "measurements_day_summary": "bf4f9c7333815b8ebc240621f66223787b35e8ce85506416831c590e16e66fc1",
+    "measurements_run_summary": "e6c666ad7554506e4d4fd9b6f97251507ab6c5a88c7306f4bc489e938571d65e",
+    "measurements_day_summary": "532cc3822390eb4d0beb094bef71a64ae36edb8439828724db311577aff76aea",
     "input_sets_catalog": "338ce8957b55c0cb4d2b38dddf5f3722bbf44338b0a130bab9384936200c788d",
     "measurement_combinations_catalog": (
         "799997f826144f59dbe96b2ab833d87fb8b1fce79e2acd2ed29947b6868fa528"
@@ -1480,6 +1484,20 @@ def test_run_summary_key_keeps_phases_apart(tmp_path: Path) -> None:
     cells = _fold_days(rows)
     assert sorted(c["test_phase"] for c in cells) == ["production", "validation"]
     assert all(c["n"] == 1 for c in cells)
+
+
+def test_run_summary_key_keeps_sequences_apart(tmp_path: Path) -> None:
+    rows = (
+        _summary(tmp_path, _single_set(), sequence_id="seq-a")
+        + _summary(tmp_path, _single_set(), sequence_id="seq-b")
+        + _summary(tmp_path, _single_set())
+    )
+    assert sorted(r.sequence_id or "" for r in rows) == ["", "seq-a", "seq-b"]
+    cells = _fold_days(rows)
+    assert sorted(c["sequence_id"] or "" for c in cells) == ["", "seq-a", "seq-b"]
+    assert all(c["n"] == 1 for c in cells)
+    # a run without a sequence keys on NULL
+    assert [c["sequence_id"] for c in cells if not c["sequence_id"]] == [None]
 
 
 def test_run_summary_key_keeps_limit_sets_apart(tmp_path: Path) -> None:

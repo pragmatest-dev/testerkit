@@ -850,15 +850,16 @@ def create_mcp_server() -> FastMCP:
         uut_part_number: str | None = None,
         station_hostname: str | None = None,
         test_phase: list[str] | None = None,
+        sequence_id: str | None = None,
         include_retried: bool = False,
         project: str | None = None,
     ) -> dict[str, Any] | ToolResult:
         """Cells of one measurement over a window of station days (each station's local
         calendar date; ``since`` and ``until`` are those dates, passed through unconverted).
 
-        A cell is the measurements sharing one input set, scope (part, station, phase),
-        outcome, attempt and limit set; it carries its ``input_set_code`` and statistics
-        (n, mean, m2, min, max). No default phase filter. ``characteristic`` and
+        A cell is the measurements sharing one input set, scope (part, station, phase,
+        sequence), outcome, attempt and limit set; it carries its ``input_set_code`` and
+        statistics (n, mean, m2, min, max). No default phase filter. ``characteristic`` and
         ``uut_pin`` match exactly: leave them out to match measurements that have none.
 
         Args:
@@ -872,6 +873,7 @@ def create_mcp_server() -> FastMCP:
             station_hostname: Narrow to one station hostname.
             test_phase: Narrow to these test phases, a list (an empty list or none means
                 every phase).
+            sequence_id: Narrow to one sequence.
             include_retried: Also return retried (superseded) attempts.
             project: Project root path.
         """
@@ -886,6 +888,7 @@ def create_mcp_server() -> FastMCP:
                 uut_part_number=uut_part_number,
                 station_hostname=station_hostname,
                 test_phase=test_phase,
+                sequence_id=sequence_id,
                 include_retried=include_retried,
                 project=project,
             )
@@ -902,6 +905,7 @@ def create_mcp_server() -> FastMCP:
         uut_part_number: str | None = None,
         station_hostname: str | None = None,
         test_phase: list[str] | None = None,
+        sequence_id: str | None = None,
         include_retried: bool = False,
         project: str | None = None,
     ) -> dict[str, Any] | ToolResult:
@@ -922,6 +926,7 @@ def create_mcp_server() -> FastMCP:
             station_hostname: Narrow to one station hostname.
             test_phase: Narrow to these test phases, a list (an empty list or none means
                 every phase).
+            sequence_id: Narrow to one sequence.
             include_retried: Also return retried (superseded) attempts.
             project: Project root path.
         """
@@ -936,6 +941,7 @@ def create_mcp_server() -> FastMCP:
                 uut_part_number=uut_part_number,
                 station_hostname=station_hostname,
                 test_phase=test_phase,
+                sequence_id=sequence_id,
                 include_retried=include_retried,
                 project=project,
             )
@@ -1045,6 +1051,7 @@ def create_mcp_server() -> FastMCP:
         uut_part_number: str | None = None,
         station_hostname: str | None = None,
         test_phase: list[str] | None = None,
+        sequence_id: str | None = None,
         include_retried: bool = False,
         include: list[dict[str, str]] | None = None,
         outcome: str | None = None,
@@ -1076,6 +1083,7 @@ def create_mcp_server() -> FastMCP:
             station_hostname: Narrow to one station hostname.
             test_phase: Narrow to these test phases, a list (an empty list or none means
                 every phase).
+            sequence_id: Narrow to one sequence.
             include_retried: Also return retried (superseded) attempts.
             include: Input / output fields to read back per row, as ``{"role": "output" |
                 "input", "name": ...}`` objects; values land in each row's ``outputs`` /
@@ -1088,8 +1096,8 @@ def create_mcp_server() -> FastMCP:
             limit_comparator: The cell's limit comparator (see ``limit_low``).
             cell: One row of ``testerkit_input_set_cells`` exactly as returned. Replaces
                 ``uut_part_number``, ``station_hostname``, ``test_phase``,
-                ``include_retried``, ``outcome`` and the limit fields, which must then be
-                left out; its identity fields must equal this call's ``step_path``,
+                ``sequence_id``, ``include_retried``, ``outcome`` and the limit fields, which must
+                then be left out; its identity fields must equal this call's ``step_path``,
                 ``measurement_name``, ``characteristic``, ``uut_pin`` and
                 ``input_set_code``.
             project: Project root path.
@@ -1107,6 +1115,7 @@ def create_mcp_server() -> FastMCP:
                 uut_part_number=uut_part_number,
                 station_hostname=station_hostname,
                 test_phase=test_phase,
+                sequence_id=sequence_id,
                 include_retried=include_retried,
                 include=include,
                 outcome=outcome,

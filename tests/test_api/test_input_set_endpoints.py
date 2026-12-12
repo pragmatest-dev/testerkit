@@ -87,6 +87,28 @@ def phased() -> str:
 
 
 @pytest.fixture(scope="session")
+def sequenced() -> str:
+    """One part, the same measurement in sequence A, sequence B and no sequence."""
+    name = f"PN-ENDPOINTS-SEQ-{uuid4().hex[:8]}"
+    for sequence_id in ("seq-a", "seq-b", None):
+        runs_dir = resolve_data_dir() / "runs" / "test-input-set-endpoints"
+        path, _ = _synthetic_run(
+            Path("."),
+            [_Meas(value=3.0, vector_index=0, inputs={"vin": 5.0})],
+            part=name,
+            started=_DAY1,
+            sequence_id=sequence_id,
+            output_dir=runs_dir,
+        )
+        notifier = RunStore()
+        try:
+            notifier.notify_new_run(path)
+        finally:
+            notifier.close()
+    return name
+
+
+@pytest.fixture(scope="session")
 def mixed_types() -> str:
     """Output ``flag`` holds a float and a text on the vectors of the input set vin=1."""
     name = f"PN-ENDPOINTS-MIX-{uuid4().hex[:8]}"
@@ -435,3 +457,19 @@ def test_every_mcp_tool_error_is_marked() -> None:
     """A problem object leaves a registered tool as a tool error, not a plain result."""
     with pytest.raises(ToolError, match="Unknown action 'bogus'"):
         _call_registered_tool("testerkit_runs", {"action": "bogus"})
+
+
+def test_sequence_id_reaches_both_surfaces(client: TestClient, sequenced: str) -> None:
+    every = client.post("/api/metrics/input-set-cells", json=_cells_body(sequenced)).json()["data"]
+    assert sorted(c["sequence_id"] or "" for c in every) == ["", "seq-a", "seq-b"]
+    body = {**_cells_body(sequenced), "sequence_id": "seq-a"}
+    http = client.post("/api/metrics/input-set-cells", json=body).json()["data"]
+    assert [c["sequence_id"] for c in http] == ["seq-a"]
+    assert _call_registered_tool("testerkit_input_set_cells", body)["data"] == http
+    http_days = client.post("/api/metrics/input-set-days", json=body).json()["data"]
+    assert [d["sequence_id"] for d in http_days] == ["seq-a"]
+    assert _call_registered_tool("testerkit_input_set_days", body)["data"] == http_days
+    values = {**body, "input_set_code": http[0]["input_set_code"]}
+    http_values = client.post("/api/metrics/input-set-values", json=values).json()["data"]
+    assert {r["sequence_id"] for r in http_values} == {"seq-a"}
+    assert _call_registered_tool("testerkit_input_set_values", values)["data"] == http_values

@@ -10,6 +10,15 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ## [Unreleased]
 
+### Changed
+
+- `sequence_id` joins the measurement summary key, in the scope group right after `test_phase`
+  (scope = `uut_part_number`, `station_hostname`, `test_phase`, `sequence_id`). Runs of different sequences at the same step path now fall in separate
+  cells and fold separately; a run with no sequence keys on NULL. The input-set cells, days and
+  values calls take a `sequence_id` filter on the Query API, HTTP routes and MCP tools. The
+  `measurements_run_summary` and `measurements_day_summary` read models change fingerprint, so
+  the local index rebuilds once and the cloud re-derives them.
+
 ## [0.7.0] - 2026-12-11
 
 ### Added
