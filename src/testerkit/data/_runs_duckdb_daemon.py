@@ -2558,6 +2558,30 @@ def daemon_run(runs_dir: Path) -> None:
                 logger.warning("RunMaterialized(%s) emit failed for %s: %s", why, run_id, exc)
         pool.evict(run_id)
 
+    def _emit_run_materialized(acc: EventAccumulator, run_id: str, destination: str) -> None:
+        """Announce ``run_id`` as materialized; evict directly if that can't be emitted."""
+        es = event_store_box[0]
+        if es is not None and acc._run_started is not None:
+            try:
+                es.emit(
+                    RunMaterialized(
+                        session_id=acc._run_started.session_id,
+                        run_id=acc._run_started.run_id,
+                        materializer="parquet",
+                        destination=destination,
+                        materialized_at=datetime.now(UTC),
+                        derived=True,  # daemon completion — exempt from the terminal fence
+                    )
+                )
+            except Exception as exc:  # noqa: BLE001 — best-effort emit
+                logger.warning("RunMaterialized emit failed for %s: %s", run_id, exc)
+                # Fall back to direct eviction so the pool doesn't leak.
+                pool.evict(run_id)
+        else:
+            # No events daemon attached (shouldn't happen mid-dispatch,
+            # but defensive). Evict directly.
+            pool.evict(run_id)
+
     def _materialize_and_emit(
         run_id: str,
         outcome: str | None,
@@ -2634,7 +2658,7 @@ def daemon_run(runs_dir: Path) -> None:
         with write_lock:
             try:
                 already = conn.execute(
-                    "SELECT 1 FROM runs_materialized WHERE run_id = ? LIMIT 1",
+                    "SELECT file_path FROM runs_materialized WHERE run_id = ? LIMIT 1",
                     [run_id],
                 ).fetchone()
             except Exception as exc:  # noqa: BLE001
@@ -2653,7 +2677,11 @@ def daemon_run(runs_dir: Path) -> None:
                     acc._run_ended, "derived", False
                 )
                 if not (supersede or terminal_is_real):
-                    pool.evict(run_id)
+                    # Announce it too: a run indexed but never announced
+                    # (crash between COMMIT and emit) would otherwise stay in
+                    # the events daemon's unmaterialized set and be replayed
+                    # and rewritten on every attach.
+                    _emit_run_materialized(acc, run_id, already[0] or str(parquet_path))
                     return
             # One atomic transaction per run: the six ingest statements
             # (runs / steps / measurements / io+refs / measurement-rows) commit
@@ -2695,27 +2723,7 @@ def daemon_run(runs_dir: Path) -> None:
         # will receive it via ``_on_event`` and evict the pool entry.
         # Cross-process subscribers (retention, future audit) see it via
         # the events-daemon watcher.
-        es = event_store_box[0]
-        if es is not None and acc._run_started is not None:
-            try:
-                es.emit(
-                    RunMaterialized(
-                        session_id=acc._run_started.session_id,
-                        run_id=acc._run_started.run_id,
-                        materializer="parquet",
-                        destination=str(parquet_path),
-                        materialized_at=datetime.now(UTC),
-                        derived=True,  # daemon completion — exempt from the terminal fence
-                    )
-                )
-            except Exception as exc:  # noqa: BLE001 — best-effort emit
-                logger.warning("RunMaterialized emit failed for %s: %s", run_id, exc)
-                # Fall back to direct eviction so the pool doesn't leak.
-                pool.evict(run_id)
-        else:
-            # No events daemon attached (shouldn't happen mid-dispatch,
-            # but defensive). Evict directly.
-            pool.evict(run_id)
+        _emit_run_materialized(acc, run_id, str(parquet_path))
 
     def _rehydrate_and_supersede(run_id: str) -> None:
         """A real ``run.ended`` arrived for a run already materialized as a

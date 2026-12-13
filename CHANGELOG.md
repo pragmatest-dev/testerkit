@@ -20,6 +20,9 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 - Metrics and every live-overlay read no longer scan the whole history to hide a run that is both
   in flight and already stored, so those reads stay flat as runs accumulate. A run's rows now
   also land in one transaction on the single-file and fallback ingest paths.
+- A run that was stored but never announced as materialized (the runs daemon was killed in
+  between) is now announced when it is re-dispatched, so it stops being replayed and having
+  its parquet rewritten every time the daemon attaches.
 
 ## [0.7.0] - 2026-12-11
 
