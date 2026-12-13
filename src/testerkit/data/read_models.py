@@ -1243,6 +1243,12 @@ def _refusal(path: Sequence[str], message: str) -> dict[str, Any]:
     )
 
 
+def request_refusal(path: Sequence[str], message: str) -> dict[str, Any]:
+    """The 422 `request-not-valid` problem body naming one request field, for the refusals of
+    the measurement surface (an ambiguous name, a `where` that matches nothing)."""
+    return _refusal(path, message)
+
+
 _NARROW = (
     "Narrow it with input_set_codes (the measurement's input sets, from the input-sets list), "
     "a part, a station, a phase or a shorter window."

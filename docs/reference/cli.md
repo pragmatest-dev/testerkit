@@ -450,6 +450,71 @@ Start the MCP server for AI agents.
 |---|---|---|
 | `--transport` | `text` | Transport type (stdio, sse)  *(default: `stdio`)* |
 
+### `testerkit measurement` (group)
+
+Find a measurement by name, summarize it, read its raw readings.
+
+#### `testerkit measurement find`
+
+List the measurements seen on each part and station (filters combine with AND).
+
+| Argument / option | Type | Description |
+|---|---|---|
+| `--name-contains` | `text` | Text in the step path or name (any case) |
+| `--measurement-name` | `text` | Measurement name (exact) |
+| `--step-path` | `text` | Step path (exact) |
+| `--uut-part-number` | `text` | Part number (exact) |
+| `--station-hostname` | `text` | Station hostname (exact) |
+| `--data-dir` | `text` | Results directory |
+| `--json` | `flag` | Output as JSON |
+
+#### `testerkit measurement rows`
+
+Read the raw readings behind a measurement's input sets, one page (JSON).
+
+| Argument / option | Type | Description |
+|---|---|---|
+| `MEASUREMENT_NAME` | `text` |  |
+| `--step-path` | `text` | Step path (exact) |
+| `--characteristic` | `text` | Characteristic (exact) |
+| `--uut-pin` | `text` | UUT pin (exact) |
+| `--uut-part-number` | `text` | Part number |
+| `--station-hostname` | `text` | Station hostname |
+| `--since` | `text` | First station day, YYYY-MM-DD |
+| `--until` | `text` | Last station day, YYYY-MM-DD |
+| `--where` | `text` | Input value, NAME=VALUE (repeat a name for OR), e.g. --where vin=5 |
+| `--data-dir` | `text` | Results directory |
+| `--day` | `text` | One station day of the window |
+| `--test-phase` | `text` | Test phase (repeatable) |
+| `--sequence-id` | `text` |  |
+| `--include-retried` | `flag` |  |
+| `--input-set-code` | `text` | One input set's code |
+| `--outcome` | `text` |  |
+| `--offset` | `integer` | Skip this many rows  *(default: `0`)* |
+| `--limit` | `integer` | Rows in the page  *(default: `50`)* |
+
+#### `testerkit measurement view`
+
+Summarize one measurement: totals, then the worst conditions (JSON).
+
+| Argument / option | Type | Description |
+|---|---|---|
+| `MEASUREMENT_NAME` | `text` |  |
+| `--step-path` | `text` | Step path (exact) |
+| `--characteristic` | `text` | Characteristic (exact) |
+| `--uut-pin` | `text` | UUT pin (exact) |
+| `--uut-part-number` | `text` | Part number |
+| `--station-hostname` | `text` | Station hostname |
+| `--since` | `text` | First station day, YYYY-MM-DD |
+| `--until` | `text` | Last station day, YYYY-MM-DD |
+| `--where` | `text` | Input value, NAME=VALUE (repeat a name for OR), e.g. --where vin=5 |
+| `--data-dir` | `text` | Results directory |
+| `--test-phase` | `text` | Test phase (repeatable) |
+| `--sequence-id` | `text` |  |
+| `--include-retried` | `flag` |  |
+| `--by` | `{condition, day}` | *(default: `condition`)* |
+| `--offset` | `integer` | Skip this many conditions (or day rows)  *(default: `0`)* |
+
 ### `testerkit metrics` (group)
 
 Manufacturing-test analytics (yield, pareto, ppk, trend, retest, time-loss).

@@ -16,6 +16,7 @@ from testerkit.cli import (  # noqa: F401,E402
     forward_cmd,
     instrument,
     mcp_cmd,
+    measurement,
     metrics,
     part,
     profile,

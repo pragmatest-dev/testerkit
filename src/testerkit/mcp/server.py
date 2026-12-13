@@ -26,7 +26,7 @@ servers in a multi-server agent setup. Within the prefix:
   entity multiplexer (init, list, get, save, read, lookup_enum,
   enum_reference) operating on a project root.
 
-Tools shipped (21 + 1 prompt):
+Tools shipped (24 + 1 prompt):
 - ``testerkit_project`` — Unified project CRUD (init, list, get,
   save, read, lookup_enum, enum_reference)
 - ``testerkit_discover`` — Scan for VISA instruments
@@ -48,6 +48,9 @@ Tools shipped (21 + 1 prompt):
 - ``testerkit_input_set_days`` — The same cells one station day at a time (a cell's trend)
 - ``testerkit_input_sets`` — The input sets of one measurement: code and full set
 - ``testerkit_measurement_identities`` — Measurement identities seen on each part and station
+- ``testerkit_measurement_find`` — Find measurements by name (the identities, filtered)
+- ``testerkit_measurement_view`` — One measurement summarized for an agent (worst conditions)
+- ``testerkit_measurement_rows`` — The raw readings behind a measurement, paged
 - ``testerkit_station_day_label`` — The label for the station days of the runs in view
 - ``testerkit_input_set_values`` — Raw rows of one cell
 - ``testerkit_runs`` — Query the runs summary table
@@ -82,7 +85,10 @@ from testerkit.mcp.tools import (
     input_set_values_tool,
     input_sets_tool,
     match_tool,
+    measurement_find_tool,
     measurement_identities_tool,
+    measurement_rows_tool,
+    measurement_view_tool,
     metrics_tool,
     open_tool,
     run_status_tool,
@@ -122,6 +128,21 @@ class _DefinitionProblems(Middleware):
 
 
 _R = TypeVar("_R")
+
+# D7 (docs/48 2026-12-13): the six chart tools are for the chart app. A host that honours
+# `_meta.ui.visibility` keeps them out of the agent's tool list; one that ignores it still lists
+# them, so each description points an agent at find / view / rows. Every client sees the same list.
+_APP_ONLY = {"ui": {"visibility": ["app"]}}
+_FOR_AGENTS = (
+    "For the chart app; agents use ``testerkit_measurement_find``, "
+    "``testerkit_measurement_view`` and ``testerkit_measurement_rows`` instead. "
+)
+
+
+def _given(**arguments: Any) -> dict[str, Any]:
+    """The tool arguments that were given: a left-out one is ``None`` and is not sent, so a
+    request model sees only what the caller named (``limit_low=None`` is not a named limit)."""
+    return {name: value for name, value in arguments.items() if value is not None}
 
 
 def _marked(result: _R) -> _R | ToolResult:
@@ -839,7 +860,7 @@ def create_mcp_server() -> FastMCP:
             )
         )
 
-    @mcp.tool(name="testerkit_input_set_cells")
+    @mcp.tool(name="testerkit_input_set_cells", meta=_APP_ONLY)
     def query_input_set_cells(
         step_path: str,
         measurement_name: str,
@@ -857,6 +878,9 @@ def create_mcp_server() -> FastMCP:
     ) -> dict[str, Any] | ToolResult:
         """Cells of one measurement over a window of station days (each station's local
         calendar date; ``since`` and ``until`` are those dates, passed through unconverted).
+
+        For the chart app: agents use ``testerkit_measurement_find``,
+        ``testerkit_measurement_view`` and ``testerkit_measurement_rows`` instead.
 
         A cell is the measurements sharing one input set, scope (part, station, phase,
         sequence), outcome, attempt and limit set; it carries its ``input_set_code`` and
@@ -898,7 +922,7 @@ def create_mcp_server() -> FastMCP:
             )
         )
 
-    @mcp.tool(name="testerkit_input_set_days")
+    @mcp.tool(name="testerkit_input_set_days", meta=_APP_ONLY)
     def query_input_set_days(
         step_path: str,
         measurement_name: str,
@@ -915,6 +939,9 @@ def create_mcp_server() -> FastMCP:
         project: str | None = None,
     ) -> dict[str, Any] | ToolResult:
         """The cells of ``testerkit_input_set_cells`` one station day at a time, oldest first.
+
+        For the chart app: agents use ``testerkit_measurement_find``,
+        ``testerkit_measurement_view`` and ``testerkit_measurement_rows`` instead.
 
         The same arguments and filters (no default phase filter); a cell's trend is its rows
         across the days. ``input_set_codes`` is required: name one to ten input sets (the
@@ -957,7 +984,7 @@ def create_mcp_server() -> FastMCP:
             )
         )
 
-    @mcp.tool(name="testerkit_input_sets")
+    @mcp.tool(name="testerkit_input_sets", meta=_APP_ONLY)
     def query_input_sets(
         step_path: str,
         measurement_name: str,
@@ -966,6 +993,9 @@ def create_mcp_server() -> FastMCP:
         project: str | None = None,
     ) -> dict[str, Any] | ToolResult:
         """The input sets seen on one measurement.
+
+        For the chart app: agents use ``testerkit_measurement_find``,
+        ``testerkit_measurement_view`` and ``testerkit_measurement_rows`` instead.
 
         Each row is an ``input_set_code`` (as a cell of ``testerkit_input_set_cells``
         carries it) and its full canonical set, a JSON list of input entries (name, pin,
@@ -989,27 +1019,234 @@ def create_mcp_server() -> FastMCP:
             )
         )
 
-    @mcp.tool(name="testerkit_measurement_identities")
+    @mcp.tool(name="testerkit_measurement_identities", meta=_APP_ONLY)
     def query_measurement_identities(
         uut_part_number: str | None = None,
         station_hostname: str | None = None,
+        measurement_name: str | None = None,
+        step_path: str | None = None,
+        name_contains: str | None = None,
         project: str | None = None,
     ) -> dict[str, Any] | ToolResult:
         """The measurement identities (step, name, characteristic ID, pin) seen on each part
-        and station, narrowed to ``uut_part_number`` and ``station_hostname`` when given.
+        and station, narrowed (AND) to the filters given.
+
+        For the chart app: agents use ``testerkit_measurement_find``,
+        ``testerkit_measurement_view`` and ``testerkit_measurement_rows`` instead.
 
         Args:
-            uut_part_number: Narrow to one part number.
-            station_hostname: Narrow to one station hostname.
+            uut_part_number: Narrow to one part number (exact).
+            station_hostname: Narrow to one station hostname (exact).
+            measurement_name: Narrow to one measurement name (exact).
+            step_path: Narrow to one step path (exact).
+            name_contains: Narrow to identities whose step path or measurement name contains
+                this text, case-insensitive.
             project: Project root path.
         """
         return _marked(
             measurement_identities_tool(
-                uut_part_number=uut_part_number, station_hostname=station_hostname, project=project
+                uut_part_number=uut_part_number,
+                station_hostname=station_hostname,
+                measurement_name=measurement_name,
+                step_path=step_path,
+                name_contains=name_contains,
+                project=project,
             )
         )
 
-    @mcp.tool(name="testerkit_station_day_label")
+    @mcp.tool(name="testerkit_measurement_find")
+    def query_measurement_find(
+        name_contains: str | None = None,
+        measurement_name: str | None = None,
+        step_path: str | None = None,
+        uut_part_number: str | None = None,
+        station_hostname: str | None = None,
+        project: str | None = None,
+    ) -> dict[str, Any] | ToolResult:
+        """Find measurements by name. Start here: what measurements exist, on which part?
+
+        Each row is one measurement identity (step, name, characteristic ID, pin) seen on a
+        part and station; the filters combine with AND. Use the identity fields it returns
+        with ``testerkit_measurement_view``.
+
+        Args:
+            name_contains: Text the step path or measurement name contains, case-insensitive.
+            measurement_name: One measurement name (exact).
+            step_path: One step path (exact).
+            uut_part_number: One part number (exact).
+            station_hostname: One station hostname (exact).
+            project: Project root path.
+        """
+        return _marked(
+            measurement_find_tool(
+                name_contains=name_contains,
+                measurement_name=measurement_name,
+                step_path=step_path,
+                uut_part_number=uut_part_number,
+                station_hostname=station_hostname,
+                project=project,
+            )
+        )
+
+    @mcp.tool(name="testerkit_measurement_view")
+    def query_measurement_view(
+        measurement_name: str,
+        since: str,
+        step_path: str | None = None,
+        characteristic: str | None = None,
+        uut_pin: str | None = None,
+        uut_part_number: str | None = None,
+        station_hostname: str | None = None,
+        until: str | None = None,
+        test_phase: list[str] | None = None,
+        sequence_id: str | None = None,
+        include_retried: bool = False,
+        input_set_codes: list[str] | None = None,
+        where: dict[str, Any] | None = None,
+        by: str = "condition",
+        offset: int = 0,
+        project: str | None = None,
+    ) -> dict[str, Any] | ToolResult:
+        """Summarize one measurement over a window of station days, sized for an agent.
+
+        Name it by ``measurement_name``; when several measurements share the name the call is
+        refused, listing them and the field to add (``step_path``, ``characteristic`` or
+        ``uut_pin``). Answers totals first, then (``by="condition"``) the worst conditions
+        10 at a time (``offset`` pages) or (``by="day"``, one to ten input sets) the days,
+        merged to weeks over 120 days. At most about 16 KB.
+
+        Args:
+            measurement_name: Measurement name (exact).
+            since: First station day of the window (``YYYY-MM-DD``).
+            step_path: Step path, to tell same-named measurements apart (exact).
+            characteristic: Characteristic of the measurement (exact).
+            uut_pin: UUT pin of the measurement (exact).
+            uut_part_number: Narrow to one part number.
+            station_hostname: Narrow to one station hostname.
+            until: Last station day of the window (default: no upper bound).
+            test_phase: Narrow to these test phases (none or empty: every phase).
+            sequence_id: Narrow to one sequence.
+            include_retried: Also include retried (superseded) attempts.
+            input_set_codes: Keep only these input sets.
+            where: Choose input sets by value: ``{"vin": 5}`` or ``{"vin": [5, 12]}`` (a list
+                is OR) or with a unit, ``{"vin": "5 V"}``. 5 matches 5.0; the unit text must
+                equal the recorded unit; no tolerance.
+            by: ``condition`` (default) or ``day``.
+            offset: Skip this many conditions (or day rows) first.
+            project: Project root path.
+        """
+        return _marked(
+            measurement_view_tool(
+                _given(
+                    measurement_name=measurement_name,
+                    since=since,
+                    step_path=step_path,
+                    characteristic=characteristic,
+                    uut_pin=uut_pin,
+                    uut_part_number=uut_part_number,
+                    station_hostname=station_hostname,
+                    until=until,
+                    test_phase=test_phase,
+                    sequence_id=sequence_id,
+                    include_retried=include_retried,
+                    input_set_codes=input_set_codes,
+                    where=where,
+                    by=by,
+                    offset=offset,
+                ),
+                project=project,
+            )
+        )
+
+    @mcp.tool(name="testerkit_measurement_rows")
+    def query_measurement_rows(
+        measurement_name: str,
+        since: str,
+        step_path: str | None = None,
+        characteristic: str | None = None,
+        uut_pin: str | None = None,
+        uut_part_number: str | None = None,
+        station_hostname: str | None = None,
+        until: str | None = None,
+        day: str | None = None,
+        test_phase: list[str] | None = None,
+        sequence_id: str | None = None,
+        include_retried: bool = False,
+        include: list[dict[str, str]] | None = None,
+        outcome: str | None = None,
+        limit_low: float | None = None,
+        limit_high: float | None = None,
+        limit_comparator: str | None = None,
+        input_set_code: str | None = None,
+        where: dict[str, Any] | None = None,
+        cell: dict[str, Any] | None = None,
+        offset: int = 0,
+        limit: int = 50,
+        project: str | None = None,
+    ) -> dict[str, Any] | ToolResult:
+        """The raw readings behind a measurement's input sets, one page at a time.
+
+        Name the measurement as in ``testerkit_measurement_view``, and the condition with
+        exactly one of ``where`` (input values), ``input_set_code`` or ``cell`` (a cells row).
+        Returns ``data`` (rows), ``total``, ``offset`` and ``limit``.
+
+        Args:
+            measurement_name: Measurement name (exact).
+            since: First station day of the window (``YYYY-MM-DD``).
+            step_path: Step path, to tell same-named measurements apart (exact).
+            characteristic: Characteristic of the measurement (exact).
+            uut_pin: UUT pin of the measurement (exact).
+            uut_part_number: Narrow to one part number.
+            station_hostname: Narrow to one station hostname.
+            until: Last station day of the window (default: no upper bound).
+            day: Narrow to one station day of the window.
+            test_phase: Narrow to these test phases (none or empty: every phase).
+            sequence_id: Narrow to one sequence.
+            include_retried: Also include retried (superseded) attempts.
+            include: Input / output fields to read back per row, ``{"role": "input" |
+                "output", "name": ...}``.
+            outcome: Narrow to this measurement outcome.
+            limit_low: A cell's lower limit (see ``testerkit_input_set_values``).
+            limit_high: A cell's upper limit.
+            limit_comparator: A cell's limit comparator.
+            input_set_code: One input set's code.
+            where: Choose input sets by value, as in ``testerkit_measurement_view``.
+            cell: One row of ``testerkit_input_set_cells`` exactly as returned.
+            offset: Skip this many rows first.
+            limit: Rows in the page (default 50).
+            project: Project root path.
+        """
+        return _marked(
+            measurement_rows_tool(
+                _given(
+                    measurement_name=measurement_name,
+                    since=since,
+                    step_path=step_path,
+                    characteristic=characteristic,
+                    uut_pin=uut_pin,
+                    uut_part_number=uut_part_number,
+                    station_hostname=station_hostname,
+                    until=until,
+                    day=day,
+                    test_phase=test_phase,
+                    sequence_id=sequence_id,
+                    include_retried=include_retried,
+                    include=include,
+                    outcome=outcome,
+                    limit_low=limit_low,
+                    limit_high=limit_high,
+                    limit_comparator=limit_comparator,
+                    input_set_code=input_set_code,
+                    where=where,
+                    cell=cell,
+                    offset=offset,
+                    limit=limit,
+                ),
+                project=project,
+            )
+        )
+
+    @mcp.tool(name="testerkit_station_day_label", meta=_APP_ONLY)
     def query_station_day_label(
         uut_part_number: str | list[str] | None = None,
         station_hostname: str | list[str] | None = None,
@@ -1019,6 +1256,9 @@ def create_mcp_server() -> FastMCP:
     ) -> dict[str, Any] | ToolResult:
         """The label for the station days of the runs of ``uut_part_number`` and
         ``station_hostname``.
+
+        For the chart app: agents use ``testerkit_measurement_find``,
+        ``testerkit_measurement_view`` and ``testerkit_measurement_rows`` instead.
 
         Summary days are each station's local calendar date. The label names the zone of the
         stations in view: ``Day (station time, America/Los_Angeles)`` for one zone name,
@@ -1048,7 +1288,7 @@ def create_mcp_server() -> FastMCP:
             )
         )
 
-    @mcp.tool(name="testerkit_input_set_values")
+    @mcp.tool(name="testerkit_input_set_values", meta=_APP_ONLY)
     def query_input_set_values(
         step_path: str,
         measurement_name: str,
@@ -1072,6 +1312,9 @@ def create_mcp_server() -> FastMCP:
         project: str | None = None,
     ) -> dict[str, Any] | ToolResult:
         """Raw measurement rows of one cell, from a ``testerkit_input_set_cells`` row.
+
+        For the chart app: agents use ``testerkit_measurement_find``,
+        ``testerkit_measurement_view`` and ``testerkit_measurement_rows`` instead.
 
         Pass the whole cell row as ``cell`` to get exactly that cell's rows (part, station,
         phase, outcome, attempt and limit set all matched exactly, null included). Or, for a
@@ -1151,13 +1394,17 @@ def create_mcp_server() -> FastMCP:
         """Query the runs table — denormalized run-level summaries.
 
         Args:
-            action: ``list`` (most recent runs) or ``get`` (one run by id).
-            run_id: Required when ``action='get'``; full UUID or 8-char prefix.
+            action: ``list`` (most recent runs), ``get`` (one run by id) or ``measurements``
+                (the flat measurement rows of one run).
+            run_id: Required when ``action='get'`` or ``'measurements'``; full UUID or 8-char
+                prefix.
             limit: Max rows when ``action='list'`` (default 50).
             project: Project root path.
         """
-        if action not in ("list", "get"):
-            return _marked(problem(400, f"Unknown action '{action}'. Valid: ['list', 'get']"))
+        if action not in ("list", "get", "measurements"):
+            return _marked(
+                problem(400, f"Unknown action '{action}'. Valid: ['list', 'get', 'measurements']")
+            )
         return _marked(runs_tool(action=action, run_id=run_id, limit=limit, project=project))  # type: ignore[arg-type]
 
     # -------------------------------------------------------------------------

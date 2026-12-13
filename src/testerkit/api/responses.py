@@ -29,6 +29,7 @@ from testerkit.analysis.runs_query import RunRow
 from testerkit.analysis.steps_query import StepNode, StepRow
 from testerkit.api.models import ActiveRun
 from testerkit.api.schemas import CapabilitySummary, RequirementSummary
+from testerkit.data.measurement_summary import MeasurementViewResult
 from testerkit.data.read_models import (
     InputSetCell,
     InputSetsCatalogRow,
@@ -421,6 +422,12 @@ class MeasurementIdentitiesResponse(BaseModel):
     and station."""
 
     data: list[MeasurementCombinationsCatalogRow]
+
+
+class MeasurementViewResponse(BaseModel):
+    """``POST /metrics/measurement-view`` — the compact summary of one measurement."""
+
+    data: MeasurementViewResult
 
 
 class StationDayLabelResponse(BaseModel):

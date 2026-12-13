@@ -256,9 +256,9 @@ The input sets seen on one measurement identity: each one's short code (the ``in
 
 ### `MeasurementsQuery.measurement_identities`
 
-`measurement_identities(*, part: str | None = None, station: str | None = None) → list[MeasurementCombinationsCatalogRow]`
+`measurement_identities(*, part: str | None = None, station: str | None = None, measurement_name: str | None = None, step_path: str | None = None, name_contains: str | None = None) → list[MeasurementCombinationsCatalogRow]`
 
-The measurement identities (step, name, characteristic ID, pin) seen on each part and station, narrowed to ``part`` and ``station`` when given. Count-free and all-time; the picker's catalog.
+The measurement identities (step, name, characteristic ID, pin) seen on each part and station, narrowed (AND) to ``part`` and ``station`` (exact), ``measurement_name`` and ``step_path`` (exact) and ``name_contains`` (a case-insensitive substring of the step path or the measurement name) when given. Count-free and all-time; the picker's catalog.
 
 ### `MeasurementsQuery.station_day_label`
 

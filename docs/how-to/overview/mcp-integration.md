@@ -76,13 +76,18 @@ Then hand the agent the datasheet. See [Datasheet → tests](../instruments/data
 | `testerkit_files` | List FileStore artifacts (blobs, waveforms, streaming captures) | Each row carries its `file://` URI, name, format, session / run id, created_at |
 | `testerkit_metrics` | Compute yield / Pareto / Ppk / retest / time-loss | Aggregations over a date range |
 | `testerkit_measurement_identities` | List the measurements seen on each part and station | One row per measurement, part and station; optional `uut_part_number` (a part number) and `station_hostname` (a station hostname) narrow the list; [details below](#reading-a-measurement-by-test-condition) |
+| `testerkit_measurement_find` | Find measurements by name | The same rows as `testerkit_measurement_identities`, filtered by `name_contains`, `measurement_name`, `step_path`, `uut_part_number` and `station_hostname`; [details below](#finding-and-viewing-a-measurement-by-name) |
+| `testerkit_measurement_view` | Summarize one measurement named by `measurement_name`, sized for an agent | Totals, then the worst conditions 10 at a time (or the days); [details below](#finding-and-viewing-a-measurement-by-name) |
+| `testerkit_measurement_rows` | Read the raw readings behind a measurement, 50 per page | Named by `where`, `input_set_code` or `cell`; [details below](#finding-and-viewing-a-measurement-by-name) |
 | `testerkit_input_sets` | List the input sets of one measurement | Returns each set's `input_set_code` and its full set as JSON text |
 | `testerkit_input_set_cells` | Summarize one measurement by test condition over a window of station days | Returns one cell per input set, part, station, phase, sequence, outcome, attempt and limit set, with `row_count`, `n`, `mean`, `vmin` and `vmax` |
 | `testerkit_input_set_days` | Return the same cells one station day at a time | Takes the arguments of `testerkit_input_set_cells`; `input_set_codes` is required, one to ten input sets; a cell's trend is its rows across the days |
 | `testerkit_station_day_label` | Return the label for the station days of a part or station | Returns `data.label`, for example `Day (station time, America/Los_Angeles)`, or `UTC day` when no run recorded an offset; optional `uut_part_number`, `station_hostname`, `since` and `until` narrow it; [details below](#station-days-and-the-day-label) |
 | `testerkit_input_set_values` | Return the raw readings behind one cell | Takes a cell row from `testerkit_input_set_cells` as `cell`; optional `include` adds the vector's input or output values to each row |
-| `testerkit_runs` | Query the runs view (filtered, paginated) | Same data the operator-UI runs list reads |
+| `testerkit_runs` | Query the runs view (filtered, paginated) | Same data the operator-UI runs list reads; `action="measurements"` returns one run's flat measurement rows, as `GET /api/runs/{run_id}/measurements` |
 | `testerkit_steps` | Query the steps view (one row per step execution) | Step-level rollup with outcome and timing |
+
+Twenty-four tools are registered. Six of them (`testerkit_measurement_identities`, `testerkit_input_sets`, `testerkit_input_set_cells`, `testerkit_input_set_days`, `testerkit_station_day_label` and `testerkit_input_set_values`) are marked for the chart app only (`_meta.ui.visibility` is `["app"]`), so a host that honours the flag lists 18 tools for the agent. A host that ignores the flag still lists all 24; the six descriptions then point the agent to `testerkit_measurement_find`, `testerkit_measurement_view` and `testerkit_measurement_rows`. Every client sees the same list. Their names and HTTP routes are unchanged.
 
 For each tool's full parameter list and return shape, see [`api.md`](../../reference/runtime/api.md#tools).
 
@@ -217,7 +222,7 @@ Five calls answer "how does this measurement behave at each test condition, and 
 
 Two read-only calls tell you what to ask the others, and neither takes a time window:
 
-- `testerkit_measurement_identities` takes optional `uut_part_number` and `station_hostname` and returns one row per measurement, part and station it was seen on. They match the run columns of the same names, exactly. They do not match `part_definition` (`tps54302`) or `station_definition` (`bench_1`), and a value that matches nothing returns an empty `data`, not an error. See [`MeasurementsQuery.measurement_identities`](../../reference/data/query-api.md#measurementsquerymeasurement_identities).
+- `testerkit_measurement_identities` takes optional `uut_part_number`, `station_hostname`, `measurement_name` and `step_path` (each exact) and `name_contains` (a case-insensitive substring of the step path or the measurement name), combined with AND, and returns one row per measurement, part and station it was seen on. The part and station filters match the run columns of the same names, exactly. They do not match `part_definition` (`tps54302`) or `station_definition` (`bench_1`), and a value that matches nothing returns an empty `data`, not an error. See [`MeasurementsQuery.measurement_identities`](../../reference/data/query-api.md#measurementsquerymeasurement_identities).
 
   ```json
   {"step_path": "vout/regulation", "measurement_name": "v_out",
@@ -291,7 +296,27 @@ Each row is a measurement row; `include` entries (`{"role": "input" | "output", 
 
 The calls return final attempts only. To see the retried attempts as cells, pass `include_retried=True` to `testerkit_input_set_cells`; each retried cell then drills down with `cell` like any other. The HTTP route `POST /api/metrics/input-set-values` takes the same `cell` field.
 
-#### Station days and the day label
+#### Finding and viewing a measurement by name
+
+Three calls name a measurement by its `measurement_name` instead of by a full identity. Each has an HTTP twin and a CLI peer:
+
+| MCP tool | HTTP | CLI |
+|---|---|---|
+| `testerkit_measurement_find` | `GET /api/metrics/measurement-identities` | `testerkit measurement find` |
+| `testerkit_measurement_view` | `POST /api/metrics/measurement-view` | `testerkit measurement view` |
+| `testerkit_measurement_rows` | `POST /api/metrics/measurement-rows` | `testerkit measurement rows` |
+
+`find` takes `name_contains`, `measurement_name`, `step_path`, `uut_part_number` and `station_hostname`; the filters combine with AND, and a value that matches nothing returns an empty `data`.
+
+`view` and `rows` name the measurement with `measurement_name` and, when several measurements share the name, `step_path`, `characteristic` or `uut_pin`. A field you leave out does not narrow. A name that matches several measurements, or none, is refused (HTTP 422, an MCP tool error) with the candidates and the field to add; it never picks one. Both also take `since` (required), `until`, `uut_part_number`, `station_hostname`, `test_phase`, `sequence_id` and `include_retried`, as the cells calls do.
+
+`where` chooses input sets by value: `{"vin": 5}`, a list for OR (`{"vin": [5, 12]}`), or a value with its unit (`{"vin": "5 V"}`). `5` matches `5.0` (the integer and the float sets stay separate sets and both are chosen); there is no tolerance, `NaN` matches `NaN`, and a unit must equal the recorded unit exactly (no conversion). A value without a unit when several units are recorded is refused, listing them. An input set that lacks the input is not chosen. A pinned input that exists on several pins needs its pin: `"vin · P1"`.
+
+`view` answers at most about 16 KB of JSON: the resolved `identity`, `totals` over every matching input set, then `conditions`, the worst first (most failed, then smallest margin to a limit), 10 per page; `offset` pages them and `next_offset` says where the next page starts. With `by="day"` (one to ten input sets) it answers `days`, merged into Monday-start weeks (`period` is `week`) when the window spans more than 120 days. The over-limit refusals of the cells calls apply. The MCP result's `structuredContent` is that JSON and its text content is the same JSON.
+
+`rows` names the condition with exactly one of `where`, `input_set_code` or `cell`, and answers `data`, `total`, `offset` and `limit` (50 by default).
+
+### Station days and the day label
 
 A `day` is a station day, as defined above. With stations in different zones in the result, a day groups each station's own local date, so one day can cover more than 24 hours of real time. To keep stations apart, pass `station_hostname` to the cells, days and values calls.
 

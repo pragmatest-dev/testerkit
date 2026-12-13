@@ -1816,6 +1816,14 @@ Shared shape for ``GET /metrics/*`` endpoints.
 |---|---|---|
 | `data` | `list[MeasurementCombinationsCatalogRow]` | *required* |
 
+#### `MeasurementViewResponse`
+
+``POST /metrics/measurement-view`` — the compact summary of one measurement.
+
+| Field | Type | Default |
+|---|---|---|
+| `data` | `MeasurementViewResult` | *required* |
+
 #### `StationDayLabelResponse`
 
 ``GET /metrics/station-day-label`` — the label for the station days of the runs in view.

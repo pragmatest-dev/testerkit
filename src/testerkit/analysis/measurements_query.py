@@ -47,6 +47,7 @@ from testerkit.data._sql_helpers import (
     sql_escape,
 )
 from testerkit.data.data_dir import resolve_data_dir
+from testerkit.data.measurement_lookup import filter_identities
 from testerkit.data.read_models import (
     InputSetCell,
     InputSetCellsRequest,
@@ -1665,20 +1666,34 @@ class MeasurementsQuery:
         return [InputSetsCatalogRow.model_validate(row) for row in self._query_dicts(sql)]
 
     def measurement_identities(
-        self, *, part: str | None = None, station: str | None = None
+        self,
+        *,
+        part: str | None = None,
+        station: str | None = None,
+        measurement_name: str | None = None,
+        step_path: str | None = None,
+        name_contains: str | None = None,
     ) -> list[MeasurementCombinationsCatalogRow]:
         """The measurement identities (step, name, characteristic ID, pin) seen on each part
-        and station, narrowed to ``part`` and ``station`` when given. Count-free and
-        all-time; the picker's catalog."""
+        and station, narrowed (AND) to ``part`` and ``station`` (exact), ``measurement_name``
+        and ``step_path`` (exact) and ``name_contains`` (a case-insensitive substring of the
+        step path or the measurement name) when given. Count-free and all-time; the picker's
+        catalog."""
         sql = local_measurement_combinations_select(
             part=part,
             station=station,
             measurements="measurements_materialized",
             runs="runs_materialized",
         )
-        return [
-            MeasurementCombinationsCatalogRow.model_validate(row) for row in self._query_dicts(sql)
-        ]
+        return filter_identities(
+            (
+                MeasurementCombinationsCatalogRow.model_validate(row)
+                for row in self._query_dicts(sql)
+            ),
+            measurement_name=measurement_name,
+            step_path=step_path,
+            name_contains=name_contains,
+        )
 
     def station_day_label(
         self,

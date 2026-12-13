@@ -39,6 +39,7 @@ from testerkit.api.models import DialogRespondRequest, LaunchRequest
 from testerkit.api.responses import (
     FixtureResponse,
     InstrumentResponse,
+    MeasurementsListResponse,
     PartResponse,
     SequenceResponse,
     StationResponse,
@@ -50,6 +51,7 @@ from testerkit.api.runner import get_runner, served_project_root
 from testerkit.cli.docs_cmd import docs_page_text
 from testerkit.cli.validate import validate_project
 from testerkit.config_errors import ConfigError, did_you_mean
+from testerkit.data.backends.parquet import ParquetBackend
 from testerkit.data.channels.models import (
     ChannelDescriptor,
     ChannelQueryResult,
@@ -1897,7 +1899,7 @@ def steps_tool(
 
 
 def runs_tool(
-    action: Literal["list", "get"] = "list",
+    action: Literal["list", "get", "measurements"] = "list",
     run_id: str | None = None,
     limit: int = 50,
     project: str | None = None,
@@ -1906,13 +1908,24 @@ def runs_tool(
 
     Args:
         action: ``list`` returns the most recent runs; ``get`` returns
-            one run by ``run_id``.
-        run_id: Required when ``action='get'`` — full UUID or 8-char prefix.
+            one run by ``run_id``; ``measurements`` returns the flat measurement rows of one
+            run (``GET /api/runs/{run_id}/measurements``).
+        run_id: Required when ``action='get'`` or ``'measurements'`` — full UUID or 8-char
+            prefix.
         limit: Cap on rows returned by ``list`` (default 50).
         project: Project root path.
     """
     from testerkit.analysis.runs_query import RunsQuery
 
+    if action == "measurements":
+        if not run_id:
+            return problem(400, "run_id is required when action='measurements'")
+        backend = ParquetBackend(data_dir=_resolve_data_dir(project))
+        if backend.get_run(run_id) is None:
+            return problem(404, f"Run '{run_id}' not found")
+        return MeasurementsListResponse(measurements=backend.get_measurements(run_id)).model_dump(
+            mode="json"
+        )
     q = RunsQuery(_data_dir=_resolve_data_dir(project))
     try:
         if action == "get":
@@ -2241,21 +2254,107 @@ def input_sets_tool(
 def measurement_identities_tool(
     uut_part_number: str | None = None,
     station_hostname: str | None = None,
+    measurement_name: str | None = None,
+    step_path: str | None = None,
+    name_contains: str | None = None,
     project: str | None = None,
 ) -> dict[str, Any]:
     """The measurement identities (step, name, characteristic ID, pin) seen on each part and
-    station, narrowed to ``uut_part_number`` and ``station_hostname`` when given.
+    station, narrowed (AND) to the filters given.
 
     Args:
-        uut_part_number: Narrow to one part number.
-        station_hostname: Narrow to one station hostname.
+        uut_part_number: Narrow to one part number (exact).
+        station_hostname: Narrow to one station hostname (exact).
+        measurement_name: Narrow to one measurement name (exact).
+        step_path: Narrow to one step path (exact).
+        name_contains: Narrow to identities whose step path or measurement name contains this
+            text, case-insensitive.
         project: Project root path.
     """
     from testerkit.analysis.measurements_query import MeasurementsQuery
 
     with MeasurementsQuery(_data_dir=_resolve_data_dir(project)) as store:
-        rows = store.measurement_identities(part=uut_part_number, station=station_hostname)
+        rows = store.measurement_identities(
+            part=uut_part_number,
+            station=station_hostname,
+            measurement_name=measurement_name,
+            step_path=step_path,
+            name_contains=name_contains,
+        )
         return {"data": [r.model_dump(mode="json") for r in rows]}
+
+
+def measurement_find_tool(
+    name_contains: str | None = None,
+    measurement_name: str | None = None,
+    step_path: str | None = None,
+    uut_part_number: str | None = None,
+    station_hostname: str | None = None,
+    project: str | None = None,
+) -> dict[str, Any]:
+    """Find measurements by name: the identities of ``GET /api/metrics/measurement-identities``
+    (same filters, same answer).
+
+    Args:
+        name_contains: Text the step path or measurement name contains, case-insensitive.
+        measurement_name: One measurement name (exact).
+        step_path: One step path (exact).
+        uut_part_number: One part number (exact).
+        station_hostname: One station hostname (exact).
+        project: Project root path.
+    """
+    return measurement_identities_tool(
+        uut_part_number=uut_part_number,
+        station_hostname=station_hostname,
+        measurement_name=measurement_name,
+        step_path=step_path,
+        name_contains=name_contains,
+        project=project,
+    )
+
+
+def measurement_view_tool(arguments: dict[str, Any], project: str | None = None) -> dict[str, Any]:
+    """The compact summary of one measurement (``POST /api/metrics/measurement-view``);
+    ``arguments`` are the request's fields."""
+    from testerkit.analysis.measurement_surface import (
+        MeasurementRefusal,
+        MeasurementViewRequest,
+        measurement_view,
+    )
+    from testerkit.analysis.measurements_query import MeasurementsQuery
+
+    try:
+        request = MeasurementViewRequest.model_validate(arguments)
+    except ValidationError as exc:
+        return _request_not_valid(exc)
+    with MeasurementsQuery(_data_dir=_resolve_data_dir(project)) as store:
+        try:
+            result = measurement_view(store, request)
+        except MeasurementRefusal as refusal:
+            return refusal.body
+    return {"data": result.model_dump(mode="json", exclude_none=True)}
+
+
+def measurement_rows_tool(arguments: dict[str, Any], project: str | None = None) -> dict[str, Any]:
+    """One page of the raw readings of a measurement (``POST /api/metrics/measurement-rows``);
+    ``arguments`` are the request's fields."""
+    from testerkit.analysis.measurement_surface import (
+        MeasurementRefusal,
+        MeasurementRowsRequest,
+        measurement_rows,
+    )
+    from testerkit.analysis.measurements_query import MeasurementsQuery
+
+    try:
+        request = MeasurementRowsRequest.model_validate(arguments)
+    except ValidationError as exc:
+        return _request_not_valid(exc)
+    with MeasurementsQuery(_data_dir=_resolve_data_dir(project)) as store:
+        try:
+            result = measurement_rows(store, request)
+        except MeasurementRefusal as refusal:
+            return refusal.body
+    return result.model_dump(mode="json", exclude={"data": {"__all__": {"file_path"}}})
 
 
 def station_day_label_tool(

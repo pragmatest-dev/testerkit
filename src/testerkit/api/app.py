@@ -25,6 +25,14 @@ from pydantic import BaseModel
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from testerkit import __version__ as _testerkit_version_str
+from testerkit.analysis.measurement_surface import (
+    MeasurementRefusal,
+    MeasurementRowsRequest,
+    MeasurementRowsResult,
+    MeasurementViewRequest,
+    measurement_rows,
+    measurement_view,
+)
 from testerkit.analysis.measurements_query import IncludeFieldTypeError
 from testerkit.api._mime import sniff_mime
 from testerkit.api.config_lists import (
@@ -62,6 +70,7 @@ from testerkit.api.responses import (
     InstrumentTypesResponse,
     MeasurementIdentitiesResponse,
     MeasurementsListResponse,
+    MeasurementViewResponse,
     MetricsResponse,
     PartRequirementsResponse,
     PartResponse,
@@ -1266,13 +1275,60 @@ def create_api_router() -> APIRouter:
         response_class=ORJSONResponse,
     )
     def metrics_measurement_identities(
-        uut_part_number: str | None = None, station_hostname: str | None = None
+        uut_part_number: str | None = None,
+        station_hostname: str | None = None,
+        measurement_name: str | None = None,
+        step_path: str | None = None,
+        name_contains: str | None = None,
     ):
         """The measurement identities (step, name, characteristic ID, pin) seen on each part
-        and station, narrowed to ``uut_part_number`` and ``station_hostname`` when given."""
+        and station, narrowed (AND) to ``uut_part_number``, ``station_hostname``,
+        ``measurement_name`` and ``step_path`` (each exact) and ``name_contains`` (a
+        case-insensitive substring of the step path or the measurement name) when given."""
         with _measurements_query() as q:
-            rows = q.measurement_identities(part=uut_part_number, station=station_hostname)
+            rows = q.measurement_identities(
+                part=uut_part_number,
+                station=station_hostname,
+                measurement_name=measurement_name,
+                step_path=step_path,
+                name_contains=name_contains,
+            )
             return {"data": [r.model_dump(mode="json") for r in rows]}
+
+    @router.post(
+        "/metrics/measurement-view",
+        response_model=MeasurementViewResponse,
+        response_model_exclude_none=True,
+        response_class=ORJSONResponse,
+    )
+    def metrics_measurement_view(request: MeasurementViewRequest):
+        """One measurement named by ``measurement_name`` (plus ``step_path``,
+        ``characteristic``, ``uut_pin`` when the name is shared; an ambiguous or unknown name
+        is a 422 listing the candidates) summarized for an agent: totals, then the worst
+        conditions (``by="condition"``, ``offset`` pages them) or the days (``by="day"``;
+        weeks over 120 days), at most about 16 KB. ``where`` chooses input sets by value."""
+        with _measurements_query() as q:
+            try:
+                return {"data": measurement_view(q, request)}
+            except MeasurementRefusal as refusal:
+                return _refusal_response(refusal.body)
+
+    @router.post(
+        "/metrics/measurement-rows",
+        response_model=MeasurementRowsResult,
+        response_model_exclude={"data": {"__all__": {"file_path"}}},
+        response_class=ORJSONResponse,
+    )
+    def metrics_measurement_rows(request: MeasurementRowsRequest):
+        """The raw readings of the input sets named by ``where``, ``input_set_code`` or
+        ``cell`` for one measurement named as in ``/metrics/measurement-view``, one page
+        (``offset``, ``limit``, 50 by default) with the ``total``."""
+        with _measurements_query() as q:
+            try:
+                result = measurement_rows(q, request)
+            except MeasurementRefusal as refusal:
+                return _refusal_response(refusal.body)
+            return result.model_dump(mode="json", exclude={"data": {"__all__": {"file_path"}}})
 
     @router.get(
         "/metrics/station-day-label",
