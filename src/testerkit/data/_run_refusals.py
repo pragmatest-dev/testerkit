@@ -1,0 +1,338 @@
+"""Why a run file is refused, and what to do about it (Y218 158-162).
+
+The runs index refuses a run file for one of four reasons, each with one plain
+sentence and one next step (the sentences live in
+``testerkit.analysis.runs_query.RefusedRunFiles``):
+
+* ``older_format`` / ``newer_format`` - the file's data-format stamp is not one this
+  TesterKit reads.
+* ``unreadable`` ("damaged") - the file's *contents* are not a valid run file.
+* ``not_stored`` ("not added") - TesterKit could not add the run: a fault while storing
+  it, a file that stayed unavailable (in use, access denied, network, cloud sync), or a
+  run id already stored from another file.
+
+This module is the pure policy: classifying a failure, the retry schedules, and reading a
+refused run's identity. The daemon applies it; it does no index writes itself.
+"""
+
+from __future__ import annotations
+
+import errno
+import re
+import threading
+import time
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+from enum import StrEnum
+from pathlib import Path
+
+import duckdb
+import pyarrow as pa
+import pyarrow.parquet as pq
+from pydantic import BaseModel
+
+# The command that tries refused runs again. One place, so its wording can be renamed
+# (the CLI wording is still an open owner question).
+TRY_AGAIN_COMMAND = "testerkit data reindex --refused"
+LIST_REFUSED_COMMAND = "testerkit runs --refused"
+
+
+class RefusalReason(StrEnum):
+    """The four reasons a run file is refused; stored in ``_ingested.reason``."""
+
+    OLDER_FORMAT = "older_format"
+    NEWER_FORMAT = "newer_format"
+    UNREADABLE = "unreadable"
+    NOT_STORED = "not_stored"
+
+
+class FailureKind(StrEnum):
+    """What went wrong reading or storing one run file."""
+
+    IN_USE = "in_use"
+    ACCESS_DENIED = "access_denied"
+    UNAVAILABLE = "unavailable"
+    VANISHED = "vanished"
+    BLOCKED = "blocked"
+    UNKNOWN_OS = "unknown_os"
+    DAMAGED = "damaged"
+    STORE_FAULT = "store_fault"
+
+
+class RunFileFailure(BaseModel):
+    """A classified failure: the reason it is listed under, the plain text, and its retry fate."""
+
+    kind: FailureKind
+    reason: RefusalReason
+    message: str
+    # Retried in the moment (about a minute) before it is recorded.
+    in_moment_retry: bool
+    # Re-tried automatically when the runs data process starts, with a growing gap.
+    auto_retry: bool
+
+
+# Windows system error codes, read from ``OSError.winerror`` (CPython folds many of them
+# into one ``PermissionError``, so the type alone cannot tell "in use" from "denied").
+_WIN_IN_USE = {32, 33, 391}  # sharing / lock violation, cloud file in use
+_WIN_ACCESS_DENIED = {5, 65}
+_WIN_UNAVAILABLE = {53, 55, 59, 64, 67, 121, 1231, 362, 388, 389, 393, 398, 404, 426, 475}
+_WIN_VANISHED = {2, 3}
+_WIN_BLOCKED = {
+    225: "removed by antivirus",
+    226: "removed by antivirus",
+    395: "cloud sync access denied",
+    123: "invalid file name",
+    206: "file name too long",
+}
+
+_ERRNO_IN_USE = {errno.EBUSY, errno.EAGAIN, errno.ETXTBSY}
+_ERRNO_ACCESS_DENIED = {errno.EACCES, errno.EPERM, errno.EROFS}
+_ERRNO_UNAVAILABLE = {
+    errno.ETIMEDOUT,
+    errno.EIO,
+    errno.ENETDOWN,
+    errno.ENETUNREACH,
+    errno.ENETRESET,
+    errno.ECONNRESET,
+    errno.ECONNABORTED,
+    errno.EHOSTDOWN,
+    errno.EHOSTUNREACH,
+    errno.ESTALE,
+    errno.ENOTCONN,
+}
+_ERRNO_VANISHED = {errno.ENOENT, errno.ENOTDIR}
+_ERRNO_BLOCKED = {errno.ENAMETOOLONG: "file name too long"}
+
+
+def _failure(
+    kind: FailureKind,
+    text: str,
+    exc: BaseException,
+    *,
+    reason: RefusalReason = RefusalReason.NOT_STORED,
+    in_moment: bool = False,
+    auto: bool = False,
+) -> RunFileFailure:
+    detail = str(exc).strip().splitlines()[0] if str(exc).strip() else type(exc).__name__
+    return RunFileFailure(
+        kind=kind,
+        reason=reason,
+        message=f"{text}: {detail}",
+        in_moment_retry=in_moment,
+        auto_retry=auto,
+    )
+
+
+def classify_failure(exc: BaseException, path: str | Path | None = None) -> RunFileFailure:
+    """Classify a failure reading or storing one run file.
+
+    An OS error is classified on ``winerror`` (Windows) or ``errno`` (POSIX). A file whose
+    contents are not a valid run file (``ArrowInvalid``, or an ``OSError`` with no code) is
+    damaged. Anything else (a SQL error while storing) is a TesterKit fault and is never
+    retried: running it again would repeat it.
+    """
+    if isinstance(exc, pa.ArrowInvalid):
+        return _failure(FailureKind.DAMAGED, "damaged file", exc, reason=RefusalReason.UNREADABLE)
+    if isinstance(exc, duckdb.IOException):
+        if path is not None and not Path(path).exists():
+            return _failure(FailureKind.VANISHED, "file no longer on disk", exc)
+        return _failure(FailureKind.UNAVAILABLE, "file unavailable", exc, in_moment=True, auto=True)
+    if isinstance(exc, OSError):
+        return _classify_os_error(exc)
+    return _failure(FailureKind.STORE_FAULT, f"{type(exc).__name__}", exc)
+
+
+def _classify_os_error(exc: OSError) -> RunFileFailure:
+    winerror = getattr(exc, "winerror", None)
+    if winerror is not None:
+        if winerror in _WIN_IN_USE:
+            return _failure(
+                FailureKind.IN_USE, "in use by another program", exc, in_moment=True, auto=True
+            )
+        if winerror in _WIN_ACCESS_DENIED:
+            return _failure(
+                FailureKind.ACCESS_DENIED, "permission denied", exc, in_moment=True, auto=True
+            )
+        if winerror in _WIN_UNAVAILABLE:
+            return _failure(
+                FailureKind.UNAVAILABLE,
+                "network share or cloud sync unavailable",
+                exc,
+                in_moment=True,
+                auto=True,
+            )
+        if winerror in _WIN_VANISHED:
+            return _failure(FailureKind.VANISHED, "file no longer on disk", exc)
+        if winerror in _WIN_BLOCKED:
+            return _failure(FailureKind.BLOCKED, _WIN_BLOCKED[winerror], exc)
+        return _failure(FailureKind.UNKNOWN_OS, "could not be opened", exc, in_moment=True)
+    code = exc.errno
+    if code is None:
+        return _failure(FailureKind.DAMAGED, "damaged file", exc, reason=RefusalReason.UNREADABLE)
+    if code in _ERRNO_IN_USE:
+        return _failure(
+            FailureKind.IN_USE, "in use by another program", exc, in_moment=True, auto=True
+        )
+    if code in _ERRNO_ACCESS_DENIED:
+        return _failure(
+            FailureKind.ACCESS_DENIED, "permission denied", exc, in_moment=True, auto=True
+        )
+    if code in _ERRNO_UNAVAILABLE:
+        return _failure(
+            FailureKind.UNAVAILABLE,
+            "network share or cloud sync unavailable",
+            exc,
+            in_moment=True,
+            auto=True,
+        )
+    if code in _ERRNO_VANISHED:
+        return _failure(FailureKind.VANISHED, "file no longer on disk", exc)
+    if code in _ERRNO_BLOCKED:
+        return _failure(FailureKind.BLOCKED, _ERRNO_BLOCKED[code], exc)
+    return _failure(FailureKind.UNKNOWN_OS, "could not be opened", exc, in_moment=True)
+
+
+# ── In-the-moment retry (Y218 159) ──────────────────────────────────────────
+
+# Gaps between the ten attempts, in seconds (about a minute in all).
+IN_MOMENT_GAPS: tuple[float, ...] = (0.25, 0.5, 1.0, 2.0, 4.0, 8.0, 15.0, 15.0, 15.0)
+
+
+class RetryEntry(BaseModel):
+    """One run file waiting for its next in-the-moment attempt."""
+
+    path: str
+    # Attempts made so far (the next one is ``attempt + 1``).
+    attempt: int
+    due: float
+    # A vanished file is re-checked once; this marks that the re-check is the one queued.
+    recheck: bool = False
+
+
+class RetryQueue:
+    """Run files waiting for another attempt, drained by a daemon thread.
+
+    Files are re-queued with a due time instead of slept on, so other runs keep ingesting
+    while one waits. Thread-safe.
+    """
+
+    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._entries: dict[str, RetryEntry] = {}
+
+    def schedule(self, path: str, attempt: int, delay: float, *, recheck: bool = False) -> None:
+        with self._lock:
+            self._entries[path] = RetryEntry(
+                path=path, attempt=attempt, due=self._clock() + delay, recheck=recheck
+            )
+
+    def pop_due(self) -> list[RetryEntry]:
+        now = self._clock()
+        with self._lock:
+            due = [e for e in self._entries.values() if e.due <= now]
+            for entry in due:
+                del self._entries[entry.path]
+        return due
+
+    def discard(self, path: str) -> None:
+        with self._lock:
+            self._entries.pop(path, None)
+
+    def __len__(self) -> int:
+        with self._lock:
+            return len(self._entries)
+
+
+# ── Start-time automatic retry (Y218 160) ───────────────────────────────────
+
+AUTO_FIRST_GAP = timedelta(minutes=5)
+AUTO_MAX_GAP = timedelta(days=1)
+AUTO_STOP_AFTER = timedelta(days=7)
+
+# FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS / RECALL_ON_OPEN: a cloud-only placeholder.
+_CLOUD_PLACEHOLDER_ATTRIBUTES = 0x00400000 | 0x00040000
+
+
+def auto_retry_gap(attempts: int) -> timedelta:
+    """Gap before the next automatic try, after ``attempts`` automatic tries (0 = none yet).
+
+    Starts at 5 minutes and doubles to a 1-day cap.
+    """
+    return min(AUTO_FIRST_GAP * (2**attempts), AUTO_MAX_GAP)
+
+
+def _max_auto_attempts() -> int:
+    total = timedelta()
+    attempts = 0
+    while total < AUTO_STOP_AFTER:
+        total += auto_retry_gap(attempts)
+        attempts += 1
+    return attempts
+
+
+# Automatic tries stop once the gaps taken add up to seven days.
+AUTO_MAX_ATTEMPTS = _max_auto_attempts()
+
+
+def next_auto_retry(attempts: int, *, now: datetime | None = None) -> datetime | None:
+    """When to try again after ``attempts`` automatic tries; ``None`` after seven days of tries."""
+    if attempts >= AUTO_MAX_ATTEMPTS:
+        return None
+    return (now or datetime.now(UTC)) + auto_retry_gap(attempts)
+
+
+def is_cloud_placeholder(path: str | Path) -> bool:
+    """True for a cloud-only placeholder file (opening it would download it)."""
+    try:
+        attributes = getattr(Path(path).stat(), "st_file_attributes", 0)
+    except OSError:
+        return False
+    return bool(attributes & _CLOUD_PLACEHOLDER_ATTRIBUTES)
+
+
+# ── Which run is it (Y218 162) ──────────────────────────────────────────────
+
+
+class RunIdentity(BaseModel):
+    """Who a refused run is: read from the file, or from its name when the file will not open."""
+
+    run_id: str | None = None
+    started_at: datetime | None = None
+    uut_serial_number: str | None = None
+    project_name: str | None = None
+    station_name: str | None = None
+
+
+_NAME_PATTERN = re.compile(r"^(\d{8}T\d{6}Z)_([0-9a-fA-F]{8})(?:_(.+))?$")
+_IDENTITY_COLUMNS = ("run_id", "started_at", "uut_serial_number", "project_name", "station_name")
+
+
+def identity_from_file_name(path: str | Path) -> RunIdentity:
+    """Start time, run-id prefix and serial from ``{timestamp}_{run_id8}[_{serial}].parquet``."""
+    match = _NAME_PATTERN.match(Path(path).stem)
+    if match is None:
+        return RunIdentity()
+    stamp, run_id8, serial = match.groups()
+    try:
+        started = datetime.strptime(stamp, "%Y%m%dT%H%M%SZ").replace(tzinfo=UTC)
+    except ValueError:
+        started = None
+    return RunIdentity(run_id=run_id8, started_at=started, uut_serial_number=serial)
+
+
+def read_run_identity(path: str | Path) -> RunIdentity:
+    """The file's own run row (only the columns that exist), else the file name."""
+    try:
+        present = [
+            c for c in _IDENTITY_COLUMNS if c in pq.ParquetFile(str(path)).schema_arrow.names
+        ]
+        table = pq.read_table(str(path), columns=present, filters=[("record_type", "=", "run")])
+        if table.num_rows:
+            row = table.slice(0, 1).to_pylist()[0]
+            identity = RunIdentity(**row)
+            if identity.run_id or identity.uut_serial_number or identity.started_at:
+                return identity
+    except Exception:  # noqa: BLE001 - a file that will not open is identified by its name
+        pass
+    return identity_from_file_name(path)

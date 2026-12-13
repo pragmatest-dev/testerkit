@@ -498,6 +498,7 @@ _FILE_ACCESS_ALLOWED: dict[str, str] = {
     "data/channels/index.py": "channels index builder",
     "data/files/catalog.py": "files catalog builder",
     "data/_index_epoch.py": "scan-watermark folder lookup for the builders",
+    "data/_run_refusals.py": "runs index builder: one refused file, by path, for its identity",
     "data/_ipc_writer.py": "reads one WAL segment by path",
     # One known file, named by the caller or the index; never a listing.
     "data/backends/parquet.py": "reads one run file by path",

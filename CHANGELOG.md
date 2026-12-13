@@ -12,6 +12,21 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Fixed
 
+- A run file the index cannot add is now recorded with its real cause and which run it is,
+  instead of every such file reading "Current transaction is aborted". A file written by a newer
+  TesterKit is listed (as "newer format") rather than left uncounted, and no longer risks being
+  stored half-way. A run that fails to store right after a test is recorded at once, not at the
+  next daemon start. Deleting a refused run file clears it from the notice.
+- A run file whose run id is already stored from a different file is refused as "not added"
+  (naming the file that holds it) instead of silently merging into that run and double-counting
+  its measurements. Benches already hit keep the stale counts until a reindex.
+- A run file that is briefly unreadable (in use, access denied, network or cloud-sync error) is
+  retried about ten times over a minute before it is listed as "not added" with the system error,
+  and a "not added" run whose cause was temporary is tried again when the runs data process
+  starts (first after 5 minutes, then doubling to a 1-day cap, for up to 7 days).
+- The runs index now records a refused run's identity (run id, start time, serial, project,
+  station) at refusal, so this release rebuilds the runs index once.
+
 - `/uuts` pages its rows (newest-tested first, 50 a page, like Results) instead of loading
   every UUT ever seen, so it opens fast on a long history.
 - `/explore` opens faster on a long history: its Phase list now comes from the runs (the

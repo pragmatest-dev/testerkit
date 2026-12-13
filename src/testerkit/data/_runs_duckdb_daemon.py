@@ -45,8 +45,9 @@ import threading
 import warnings
 from collections.abc import Callable
 from datetime import UTC, datetime
+from enum import StrEnum
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 from uuid import UUID
 
 import duckdb
@@ -69,6 +70,18 @@ from testerkit.data._daemon_lifecycle import _installed_version, _pid_alive
 from testerkit.data._duckdb_flight_server import (
     shutdown_flight_server_in_daemon,
     start_flight_server_in_daemon,
+)
+from testerkit.data._run_refusals import (
+    IN_MOMENT_GAPS,
+    FailureKind,
+    RefusalReason,
+    RetryQueue,
+    RunFileFailure,
+    RunIdentity,
+    classify_failure,
+    is_cloud_placeholder,
+    next_auto_retry,
+    read_run_identity,
 )
 from testerkit.data._schema_keys import (
     STEPS_KEY,
@@ -597,6 +610,21 @@ def _ensure_schema(conn: duckdb.DuckDBPyConnection) -> None:
     # ``older_format`` (with the stamp it carried) or ``unreadable``. NULL on ``ok`` rows.
     conn.execute("ALTER TABLE _ingested ADD COLUMN IF NOT EXISTS reason VARCHAR")
     conn.execute("ALTER TABLE _ingested ADD COLUMN IF NOT EXISTS refused_version VARCHAR")
+    # Who a refused run is, recorded once at refusal so pages read only the record
+    # (Y218 162), and the saved backoff for start-time automatic tries (Y218 160):
+    # ``attempts`` automatic tries so far, ``next_retry_at`` NULL when not to be retried
+    # automatically. ``reason`` is one of RefusalReason (older_format / newer_format /
+    # unreadable / not_stored).
+    for col_def in (
+        "run_id VARCHAR",
+        "started_at TIMESTAMPTZ",
+        "uut_serial_number VARCHAR",
+        "project_name VARCHAR",
+        "station_name VARCHAR",
+        "attempts INTEGER DEFAULT 0",
+        "next_retry_at TIMESTAMPTZ",
+    ):
+        conn.execute(f"ALTER TABLE _ingested ADD COLUMN IF NOT EXISTS {col_def}")
     # The daemon's FLAT measurement-fact projection — built at ingest by
     # UNNESTing the nested ``measurements`` list off each at-rest step/vector
     # row. The at-rest parquet has NO ``record_type='measurement'`` rows (only
@@ -938,29 +966,60 @@ def _mark_ingested(
     error: str | None = None,
     *,
     refusal: SchemaVersionRefused | None = None,
+    reason: RefusalReason | None = None,
+    identity: RunIdentity | None = None,
+    attempts: int = 0,
+    next_retry_at: datetime | None = None,
 ) -> None:
-    """Record a file's ingest status in _ingested. A quarantined file records why: a
-    ``refusal`` (the data-format stamp was refused) is ``older_format`` with its stamp; any
-    other quarantine is ``unreadable``."""
-    reason = None
+    """Record a file's ingest status in _ingested.
+
+    A quarantined file records why (``reason``, one of :class:`RefusalReason`) and which run
+    it is (``identity``, read from the file or its name at refusal). An explicit ``reason``
+    wins; otherwise a ``refusal`` (the data-format stamp was refused) is ``newer_format`` when
+    deferrable and ``older_format`` when not, and any other quarantine is ``unreadable``.
+    ``attempts`` / ``next_retry_at`` are the saved backoff for the automatic start-time retry.
+    """
+    resolved: str | None = None
+    ident = RunIdentity()
     if status == "quarantined":
-        reason = "unreadable" if refusal is None else "older_format"
+        if reason is not None:
+            resolved = str(reason)
+        elif refusal is None:
+            resolved = str(RefusalReason.UNREADABLE)
+        elif refusal.deferrable:
+            resolved = str(RefusalReason.NEWER_FORMAT)
+        else:
+            resolved = str(RefusalReason.OLDER_FORMAT)
+        ident = identity if identity is not None else read_run_identity(path_str)
     conn.execute(
         "INSERT INTO _ingested "
-        "(path, mtime, size, row_count, status, error, reason, refused_version, last_attempt) "
-        "VALUES (?, ?, ?, 0, ?, ?, ?, ?, now()) "
+        "(path, mtime, size, row_count, status, error, reason, refused_version, last_attempt, "
+        "run_id, started_at, uut_serial_number, project_name, station_name, "
+        "attempts, next_retry_at) "
+        "VALUES (?, ?, ?, 0, ?, ?, ?, ?, now(), ?, ?, ?, ?, ?, ?, ?) "
         "ON CONFLICT (path) DO UPDATE SET "
         "mtime=excluded.mtime, size=excluded.size, row_count=excluded.row_count, "
         "status=excluded.status, error=excluded.error, reason=excluded.reason, "
-        "refused_version=excluded.refused_version, last_attempt=now()",
+        "refused_version=excluded.refused_version, last_attempt=now(), "
+        "run_id=excluded.run_id, started_at=excluded.started_at, "
+        "uut_serial_number=excluded.uut_serial_number, project_name=excluded.project_name, "
+        "station_name=excluded.station_name, attempts=excluded.attempts, "
+        "next_retry_at=excluded.next_retry_at",
         [
             path_str,
             stat.st_mtime,
             stat.st_size,
             status,
             error,
-            reason,
+            resolved,
             refusal.version if refusal is not None else None,
+            ident.run_id,
+            ident.started_at,
+            ident.uut_serial_number,
+            ident.project_name,
+            ident.station_name,
+            attempts,
+            next_retry_at,
         ],
     )
 
@@ -1625,6 +1684,7 @@ def _ingest_parquet_files(
     runs_dir: Path,
     lock: threading.Lock,
     on_ingested: Callable[[list[str]], None] | None = None,
+    retries: RetryQueue | None = None,
 ) -> None:
     """Ingest new/changed parquet files into the runs index, newest first.
 
@@ -1669,23 +1729,24 @@ def _ingest_parquet_files(
     # lock. FREEZES the cascade-delete candidate set (used at the bottom): only
     # rows already in _ingested at sweep start (and under a scanned folder) are
     # deletion candidates, so a run a concurrent notify ingests mid-sweep is never
-    # wrongly pruned and stays live-served.
+    # wrongly pruned and stays live-served. Refused rows are candidates too, so
+    # deleting a refused file clears its entry from the notice.
     with lock:
         known = _index_epoch.ledger_rows(
             conn, "_ingested", [e[0] for e in disk_entries], "mtime, size, status"
         )
-        frozen_ok_paths: set[str] = {p for p, r in known.items() if r[2] == "ok"}
+        frozen: dict[str, str] = {p: str(r[2]) for p, r in known.items()}
         if full:
-            frozen_ok_paths.update(
-                str(r[0])
-                for r in conn.execute("SELECT path FROM _ingested WHERE status = 'ok'").fetchall()
+            frozen.update(
+                (str(r[0]), str(r[1]))
+                for r in conn.execute("SELECT path, status FROM _ingested").fetchall()
             )
         else:
             for folder in folders:
-                frozen_ok_paths.update(
-                    str(r[0])
+                frozen.update(
+                    (str(r[0]), str(r[1]))
                     for r in conn.execute(
-                        "SELECT path FROM _ingested WHERE status = 'ok' AND starts_with(path, ?)",
+                        "SELECT path, status FROM _ingested WHERE starts_with(path, ?)",
                         [f"{folder}/"],
                     ).fetchall()
                 )
@@ -1707,7 +1768,9 @@ def _ingest_parquet_files(
         batch = needs_ingest[i : i + _BATCH]
         with lock:
             new_run_ids.extend(
-                _ingest_file_batch(conn, batch, collect_run_ids=on_ingested is not None)
+                _ingest_file_batch(
+                    conn, batch, collect_run_ids=on_ingested is not None, retries=retries
+                )
             )
     if on_ingested is not None and new_run_ids:
         try:
@@ -1723,13 +1786,15 @@ def _ingest_parquet_files(
     # set-difference; no per-candidate stat.
     disk_paths = {e[0] for e in disk_entries}
     with lock:
-        gone = frozen_ok_paths - disk_paths
-        for path_str in gone:
+        for path_str, status in frozen.items():
+            if path_str in disk_paths:
+                continue
             _delete_file_rows(conn, path_str)
-            warnings.warn(
-                f"Indexed run file gone from disk: {Path(path_str).name}",
-                stacklevel=2,
-            )
+            if status == "ok":
+                warnings.warn(
+                    f"Indexed run file gone from disk: {Path(path_str).name}",
+                    stacklevel=2,
+                )
         _index_epoch.bump_after_scan(conn, folders)
 
         # Flush WAL → main file so next daemon start opens instantly
@@ -1739,12 +1804,60 @@ def _ingest_parquet_files(
         except Exception:  # noqa: BLE001 — best-effort
             pass
 
+    _retry_not_added_runs(conn, lock)
+
+
+def _retry_not_added_runs(conn: duckdb.DuckDBPyConnection, lock: threading.Lock) -> None:
+    """Try "not added" runs again when the runs data process starts (Y218 160).
+
+    Only runs whose cause was temporary (``next_retry_at`` saved on the record), and only
+    when their saved next-try time has come: at most one try per run per gap, the gap
+    doubling from 5 minutes to a 1-day cap; after seven days the run stays listed and is
+    no longer tried. Cloud-only placeholder files are skipped (opening one would download
+    it). A run that still fails keeps its record with the new error text and no new warning.
+    """
+    with lock:
+        due = conn.execute(
+            "SELECT path, attempts FROM _ingested WHERE status = 'quarantined' "
+            "AND reason = ? AND next_retry_at IS NOT NULL AND next_retry_at <= ?",
+            [str(RefusalReason.NOT_STORED), datetime.now(UTC)],
+        ).fetchall()
+    for path_str, attempts in due:
+        if is_cloud_placeholder(path_str):
+            continue
+        with lock:
+            try:
+                stat = os.stat(path_str)
+            except OSError:
+                conn.execute("DELETE FROM _ingested WHERE path = ? AND status <> 'ok'", [path_str])
+                continue
+            outcome = _ingest_run_file_atomic(
+                conn, Path(path_str), stat, attempts=int(attempts or 0) + 1
+            )
+            logger.debug("Automatic retry of %s: %s", path_str, outcome)
+
+
+class IngestOutcome(StrEnum):
+    """What happened to one run file."""
+
+    ADDED = "added"  # rows stored (or already stored)
+    REFUSED = "refused"  # recorded in the ledger as refused, with its reason
+    RETRY_LATER = "retry_later"  # queued for another in-the-moment attempt; nothing recorded yet
+    GONE = "gone"  # no longer on disk; nothing recorded
+
+
+class _FileStamp(NamedTuple):
+    """The two ``os.stat_result`` fields the ledger records, for a file that cannot be stat'd."""
+
+    st_mtime: float
+    st_size: int
+
 
 def _ingest_one_file(
     conn: duckdb.DuckDBPyConnection,
     fpath: Path,
     stat: os.stat_result,
-) -> None:
+) -> bool:
     """Ingest a single unified per-run parquet file.
 
     Used by ``_on_put`` for real-time notifications. Each parquet
@@ -1757,6 +1870,13 @@ def _ingest_one_file(
     this guard, a fresh daemon would double-insert when ``_pre_ready``
     ingests existing files and a near-simultaneous ``notify_new_run``
     fires ``_on_put`` for the same files.
+
+    Decides before it writes. Returns ``True`` when the run's rows were added (or already
+    were) and the caller should add the rest of the run's rows; ``False`` when the file was
+    refused (data-format stamp, or a run id already stored from another file) and recorded
+    in the ledger. Any failure raises with the real cause; the caller rolls the run's
+    transaction back and records that cause, so a swallowed statement can never leave the
+    transaction aborted underneath the ledger write.
     """
     path_str = str(fpath)
     already = conn.execute(
@@ -1764,23 +1884,25 @@ def _ingest_one_file(
         [path_str, stat.st_mtime, stat.st_size],
     ).fetchone()
     if already:
-        return
+        return True
 
     refusal = _refuse_parquet_version(path_str)
     if refusal is not None:
         report_schema_refusal(refusal, path_str)
-        if refusal.deferrable:
-            # Newer than this daemon — leave UNLEDGERED so the next (newer)
-            # daemon re-reads and ingests it, instead of a permanent skip (#43).
-            return
         _mark_ingested(conn, path_str, stat, "quarantined", str(refusal), refusal=refusal)
-        return
+        return False
 
-    error = _index_unified_parquet(conn, path_str)
-    _mark_ingested(conn, path_str, stat, "ok" if error is None else "quarantined", error)
+    duplicate = _duplicate_run_files(conn, [path_str]).get(path_str)
+    if duplicate is not None:
+        _mark_duplicate(conn, path_str, stat, duplicate)
+        return False
+
+    _index_unified_parquet(conn, path_str)
+    _mark_ingested(conn, path_str, stat, "ok", None)
+    return True
 
 
-def _quarantine_message(fkey: str, exc: Exception) -> str:
+def _quarantine_message(fkey: str, exc: BaseException) -> str:
     """One-line quarantine reason; an operator can grep ``_daemon.log``
     for ``Quarantined parquet`` and immediately see which file failed
     and why."""
@@ -1793,14 +1915,12 @@ def _refuse_parquet_version(fkey: str) -> SchemaVersionRefused | None:
     Returns ``None`` when the version is known (ingest proceeds — the adapter is
     identity today, and runs data is read by DuckDB, so this is the whitelist
     guard; real forward-adaptation lands with the first future major). Otherwise
-    returns the :class:`SchemaVersionRefused` (its ``.deferrable`` says whether to
-    leave it re-attemptable, #43, or quarantine it permanently). An unreadable
-    footer returns ``None`` so normal ingest quarantines it as a parse failure.
+    returns the :class:`SchemaVersionRefused` (``.deferrable`` is true for a stamp newer
+    than this TesterKit, which is listed as ``newer_format``; older or absent is
+    ``older_format``). A footer that cannot be opened raises: the caller classifies it
+    (damaged contents, or a file that is momentarily unavailable).
     """
-    try:
-        metadata = pq.ParquetFile(fkey).schema_arrow.metadata
-    except Exception:  # noqa: BLE001 — unreadable footer: defer to ingest's parse-error path
-        return None
+    metadata = pq.ParquetFile(fkey).schema_arrow.metadata
     try:
         dispatch(SchemaStore.RUNS, stamp_from_arrow_metadata(metadata))
     except SchemaVersionRefused as exc:
@@ -1808,7 +1928,61 @@ def _refuse_parquet_version(fkey: str) -> SchemaVersionRefused | None:
     return None
 
 
-def _index_unified_parquet(conn: duckdb.DuckDBPyConnection, fkey: str) -> str | None:
+def _display_name(path_str: str) -> str:
+    """``<date folder>/<file name>`` — enough to find a run file without its data directory."""
+    p = Path(path_str)
+    return f"{p.parent.name}/{p.name}"
+
+
+def _duplicate_run_files(conn: duckdb.DuckDBPyConnection, paths: list[str]) -> dict[str, str]:
+    """``{path: message}`` for each file whose run id is already stored from a different file
+    (Y218 161), or appears in an earlier file of the same ``paths``.
+
+    A file that is the stored run's own file is not a duplicate (re-writing a run to the
+    same file is the supersede path). A stored file that is no longer on disk does not hold
+    the run id, so it does not make a duplicate.
+    """
+    if not paths:
+        return {}
+    source = _runs_parquet_source(paths, filename=True)
+    found = conn.execute(
+        f"SELECT DISTINCT filename, run_id FROM {source} "
+        "WHERE record_type = 'run' AND run_id IS NOT NULL"
+    ).fetchall()
+    holders: dict[str, str] = {}
+    run_ids = sorted({str(r[1]) for r in found})
+    for i in range(0, len(run_ids), 200):
+        part = run_ids[i : i + 200]
+        marks = ",".join("?" * len(part))
+        for run_id, file_path in conn.execute(
+            f"SELECT run_id, file_path FROM runs_materialized WHERE run_id IN ({marks})", part
+        ).fetchall():
+            if file_path and os.path.exists(file_path):
+                holders[str(run_id)] = str(file_path)
+    out: dict[str, str] = {}
+    first_in_batch: dict[str, str] = {}
+    for filename, run_id in sorted(found):
+        filename, run_id = str(filename), str(run_id)
+        holder = holders.get(run_id)
+        if holder is None:
+            holder = first_in_batch.setdefault(run_id, filename)
+        if holder != filename:
+            out[filename] = (
+                f"run {run_id[:8]} is already stored from {_display_name(holder)}; "
+                "trying again will not help — remove or rename one copy"
+            )
+    return out
+
+
+def _mark_duplicate(
+    conn: duckdb.DuckDBPyConnection, path_str: str, stat: os.stat_result, message: str
+) -> None:
+    """Record a duplicate run id as "not added"; never retried automatically."""
+    logger.warning("Not adding %s: %s", path_str, message)
+    _mark_ingested(conn, path_str, stat, "quarantined", message, reason=RefusalReason.NOT_STORED)
+
+
+def _index_unified_parquet(conn: duckdb.DuckDBPyConnection, fkey: str) -> None:
     """Index one unified per-run parquet into runs / steps / measurements tables.
 
     Runs through every persistent index in one pass:
@@ -1825,53 +1999,120 @@ def _index_unified_parquet(conn: duckdb.DuckDBPyConnection, fkey: str) -> str | 
       * ``measurement_io_schema_materialized`` / ``measurement_refs_materialized``
         — IO schema cache + ref-path index for the measurement rows in this file.
 
-    Returns ``None`` on success or an error string when the file
-    can't be parsed (the caller marks it quarantined; the operator
-    sees the warning and decides what to do).
+    Raises on any failure, with the real cause (the caller owns the transaction and the
+    ledger write; swallowing a failed statement here would leave it aborted).
     """
-    try:
-        _bulk_insert_runs(conn, [fkey])
-        _bulk_insert_steps(conn, [fkey])
-        _bulk_insert_measurements(conn, [fkey])
-        _bulk_insert_instrument_rows(conn, fkey)
-        io_error = _index_io_and_refs(conn, fkey)
-        if io_error:
-            warnings.warn(f"io/refs indexing partial for {fkey}: {io_error}", stacklevel=2)
-        return None
-    except duckdb.IOException as exc:
-        # File gone during ingest (will retry next run) — transient, not a quarantine.
-        logger.debug("File gone during ingest (will retry next run): %s — %s", fkey, exc)
-        return f"file unavailable: {exc}"
-    except Exception as exc:  # noqa: BLE001 — per-file ingest tolerance: warn + skip
-        warnings.warn(_quarantine_message(fkey, exc), stacklevel=2)
-        return str(exc)
+    _bulk_insert_runs(conn, [fkey])
+    _bulk_insert_steps(conn, [fkey])
+    _bulk_insert_measurements(conn, [fkey])
+    _bulk_insert_instrument_rows(conn, fkey)
+    io_error = _index_io_and_refs(conn, fkey)
+    if io_error:
+        warnings.warn(f"io/refs indexing partial for {fkey}: {io_error}", stacklevel=2)
+
+
+def _handle_ingest_failure(
+    conn: duckdb.DuckDBPyConnection,
+    path_str: str,
+    stat: os.stat_result | _FileStamp,
+    exc: BaseException,
+    *,
+    retries: RetryQueue | None = None,
+    attempt: int = 0,
+    recheck: bool = False,
+    attempts: int = 0,
+) -> IngestOutcome:
+    """Decide the fate of a run file whose ingest raised ``exc`` (Y218 158, 159).
+
+    A briefly unreadable file (in use, access denied, network) is queued for another
+    attempt when ``retries`` is given — about 10 over a minute — and recorded only when the
+    last one fails. A vanished file is re-checked once, then not recorded (and any old
+    refusal for it is cleared). Anything else is recorded now with the real cause: damaged
+    contents as ``unreadable``, the rest as ``not_stored``. Must run outside the run's
+    transaction (after its rollback). ``attempt`` = in-the-moment tries made so far;
+    ``attempts`` = automatic start-time tries so far.
+    """
+    failure = classify_failure(exc, path_str)
+    if failure.kind is FailureKind.VANISHED:
+        if retries is not None and not recheck:
+            retries.schedule(path_str, attempt, IN_MOMENT_GAPS[0], recheck=True)
+            return IngestOutcome.RETRY_LATER
+        conn.execute("DELETE FROM _ingested WHERE path = ? AND status <> 'ok'", [path_str])
+        return IngestOutcome.GONE
+    if failure.in_moment_retry and retries is not None and attempt < len(IN_MOMENT_GAPS):
+        logger.debug("Ingest of %s failed (try %d), will retry: %s", path_str, attempt + 1, exc)
+        retries.schedule(path_str, attempt + 1, IN_MOMENT_GAPS[attempt])
+        return IngestOutcome.RETRY_LATER
+    _record_failure(conn, path_str, stat, failure, exc, attempts=attempts)
+    return IngestOutcome.REFUSED
+
+
+def _record_failure(
+    conn: duckdb.DuckDBPyConnection,
+    path_str: str,
+    stat: os.stat_result | _FileStamp,
+    failure: RunFileFailure,
+    exc: BaseException,
+    *,
+    attempts: int,
+) -> None:
+    # One warning when a run is first recorded; a failed automatic retry stays quiet.
+    (logger.warning if attempts == 0 else logger.debug)(_quarantine_message(path_str, exc))
+    _mark_ingested(
+        conn,
+        path_str,
+        stat,  # type: ignore[arg-type]
+        "quarantined",
+        failure.message,
+        reason=failure.reason,
+        attempts=attempts,
+        next_retry_at=next_auto_retry(attempts) if failure.auto_retry else None,
+    )
 
 
 def _ingest_run_file_atomic(
-    conn: duckdb.DuckDBPyConnection, fpath: Path, stat: os.stat_result
-) -> None:
+    conn: duckdb.DuckDBPyConnection,
+    fpath: Path,
+    stat: os.stat_result,
+    *,
+    retries: RetryQueue | None = None,
+    attempt: int = 0,
+    recheck: bool = False,
+    attempts: int = 0,
+) -> IngestOutcome:
     """Ingest one run's parquet into every materialized table in ONE transaction.
 
     Invariant R1: runs / steps / measurements / io+refs / measurement rows
     commit together, so a reader never sees a half-materialized run. On any
-    failure the whole run rolls back and the file is ledgered ``quarantined``
-    (the per-file isolation the batch fallback exists for). Caller holds the
-    write lock.
+    failure the whole run rolls back, and only then is the failure classified and
+    recorded (:func:`_handle_ingest_failure`) with the real cause — never the
+    aborted-transaction error a later statement would raise. A refused file (data-format
+    stamp, duplicate run id) adds no rows. Caller holds the write lock.
     """
     path_str = str(fpath)
     try:
         conn.execute("BEGIN")
-        _ingest_one_file(conn, fpath, stat)
-        _bulk_insert_measurement_rows(conn, path_str)
-        _bulk_insert_instrument_rows(conn, path_str)
+        stored = _ingest_one_file(conn, fpath, stat)
+        if stored:
+            _bulk_insert_measurement_rows(conn, path_str)
+            _bulk_insert_instrument_rows(conn, path_str)
         conn.execute("COMMIT")
     except Exception as exc:  # noqa: BLE001 — isolate this run; nothing partial survives
         try:
             conn.execute("ROLLBACK")
         except duckdb.Error:
             pass
-        logger.warning("Ingest failed for %s: %s", path_str, exc)
-        _mark_ingested(conn, path_str, stat, "quarantined", str(exc))
+        return _handle_ingest_failure(
+            conn,
+            path_str,
+            stat,
+            exc,
+            retries=retries,
+            attempt=attempt,
+            recheck=recheck,
+            attempts=attempts,
+        )
+    return IngestOutcome.ADDED if stored else IngestOutcome.REFUSED
 
 
 def _ingest_file_batch(
@@ -1879,32 +2120,46 @@ def _ingest_file_batch(
     batch: list[tuple[str, float, int, os.stat_result]],
     *,
     collect_run_ids: bool,
+    retries: RetryQueue | None = None,
 ) -> list[str]:
     """Bulk-ingest a batch of NEW parquets — one ``read_parquet([...])`` per
     table for the whole batch instead of per file (the per-file path opened
     each parquet ~4×). On a batch read error (one corrupt file in the set),
     roll back and fall back to per-file ingest so the bad file is isolated +
-    quarantined and the good ones still land.
+    recorded and the good ones still land.
 
     Caller holds the write lock; all rows for the batch commit atomically.
     Returns the ingested run_ids when ``collect_run_ids`` (else ``[]``).
     """
     # Whitelist-dispatch each file's schema version up front; refused files are
-    # quarantined and dropped from the batch so one bad-version file can't block
+    # recorded and dropped from the batch so one bad-version file can't block
     # the good ones (mirrors the corrupt-file isolation below). The batch path
     # reads all files in one ``read_parquet([...])``, so the per-file
-    # ``_index_unified_parquet`` guard never runs here — the check must live at
-    # this boundary too.
+    # ``_ingest_one_file`` checks never run here — they must live at this
+    # boundary too.
     kept: list[tuple[str, float, int, os.stat_result]] = []
     for entry in batch:
-        refusal = _refuse_parquet_version(entry[0])
+        try:
+            refusal = _refuse_parquet_version(entry[0])
+        except Exception as exc:  # noqa: BLE001 — classify and record this one file
+            _handle_ingest_failure(conn, entry[0], entry[3], exc, retries=retries)
+            continue
         if refusal is None:
             kept.append(entry)
             continue
         report_schema_refusal(refusal, entry[0])
-        if not refusal.deferrable:
-            _mark_ingested(conn, entry[0], entry[3], "quarantined", str(refusal), refusal=refusal)
+        _mark_ingested(conn, entry[0], entry[3], "quarantined", str(refusal), refusal=refusal)
     batch = kept
+    try:
+        duplicates = _duplicate_run_files(conn, [e[0] for e in batch])
+    except Exception as exc:  # noqa: BLE001 — a bad file in the set: the per-file fallback isolates it
+        logger.debug("Duplicate run-id check over the batch failed: %s", exc)
+        duplicates = {}
+    if duplicates:
+        for entry in batch:
+            if entry[0] in duplicates:
+                _mark_duplicate(conn, entry[0], entry[3], duplicates[entry[0]])
+        batch = [e for e in batch if e[0] not in duplicates]
     if not batch:
         return []
     paths = [e[0] for e in batch]
@@ -1928,7 +2183,7 @@ def _ingest_file_batch(
             "Batch ingest of %d files failed (%s); retrying per-file to isolate", len(paths), exc
         )
         for path_str, _mtime, _size, stat in batch:
-            _ingest_run_file_atomic(conn, Path(path_str), stat)
+            _ingest_run_file_atomic(conn, Path(path_str), stat, retries=retries)
 
     if not collect_run_ids:
         return []
@@ -2445,6 +2700,8 @@ def daemon_run(runs_dir: Path) -> None:
     # internally anyway, so serializing the writers here costs nothing
     # and avoids a multi-writer conflict-retry storm.)
     write_lock = threading.Lock()
+    # Run files waiting for another in-the-moment attempt (Y218 159).
+    retries = RetryQueue()
 
     # ── Materializer state ──────────────────────────────────────────
     pool = AccumulatorPool()
@@ -2683,23 +2940,12 @@ def daemon_run(runs_dir: Path) -> None:
                     # and rewritten on every attach.
                     _emit_run_materialized(acc, run_id, already[0] or str(parquet_path))
                     return
-            # One atomic transaction per run: the six ingest statements
-            # (runs / steps / measurements / io+refs / measurement-rows) commit
-            # together, so a concurrent reader never sees a half-materialized
-            # run (no partial-steps drift), and the daemon pays one commit
-            # instead of six. Rolled back as a unit on any failure.
-            try:
-                conn.execute("BEGIN")
-                _ingest_one_file(conn, parquet_path, stat)
-                _bulk_insert_measurement_rows(conn, str(parquet_path))
-                _bulk_insert_instrument_rows(conn, str(parquet_path))
-                conn.execute("COMMIT")
-            except Exception as exc:  # noqa: BLE001
-                try:
-                    conn.execute("ROLLBACK")
-                except Exception as rb:  # noqa: BLE001
-                    logger.debug("Rollback after failed ingest also failed: %s", rb)
-                logger.warning("Ingest failed for %s: %s", parquet_path, exc)
+            # One atomic transaction per run (R1), with a failure recorded in the ledger
+            # under its real cause so the run is listed as "not added" right away, not
+            # after the next daemon start's sweep. A refused or queued run has no rows.
+            outcome = _ingest_run_file_atomic(conn, parquet_path, stat, retries=retries)
+            if outcome is not IngestOutcome.ADDED:
+                logger.warning("Run %s was not added to the index: %s", run_id, outcome)
                 _mark_unmaterializable(acc, run_id, "failed")
                 return
             if debug_211:
@@ -2954,6 +3200,9 @@ def daemon_run(runs_dir: Path) -> None:
 
         * **Tests** that construct parquets via ``ParquetBackend`` and
           push them in for end-to-end query coverage.
+        * **Try adding again** (``testerkit data reindex --refused``, the Results page, the
+          HTTP route and the MCP action): rows with ``single_attempt`` set get one try, no
+          waiting, so the answer comes back at once.
         * **External tooling** that may want to inject a parquet into
           the daemon's index (no current consumer).
 
@@ -2969,8 +3218,48 @@ def daemon_run(runs_dir: Path) -> None:
                 try:
                     stat = Path(fpath).stat()
                 except OSError:
+                    # The file is gone: a refusal recorded for it goes with it.
+                    conn.execute("DELETE FROM _ingested WHERE path = ? AND status <> 'ok'", [fpath])
                     continue
-                _ingest_run_file_atomic(conn, Path(fpath), stat)
+                recorded = conn.execute(
+                    "SELECT attempts FROM _ingested WHERE path = ?", [fpath]
+                ).fetchone()
+                _ingest_run_file_atomic(
+                    conn,
+                    Path(fpath),
+                    stat,
+                    retries=None if row.get("single_attempt") else retries,
+                    attempts=int(recorded[0] or 0) if recorded else 0,
+                )
+
+    def _retry_loop() -> None:
+        """Drain the in-the-moment retry queue: a briefly unreadable run file gets another
+        attempt at its due time (about 10 over a minute) while other runs keep ingesting."""
+        while not stop_event.is_set():
+            stop_event.wait(0.25)
+            for entry in retries.pop_due():
+                with write_lock:
+                    try:
+                        stat: os.stat_result | _FileStamp = os.stat(entry.path)
+                    except OSError as exc:
+                        _handle_ingest_failure(
+                            conn,
+                            entry.path,
+                            _FileStamp(0.0, 0),
+                            exc,
+                            retries=retries,
+                            attempt=entry.attempt,
+                            recheck=entry.recheck,
+                        )
+                        continue
+                    _ingest_run_file_atomic(
+                        conn,
+                        Path(entry.path),
+                        stat,  # type: ignore[arg-type]
+                        retries=retries,
+                        attempt=entry.attempt,
+                        recheck=entry.recheck,
+                    )
 
     server, port_file, *_ = start_flight_server_in_daemon(
         mgr=mgr,
@@ -2990,12 +3279,13 @@ def daemon_run(runs_dir: Path) -> None:
     # ``write_lock`` alternates with Flight queries, no deadlock.
     threading.Thread(
         target=_ingest_parquet_files,
-        args=(conn, runs_dir, write_lock, None),
+        args=(conn, runs_dir, write_lock, None, retries),
         daemon=True,
         name="runs-ingest",
     ).start()
 
     # Start the events-attach and orphan-sweep threads.
+    threading.Thread(target=_retry_loop, daemon=True, name="runs-ingest-retry").start()
     threading.Thread(target=_attach_loop, daemon=True, name="runs-events-attach").start()
     threading.Thread(target=_sweep_loop, daemon=True, name="runs-orphan-sweep").start()
     threading.Thread(target=_materialize_worker, daemon=True, name="runs-materialize").start()
