@@ -12,6 +12,8 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Fixed
 
+- `/uuts` pages its rows (newest-tested first, 50 a page, like Results) instead of loading
+  every UUT ever seen, so it opens fast on a long history.
 - `/explore` opens faster on a long history: its Phase list now comes from the runs (the
   same list as the Results filter) instead of grouping every measurement ever recorded
   (about 650 ms → 100 ms at 100,000 runs).

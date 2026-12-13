@@ -597,8 +597,26 @@ class UUTRow(BaseModel):
     last_run: datetime | None = None
 
 
-def uuts_from_runs() -> list[UUTRow]:
-    """Distinct UUTs observed in run history, with per-UUT run counts.
+def count_uuts() -> int:
+    """Number of distinct non-blank ``uut_serial_number`` values in run history."""
+
+    sql = """
+        SELECT COUNT(DISTINCT uut_serial_number) AS n
+        FROM runs
+        WHERE uut_serial_number IS NOT NULL AND uut_serial_number <> ''
+    """
+    try:
+        with RunsQuery() as q:
+            rows = q._query_dicts(sql)  # noqa: SLF001 — direct SQL is the documented escape hatch
+    except (ValueError, Exception):  # noqa: BLE001 — query layer can raise broadly
+        return 0
+    return int(rows[0]["n"]) if rows else 0
+
+
+def uuts_from_runs(limit: int | None = None, offset: int = 0) -> list[UUTRow]:
+    """Distinct UUTs observed in run history, newest-tested first, with per-UUT run counts.
+
+    ``limit`` / ``offset`` page the list in SQL (``None`` = every UUT).
 
     Groups by ``uut_serial_number``; the part number and lot number are
     aggregated via ``MAX`` (expected constant per serial — taking ``MAX``
@@ -618,8 +636,10 @@ def uuts_from_runs() -> list[UUTRow]:
         FROM runs
         WHERE uut_serial_number IS NOT NULL AND uut_serial_number <> ''
         GROUP BY uut_serial_number
-        ORDER BY last_run DESC NULLS LAST
+        ORDER BY last_run DESC NULLS LAST, serial
     """
+    if limit is not None:
+        sql += f"LIMIT {int(limit)} OFFSET {int(offset)}"
     try:
         with RunsQuery() as q:
             rows = q._query_dicts(sql)  # noqa: SLF001 — direct SQL is the documented escape hatch
