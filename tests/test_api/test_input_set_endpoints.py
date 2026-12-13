@@ -599,6 +599,8 @@ def test_values_route_rejects_input_set_codes(client: TestClient, endpoint_part:
     body = {**_cells_body(endpoint_part), "input_set_code": code, "input_set_codes": [code]}
     resp = client.post("/api/metrics/input-set-values", json=body)
     assert resp.status_code == 422
+    body["input_set_codes"] = None
+    assert client.post("/api/metrics/input-set-values", json=body).status_code == 422
 
 
 def test_every_mcp_tool_error_is_marked() -> None:

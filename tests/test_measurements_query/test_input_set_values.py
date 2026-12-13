@@ -68,7 +68,11 @@ def _code_of_mean(part: str, mean: float) -> str:
 
 
 def _request(part: str, code: str, **kw: object) -> InputSetValuesRequest:
-    fields = {**_cells_request(part).model_dump(), "input_set_code": code, **kw}
+    fields = {
+        **_cells_request(part).model_dump(exclude={"input_set_codes"}),
+        "input_set_code": code,
+        **kw,
+    }
     return InputSetValuesRequest.model_validate(fields)
 
 
@@ -152,7 +156,10 @@ def test_cells_and_values_take_a_list_of_phases(phased_part: str) -> None:
         ]:
             cells = q.input_set_cells(
                 read_models.InputSetCellsRequest.model_validate(
-                    {**_cells_request(phased_part).model_dump(), "test_phase": phases}
+                    {
+                        **_cells_request(phased_part).model_dump(exclude={"input_set_codes"}),
+                        "test_phase": phases,
+                    }
                 )
             )
             assert {c.test_phase for c in cells} == expected
@@ -193,7 +200,7 @@ def test_sequences_land_in_separate_cells(sequenced_part: str) -> None:
 
 
 def test_sequence_id_filters_cells_days_and_values(sequenced_part: str) -> None:
-    base = _cells_request(sequenced_part).model_dump()
+    base = _cells_request(sequenced_part).model_dump(exclude={"input_set_codes"})
     only_a = read_models.InputSetCellsRequest.model_validate({**base, "sequence_id": "seq-a"})
     with MeasurementsQuery() as q:
         cells = q.input_set_cells(only_a)

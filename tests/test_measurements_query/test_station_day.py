@@ -88,7 +88,7 @@ def test_every_day_cell_drills_to_exactly_its_row_count_at_a_non_zero_offset(
         for cell in days:
             request = read_models.InputSetValuesRequest.model_validate(
                 {
-                    **_cells_request(zoned_part).model_dump(),
+                    **_cells_request(zoned_part).model_dump(exclude={"input_set_codes"}),
                     "input_set_code": cell.input_set_code,
                     "day": cell.day,
                     "station_hostname": cell.station_hostname,

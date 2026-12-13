@@ -1149,14 +1149,12 @@ def merge_stats(parts: Sequence[StatsPart]) -> StatsPart:
     )
 
 
-class InputSetCellsRequest(BaseModel):
-    """Which cells to read: one measurement identity over a window of station days (`since` and
-    `until` are the stations' local dates, not converted), optionally
-    narrowed to a part, station, a list of phases (a cell folded across phases drills down
-    with exactly those phases; an empty list or none is every phase) and a sequence. Final
-    attempts only unless `include_retried`. `input_set_codes` keeps only those input sets (their
-    `input_set_code`) in the cells and in the day rows; none or an empty list is every input
-    set."""
+class _InputSetWindowRequest(BaseModel):
+    """The fields a cells request and a drill-down request share: one measurement identity over a
+    window of station days (`since` and `until` are the stations' local dates, not converted),
+    optionally narrowed to a part, station, a list of phases (a cell folded across phases drills
+    down with exactly those phases; an empty list or none is every phase) and a sequence. Final
+    attempts only unless `include_retried`."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -1170,8 +1168,19 @@ class InputSetCellsRequest(BaseModel):
     station_hostname: str | None = None
     test_phase: list[str] | None = None
     sequence_id: str | None = None
-    input_set_codes: list[str] | None = None
     include_retried: bool = False
+
+
+class InputSetCellsRequest(_InputSetWindowRequest):
+    """Which cells to read: one measurement identity over a window of station days (`since` and
+    `until` are the stations' local dates, not converted), optionally
+    narrowed to a part, station, a list of phases (a cell folded across phases drills down
+    with exactly those phases; an empty list or none is every phase) and a sequence. Final
+    attempts only unless `include_retried`. `input_set_codes` keeps only those input sets (their
+    `input_set_code`) in the cells and in the day rows; none or an empty list is every input
+    set."""
+
+    input_set_codes: list[str] | None = None
 
 
 class InputSetCellsBatchRequest(BaseModel):
@@ -1406,10 +1415,11 @@ def input_set_days_select(
     return f"SELECT * FROM {_cells_source(request, source_table, dialect, org_id)} ORDER BY {order}"
 
 
-class InputSetValuesRequest(InputSetCellsRequest):
-    """Which raw values to read: the cells request plus one input set (its `input_set_code`),
-    over the whole window or, with `day`, one station day of it. `include` names input and output
-    fields (role and name) whose value on each row's vector comes back beside the measurement.
+class InputSetValuesRequest(_InputSetWindowRequest):
+    """Which raw values to read: the cells request's window fields (it has no `input_set_codes`)
+    plus one input set (its `input_set_code`), over the whole window or, with `day`, one station
+    day of it. `include` names input and output fields (role and name) whose value on each row's
+    vector comes back beside the measurement.
 
     A cell's other key fields narrow the rows to exactly that cell's: `outcome` (the
     measurement outcome) and its limit set. Naming any of `limit_low`, `limit_high` or
@@ -1438,12 +1448,6 @@ class InputSetValuesRequest(InputSetCellsRequest):
     def filters_limit_set(self) -> bool:
         """Whether the request names a limit set (any of its three fields, null included)."""
         return bool(self.model_fields_set & {"limit_low", "limit_high", "limit_comparator"})
-
-    @model_validator(mode="after")
-    def _one_input_set_only(self) -> InputSetValuesRequest:
-        if self.input_set_codes is not None:
-            raise ValueError("input_set_codes is not a drill-down field; name one input_set_code")
-        return self
 
     @model_validator(mode="after")
     def _cell_replaces_the_separate_filters(self) -> InputSetValuesRequest:

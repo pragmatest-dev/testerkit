@@ -1947,8 +1947,12 @@ def test_values_request_rejects_input_set_codes() -> None:
         read_models.InputSetValuesRequest.model_validate({**base, "input_set_codes": ["aaaa"]})
     with pytest.raises(ValueError, match="input_set_codes"):
         read_models.InputSetValuesRequest.model_validate({**base, "input_set_codes": []})
-    # a null is no input set named: a cells request's dump still turns into a values request
-    read_models.InputSetValuesRequest.model_validate({**base, "input_set_codes": None})
+    # the field does not exist on a drill-down request: a null is refused too
+    with pytest.raises(ValueError, match="input_set_codes"):
+        read_models.InputSetValuesRequest.model_validate({**base, "input_set_codes": None})
+    assert (
+        "input_set_codes" not in read_models.InputSetValuesRequest.model_json_schema()["properties"]
+    )
 
 
 def test_cells_batch_request_wraps_cells_requests() -> None:
