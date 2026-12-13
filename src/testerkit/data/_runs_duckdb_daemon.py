@@ -1847,6 +1847,33 @@ def _index_unified_parquet(conn: duckdb.DuckDBPyConnection, fkey: str) -> str | 
         return str(exc)
 
 
+def _ingest_run_file_atomic(
+    conn: duckdb.DuckDBPyConnection, fpath: Path, stat: os.stat_result
+) -> None:
+    """Ingest one run's parquet into every materialized table in ONE transaction.
+
+    Invariant R1: runs / steps / measurements / io+refs / measurement rows
+    commit together, so a reader never sees a half-materialized run. On any
+    failure the whole run rolls back and the file is ledgered ``quarantined``
+    (the per-file isolation the batch fallback exists for). Caller holds the
+    write lock.
+    """
+    path_str = str(fpath)
+    try:
+        conn.execute("BEGIN")
+        _ingest_one_file(conn, fpath, stat)
+        _bulk_insert_measurement_rows(conn, path_str)
+        _bulk_insert_instrument_rows(conn, path_str)
+        conn.execute("COMMIT")
+    except Exception as exc:  # noqa: BLE001 — isolate this run; nothing partial survives
+        try:
+            conn.execute("ROLLBACK")
+        except duckdb.Error:
+            pass
+        logger.warning("Ingest failed for %s: %s", path_str, exc)
+        _mark_ingested(conn, path_str, stat, "quarantined", str(exc))
+
+
 def _ingest_file_batch(
     conn: duckdb.DuckDBPyConnection,
     batch: list[tuple[str, float, int, os.stat_result]],
@@ -1901,12 +1928,7 @@ def _ingest_file_batch(
             "Batch ingest of %d files failed (%s); retrying per-file to isolate", len(paths), exc
         )
         for path_str, _mtime, _size, stat in batch:
-            _ingest_one_file(conn, Path(path_str), stat)
-            try:
-                _bulk_insert_measurement_rows(conn, path_str)
-                _bulk_insert_instrument_rows(conn, path_str)
-            except Exception as exc2:  # noqa: BLE001
-                logger.debug("per-file raw-measurement insert failed for %s: %s", path_str, exc2)
+            _ingest_run_file_atomic(conn, Path(path_str), stat)
 
     if not collect_run_ids:
         return []
@@ -2072,11 +2094,8 @@ def _create_views(conn: duckdb.DuckDBPyConnection) -> None:
             limit_low, limit_high, limit_nominal, limit_comparator,
             characteristic, spec_ref, uut_pin, fixture_connection,
             instrument_role, instrument_channel
-        FROM overlay.inflight_measurements
-        WHERE run_id NOT IN (
-            SELECT DISTINCT run_id FROM measurements_materialized
-            WHERE run_id IS NOT NULL
-        )
+        FROM overlay.inflight_measurements i
+        WHERE NOT EXISTS (SELECT 1 FROM runs_materialized m WHERE m.run_id = i.run_id)
     """)
 
     # ``measurement_facts`` — the LEAN sibling of ``measurements``: the fact
@@ -2141,11 +2160,8 @@ def _create_views(conn: duckdb.DuckDBPyConnection) -> None:
             limit_low, limit_high, limit_nominal, limit_comparator,
             characteristic, spec_ref, uut_pin, fixture_connection,
             instrument_role, instrument_channel
-        FROM overlay.inflight_measurements
-        WHERE run_id NOT IN (
-            SELECT DISTINCT run_id FROM measurements_materialized
-            WHERE run_id IS NOT NULL
-        )
+        FROM overlay.inflight_measurements i
+        WHERE NOT EXISTS (SELECT 1 FROM runs_materialized m WHERE m.run_id = i.run_id)
     """)
 
     # ``runs`` is already the identity home — no join needed. Persistent rows
@@ -2172,8 +2188,8 @@ def _create_views(conn: duckdb.DuckDBPyConnection) -> None:
             part_definition, part_name, part_revision,
             operator_id, operator_name, project_name,
             git_commit, git_branch, git_remote
-        FROM overlay.inflight_runs
-        WHERE run_id NOT IN (SELECT run_id FROM runs_materialized)
+        FROM overlay.inflight_runs i
+        WHERE NOT EXISTS (SELECT 1 FROM runs_materialized m WHERE m.run_id = i.run_id)
     """)
     # Grain-explicit surfaces, now over TWO disjoint materialized tables
     # (full snowflake, 0.3.1 phase 6):
@@ -2224,8 +2240,9 @@ def _create_views(conn: duckdb.DuckDBPyConnection) -> None:
             started_at, ended_at, duration_s, measurement_count,
             markers, step_type, step_target,
             uut_serial_number, station_definition, inputs_map, outputs_map
-        FROM overlay.inflight_steps
-        WHERE vector_index IS NULL AND run_id NOT IN (SELECT run_id FROM runs_materialized)
+        FROM overlay.inflight_steps i
+        WHERE vector_index IS NULL
+          AND NOT EXISTS (SELECT 1 FROM runs_materialized m WHERE m.run_id = i.run_id)
     """)
     conn.execute(f"""
         CREATE OR REPLACE VIEW vectors AS
@@ -2256,8 +2273,9 @@ def _create_views(conn: duckdb.DuckDBPyConnection) -> None:
             started_at, ended_at, duration_s, measurement_count,
             markers, step_type, step_target,
             uut_serial_number, station_definition, inputs_map, outputs_map
-        FROM overlay.inflight_steps
-        WHERE vector_index IS NOT NULL AND run_id NOT IN (SELECT run_id FROM runs_materialized)
+        FROM overlay.inflight_steps i
+        WHERE vector_index IS NOT NULL
+          AND NOT EXISTS (SELECT 1 FROM runs_materialized m WHERE m.run_id = i.run_id)
     """)
 
     # ``instruments``: one row per instrument per run, materialized from the
@@ -2944,12 +2962,7 @@ def daemon_run(runs_dir: Path) -> None:
                     stat = Path(fpath).stat()
                 except OSError:
                     continue
-                _ingest_one_file(conn, Path(fpath), stat)
-                try:
-                    _bulk_insert_measurement_rows(conn, fpath)
-                    _bulk_insert_instrument_rows(conn, fpath)
-                except Exception as exc:  # noqa: BLE001
-                    logger.debug("measurement row insert failed for %s: %s", fpath, exc)
+                _ingest_run_file_atomic(conn, Path(fpath), stat)
 
     server, port_file, *_ = start_flight_server_in_daemon(
         mgr=mgr,

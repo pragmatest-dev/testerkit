@@ -17,6 +17,9 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 - `/explore` opens faster on a long history: its Phase list now comes from the runs (the
   same list as the Results filter) instead of grouping every measurement ever recorded
   (about 650 ms → 100 ms at 100,000 runs).
+- Metrics and every live-overlay read no longer scan the whole history to hide a run that is both
+  in flight and already stored, so those reads stay flat as runs accumulate. A run's rows now
+  also land in one transaction on the single-file and fallback ingest paths.
 
 ## [0.7.0] - 2026-12-11
 
