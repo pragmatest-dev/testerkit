@@ -1183,14 +1183,15 @@ class InputSetCellsBatchRequest(BaseModel):
 
 
 # The chart limits (docs/48 D26, D28 P3a). One home for both the local and the cloud route; the
-# settings are read at call time so a change takes effect without a restart.
+# settings are read at call time, and both apps check them at startup.
 CELL_LIMIT_ENV = "TESTERKIT_MEASUREMENTS_CELL_LIMIT"
 # Past this many cells a chart asks to narrow instead of drawing a partial one. 5,000 is what a
 # browser draws in about 0.14 s (the P0 gate, 2026-11-19); more is slower than it is readable.
 CELL_LIMIT_DEFAULT = 5000
 TREND_LIMIT_ENV = "TESTERKIT_MEASUREMENTS_TREND_LIMIT"
 # A trend draws at most this many input sets (one line each). Ten stay readable, and it bounds
-# the per-day read to ten sets times the days of the window.
+# the sets (not the rows: a day row is one per input set x part x station x phase x sequence x
+# outcome x attempt x limit set x day).
 TREND_LIMIT_DEFAULT = 10
 
 

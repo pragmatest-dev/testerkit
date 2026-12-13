@@ -1236,8 +1236,9 @@ def create_api_router() -> APIRouter:
         """The cells of ``/metrics/input-set-cells`` one station day at a time (same request and
         filters, no cross-day fold), oldest day first: a cell's trend is its rows across
         the days. ``input_set_codes`` is required, one to the trend limit
-        (``TESTERKIT_MEASUREMENTS_TREND_LIMIT``, 10 by default) entries (a 422 otherwise), so
-        the rows are at most that many input sets times the days of the window."""
+        (``TESTERKIT_MEASUREMENTS_TREND_LIMIT``, 10 by default) entries (a 422 otherwise).
+        That bounds the input sets, not the rows: a day row is one per input set, part,
+        station, phase, sequence, outcome, attempt, limit set and day."""
         limit = trend_limit()
         count = len(request.input_set_codes or [])
         if not 1 <= count <= limit:
@@ -1486,6 +1487,10 @@ def create_api_router() -> APIRouter:
 
 def create_app():
     """Create the combined FastAPI + NiceGUI application."""
+    # A bad chart-limit setting stops the app here, not as a 500 on every chart request.
+    cell_limit()
+    trend_limit()
+
     from nicegui import app
 
     # Import UI pages (registers routes)

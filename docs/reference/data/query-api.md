@@ -287,14 +287,14 @@ Cardinality stats for the filter section's badge.
 
 ## Chart limits on the HTTP routes
 
-The `MeasurementsQuery` methods return everything that matches. The HTTP routes behind the measurement chart bound their answers, and refuse a request past a bound with a 422 instead of answering part of it. Two settings, read at request time:
+The `MeasurementsQuery` methods return everything that matches. The HTTP routes behind the measurement chart bound their answers, and refuse a request past a bound with a 422 instead of answering part of it. Two settings, read at request time and checked when the app starts:
 
 | Setting | Default | Applies to |
 |---|---|---|
 | `TESTERKIT_MEASUREMENTS_CELL_LIMIT` | `5000` | `POST /api/metrics/input-set-cells` and each request of `POST /api/metrics/input-set-cells/batch`: the most cells one request may match. 5,000 is what a browser draws in about 0.14 s. |
-| `TESTERKIT_MEASUREMENTS_TREND_LIMIT` | `10` | `POST /api/metrics/input-set-days`: the most input sets (`input_set_codes`) one request may name. The route requires at least one, so a trend is bounded by this many input sets times the days of the window. |
+| `TESTERKIT_MEASUREMENTS_TREND_LIMIT` | `10` | `POST /api/metrics/input-set-days`: the most input sets (`input_set_codes`) one request may name. The route requires at least one, so a trend draws at most this many input sets. A day row is one per input set, part, station, phase, sequence, outcome, attempt, limit set and day, so the rows grow with the scopes and days as well. |
 
-A value that is not a whole number of at least 1 is an error. The batch route takes `{"requests": [...]}`, each entry a cells request, and returns `{"data": [...]}` with one single-route response per request, in order. The drill-down route (`/api/metrics/input-set-values`) takes one `input_set_code` and rejects `input_set_codes`.
+A value that is not a whole number of at least 1 stops the app at startup. The batch route takes `{"requests": [...]}`, each entry a cells request, and returns `{"data": [...]}` with one single-route response per request, in order. The drill-down route (`/api/metrics/input-set-values`) takes one `input_set_code` and rejects `input_set_codes`.
 
 ## When the Query API doesn't cover what you need
 

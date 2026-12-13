@@ -20,7 +20,7 @@ from fastmcp import Client
 from fastmcp.exceptions import ToolError
 
 from testerkit.analysis.measurements_query import MeasurementsQuery
-from testerkit.api.app import create_api_router, register_problem_handlers
+from testerkit.api.app import create_api_router, create_app, register_problem_handlers
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.read_models import (
     InputSetCell,
@@ -596,3 +596,15 @@ def test_sequence_id_reaches_both_surfaces(client: TestClient, sequenced: str) -
     http_values = client.post("/api/metrics/input-set-values", json=values).json()["data"]
     assert {r["sequence_id"] for r in http_values} == {"seq-a"}
     assert _call_registered_tool("testerkit_input_set_values", values)["data"] == http_values
+
+
+@pytest.mark.parametrize(
+    "name", ["TESTERKIT_MEASUREMENTS_CELL_LIMIT", "TESTERKIT_MEASUREMENTS_TREND_LIMIT"]
+)
+def test_a_bad_limit_setting_stops_the_app_at_startup(
+    monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    monkeypatch.setenv(name, "lots")
+
+    with pytest.raises(ValueError, match=name):
+        create_app()
