@@ -1784,6 +1784,14 @@ Shared shape for ``GET /metrics/*`` endpoints.
 |---|---|---|
 | `data` | `list[InputSetCell]` | *required* |
 
+#### `InputSetCellsBatchResponse`
+
+``POST /metrics/input-set-cells/batch`` — one single-route response per request, in the order of the requests.
+
+| Field | Type | Default |
+|---|---|---|
+| `data` | `list[InputSetCellsResponse]` | *required* |
+
 #### `InputSetDaysResponse`
 
 ``POST /metrics/input-set-days`` — the day rows behind the cells of the requested window, oldest day first.

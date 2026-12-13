@@ -395,6 +395,13 @@ class InputSetCellsResponse(BaseModel):
     data: list[InputSetCell]
 
 
+class InputSetCellsBatchResponse(BaseModel):
+    """``POST /metrics/input-set-cells/batch`` — one single-route response per request, in the
+    order of the requests."""
+
+    data: list[InputSetCellsResponse]
+
+
 class InputSetDaysResponse(BaseModel):
     """``POST /metrics/input-set-days`` — the day rows behind the cells of the requested
     window, oldest day first."""

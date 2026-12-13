@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import dataclasses
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -812,6 +812,8 @@ _D28_MODELS: dict[str, str] = {
     "measurement_combinations_catalog": (
         "799997f826144f59dbe96b2ab833d87fb8b1fce79e2acd2ed29947b6868fa528"
     ),
+    # D28 P3a reopen (docs/48 2026-12-12): the station-day catalog behind the day-axis label.
+    "station_days_catalog": "1232c644711f1b8184b873eca1722f4533ed67ec212aee0e87667a31758c1387",
 }
 
 _AT_REST_MODELS = (
@@ -1858,6 +1860,7 @@ def test_d28_row_models_match_their_column_tuples() -> None:
             read_models.MeasurementCombinationsCatalogRow,
             read_models.MEASUREMENT_COMBINATIONS_CATALOG_COLUMNS,
         ),
+        (read_models.StationDaysCatalogRow, read_models.STATION_DAYS_CATALOG_COLUMNS),
         (read_models.MeasurementRunSummaryRow, read_models.MEASUREMENTS_RUN_SUMMARY_COLUMNS),
         (read_models.MeasurementDaySummaryRow, read_models.MEASUREMENTS_DAY_SUMMARY_COLUMNS),
     )
@@ -1889,3 +1892,200 @@ def test_day_summary_and_cells_selects_output_their_declared_columns(dialect: st
         )
     finally:
         con.close()
+
+
+# -- D28 P3a reopen: chart limits, station-day catalog ---------------------------------------
+
+
+def test_cell_and_trend_limits_have_documented_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("TESTERKIT_MEASUREMENTS_CELL_LIMIT", raising=False)
+    monkeypatch.delenv("TESTERKIT_MEASUREMENTS_TREND_LIMIT", raising=False)
+    assert read_models.CELL_LIMIT_DEFAULT == 5000
+    assert read_models.TREND_LIMIT_DEFAULT == 10
+    assert read_models.cell_limit() == 5000
+    assert read_models.trend_limit() == 10
+
+
+def test_cell_and_trend_limits_read_their_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TESTERKIT_MEASUREMENTS_CELL_LIMIT", "7")
+    monkeypatch.setenv("TESTERKIT_MEASUREMENTS_TREND_LIMIT", " 3 ")
+    assert read_models.cell_limit() == 7
+    assert read_models.trend_limit() == 3
+    monkeypatch.setenv("TESTERKIT_MEASUREMENTS_CELL_LIMIT", "")
+    assert read_models.cell_limit() == 5000
+
+
+@pytest.mark.parametrize("bad", ["abc", "0", "-4"])
+def test_a_bad_limit_setting_is_an_error(monkeypatch: pytest.MonkeyPatch, bad: str) -> None:
+    monkeypatch.setenv("TESTERKIT_MEASUREMENTS_CELL_LIMIT", bad)
+    with pytest.raises(ValueError, match="TESTERKIT_MEASUREMENTS_CELL_LIMIT"):
+        read_models.cell_limit()
+
+
+def test_values_request_rejects_input_set_codes() -> None:
+    base = {
+        "step_path": "sum/step",
+        "measurement_name": "v_out",
+        "since": "2026-09-01",
+        "input_set_code": "aaaa",
+    }
+    read_models.InputSetValuesRequest.model_validate(base)
+    with pytest.raises(ValueError, match="input_set_codes"):
+        read_models.InputSetValuesRequest.model_validate({**base, "input_set_codes": ["aaaa"]})
+    with pytest.raises(ValueError, match="input_set_codes"):
+        read_models.InputSetValuesRequest.model_validate({**base, "input_set_codes": []})
+    # a null is no input set named: a cells request's dump still turns into a values request
+    read_models.InputSetValuesRequest.model_validate({**base, "input_set_codes": None})
+
+
+def test_cells_batch_request_wraps_cells_requests() -> None:
+    one = {"step_path": "s", "measurement_name": "m", "since": "2026-09-01"}
+    batch = read_models.InputSetCellsBatchRequest.model_validate(
+        {"requests": [one, {**one, "input_set_codes": ["a"]}]}
+    )
+    assert [r.input_set_codes for r in batch.requests] == [None, ["a"]]
+    with pytest.raises(ValueError):
+        read_models.InputSetCellsBatchRequest.model_validate({"requests": [one], "x": 1})
+
+
+def _station_days_table(
+    tmp_path: Path, **kw: Any
+) -> tuple[list[read_models.StationDaysCatalogRow], pa.Table]:
+    path, table = _synthetic_run(tmp_path, [_Meas(vector_index=0)], **kw)
+    derived = read_models.derive_run(table)
+    return derived.catalog.station_days, table
+
+
+def test_station_days_catalog_row_is_one_distinct_station_day(tmp_path: Path) -> None:
+    started = datetime(2026, 9, 26, 20, 0, tzinfo=UTC)  # 05:00 on 09-27 in Tokyo
+    rows, _ = _station_days_table(
+        tmp_path, part="PN-X", station="bench-t", started=started, offset=540, zone="Asia/Tokyo"
+    )
+    assert rows == [
+        read_models.StationDaysCatalogRow(
+            uut_part_number="PN-X",
+            station_hostname="bench-t",
+            day=datetime(2026, 9, 27, tzinfo=UTC).date(),
+            station_utc_offset_minutes=540,
+            station_timezone="Asia/Tokyo",
+        )
+    ]
+    assert list(read_models.StationDaysCatalogRow.model_fields) == [
+        name for name, _ in read_models.STATION_DAYS_CATALOG_COLUMNS
+    ]
+
+
+def test_station_days_catalog_run_without_an_offset_sits_on_its_utc_day(tmp_path: Path) -> None:
+    rows, _ = _station_days_table(tmp_path, started=datetime(2026, 9, 26, 23, 0, tzinfo=UTC))
+    (row,) = rows
+    assert row.day == datetime(2026, 9, 26, tzinfo=UTC).date()
+    assert row.station_utc_offset_minutes is None and row.station_timezone is None
+
+
+def test_station_days_catalog_select_declares_its_columns(tmp_path: Path) -> None:
+    _, table = _station_days_table(tmp_path)
+    con = duckdb.connect()
+    try:
+        con.register("run_src", table)
+        cursor = con.execute(read_models.station_days_catalog_select(_RAW_SOURCE))
+        assert [d[0] for d in cursor.description] == [
+            n for n, _ in read_models.STATION_DAYS_CATALOG_COLUMNS
+        ]
+    finally:
+        con.close()
+
+
+def _day_rows(*specs: tuple[str, str, str, int | None, str | None]) -> list[Any]:
+    return [
+        read_models.StationDaysCatalogRow(
+            uut_part_number=part,
+            station_hostname=station,
+            day=date.fromisoformat(day),
+            station_utc_offset_minutes=offset,
+            station_timezone=zone,
+        )
+        for part, station, day, offset, zone in specs
+    ]
+
+
+def test_station_day_label_for_view_narrows_like_the_local_read() -> None:
+    days = _day_rows(
+        ("P1", "la", "2026-09-26", -420, "America/Los_Angeles"),
+        ("P1", "la", "2026-09-27", -420, "America/Los_Angeles"),
+        ("P1", "tokyo", "2026-09-27", 540, "Asia/Tokyo"),
+        ("P2", "old", "2026-08-01", None, None),
+    )
+    label = read_models.station_day_label_for_view
+    assert label(days).label == "Day (each station's local time; older runs in UTC)"
+    assert label(days, part=["P1"], station=["la"]).label == (
+        "Day (station time, America/Los_Angeles)"
+    )
+    assert label(days, part="P1").label == "Day (each station's local time)"
+    assert label(days, part="P2").label == "UTC day"
+    # window: the August run is outside, so no "older runs in UTC" suffix
+    assert label(days, since="2026-09-01").label == "Day (each station's local time)"
+    assert label(days, until="2026-09-26", part="P1").label == (
+        "Day (station time, America/Los_Angeles)"
+    )
+    assert label([]).label == "UTC day"
+
+
+def test_station_day_label_for_view_equals_the_local_read(tmp_path: Path) -> None:
+    """The cloud's rows (the catalog) and the local read (the runs relation) give one label."""
+    cases = [
+        [(-420, "America/Los_Angeles", "la")],
+        [(-420, "America/Los_Angeles", "la"), (540, "Asia/Tokyo", "tokyo")],
+        [(-420, None, "la")],
+        [(-420, None, "la"), (-480, None, "la")],  # one station across a DST change
+        [(-420, "America/Los_Angeles", "la"), (None, None, "la")],  # older runs in UTC
+        [(None, None, "la")],
+    ]
+    for case in cases:
+        catalog: list[read_models.StationDaysCatalogRow] = []
+        con = duckdb.connect()
+        try:
+            run_tables = []
+            for offset, zone, host in case:
+                _, table = _synthetic_run(
+                    tmp_path,
+                    [_Meas(vector_index=0)],
+                    part="PN-L",
+                    station=host,
+                    started=datetime(2026, 9, 26, 12, 0, tzinfo=UTC),
+                    offset=offset,
+                    zone=zone,
+                )
+                catalog += read_models.derive_run(table).catalog.station_days
+                con.register("run_src", table)
+                run_tables.append(con.sql(read_models.runs_select(_RAW_SOURCE)).to_arrow_table())
+            con.register("runs_rel", pa.concat_tables(run_tables))
+            local = read_models.station_day_label(
+                [
+                    read_models.StationTimeRow.model_validate(
+                        dict(
+                            zip(
+                                (
+                                    "station_hostname",
+                                    "station_utc_offset_minutes",
+                                    "station_timezone",
+                                ),
+                                r,
+                                strict=True,
+                            )
+                        )
+                    )
+                    for r in con.execute(
+                        read_models.local_station_time_select(
+                            part=None, station=None, runs="runs_rel"
+                        )
+                    ).fetchall()
+                ]
+            )
+        finally:
+            con.close()
+        assert read_models.station_day_label_for_view(catalog) == local, case
+
+
+def test_station_days_catalog_is_in_the_registry_and_the_delta() -> None:
+    assert "station_days_catalog" in read_models.READ_MODELS
+    assert "station_days" in read_models.CatalogDelta.model_fields

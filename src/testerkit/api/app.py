@@ -52,6 +52,7 @@ from testerkit.api.responses import (
     FixtureResponse,
     FixturesListResponse,
     GenericObjectResponse,
+    InputSetCellsBatchResponse,
     InputSetCellsResponse,
     InputSetDaysResponse,
     InputSetsResponse,
@@ -88,9 +89,13 @@ from testerkit.data.backends.parquet import ParquetBackend, is_file_reference, l
 from testerkit.data.data_dir import project_data_dir, resolve_data_dir
 from testerkit.data.models import Waveform
 from testerkit.data.read_models import (
+    InputSetCell,
+    InputSetCellsBatchRequest,
     InputSetCellsRequest,
     InputSetValuesRequest,
     MeasurementIdentity,
+    cell_limit,
+    trend_limit,
 )
 from testerkit.data.ref import LinkNotice
 from testerkit.matching.service import MatchAllResponse, MatchSingleResponse
@@ -265,6 +270,25 @@ def _tool_reply(result: Any) -> Any:
 
 API_PREFIX = "/api"
 """The URL prefix of every JSON API route; the problem-object handlers apply under it only."""
+
+
+def _cell_limit_refusal(count: int, path: tuple[str, ...]) -> JSONResponse | None:
+    """A 422 when a cells answer of `count` cells is past the cell limit, else none (the
+    answer is never cut to the limit)."""
+    limit = cell_limit()
+    if count <= limit:
+        return None
+    return _request_not_valid_response(
+        RequestNotValidResponse.from_errors(
+            [
+                (
+                    path,
+                    f"{count:,} cells match; the limit is {limit:,}. "
+                    "Narrow the window, the part, the station, the phase or the input sets.",
+                )
+            ]
+        )
+    )
 
 
 def _request_not_valid_response(body: RequestNotValidResponse) -> JSONResponse:
@@ -1173,11 +1197,35 @@ def create_api_router() -> APIRouter:
         unless ``include_retried``): one row per input set, scope, outcome, attempt and limit
         set, from the local measurements day summary. A station day is the local calendar date
         at the station that ran it; ``since`` and ``until`` are those dates, passed through
-        unconverted. ``input_set_codes`` keeps only those input sets."""
+        unconverted. ``input_set_codes`` keeps only those input sets. Past the cell limit
+        (``TESTERKIT_MEASUREMENTS_CELL_LIMIT``, 5,000 by default) the request is refused with
+        a 422, never answered with a partial set: narrow it."""
         with _measurements_query() as q:
-            return {
-                "data": [c.model_dump(mode="json") for c in q.input_set_cells(request)],
-            }
+            cells = q.input_set_cells(request)
+        refusal = _cell_limit_refusal(len(cells), ())
+        if refusal is not None:
+            return refusal
+        return {"data": [c.model_dump(mode="json") for c in cells]}
+
+    @router.post(
+        "/metrics/input-set-cells/batch",
+        response_model=InputSetCellsBatchResponse,
+        response_class=ORJSONResponse,
+    )
+    def metrics_input_set_cells_batch(batch: InputSetCellsBatchRequest):
+        """Several ``/metrics/input-set-cells`` requests in one call: ``{"requests": [...]}``,
+        answered as ``{"data": [...]}`` with one element per request in the same order, each
+        exactly the single route's response. The cell limit applies to each request; one
+        request over it refuses the whole call (422), never a partial answer."""
+        answers: list[list[InputSetCell]] = []
+        with _measurements_query() as q:
+            for index, request in enumerate(batch.requests):
+                cells = q.input_set_cells(request)
+                refusal = _cell_limit_refusal(len(cells), ("requests", str(index)))
+                if refusal is not None:
+                    return refusal
+                answers.append(cells)
+        return {"data": [{"data": [c.model_dump(mode="json") for c in cells]} for cells in answers]}
 
     @router.post(
         "/metrics/input-set-days",
@@ -1187,7 +1235,22 @@ def create_api_router() -> APIRouter:
     def metrics_input_set_days(request: InputSetCellsRequest):
         """The cells of ``/metrics/input-set-cells`` one station day at a time (same request and
         filters, no cross-day fold), oldest day first: a cell's trend is its rows across
-        the days."""
+        the days. ``input_set_codes`` is required, one to the trend limit
+        (``TESTERKIT_MEASUREMENTS_TREND_LIMIT``, 10 by default) entries (a 422 otherwise), so
+        the rows are at most that many input sets times the days of the window."""
+        limit = trend_limit()
+        count = len(request.input_set_codes or [])
+        if not 1 <= count <= limit:
+            return _request_not_valid_response(
+                RequestNotValidResponse.from_errors(
+                    [
+                        (
+                            ("input_set_codes",),
+                            f"a trend names 1 to {limit} input sets; this request names {count}",
+                        )
+                    ]
+                )
+            )
         with _measurements_query() as q:
             return {"data": [d.model_dump(mode="json") for d in q.input_set_days(request)]}
 
@@ -1258,7 +1321,7 @@ def create_api_router() -> APIRouter:
         (``{role, name}`` objects, role ``input`` or ``output``) adds those values of each row's
         vector to its ``inputs`` / ``outputs``. Give ``cell`` (a cells row as returned) instead
         of the separate filters to match every key field of that cell exactly, including its
-        attempt."""
+        attempt. ``input_set_codes`` is not accepted here: name one ``input_set_code``."""
         with _measurements_query() as q:
             try:
                 rows = q.input_set_values(request)

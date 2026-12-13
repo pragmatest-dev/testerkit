@@ -285,6 +285,17 @@ Return distinct values for ``column`` with their counts.
 Cardinality stats for the filter section's badge.
 <!-- GENERATED:query-api-classes:end -->
 
+## Chart limits on the HTTP routes
+
+The `MeasurementsQuery` methods return everything that matches. The HTTP routes behind the measurement chart bound their answers, and refuse a request past a bound with a 422 instead of answering part of it. Two settings, read at request time:
+
+| Setting | Default | Applies to |
+|---|---|---|
+| `TESTERKIT_MEASUREMENTS_CELL_LIMIT` | `5000` | `POST /api/metrics/input-set-cells` and each request of `POST /api/metrics/input-set-cells/batch`: the most cells one request may match. 5,000 is what a browser draws in about 0.14 s. |
+| `TESTERKIT_MEASUREMENTS_TREND_LIMIT` | `10` | `POST /api/metrics/input-set-days`: the most input sets (`input_set_codes`) one request may name. The route requires at least one, so a trend is bounded by this many input sets times the days of the window. |
+
+A value that is not a whole number of at least 1 is an error. The batch route takes `{"requests": [...]}`, each entry a cells request, and returns `{"data": [...]}` with one single-route response per request, in order. The drill-down route (`/api/metrics/input-set-values`) takes one `input_set_code` and rejects `input_set_codes`.
+
 ## When the Query API doesn't cover what you need
 
 The three classes above expose the methods the UI, HTTP routes, and `testerkit metrics` CLI use. If you hit a query the Query API doesn't have, the right move is to add the method to the class so every consumer benefits — not to drop to raw SQL inside your test code. File the gap; the surface is meant to grow.

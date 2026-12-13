@@ -52,6 +52,7 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import os
 import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -764,6 +765,14 @@ MEASUREMENT_COMBINATIONS_CATALOG_COLUMNS: tuple[tuple[str, str], ...] = (
     ("station_hostname", "STRING"),
 )
 
+STATION_DAYS_CATALOG_COLUMNS: tuple[tuple[str, str], ...] = (
+    ("uut_part_number", "STRING"),
+    ("station_hostname", "STRING"),
+    ("day", "DATE"),
+    ("station_utc_offset_minutes", "INTEGER"),
+    ("station_timezone", "STRING"),
+)
+
 
 def input_set_text_expr(inputs: str) -> str:
     """The canonical text of an input set: `inputs` (a nested list of input entries) as JSON.
@@ -931,6 +940,19 @@ def measurement_combinations_catalog_select(source_sql: str) -> str:
     """Distinct (measurement identity, part, station) — serves the part- and station-filtered
     measurement picker without scanning measurement rows (docs/48 D28). Count-free."""
     return measurement_combinations_catalog_over(mp.measurements_projection_select(source_sql))
+
+
+def station_days_catalog_select(source_sql: str) -> str:
+    """Distinct (part, station, station day, UTC offset, zone name) of the runs in `source_sql`
+    (one run's Parquet in the derive): the station days the day-axis label is worked out from
+    (docs/48 D28). The day is :func:`station_day_expr`, the cut every station-day read uses.
+    Count-free."""
+    day = station_day_expr("started_at", "station_utc_offset_minutes")
+    return (
+        f"SELECT DISTINCT uut_part_number, station_hostname, {day} AS day, "
+        "station_utc_offset_minutes, station_timezone "
+        f"FROM ({runs_select(source_sql)}) WHERE started_at IS NOT NULL"
+    )
 
 
 _IDENT_PATTERN = re.compile(r"^[A-Za-z0-9_.\-]+$")
@@ -1151,6 +1173,52 @@ class InputSetCellsRequest(BaseModel):
     include_retried: bool = False
 
 
+class InputSetCellsBatchRequest(BaseModel):
+    """Several cells requests in one call (`POST /metrics/input-set-cells/batch`): each entry is
+    exactly the single route's request, `input_set_codes` per entry."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    requests: list[InputSetCellsRequest]
+
+
+# The chart limits (docs/48 D26, D28 P3a). One home for both the local and the cloud route; the
+# settings are read at call time so a change takes effect without a restart.
+CELL_LIMIT_ENV = "TESTERKIT_MEASUREMENTS_CELL_LIMIT"
+# Past this many cells a chart asks to narrow instead of drawing a partial one. 5,000 is what a
+# browser draws in about 0.14 s (the P0 gate, 2026-11-19); more is slower than it is readable.
+CELL_LIMIT_DEFAULT = 5000
+TREND_LIMIT_ENV = "TESTERKIT_MEASUREMENTS_TREND_LIMIT"
+# A trend draws at most this many input sets (one line each). Ten stay readable, and it bounds
+# the per-day read to ten sets times the days of the window.
+TREND_LIMIT_DEFAULT = 10
+
+
+def _limit_setting(env: str, default: int) -> int:
+    raw = os.environ.get(env, "").strip()
+    if not raw:
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        value = 0
+    if value < 1:
+        raise ValueError(f"{env} must be a whole number of at least 1, got {raw!r}")
+    return value
+
+
+def cell_limit() -> int:
+    """The most cells one cells request may return: `TESTERKIT_MEASUREMENTS_CELL_LIMIT`, else
+    :data:`CELL_LIMIT_DEFAULT`."""
+    return _limit_setting(CELL_LIMIT_ENV, CELL_LIMIT_DEFAULT)
+
+
+def trend_limit() -> int:
+    """The most input sets one per-day (trend) request may name:
+    `TESTERKIT_MEASUREMENTS_TREND_LIMIT`, else :data:`TREND_LIMIT_DEFAULT`."""
+    return _limit_setting(TREND_LIMIT_ENV, TREND_LIMIT_DEFAULT)
+
+
 def _phase_in(column: str, phases: list[str], dialect: Dialect) -> str:
     return f"{column} IN ({', '.join(_string_literal(p, dialect) for p in phases)})"
 
@@ -1299,6 +1367,12 @@ class InputSetValuesRequest(InputSetCellsRequest):
     def filters_limit_set(self) -> bool:
         """Whether the request names a limit set (any of its three fields, null included)."""
         return bool(self.model_fields_set & {"limit_low", "limit_high", "limit_comparator"})
+
+    @model_validator(mode="after")
+    def _one_input_set_only(self) -> InputSetValuesRequest:
+        if self.input_set_codes is not None:
+            raise ValueError("input_set_codes is not a drill-down field; name one input_set_code")
+        return self
 
     @model_validator(mode="after")
     def _cell_replaces_the_separate_filters(self) -> InputSetValuesRequest:
@@ -2268,6 +2342,20 @@ class MeasurementCombinationsCatalogRow(BaseModel):
     station_hostname: str | None = None
 
 
+class StationDaysCatalogRow(BaseModel):
+    """One row of :data:`STATION_DAYS_CATALOG_COLUMNS`: a station day on which a part ran at a
+    station, with the UTC offset and zone name the runs recorded (both NULL for a run that
+    recorded none, which sits on its UTC day). Count-free."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    uut_part_number: str | None = None
+    station_hostname: str | None = None
+    day: date
+    station_utc_offset_minutes: int | None = None
+    station_timezone: str | None = None
+
+
 class MeasurementDaySummaryRow(BaseModel):
     """One row of :data:`MEASUREMENTS_DAY_SUMMARY_COLUMNS`: the statistics of one key (a
     measurement identity, input set, scope, outcome, attempt and limit set) on one station day."""
@@ -2413,7 +2501,7 @@ def _utc_offset_text(minutes: int) -> str:
     return f"UTC{sign}{hours:02d}:{rest:02d}"
 
 
-def station_day_label(rows: Sequence[StationTimeRow]) -> StationDayLabel:
+def station_day_label(rows: Sequence[StationTimeRow | StationDaysCatalogRow]) -> StationDayLabel:
     """The day label of a view whose runs are `rows`.
 
     With no run that has a recorded offset: `UTC day`. Otherwise the label describes the runs
@@ -2433,7 +2521,39 @@ def station_day_label(rows: Sequence[StationTimeRow]) -> StationDayLabel:
     return StationDayLabel(label=f"Day ({text})")
 
 
-def _station_time_text(recorded: Sequence[StationTimeRow]) -> str:
+def station_day_label_for_view(
+    days: Sequence[StationDaysCatalogRow],
+    *,
+    part: str | list[str] | None = None,
+    station: str | list[str] | None = None,
+    since: str | None = None,
+    until: str | None = None,
+) -> StationDayLabel:
+    """The day label of the station days in `days` (the station-days catalog) that fall in the
+    view: the same narrowing as the local read (`part` and `station` each a value or a list,
+    exact match, each narrowing when given and non-empty; `since` and `until`, `YYYY-MM-DD`,
+    inclusive, bound the station day), then :func:`station_day_label`."""
+    parts = _selected(part)
+    stations = _selected(station)
+    first = date.fromisoformat(since) if since is not None else None
+    last = date.fromisoformat(until) if until is not None else None
+    in_view = [
+        row
+        for row in days
+        if (not parts or row.uut_part_number in parts)
+        and (not stations or row.station_hostname in stations)
+        and (first is None or row.day >= first)
+        and (last is None or row.day <= last)
+    ]
+    return station_day_label(in_view)
+
+
+def _selected(selected: str | list[str] | None) -> set[str]:
+    values = [selected] if isinstance(selected, str) else (selected or [])
+    return {v for v in values if v}
+
+
+def _station_time_text(recorded: Sequence[StationTimeRow | StationDaysCatalogRow]) -> str:
     """The text inside the parentheses of the day label for runs that all have an offset."""
     names = {row.station_timezone for row in recorded if row.station_timezone}
     offsets = {row.station_utc_offset_minutes for row in recorded}
@@ -2469,6 +2589,7 @@ class CatalogDelta(BaseModel):
     inputs_measurements: list[InputsMeasurementsCatalogRow]
     input_sets: list[InputSetsCatalogRow]
     measurement_combinations: list[MeasurementCombinationsCatalogRow]
+    station_days: list[StationDaysCatalogRow]
 
 
 class RunDetail(BaseModel):
@@ -2728,6 +2849,7 @@ def derive_run(source: pa.Table | str | Path, *, file_path: str | None = None) -
                 measurement_combinations_catalog_over(summary_rows),
                 MeasurementCombinationsCatalogRow,
             ),
+            station_days=_rows(con, station_days_catalog_select(src), StationDaysCatalogRow),
         )
         return DerivedRun(
             run=run_rows[0],
@@ -2878,6 +3000,12 @@ READ_MODELS: dict[str, ReadModelSpec] = {
         name="measurement_combinations_catalog",
         builder=measurement_combinations_catalog_select,
         columns=MEASUREMENT_COMBINATIONS_CATALOG_COLUMNS,
+        mapping_version="1",
+    ),
+    "station_days_catalog": ReadModelSpec(
+        name="station_days_catalog",
+        builder=station_days_catalog_select,
+        columns=STATION_DAYS_CATALOG_COLUMNS,
         mapping_version="1",
     ),
     "measurements_catalog": ReadModelSpec(
