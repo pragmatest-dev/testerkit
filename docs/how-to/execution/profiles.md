@@ -145,8 +145,8 @@ Mock instruments are decided by, in order: `--mock-instruments` /
 `--auto-confirm`, `TESTERKIT_AUTO_CONFIRM`, then the profile's `auto_confirm`.
 
 A run an AI agent starts through the MCP `testerkit_run` tool (or an HTTP call declaring
-`started_by: "agent"`) with real instruments is refused if auto-confirm is on from any of
-these three, the profile's `auto_confirm` included. Mock instruments lift the refusal.
+`started_by: "agent"`) with real instruments is refused if auto-confirm is on from any source: `--auto-confirm` (the request's `auto_confirm`, or in pytest's `addopts` / `PYTEST_ADDOPTS`),
+`TESTERKIT_AUTO_CONFIRM`, or the profile's `auto_confirm` (the profile named by the request, `addopts`, `TESTERKIT_TEST_PROFILE` or `default_profile`). Mock instruments lift the refusal.
 Launches a person starts are unchanged. An agent that runs the command line from its own
 shell is not covered; the AI host's permission rules govern that.
 

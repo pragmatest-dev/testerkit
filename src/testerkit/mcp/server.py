@@ -483,7 +483,7 @@ def create_mcp_server() -> FastMCP:
 
         The user approves every call of this tool before it runs. The approval shows the
         run's content, which is these arguments: `test_path` (what runs), `sequence` and
-        `test_profile` (which steps and their overrides apply) and `mock_instruments`
+        `test_profile` (the names of the sequence and profile that apply) and `mock_instruments`
         (simulated or real hardware). Set them explicitly so the user sees what will run.
 
         Poll `testerkit_run_status` for progress; read results with `testerkit_runs`.

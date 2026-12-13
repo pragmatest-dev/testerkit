@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import os
+import shlex
 import time
 import uuid
 from collections.abc import AsyncIterator
@@ -12,6 +13,7 @@ from pathlib import Path
 from typing import Final, Literal
 
 import pytest
+from _pytest.config.findpaths import determine_setup
 
 from testerkit.api.models import ActiveRun, LaunchRequest, RunStatus
 from testerkit.api.responses import RunLaunchResponse
@@ -26,6 +28,7 @@ from testerkit.execution.profiles import (
 )
 from testerkit.models.data_options import resolve_orphan_timeout
 from testerkit.models.names_and_units import find_project_root
+from testerkit.models.project import ProjectConfig
 from testerkit.prompts.core import TESTERKIT_AUTO_CONFIRM, auto_confirm_active
 from testerkit.store import load_project_config
 
@@ -40,7 +43,7 @@ def served_project_root() -> Path:
     return find_project_root(Path.cwd()) or Path.cwd()
 
 
-def _check_inputs(request: LaunchRequest, project_root: Path) -> None:
+def _check_inputs(request: LaunchRequest, project: ProjectConfig) -> None:
     """Refuse an ``inputs`` name the project does not declare under ``required_inputs``.
 
     Raises:
@@ -48,7 +51,7 @@ def _check_inputs(request: LaunchRequest, project_root: Path) -> None:
     """
     if not request.inputs:
         return
-    declared = load_project_config(project_root).required_inputs
+    declared = project.required_inputs
     for name in request.inputs:
         if name not in declared:
             raise ConfigError(
@@ -62,43 +65,101 @@ def _check_inputs(request: LaunchRequest, project_root: Path) -> None:
             )
 
 
-def _check_agent_launch(request: LaunchRequest, project_root: Path) -> None:
+def _check_test_path(request: LaunchRequest) -> None:
+    """Refuse a ``test_path`` that pytest would read as an option.
+
+    Raises:
+        ConfigError: the target starts with ``-``.
+    """
+    if request.test_path and request.test_path.startswith("-"):
+        raise ConfigError(
+            field="test_path",
+            problem=f"{request.test_path!r} starts with '-' and would be read as a pytest option",
+            fix="give a test folder, file or node id; options are set by the launch's own fields",
+        )
+
+
+def _pytest_addopts(project_root: Path) -> list[str]:
+    """The options pytest adds before the command line: its ini ``addopts`` (found by pytest's
+    own ini resolution from *project_root*), then an inherited ``PYTEST_ADDOPTS``."""
+    _, _, inicfg, _ = determine_setup(
+        inifile=None,
+        override_ini=None,
+        args=[],
+        rootdir_cmd_arg=None,
+        invocation_dir=project_root,
+    )
+    ini = inicfg.get("addopts", "")
+    ini = getattr(ini, "value", ini)  # pytest 9 wraps each ini value; 8 gives it bare
+    tokens = list(ini) if isinstance(ini, list | tuple) else shlex.split(str(ini))
+    return [*tokens, *shlex.split(os.environ.get("PYTEST_ADDOPTS", ""))]
+
+
+def _addopt_value(options: list[str], flag: str) -> str | None:
+    """The last value *flag* is given in *options* (``--flag value`` or ``--flag=value``)."""
+    value = None
+    for i, token in enumerate(options):
+        if token.startswith(f"{flag}="):
+            value = token.split("=", 1)[1]
+        elif token == flag and i + 1 < len(options):
+            value = options[i + 1]
+    return value
+
+
+def _check_agent_launch(request: LaunchRequest, project: ProjectConfig, project_root: Path) -> None:
     """Refuse auto-confirm on an agent-started launch with real instruments (E5).
 
-    People keep auto-confirm on real hardware; an agent does not get it from any source: the
-    request's ``auto_confirm``, an inherited ``TESTERKIT_AUTO_CONFIRM``, or the profile's
-    ``auto_confirm``. Mock instruments lift the refusal.
+    People keep auto-confirm on real hardware; an agent does not get it from any source the run
+    reads: the request's ``auto_confirm``, an inherited ``TESTERKIT_AUTO_CONFIRM``, the pytest
+    ``addopts`` (ini or ``PYTEST_ADDOPTS``) and the profile's ``auto_confirm``. The profile is the
+    one the run will use: the request's, else ``addopts``', else the inherited
+    ``TESTERKIT_TEST_PROFILE``, else ``default_profile``. Mock instruments lift the refusal.
 
     Raises:
         ConfigError: an agent-started launch with real instruments turns auto-confirm on.
     """
     if request.started_by != "agent":
         return
-    project = load_project_config(project_root)
-    profile_name = resolve_default_profile(request.test_profile, request.no_test_profile, project)
-    profile = project.profiles.get(profile_name) if profile_name else None
-    mocked = (
-        request.mock_instruments
-        if request.mock_instruments is not None
-        else mock_instruments_default(profile, project)
+    addopts = _pytest_addopts(project_root)
+    profile_name = resolve_default_profile(
+        request.test_profile
+        or _addopt_value(addopts, "--test-profile")
+        or os.environ.get("TESTERKIT_TEST_PROFILE"),
+        request.no_test_profile or "--no-test-profile" in addopts,
+        project,
     )
+    profile = project.profiles.get(profile_name) if profile_name else None
+    if request.mock_instruments is not None:
+        mocked = request.mock_instruments
+    else:
+        flags = [t for t in addopts if t in ("--mock-instruments", "--no-mock-instruments")]
+        mocked = (
+            flags[-1] == "--mock-instruments"
+            if flags
+            else mock_instruments_default(profile, project)
+        )
     if mocked:
         return
+    unmock = "pass mock_instruments=true"
+    ask = "ask a person to start the run"
     if request.auto_confirm:
         source = "the request's `auto_confirm`"
+        fix = f"leave `auto_confirm` out, {unmock}, or {ask}"
     elif auto_confirm_active():
         source = f"the `{TESTERKIT_AUTO_CONFIRM}` environment variable"
+        fix = f"unset `{TESTERKIT_AUTO_CONFIRM}` where the server runs, {unmock}, or {ask}"
+    elif "--auto-confirm" in addopts:
+        source = "`--auto-confirm` in pytest's `addopts` or `PYTEST_ADDOPTS`"
+        fix = f"remove it from `addopts` / `PYTEST_ADDOPTS`, {unmock}, or {ask}"
     elif profile is not None and profile.auto_confirm:
         source = f"the profile's `auto_confirm` (profile {profile_name!r})"
+        fix = f"choose a profile without `auto_confirm` (or `no_test_profile`), {unmock}, or {ask}"
     else:
         return
     raise ConfigError(
         field="auto_confirm",
         problem=f"an agent-started run with real instruments cannot auto-confirm ({source})",
-        fix=(
-            "ask the user to answer the run's prompts (testerkit_dialogs), launch with "
-            "mock_instruments=true, or have a person start the run"
-        ),
+        fix=fix,
     )
 
 
@@ -174,8 +235,10 @@ class TestRunner:
             raise NotADirectoryError(f"Project folder '{project_root}' does not exist")
         data_dir = self.data_dir or project_data_dir(project_root)
         run_id = str(uuid.uuid4())
-        _check_inputs(request, project_root)
-        _check_agent_launch(request, project_root)
+        project = load_project_config(project_root)
+        _check_test_path(request)
+        _check_inputs(request, project)
+        _check_agent_launch(request, project, project_root)
         run_info = RunInfo(
             run_id=run_id,
             request=request,

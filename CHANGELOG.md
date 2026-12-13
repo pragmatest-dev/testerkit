@@ -12,6 +12,10 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- **Breaking:** the MCP `testerkit_run` tool requires `mock_instruments`; a caller that omits it is refused. The HTTP `POST /api/runs` body keeps it optional.
+- The development phase alone no longer allows an agent's answer to a prompt; the run takes agent answers only with mock instruments.
+- An agent-started launch (MCP `testerkit_run`, or HTTP with `started_by: "agent"`) with real instruments is refused if auto-confirm is on from the request, `TESTERKIT_AUTO_CONFIRM`, pytest `addopts` / `PYTEST_ADDOPTS`, or the profile.
+- `test_path` refuses a target that starts with `-` (it would be read as a pytest option).
 - `sequence_id` joins the measurement summary key, in the scope group right after `test_phase`
   (scope = `uut_part_number`, `station_hostname`, `test_phase`, `sequence_id`). Runs of different sequences at the same step path now fall in separate
   cells and fold separately; a run with no sequence keys on NULL. The input-set cells, days and

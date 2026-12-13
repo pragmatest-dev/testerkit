@@ -34,6 +34,8 @@ def launched(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, ...]]:
     monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
     monkeypatch.delenv("TESTERKIT_AUTO_CONFIRM", raising=False)
     monkeypatch.delenv("TESTERKIT_MOCK_INSTRUMENTS", raising=False)
+    monkeypatch.delenv("TESTERKIT_TEST_PROFILE", raising=False)
+    monkeypatch.delenv("PYTEST_ADDOPTS", raising=False)
     return commands
 
 
@@ -119,8 +121,109 @@ def test_an_operator_keeps_auto_confirm_on_real_hardware(
 def test_the_mcp_launch_declares_the_agent(tmp_path: Path, launched: list[tuple[str, ...]]) -> None:
     from testerkit.mcp.tools import run_tool
 
-    result = asyncio.run(run_tool(str(_project(tmp_path)), {"auto_confirm": True}))
-    assert "auto_confirm" in str(result) and "run_id" not in result
+    result = asyncio.run(
+        run_tool(str(_project(tmp_path)), {"auto_confirm": True, "mock_instruments": False})
+    )
+    assert launched == []
+    assert "run_id" not in result
+    assert "an agent-started run with real instruments cannot auto-confirm" in str(result)
+
+
+def test_a_mocking_profile_with_auto_confirm_is_refused_when_the_request_says_real(
+    tmp_path: Path, launched: list[tuple[str, ...]]
+) -> None:
+    with pytest.raises(ConfigError, match="profile's `auto_confirm`"):
+        _start(
+            _project(tmp_path, profile_auto_confirm=True, mock=True),
+            started_by="agent",
+            mock_instruments=False,
+        )
+    assert launched == []
+
+
+@pytest.mark.parametrize("value", ["0", "false"])
+def test_a_disabled_auto_confirm_env_is_not_refused(
+    tmp_path: Path, launched: list[tuple[str, ...]], monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    monkeypatch.setenv("TESTERKIT_AUTO_CONFIRM", value)
+    _start(_project(tmp_path), started_by="agent")
+    assert launched
+
+
+def test_the_mock_env_lifts_the_refusal_over_http(
+    tmp_path: Path, launched: list[tuple[str, ...]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TESTERKIT_MOCK_INSTRUMENTS", "1")
+    _start(_project(tmp_path, profile_auto_confirm=True), started_by="agent")
+    assert launched
+
+
+@pytest.mark.parametrize(
+    "target", ["--auto-confirm", "--test-profile=bench", "--override-ini=addopts=x", "-pfoo"]
+)
+def test_a_test_path_that_looks_like_an_option_is_refused(
+    tmp_path: Path, launched: list[tuple[str, ...]], target: str
+) -> None:
+    with pytest.raises(ConfigError, match="would be read as a pytest option"):
+        _start(_project(tmp_path), started_by="agent", test_path=target)
+    assert launched == []
+
+
+def test_a_test_path_is_otherwise_unchanged(
+    tmp_path: Path, launched: list[tuple[str, ...]]
+) -> None:
+    _start(_project(tmp_path), test_path="tests/test_a.py::test_x")
+    assert "tests/test_a.py::test_x" in launched[0]
+
+
+def test_the_inherited_test_profile_env_is_the_profile_the_run_uses(
+    tmp_path: Path, launched: list[tuple[str, ...]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project(tmp_path)
+    (project / "profiles").mkdir()
+    (project / "profiles" / "bench.yaml").write_text("auto_confirm: true\n")
+    monkeypatch.setenv("TESTERKIT_TEST_PROFILE", "bench")
+    with pytest.raises(ConfigError, match="profile 'bench'"):
+        _start(project, started_by="agent")
+    assert launched == []
+
+
+@pytest.mark.parametrize("where", ["ini", "env"])
+def test_addopts_auto_confirm_is_refused(
+    tmp_path: Path,
+    launched: list[tuple[str, ...]],
+    monkeypatch: pytest.MonkeyPatch,
+    where: str,
+) -> None:
+    project = _project(tmp_path)
+    if where == "ini":
+        (project / "pytest.ini").write_text("[pytest]\naddopts = -q --auto-confirm\n")
+    else:
+        monkeypatch.setenv("PYTEST_ADDOPTS", "--auto-confirm")
+    with pytest.raises(ConfigError, match="addopts"):
+        _start(project, started_by="agent")
+    assert launched == []
+
+
+def test_addopts_test_profile_selects_the_profile_checked(
+    tmp_path: Path, launched: list[tuple[str, ...]]
+) -> None:
+    project = _project(tmp_path)
+    (project / "profiles").mkdir()
+    (project / "profiles" / "bench.yaml").write_text("auto_confirm: true\n")
+    (project / "pytest.ini").write_text("[pytest]\naddopts = --test-profile=bench\n")
+    with pytest.raises(ConfigError, match="profile 'bench'"):
+        _start(project, started_by="agent")
+    assert launched == []
+
+
+def test_addopts_mock_flag_lifts_the_refusal_when_the_request_is_silent(
+    tmp_path: Path, launched: list[tuple[str, ...]]
+) -> None:
+    project = _project(tmp_path, profile_auto_confirm=True)
+    (project / "pytest.ini").write_text("[pytest]\naddopts = --mock-instruments\n")
+    _start(project, started_by="agent")
+    assert launched
 
 
 # -- E4: the approval of an agent-started run ----------------------------------------------

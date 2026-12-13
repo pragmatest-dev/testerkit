@@ -112,7 +112,7 @@ you're asking for. Reach for:
 - `testerkit_discover` — Discover instruments on VISA / NI / Serial / LXI buses
 - `testerkit_match` — Check whether a station can test a part
 - `testerkit_run` / `testerkit_run_status` — Start a run (returns `{run_id, status}` at once) and poll its progress
-- `testerkit_dialogs` — The project's open operator questions (list / get / respond). Relay each question to the user and respond with their answer; send `answered_by="agent"` only for an answer you chose yourself, accepted by the run only in the development phase or with mock instruments
+- `testerkit_dialogs` — The project's open operator questions (list / get / respond). Relay each question to the user and respond with their answer; send `answered_by="agent"` only for an answer you chose yourself, accepted by the run only with mock instruments
 - `testerkit_runs` / `testerkit_steps` / `testerkit_metrics` — Runs and steps tables; yield / pareto / ppk / trend / retest / time-loss analytics
 - `testerkit_events` / `testerkit_sessions` / `testerkit_channels` / `testerkit_files` — Event log, sessions, channel data, and FileStore artifacts
 

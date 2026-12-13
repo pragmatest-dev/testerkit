@@ -556,14 +556,21 @@ def test_the_development_phase_alone_does_not_allow_an_agent_answer(
     (project.path / "test_x.py").write_text(
         _HEADER
         + "\ndef test_asks(context):\n"
-        + "    answer, config = number('Read lux')\n"
-        + "    record_answer('lux', config, answer, output=True)\n"
+        + "    answer, _ = number('Read lux')\n"
+        + "    assert answer == 9\n"
     )
     run = _Run(project, *_args("development", "--no-mock-instruments"))
     try:
         dialog = _open_question(session, "Read lux")
         assert dialog.agent_answers_allowed is False
-        offer_answer(EventStore.get_shared(), dialog, DialogAnswer(value="7"))
+        ack = dialogs_tool(
+            "respond", str(dialog.id), answer=DialogRespondRequest(value="7", answered_by="agent")
+        )
+        assert ack == {"status": "offered"}
+        _events(session, "dialog.answer_offered", want=1)
+        offer_answer(EventStore.get_shared(), dialog, DialogAnswer(value="9"))
         run.finish().assert_outcomes(passed=1)
     finally:
         run.kill()
+    (responded,) = _events(session, "dialog.responded")
+    assert responded["value"] == "9.0", "the agent's refused 7 was never taken"
