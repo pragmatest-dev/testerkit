@@ -233,6 +233,7 @@ def launch_page(part: str = "", station: str = "", test_profile: str = "", mock:
             test_profile=form["test_profile"] or None,
             operator_id=form["operator"] or None,
             mock_instruments=form["mock"],
+            started_by="operator",
             inputs={k: v for k, v in input_values.items() if v} or None,
         )
         try:

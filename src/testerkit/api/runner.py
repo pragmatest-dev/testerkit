@@ -19,9 +19,14 @@ from testerkit.api.run_status import status_of_run
 from testerkit.config_errors import ConfigError
 from testerkit.data._flight_errors import FlightQueryError
 from testerkit.data.data_dir import project_data_dir
-from testerkit.execution.profiles import required_input_key_to_cli_flag
+from testerkit.execution.profiles import (
+    mock_instruments_default,
+    required_input_key_to_cli_flag,
+    resolve_default_profile,
+)
 from testerkit.models.data_options import resolve_orphan_timeout
 from testerkit.models.names_and_units import find_project_root
+from testerkit.prompts.core import TESTERKIT_AUTO_CONFIRM, auto_confirm_active
 from testerkit.store import load_project_config
 
 logger = logging.getLogger(__name__)
@@ -55,6 +60,46 @@ def _check_inputs(request: LaunchRequest, project_root: Path) -> None:
                     else "declare it under `required_inputs:` in testerkit.yaml"
                 ),
             )
+
+
+def _check_agent_launch(request: LaunchRequest, project_root: Path) -> None:
+    """Refuse auto-confirm on an agent-started launch with real instruments (E5).
+
+    People keep auto-confirm on real hardware; an agent does not get it from any source: the
+    request's ``auto_confirm``, an inherited ``TESTERKIT_AUTO_CONFIRM``, or the profile's
+    ``auto_confirm``. Mock instruments lift the refusal.
+
+    Raises:
+        ConfigError: an agent-started launch with real instruments turns auto-confirm on.
+    """
+    if request.started_by != "agent":
+        return
+    project = load_project_config(project_root)
+    profile_name = resolve_default_profile(request.test_profile, request.no_test_profile, project)
+    profile = project.profiles.get(profile_name) if profile_name else None
+    mocked = (
+        request.mock_instruments
+        if request.mock_instruments is not None
+        else mock_instruments_default(profile, project)
+    )
+    if mocked:
+        return
+    if request.auto_confirm:
+        source = "the request's `auto_confirm`"
+    elif auto_confirm_active():
+        source = f"the `{TESTERKIT_AUTO_CONFIRM}` environment variable"
+    elif profile is not None and profile.auto_confirm:
+        source = f"the profile's `auto_confirm` (profile {profile_name!r})"
+    else:
+        return
+    raise ConfigError(
+        field="auto_confirm",
+        problem=f"an agent-started run with real instruments cannot auto-confirm ({source})",
+        fix=(
+            "ask the user to answer the run's prompts (testerkit_dialogs), launch with "
+            "mock_instruments=true, or have a person start the run"
+        ),
+    )
 
 
 def _launch_ended_message(returncode: int | None) -> str:
@@ -130,6 +175,7 @@ class TestRunner:
         data_dir = self.data_dir or project_data_dir(project_root)
         run_id = str(uuid.uuid4())
         _check_inputs(request, project_root)
+        _check_agent_launch(request, project_root)
         run_info = RunInfo(
             run_id=run_id,
             request=request,

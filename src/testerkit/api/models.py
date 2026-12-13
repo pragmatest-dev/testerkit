@@ -34,6 +34,9 @@ class LaunchRequest(BaseModel):
     operator_id: str | None = None  # --operator
     mock_instruments: bool | None = None  # true/false: --mock-instruments / --no-...; none: neither
     auto_confirm: bool = False  # --auto-confirm
+    # Who is launching, as the caller declares it (not stored). An `agent` launch with real
+    # instruments is refused auto-confirm from every source (E5).
+    started_by: Literal["operator", "agent"] = "operator"
     # input name -> value for the project's `required_inputs:`; each is the value of the
     # CLI's per-input flag (`--<name>`). A value given here is not asked.
     inputs: dict[str, str] | None = None

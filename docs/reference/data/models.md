@@ -1349,6 +1349,7 @@ Request to launch a test run.
 | `operator_id` | `str \| None` | `None` |
 | `mock_instruments` | `bool \| None` | `None` |
 | `auto_confirm` | `bool` | `False` |
+| `started_by` | `Literal['operator', 'agent']` | `'operator'` |
 | `inputs` | `dict[str, str] \| None` | `None` |
 
 #### `RunStatus`

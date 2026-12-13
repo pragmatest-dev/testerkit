@@ -380,6 +380,9 @@ def _mcp_launch(
 def test_the_mcp_run_tool_takes_the_launch_fields_and_runs_in_the_project(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
+    monkeypatch.delenv(
+        "TESTERKIT_AUTO_CONFIRM", raising=False
+    )  # the suite's switch; an agent launch is refused it
     (tmp_path / "testerkit.yaml").write_text("name: demo\n")
     answer, argv, env, kwargs = _mcp_launch(
         monkeypatch, tmp_path, sequence="buck", uut_serial_number="SN1"
@@ -433,13 +436,17 @@ def test_the_mcp_run_tool_takes_every_launch_field() -> None:
             return listed["testerkit_run"].inputSchema
 
     properties = set(asyncio.run(schema())["properties"])
-    assert properties - {"project"} == set(LaunchRequest.model_fields)
+    # `started_by` is not an argument: the tool always declares `agent` (E5).
+    assert properties - {"project"} == set(LaunchRequest.model_fields) - {"started_by"}
     assert "test" not in properties
 
 
 def test_the_mcp_run_tool_answers_at_once_and_status_reports_the_run(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
+    monkeypatch.delenv(
+        "TESTERKIT_AUTO_CONFIRM", raising=False
+    )  # the suite's switch; an agent launch is refused it
     (tmp_path / "testerkit.yaml").write_text("name: demo\n")
     runner = TestRunner()
     monkeypatch.setattr(tools, "get_runner", lambda: runner)

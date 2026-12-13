@@ -95,8 +95,8 @@ A run you start with the `testerkit_run` MCP tool asks its questions of you, the
 (`action="list"`) between `testerkit_run_status` checks, relay each question to the user,
 and `respond` with their answer (leave `answered_by` at its default; it is recorded as
 the operator's). A respond is an offer: the run takes the first valid one. Send
-`answered_by="agent"` only for an answer you chose yourself: a run accepts it only in the
-development phase or with mock instruments (`agent_answers_allowed` on the question),
+`answered_by="agent"` only for an answer you chose yourself: a run accepts it only with
+mock instruments (`agent_answers_allowed` on the question),
 else it ignores it and the question stays open. Give a `required_inputs:` value up front with `testerkit_run`'s
 `inputs`.
 

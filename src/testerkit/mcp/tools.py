@@ -1195,10 +1195,11 @@ async def run_tool(project: str, fields: dict[str, Any]) -> dict[str, Any]:
 
     Args:
         project: Project root path
-        fields: The launch fields (``LaunchRequest``); a field left out is not sent
+        fields: The launch fields (``LaunchRequest``); a field left out is not sent. The launch is
+            always declared ``started_by="agent"``
     """
     try:
-        request = LaunchRequest(**fields)
+        request = LaunchRequest(**{**fields, "started_by": "agent"})
     except ValidationError as exc:
         return _request_not_valid(exc)
     try:

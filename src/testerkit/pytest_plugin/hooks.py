@@ -435,10 +435,11 @@ def _restore_env(name: str, value: str | None) -> None:
 
 
 def _agent_answers_allowed(config: pytest.Config) -> bool:
-    """Whether an agent may answer this run's prompts itself: the run is in the development
-    phase or uses mock instruments (Y218 (86)). A phase that cannot be resolved allows none."""
+    """Whether an agent may answer this run's prompts itself: the run uses mock instruments
+    (E5, amending Y218 (86): the development phase alone no longer allows it). A run whose
+    configuration cannot be resolved allows none."""
     try:
-        return current_test_phase(config) == "development" or mocks_active(config)
+        return mocks_active(config)
     except ConfigError:
         return False
 
@@ -449,8 +450,8 @@ def pytest_configure(config):
     config.stash[_PROJECT_ROOT_TOKEN] = set_project_root(
         find_project_root(config.rootpath) or find_project_root(Path(config.invocation_params.dir))
     )
-    # The run's prompts are relayed on the event log: an agent may answer one itself only in
-    # the development phase or with mock instruments (Y218 (86)).
+    # The run's prompts are relayed on the event log: an agent may answer one itself only with
+    # mock instruments (E5).
     config.stash[_AGENT_ANSWERS_TOKEN] = set_agent_answers_allowed(
         lambda: _agent_answers_allowed(config)
     )

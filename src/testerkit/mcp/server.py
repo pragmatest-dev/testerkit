@@ -238,7 +238,7 @@ Do NOT guess field names — if the schema doesn't have it, don't use it.
   run and returns `{{run_id, status}}`; poll `testerkit_run_status(run_id=...)`
 - `testerkit_dialogs(action="list"|"get"|"respond")` — The operator questions a running run
   waits on: relay each to the user and respond with their answer (`answered_by="agent"` only
-  for an answer you chose yourself, accepted in development or with mocks)
+  for an answer you chose yourself, accepted only with mock instruments)
 - `testerkit_project(action="lookup_enum", id="FRES")` — Resolve datasheet abbreviation
 - `testerkit_project(action="enum_reference")` — Full enum abbreviation table
 - `testerkit_open(type="part|station|run", id="...")` — Get UI URL
@@ -507,7 +507,8 @@ def create_mcp_server() -> FastMCP:
             mock_instruments: true or false passes `--mock-instruments` or
                 `--no-mock-instruments`; left out, the run decides as `pytest` does
                 (environment variable, profile, `testerkit.yaml`, else off)
-            auto_confirm: Answer operator prompts automatically (`--auto-confirm`)
+            auto_confirm: Answer operator prompts automatically (`--auto-confirm`); refused
+                on a run with real instruments (use `mock_instruments=true`)
             inputs: Values for the project's `required_inputs:`, name to value (each is the
                 value of that input's `--<name>` flag); a value given is not asked
 
@@ -597,8 +598,8 @@ def create_mcp_server() -> FastMCP:
 
         Who answers: ask the user and respond with their answer, leaving `answered_by` as
         `operator` (it is recorded as the operator's). Send `answered_by="agent"` only when
-        you chose the answer yourself; the run takes it only in the development phase or
-        with mock instruments (`agent_answers_allowed`); otherwise the offer is left
+        you chose the answer yourself; the run takes it only with mock instruments
+        (`agent_answers_allowed`); otherwise the offer is left
         unmatched and the question stays open for the user.
 
         Args:

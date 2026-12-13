@@ -139,6 +139,10 @@ Starts a pytest run in the project and returns at once. `project` is required. E
 
 `inputs` is a name-to-value map for the project's `required_inputs:`, the same values the CLI takes as `--<name>` flags. A value given is not asked; a missing one is still asked, as a prompt the agent relays. A name the project does not declare is refused before the run starts.
 
+`testerkit_run` always declares the launch as agent-started (`started_by="agent"` on the HTTP body; there is no argument for it). An agent-started run with real instruments cannot turn auto-confirm on from any source: the `auto_confirm` argument, an inherited `TESTERKIT_AUTO_CONFIRM`, or the profile's `auto_confirm`. The launch is refused before it starts, with an error naming the source; relay the run's prompts to the user, or launch with `mock_instruments=true`. A person keeps auto-confirm on real hardware as before.
+
+**Limit.** An agent with a shell can run `pytest` or `testerkit` directly and bypass this check. Only the AI host's own permission rules govern what an agent runs in a shell.
+
 `mock_instruments` set to true or false passes `--mock-instruments` or `--no-mock-instruments`. Left out, the run decides as `pytest` does: the environment variable, then the profile, then `testerkit.yaml`, else off.
 
 ```python
@@ -204,7 +208,7 @@ A question carries `type` (`confirm`, `choice`, `input`), `message`, `step_name`
 
 `respond` offers the answer; it does not say the run took it. The asking run takes the first valid offer, so list again to see whether the question closed.
 
-The agent asks you and responds with your answer, leaving `answered_by` at its default `operator`; that answer is recorded as yours. `answered_by="agent"` is for an answer the agent chose itself. A run accepts it only in the development phase or with mock instruments; otherwise the run ignores it and the question stays open.
+The agent asks you and responds with your answer, leaving `answered_by` at its default `operator`; that answer is recorded as yours. `answered_by="agent"` is for an answer the agent chose itself. A run accepts it only with mock instruments (the development phase alone is not enough); on real instruments the run ignores it and the question stays open.
 
 ### Reading a measurement by test condition
 
