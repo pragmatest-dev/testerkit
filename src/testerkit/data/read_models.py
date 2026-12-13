@@ -1131,7 +1131,9 @@ class InputSetCellsRequest(BaseModel):
     `until` are the stations' local dates, not converted), optionally
     narrowed to a part, station, a list of phases (a cell folded across phases drills down
     with exactly those phases; an empty list or none is every phase) and a sequence. Final
-    attempts only unless `include_retried`."""
+    attempts only unless `include_retried`. `input_set_codes` keeps only those input sets (their
+    `input_set_code`) in the cells and in the day rows; none or an empty list is every input
+    set."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -1145,6 +1147,7 @@ class InputSetCellsRequest(BaseModel):
     station_hostname: str | None = None
     test_phase: list[str] | None = None
     sequence_id: str | None = None
+    input_set_codes: list[str] | None = None
     include_retried: bool = False
 
 
@@ -1199,8 +1202,11 @@ def local_measurement_combinations_select(
     )
 
 
-def _cells_source(request: InputSetCellsRequest, source_table: str, dialect: Dialect) -> str:
-    """The day rows of `source_table` that `request` names, as a parenthesized subquery."""
+def _cells_source(
+    request: InputSetCellsRequest, source_table: str, dialect: Dialect, org_id: str | None = None
+) -> str:
+    """The day rows of `source_table` that `request` names (and, given `org_id`, that one
+    org's), as a parenthesized subquery."""
     table = _table_ref(source_table, dialect, what="source_table")
     where = [
         f"step_path = {_string_literal(request.step_path, dialect)}",
@@ -1209,6 +1215,8 @@ def _cells_source(request: InputSetCellsRequest, source_table: str, dialect: Dia
         f"uut_pin IS NOT DISTINCT FROM {_nullable_literal(request.uut_pin, dialect)}",
         f"day >= {_date_literal(request.since)}",
     ]
+    if org_id is not None:
+        where.append(f"org_id = {_string_literal(org_id, dialect)}")
     if request.until is not None:
         where.append(f"day <= {_date_literal(request.until)}")
     for column in ("uut_part_number", "station_hostname"):
@@ -1219,29 +1227,44 @@ def _cells_source(request: InputSetCellsRequest, source_table: str, dialect: Dia
         where.append(_phase_in("test_phase", request.test_phase, dialect))
     if request.sequence_id is not None:
         where.append(f"sequence_id = {_string_literal(request.sequence_id, dialect)}")
+    if request.input_set_codes:
+        codes = ", ".join(_string_literal(code, dialect) for code in request.input_set_codes)
+        where.append(f"input_set_code IN ({codes})")
     if not request.include_retried:
         where.append("attempt = 'final'")
     return f"(SELECT * FROM {table} WHERE {' AND '.join(where)})"
 
 
 def input_set_cells_select(
-    request: InputSetCellsRequest, source_table: str, *, dialect: Dialect = "duckdb"
+    request: InputSetCellsRequest,
+    source_table: str,
+    *,
+    dialect: Dialect = "duckdb",
+    org_id: str | None = None,
 ) -> str:
     """The cell query: `source_table` (day rows: the local `measurements_day_summary` view, or
     the cloud day table) filtered by `request` and folded across days into one row per cell.
-    Values are literals, so the date filter prunes a day-partitioned table."""
-    return measurements_cells_fold_select(_cells_source(request, source_table, dialect), dialect)
+    Values are literals, so the date filter prunes a day-partitioned table. `org_id` (the
+    multi-tenant cloud day table) adds `org_id = '…'` to the filters; none (local) leaves the
+    SQL as it was."""
+    return measurements_cells_fold_select(
+        _cells_source(request, source_table, dialect, org_id), dialect
+    )
 
 
 def input_set_days_select(
-    request: InputSetCellsRequest, source_table: str, *, dialect: Dialect = "duckdb"
+    request: InputSetCellsRequest,
+    source_table: str,
+    *,
+    dialect: Dialect = "duckdb",
+    org_id: str | None = None,
 ) -> str:
     """The per-day query: the day rows `input_set_cells_select` folds, unfolded, ordered by
-    day (the same filters as the cells query)."""
+    day (the same filters as the cells query, `org_id` included)."""
     order = "day, input_set_code, uut_part_number, station_hostname, test_phase, sequence_id"
     order += ", attempt"
     order += ", measurement_outcome, limit_low, limit_high, limit_comparator"
-    return f"SELECT * FROM {_cells_source(request, source_table, dialect)} ORDER BY {order}"
+    return f"SELECT * FROM {_cells_source(request, source_table, dialect, org_id)} ORDER BY {order}"
 
 
 class InputSetValuesRequest(InputSetCellsRequest):

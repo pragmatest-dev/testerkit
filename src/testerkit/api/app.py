@@ -1173,7 +1173,7 @@ def create_api_router() -> APIRouter:
         unless ``include_retried``): one row per input set, scope, outcome, attempt and limit
         set, from the local measurements day summary. A station day is the local calendar date
         at the station that ran it; ``since`` and ``until`` are those dates, passed through
-        unconverted."""
+        unconverted. ``input_set_codes`` keeps only those input sets."""
         with _measurements_query() as q:
             return {
                 "data": [c.model_dump(mode="json") for c in q.input_set_cells(request)],

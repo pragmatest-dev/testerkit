@@ -1811,6 +1811,44 @@ def test_cells_select_filters_by_identity_window_and_attempt() -> None:
     assert "attempt = 'final'" not in with_retried
 
 
+def _cells_request(**kw: object) -> read_models.InputSetCellsRequest:
+    return read_models.InputSetCellsRequest(
+        step_path="sum/step",
+        measurement_name="v_out",
+        since=datetime(2026, 9, 1, tzinfo=UTC).date(),
+        **kw,  # type: ignore[arg-type]
+    )
+
+
+def test_cells_and_days_select_org_id_is_optional_and_sql_unchanged_without_it() -> None:
+    request = _cells_request()
+    for dialect in ("duckdb", "bigquery"):
+        for builder in (read_models.input_set_cells_select, read_models.input_set_days_select):
+            assert builder(request, "t", dialect=dialect) == builder(
+                request, "t", dialect=dialect, org_id=None
+            )
+            assert "org_id" not in builder(request, "t", dialect=dialect)
+
+
+def test_cells_and_days_select_filter_by_org_id_when_given() -> None:
+    request = _cells_request()
+    for dialect in ("duckdb", "bigquery"):
+        for builder in (read_models.input_set_cells_select, read_models.input_set_days_select):
+            sql = builder(request, "t", dialect=dialect, org_id="org-1")
+            assert "org_id = 'org-1'" in sql
+    quoted = read_models.input_set_cells_select(request, "t", org_id="o'rg")
+    assert "org_id = 'o''rg'" in quoted or "org_id = 'o\\'rg'" in quoted
+
+
+def test_cells_and_days_select_narrow_to_input_set_codes() -> None:
+    request = _cells_request(input_set_codes=["aaaa", "bbbb"])
+    for dialect in ("duckdb", "bigquery"):
+        for builder in (read_models.input_set_cells_select, read_models.input_set_days_select):
+            assert "input_set_code IN ('aaaa', 'bbbb')" in builder(request, "t", dialect=dialect)
+    for unnarrowed in (_cells_request(), _cells_request(input_set_codes=None)):
+        assert "input_set_code IN" not in read_models.input_set_days_select(unnarrowed, "t")
+
+
 def test_d28_row_models_match_their_column_tuples() -> None:
     pairs = (
         (read_models.MeasurementsCatalogRow, read_models.MEASUREMENTS_CATALOG_COLUMNS),
