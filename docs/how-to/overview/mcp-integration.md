@@ -1,6 +1,6 @@
 # AI-assisted test development via MCP
 
-> **Prerequisites.** `testerkit` installed and on `$PATH` (`pip install testerkit` — distribution `testerkit`, import `testerkit`). One of the supported AI clients listed below — Claude Code, Claude Desktop, OpenAI Codex, GitHub Copilot, Cursor, or Cline. A working project directory (`testerkit init` to scaffold one). For `testerkit_run`, a station configured in `stations/`; the run decides between real and mock instruments as `pytest` does (the environment variable, then the profile, then `testerkit.yaml`, else real) unless you pass `mock_instruments` (see below).
+> **Prerequisites.** `testerkit` installed and on `$PATH` (`pip install testerkit` — distribution `testerkit`, import `testerkit`). One of the supported AI clients listed below — Claude Code, Claude Desktop, OpenAI Codex, GitHub Copilot, Cursor, or Cline. A working project directory (`testerkit init` to scaffold one). For `testerkit_run`, a station configured in `stations/`; the agent must pass `mock_instruments` (see below).
 
 TesterKit exposes a [Model Context Protocol](https://modelcontextprotocol.io/) (MCP) server whose tools expose run/query/authoring actions to AI assistants. The platform does **not** call LLMs itself — it only exposes tools that an AI agent drives.
 
@@ -143,7 +143,9 @@ Starts a pytest run in the project and returns at once. `project` is required. E
 
 **Limit.** An agent with a shell can run `pytest` or `testerkit` directly and bypass this check. Only the AI host's own permission rules govern what an agent runs in a shell.
 
-`mock_instruments` set to true or false passes `--mock-instruments` or `--no-mock-instruments`. Left out, the run decides as `pytest` does: the environment variable, then the profile, then `testerkit.yaml`, else off.
+`mock_instruments` is required on this tool: true passes `--mock-instruments`, false passes `--no-mock-instruments`. The HTTP `POST /api/runs` body keeps it optional; left out there, the run decides as `pytest` does (the environment variable, then the profile, then `testerkit.yaml`, else off).
+
+**Approval.** The tool is marked `anthropic/requiresUserInteraction`, so a client that honors it (Claude Code does) asks you to approve every call, including mock runs, even when an allow rule covers the tool. The approval shows the run's content: the test path, the sequence and profile (with their step overrides), and whether the instruments are mock or real. The tool also carries the hints `destructiveHint=true` and `openWorldHint=false`; `testerkit_run_status` is `readOnlyHint=true`.
 
 ```python
 result = testerkit_run(

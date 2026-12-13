@@ -470,7 +470,12 @@ def test_the_mcp_run_tool_answers_at_once_and_status_reports_the_run(
         async with Client(server) as client:
             started = (
                 await client.call_tool(
-                    "testerkit_run", {"project": str(tmp_path), "uut_serial_number": "SN1"}
+                    "testerkit_run",
+                    {
+                        "project": str(tmp_path),
+                        "mock_instruments": True,
+                        "uut_serial_number": "SN1",
+                    },
                 )
             ).data
             # The process has not ended: the tool answered while the run is in progress.

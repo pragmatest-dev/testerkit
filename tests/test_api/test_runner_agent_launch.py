@@ -121,3 +121,43 @@ def test_the_mcp_launch_declares_the_agent(tmp_path: Path, launched: list[tuple[
 
     result = asyncio.run(run_tool(str(_project(tmp_path)), {"auto_confirm": True}))
     assert "auto_confirm" in str(result) and "run_id" not in result
+
+
+# -- E4: the approval of an agent-started run ----------------------------------------------
+
+
+def _listed_tools() -> dict[str, dict[str, Any]]:
+    from fastmcp import Client
+
+    from testerkit.mcp.server import create_mcp_server
+
+    async def listing() -> dict[str, dict[str, Any]]:
+        async with Client(create_mcp_server()) as client:
+            tools = await client.list_tools()
+            return {t.name: t.model_dump(by_alias=True, mode="json") for t in tools}
+
+    return asyncio.run(listing())
+
+
+def test_testerkit_run_requires_user_interaction_as_a_json_boolean() -> None:
+    run = _listed_tools()["testerkit_run"]
+    assert run["_meta"]["anthropic/requiresUserInteraction"] is True
+
+
+def test_the_run_and_status_tools_carry_their_hints() -> None:
+    tools = _listed_tools()
+    assert tools["testerkit_run"]["annotations"]["destructiveHint"] is True
+    assert tools["testerkit_run"]["annotations"]["openWorldHint"] is False
+    assert tools["testerkit_run_status"]["annotations"]["readOnlyHint"] is True
+
+
+def test_mock_instruments_is_required_on_the_mcp_tool_only() -> None:
+    schema = _listed_tools()["testerkit_run"]["inputSchema"]
+    assert set(schema["required"]) == {"project", "mock_instruments"}
+    assert LaunchRequest().mock_instruments is None
+
+
+def test_the_run_description_names_what_the_approval_shows() -> None:
+    description = _listed_tools()["testerkit_run"]["description"]
+    for shown in ("test_path", "test_profile", "mock_instruments"):
+        assert shown in description
