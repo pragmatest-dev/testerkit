@@ -10,6 +10,17 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ## [Unreleased]
 
+### Added
+
+- Refused runs are visible and recoverable. The Results page banner names four reasons (older
+  format, newer format, damaged, not added) with a plain sentence and next step each, a **Show
+  runs** link expands a table (serial, project, station, started, reason), and **Try adding
+  again** re-reads the refused files. `testerkit runs --refused` lists them with the real cause
+  and `testerkit runs add-again` tries them again; the same two actions are
+  `GET /runs/refused`, `POST /runs/refused/try-adding-again` and the `refused` and
+  `try_adding_again` actions of `testerkit_runs`. Trying again only re-reads files; it never
+  deletes one.
+
 ### Fixed
 
 - A run file the index cannot add is now recorded with its real cause and which run it is,

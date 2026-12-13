@@ -608,18 +608,17 @@ Show a profile as written (authoring syntax).
 | `NAME` | `text` |  |
 | `--json` | `flag` | Output as JSON |
 
-### `testerkit runs`
+### `testerkit runs` (group)
 
-List recent test runs.
+List recent test runs (``add-again`` tries refused runs again).
+
+#### `testerkit runs add-again`
+
+Try the refused runs again: one attempt at each refused run file, then a line per run.
 
 | Argument / option | Type | Description |
 |---|---|---|
 | `--data-dir` | `text` | Results directory |
-| `--limit` | `integer` | Number of runs to show  *(default: `20`)* |
-| `--since` | `text` | Show runs started at or after this time.  Accepts a relative duration (e.g. '7d', '4h', '30m') or an absolute ISO date/datetime (e.g. '2024-01-01', '2024-01-01T08:00:00', '2024-01-01T08:00:00+05:00').  Bare values are interpreted as local time unless --utc is set. |
-| `--until` | `text` | Show runs started at or before this time.  Same format as --since. |
-| `--utc` | `flag` | Display timestamps in UTC (trailing Z) and interpret bare --since/--until values as UTC.  Also enabled by setting TESTERKIT_UTC=1 in the environment. |
-| `--json` | `flag` | Output as JSON |
 
 ### `testerkit sbom`
 

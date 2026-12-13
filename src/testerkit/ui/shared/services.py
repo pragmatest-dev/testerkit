@@ -9,7 +9,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-from testerkit.analysis.runs_query import RefusedRunFiles, RunsQuery
+from testerkit.analysis.runs_query import RefusedRun, RefusedRunFiles, RunsQuery
 from testerkit.analysis.steps_query import StepsQuery
 from testerkit.config_errors import ConfigError
 from testerkit.copies import StationChoiceRule, choose_station
@@ -24,6 +24,7 @@ from testerkit.data.channels.models import (
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.models import RunSummary
 from testerkit.data.ref import LinkNotice
+from testerkit.data.refused_runs import TryAddingAgainResult, try_adding_refused_runs_again
 from testerkit.execution.profiles import (
     load_project_defaults,
     mock_instruments_default,
@@ -1397,6 +1398,22 @@ def get_refused_run_files() -> RefusedRunFiles:
 
     with RunsQuery() as q:
         return q.refused_files()
+
+
+def get_refused_runs() -> list[RefusedRun]:
+    """The refused runs, newest first (for the /results "Show runs" table)."""
+
+    with RunsQuery() as q:
+        return q.refused_runs()
+
+
+def try_refused_runs_again() -> TryAddingAgainResult:
+    """Re-read every refused run file once (the /results "Try adding again" button).
+
+    The same service the HTTP route and the MCP action call.
+    """
+
+    return try_adding_refused_runs_again()
 
 
 def get_runs_filter_options() -> dict[str, list[str]]:

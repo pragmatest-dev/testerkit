@@ -32,8 +32,8 @@ import pyarrow.parquet as pq
 from pydantic import BaseModel
 
 # The command that tries refused runs again. One place, so its wording can be renamed
-# (the CLI wording is still an open owner question).
-TRY_AGAIN_COMMAND = "testerkit data reindex --refused"
+# (Y218 165).
+TRY_AGAIN_COMMAND = "testerkit runs add-again"
 LIST_REFUSED_COMMAND = "testerkit runs --refused"
 
 

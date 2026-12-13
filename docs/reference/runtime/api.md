@@ -121,6 +121,8 @@ Every route is mounted under the `/api/` prefix. Field shapes for request / resp
 | Method | Path | Response model | Summary |
 |---|---|---|---|
 | `GET` | `/api/runs` | `RunsListResponse` | List recent test runs. |
+| `GET` | `/api/runs/refused` | `RefusedRunsReport` | List the runs the index could not show, with the reason each was refused. |
+| `POST` | `/api/runs/refused/try-adding-again` | `TryAddingAgainResult` | Re-read every refused run file once and report what happened to each run. |
 | `GET` | `/api/runs/{run_id}` | `RunView` | Get a specific test run with steps, instruments, and measurements. |
 | `GET` | `/api/runs/{run_id}/measurements` | `MeasurementsListResponse` | Get measurements for a test run. |
 | `GET` | `/api/runs/{run_id}/steps` | `StepsListResponse` | List steps for a run, ordered by step_index. |

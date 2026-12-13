@@ -1,0 +1,181 @@
+"""Listing refused runs and trying them again, on the CLI, HTTP and MCP (Y218 163, 164).
+
+Storage: the canonical singleton runs daemon, isolated by a unique run id and serial per test;
+every refused file is removed at the end, which clears its entry.
+"""
+
+from __future__ import annotations
+
+import shutil
+from collections.abc import Iterator
+from dataclasses import dataclass
+from pathlib import Path
+from uuid import uuid4
+
+import pytest
+from click.testing import CliRunner
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from testerkit.api.app import create_api_router
+from testerkit.cli import main
+from testerkit.data.data_dir import resolve_data_dir
+from testerkit.data.refused_runs import (
+    RefusedRunsReport,
+    TryAddingAgainOutcome,
+    TryAddingAgainResult,
+    refused_runs_report,
+    try_adding_refused_runs_again,
+)
+from testerkit.data.run_store import RunStore
+from tests.test_api.test_input_set_endpoints import _call_registered_tool
+from tests.test_read_models import _Meas, _synthetic_run
+
+
+@dataclass
+class Damaged:
+    path: Path
+    serial: str
+    run_id8: str
+
+
+def _notify(path: Path, *, single_attempt: bool = False) -> None:
+    store = RunStore()
+    try:
+        store.notify_new_run(path, single_attempt=single_attempt)
+    finally:
+        store.close()
+
+
+@pytest.fixture
+def damaged() -> Iterator[Damaged]:
+    run_id8 = uuid4().hex[:8]
+    serial = f"SN-REFUSED-{run_id8}"
+    folder = resolve_data_dir() / "runs" / "test-refused-runs"
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"20260531T120000Z_{run_id8}_{serial}.parquet"
+    path.write_bytes(b"this is not a parquet file")
+    _notify(path)
+    yield Damaged(path, serial, run_id8)
+    path.unlink(missing_ok=True)
+    _notify(path)
+
+
+@pytest.fixture(scope="module")
+def client() -> TestClient:
+    app = FastAPI()
+    app.include_router(create_api_router())
+    return TestClient(app)
+
+
+def _mine(report: RefusedRunsReport, d: Damaged) -> list:
+    return [r for r in report.runs if r.uut_serial_number == d.serial]
+
+
+def test_a_damaged_file_is_listed_with_who_it_is_and_why(damaged: Damaged) -> None:
+    report = refused_runs_report()
+
+    (run,) = _mine(report, damaged)
+    assert run.reason.value == "unreadable" and run.reason_label == "Damaged file"
+    assert run.run_id == damaged.run_id8
+    assert run.file == f"test-refused-runs/{damaged.path.name}"
+    assert report.summary.unreadable >= 1
+    assert "file_path" not in run.model_dump(mode="json")
+
+
+def test_trying_again_leaves_a_still_damaged_file_listed(damaged: Damaged) -> None:
+    result = try_adding_refused_runs_again()
+
+    mine = [r for r in result.runs if r.uut_serial_number == damaged.serial]
+    assert [r.outcome for r in mine] == [TryAddingAgainOutcome.STILL_NOT_ADDED]
+    assert mine[0].reason is not None and mine[0].reason.value == "unreadable"
+    assert damaged.path.exists()  # never deletes
+    assert _mine(refused_runs_report(), damaged)
+
+
+def test_a_file_that_was_fixed_is_added_on_trying_again(damaged: Damaged, tmp_path: Path) -> None:
+    good, _ = _synthetic_run(tmp_path, [_Meas(name="vout", value=3.3)], serial=damaged.serial)
+    shutil.copy(good, damaged.path)
+
+    result = try_adding_refused_runs_again()
+
+    mine = [r for r in result.runs if r.uut_serial_number == damaged.serial]
+    assert [r.outcome for r in mine] == [TryAddingAgainOutcome.ADDED]
+    assert result.added >= 1
+    assert not _mine(refused_runs_report(), damaged)
+
+
+def test_a_deleted_file_leaves_the_list_when_tried_again(damaged: Damaged) -> None:
+    damaged.path.unlink()
+
+    result = try_adding_refused_runs_again()
+
+    mine = [r for r in result.runs if r.uut_serial_number == damaged.serial]
+    assert [r.outcome for r in mine] == [TryAddingAgainOutcome.NO_LONGER_ON_DISK]
+    assert not _mine(refused_runs_report(), damaged)
+
+
+def test_http_lists_refused_runs_like_the_service(client: TestClient, damaged: Damaged) -> None:
+    resp = client.get("/api/runs/refused")
+
+    assert resp.status_code == 200
+    body = RefusedRunsReport.model_validate(resp.json())
+    assert len(_mine(body, damaged)) == 1
+    assert "file_path" not in resp.text
+
+
+def test_mcp_lists_refused_runs_exactly_as_http_does(client: TestClient, damaged: Damaged) -> None:
+    http = client.get("/api/runs/refused").json()
+
+    mcp = _call_registered_tool("testerkit_runs", {"action": "refused"})
+
+    assert mcp == http
+
+
+def test_http_and_mcp_try_adding_again(client: TestClient, damaged: Damaged) -> None:
+    http = TryAddingAgainResult.model_validate(
+        client.post("/api/runs/refused/try-adding-again").json()
+    )
+    mcp = TryAddingAgainResult.model_validate(
+        _call_registered_tool("testerkit_runs", {"action": "try_adding_again"})
+    )
+
+    for result in (http, mcp):
+        mine = [r for r in result.runs if r.uut_serial_number == damaged.serial]
+        assert [r.outcome for r in mine] == [TryAddingAgainOutcome.STILL_NOT_ADDED]
+    assert damaged.path.exists()
+
+
+def test_mcp_rejects_an_unknown_runs_action() -> None:
+    from fastmcp.exceptions import ToolError
+
+    with pytest.raises(ToolError, match="Unknown action"):
+        _call_registered_tool("testerkit_runs", {"action": "nope"})
+
+
+def test_runs_refused_lists_the_run_on_the_command_line(damaged: Damaged) -> None:
+    result = CliRunner().invoke(main, ["runs", "--refused"])
+
+    assert result.exit_code == 0, result.output
+    line = next(ln for ln in result.output.splitlines() if damaged.serial in ln)
+    assert "Damaged file" in line and damaged.run_id8 in line
+
+
+def test_runs_refused_json_has_the_rows_and_no_paths(damaged: Damaged) -> None:
+    import json
+
+    result = CliRunner().invoke(main, ["runs", "--refused", "--json"])
+
+    rows = json.loads(result.output)
+    mine = [r for r in rows if r["uut_serial_number"] == damaged.serial]
+    assert len(mine) == 1 and mine[0]["reason"] == "unreadable"
+    assert "file_path" not in mine[0]
+
+
+def test_runs_add_again_tries_again_and_says_what_happened(damaged: Damaged) -> None:
+    result = CliRunner().invoke(main, ["runs", "add-again"])
+
+    assert result.exit_code == 0, result.output
+    line = next(ln for ln in result.output.splitlines() if damaged.serial in ln)
+    assert "still not shown" in line
+    assert "added" in result.output.splitlines()[-1]

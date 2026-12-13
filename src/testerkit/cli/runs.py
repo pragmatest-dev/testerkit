@@ -29,7 +29,7 @@ def _find_parquet_for_run(run_id: str, data_dir: str) -> Path | None:
     return Path(row.file_path) if row is not None and row.file_path else None
 
 
-@main.command()
+@main.group(invoke_without_command=True)
 @click.option("--data-dir", default=None, help="Results directory")
 @click.option("--limit", default=20, help="Number of runs to show")
 @click.option(
@@ -59,20 +59,43 @@ def _find_parquet_for_run(run_id: str, data_dir: str) -> Path | None:
         "Also enabled by setting TESTERKIT_UTC=1 in the environment."
     ),
 )
+@click.option(
+    "--refused",
+    is_flag=True,
+    help="List the runs the index could not show (older or newer format, damaged, not added) "
+    "with the reason each was refused",
+)
 @click.option("--json", "as_json", is_flag=True, help="Output as JSON")
+@click.pass_context
 def runs(
+    ctx: click.Context,
     data_dir: str | None,
     limit: int,
     since: str | None,
     until: str | None,
     utc_mode: bool,
+    refused: bool,
     as_json: bool,
 ):
-    """List recent test runs."""
+    """List recent test runs (``add-again`` tries refused runs again)."""
+    if ctx.invoked_subcommand is not None:
+        return
     from testerkit.analysis.runs_query import RunsQuery
     from testerkit.data._flight_errors import FlightPermanentError
 
     data_dir = _get_data_dir(data_dir)
+
+    if refused:
+        try:
+            with RunsQuery(_data_dir=data_dir) as q:
+                refused_runs = q.refused_runs()
+        except FlightPermanentError as exc:
+            raise click.ClickException(str(exc)) from None
+        if as_json:
+            click.echo(json.dumps([r.model_dump(mode="json") for r in refused_runs], indent=2))
+        else:
+            _echo_refused_table(refused_runs, utc_mode)
+        return
 
     # Convert --since / --until to UTC strings before handing to the query layer.
     try:
@@ -104,6 +127,51 @@ def runs(
     # The notice goes to stderr under --json so stdout stays valid JSON.
     for line in notice:
         click.echo(line, err=as_json)
+
+
+@runs.command("add-again")
+@click.option("--data-dir", default=None, help="Results directory")
+def add_again(data_dir: str | None) -> None:
+    """Try the refused runs again: one attempt at each refused run file, then a line per run."""
+    data_dir = _get_data_dir(data_dir)
+    from testerkit.data.refused_runs import TryAddingAgainOutcome, try_adding_refused_runs_again
+
+    result = try_adding_refused_runs_again(data_dir=data_dir)
+    if not result.runs:
+        click.echo("No refused runs to try again.")
+        return
+    for run in result.runs:
+        who = f"{(run.run_id or '')[:8]} {run.uut_serial_number or ''}".strip() or run.file
+        if run.outcome is TryAddingAgainOutcome.ADDED:
+            click.echo(f"{who}: now listed")
+        elif run.outcome is TryAddingAgainOutcome.NO_LONGER_ON_DISK:
+            click.echo(f"{who}: file no longer on disk, removed from the list")
+        else:
+            click.echo(f"{who}: still not shown ({run.reason}): {run.error or ''}")
+    click.echo(
+        f"{result.added} added, {result.still_not_added} still not shown, "
+        f"{result.no_longer_on_disk} no longer on disk."
+    )
+
+
+def _echo_refused_table(refused_runs: list[Any], utc_mode: bool) -> None:
+    """Print the refused runs, newest first, with the reason and the system's own words."""
+    if not refused_runs:
+        click.echo("No refused runs.")
+        return
+    click.echo(
+        f"{'Run ID':<10} {'Started':<26} {'UUT Serial':<15} {'Project':<20} "
+        f"{'Station':<20} {'Reason':<13} Detail"
+    )
+    click.echo("-" * 120)
+    for run in refused_runs:
+        started = format_ts(run.started_at, utc=utc_mode) if run.started_at else ""
+        detail = (run.error or "").splitlines()[0] if run.error else ""
+        click.echo(
+            f"{(run.run_id or '')[:8]:<10} {started:<26} {run.uut_serial_number or '':<15} "
+            f"{run.project_name or '':<20} {run.station_name or '':<20} "
+            f"{run.reason_label:<13} {detail}  [{run.file}]"
+        )
 
 
 def _echo_runs_table(test_runs: list[Any], utc_mode: bool) -> None:

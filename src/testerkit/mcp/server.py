@@ -1132,13 +1132,22 @@ def create_mcp_server() -> FastMCP:
         """Query the runs table — denormalized run-level summaries.
 
         Args:
-            action: ``list`` (most recent runs) or ``get`` (one run by id).
+            action: ``list`` (most recent runs), ``get`` (one run by id), ``refused`` (the
+                runs the index could not show, with the reason each was refused) or
+                ``try_adding_again`` (re-read every refused run file once and report what
+                happened to each; never deletes a file).
             run_id: Required when ``action='get'``; full UUID or 8-char prefix.
             limit: Max rows when ``action='list'`` (default 50).
             project: Project root path.
         """
-        if action not in ("list", "get"):
-            return _marked(problem(400, f"Unknown action '{action}'. Valid: ['list', 'get']"))
+        if action not in ("list", "get", "refused", "try_adding_again"):
+            return _marked(
+                problem(
+                    400,
+                    f"Unknown action '{action}'. Valid: "
+                    "['list', 'get', 'refused', 'try_adding_again']",
+                )
+            )
         return _marked(runs_tool(action=action, run_id=run_id, limit=limit, project=project))  # type: ignore[arg-type]
 
     # -------------------------------------------------------------------------

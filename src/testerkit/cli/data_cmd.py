@@ -12,6 +12,7 @@ import click
 
 from testerkit.cli._common import _get_data_dir
 from testerkit.cli.root import main
+from testerkit.data._run_refusals import LIST_REFUSED_COMMAND
 from testerkit.data.data_dir import global_data_dir
 from testerkit.data.schema_dispatch import SchemaVersionRefused, dispatch, stamp_from_arrow_metadata
 from testerkit.data.schema_versions import SchemaStore
@@ -805,13 +806,12 @@ def data_index_build(data_dir: str | None, rebuild: bool, background: bool) -> N
         click.echo("Already warm — 0 new files ingested.")
     else:
         new_files = max(ingested_ok - initial_ok, 0)
-        note = f" ({quarantined} quarantined — incompatible schema)" if quarantined else ""
+        note = (
+            f" ({quarantined} refused — `{LIST_REFUSED_COMMAND}` lists them)" if quarantined else ""
+        )
         click.echo(f"{new_files} new file(s) indexed this run{note}.")
     if unreconciled and not timed_out:
-        click.echo(
-            f"{unreconciled} file(s) not indexed — written by a newer testerkit "
-            "version (or unreadable); they'll index once this version supports them."
-        )
+        click.echo(f"{unreconciled} file(s) not indexed.")
     if timed_out:
         click.echo(
             f"Warning: did not finish warming within {_BUILD_WARM_TIMEOUT_S:.0f}s "

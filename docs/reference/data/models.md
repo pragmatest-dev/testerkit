@@ -2053,13 +2053,34 @@ One row from the ``runs`` table — denormalized run-level summary.
 
 #### `RefusedRunFiles`
 
-Run files the index refused: written by an older TesterKit, or unreadable.
+Run files the index refused, counted by reason (Y157, Y218 158).
 
 | Field | Type | Default |
 |---|---|---|
 | `older_format` | `int` | `0` |
 | `older_versions` | `list[str]` | `[]` |
+| `newer_format` | `int` | `0` |
+| `newer_versions` | `list[str]` | `[]` |
 | `unreadable` | `int` | `0` |
+| `not_stored` | `int` | `0` |
+
+#### `RefusedRun`
+
+One run the index refused, as recorded at refusal (Y218 162).
+
+| Field | Type | Default |
+|---|---|---|
+| `run_id` | `str \| None` | `None` |
+| `started_at` | `datetime \| None` | `None` |
+| `uut_serial_number` | `str \| None` | `None` |
+| `project_name` | `str \| None` | `None` |
+| `station_name` | `str \| None` | `None` |
+| `reason` | `RefusalReason` | *required* |
+| `error` | `str \| None` | `None` |
+| `refused_version` | `str \| None` | `None` |
+| `last_attempt` | `datetime \| None` | `None` |
+| `file` | `str` | *required* |
+| `file_path` | `str` | `''` |
 
 ### Query API row records (steps) — `testerkit.analysis.steps_query`
 
