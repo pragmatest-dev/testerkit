@@ -94,7 +94,11 @@ from testerkit.data.read_models import (
     InputSetCellsRequest,
     InputSetValuesRequest,
     MeasurementIdentity,
+    batch_limit,
+    batch_limit_refusal,
     cell_limit,
+    cells_limit_refusal,
+    trend_codes_refusal,
     trend_limit,
 )
 from testerkit.data.ref import LinkNotice
@@ -272,23 +276,11 @@ API_PREFIX = "/api"
 """The URL prefix of every JSON API route; the problem-object handlers apply under it only."""
 
 
-def _cell_limit_refusal(count: int, path: tuple[str, ...]) -> JSONResponse | None:
-    """A 422 when a cells answer of `count` cells is past the cell limit, else none (the
-    answer is never cut to the limit)."""
-    limit = cell_limit()
-    if count <= limit:
+def _refusal_response(body: dict[str, Any] | None) -> JSONResponse | None:
+    """A chart-limit refusal (a 422 problem object), or none when the request is within it."""
+    if body is None:
         return None
-    return _request_not_valid_response(
-        RequestNotValidResponse.from_errors(
-            [
-                (
-                    path,
-                    f"{count:,} cells match; the limit is {limit:,}. "
-                    "Narrow the window, the part, the station, the phase or the input sets.",
-                )
-            ]
-        )
-    )
+    return JSONResponse(body, status_code=422, media_type="application/problem+json")
 
 
 def _request_not_valid_response(body: RequestNotValidResponse) -> JSONResponse:
@@ -1202,7 +1194,7 @@ def create_api_router() -> APIRouter:
         a 422, never answered with a partial set: narrow it."""
         with _measurements_query() as q:
             cells = q.input_set_cells(request)
-        refusal = _cell_limit_refusal(len(cells), ())
+        refusal = _refusal_response(cells_limit_refusal(len(cells)))
         if refusal is not None:
             return refusal
         return {"data": [c.model_dump(mode="json") for c in cells]}
@@ -1215,13 +1207,20 @@ def create_api_router() -> APIRouter:
     def metrics_input_set_cells_batch(batch: InputSetCellsBatchRequest):
         """Several ``/metrics/input-set-cells`` requests in one call: ``{"requests": [...]}``,
         answered as ``{"data": [...]}`` with one element per request in the same order, each
-        exactly the single route's response. The cell limit applies to each request; one
-        request over it refuses the whole call (422), never a partial answer."""
+        exactly the single route's response. A batch holds at most the batch limit
+        (``TESTERKIT_MEASUREMENTS_BATCH_LIMIT``, 150 by default) requests, checked before any
+        query (a 422 otherwise). The cell limit applies to each request; one request over it
+        refuses the whole call (422), never a partial answer."""
+        too_many = _refusal_response(batch_limit_refusal(len(batch.requests)))
+        if too_many is not None:
+            return too_many
         answers: list[list[InputSetCell]] = []
         with _measurements_query() as q:
             for index, request in enumerate(batch.requests):
                 cells = q.input_set_cells(request)
-                refusal = _cell_limit_refusal(len(cells), ("requests", str(index)))
+                refusal = _refusal_response(
+                    cells_limit_refusal(len(cells), ("requests", str(index)))
+                )
                 if refusal is not None:
                     return refusal
                 answers.append(cells)
@@ -1237,23 +1236,18 @@ def create_api_router() -> APIRouter:
         filters, no cross-day fold), oldest day first: a cell's trend is its rows across
         the days. ``input_set_codes`` is required, one to the trend limit
         (``TESTERKIT_MEASUREMENTS_TREND_LIMIT``, 10 by default) entries (a 422 otherwise).
-        That bounds the input sets, not the rows: a day row is one per input set, part,
-        station, phase, sequence, outcome, attempt, limit set and day."""
-        limit = trend_limit()
-        count = len(request.input_set_codes or [])
-        if not 1 <= count <= limit:
-            return _request_not_valid_response(
-                RequestNotValidResponse.from_errors(
-                    [
-                        (
-                            ("input_set_codes",),
-                            f"a trend names 1 to {limit} input sets; this request names {count}",
-                        )
-                    ]
-                )
-            )
+        That bounds the input sets, not the rows (a day row is one per input set, part,
+        station, phase, sequence, outcome, attempt, limit set and day), so past the cell limit
+        in rows the request is refused too (a 422, never a partial answer)."""
+        refusal = _refusal_response(trend_codes_refusal(request.input_set_codes))
+        if refusal is not None:
+            return refusal
         with _measurements_query() as q:
-            return {"data": [d.model_dump(mode="json") for d in q.input_set_days(request)]}
+            days = q.input_set_days(request)
+        refusal = _refusal_response(cells_limit_refusal(len(days)))
+        if refusal is not None:
+            return refusal
+        return {"data": [d.model_dump(mode="json") for d in days]}
 
     @router.post(
         "/metrics/input-sets",
@@ -1490,6 +1484,7 @@ def create_app():
     # A bad chart-limit setting stops the app here, not as a 500 on every chart request.
     cell_limit()
     trend_limit()
+    batch_limit()
 
     from nicegui import app
 

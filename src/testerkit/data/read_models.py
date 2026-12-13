@@ -70,6 +70,7 @@ from testerkit.data import measurement_projection as mp
 from testerkit.data import run_projection as rp
 from testerkit.data.schema_versions import CURRENT_SCHEMA_VERSION, SchemaStore
 from testerkit.data.schemas import _SCHEMA_DICT, ADDITIVE_RUN_COLUMNS
+from testerkit.models.config_problem import RequestNotValidResponse
 
 # A read-model column's declared type: either a scalar BigQuery type name
 # (e.g. "STRING", "INTEGER" — every column so far), or — for a nested
@@ -1193,6 +1194,13 @@ TREND_LIMIT_ENV = "TESTERKIT_MEASUREMENTS_TREND_LIMIT"
 # the sets (not the rows: a day row is one per input set x part x station x phase x sequence x
 # outcome x attempt x limit set x day).
 TREND_LIMIT_DEFAULT = 10
+BATCH_LIMIT_ENV = "TESTERKIT_MEASUREMENTS_BATCH_LIMIT"
+# A batch request holds at most this many cells requests. Measured on the cloud's generated
+# BigQuery statement (one UNION ALL branch per request, `batch_cells_sql`): about 1.8 KB for a
+# typical request (short step path, up to 10 input sets) and 2.4 KB for a worst realistic one
+# (a 200-character step path, four phases, ten input sets, every filter set). 150 of the worst
+# are about 360 KB, 2.9x under BigQuery's 1 MB query-text limit (150 typical ones, 3.9x).
+BATCH_LIMIT_DEFAULT = 150
 
 
 def _limit_setting(env: str, default: int) -> int:
@@ -1218,6 +1226,68 @@ def trend_limit() -> int:
     """The most input sets one per-day (trend) request may name:
     `TESTERKIT_MEASUREMENTS_TREND_LIMIT`, else :data:`TREND_LIMIT_DEFAULT`."""
     return _limit_setting(TREND_LIMIT_ENV, TREND_LIMIT_DEFAULT)
+
+
+def batch_limit() -> int:
+    """The most cells requests one batch call may hold: `TESTERKIT_MEASUREMENTS_BATCH_LIMIT`,
+    else :data:`BATCH_LIMIT_DEFAULT`."""
+    return _limit_setting(BATCH_LIMIT_ENV, BATCH_LIMIT_DEFAULT)
+
+
+def _refusal(path: Sequence[str], message: str) -> dict[str, Any]:
+    """The 422 `request-not-valid` problem body naming one field (the same on the local and
+    the cloud routes, and the MCP tools' error result)."""
+    prefix = None if path else "Request not valid"
+    return RequestNotValidResponse.from_errors([(path, message)], detail_prefix=prefix).model_dump(
+        mode="json"
+    )
+
+
+_NARROW = (
+    "Narrow it with input_set_codes (the measurement's input sets, from the input-sets list), "
+    "a part, a station, a phase or a shorter window."
+)
+
+
+def cells_limit_refusal(count: int, path: Sequence[str] = ()) -> dict[str, Any] | None:
+    """The refusal when `count` cells (or, for the per-day route, day rows) are more than
+    :func:`cell_limit`, else none. The answer is never cut to the limit. `path` names the
+    request in a batch. The message does not give `count`, so a cloud route that stops reading
+    one row past the limit answers with the same body."""
+    limit = cell_limit()
+    if count <= limit:
+        return None
+    return _refusal(
+        path,
+        f"the request matches more than {limit:,} rows, the most one request returns. {_NARROW}",
+    )
+
+
+def trend_codes_refusal(
+    input_set_codes: list[str] | None, path: Sequence[str] = ("input_set_codes",)
+) -> dict[str, Any] | None:
+    """The refusal unless a per-day request names 1 to :func:`trend_limit` input sets."""
+    limit = trend_limit()
+    count = len(input_set_codes or [])
+    if 1 <= count <= limit:
+        return None
+    return _refusal(
+        path,
+        f"a trend names 1 to {limit} input sets; this request names {count}. Pass "
+        "input_set_codes from the measurement's input-sets list.",
+    )
+
+
+def batch_limit_refusal(count: int) -> dict[str, Any] | None:
+    """The refusal when a batch holds more than :func:`batch_limit` requests, else none."""
+    limit = batch_limit()
+    if count <= limit:
+        return None
+    return _refusal(
+        ("requests",),
+        f"a batch holds at most {limit:,} requests; this one holds {count:,}. "
+        "Split it into several batch calls.",
+    )
 
 
 def _phase_in(column: str, phases: list[str], dialect: Dialect) -> str:

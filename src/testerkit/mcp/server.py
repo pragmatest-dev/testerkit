@@ -851,6 +851,7 @@ def create_mcp_server() -> FastMCP:
         station_hostname: str | None = None,
         test_phase: list[str] | None = None,
         sequence_id: str | None = None,
+        input_set_codes: list[str] | None = None,
         include_retried: bool = False,
         project: str | None = None,
     ) -> dict[str, Any] | ToolResult:
@@ -874,6 +875,8 @@ def create_mcp_server() -> FastMCP:
             test_phase: Narrow to these test phases, a list (an empty list or none means
                 every phase).
             sequence_id: Narrow to one sequence.
+            input_set_codes: Keep only these input sets (their ``input_set_code``, from
+                ``testerkit_input_sets``).
             include_retried: Also return retried (superseded) attempts.
             project: Project root path.
         """
@@ -889,6 +892,7 @@ def create_mcp_server() -> FastMCP:
                 station_hostname=station_hostname,
                 test_phase=test_phase,
                 sequence_id=sequence_id,
+                input_set_codes=input_set_codes,
                 include_retried=include_retried,
                 project=project,
             )
@@ -906,14 +910,17 @@ def create_mcp_server() -> FastMCP:
         station_hostname: str | None = None,
         test_phase: list[str] | None = None,
         sequence_id: str | None = None,
+        input_set_codes: list[str] | None = None,
         include_retried: bool = False,
         project: str | None = None,
     ) -> dict[str, Any] | ToolResult:
         """The cells of ``testerkit_input_set_cells`` one station day at a time, oldest first.
 
         The same arguments and filters (no default phase filter); a cell's trend is its rows
-        across the days. ``characteristic`` and ``uut_pin`` match exactly: leave them out
-        to match measurements that have none.
+        across the days. ``input_set_codes`` is required: name one to ten input sets (the
+        trend limit). A window with more day rows than the cell limit is refused.
+        ``characteristic`` and ``uut_pin`` match exactly: leave them out to match
+        measurements that have none.
 
         Args:
             step_path: Step path of the measurement.
@@ -927,6 +934,8 @@ def create_mcp_server() -> FastMCP:
             test_phase: Narrow to these test phases, a list (an empty list or none means
                 every phase).
             sequence_id: Narrow to one sequence.
+            input_set_codes: Keep only these input sets (their ``input_set_code``, from
+                ``testerkit_input_sets``).
             include_retried: Also return retried (superseded) attempts.
             project: Project root path.
         """
@@ -942,6 +951,7 @@ def create_mcp_server() -> FastMCP:
                 station_hostname=station_hostname,
                 test_phase=test_phase,
                 sequence_id=sequence_id,
+                input_set_codes=input_set_codes,
                 include_retried=include_retried,
                 project=project,
             )

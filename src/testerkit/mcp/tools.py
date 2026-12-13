@@ -2070,6 +2070,7 @@ def input_set_cells_tool(
     station_hostname: str | None = None,
     test_phase: list[str] | None = None,
     sequence_id: str | None = None,
+    input_set_codes: list[str] | None = None,
     include_retried: bool = False,
     project: str | None = None,
 ) -> dict[str, Any]:
@@ -2092,11 +2093,16 @@ def input_set_cells_tool(
         test_phase: Narrow to these test phases, a list (no default phase filter; an empty
             list or none means every phase).
         sequence_id: Narrow to one sequence.
+        input_set_codes: Keep only these input sets (their ``input_set_code``; see
+            ``testerkit_input_sets``).
         include_retried: Also return retried (superseded) attempts.
         project: Project root path.
     """
     from testerkit.analysis.measurements_query import MeasurementsQuery
-    from testerkit.data.read_models import InputSetCellsRequest
+    from testerkit.data.read_models import (
+        InputSetCellsRequest,
+        cells_limit_refusal,
+    )
 
     try:
         request = InputSetCellsRequest.model_validate(
@@ -2111,13 +2117,15 @@ def input_set_cells_tool(
                 "station_hostname": station_hostname,
                 "test_phase": test_phase,
                 "sequence_id": sequence_id,
+                "input_set_codes": input_set_codes,
                 "include_retried": include_retried,
             }
         )
     except ValidationError as exc:
         return _request_not_valid(exc)
     with MeasurementsQuery(_data_dir=_resolve_data_dir(project)) as store:
-        return {"data": [c.model_dump(mode="json") for c in store.input_set_cells(request)]}
+        cells = store.input_set_cells(request)
+    return cells_limit_refusal(len(cells)) or {"data": [c.model_dump(mode="json") for c in cells]}
 
 
 def input_set_days_tool(
@@ -2131,12 +2139,15 @@ def input_set_days_tool(
     station_hostname: str | None = None,
     test_phase: list[str] | None = None,
     sequence_id: str | None = None,
+    input_set_codes: list[str] | None = None,
     include_retried: bool = False,
     project: str | None = None,
 ) -> dict[str, Any]:
     """The cells of ``testerkit_input_set_cells`` one station day at a time, oldest day first.
 
     The same arguments and filters; a cell's trend is its rows across the days.
+    ``input_set_codes`` is required: name one to ten input sets (the trend limit). A window
+    with more day rows than the cell limit is refused, never cut.
     ``characteristic`` and ``uut_pin`` match exactly: leave them out to match
     measurements that have none.
 
@@ -2152,11 +2163,17 @@ def input_set_days_tool(
         test_phase: Narrow to these test phases, a list (an empty list or none means every
             phase).
         sequence_id: Narrow to one sequence.
+        input_set_codes: Keep only these input sets (their ``input_set_code``; see
+            ``testerkit_input_sets``).
         include_retried: Also return retried (superseded) attempts.
         project: Project root path.
     """
     from testerkit.analysis.measurements_query import MeasurementsQuery
-    from testerkit.data.read_models import InputSetCellsRequest
+    from testerkit.data.read_models import (
+        InputSetCellsRequest,
+        cells_limit_refusal,
+        trend_codes_refusal,
+    )
 
     try:
         request = InputSetCellsRequest.model_validate(
@@ -2171,13 +2188,18 @@ def input_set_days_tool(
                 "station_hostname": station_hostname,
                 "test_phase": test_phase,
                 "sequence_id": sequence_id,
+                "input_set_codes": input_set_codes,
                 "include_retried": include_retried,
             }
         )
     except ValidationError as exc:
         return _request_not_valid(exc)
+    refusal = trend_codes_refusal(request.input_set_codes)
+    if refusal is not None:
+        return refusal
     with MeasurementsQuery(_data_dir=_resolve_data_dir(project)) as store:
-        return {"data": [d.model_dump(mode="json") for d in store.input_set_days(request)]}
+        days = store.input_set_days(request)
+    return cells_limit_refusal(len(days)) or {"data": [d.model_dump(mode="json") for d in days]}
 
 
 def input_sets_tool(

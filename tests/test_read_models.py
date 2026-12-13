@@ -1906,6 +1906,19 @@ def test_cell_and_trend_limits_have_documented_defaults(monkeypatch: pytest.Monk
     assert read_models.trend_limit() == 10
 
 
+def test_batch_limit_has_a_measured_default_and_reads_its_setting(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("TESTERKIT_MEASUREMENTS_BATCH_LIMIT", raising=False)
+    assert read_models.BATCH_LIMIT_DEFAULT == 150
+    assert read_models.batch_limit() == 150
+    monkeypatch.setenv("TESTERKIT_MEASUREMENTS_BATCH_LIMIT", " 12 ")
+    assert read_models.batch_limit() == 12
+    monkeypatch.setenv("TESTERKIT_MEASUREMENTS_BATCH_LIMIT", "0")
+    with pytest.raises(ValueError, match="TESTERKIT_MEASUREMENTS_BATCH_LIMIT"):
+        read_models.batch_limit()
+
+
 def test_cell_and_trend_limits_read_their_settings(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("TESTERKIT_MEASUREMENTS_CELL_LIMIT", "7")
     monkeypatch.setenv("TESTERKIT_MEASUREMENTS_TREND_LIMIT", " 3 ")
