@@ -92,7 +92,9 @@ testerkit data prune --older-than 90d --dry-run
 testerkit data prune --older-than 90d
 ```
 
-Pass `--data-types` to limit the prune to specific stores. Without `--dry-run`, the prune is permanent.
+Pass `--type` (repeatable: `channels`, `files`, `events`) to limit the prune to specific stores. Without `--dry-run`, the prune is permanent.
+
+When the prune removes session event files, it also removes those sessions from the event index (their events, and the records that mark them open, ended or already read), then rebuilds the index file so the disk space comes back. Date folders holding events not yet uploaded by `testerkit forward` are kept, and so are their sessions in the index. A session that also has an event file in a kept date folder stays in the index. The rebuild restarts the events data process, so a running UI or script reconnects by itself on its next query. Nothing is removed unless you run the prune.
 
 ## See also
 - [Sessions Concept](../../concepts/data/sessions.md) — Why sessions exist

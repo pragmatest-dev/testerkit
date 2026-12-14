@@ -515,6 +515,7 @@ _FILE_ACCESS_ALLOWED: dict[str, str] = {
     # Explicit operator commands: run when asked, never on a query or ingest path.
     "cli/data_cmd.py": "operator commands (promote, migrate, status, rebuild)",
     "data/retention.py": "operator-run retention (off by default)",
+    "data/_events_prune.py": "after a prune, lists the event files still at rest",
     "benchmark/runner.py": "benchmark storage footprint",
     # Not data folders: configuration, documentation, skills, dashboards, locks.
     "store.py": "YAML configuration folders",

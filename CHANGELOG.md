@@ -30,6 +30,10 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
   existing benches build one fresh events index on the next start (6.9 to 1.28 GiB on a 5M-event
   corpus).
 
+- `testerkit data prune` now removes the pruned sessions from the event index too (their events
+  and open/ended records), keeping sessions whose events are not yet uploaded, then rebuilds the
+  index file so the disk space is returned. The events data process restarts for the rebuild.
+
 ### Fixed
 
 - A full runs-index rebuild is about 4x faster (10,000 runs: 123 s to 30 s). Each run file's footer
