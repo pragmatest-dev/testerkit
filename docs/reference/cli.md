@@ -114,11 +114,11 @@ Merge another ``data_dir`` into this one; the store daemons rebuild from the fil
 
 #### `testerkit data index` (group)
 
-Runs-index (DuckDB) epoch lifecycle tooling.
+Derived-index (DuckDB) epoch lifecycle tooling, for runs and events.
 
 ##### `testerkit data index build`
 
-Eagerly build/warm the CURRENT runs-index epoch (blocks until warm).
+Eagerly build/warm the CURRENT runs-index epoch (blocks until warm), then start the events daemon so its index builds in the background.
 
 | Argument / option | Type | Description |
 |---|---|---|
@@ -128,7 +128,7 @@ Eagerly build/warm the CURRENT runs-index epoch (blocks until warm).
 
 ##### `testerkit data index list`
 
-List every runs-index epoch by fingerprint, versions, rows, size, last seen.
+List every runs- and events-index epoch by fingerprint, versions, rows, size, last seen.
 
 | Argument / option | Type | Description |
 |---|---|---|
@@ -136,7 +136,7 @@ List every runs-index epoch by fingerprint, versions, rows, size, last seen.
 
 ##### `testerkit data index prune`
 
-Remove stale runs-index epochs by last-access (never the current epoch).
+Remove stale runs- and events-index epochs by last-access (never the current epoch).
 
 | Argument / option | Type | Description |
 |---|---|---|
@@ -147,7 +147,7 @@ Remove stale runs-index epochs by last-access (never the current epoch).
 
 ##### `testerkit data index rm`
 
-Delete one runs-index epoch file by fingerprint prefix.
+Delete one runs- or events-index epoch file by fingerprint prefix.
 
 | Argument / option | Type | Description |
 |---|---|---|

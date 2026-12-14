@@ -165,15 +165,16 @@ A store's writer tells its daemon about each new file as it is written (a finish
 
 A file placed by hand into an older date folder is **not** found by that catch-up. To pick it up, force a full rebuild: `testerkit data index build --rebuild` for runs, or `testerkit data reindex` for events and runs. A freshly built or rebuilt index always reads every folder once.
 
-### Managing runs-index files
+### Managing runs- and events-index files
 
-`testerkit data index` manages the RunStore's index files only (called *epochs* — one per fingerprint). It does not touch the events, channels or files indexes.
+`testerkit data index` manages the index files of the RunStore and the EventStore (called *epochs* — one per fingerprint). Output labels each epoch `runs` or `events`. It does not touch the channels or files indexes.
 
 ```cli
 $ testerkit data index list
-  FINGERPRINT   SCHEMA  BUILT BY  SEEN BY       RUNS   SIZE    LAST SEEN
-* a1b2c3d4e5f6  0.2     0.6.0     0.6.0         1,204  18.2 MB just now
-  f0e1d2c3b4a5  0.2     0.5.0     0.5.0, 0.6.0  1,204  17.9 MB 6 days ago
+  STORE   FINGERPRINT   SCHEMA  BUILT BY  SEEN BY       ROWS     SIZE     LAST SEEN
+* runs    a1b2c3d4e5f6  0.2     0.6.0     0.6.0         1,204    18.2 MB  just now
+* events  9a8b7c6d5e4f  0.2     0.6.0     0.6.0         412,090  96.0 MB  just now
+  runs    f0e1d2c3b4a5  0.2     0.5.0     0.5.0, 0.6.0  1,204    17.9 MB  6 days ago
 
 $ testerkit data index build            # warm the current epoch
 $ testerkit data index rm f0e1d2c3b4a5  # drop one epoch by its fingerprint prefix
@@ -181,11 +182,11 @@ $ testerkit data index prune            # reap epochs no recent version has touc
 ```
 
 - `list` — every epoch present, with its fingerprint, schema version, the TesterKit version that built it, every version that has since read it, row count, size, and last access.
-- `build` — warms the epoch matching the currently installed TesterKit version by ingesting from parquet. `--rebuild` discards it first for a clean rebuild.
-- `rm <fingerprint-prefix>` — deletes one epoch. Refuses to remove the epoch actively serving queries unless `--force`.
-- `prune` — removes epochs no recent TesterKit version has touched. It keeps the current epoch, the `--keep-last 3` most-recently-seen epochs (the current epoch counts toward the three), and every epoch seen within `--older-than 30d`. Epochs with no recorded last-seen time are never removed. `--dry-run` previews.
+- `build` — warms the runs epoch matching the currently installed TesterKit version by ingesting from parquet, and starts the events daemon so its epoch builds in the background. `--rebuild` discards both current epochs first for a clean rebuild.
+- `rm <fingerprint-prefix>` — deletes one epoch (runs or events). Refuses to remove the epoch actively serving queries unless `--force`.
+- `prune` — removes epochs no recent TesterKit version has touched. For each store separately, it keeps the current epoch, the `--keep-last 3` most-recently-seen epochs (the current epoch counts toward the three), and every epoch seen within `--older-than 30d`. Epochs with no recorded last-seen time are never removed. `--dry-run` previews.
 
-None of these touch the parquet files. Every command is safe to run at any time — the worst case is that the next query pays the cost of a rebuild.
+None of these touch the parquet or event files. Nothing is ever removed automatically; only these commands remove an epoch. Every command is safe to run at any time — the worst case is that the next query pays the cost of a rebuild.
 
 To force a rebuild of the events and runs indexes, run `testerkit data reindex`: it stops the events and runs index daemons and deletes their `_index*.duckdb` files, and they rebuild on the next query. The channels and files indexes are not covered by either `data index` or `data reindex`; they rebuild by themselves under a new fingerprint when their projection changes. To discard one by hand, stop every TesterKit process using the data dir, delete that store's `_index.<fingerprint>.duckdb` file, and it rebuilds on next access.
 

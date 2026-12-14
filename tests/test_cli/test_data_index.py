@@ -32,6 +32,7 @@ from testerkit.cli.data_cmd import (
     _poll_until_warm,
     old_epoch_hint,
 )
+from testerkit.data import _duckdb_daemon as events_daemon
 from testerkit.data import _runs_duckdb_daemon as daemon
 from testerkit.data.schema_versions import CURRENT_SCHEMA_VERSION, SchemaStore
 
@@ -574,6 +575,123 @@ def test_rm_force_removes_current(tmp_path: Path) -> None:
     )
     assert result.exit_code == 0, result.output
     assert not (runs_dir / f"_index.{current_fp12}.duckdb").exists()
+
+
+# ── events store (Y218 (172): same commands, same policy) ──────────────────
+
+
+def _write_events_epoch(path: Path, *, fingerprint: str, n_events: int) -> None:
+    conn = duckdb.connect(str(path))
+    try:
+        conn.execute("CREATE TABLE _index_meta (key VARCHAR PRIMARY KEY, value VARCHAR)")
+        conn.execute(
+            "INSERT INTO _index_meta VALUES (?, ?), (?, ?), (?, ?)",
+            [
+                "testerkit_version",
+                "0.7.0",
+                "schema_version",
+                "0.1",
+                "projection_fingerprint",
+                fingerprint,
+            ],
+        )
+        conn.execute("CREATE TABLE events (id VARCHAR)")
+        for i in range(n_events):
+            conn.execute("INSERT INTO events VALUES (?)", [f"e-{i}"])
+    finally:
+        conn.close()
+
+
+def _events_fixture(tmp_path: Path) -> tuple[Path, str]:
+    """Events dir: current epoch (ancient last_seen) + one 90-day-old + one 5-day-old epoch."""
+    events_dir = tmp_path / "events"
+    events_dir.mkdir(parents=True)
+    cur = events_daemon._projection_fingerprint()[:12]
+    for fp12 in (cur, _OTHER_FP12, _OTHER_FP12_2):
+        _write_events_epoch(
+            events_dir / f"_index.{fp12}.duckdb", fingerprint=fp12 + "0" * 52, n_events=2
+        )
+    _write_ledger(
+        events_dir,
+        {
+            cur: {"seen_by": ["0.7.0"], "last_seen": _iso(timedelta(days=400))},
+            _OTHER_FP12: {"seen_by": ["0.6.0"], "last_seen": _iso(timedelta(days=90))},
+            _OTHER_FP12_2: {"seen_by": ["0.6.1"], "last_seen": _iso(timedelta(days=5))},
+        },
+    )
+    return events_dir, cur
+
+
+def test_list_shows_runs_and_events_epochs(tmp_path: Path) -> None:
+    runs_dir = tmp_path / "runs"
+    runs_dir.mkdir(parents=True)
+    _write_epoch_file(
+        runs_dir / f"_index.{_OTHER_FP12}.duckdb",
+        testerkit_version="0.3.0",
+        schema_version="0.1",
+        fingerprint=_OTHER_FP12 + "0" * 52,
+        n_runs=1,
+    )
+    events_dir, cur = _events_fixture(tmp_path)
+    result = CliRunner().invoke(main, ["data", "index", "list", "--data-dir", str(tmp_path)])
+    assert result.exit_code == 0, result.output
+    lines = result.output.splitlines()
+    assert any("runs" in ln and _OTHER_FP12 in ln for ln in lines)
+    events_cur = next(ln for ln in lines if "events" in ln and cur in ln)
+    assert events_cur.lstrip().startswith("*")
+    assert any("events" in ln and _OTHER_FP12_2 in ln for ln in lines)
+    assert f"events current = {cur}" in result.output
+    assert "4 index files" in result.output
+
+
+def test_rm_events_current_refused(tmp_path: Path) -> None:
+    events_dir, cur = _events_fixture(tmp_path)
+    result = CliRunner().invoke(main, ["data", "index", "rm", cur, "--data-dir", str(tmp_path)])
+    assert result.exit_code != 0
+    assert "CURRENT epoch" in result.output
+    assert (events_dir / f"_index.{cur}.duckdb").exists()
+
+
+def test_rm_events_noncurrent(tmp_path: Path) -> None:
+    events_dir, _cur = _events_fixture(tmp_path)
+    result = CliRunner().invoke(
+        main, ["data", "index", "rm", _OTHER_FP12, "--data-dir", str(tmp_path)]
+    )
+    assert result.exit_code == 0, result.output
+    assert f"events/{_OTHER_FP12}" in result.output
+    assert not (events_dir / f"_index.{_OTHER_FP12}.duckdb").exists()
+    assert _OTHER_FP12 not in json.loads((events_dir / "_epochs.json").read_text())
+
+
+def test_prune_events_respects_dormancy_and_current(tmp_path: Path) -> None:
+    events_dir, cur = _events_fixture(tmp_path)
+    result = CliRunner().invoke(
+        main,
+        ["data", "index", "prune", "--data-dir", str(tmp_path), "--keep-last", "0"],
+    )
+    assert result.exit_code == 0, result.output
+    assert "Removed 1 epoch(s)" in result.output
+    assert (events_dir / f"_index.{cur}.duckdb").exists()  # current, though ancient
+    assert (events_dir / f"_index.{_OTHER_FP12_2}.duckdb").exists()  # 5d < 30d dormancy
+    assert not (events_dir / f"_index.{_OTHER_FP12}.duckdb").exists()  # 90d dormant
+
+
+def test_prune_dry_run_events_deletes_nothing(tmp_path: Path) -> None:
+    events_dir, _cur = _events_fixture(tmp_path)
+    result = CliRunner().invoke(
+        main,
+        ["data", "index", "prune", "--data-dir", str(tmp_path), "--keep-last", "0", "--dry-run"],
+    )
+    assert result.exit_code == 0, result.output
+    assert f"events/{_OTHER_FP12}" in result.output
+    assert (events_dir / f"_index.{_OTHER_FP12}.duckdb").exists()
+
+
+def test_old_epoch_hint_counts_events(tmp_path: Path) -> None:
+    events_dir, _cur = _events_fixture(tmp_path)
+    hint = old_epoch_hint(str(tmp_path), min_bytes=0)
+    assert hint is not None
+    assert "2 older index epoch" in hint
 
 
 # ── build (integration — the one command that must spawn/warm a daemon) ──

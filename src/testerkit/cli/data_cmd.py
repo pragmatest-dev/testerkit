@@ -412,6 +412,44 @@ def _resolve_runs_dir(data_dir: str | None) -> Path:
     return Path(_get_data_dir(data_dir)) / "runs"
 
 
+@dataclass(frozen=True)
+class _IndexStore:
+    """One derived-index store whose epochs ``testerkit data index`` manages."""
+
+    name: str  # folder under the data dir, and the label in output
+    count_table: str  # table counted for the ROWS column
+
+    def directory(self, data_dir: str | None) -> Path:
+        return Path(_get_data_dir(data_dir)) / self.name
+
+    def current_fp12(self) -> str:
+        """12-char prefix of the fingerprint that store's daemon currently serves."""
+        if self.name == "runs":
+            from testerkit.data._runs_duckdb_daemon import _projection_fingerprint
+        else:
+            from testerkit.data._duckdb_daemon import _projection_fingerprint
+        return _projection_fingerprint()[:12]
+
+    def force_restart(self, store_dir: Path) -> None:
+        """Stop that store's daemon (releases the lock on its current epoch file)."""
+        from testerkit.data.duckdb_manager import DuckDBDaemonManager
+        from testerkit.data.runs_duckdb_manager import RunsDuckDBManager
+
+        mgr_cls = RunsDuckDBManager if self.name == "runs" else DuckDBDaemonManager
+        mgr_cls(store_dir).force_restart()
+
+
+_RUNS_STORE = _IndexStore("runs", "runs_materialized")
+_EVENTS_STORE = _IndexStore("events", "events")
+_INDEX_STORES = (_RUNS_STORE, _EVENTS_STORE)
+
+
+def _store_epoch_files(store: _IndexStore, data_dir: str | None) -> list[Path]:
+    """The ``_index.<fp12>.duckdb`` files of *store* (empty when its folder is absent)."""
+    d = store.directory(data_dir)
+    return sorted(d.glob("_index.*.duckdb")) if d.is_dir() else []
+
+
 def _refusal_notice(runs_dir: Path) -> list[str]:
     """The notice lines for the runs the index refused (one per reason), as ``testerkit runs``
     prints them; empty when none were refused."""
@@ -451,6 +489,19 @@ def _format_bytes(n: int) -> str:
     if n < 1024 * 1024 * 1024:
         return f"{n / (1024 * 1024):.1f} MB"
     return f"{n / (1024 * 1024 * 1024):.2f} GB"
+
+
+def _flight_client_for_events(events_dir: Path, label: str) -> FlightQueryClient:
+    """Acquire the events daemon (spawning it if idle) and return a Flight SQL client."""
+    from testerkit.data import duckdb_manager
+    from testerkit.data._flight_query import FlightQueryClient
+
+    return FlightQueryClient(
+        duckdb_manager.acquire(events_dir),
+        "events",
+        reacquire=lambda: duckdb_manager.acquire(events_dir),
+        label=label,
+    )
 
 
 def _humanize_ago(iso_ts: str | None) -> str:
@@ -497,8 +548,8 @@ _HINT_MIN_BYTES = 1024**3  # 1 GiB
 
 
 def old_epoch_hint(data_dir: str | None = None, *, min_bytes: int = _HINT_MIN_BYTES) -> str | None:
-    """One-line reminder that **older (non-current-fingerprint)** index epochs are
-    on disk and worth reclaiming, or ``None`` when there's nothing worth mentioning.
+    """One-line reminder that **older (non-current-fingerprint)** index epochs (runs and
+    events) are on disk and worth reclaiming, or ``None`` when there's nothing worth mentioning.
 
     Deliberately identifies epochs by *fingerprint* (not the current code's), not
     by ledger *last-access* — it's a cheap post-upgrade nudge, so it may include an
@@ -514,15 +565,12 @@ def old_epoch_hint(data_dir: str | None = None, *, min_bytes: int = _HINT_MIN_BY
     DuckDB file — and swallows every error, because a housekeeping hint (called
     after ``testerkit setup``) must never break setup. Non-destructive.
     """
-    from testerkit.data._runs_duckdb_daemon import _projection_fingerprint
-
     try:
-        runs_dir = _resolve_runs_dir(data_dir)
-        if not runs_dir.is_dir():
-            return None
-        current_fp12 = _projection_fingerprint()[:12]
         others = [
-            p for p in runs_dir.glob("_index.*.duckdb") if _fp12_from_index_path(p) != current_fp12
+            p
+            for store in _INDEX_STORES
+            for p in _store_epoch_files(store, data_dir)
+            if _fp12_from_index_path(p) != store.current_fp12()
         ]
         if not others:
             return None
@@ -537,7 +585,9 @@ def old_epoch_hint(data_dir: str | None = None, *, min_bytes: int = _HINT_MIN_BY
         return None
 
 
-def _read_epoch_meta_readonly(path: Path) -> tuple[dict[str, str], int | None] | None:
+def _read_epoch_meta_readonly(
+    path: Path, count_table: str = "runs_materialized"
+) -> tuple[dict[str, str], int | None] | None:
     """Try a direct read-only open of an epoch file for provenance + row count.
 
     Returns ``None`` when DuckDB can't open it — the only expected case is
@@ -556,7 +606,7 @@ def _read_epoch_meta_readonly(path: Path) -> tuple[dict[str, str], int | None] |
     try:
         meta = _read_index_meta(conn)
         try:
-            row = conn.execute("SELECT count(*) FROM runs_materialized").fetchone()
+            row = conn.execute(f"SELECT count(*) FROM {count_table}").fetchone()
             n_runs = int(row[0]) if row is not None else None
         except duckdb.Error:
             n_runs = None
@@ -565,32 +615,38 @@ def _read_epoch_meta_readonly(path: Path) -> tuple[dict[str, str], int | None] |
         conn.close()
 
 
-def _read_epoch_meta_via_daemon(runs_dir: Path) -> tuple[dict[str, str], int | None]:
+def _read_epoch_meta_via_daemon(
+    store: _IndexStore, store_dir: Path
+) -> tuple[dict[str, str], int | None]:
     """Read the CURRENT epoch's provenance + row count via the running daemon's
     Flight SQL surface — the only path available while its exclusive file lock
     is held.
 
-    Side effect: **spawns the runs daemon if it isn't already running** (via
+    Side effect: **spawns the store's daemon if it isn't already running** (via
     ``acquire``) — so ``testerkit data index list`` can wake an idle daemon. That
     also drops the lock and lets a direct read-only open succeed next time;
     querying through Flight here works either way.
     """
-    client = _flight_client_for_runs(runs_dir, "testerkit data index")
+    if store.name == "runs":
+        client = _flight_client_for_runs(store_dir, "testerkit data index")
+    else:
+        client = _flight_client_for_events(store_dir, "testerkit data index")
     meta_rows = client.query("SELECT key, value FROM _index_meta")
     meta = {str(r["key"]): str(r["value"]) for r in meta_rows}
-    count_rows = client.query("SELECT count(*) AS n FROM runs_materialized")
+    count_rows = client.query(f"SELECT count(*) AS n FROM {store.count_table}")
     n_runs = int(count_rows[0]["n"]) if count_rows else None
     return meta, n_runs
 
 
 @data.group("index")
 def data_index() -> None:
-    """Runs-index (DuckDB) epoch lifecycle tooling.
+    """Derived-index (DuckDB) epoch lifecycle tooling, for runs and events.
 
-    The runs derived index is a content-addressed, always-rebuildable cache
-    over durable parquet (see derived-index-versioning.md). These commands
-    build/warm it, list its epochs by human identity, drop one, or prune
-    stale ones.
+    The runs and events derived indexes are content-addressed,
+    always-rebuildable caches over durable files (see
+    derived-index-versioning.md). These commands build/warm them, list their
+    epochs by human identity, drop one, or prune stale ones. Nothing is ever
+    removed automatically.
     """
 
 
@@ -598,12 +654,13 @@ def data_index() -> None:
 class _EpochRow:
     """One rendered row for ``testerkit data index list`` — display-only, never persisted."""
 
+    store: str
     current: bool
     fp12: str
     schema: str
     built_by: str
     seen_by: str
-    runs: str
+    rows: str
     size_bytes: int
     last_seen_iso: str | None
 
@@ -622,58 +679,69 @@ def _epoch_row_sort_key(row: _EpochRow) -> datetime:
 @data_index.command("list")
 @click.option("--data-dir", default=None, help="Results directory")
 def data_index_list(data_dir: str | None) -> None:
-    """List every runs-index epoch by fingerprint, versions, rows, size, last seen."""
+    """List every runs- and events-index epoch by fingerprint, versions, rows, size, last seen."""
     from testerkit.data._daemon_lifecycle import _installed_version
-    from testerkit.data._runs_duckdb_daemon import _projection_fingerprint, _read_epochs_ledger
+    from testerkit.data._index_epoch import read_epochs_ledger
 
-    runs_dir = _resolve_runs_dir(data_dir)
-    epoch_files = sorted(runs_dir.glob("_index.*.duckdb")) if runs_dir.is_dir() else []
-
-    if not epoch_files:
+    store_files = [(store, _store_epoch_files(store, data_dir)) for store in _INDEX_STORES]
+    if not any(files for _store, files in store_files):
         click.echo(
             "No index epochs yet — run `testerkit data index build` or any query to create one."
         )
         return
 
-    current_fp12 = _projection_fingerprint()[:12]
-    ledger = _read_epochs_ledger(runs_dir)
-
     rows: list[_EpochRow] = []
-    for path in epoch_files:
-        fp12 = _fp12_from_index_path(path)
-        is_current = fp12 == current_fp12
-        result = _read_epoch_meta_readonly(path)
-        if result is None:
-            result = _read_epoch_meta_via_daemon(runs_dir) if is_current else ({}, None)
-        meta, n_runs = result
-        ledger_entry = ledger.get(fp12, {})
-        seen_by = ledger_entry.get("seen_by") or (
-            [meta["testerkit_version"]] if meta.get("testerkit_version") else []
-        )
-        rows.append(
-            _EpochRow(
-                current=is_current,
-                fp12=fp12,
-                schema=meta.get("schema_version", "?"),
-                built_by=meta.get("testerkit_version", "?"),
-                seen_by=", ".join(seen_by) if seen_by else "?",
-                runs=f"{n_runs:,}" if n_runs is not None else "?",
-                size_bytes=_epoch_size_bytes(path),
-                last_seen_iso=ledger_entry.get("last_seen"),
+    for store, epoch_files in store_files:
+        store_dir = store.directory(data_dir)
+        current_fp12 = store.current_fp12()
+        ledger = read_epochs_ledger(store_dir) if epoch_files else {}
+        for path in epoch_files:
+            fp12 = _fp12_from_index_path(path)
+            is_current = fp12 == current_fp12
+            result = _read_epoch_meta_readonly(path, store.count_table)
+            if result is None:
+                result = _read_epoch_meta_via_daemon(store, store_dir) if is_current else ({}, None)
+            meta, n_rows = result
+            ledger_entry = ledger.get(fp12, {})
+            seen_by = ledger_entry.get("seen_by") or (
+                [meta["testerkit_version"]] if meta.get("testerkit_version") else []
             )
-        )
+            rows.append(
+                _EpochRow(
+                    store=store.name,
+                    current=is_current,
+                    fp12=fp12,
+                    schema=meta.get("schema_version", "?"),
+                    built_by=meta.get("testerkit_version", "?"),
+                    seen_by=", ".join(seen_by) if seen_by else "?",
+                    rows=f"{n_rows:,}" if n_rows is not None else "?",
+                    size_bytes=_epoch_size_bytes(path),
+                    last_seen_iso=ledger_entry.get("last_seen"),
+                )
+            )
 
     rows.sort(key=_epoch_row_sort_key, reverse=True)
 
-    headers = ["", "FINGERPRINT", "SCHEMA", "BUILT BY", "SEEN BY", "RUNS", "SIZE", "LAST SEEN"]
+    headers = [
+        "",
+        "STORE",
+        "FINGERPRINT",
+        "SCHEMA",
+        "BUILT BY",
+        "SEEN BY",
+        "ROWS",
+        "SIZE",
+        "LAST SEEN",
+    ]
     table_rows = [
         [
             "*" if r.current else " ",
+            r.store,
             r.fp12,
             r.schema,
             r.built_by,
             r.seen_by,
-            r.runs,
+            r.rows,
             _format_bytes(r.size_bytes),
             _humanize_ago(r.last_seen_iso),
         ]
@@ -687,9 +755,12 @@ def data_index_list(data_dir: str | None) -> None:
         click.echo("  ".join(c.ljust(w) for c, w in zip(row, widths, strict=True)).rstrip())
 
     total_size = sum(r.size_bytes for r in rows)
+    current_text = f"current = {_RUNS_STORE.current_fp12()} ({_installed_version()})"
+    if any(r.store == _EVENTS_STORE.name for r in rows):
+        current_text += f" · events current = {_EVENTS_STORE.current_fp12()}"
     click.echo(
         f"\n{len(rows)} index file{'s' if len(rows) != 1 else ''} · "
-        f"{_format_bytes(total_size)} total · current = {current_fp12} ({_installed_version()})"
+        f"{_format_bytes(total_size)} total · {current_text}"
     )
 
 
@@ -751,6 +822,17 @@ def _poll_until_warm(
     return reconciled, ingested_ok, timed_out
 
 
+def _start_events_daemon(events_dir: Path) -> bool:
+    """Start the events daemon (its index builds in the background); False when the
+    events folder doesn't exist yet (nothing to index)."""
+    from testerkit.data import duckdb_manager
+
+    if not events_dir.is_dir():
+        return False
+    duckdb_manager.acquire(events_dir)
+    return True
+
+
 @data_index.command("build")
 @click.option("--data-dir", default=None, help="Results directory")
 @click.option(
@@ -764,7 +846,8 @@ def _poll_until_warm(
     help="Start the daemon and return immediately; don't block until warm.",
 )
 def data_index_build(data_dir: str | None, rebuild: bool, background: bool) -> None:
-    """Eagerly build/warm the CURRENT runs-index epoch (blocks until warm).
+    """Eagerly build/warm the CURRENT runs-index epoch (blocks until warm), then
+    start the events daemon so its index builds in the background.
 
     Idempotent: an already-warm index reports near-instant with 0 new files
     ingested. Copy-seed birth (a cheap rescan-free path) is not built yet
@@ -788,13 +871,20 @@ def data_index_build(data_dir: str | None, rebuild: bool, background: bool) -> N
     if rebuild:
         RunsDuckDBManager(runs_dir).force_restart()
         _unlink_epoch_file(index_path)
-        click.echo(f"Discarded current epoch {fp12} for a full rebuild (--rebuild).")
+        click.echo(f"Discarded current runs epoch {fp12} for a full rebuild (--rebuild).")
+    events_dir = _EVENTS_STORE.directory(data_dir)
+    if rebuild and events_dir.is_dir():
+        _EVENTS_STORE.force_restart(events_dir)
+        events_fp12 = _EVENTS_STORE.current_fp12()
+        _unlink_epoch_file(events_dir / f"_index.{events_fp12}.duckdb")
+        click.echo(f"Discarded current events epoch {events_fp12} for a full rebuild (--rebuild).")
 
     disk_count = sum(1 for p in runs_dir.rglob("*.parquet") if not p.name.endswith(".tmp.parquet"))
 
     started = time.monotonic()
     if background:
         runs_duckdb_manager.acquire(runs_dir)  # start the daemon; don't wait for warm
+        _start_events_daemon(events_dir)
         click.echo("Index build started in the background (daemon warming).")
         return
 
@@ -828,6 +918,11 @@ def data_index_build(data_dir: str | None, rebuild: bool, background: bool) -> N
             f"({reconciled}/{disk_count} parquet files reconciled so far) — "
             "the daemon continues warming in the background."
         )
+    if _start_events_daemon(events_dir):
+        click.echo(
+            f"Events index: daemon started (fp {_EVENTS_STORE.current_fp12()}); "
+            "it ingests event files in the background."
+        )
 
 
 @data_index.command("rm")
@@ -839,45 +934,44 @@ def data_index_build(data_dir: str | None, rebuild: bool, background: bool) -> N
     help="Also remove the CURRENT epoch (restarts its daemon first to release the lock).",
 )
 def data_index_rm(fingerprint: str, data_dir: str | None, force: bool) -> None:
-    """Delete one runs-index epoch file by fingerprint prefix."""
-    from testerkit.data._runs_duckdb_daemon import (
-        _projection_fingerprint,
-        _remove_epochs_ledger_entries,
-    )
-    from testerkit.data.runs_duckdb_manager import RunsDuckDBManager
+    """Delete one runs- or events-index epoch file by fingerprint prefix."""
+    from testerkit.data._index_epoch import remove_epochs_ledger_entries
 
-    runs_dir = _resolve_runs_dir(data_dir)
-    epoch_files = sorted(runs_dir.glob("_index.*.duckdb")) if runs_dir.is_dir() else []
-
-    matches = [p for p in epoch_files if _fp12_from_index_path(p).startswith(fingerprint)]
+    matches = [
+        (store, p)
+        for store in _INDEX_STORES
+        for p in _store_epoch_files(store, data_dir)
+        if _fp12_from_index_path(p).startswith(fingerprint)
+    ]
     if not matches:
         raise click.ClickException(
             f"No index epoch matches fingerprint prefix '{fingerprint}'. "
             "Run `testerkit data index list` to see what's available."
         )
     if len(matches) > 1:
-        names = ", ".join(_fp12_from_index_path(p) for p in matches)
+        names = ", ".join(f"{store.name}/{_fp12_from_index_path(p)}" for store, p in matches)
         raise click.ClickException(
             f"Fingerprint prefix '{fingerprint}' is ambiguous — matches "
             f"{len(matches)} epochs: {names}. Use a longer prefix."
         )
 
-    path = matches[0]
+    store, path = matches[0]
+    store_dir = store.directory(data_dir)
     fp12 = _fp12_from_index_path(path)
-    current_fp12 = _projection_fingerprint()[:12]
+    is_current = fp12 == store.current_fp12()
 
-    if fp12 == current_fp12 and not force:
+    if is_current and not force:
         raise click.ClickException(
-            f"Refusing to remove {fp12} — it's the CURRENT epoch (the active "
+            f"Refusing to remove {store.name}/{fp12} — it's the CURRENT epoch (the active "
             "daemon serves it). Pass --force to remove it anyway (its daemon "
             "is restarted first), or use `testerkit data index build --rebuild` instead."
         )
-    if fp12 == current_fp12 and force:
-        RunsDuckDBManager(runs_dir).force_restart()
+    if is_current and force:
+        store.force_restart(store_dir)
 
     _unlink_epoch_file(path)
-    _remove_epochs_ledger_entries(runs_dir, {fp12})
-    click.echo(f"Removed index epoch {fp12} ({path.name}).")
+    remove_epochs_ledger_entries(store_dir, {fp12})
+    click.echo(f"Removed index epoch {store.name}/{fp12} ({path.name}).")
 
 
 _DEFAULT_PRUNE_OLDER_THAN = "30d"
@@ -900,22 +994,18 @@ _DEFAULT_PRUNE_KEEP_LAST = 3
 )
 @click.option("--dry-run", is_flag=True, help="Show what would be removed; delete nothing.")
 def data_index_prune(data_dir: str | None, keep_last: int, older_than: str, dry_run: bool) -> None:
-    """Remove stale runs-index epochs by last-access (never the current epoch).
+    """Remove stale runs- and events-index epochs by last-access (never the current epoch).
 
     Removal is never a data-loss risk: a removed epoch simply rebuilds from
-    parquet if that version runs again (the derived index is a pure cache).
-    Mirrors ``testerkit data prune`` (durable data) — same verb, index layer.
+    the durable files if that version runs again (the derived index is a pure
+    cache). ``--keep-last`` and the current epoch apply per store. Mirrors
+    ``testerkit data prune`` (durable data) — same verb, index layer.
     """
-    from testerkit.data._runs_duckdb_daemon import (
-        _projection_fingerprint,
-        _read_epochs_ledger,
-        _remove_epochs_ledger_entries,
-    )
+    from testerkit.data._index_epoch import read_epochs_ledger, remove_epochs_ledger_entries
     from testerkit.data.retention import parse_duration
 
-    runs_dir = _resolve_runs_dir(data_dir)
-    epoch_files = sorted(runs_dir.glob("_index.*.duckdb")) if runs_dir.is_dir() else []
-    if not epoch_files:
+    store_files = [(store, _store_epoch_files(store, data_dir)) for store in _INDEX_STORES]
+    if not any(files for _store, files in store_files):
         click.echo("No index epochs to prune.")
         return
 
@@ -924,68 +1014,79 @@ def data_index_prune(data_dir: str | None, keep_last: int, older_than: str, dry_
     except ValueError as e:
         raise click.BadParameter(str(e), param_hint="'--older-than'") from e
 
-    current_fp12 = _projection_fingerprint()[:12]
-    ledger = _read_epochs_ledger(runs_dir)
     cutoff_dt = datetime.now(UTC) - cutoff_delta
+    keep_lines: list[str] = []
+    to_reap: list[tuple[_IndexStore, str, Path]] = []
 
-    entries: list[tuple[str, Path, datetime | None]] = []
-    for path in epoch_files:
-        fp12 = _fp12_from_index_path(path)
-        last_seen_iso = ledger.get(fp12, {}).get("last_seen")
-        last_seen_dt = None
-        if last_seen_iso:
-            try:
-                last_seen_dt = datetime.fromisoformat(last_seen_iso)
-                if last_seen_dt.tzinfo is None:
-                    last_seen_dt = last_seen_dt.replace(tzinfo=UTC)
-            except ValueError:
-                last_seen_dt = None
-        entries.append((fp12, path, last_seen_dt))
+    for store, epoch_files in store_files:
+        if not epoch_files:
+            continue
+        current_fp12 = store.current_fp12()
+        ledger = read_epochs_ledger(store.directory(data_dir))
 
-    known_sorted = sorted(
-        (e for e in entries if e[2] is not None),
-        key=lambda e: e[2] or datetime.min.replace(tzinfo=UTC),
-        reverse=True,
-    )
+        entries: list[tuple[str, Path, datetime | None]] = []
+        for path in epoch_files:
+            fp12 = _fp12_from_index_path(path)
+            last_seen_iso = ledger.get(fp12, {}).get("last_seen")
+            last_seen_dt = None
+            if last_seen_iso:
+                try:
+                    last_seen_dt = datetime.fromisoformat(last_seen_iso)
+                    if last_seen_dt.tzinfo is None:
+                        last_seen_dt = last_seen_dt.replace(tzinfo=UTC)
+                except ValueError:
+                    last_seen_dt = None
+            entries.append((fp12, path, last_seen_dt))
 
-    keep_reason: dict[str, str] = {current_fp12: "current epoch"}
-    for fp12, _path, _ts in known_sorted[:keep_last]:
-        keep_reason.setdefault(fp12, f"within --keep-last {keep_last}")
-    for fp12, _path, ts in known_sorted:
-        if ts is not None and ts >= cutoff_dt:
-            keep_reason.setdefault(fp12, f"last seen within --older-than {older_than}")
-    for fp12, _path, ts in entries:
-        if ts is None:
-            keep_reason.setdefault(fp12, "unknown age (no ledger entry) — never remove unknown")
+        known_sorted = sorted(
+            (e for e in entries if e[2] is not None),
+            key=lambda e: e[2] or datetime.min.replace(tzinfo=UTC),
+            reverse=True,
+        )
 
-    to_reap = [(fp12, path) for fp12, path, _ts in entries if fp12 not in keep_reason]
-    to_keep = [(fp12, path) for fp12, path, _ts in entries if fp12 in keep_reason]
+        keep_reason: dict[str, str] = {current_fp12: "current epoch"}
+        for fp12, _path, _ts in known_sorted[:keep_last]:
+            keep_reason.setdefault(fp12, f"within --keep-last {keep_last}")
+        for fp12, _path, ts in known_sorted:
+            if ts is not None and ts >= cutoff_dt:
+                keep_reason.setdefault(fp12, f"last seen within --older-than {older_than}")
+        for fp12, _path, ts in entries:
+            if ts is None:
+                keep_reason.setdefault(fp12, "unknown age (no ledger entry) — never remove unknown")
 
-    if to_keep:
+        for fp12, path, _ts in entries:
+            if fp12 in keep_reason:
+                keep_lines.append(f"  {store.name}/{fp12}  ({keep_reason[fp12]})")
+            else:
+                to_reap.append((store, fp12, path))
+
+    if keep_lines:
         click.echo("Keeping:")
-        for fp12, _path in to_keep:
-            click.echo(f"  {fp12}  ({keep_reason[fp12]})")
+        for line in keep_lines:
+            click.echo(line)
     if not to_reap:
         click.echo("\nNothing to prune.")
         return
 
-    reap_size = sum(_epoch_size_bytes(path) for _fp12, path in to_reap)
+    reap_size = sum(_epoch_size_bytes(path) for _store, _fp12, path in to_reap)
     click.echo(
         f"\n{'Would reclaim' if dry_run else 'Reclaiming'} {_format_bytes(reap_size)} "
-        f"across {len(to_reap)} epoch(s) — each rebuilds from parquet if that "
+        f"across {len(to_reap)} epoch(s) — each rebuilds from the durable files if that "
         "version runs again:"
     )
-    for fp12, path in to_reap:
-        click.echo(f"  {fp12}  ({path.name})")
+    for store, fp12, path in to_reap:
+        click.echo(f"  {store.name}/{fp12}  ({path.name})")
 
     if dry_run:
         click.echo("\n[dry-run] Nothing deleted.")
         return
 
-    reaped_fp12s = {fp12 for fp12, _path in to_reap}
-    for _fp12, path in to_reap:
+    for _store, _fp12, path in to_reap:
         _unlink_epoch_file(path)
-    _remove_epochs_ledger_entries(runs_dir, reaped_fp12s)
+    for store in {st.name: st for st, _f, _p in to_reap}.values():
+        remove_epochs_ledger_entries(
+            store.directory(data_dir), {f for st, f, _p in to_reap if st is store}
+        )
     click.echo(f"\nRemoved {len(to_reap)} epoch(s), reclaiming {_format_bytes(reap_size)}.")
 
 

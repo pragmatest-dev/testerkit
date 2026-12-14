@@ -23,6 +23,10 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
   `GET /runs/refused`, `POST /runs/refused/try-adding-again` and the `refused` and
   `try_adding_again` actions of `testerkit_runs`. Trying again only re-reads files; it never
   deletes one.
+- `testerkit data index list / build / rm / prune` and the old-version hint after `testerkit setup`
+  now cover the events index as well as the runs index (output labelled `runs` / `events`). Same
+  rules for both: explicit command only, the current version is never removed, and `prune` keeps
+  anything seen in the last 30 days. Nothing is removed automatically.
 
 - The events index is smaller: new indexes store the event payload zstd-compressed in DuckDB's
   newer storage format, keep only the primary key (the 12 secondary indexes are gone), and answer
