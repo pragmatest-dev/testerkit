@@ -276,7 +276,7 @@ def _render_notice(
                 columns=[
                     {"name": "serial", "label": "Serial", "field": "serial", "align": "left"},
                     {"name": "project", "label": "Project", "field": "project", "align": "left"},
-                    {"name": "station", "label": "Station", "field": "station", "align": "left"},
+                    {"name": "station", "label": "Hostname", "field": "station", "align": "left"},
                     {"name": "started", "label": "Started", "field": "started", "align": "left"},
                     {"name": "reason", "label": "Reason", "field": "reason", "align": "left"},
                 ],

@@ -101,7 +101,7 @@ stamp. The counts come from `RunsQuery.refused_files()` in the
 [Python query API](../../data/query-api.md).
 
 Under the lines, **Show runs** expands a table in place: Serial,
-Project, Station, Started and Reason (`Older format`, `Newer format`,
+Project, Hostname, Started and Reason (`Older format`, `Newer format`,
 `Damaged file`, `Not added`) for each refused run. A run whose file
 will not open is identified by its file name. No file path appears on
 the page. **Try adding again** reads each refused file once more; a run
