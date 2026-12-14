@@ -95,6 +95,9 @@ class InstrumentPool:
         self._locks: dict[str, BaseFileLock] = {}
         self._remote_proxies: dict[str, Any] = {}
         self._reservation_counts: dict[str, int] = {}
+        # Each role's own share of its file lock's refcount: two roles on one resource share
+        # one lock, and neither may release the other's share.
+        self._lock_counts: dict[str, int] = {}
         self._switch_roles: dict[str, str] = {}  # guarded switch role → resource name
         self._whole_switch_locks: dict[str, tuple[BaseFileLock, int]] = {}
 
@@ -199,6 +202,16 @@ class InstrumentPool:
         self._records[role] = record
         self._emit_connected(role, record)
         return inst
+
+    def reservation_order_key(self, role: str) -> tuple[str, str]:
+        """The sort key that orders roles by the resource they reserve, then by name.
+
+        Every step acquires its roles in this order, so two steps that need the same pair of
+        resources never wait on each other.
+        """
+        record = self._records.get(role)
+        resource = record.resource_name if record is not None else None
+        return (resource or role, role)
 
     def holds_reservation(self, role: str) -> bool:
         """True while this process holds a reservation of *role* (any number of counts).
@@ -338,6 +351,7 @@ class InstrumentPool:
         lock = acquire_resource(record.resource_name, meta, timeout=timeout)
         waited_ms = (time.monotonic() - t0) * 1000.0
         self._locks[role] = lock
+        self._lock_counts[role] = self._lock_counts.get(role, 0) + 1
         if self._event_log is not None:
             self._event_log.emit(
                 InstrumentReserved(
@@ -414,9 +428,10 @@ class InstrumentPool:
             return
 
         lock = self._locks.get(role)
-        if lock is None:
+        if lock is None or self._lock_counts.get(role, 0) <= 0:
             return
         release_resource(record.resource_name, lock)
+        self._lock_counts[role] -= 1
         if self._event_log is not None:
             self._event_log.emit(
                 InstrumentReleased(
@@ -428,8 +443,9 @@ class InstrumentPool:
                     step_retry=step_retry,
                 )
             )
-        if not lock.is_locked:
+        if self._lock_counts[role] == 0:
             del self._locks[role]
+            del self._lock_counts[role]
 
     def acquire(
         self,
@@ -548,8 +564,9 @@ class InstrumentPool:
             disconnect(inst, role)
 
         lock = self._locks.pop(role, None)
+        held = self._lock_counts.pop(role, 0)
         if lock is not None and record and record.resource_name:
-            while lock.is_locked:
+            for _ in range(held):
                 release_resource(record.resource_name, lock)
 
         whole = self._whole_switch_locks.pop(role, None)

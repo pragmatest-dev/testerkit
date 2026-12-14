@@ -223,7 +223,7 @@ No `[site:N]` prefix, no `Multi-UUT Results` banner — this ran in the current 
 
 ## Why the shared instrument doesn't collide
 
-`psu` and `dmm` are one physical box each in this example, shared by both sites. TesterKit runs calls to a shared instrument one at a time, so `left` and `right` never talk to it at the same instant — you didn't write a lock anywhere in `test_dual_rail.py` for that to be true. Mock instruments are the one exception: under `--mock-instruments` each site gets its own mock state, so a fault injected on one site's `dmm` never leaks into the other's.
+`psu` and `dmm` are one physical box each in this example, shared by both sites. a step that needs a shared instrument waits until the other site's step releases it, so `left` and `right` never talk to it at the same instant — you didn't write a lock anywhere in `test_dual_rail.py` for that to be true. Mock instruments are the one exception: under `--mock-instruments` each site gets its own mock state, so a fault injected on one site's `dmm` never leaks into the other's.
 
 For sync points, per-site environment variables, and debugging a hung or failing site, see [Multi-UUT testing](../how-to/execution/multi-uut-testing.md) — the full reference this chapter walked through.
 

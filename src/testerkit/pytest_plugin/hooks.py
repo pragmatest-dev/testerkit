@@ -144,6 +144,8 @@ from testerkit.execution.sites import site_label
 from testerkit.execution.vectors import Vector
 from testerkit.execution.verify import exception_message
 from testerkit.instruments.loader import check_identical_models_are_pinned
+from testerkit.instruments.locks import ResourceInUse
+from testerkit.instruments.switch import RouteConflictError
 from testerkit.models.names_and_units import (
     find_project_root,
     reset_project_root,
@@ -2356,33 +2358,29 @@ def _ensure_class_container(logger_inst: Any, item: pytest.Item) -> None:
         cls = identity if isinstance(identity, type) else None
         container_name = group.name if group is not None else identity.__name__
         counter_key = group.path if group is not None else container_name
+
+        # Reserve the instruments the class hoists to class scope, held for the
+        # container's whole lifetime. ``reserve`` is reentrant per (pid, session,
+        # resource), so each method's own per-step reserve for the same role is a
+        # refcount increment — the flock never drops between methods and the
+        # instrument is held continuously across the sequence. Reserve BEFORE
+        # opening the container step (mirrors the per-method path) so a refused or
+        # timed-out reserve leaves no dangling container; the call wrapper records it
+        # as the method's "resource unavailable" step error.
+        container_retry = getattr(item, "execution_count", 1) - 1
+        pool = get_instrument_pool()
+        reserved_roles: list[str] = []
+        if pool is not None:
+            reserved_roles = _reserve_roles(
+                pool, _class_scoped_instrument_roles(cls), step_retry=container_retry
+            )
+
         counters: dict[str, int] | None = getattr(logger_inst, _CLASS_ITERATION_COUNTERS_ATTR, None)
         if counters is None:
             counters = {}
             setattr(logger_inst, _CLASS_ITERATION_COUNTERS_ATTR, counters)
         vi = counters.get(counter_key, 0)
         counters[counter_key] = vi + 1
-
-        # Reserve the instruments the class hoists to class scope, held for the
-        # container's whole lifetime. ``reserve`` is reentrant per (pid, session,
-        # role), so each method's own per-step reserve for the same role is a
-        # refcount increment — the flock never drops between methods and the
-        # instrument is held continuously across the sequence. Reserve BEFORE
-        # opening the container step (mirrors the per-method path) so a
-        # ResourceInUse fails setup cleanly without a dangling container.
-        container_retry = getattr(item, "execution_count", 1) - 1
-        class_roles = _class_scoped_instrument_roles(cls)
-        pool = get_instrument_pool()
-        reserved_roles: list[str] = []
-        if pool is not None and class_roles:
-            try:
-                for role in class_roles:
-                    pool.reserve(role, step_retry=container_retry)
-                    reserved_roles.append(role)
-            except BaseException:
-                for r in reversed(reserved_roles):
-                    pool.release_reservation(r, step_retry=container_retry)
-                raise
 
         # ``first_step_index`` is the position where the container's TestStep
         # is about to be appended (``len(steps)`` before append).  Children
@@ -2524,15 +2522,55 @@ def _start_item_step(
     )
 
 
+# A step or class reservation waits until its holder releases or the operator stops the run.
+_WAIT_WITHOUT_LIMIT = -1
+
+
+def _reserve_roles(
+    pool: Any,
+    roles: Iterable[str],
+    *,
+    step_index: int | None = None,
+    step_retry: int | None = None,
+) -> list[str]:
+    """Reserve *roles* in resource order, each waiting without limit.
+
+    Ordering by the underlying resource (not the role name) keeps two steps that need the
+    same resources from waiting on each other. On a failure the roles already taken are
+    released and the error propagates. Returns the roles taken, in the order taken.
+    """
+    taken: list[str] = []
+    try:
+        for role in sorted(roles, key=pool.reservation_order_key):
+            pool.reserve(
+                role,
+                _WAIT_WITHOUT_LIMIT,
+                step_index=step_index,
+                step_retry=step_retry,
+            )
+            taken.append(role)
+    except BaseException:
+        for role in reversed(taken):
+            pool.release_reservation(role, step_index=step_index, step_retry=step_retry)
+        raise
+    return taken
+
+
 def _record_setup_failure_step(
-    logger_inst: Any, item: pytest.Item, message: str | None, outcome: Outcome = Outcome.ERRORED
+    logger_inst: Any,
+    item: pytest.Item,
+    message: str | None,
+    outcome: Outcome = Outcome.ERRORED,
+    *,
+    ensure_container: bool = True,
 ) -> None:
     """Give an item whose setup failed its own step record carrying *outcome* (it never
     reached the call)."""
     func = getattr(item, "function", None)
     func_name = _step_function_name(item, func, item.name)
     step_idx, _vec_idx, _inputs = _step_vector_for_item(item)
-    _ensure_class_container(logger_inst, item)
+    if ensure_container:
+        _ensure_class_container(logger_inst, item)
     _start_item_step(
         logger_inst, item, func, func_name, step_idx, getattr(item, "execution_count", 1) - 1
     )
@@ -2580,28 +2618,22 @@ def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
             **inputs,
         }
         # Open the class container if we just transitioned to a new class.
-        _ensure_class_container(logger_inst, item)
-        roles = sorted(item_roles(item))
-        pool = get_instrument_pool()
         step_retry = getattr(item, "execution_count", 1) - 1
+        pool = get_instrument_pool()
         reserved: list[str] = []
-        if pool is not None:
-            try:
-                for role in roles:
-                    pool.reserve(
-                        role,
-                        step_index=step_idx,
-                        step_retry=step_retry,
-                    )
-                    reserved.append(role)
-            except BaseException:
-                for r in reserved:
-                    pool.release_reservation(
-                        r,
-                        step_index=step_idx,
-                        step_retry=step_retry,
-                    )
-                raise
+        try:
+            _ensure_class_container(logger_inst, item)
+            if pool is not None:
+                reserved = _reserve_roles(
+                    pool, item_roles(item), step_index=step_idx, step_retry=step_retry
+                )
+        except (ResourceInUse, RouteConflictError) as exc:
+            # A refused or timed-out reservation errors the step at setup (decision 10): the
+            # step gets its record, so the run never reads as passed.
+            _record_setup_failure_step(
+                logger_inst, item, f"resource unavailable: {exc}", ensure_container=False
+            )
+            raise
         _start_item_step(logger_inst, item, func, func_name, step_idx, step_retry)
         outer_keys = frozenset(k for k, _ in _outer_values_for(item))
         inner_inputs = {k: v for k, v in inputs.items() if k not in outer_keys}

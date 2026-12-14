@@ -78,21 +78,24 @@ class ResourceInUse(Exception):
         super().__init__(msg)
 
 
-_registry: dict[tuple[str, int, UUID, str], tuple[int, BaseFileLock]] = {}
-_lock_to_key: dict[int, tuple[str, int, UUID, str]] = {}
+_registry: dict[tuple[str, int, UUID], tuple[int, BaseFileLock]] = {}
+_lock_to_key: dict[int, tuple[str, int, UUID]] = {}
 _registry_lock = threading.Lock()
 
 
-def _holder_key(key: str, meta: ResourceMeta) -> tuple[str, int, UUID, str]:
-    return (key, meta.pid, meta.session_id, meta.role)
+def _holder_key(key: str, meta: ResourceMeta) -> tuple[str, int, UUID]:
+    """Who holds *key*: a process and session, not a role. Two roles that name one resource
+    share its reservation rather than contend for it."""
+    return (key, meta.pid, meta.session_id)
 
 
 def acquire_resource(key: str, meta: ResourceMeta, timeout: float = 0) -> BaseFileLock:
     """Acquire a file lock for a lock key (a resource, one of its channels, its gate).
 
-    Re-entrant for the same holder: if ``(pid, session_id, role)`` already
-    holds *key*, the acquisition increments a refcount and returns
-    immediately without contending — enabling nested steps where a
+    Re-entrant for the same holder: if ``(pid, session_id)`` already
+    holds *key* (under any role: two roles on one resource share it), the
+    acquisition increments a refcount and returns immediately without
+    contending — enabling nested steps where a
     class-container step holds the lease while a method step re-acquires the
     same instrument.  N acquires from the same holder require N calls to
     :func:`release_resource`; the underlying ``fcntl.flock`` is released only
@@ -101,7 +104,8 @@ def acquire_resource(key: str, meta: ResourceMeta, timeout: float = 0) -> BaseFi
     A *different* holder contends normally: ``timeout=0`` raises
     :exc:`ResourceInUse` immediately; ``timeout>0`` waits up to that many
     seconds; ``timeout=-1`` blocks indefinitely until the current holder
-    releases.  Dead-holder recovery on the ``timeout=-1`` path requires no
+    releases (an interrupt, such as the operator's Stop, ends the wait).
+    Dead-holder recovery on the ``timeout=-1`` path requires no
     heartbeat watchdog because ``fcntl.flock`` auto-releases on process death
     (including SIGKILL) — the file-lock substrate handles it at the OS level.
     The server-path heartbeat/timeout split is a separate concern addressed in

@@ -43,6 +43,11 @@ _OPEN_ROUTE = "__open_route__"
 _CONNECT = "__connect__"
 
 _DEAD_CLIENT_TIMEOUT = 15.0
+# A waiting reserve checks every so often whether its client has gone (an operator Stop).
+_ABANDON_CHECK_SECONDS = 0.25
+
+# Who holds a lease: a client's (pid, session id), or its connection id when it gave none.
+_Owner = tuple[int, str] | int
 _RETRY_SECONDS = 0.05
 
 
@@ -165,7 +170,12 @@ class InstrumentServer:
         for role in instruments:
             self._register(role)
         self._meta_lock = threading.Lock()
-        self._leases: dict[str, tuple[int, int]] = {}
+        # resource -> (refcount, owner). The owner is the client's (pid, session) when it says
+        # who it is, so two roles of one session share a resource's lease; otherwise its
+        # connection id. ``_lease_counts`` is each connection's share of the refcount.
+        self._leases: dict[str, tuple[int, _Owner]] = {}
+        self._lease_counts: dict[tuple[str, int], int] = {}
+        self._conn_owners: dict[int, _Owner] = {}
         self._lease_condition = threading.Condition(threading.Lock())
         self._listener: Listener | None = None
         self._serve_thread: threading.Thread | None = None
@@ -314,32 +324,55 @@ class InstrumentServer:
                 self._handlers.append(t)
             t.start()
 
-    def _acquire_lease(self, resource_key: str, conn_id: int, timeout: float) -> bool:
+    def _owner_of(self, conn_id: int, holder: ResourceMeta | None = None) -> _Owner:
+        """The lease owner of a connection; a reserve that names its holder sets it."""
+        with self._lease_condition:
+            if holder is not None:
+                self._conn_owners[conn_id] = (holder.pid, str(holder.session_id))
+            return self._conn_owners.get(conn_id, conn_id)
+
+    def _acquire_lease(
+        self,
+        resource_key: str,
+        conn_id: int,
+        timeout: float,
+        abandoned: Callable[[], bool] | None = None,
+    ) -> bool:
         """Acquire or increment the refcounted lease for resource_key.
 
-        Re-entrant for the same conn_id: increments without blocking.
+        Re-entrant for the same owner (a connection, or the process and session its holder
+        names): increments without blocking.
         Blocks up to ``timeout`` seconds (``-1`` = forever) waiting for a
         different holder to release. Returns ``False`` immediately when
-        ``timeout >= 0`` and the deadline has passed.
+        ``timeout >= 0`` and the deadline has passed, or when *abandoned* says the
+        waiting client is gone (checked every quarter second).
         """
         deadline = None if timeout < 0 else time.monotonic() + timeout
         with self._lease_condition:
+            owner = self._conn_owners.get(conn_id, conn_id)
             while True:
                 existing = self._leases.get(resource_key)
                 if existing is None:
-                    self._leases[resource_key] = (1, conn_id)
+                    self._grant_lease(resource_key, conn_id, owner, 1)
                     return True
                 refcount, holder = existing
-                if holder == conn_id:
-                    self._leases[resource_key] = (refcount + 1, conn_id)
+                if holder == owner:
+                    self._grant_lease(resource_key, conn_id, owner, refcount + 1)
                     return True
+                wait = _ABANDON_CHECK_SECONDS if abandoned is not None else None
                 if deadline is not None:
                     remaining = deadline - time.monotonic()
                     if remaining <= 0:
                         return False
-                    self._lease_condition.wait(remaining)
-                else:
-                    self._lease_condition.wait()
+                    wait = remaining if wait is None else min(wait, remaining)
+                self._lease_condition.wait(wait)
+                if abandoned is not None and abandoned():
+                    return False
+
+    def _grant_lease(self, resource_key: str, conn_id: int, owner: _Owner, refcount: int) -> None:
+        self._leases[resource_key] = (refcount, owner)
+        count_key = (resource_key, conn_id)
+        self._lease_counts[count_key] = self._lease_counts.get(count_key, 0) + 1
 
     def _release_lease(self, resource_key: str, conn_id: int) -> None:
         """Decrement the lease refcount; notify waiters when it reaches zero."""
@@ -348,21 +381,36 @@ class InstrumentServer:
             if existing is None:
                 return
             refcount, holder = existing
-            if holder != conn_id:
+            if holder != self._conn_owners.get(conn_id, conn_id):
                 return
+            count_key = (resource_key, conn_id)
+            if self._lease_counts.get(count_key, 0) > 0:
+                self._lease_counts[count_key] -= 1
             if refcount > 1:
-                self._leases[resource_key] = (refcount - 1, conn_id)
+                self._leases[resource_key] = (refcount - 1, holder)
             else:
                 del self._leases[resource_key]
                 self._lease_condition.notify_all()
 
     def _release_all_leases(self, conn_id: int) -> None:
-        """Release every lease held by conn_id. Called on disconnect."""
+        """Release every lease share held by conn_id. Called on disconnect."""
         with self._lease_condition:
-            released_keys = [k for k, (_, holder) in self._leases.items() if holder == conn_id]
-            for key in released_keys:
-                del self._leases[key]
-            if released_keys:
+            freed = False
+            for (resource_key, holder_conn), count in list(self._lease_counts.items()):
+                if holder_conn != conn_id:
+                    continue
+                del self._lease_counts[(resource_key, holder_conn)]
+                existing = self._leases.get(resource_key)
+                if existing is None:
+                    continue
+                refcount, holder = existing
+                if refcount > count:
+                    self._leases[resource_key] = (refcount - count, holder)
+                else:
+                    del self._leases[resource_key]
+                    freed = True
+            self._conn_owners.pop(conn_id, None)
+            if freed:
                 self._lease_condition.notify_all()
 
     # -- served switches: route ownership, the command gate, crash recovery ---------------
@@ -693,7 +741,7 @@ class InstrumentServer:
                     break
 
                 try:
-                    reply = self._reply_to(conn_id, msg)
+                    reply = self._reply_to(conn_id, msg, abandoned=lambda: _has_input(conn))
                 except Exception as exc:  # a malformed message or a driver error: tell the client
                     reply = ("error", f"{type(exc).__name__}: {exc}")
                 try:
@@ -726,8 +774,13 @@ class InstrumentServer:
             if remaining == 0:
                 self._shutdown()
 
-    def _reply_to(self, conn_id: int, msg: Any) -> tuple[str, Any]:
-        """The reply to one client message; raises for a malformed one or a driver error."""
+    def _reply_to(
+        self, conn_id: int, msg: Any, abandoned: Callable[[], bool] | None = None
+    ) -> tuple[str, Any]:
+        """The reply to one client message; raises for a malformed one or a driver error.
+
+        *abandoned* tells a waiting reserve that its client left (it sent more, or closed).
+        """
         if not isinstance(msg, tuple) or len(msg) < 2:
             raise ValueError(f"malformed message {msg!r}")
         tag = msg[0]
@@ -762,7 +815,8 @@ class InstrumentServer:
                 return ("ok", None)
             # A lease granted to a client whose reply then fails to send is released with the
             # rest of its leases when the client goes.
-            if self._acquire_lease(resource_key, conn_id, reserve.timeout):
+            self._owner_of(conn_id, reserve.holder)
+            if self._acquire_lease(resource_key, conn_id, reserve.timeout, abandoned):
                 return ("ok", None)
             return ("resource_in_use", resource_key)
 
@@ -800,7 +854,9 @@ class InstrumentServer:
         if resource_key:
             with self._lease_condition:
                 existing = self._leases.get(resource_key)
-                refused = existing is not None and existing[1] != conn_id
+                refused = existing is not None and existing[1] != self._conn_owners.get(
+                    conn_id, conn_id
+                )
             if refused:
                 return ("error", f"ResourceInUse: {resource_key!r} reserved by another client")
 
@@ -938,8 +994,9 @@ class RemoteInstrumentProxy:
     def reserve(self, timeout: float = 0, holder: ResourceMeta | None = None) -> None:
         """Acquire an exclusive step-duration lease on the server.
 
-        Re-entrant for this proxy's connection: a second call increments
-        the refcount without blocking. Each call requires a matching
+        Re-entrant for the holder (the process and session ``holder`` names, so two roles
+        of one session share a resource's lease; a proxy given no holder is its own):
+        a second call increments the refcount without blocking. Each call requires a matching
         :meth:`release_reservation`.
 
         Args:
@@ -956,8 +1013,18 @@ class RemoteInstrumentProxy:
         """
         conn = object.__getattribute__(self, "_conn")
         role = object.__getattribute__(self, "_role")
-        conn.send((_RESERVE, ReserveRequest(role=role, timeout=timeout, holder=holder)))
-        status, result = conn.recv()
+        try:
+            conn.send((_RESERVE, ReserveRequest(role=role, timeout=timeout, holder=holder)))
+            status, result = conn.recv()
+        except BaseException:
+            # Interrupted while waiting (the operator's Stop): the reply is still owed, so
+            # this connection is no longer in step. Closing it also tells the server to stop
+            # waiting for the lease on its behalf.
+            try:
+                conn.close()
+            except OSError:
+                pass
+            raise
         if status == "resource_in_use":
             raise ResourceInUse(result)
         if status == "switch_refused":
@@ -1045,6 +1112,14 @@ class RemoteInstrumentProxy:
             self._disconnect()
         except (OSError, EOFError):
             pass
+
+
+def _has_input(conn: Any) -> bool:
+    """True when the client sent something or closed its end (a waiting reserve is abandoned)."""
+    try:
+        return bool(conn.poll(0))
+    except (OSError, EOFError):
+        return True
 
 
 def _switch_refused_error(role: str, refusal: SwitchRefusal) -> RouteConflictError:

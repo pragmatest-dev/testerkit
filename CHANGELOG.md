@@ -31,6 +31,13 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
   values calls take a `sequence_id` filter on the Query API, HTTP routes and MCP tools. The
   `measurements_run_summary` and `measurements_day_summary` read models change fingerprint, so
   the local index rebuilds once and the cloud re-derives them.
+- A step or class that needs an instrument another holder has reserved now waits, with no time limit, until the holder releases it or the operator stops the run (before, a site contending for a shared instrument failed at once with `ResourceInUse`). Stop ends the wait on both the instrument-server and the file-lock paths.
+- A step reserves its instruments in the order of their resources (not their role names), so two steps that need the same pair never wait on each other.
+
+### Fixed
+
+- A refused or timed-out instrument reservation is recorded as an errored step, "resource unavailable", and the run no longer reads as passed (before, the step left no record).
+- Two roles that name one resource share one reservation, on the instrument server and the file-lock path, instead of one role blocking the other.
 
 ## [0.7.0] - 2026-12-11
 

@@ -348,7 +348,7 @@ A `sites:` list with one entry is not treated as multi-site: the run stays singl
 
 When multiple sites reference the same instrument role (e.g. both sites' `dmm` connections point at the bench's single DMM), TesterKit treats it as a **shared** instrument. A real instrument connects once and is shared across the parallel site workers; each one calls it as if it owned it. (Under `--mock-instruments`, each worker gets its own mock.)
 
-Locking is per **resource** (the VISA address, COM port, or other connection identifier), so roles sharing one physical connection take turns, while roles on separate connections run at the same time.
+Reservation is per **resource** (the VISA address, COM port, or other connection identifier). A step reserves the instruments it uses for its whole run. When another site holds one, the step waits, with no time limit, until that site releases it or you stop the run; it then proceeds. Two roles of one station that name the same resource share one reservation, so a step using both never waits on itself. A step that needs several instruments reserves them in the order of their resources, not their role names, so two sites that need the same pair never wait on each other. Roles on separate resources run at the same time. A step that cannot get its instrument is recorded as an error, "resource unavailable", and the run does not read as passed.
 
 ### Switched routing
 
