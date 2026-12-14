@@ -320,8 +320,11 @@ class DaemonManager:
         except (OSError, PermissionError):
             pass
 
-    def force_restart(self) -> None:
-        """Kill a running daemon unconditionally so it rebuilds on next access."""
+    def force_restart(self, *, while_stopped: Callable[[], None] | None = None) -> None:
+        """Kill a running daemon unconditionally so it rebuilds on next access.
+
+        ``while_stopped`` runs after the daemon is gone and before the lock is released,
+        so no new daemon can start (or open the index) while it works."""
         lock = FileLock(self._dir / self._lock_name, timeout=10)
         state = self._dir / self._state_name
 
@@ -337,6 +340,8 @@ class DaemonManager:
                 state.unlink(missing_ok=True)
             (self._dir / self._ready_name).unlink(missing_ok=True)
             (self._dir / self._pid_name).unlink(missing_ok=True)
+            if while_stopped is not None:
+                while_stopped()
 
     # -- Subclass hooks ------------------------------------------------------
 

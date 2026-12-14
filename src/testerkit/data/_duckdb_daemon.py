@@ -40,6 +40,7 @@ from testerkit.data._duckdb_flight_server import (
     shutdown_flight_server_in_daemon,
     start_flight_server_in_daemon,
 )
+from testerkit.data._events_prune import PRUNE_ACTION, run_prune_action
 from testerkit.data._ipc_writer import read_ipc_batches
 from testerkit.data._session_reaper import _GRACE_FLOOR, _LEASE_FLOOR, reap_abandoned_sessions
 from testerkit.data.duckdb_manager import DuckDBDaemonManager
@@ -828,6 +829,8 @@ def daemon_run(events_dir: Path) -> None:
             sub_schema,
             replay_sql="SELECT * FROM events WHERE event_number > {cursor} ORDER BY event_number",
         )
+        # ``testerkit data prune`` asks this daemon to drop the pruned sessions' rows.
+        server.register_action(PRUNE_ACTION, lambda body: run_prune_action(_events_cursor(), body))
 
     server, port_file, _location = start_flight_server_in_daemon(
         mgr=mgr,

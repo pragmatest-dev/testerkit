@@ -21,6 +21,10 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
   `try_adding_again` actions of `testerkit_runs`. Trying again only re-reads files; it never
   deletes one.
 
+- `testerkit data prune` now removes the pruned sessions from the event index too (their events
+  and open/ended records), keeping sessions whose events are not yet uploaded, then rebuilds the
+  index file so the disk space is returned. The events data process restarts for the rebuild.
+
 ### Fixed
 
 - A run file the index cannot add is now recorded with its real cause and which run it is,

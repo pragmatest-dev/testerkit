@@ -8,6 +8,7 @@ import shutil
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
+from testerkit.data._events_prune import prune_events_index
 from testerkit.data.channels.models import SEGMENT_STEM_RE
 
 _DURATION_RE = re.compile(r"^(\d+)d$")
@@ -118,7 +119,12 @@ def _date_dir_is_forwarded(date_dir: Path, cursor: dict[str, int]) -> bool:
 
 
 def prune_date_dirs(
-    base_dir: Path, cutoff: date, *, dry_run: bool = False, skip_unforwarded: bool = False
+    base_dir: Path,
+    cutoff: date,
+    *,
+    dry_run: bool = False,
+    skip_unforwarded: bool = False,
+    removed_files: list[Path] | None = None,
 ) -> list[Path]:
     """Delete date-named subdirectories older than *cutoff*.
 
@@ -136,6 +142,9 @@ def prune_date_dirs(
     retention then does nothing until forwarding starts, exactly like the
     channels/files reference-aware pruning already pins unreferenced-but-
     unproven data rather than guessing.
+
+    ``removed_files``, when given, is filled with the ``*.arrow`` files inside the
+    directories that were (or would be) deleted, so the caller can tidy what indexes them.
 
     Raises:
         PermissionError: If *base_dir* is not owned by the current project.
@@ -165,6 +174,8 @@ def prune_date_dirs(
         if skip_unforwarded and not _date_dir_is_forwarded(child, cursor):
             continue  # pinned — not yet forwarded, F10's guard
         removed.append(child)
+        if removed_files is not None:
+            removed_files.extend(sorted(child.glob("*.arrow")))
         if not dry_run:
             shutil.rmtree(child)
     return removed
@@ -366,9 +377,16 @@ def prune_all(
         elif subdir == "files":
             result["files"] = _prune_files_ref_aware(data_dir, cutoff, dry_run=dry_run, exts=exts)
         elif subdir == "events":
+            event_files: list[Path] = []
             result["events"] = prune_date_dirs(
-                data_dir / subdir, cutoff, dry_run=dry_run, skip_unforwarded=True
+                data_dir / subdir,
+                cutoff,
+                dry_run=dry_run,
+                skip_unforwarded=True,
+                removed_files=event_files,
             )
+            if not dry_run and event_files:
+                prune_events_index(data_dir / subdir, event_files)
         else:
             result[subdir] = prune_date_dirs(data_dir / subdir, cutoff, dry_run=dry_run)
     return result

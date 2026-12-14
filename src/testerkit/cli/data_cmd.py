@@ -52,7 +52,8 @@ def data_prune(
     """Delete date-partitioned data older than the specified period.
 
     Channels and files prune reference-aware (data a run references is kept);
-    ``--ext`` further limits file pruning to specific types.
+    ``--ext`` further limits file pruning to specific types. Pruning events also
+    drops those sessions from the event index and rebuilds the index file.
     """
     from testerkit.data.retention import prune_all
 
