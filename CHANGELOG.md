@@ -40,6 +40,8 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Fixed
 
+- Ppk and trend count every reading: two identical readings of one measurement in a step are no
+  longer merged into one in the measurements views, stored or live.
 - A full runs-index rebuild is about 4x faster (10,000 runs: 123 s to 30 s). Each run file's footer
   is read once per batch, the batch is read into memory once for all tables, ingest records are
   written in one statement per batch, and batches are 500 files. The index it builds is identical.
