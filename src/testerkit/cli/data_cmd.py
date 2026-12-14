@@ -26,13 +26,88 @@ def data():
     pass
 
 
+@dataclass(frozen=True)
+class _IndexStore:
+    """One derived-index store whose epochs ``testerkit data index`` manages."""
+
+    name: str  # folder under the data dir, and the label in output
+    count_table: str  # table counted for the ROWS column
+    sql_prefix: str = ""  # verb prefix that store's daemon wants in front of a SQL statement
+
+    def directory(self, data_dir: str | None) -> Path:
+        return Path(_get_data_dir(data_dir)) / self.name
+
+    def current_fp12(self) -> str:
+        """12-char prefix of the fingerprint that store's daemon currently serves."""
+        if self.name == "runs":
+            from testerkit.data._runs_duckdb_daemon import _projection_fingerprint
+        elif self.name == "events":
+            from testerkit.data._duckdb_daemon import _projection_fingerprint
+        elif self.name == "channels":
+            from testerkit.data.channels.index import _projection_fingerprint
+        else:
+            from testerkit.data.files.catalog import _projection_fingerprint
+        return _projection_fingerprint()[:12]
+
+    def force_restart(self, store_dir: Path) -> None:
+        """Stop that store's daemon (releases the lock on its current epoch file)."""
+        from testerkit.data.channels.flight_manager import FlightDaemonManager
+        from testerkit.data.duckdb_manager import DuckDBDaemonManager
+        from testerkit.data.files.catalog_manager import FilesCatalogManager
+        from testerkit.data.runs_duckdb_manager import RunsDuckDBManager
+
+        mgr_cls = {
+            "runs": RunsDuckDBManager,
+            "events": DuckDBDaemonManager,
+            "channels": FlightDaemonManager,
+            "files": FilesCatalogManager,
+        }[self.name]
+        mgr_cls(store_dir).force_restart()
+
+    def flight_client(self, store_dir: Path, label: str) -> FlightQueryClient:
+        """Acquire that store's daemon (spawning it if idle) and return a Flight SQL client."""
+        from testerkit.data import duckdb_manager, runs_duckdb_manager
+        from testerkit.data._flight_query import FlightQueryClient
+        from testerkit.data.channels import flight_manager
+        from testerkit.data.files import catalog_manager
+
+        acquire = {
+            "runs": runs_duckdb_manager.acquire,
+            "events": duckdb_manager.acquire,
+            "channels": flight_manager.acquire,
+            "files": catalog_manager.acquire,
+        }[self.name]
+        return FlightQueryClient(
+            acquire(store_dir),
+            self.name,
+            reacquire=lambda: acquire(store_dir),
+            label=label,
+        )
+
+
+_RUNS_STORE = _IndexStore("runs", "runs_materialized")
+_EVENTS_STORE = _IndexStore("events", "events")
+_CHANNELS_STORE = _IndexStore("channels", "channel_index", sql_prefix="__sql__:")
+_FILES_STORE = _IndexStore("files", "file_catalog")
+_INDEX_STORES = (_RUNS_STORE, _EVENTS_STORE, _CHANNELS_STORE, _FILES_STORE)
+_ALL = "all"
+_STORE_CHOICES = [*(store.name for store in _INDEX_STORES), _ALL]
+
+
+def _selected_stores(choice: str) -> tuple[_IndexStore, ...]:
+    """The stores a ``--store`` / ``--type`` choice names (``all`` = the four)."""
+    return _INDEX_STORES if choice == _ALL else tuple(s for s in _INDEX_STORES if s.name == choice)
+
+
 @data.command("prune")
 @click.option("--older-than", required=True, help="Retention period (e.g. 30d, 90d)")
 @click.option(
     "--type",
     "data_types",
+    type=click.Choice(_STORE_CHOICES),
     multiple=True,
-    help="Data types to prune (e.g. channels, files, events)",
+    required=True,
+    help="Data to prune: channels, files, events, runs or all (repeatable).",
 )
 @click.option("--data-dir", default=None, help="Results directory")
 @click.option("--dry-run", is_flag=True, help="Show what would be deleted")
@@ -51,6 +126,8 @@ def data_prune(
 ) -> None:
     """Delete date-partitioned data older than the specified period.
 
+    ``--type`` is required and names what to prune; ``all`` covers every store.
+
     Channels and files prune reference-aware (data a run references is kept);
     ``--ext`` further limits file pruning to specific types. Pruning events also
     drops those sessions from the event index and rebuilds the index file.
@@ -59,7 +136,7 @@ def data_prune(
 
     data_dir_path = Path(_get_data_dir(data_dir))
 
-    types = data_types or ("channels", "files", "events")
+    types = tuple(dict.fromkeys(s.name for t in data_types for s in _selected_stores(t)))
     ext_filter = frozenset(e.lower().lstrip(".") for e in exts) or None
     try:
         result = prune_all(
@@ -138,55 +215,91 @@ def _is_starter_parquet(parquet_path: Path) -> bool:
     return False
 
 
-def _copy_run_references(
-    src_parquet: Path, src_data: Path, dst_data: Path, *, with_events: bool
-) -> tuple[int, int]:
-    """Copy the channel slices + files a run references into the destination store.
+@dataclass
+class _RunRefs:
+    """What one run pins in the other stores: channel ``(channel_id, session8)`` pairs,
+    ``file://`` keys, and the sessions (8-char prefix) whose events belong to it."""
 
-    Keeps the run whole in the global store (no dangling refs). ``file://`` keys
-    copy by exact path (+ ``.meta.json`` sidecar so the catalog rebuilds); channel
-    slices copy every matching segment. ``with_events`` also carries each session's
-    event timeline. Returns ``(channel_segments_copied, files_copied)``.
-    """
-    import shutil
+    channels: set[tuple[str, str]]
+    files: set[str]
+    sessions: set[str]
+
+
+def _run_refs(parquet_path: Path) -> _RunRefs:
+    """Everything a run parquet references: its channel slices, files, and event sessions
+    (its own session plus the session of each file / channel it points at)."""
+    import pyarrow.parquet as pq
 
     from testerkit.data.backends.parquet import extract_refs
 
-    channels, files = extract_refs(src_parquet)
-    sessions = {sid for _, sid in channels}
-
-    def _copy(rel: Path) -> bool:
-        s, d = src_data / rel, dst_data / rel
-        if not s.exists() or d.exists():
-            return False
-        d.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(s, d)
-        return True
-
-    n_files = 0
+    channel_refs, files = extract_refs(parquet_path)
+    channels = {(cid, sid[:8]) for cid, sid in channel_refs}
+    sessions = {sid for _cid, sid in channels}
     for key in files:
-        if _copy(Path("files") / key):
-            n_files += 1
-        _copy(Path("files") / f"{key}.meta.json")  # sidecar → catalog rebuild
-        parts = key.split("/")
+        parts = key.split("/")  # file://{date}/{session}/{filename}
         if len(parts) >= 2:
-            sessions.add(parts[1])  # file://{date}/{session}/{filename}
+            sessions.add(parts[1][:8])
+    try:
+        own = pq.read_table(parquet_path, columns=["session_id"])
+        if own.num_rows:
+            sessions.add(str(own["session_id"][0].as_py())[:8])
+    except (OSError, KeyError, ValueError):
+        pass
+    return _RunRefs(channels, files, sessions)
 
-    n_chan = 0
-    chan_root = src_data / "channels"
-    if chan_root.is_dir():
-        for cid, sid in channels:
-            for seg in chan_root.glob(f"*/{cid}_{sid[:8]}*.arrow"):
-                if _copy(seg.relative_to(src_data)):
-                    n_chan += 1
 
-    if with_events:
-        ev_root = src_data / "events"
-        if ev_root.is_dir():
-            for sid in sessions:
-                for ev in ev_root.glob(f"*/{sid}-*.arrow"):
-                    _copy(ev.relative_to(src_data))
-    return n_chan, n_files
+@dataclass
+class _DataCopy:
+    """One non-run file promote carries: its store, source and destination."""
+
+    store: str
+    src: Path
+    dst: Path
+
+
+def _plan_data_copy(
+    src_data: Path, dst_data: Path, skipped: list[_RunRefs], kept: list[_RunRefs]
+) -> list[_DataCopy]:
+    """The channel segments, files (with their ``.meta.json`` sidecars) and event files
+    promote carries: everything except data referenced ONLY by *skipped* runs.
+
+    Data no run references is carried. Data referenced by a skipped run AND by a kept run
+    is carried. A destination that already exists is left out (re-running is idempotent).
+    """
+    from testerkit.data._events_prune import session_id_of
+    from testerkit.data.channels.models import SEGMENT_STEM_RE
+
+    skip_channels = {c for r in skipped for c in r.channels} - {c for r in kept for c in r.channels}
+    skip_files = {f for r in skipped for f in r.files} - {f for r in kept for f in r.files}
+    skip_sessions = {x for r in skipped for x in r.sessions} - {x for r in kept for x in r.sessions}
+
+    def _dated(store: str, pattern: str) -> list[Path]:
+        return sorted(p for p in (src_data / store).glob(pattern) if p.is_file())
+
+    plan: list[_DataCopy] = []
+
+    def _add(store: str, src: Path) -> None:
+        dst = dst_data / src.relative_to(src_data)
+        if not dst.exists():
+            plan.append(_DataCopy(store, src, dst))
+
+    for seg in _dated("channels", "*/*.arrow"):
+        m = SEGMENT_STEM_RE.match(seg.stem)
+        if m and (m["name"], m["session"]) in skip_channels:
+            continue
+        _add("channels", seg)
+    for ev in _dated("events", "*/*.arrow"):
+        sid = session_id_of(ev)
+        if sid is not None and sid[:8] in skip_sessions:
+            continue
+        _add("events", ev)
+    files_root = src_data / "files"
+    for f in _dated("files", "*/**/*"):
+        key = f.relative_to(files_root).as_posix().removesuffix(".meta.json")
+        if key in skip_files:
+            continue
+        _add("files", f)
+    return plan
 
 
 @data.command("promote")
@@ -198,24 +311,20 @@ def _copy_run_references(
     "Default skips these as throwaway learning runs.",
 )
 @click.option("--dry-run", is_flag=True, help="Show what would be promoted; write nothing.")
-@click.option(
-    "--with-events",
-    is_flag=True,
-    help="Also carry each run's session event timeline (audit-grade archive).",
-)
-def data_promote(include_starter: bool, dry_run: bool, with_events: bool) -> None:
-    """Move a starter project's local runs + their referenced data to the global store.
+def data_promote(include_starter: bool, dry_run: bool) -> None:
+    """Copy a starter project's local data (runs, events, channels, files) to the global store.
 
     Starter projects ship with ``data_dir: data`` in testerkit.yaml so
     learning runs (mock instruments, example_part, starter, etc.)
     don't pollute the platformdirs global store shared across projects
     on this machine. When you're ready to share data across projects,
-    `testerkit data promote` copies non-starter runs **plus the channel/file
-    data they reference** into the global store (the runs stay whole — no
-    dangling refs), and removes the ``data_dir`` override from your
-    testerkit.yaml. ``--with-events`` also carries each run's session events.
+    `testerkit data promote` copies the project's data in all four stores
+    (runs, events, channels, files) into the global store and removes the
+    ``data_dir`` override from your testerkit.yaml. Starter runs are skipped,
+    and so is any channel, file or event data referenced only by them; data
+    no run references is carried.
 
-    Idempotent. Re-running promote after adding the flag picks up
+    Idempotent. Re-running promote with ``--include-starter`` picks up
     anything previously skipped.
     """
     import shutil
@@ -245,29 +354,27 @@ def data_promote(include_starter: bool, dry_run: bool, with_events: bool) -> Non
         )
 
     src_runs_root = src_data / "runs" / "runs"
-    if not src_runs_root.exists():
-        click.echo(f"No runs found under {src_runs_root}; nothing to promote.")
-        return
-
     parquets = sorted(src_runs_root.glob("*/*.parquet"))
-    if not parquets:
-        click.echo(f"No parquet files under {src_runs_root}; nothing to promote.")
-        return
 
     to_copy: list[tuple[Path, Path]] = []
     skipped_starter = 0
     skipped_collision = 0
     refused: list[tuple[Path, SchemaVersionRefused]] = []
+    skipped_refs: list[_RunRefs] = []  # starter runs left behind
+    kept_refs: list[_RunRefs] = []  # every other run: its data is not skipped
 
     for src in parquets:
         refusal = _refused_stamp(src)
         if refusal is not None:
             refused.append((src, refusal))
+            kept_refs.append(_run_refs(src))
             continue
         is_starter = _is_starter_parquet(src)
         if is_starter and not include_starter:
             skipped_starter += 1
+            skipped_refs.append(_run_refs(src))
             continue
+        kept_refs.append(_run_refs(src))
         # dst preserves the YYYY-MM-DD subdir from the source path.
         rel = src.relative_to(src_runs_root)
         dst = dst_data / "runs" / "runs" / rel
@@ -275,6 +382,14 @@ def data_promote(include_starter: bool, dry_run: bool, with_events: bool) -> Non
             skipped_collision += 1
             continue
         to_copy.append((src, dst))
+
+    data_copies = _plan_data_copy(src_data, dst_data, skipped_refs, kept_refs)
+    data_counts = {
+        store: sum(
+            1 for c in data_copies if c.store == store and not c.src.name.endswith(".meta.json")
+        )
+        for store in ("events", "channels", "files")
+    }
 
     click.echo(f"Source:      {src_data}")
     click.echo(f"Destination: {dst_data}")
@@ -290,32 +405,33 @@ def data_promote(include_starter: bool, dry_run: bool, with_events: bool) -> Non
     if refused:
         click.echo(f"  {len(refused)} run(s) refused (older schema) — not promoted")
     click.echo(f"  {len(to_copy)} to promote")
+    click.echo(
+        f"  {data_counts['events']} event file(s), {data_counts['channels']} channel "
+        f"segment(s), {data_counts['files']} stored file(s) to carry"
+    )
 
     if dry_run:
         click.echo("\n[dry-run] No files copied. testerkit.yaml unchanged.")
         return
 
-    if not to_copy:
+    if not to_copy and not data_copies:
         click.echo("\nNothing to promote. testerkit.yaml unchanged.")
         return
 
-    # Copy each run parquet + the channel/file data it references, so the run
-    # stays whole in the global store (no dangling refs). Each is independent —
+    # Copy the run parquets, then every other store's data. Each is independent —
     # failures don't roll back, but files are skipped on collision so re-running
     # is safe.
-    total_chan = total_files = 0
     for src, dst in to_copy:
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(src, dst)
-        nc, nf = _copy_run_references(src, src_data, dst_data, with_events=with_events)
-        total_chan += nc
-        total_files += nf
+    for item in data_copies:
+        item.dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(item.src, item.dst)
     click.echo(
-        f"\nCopied {len(to_copy)} run parquet(s) + {total_chan} channel segment(s) "
-        f"+ {total_files} file(s) to {dst_data}/"
+        f"\nCopied {len(to_copy)} run parquet(s) + {data_counts['events']} event file(s) "
+        f"+ {data_counts['channels']} channel segment(s) + {data_counts['files']} "
+        f"stored file(s) to {dst_data}/"
     )
-    if with_events:
-        click.echo("Carried each run's session event timeline (--with-events).")
 
     # Update testerkit.yaml — drop the data_dir override so future runs
     # and queries from this project use the global store. The store
@@ -333,23 +449,25 @@ def data_promote(include_starter: bool, dry_run: bool, with_events: bool) -> Non
         "Future runs and `testerkit runs` queries from this project now use the global store."
     )
     click.echo(
-        "The global store now holds the promoted runs + their referenced "
-        "channel/file data, so they resolve there."
+        "The global store now holds the promoted runs and the events, channels and "
+        "files carried with them, so they resolve there."
     )
     click.echo(
-        f"The local {src_data} still has unpromoted/starter runs; remove it once "
-        f"you've verified the global store:  rm -rf {src_data}"
+        f"The local {src_data} still has the starter runs (and data only they reference); "
+        f"remove it once you've verified the global store:  rm -rf {src_data}"
     )
 
 
 @data.command("reindex")
 @click.option("--data-dir", default=None, help="Results directory")
 def data_reindex(data_dir: str | None) -> None:
-    """Kill index daemons and rebuild on next access.
+    """Kill the runs, events, channels and files index daemons and rebuild on next access.
 
     Use this when the index is out of date (e.g. after upgrading testerkit).
     """
+    from testerkit.data.channels.flight_manager import FlightDaemonManager
     from testerkit.data.duckdb_manager import DuckDBDaemonManager
+    from testerkit.data.files.catalog_manager import FilesCatalogManager
     from testerkit.data.runs_duckdb_manager import RunsDuckDBManager
 
     results = Path(_get_data_dir(data_dir))
@@ -357,13 +475,15 @@ def data_reindex(data_dir: str | None) -> None:
     for subdir, mgr_cls in [
         ("events", DuckDBDaemonManager),
         ("runs", RunsDuckDBManager),
+        ("channels", FlightDaemonManager),
+        ("files", FilesCatalogManager),
     ]:
         d = results / subdir
         if d.exists():
             mgr_cls(d).force_restart()
             # Glob covers every store's index files — a legacy single-file
             # ``_index.duckdb`` and the content-addressed epoch files
-            # ``_index.<fp>.duckdb`` (runs + events, #53/#64) — force-drop every
+            # ``_index.<fp>.duckdb`` (all four stores, #53/#64) — force-drop every
             # epoch so the daemon rebuilds fresh.
             for idx in d.glob("_index*.duckdb"):
                 _unlink_epoch_file(idx)
@@ -412,36 +532,32 @@ def _resolve_runs_dir(data_dir: str | None) -> Path:
     return Path(_get_data_dir(data_dir)) / "runs"
 
 
-@dataclass(frozen=True)
-class _IndexStore:
-    """One derived-index store whose epochs ``testerkit data index`` manages."""
-
-    name: str  # folder under the data dir, and the label in output
-    count_table: str  # table counted for the ROWS column
-
-    def directory(self, data_dir: str | None) -> Path:
-        return Path(_get_data_dir(data_dir)) / self.name
-
-    def current_fp12(self) -> str:
-        """12-char prefix of the fingerprint that store's daemon currently serves."""
-        if self.name == "runs":
-            from testerkit.data._runs_duckdb_daemon import _projection_fingerprint
-        else:
-            from testerkit.data._duckdb_daemon import _projection_fingerprint
-        return _projection_fingerprint()[:12]
-
-    def force_restart(self, store_dir: Path) -> None:
-        """Stop that store's daemon (releases the lock on its current epoch file)."""
-        from testerkit.data.duckdb_manager import DuckDBDaemonManager
-        from testerkit.data.runs_duckdb_manager import RunsDuckDBManager
-
-        mgr_cls = RunsDuckDBManager if self.name == "runs" else DuckDBDaemonManager
-        mgr_cls(store_dir).force_restart()
+def _store_file_counts(data_dir: str | None) -> dict[str, tuple[int, str]]:
+    """``{store: (count, unit)}`` of the durable files each store's index is built from."""
+    root = Path(_get_data_dir(data_dir))
+    runs = [p for p in (root / "runs").rglob("*.parquet") if not p.name.endswith(".tmp.parquet")]
+    files = [
+        p
+        for p in (root / "files").glob("*/**/*")
+        if p.is_file() and not p.name.endswith(".meta.json")
+    ]
+    return {
+        "runs": (len(runs), "parquet file"),
+        "events": (len(list((root / "events").glob("*/*.arrow"))), "event file"),
+        "channels": (len(list((root / "channels").glob("*/*.arrow"))), "channel segment"),
+        "files": (len(files), "stored file"),
+    }
 
 
-_RUNS_STORE = _IndexStore("runs", "runs_materialized")
-_EVENTS_STORE = _IndexStore("events", "events")
-_INDEX_STORES = (_RUNS_STORE, _EVENTS_STORE)
+def _rebuild_store_missing_message(data_dir: str | None) -> str:
+    """The error for ``build --rebuild`` without ``--store``: each choice with its file count."""
+    counts = _store_file_counts(data_dir)
+    lines = ["--rebuild needs --store to say which index to discard and rebuild:"]
+    for name, (n, unit) in counts.items():
+        lines.append(f"  --store {name:<8} rebuilds from {n} {unit}{'s' if n != 1 else ''}")
+    total = sum(n for n, _unit in counts.values())
+    lines.append(f"  --store {_ALL:<8} all four ({total} files)")
+    return "\n".join(lines)
 
 
 def _store_epoch_files(store: _IndexStore, data_dir: str | None) -> list[Path]:
@@ -491,19 +607,6 @@ def _format_bytes(n: int) -> str:
     return f"{n / (1024 * 1024 * 1024):.2f} GB"
 
 
-def _flight_client_for_events(events_dir: Path, label: str) -> FlightQueryClient:
-    """Acquire the events daemon (spawning it if idle) and return a Flight SQL client."""
-    from testerkit.data import duckdb_manager
-    from testerkit.data._flight_query import FlightQueryClient
-
-    return FlightQueryClient(
-        duckdb_manager.acquire(events_dir),
-        "events",
-        reacquire=lambda: duckdb_manager.acquire(events_dir),
-        label=label,
-    )
-
-
 def _humanize_ago(iso_ts: str | None) -> str:
     """Render an ISO-8601 UTC timestamp as a short relative string.
 
@@ -548,8 +651,8 @@ _HINT_MIN_BYTES = 1024**3  # 1 GiB
 
 
 def old_epoch_hint(data_dir: str | None = None, *, min_bytes: int = _HINT_MIN_BYTES) -> str | None:
-    """One-line reminder that **older (non-current-fingerprint)** index epochs (runs and
-    events) are on disk and worth reclaiming, or ``None`` when there's nothing worth mentioning.
+    """One-line reminder that **older (non-current-fingerprint)** index epochs (all four
+    stores) are on disk and worth reclaiming, or ``None`` when there's nothing worth mentioning.
 
     Deliberately identifies epochs by *fingerprint* (not the current code's), not
     by ledger *last-access* — it's a cheap post-upgrade nudge, so it may include an
@@ -627,22 +730,19 @@ def _read_epoch_meta_via_daemon(
     also drops the lock and lets a direct read-only open succeed next time;
     querying through Flight here works either way.
     """
-    if store.name == "runs":
-        client = _flight_client_for_runs(store_dir, "testerkit data index")
-    else:
-        client = _flight_client_for_events(store_dir, "testerkit data index")
-    meta_rows = client.query("SELECT key, value FROM _index_meta")
+    client = store.flight_client(store_dir, "testerkit data index")
+    meta_rows = client.query(f"{store.sql_prefix}SELECT key, value FROM _index_meta")
     meta = {str(r["key"]): str(r["value"]) for r in meta_rows}
-    count_rows = client.query(f"SELECT count(*) AS n FROM {store.count_table}")
+    count_rows = client.query(f"{store.sql_prefix}SELECT count(*) AS n FROM {store.count_table}")
     n_runs = int(count_rows[0]["n"]) if count_rows else None
     return meta, n_runs
 
 
 @data.group("index")
 def data_index() -> None:
-    """Derived-index (DuckDB) epoch lifecycle tooling, for runs and events.
+    """Derived-index (DuckDB) epoch lifecycle tooling, for runs, events, channels and files.
 
-    The runs and events derived indexes are content-addressed,
+    The four stores' derived indexes are content-addressed,
     always-rebuildable caches over durable files (see
     derived-index-versioning.md). These commands build/warm them, list their
     epochs by human identity, drop one, or prune stale ones. Nothing is ever
@@ -679,7 +779,7 @@ def _epoch_row_sort_key(row: _EpochRow) -> datetime:
 @data_index.command("list")
 @click.option("--data-dir", default=None, help="Results directory")
 def data_index_list(data_dir: str | None) -> None:
-    """List every runs- and events-index epoch by fingerprint, versions, rows, size, last seen."""
+    """List every index epoch (all four stores): fingerprint, versions, rows, size, last seen."""
     from testerkit.data._daemon_lifecycle import _installed_version
     from testerkit.data._index_epoch import read_epochs_ledger
 
@@ -756,8 +856,9 @@ def data_index_list(data_dir: str | None) -> None:
 
     total_size = sum(r.size_bytes for r in rows)
     current_text = f"current = {_RUNS_STORE.current_fp12()} ({_installed_version()})"
-    if any(r.store == _EVENTS_STORE.name for r in rows):
-        current_text += f" · events current = {_EVENTS_STORE.current_fp12()}"
+    for other in _INDEX_STORES[1:]:
+        if any(r.store == other.name for r in rows):
+            current_text += f" · {other.name} current = {other.current_fp12()}"
     click.echo(
         f"\n{len(rows)} index file{'s' if len(rows) != 1 else ''} · "
         f"{_format_bytes(total_size)} total · {current_text}"
@@ -841,13 +942,26 @@ def _start_events_daemon(events_dir: Path) -> bool:
     help="Discard the current epoch first, so it rebuilds fresh from parquet.",
 )
 @click.option(
+    "--store",
+    "store_choice",
+    type=click.Choice(_STORE_CHOICES),
+    default=None,
+    help="Which store's current index --rebuild discards (required with --rebuild).",
+)
+@click.option(
     "--background",
     is_flag=True,
     help="Start the daemon and return immediately; don't block until warm.",
 )
-def data_index_build(data_dir: str | None, rebuild: bool, background: bool) -> None:
+def data_index_build(
+    data_dir: str | None, rebuild: bool, store_choice: str | None, background: bool
+) -> None:
     """Eagerly build/warm the CURRENT runs-index epoch (blocks until warm), then
     start the events daemon so its index builds in the background.
+
+    ``--rebuild`` discards a current index first and needs ``--store`` to say which
+    (runs, events, channels, files or all); the channels and files indexes
+    rebuild on their next access.
 
     Idempotent: an already-warm index reports near-instant with 0 new files
     ingested. Copy-seed birth (a cheap rescan-free path) is not built yet
@@ -861,6 +975,8 @@ def data_index_build(data_dir: str | None, rebuild: bool, background: bool) -> N
     )
     from testerkit.data.runs_duckdb_manager import RunsDuckDBManager
 
+    if rebuild and store_choice is None:
+        raise click.UsageError(_rebuild_store_missing_message(data_dir))
     runs_dir = _resolve_runs_dir(data_dir)
     runs_dir.mkdir(parents=True, exist_ok=True)
 
@@ -868,16 +984,23 @@ def data_index_build(data_dir: str | None, rebuild: bool, background: bool) -> N
     fp12 = fingerprint[:12]
     index_path = runs_dir / _index_file_name(fingerprint)
 
-    if rebuild:
+    discarded = _selected_stores(store_choice) if rebuild and store_choice else ()
+    discard_runs = _RUNS_STORE in discarded
+    if discard_runs:
         RunsDuckDBManager(runs_dir).force_restart()
         _unlink_epoch_file(index_path)
         click.echo(f"Discarded current runs epoch {fp12} for a full rebuild (--rebuild).")
+    for store in discarded:
+        store_dir = store.directory(data_dir)
+        if store is _RUNS_STORE or not store_dir.is_dir():
+            continue
+        store.force_restart(store_dir)
+        store_fp12 = store.current_fp12()
+        _unlink_epoch_file(store_dir / f"_index.{store_fp12}.duckdb")
+        click.echo(
+            f"Discarded current {store.name} epoch {store_fp12} for a full rebuild (--rebuild)."
+        )
     events_dir = _EVENTS_STORE.directory(data_dir)
-    if rebuild and events_dir.is_dir():
-        _EVENTS_STORE.force_restart(events_dir)
-        events_fp12 = _EVENTS_STORE.current_fp12()
-        _unlink_epoch_file(events_dir / f"_index.{events_fp12}.duckdb")
-        click.echo(f"Discarded current events epoch {events_fp12} for a full rebuild (--rebuild).")
 
     disk_count = sum(1 for p in runs_dir.rglob("*.parquet") if not p.name.endswith(".tmp.parquet"))
 
@@ -897,12 +1020,12 @@ def data_index_build(data_dir: str | None, rebuild: bool, background: bool) -> N
     _testerkit_version, schema_version, _fp = _current_provenance()
     quarantined = max(reconciled - ingested_ok, 0)
     unreconciled = max(disk_count - reconciled, 0)
-    verb = "Rebuilt" if rebuild else "Built"
+    verb = "Rebuilt" if discard_runs else "Built"
     click.echo(
         f"{verb} runs index from {disk_count} parquet file{'s' if disk_count != 1 else ''} "
         f"in {elapsed:.1f}s (fp {fp12}, schema {schema_version})."
     )
-    if already_warm and not rebuild:
+    if already_warm and not discard_runs:
         click.echo("Already warm — 0 new files ingested.")
     else:
         new_files = max(ingested_ok - initial_ok, 0)
@@ -934,7 +1057,7 @@ def data_index_build(data_dir: str | None, rebuild: bool, background: bool) -> N
     help="Also remove the CURRENT epoch (restarts its daemon first to release the lock).",
 )
 def data_index_rm(fingerprint: str, data_dir: str | None, force: bool) -> None:
-    """Delete one runs- or events-index epoch file by fingerprint prefix."""
+    """Delete one index epoch file (any of the four stores) by fingerprint prefix."""
     from testerkit.data._index_epoch import remove_epochs_ledger_entries
 
     matches = [
@@ -994,7 +1117,7 @@ _DEFAULT_PRUNE_KEEP_LAST = 3
 )
 @click.option("--dry-run", is_flag=True, help="Show what would be removed; delete nothing.")
 def data_index_prune(data_dir: str | None, keep_last: int, older_than: str, dry_run: bool) -> None:
-    """Remove stale runs- and events-index epochs by last-access (never the current epoch).
+    """Remove stale index epochs of all four stores by last-access (never the current epoch).
 
     Removal is never a data-loss risk: a removed epoch simply rebuilds from
     the durable files if that version runs again (the derived index is a pure

@@ -86,13 +86,13 @@ Session data is stored in date-partitioned directories under `<data_dir>/events/
 
 ```bash
 # Preview what a 90-day cutoff would delete — nothing is removed
-testerkit data prune --older-than 90d --dry-run
+testerkit data prune --older-than 90d --type all --dry-run
 
 # Prune data older than 90 days (run the preview first — this is permanent)
-testerkit data prune --older-than 90d
+testerkit data prune --older-than 90d --type all
 ```
 
-Pass `--type` (repeatable: `channels`, `files`, `events`) to limit the prune to specific stores. Without `--dry-run`, the prune is permanent.
+`--type` is required and names what to prune: `channels`, `files`, `events`, `runs` (repeatable) or `all`. Without `--dry-run`, the prune is permanent.
 
 When the prune removes session event files, it also removes those sessions from the event index (their events, and the records that mark them open, ended or already read), then rebuilds the index file so the disk space comes back. Date folders holding events not yet uploaded by `testerkit forward` are kept, and so are their sessions in the index. A session that also has an event file in a kept date folder stays in the index. The rebuild restarts the events data process, so a running UI or script reconnects by itself on its next query. Nothing is removed unless you run the prune.
 

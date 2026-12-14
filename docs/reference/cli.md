@@ -114,7 +114,7 @@ Merge another ``data_dir`` into this one; the store daemons rebuild from the fil
 
 #### `testerkit data index` (group)
 
-Derived-index (DuckDB) epoch lifecycle tooling, for runs and events.
+Derived-index (DuckDB) epoch lifecycle tooling, for runs, events, channels and files.
 
 ##### `testerkit data index build`
 
@@ -124,11 +124,12 @@ Eagerly build/warm the CURRENT runs-index epoch (blocks until warm), then start 
 |---|---|---|
 | `--data-dir` | `text` | Results directory |
 | `--rebuild` | `flag` | Discard the current epoch first, so it rebuilds fresh from parquet. |
+| `--store` | `{runs, events, channels, files, all}` | Which store's current index --rebuild discards (required with --rebuild). |
 | `--background` | `flag` | Start the daemon and return immediately; don't block until warm. |
 
 ##### `testerkit data index list`
 
-List every runs- and events-index epoch by fingerprint, versions, rows, size, last seen.
+List every index epoch (all four stores): fingerprint, versions, rows, size, last seen.
 
 | Argument / option | Type | Description |
 |---|---|---|
@@ -136,7 +137,7 @@ List every runs- and events-index epoch by fingerprint, versions, rows, size, la
 
 ##### `testerkit data index prune`
 
-Remove stale runs- and events-index epochs by last-access (never the current epoch).
+Remove stale index epochs of all four stores by last-access (never the current epoch).
 
 | Argument / option | Type | Description |
 |---|---|---|
@@ -147,7 +148,7 @@ Remove stale runs- and events-index epochs by last-access (never the current epo
 
 ##### `testerkit data index rm`
 
-Delete one runs- or events-index epoch file by fingerprint prefix.
+Delete one index epoch file (any of the four stores) by fingerprint prefix.
 
 | Argument / option | Type | Description |
 |---|---|---|
@@ -157,13 +158,12 @@ Delete one runs- or events-index epoch file by fingerprint prefix.
 
 #### `testerkit data promote`
 
-Move a starter project's local runs + their referenced data to the global store.
+Copy a starter project's local data (runs, events, channels, files) to the global store.
 
 | Argument / option | Type | Description |
 |---|---|---|
 | `--include-starter` | `flag` | Also promote runs that match starter sentinels (example_part / starter / SMOKE001 / etc.). Default skips these as throwaway learning runs. |
 | `--dry-run` | `flag` | Show what would be promoted; write nothing. |
-| `--with-events` | `flag` | Also carry each run's session event timeline (audit-grade archive). |
 
 #### `testerkit data prune`
 
@@ -172,14 +172,14 @@ Delete date-partitioned data older than the specified period.
 | Argument / option | Type | Description |
 |---|---|---|
 | `--older-than` | `text` | Retention period (e.g. 30d, 90d) |
-| `--type` | `text` | Data types to prune (e.g. channels, files, events) |
+| `--type` | `{runs, events, channels, files, all}` | Data to prune: channels, files, events, runs or all (repeatable). |
 | `--data-dir` | `text` | Results directory |
 | `--dry-run` | `flag` | Show what would be deleted |
 | `--ext` | `text` | Only prune files with these extensions (tiered retention, e.g. --ext tdms). Files only. |
 
 #### `testerkit data reindex`
 
-Kill index daemons and rebuild on next access.
+Kill the runs, events, channels and files index daemons and rebuild on next access.
 
 | Argument / option | Type | Description |
 |---|---|---|
