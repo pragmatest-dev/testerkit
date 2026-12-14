@@ -105,7 +105,7 @@ def served(index) -> Iterator[tuple[str, duckdb.DuckDBPyConnection, DuckDBFlight
     conn, _ = index
     srv = DuckDBFlightServer("grpc://127.0.0.1:0", parallel=True)
     srv.register("events", conn)
-    sub_schema = conn.execute("SELECT * FROM events LIMIT 0").to_arrow_table().schema
+    sub_schema = conn.sql("SELECT * FROM events LIMIT 0").to_arrow_table().schema
     srv.register_subscribe_schema(
         "events",
         sub_schema,

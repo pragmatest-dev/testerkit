@@ -602,8 +602,8 @@ class ChannelIndex:
         if self._index_db is None:
             return pa.table({c.strip(): [] for c in self._REGISTRY_COLUMNS.split(",")})
         cur = self._cursor()
-        result = cur.execute(f"SELECT {self._REGISTRY_SELECT} FROM channel_registry")
-        return result.arrow().read_all()
+        result = cur.sql(f"SELECT {self._REGISTRY_SELECT} FROM channel_registry")
+        return result.to_arrow_reader().read_all()
 
     def sql_arrow(self, sql: str) -> pa.Table:
         """Run a read-only SQL statement over the index (``channel_index``, the live
@@ -612,7 +612,7 @@ class ChannelIndex:
         if self._index_db is None:
             raise RuntimeError("channel index is not open")
         self._flush_pending()
-        return self._cursor().execute(sql).arrow().read_all()
+        return self._cursor().sql(sql).to_arrow_reader().read_all()
 
     # ---- row building + insert ----
 
@@ -813,12 +813,12 @@ class ChannelIndex:
             wirings = cur.execute(reg_sql, reg_params).fetchall()
             tags = sorted({wiring_tag(r, c, p, st) or "" for r, c, p, st in wirings})
             if not tags:
-                empty = cur.execute(
+                empty = cur.sql(
                     "SELECT received_at, sampled_at, value, source_method, "
                     "session_id, sample_interval, sample_offset"
                     f"{', ' + SAMPLE_WIRING_COL if keep_wiring else ''} FROM channel_index LIMIT 0"
                 )
-                return decode_value_column(empty.arrow().read_all())
+                return decode_value_column(empty.to_arrow_reader().read_all())
         # Union the durable index with the live overlay (same columns). A sample
         # lands in the overlay (push) and/or channel_index (segment scan), and the
         # runtime fold can put it in both (deduped at the call site below).
@@ -857,8 +857,8 @@ class ChannelIndex:
             if tags is not None:
                 overlay_sql += f" AND {SAMPLE_WIRING_COL} IN ({marks})"
                 overlay_params.extend(tags)
-            overlay = cur.execute(overlay_sql, overlay_params).fetchone()
-            take = last_n + (int(overlay[0]) if overlay else 0)
+            overlay = cur.execute(overlay_sql, overlay_params).fetchall()
+            take = last_n + (int(overlay[0][0]) if overlay else 0)
             sql.append("ORDER BY received_at DESC LIMIT ?")
             params.append(take)
             inner = " ".join(sql)
@@ -871,7 +871,9 @@ class ChannelIndex:
         # cloud's `windowed_series`.
         # The wiring tag rides along so the dedup can key by stream; it is returned
         # only to a reader that asked to key by stream itself (``keep_wiring``).
-        table = dedup_on_sample_offset(cur.execute(" ".join(sql), params).arrow().read_all())
+        table = dedup_on_sample_offset(
+            cur.sql(" ".join(sql), params=params).to_arrow_reader().read_all()
+        )
         if not keep_wiring:
             table = table.drop_columns([SAMPLE_WIRING_COL])
 

@@ -897,7 +897,7 @@ def test_header_is_sent_when_the_current_step_changes() -> None:
 
 def _open(con: duckdb.DuckDBPyConnection) -> bool:
     try:
-        con.execute("SELECT 1")
+        con.execute("SELECT 1").fetchall()
     except duckdb.Error:
         return False
     return True

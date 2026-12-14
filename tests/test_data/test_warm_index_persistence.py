@@ -425,7 +425,7 @@ class TestFilesPersistentCatalog:
         before = _count(conn, "SELECT count(*) FROM file_catalog")
 
         # Re-push the same uri row: upsert refreshes in place, never dups.
-        row = conn.execute("SELECT * FROM file_catalog LIMIT 1").to_arrow_table()
+        row = conn.sql("SELECT * FROM file_catalog LIMIT 1").to_arrow_table()
         upsert_rows(conn, row)
         after = _count(conn, "SELECT count(*) FROM file_catalog")
         assert after == before == 1

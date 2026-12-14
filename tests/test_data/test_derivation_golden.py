@@ -15,6 +15,7 @@ import hashlib
 import json
 import os
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from pathlib import Path
 
 import duckdb
@@ -128,6 +129,20 @@ def _corpus_files() -> list[Path]:
     return sorted(_CORPUS.rglob("*.parquet"))
 
 
+def _render(value: object) -> str:
+    """One cell as stable text. Timestamps are rendered as UTC ISO-8601 (instant and
+    microseconds, explicit +00:00) rather than ``repr``: the Python client's repr of a
+    timestamptz changed between DuckDB versions (``tzinfo=<UTC>`` in 1.5, a
+    ``zoneinfo.ZoneInfo`` in 2.0), which moved the hash without any value changing."""
+    if isinstance(value, datetime):
+        if value.tzinfo is not None:
+            value = value.astimezone(UTC)
+        else:
+            value = value.replace(tzinfo=UTC)
+        return repr(value.isoformat(timespec="microseconds"))
+    return repr(value)
+
+
 def _canonical_dump(conn: duckdb.DuckDBPyConnection) -> str:
     """Every materialized table and the ledger as sorted, stable text (corpus paths made
     relative, volatile ledger columns left out)."""
@@ -148,7 +163,7 @@ def _canonical_dump(conn: duckdb.DuckDBPyConnection) -> str:
             i for i, c in enumerate(cols) if not (table == "_ingested" and c in _VOLATILE_LEDGER)
         ]
         rows = sorted(
-            "|".join(repr(row[i]) for i in keep).replace(str(_CORPUS), "<corpus>")
+            "|".join(_render(row[i]) for i in keep).replace(str(_CORPUS), "<corpus>")
             for row in cur.fetchall()
         )
         lines.append(f"## {table} ({', '.join(cols[i] for i in keep)}) rows={len(rows)}")
