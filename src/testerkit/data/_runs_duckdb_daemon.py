@@ -937,18 +937,25 @@ _SQL_OF_ARROW: dict[pa.DataType, str] = {
 }
 
 
-def _runs_parquet_source(paths: list[str], *, filename: bool = False) -> str:
+def _runs_parquet_source(
+    paths: list[str],
+    *,
+    filename: bool = False,
+    footer_names: dict[str, frozenset[str]] | None = None,
+) -> str:
     """The relation every ingest reads the run Parquet files of `paths` through.
 
     ``union_by_name`` pads a column missing from SOME files, but a batch made only of files
     written before an additive column existed has no such column at all; those are added here
     as typed NULLs (`ADDITIVE_RUN_COLUMNS`), read from the file footers. `filename` adds the
-    per-row source path column."""
+    per-row source path column. `footer_names` holds footers a batch already read, so they are
+    not read again."""
     flist = _file_list_sql(paths)
     options = "filename=true, union_by_name=true" if filename else "union_by_name=true"
     present: set[str] = set()
     for path in paths:
-        present.update(pq.read_schema(path).names)
+        known = footer_names.get(path) if footer_names is not None else None
+        present.update(known if known is not None else pq.read_schema(path).names)
     missing = [name for name in ADDITIVE_RUN_COLUMNS if name not in present]
     if not missing:
         return f"read_parquet({flist}, {options})"
@@ -1020,6 +1027,40 @@ def _mark_ingested(
             ident.station_name,
             attempts,
             next_retry_at,
+        ],
+    )
+
+
+def _mark_ingested_ok(
+    conn: duckdb.DuckDBPyConnection, entries: list[tuple[str, float, int, os.stat_result]]
+) -> None:
+    """Record many files as ingested ``ok`` in one statement.
+
+    The same row :func:`_mark_ingested` writes for ``status='ok'`` (no error, reason or
+    identity, ``attempts`` 0), for a whole batch at once instead of one INSERT per file."""
+    if not entries:
+        return
+    conn.execute(
+        "INSERT INTO _ingested "
+        "(path, mtime, size, row_count, status, error, reason, refused_version, last_attempt, "
+        "run_id, started_at, uut_serial_number, project_name, station_name, "
+        "attempts, next_retry_at) "
+        "SELECT path, mtime, size, 0, 'ok', NULL, NULL, NULL, now(), "
+        "NULL, NULL, NULL, NULL, NULL, 0, NULL "
+        "FROM (SELECT unnest(?::VARCHAR[]) AS path, unnest(?::DOUBLE[]) AS mtime, "
+        "unnest(?::BIGINT[]) AS size) "
+        "ON CONFLICT (path) DO UPDATE SET "
+        "mtime=excluded.mtime, size=excluded.size, row_count=excluded.row_count, "
+        "status=excluded.status, error=excluded.error, reason=excluded.reason, "
+        "refused_version=excluded.refused_version, last_attempt=now(), "
+        "run_id=excluded.run_id, started_at=excluded.started_at, "
+        "uut_serial_number=excluded.uut_serial_number, project_name=excluded.project_name, "
+        "station_name=excluded.station_name, attempts=excluded.attempts, "
+        "next_retry_at=excluded.next_retry_at",
+        [
+            [e[0] for e in entries],
+            [e[3].st_mtime for e in entries],
+            [e[3].st_size for e in entries],
         ],
     )
 
@@ -1109,7 +1150,9 @@ def _index_io_and_refs(conn: duckdb.DuckDBPyConnection, fkey: str) -> str | None
         return str(exc)
 
 
-def _batch_index_io_and_refs(conn: duckdb.DuckDBPyConnection, paths: list[str]) -> None:
+def _batch_index_io_and_refs(
+    conn: duckdb.DuckDBPyConnection, paths: list[str], *, staged: str | None = None
+) -> None:
     """Batched io_schema + refs indexing — one ``read_parquet([...])`` for the
     whole batch (``filename`` carries each row's file_path), instead of opening
     each parquet per file. Same rows as ``_index_io_and_refs``; this is the
@@ -1119,7 +1162,7 @@ def _batch_index_io_and_refs(conn: duckdb.DuckDBPyConnection, paths: list[str]) 
     """
     if not paths:
         return
-    src = _runs_parquet_source(paths, filename=True)
+    src = staged or _runs_parquet_source(paths, filename=True)
     try:
         io_parts = [
             f"SELECT DISTINCT filename, step_index, '{role}' AS role, "
@@ -1320,7 +1363,9 @@ def _measurement_unnest_insert(src: str, *, file_path_expr: str) -> str:
     """
 
 
-def _bulk_insert_measurements(conn: duckdb.DuckDBPyConnection, meas_paths: list[str]) -> None:
+def _bulk_insert_measurements(
+    conn: duckdb.DuckDBPyConnection, meas_paths: list[str], *, staged: str | None = None
+) -> None:
     """Bulk INSERT per-(file, step, measurement_name) aggregates into
     ``measurement_stats_materialized``.
 
@@ -1329,7 +1374,7 @@ def _bulk_insert_measurements(conn: duckdb.DuckDBPyConnection, meas_paths: list[
     that don't need raw values (yield, pareto, distinct measurement
     names per file, etc.).
     """
-    source = _runs_parquet_source(meas_paths, filename=True)
+    source = staged or _runs_parquet_source(meas_paths, filename=True)
 
     # ``INSERT BY NAME`` matches SELECT output column names to destination
     # column names — aliases are load-bearing. Measurements are UNNESTed from
@@ -1439,7 +1484,9 @@ def _bulk_insert_instrument_rows(conn: duckdb.DuckDBPyConnection, fkey: str) -> 
     conn.execute(_instrument_unnest_insert(src, file_path_expr=f"'{escaped}'"))
 
 
-def _bulk_insert_runs(conn: duckdb.DuckDBPyConnection, parquet_paths: list[str]) -> None:
+def _bulk_insert_runs(
+    conn: duckdb.DuckDBPyConnection, parquet_paths: list[str], *, staged: str | None = None
+) -> None:
     """Populate ``runs_materialized`` from the unified per-run parquet files.
 
     Every parquet conforms to ``RUN_ROW_SCHEMA``. Run-level context is
@@ -1448,7 +1495,7 @@ def _bulk_insert_runs(conn: duckdb.DuckDBPyConnection, parquet_paths: list[str])
     construction. Aggregates are only the actual rollups
     (``num_measurements``, ``num_steps``).
     """
-    source = _runs_parquet_source(parquet_paths, filename=True)
+    source = staged or _runs_parquet_source(parquet_paths, filename=True)
     # Projection SELECT is shared with the cloud query service (run_projection.py),
     # so the bench and the cloud can never derive a different runs shape.
     conn.execute(f"""
@@ -1546,7 +1593,9 @@ _WORST_STEP_OUTCOME_EXPR = """CASE MAX(CASE step_outcome
             END AS outcome"""
 
 
-def _bulk_insert_steps(conn: duckdb.DuckDBPyConnection, parquet_paths: list[str]) -> None:
+def _bulk_insert_steps(
+    conn: duckdb.DuckDBPyConnection, parquet_paths: list[str], *, staged: str | None = None
+) -> None:
     """Populate ``steps_materialized`` + ``vectors_materialized`` from the parquets.
 
     Full snowflake (0.3.1 phase 6): the two grains that used to share the
@@ -1572,7 +1621,7 @@ def _bulk_insert_steps(conn: duckdb.DuckDBPyConnection, parquet_paths: list[str]
     ``inputs``/``outputs`` views for the inline maps (see _create_views).
     ``step_retry`` stays in each grain key so a rerun is a distinct row.
     """
-    source = _runs_parquet_source(parquet_paths, filename=True)
+    source = staged or _runs_parquet_source(parquet_paths, filename=True)
     conn.execute(f"""
         INSERT INTO steps_materialized BY NAME
         WITH vector_counts AS (
@@ -1762,7 +1811,7 @@ def _ingest_parquet_files(
     # stay lock-free (parallel=True) so a longer write hold never blocks a
     # query. A batch that hits a corrupt file rolls back and retries
     # per-file to isolate it.
-    _BATCH = 100
+    _BATCH = 500
     new_run_ids: list[str] = []
     for i in range(0, len(needs_ingest), _BATCH):
         batch = needs_ingest[i : i + _BATCH]
@@ -1909,7 +1958,9 @@ def _quarantine_message(fkey: str, exc: BaseException) -> str:
     return f"Quarantined parquet {fkey}: {type(exc).__name__}: {exc}"
 
 
-def _refuse_parquet_version(fkey: str) -> SchemaVersionRefused | None:
+def _refuse_parquet_version(
+    fkey: str, metadata: dict[bytes, bytes] | None = None
+) -> SchemaVersionRefused | None:
     """Whitelist-dispatch a runs parquet's schema-version stamp (§1).
 
     Returns ``None`` when the version is known (ingest proceeds — the adapter is
@@ -1920,7 +1971,8 @@ def _refuse_parquet_version(fkey: str) -> SchemaVersionRefused | None:
     ``older_format``). A footer that cannot be opened raises: the caller classifies it
     (damaged contents, or a file that is momentarily unavailable).
     """
-    metadata = pq.ParquetFile(fkey).schema_arrow.metadata
+    if metadata is None:
+        metadata = pq.ParquetFile(fkey).schema_arrow.metadata
     try:
         dispatch(SchemaStore.RUNS, stamp_from_arrow_metadata(metadata))
     except SchemaVersionRefused as exc:
@@ -1934,7 +1986,12 @@ def _display_name(path_str: str) -> str:
     return f"{p.parent.name}/{p.name}"
 
 
-def _duplicate_run_files(conn: duckdb.DuckDBPyConnection, paths: list[str]) -> dict[str, str]:
+def _duplicate_run_files(
+    conn: duckdb.DuckDBPyConnection,
+    paths: list[str],
+    *,
+    footer_names: dict[str, frozenset[str]] | None = None,
+) -> dict[str, str]:
     """``{path: message}`` for each file whose run id is already stored from a different file
     (Y218 161), or appears in an earlier file of the same ``paths``.
 
@@ -1944,7 +2001,7 @@ def _duplicate_run_files(conn: duckdb.DuckDBPyConnection, paths: list[str]) -> d
     """
     if not paths:
         return {}
-    source = _runs_parquet_source(paths, filename=True)
+    source = _runs_parquet_source(paths, filename=True, footer_names=footer_names)
     found = conn.execute(
         f"SELECT DISTINCT filename, run_id FROM {source} "
         "WHERE record_type = 'run' AND run_id IS NOT NULL"
@@ -2138,9 +2195,13 @@ def _ingest_file_batch(
     # ``_ingest_one_file`` checks never run here — they must live at this
     # boundary too.
     kept: list[tuple[str, float, int, os.stat_result]] = []
+    footer_names: dict[str, frozenset[str]] = {}
     for entry in batch:
         try:
-            refusal = _refuse_parquet_version(entry[0])
+            # One footer read per file serves the version check and every table's source.
+            schema = pq.ParquetFile(entry[0]).schema_arrow
+            footer_names[entry[0]] = frozenset(schema.names)
+            refusal = _refuse_parquet_version(entry[0], schema.metadata)
         except Exception as exc:  # noqa: BLE001 — classify and record this one file
             _handle_ingest_failure(conn, entry[0], entry[3], exc, retries=retries)
             continue
@@ -2151,7 +2212,7 @@ def _ingest_file_batch(
         _mark_ingested(conn, entry[0], entry[3], "quarantined", str(refusal), refusal=refusal)
     batch = kept
     try:
-        duplicates = _duplicate_run_files(conn, [e[0] for e in batch])
+        duplicates = _duplicate_run_files(conn, [e[0] for e in batch], footer_names=footer_names)
     except Exception as exc:  # noqa: BLE001 — a bad file in the set: the per-file fallback isolates it
         logger.debug("Duplicate run-id check over the batch failed: %s", exc)
         duplicates = {}
@@ -2165,14 +2226,20 @@ def _ingest_file_batch(
     paths = [e[0] for e in batch]
     try:
         conn.execute("BEGIN")
-        _bulk_insert_runs(conn, paths)
-        _bulk_insert_steps(conn, paths)
-        _bulk_insert_measurements(conn, paths)
-        _batch_insert_measurement_rows(conn, paths)
-        _batch_insert_instrument_rows(conn, paths)
-        _batch_index_io_and_refs(conn, paths)
-        for path_str, _mtime, _size, stat in batch:
-            _mark_ingested(conn, path_str, stat, "ok", None)
+        # Read the batch's Parquet once into a temp table; every table's INSERT reads it
+        # instead of opening each file again.
+        conn.execute("DROP TABLE IF EXISTS _stage")
+        conn.execute(
+            "CREATE TEMP TABLE _stage AS SELECT * FROM "
+            + _runs_parquet_source(paths, filename=True, footer_names=footer_names)
+        )
+        _bulk_insert_runs(conn, paths, staged="_stage")
+        _bulk_insert_steps(conn, paths, staged="_stage")
+        _bulk_insert_measurements(conn, paths, staged="_stage")
+        _batch_insert_measurement_rows(conn, paths, staged="_stage")
+        _batch_insert_instrument_rows(conn, paths, staged="_stage")
+        _batch_index_io_and_refs(conn, paths, staged="_stage")
+        _mark_ingested_ok(conn, batch)
         conn.execute("COMMIT")
     except Exception as exc:  # noqa: BLE001 — a corrupt file in the set: isolate per-file
         try:
@@ -2184,6 +2251,8 @@ def _ingest_file_batch(
         )
         for path_str, _mtime, _size, stat in batch:
             _ingest_run_file_atomic(conn, Path(path_str), stat, retries=retries)
+    finally:
+        conn.execute("DROP TABLE IF EXISTS _stage")
 
     if not collect_run_ids:
         return []
@@ -2604,6 +2673,8 @@ def _create_views(conn: duckdb.DuckDBPyConnection) -> None:
 def _batch_insert_measurement_rows(
     conn: duckdb.DuckDBPyConnection,
     paths: list[str],
+    *,
+    staged: str | None = None,
 ) -> None:
     """Insert measurement rows for all *paths* in a single SQL statement.
 
@@ -2631,7 +2702,7 @@ def _batch_insert_measurement_rows(
     # so we trust RUN_ROW_SCHEMA rather than null-coalescing per-column.
     # Measurements are UNNESTed from the vector row's nested ``measurements``
     # list; ``filename`` (on the read) is the per-row file_path.
-    src = _runs_parquet_source(paths, filename=True)
+    src = staged or _runs_parquet_source(paths, filename=True)
 
     conn.execute(_measurement_unnest_insert(src, file_path_expr="v.filename"))
 
@@ -2642,6 +2713,8 @@ def _batch_insert_measurement_rows(
 def _batch_insert_instrument_rows(
     conn: duckdb.DuckDBPyConnection,
     paths: list[str],
+    *,
+    staged: str | None = None,
 ) -> None:
     """Insert instrument rows for all *paths* in a single SQL statement.
 
@@ -2653,7 +2726,7 @@ def _batch_insert_instrument_rows(
         f"DELETE FROM instruments_materialized WHERE file_path IN ({placeholders})",
         paths,
     )
-    src = _runs_parquet_source(paths, filename=True)
+    src = staged or _runs_parquet_source(paths, filename=True)
     conn.execute(_instrument_unnest_insert(src, file_path_expr="r.filename"))
 
 

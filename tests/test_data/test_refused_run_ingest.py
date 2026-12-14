@@ -396,3 +396,28 @@ def test_deleting_a_refused_file_clears_its_entry_at_the_next_scan(
     daemon._ingest_parquet_files(conn, runs_dir, lock)
 
     assert _ledger(conn, bad) is None
+
+
+def test_batched_ledger_write_matches_the_per_file_write(tmp_path: Path) -> None:
+    """One INSERT for a batch's ``ok`` files writes the same `_ingested` rows as one per
+    file, including over a row already there (the re-ingest upsert)."""
+    entries = []
+    for i in range(3):
+        path = tmp_path / f"run{i}.parquet"
+        path.write_bytes(b"x" * (i + 1))
+        entries.append((str(path), 0.0, 0, os.stat(path)))
+    per_file = duckdb.connect(":memory:")
+    batched = duckdb.connect(":memory:")
+    for conn in (per_file, batched):
+        daemon._ensure_schema(conn)
+        daemon._mark_ingested(conn, entries[0][0], entries[0][3], "quarantined", "was bad")
+    for entry in entries:
+        daemon._mark_ingested(per_file, entry[0], entry[3], "ok")
+    daemon._mark_ingested_ok(batched, entries)
+
+    columns = (
+        "path, mtime, size, row_count, status, error, reason, refused_version, run_id, "
+        "started_at, uut_serial_number, project_name, station_name, attempts, next_retry_at"
+    )
+    query = f"SELECT {columns} FROM _ingested ORDER BY path"
+    assert batched.execute(query).fetchall() == per_file.execute(query).fetchall()
