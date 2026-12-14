@@ -68,7 +68,7 @@ from fastmcp.server.middleware import Middleware, MiddlewareContext
 from fastmcp.tools.tool import ToolResult
 from mcp.types import CallToolResult, ToolAnnotations
 
-from testerkit.api.models import DialogRespondRequest
+from testerkit.api.models import DialogRespondRequest, InlineSequence
 from testerkit.config_errors import ConfigError
 from testerkit.mcp.tools import (
     channels_tool,
@@ -95,6 +95,7 @@ from testerkit.mcp.tools import (
     testerkit_tool,
 )
 from testerkit.models.config_problem import is_problem, problem
+from testerkit.models.project import ProfileConfig
 from testerkit.schema_export import SCHEMA_MAP
 
 
@@ -479,13 +480,17 @@ def create_mcp_server() -> FastMCP:
         operator_id: str | None = None,
         auto_confirm: bool = False,
         inputs: dict[str, str] | None = None,
+        inline_sequence: InlineSequence | None = None,
+        inline_profile: ProfileConfig | None = None,
     ) -> dict[str, Any] | ToolResult:
         """Start a run and return at once with `{run_id, status}`.
 
         The user approves every call of this tool before it runs. The approval shows the
         run's content, which is these arguments: `test_path` (what runs), `sequence` and
-        `test_profile` (the names of the sequence and profile that apply) and `mock_instruments`
-        (simulated or real hardware). Set them explicitly so the user sees what will run.
+        `test_profile` (the names of the sequence and profile that apply), `inline_sequence` and
+        `inline_profile` (a whole sequence or profile given in the call, shown to the user in full)
+        and `mock_instruments` (simulated or real hardware). Set them explicitly so the user sees
+        what will run.
 
         Poll `testerkit_run_status` for progress; read results with `testerkit_runs`.
         Arguments are the launch fields the HTTP `POST /api/runs` takes.
@@ -522,6 +527,14 @@ def create_mcp_server() -> FastMCP:
                 on a run with real instruments (use `mock_instruments=true`)
             inputs: Values for the project's `required_inputs:`, name to value (each is the
                 value of that input's `--<name>` flag); a value given is not asked
+            inline_sequence: A sequence given in the call (the `sequences/<id>.yaml` schema,
+                without an id): its order, steps and `requires:`. Nothing is saved to the project;
+                the run records it. Cannot be combined with `sequence` or `no_sequence`, and
+                cannot have a call step. The project needs no station, part or fixture files
+            inline_profile: A profile given in the call (the `profiles/<name>.yaml` schema).
+                Nothing is saved; the run records it. Cannot be combined with `test_profile` or
+                `no_test_profile`. Its `auto_confirm` and `mock_instruments` count as a named
+                profile's do
 
         Returns:
             `{run_id, status}`.
@@ -548,6 +561,8 @@ def create_mcp_server() -> FastMCP:
             "mock_instruments": mock_instruments,
             "auto_confirm": auto_confirm,
             "inputs": inputs,
+            "inline_sequence": inline_sequence,
+            "inline_profile": inline_profile,
         }
         return _marked(await run_tool(project, fields))
 

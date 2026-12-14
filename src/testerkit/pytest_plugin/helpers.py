@@ -34,6 +34,7 @@ from testerkit.execution._state import (
     get_current_site_index,
     get_current_site_name,
 )
+from testerkit.execution.inline import inline_sequence_path
 from testerkit.execution.profiles import (
     decide_test_phase,
     load_project_defaults,
@@ -513,6 +514,9 @@ def select_sequence(config) -> tuple[Path, str] | None:
 
 
 def _choose_sequence(config) -> tuple[Path, str] | None:
+    inline = inline_sequence_path()
+    if inline is not None:
+        return _choose_inline_sequence(config, inline)
     sequence_id = config.getoption("--sequence")
     if sequence_id and config.getoption("--no-sequence"):
         raise ConfigError(
@@ -561,6 +565,27 @@ def _choose_sequence(config) -> tuple[Path, str] | None:
     if default and not plain_steps and not command_line_test_paths(config):
         return _sequence_file(config, "default_sequence", default), "default_sequence"
     return None
+
+
+def _choose_inline_sequence(config, inline: Path) -> tuple[Path, str]:
+    """The sequence the launch carried inline (E1); it excludes every named source."""
+    profile = get_active_profile()
+    if config.getoption("--sequence") or config.getoption("--no-sequence"):
+        raise ConfigError(
+            field="--sequence",
+            problem="an inline sequence cannot be combined with --sequence or --no-sequence",
+            fix="give one of them",
+        )
+    if profile is not None and profile.sequence:
+        raise ConfigError(
+            field="sequence",
+            problem=(
+                f"profile {get_active_profile_name()!r} runs sequence {profile.sequence!r}; "
+                "an inline sequence cannot be combined with it"
+            ),
+            fix="drop the profile's `sequence:`, or run the sequence without the inline one",
+        )
+    return inline, "inline"
 
 
 def _sequence_file(config, selector: str, sequence_id: str) -> Path:

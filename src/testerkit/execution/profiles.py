@@ -29,11 +29,12 @@ from testerkit.execution._state import (
     set_active_profile_name,
     set_session_inputs,
 )
+from testerkit.execution.inline import INLINE_NAME, inline_profile_path
 from testerkit.execution.phase_policy import requirement_in_force
 from testerkit.models.project import ProfileConfig, ProjectConfig
 from testerkit.models.run_config import PhaseDecision
 from testerkit.prompts import ask as ask_prompt
-from testerkit.store import load_project_config
+from testerkit.store import load_profile, load_project_config
 
 
 class ProfileError(Exception):
@@ -110,7 +111,22 @@ def validate_phase_wiring(
 
 
 def install_active_profile(config) -> None:
-    """Resolve the profile (``--test-profile`` or ``default_profile``) and install it."""
+    """Resolve the profile (``--test-profile`` or ``default_profile``) and install it.
+
+    A launch that carries an inline profile (E1) installs that one, named ``inline``;
+    ``--test-profile`` or ``--no-test-profile`` beside it is an error.
+    """
+    inline = inline_profile_path()
+    if inline is not None:
+        if config.getoption("--test-profile", default=None) or config.getoption(
+            "--no-test-profile", default=False
+        ):
+            raise ProfileError(
+                "an inline profile cannot be combined with --test-profile or --no-test-profile"
+            )
+        set_active_profile(load_profile(inline))
+        set_active_profile_name(INLINE_NAME)
+        return
     project = load_project_defaults()
     profile_name = config.getoption("--test-profile", default=None)
     no_profile = config.getoption("--no-test-profile", default=False)

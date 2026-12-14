@@ -150,6 +150,10 @@ A run an AI agent starts through the MCP `testerkit_run` tool (or an HTTP call d
 Launches a person starts are unchanged. An agent that runs the command line from its own
 shell is not covered; the AI host's permission rules govern that.
 
+## Run a profile that is not saved
+
+`POST /api/runs` and the MCP `testerkit_run` tool take an `inline_profile`: the body of a profile file, validated against the profile schema, used for that one run in place of a named profile. It cannot be combined with `test_profile` or `no_test_profile`, and it replaces the project's `default_profile`. Nothing is written to `profiles/`; the run records the body as an `inline` section of its config manifest and runs as `profile_id` `inline`. Its `auto_confirm` and `mock_instruments` are read exactly as a named profile's. Use it to run a profile an agent just wrote; save it with the `testerkit` tool (`action="save"`) to keep it. See [MCP integration](../overview/mcp-integration.md#testerkit_run).
+
 ## Inspect a profile
 
 ```bash

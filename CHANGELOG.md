@@ -16,6 +16,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 - `testerkit_run`, `POST /api/runs` and `LaunchRequest` take `keyword` (pytest `-k`, one argument) and a list `test_path` (each item refused if it starts with `-`).
 - The launch result carries `live_url` (the run's live page) while `testerkit serve` is running on the machine; `testerkit serve` records where it listens in `serve.json` under the TesterKit home and removes it on exit.
 - A launch naming a station whose `hostname:` is not this machine is refused with a clear reason before it starts.
+- `testerkit_run`, `POST /api/runs` and `LaunchRequest` take `inline_sequence` and `inline_profile`: a whole sequence and/or profile (the file schemas) given in the launch, validated in memory and run without saving anything to the project. Each rides to the pytest process, and its per-site children, as a run-scoped file under `<data_dir>/files/_inline/<run_id>/`, and is recorded as an `inline` section of the run's config manifest (the run's `sequence_id` and `profile_id` are `inline`). Each excludes its named field (`sequence` / `no_sequence`, `test_profile` / `no_test_profile`). An inline sequence with a call step is refused (422). An inline profile's `auto_confirm` and `mock_instruments` count in the agent-launch check, and the MCP approval shows the bodies. They run in a project with no station, part, fixture or instrument files.
 
 ### Changed
 

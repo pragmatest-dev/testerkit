@@ -15,7 +15,8 @@ from typing import Any
 import pytest
 
 from testerkit.execution._state import get_active_profile, get_active_profile_name
-from testerkit.execution.run_config import build_section
+from testerkit.execution.inline import INLINE_NAME, inline_profile_path
+from testerkit.execution.run_config import build_section, inline_section
 from testerkit.models.run_config import (
     ConfigSection,
     LaunchValue,
@@ -112,7 +113,9 @@ def build_run_config(
 
     profile_name = get_active_profile_name()
     profile = get_active_profile()
-    if profile_name and profile is not None:
+    if profile_name and profile is not None and inline_profile_path() is not None:
+        sections.append(inline_section("profile", INLINE_NAME, profile))
+    elif profile_name and profile is not None:
         profile_file = next(
             (f for f in kind_yaml_files(project_dir / "profiles") if f.stem == profile_name), None
         )
@@ -138,14 +141,13 @@ def build_run_config(
 
     chosen = select_sequence(config)
     if chosen is not None:
-        sequence_file, _why = chosen
+        sequence_file, why = chosen
+        sequence = load_sequence(sequence_file)
         sections.append(
-            build_section(
-                "sequence",
-                sequence_file.stem,
-                load_sequence(sequence_file),
-                [sequence_file],
-                project_dir,
+            inline_section("sequence", INLINE_NAME, sequence)
+            if why == "inline"
+            else build_section(
+                "sequence", sequence_file.stem, sequence, [sequence_file], project_dir
             )
         )
 

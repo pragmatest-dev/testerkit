@@ -98,6 +98,13 @@ def build_section(
     )
 
 
+def inline_section(kind: SectionKind, name: str, content: BaseModel) -> ConfigSection:
+    """A section the launch carried inline (E1): no definition file, source ``inline``."""
+    return ConfigSection(
+        kind=kind, name=name, source="inline", path=None, content_hash=store_section(content)
+    )
+
+
 def write_run_config(manifest: RunConfigManifest, *, run_id: UUID, session_id: UUID) -> str:
     """Write the manifest as a run file (``run_config.json``) beside the run; return its URI."""
     return get_filestore().write(

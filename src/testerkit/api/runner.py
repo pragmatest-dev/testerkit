@@ -22,6 +22,11 @@ from testerkit.api.run_status import status_of_run
 from testerkit.config_errors import ConfigError
 from testerkit.data._flight_errors import FlightQueryError
 from testerkit.data.data_dir import project_data_dir
+from testerkit.execution.inline import (
+    INLINE_NAME,
+    check_inline_sequence,
+    write_inline_files,
+)
 from testerkit.execution.profiles import (
     mock_instruments_default,
     required_input_key_to_cli_flag,
@@ -162,14 +167,18 @@ def _check_agent_launch(request: LaunchRequest, project: ProjectConfig, project_
     if request.started_by != "agent":
         return
     addopts = _pytest_addopts(project_root)
-    profile_name = resolve_default_profile(
-        request.test_profile
-        or _addopt_value(addopts, "--test-profile")
-        or os.environ.get("TESTERKIT_TEST_PROFILE"),
-        request.no_test_profile or "--no-test-profile" in addopts,
-        project,
-    )
-    profile = project.profiles.get(profile_name) if profile_name else None
+    if request.inline_profile is not None:
+        # The request's own profile body replaces every named source (E1).
+        profile_name, profile = INLINE_NAME, request.inline_profile
+    else:
+        profile_name = resolve_default_profile(
+            request.test_profile
+            or _addopt_value(addopts, "--test-profile")
+            or os.environ.get("TESTERKIT_TEST_PROFILE"),
+            request.no_test_profile or "--no-test-profile" in addopts,
+            project,
+        )
+        profile = project.profiles.get(profile_name) if profile_name else None
     if request.mock_instruments is not None:
         mocked = request.mock_instruments
     else:
@@ -248,6 +257,7 @@ class RunInfo:
     started_at: datetime = field(default_factory=lambda: datetime.now(UTC))
     ended_at: datetime | None = None
     message: str | None = None  # why the launch ended without a run
+    inline_env: dict[str, str] = field(default_factory=dict)  # E1: paths of the inline files
     record: RunStatus | None = None  # the ended record, kept: an ended run never changes
 
 
@@ -281,11 +291,19 @@ class TestRunner:
         _check_station_host(request, project_root)
         _check_inputs(request, project)
         _check_agent_launch(request, project, project_root)
+        if request.inline_sequence is not None:
+            check_inline_sequence(request.inline_sequence)
         run_info = RunInfo(
             run_id=run_id,
             request=request,
             project_root=project_root,
             data_dir=data_dir,
+            inline_env=write_inline_files(
+                run_id,
+                data_dir,
+                sequence=request.inline_sequence,
+                profile=request.inline_profile,
+            ),
         )
         self._prune()
         self.runs[run_id] = run_info
@@ -375,6 +393,8 @@ class TestRunner:
         env["_TESTERKIT_RUN_ID"] = run_info.run_id
         # Pass session ID for multi-site coordination: every site shares the launch's session
         env["_TESTERKIT_SESSION_ID"] = run_info.run_id
+        # E1: the inline bodies ride as run-scoped files, found through these variables.
+        env.update(run_info.inline_env)
 
         proc = await asyncio.create_subprocess_exec(
             *cmd,

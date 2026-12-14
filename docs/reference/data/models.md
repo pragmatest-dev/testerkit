@@ -1325,6 +1325,26 @@ How a live subscriber's ring handles samples it hasn't drained yet.
 
 ### HTTP API request shapes — `testerkit.api.models`
 
+#### `InlineSequence`
+
+A sequence given in the launch: the ``sequences/<id>.yaml`` schema, with no id (it runs as ``inline``).
+
+| Field | Type | Default |
+|---|---|---|
+| `id` | `str` | `'inline'` |
+| `description` | `str \| None` | `None` |
+| `roles` | `list[str]` | `[]` |
+| `params` | `dict[str, Any]` | `{}` |
+| `sweeps` | `list[SequenceSweepEntry]` | `[]` |
+| `limits` | `dict[str, SequenceLimit \| None]` | `{}` |
+| `retry` | `RetryConfig \| None` | `None` |
+| `prompts` | `dict[str, PromptConfig \| None]` | `{}` |
+| `mocks` | `list[MockEntry]` | `[]` |
+| `marks` | `list[dict[str, Any]]` | `[]` |
+| `auto_answers` | `dict[str, Any]` | `{}` |
+| `on_fail` | `Literal['continue', 'stop'] \| None` | `None` |
+| `steps` | `list[SequenceStep \| CallStep \| PromptStep]` | `[]` |
+
 #### `LaunchRequest`
 
 Request to launch a test run.
@@ -1352,6 +1372,8 @@ Request to launch a test run.
 | `mock_instruments` | `bool \| None` | `None` |
 | `auto_confirm` | `bool` | `False` |
 | `started_by` | `Literal['operator', 'agent']` | `'operator'` |
+| `inline_sequence` | `InlineSequence \| None` | `None` |
+| `inline_profile` | `ProfileConfig \| None` | `None` |
 | `inputs` | `dict[str, str] \| None` | `None` |
 
 #### `RunStatus`

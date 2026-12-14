@@ -5,9 +5,26 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic.json_schema import SkipJsonSchema
 
 from testerkit.data.models import Outcome
+from testerkit.models.project import ProfileConfig
+from testerkit.models.sequence import SequenceConfig
+
+
+class InlineSequence(SequenceConfig):
+    """A sequence given in the launch: the ``sequences/<id>.yaml`` schema, with no id (it runs
+    as ``inline``)."""
+
+    id: SkipJsonSchema[str] = Field("inline", exclude=True)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _no_id(cls, data: Any) -> Any:
+        if isinstance(data, dict) and "id" in data:
+            raise ValueError("an inline sequence has no id; it runs as `inline`")
+        return data
 
 
 class LaunchRequest(BaseModel):
@@ -39,9 +56,25 @@ class LaunchRequest(BaseModel):
     # Who is launching, as the caller declares it (not stored). An `agent` launch with real
     # instruments is refused auto-confirm from every source (E5).
     started_by: Literal["operator", "agent"] = "operator"
+    # E1: a sequence and/or profile given inline (the sequence and profile file schemas); each
+    # excludes the named field of its kind. Written as run-scoped files, never into the project.
+    inline_sequence: InlineSequence | None = None
+    inline_profile: ProfileConfig | None = None
     # input name -> value for the project's `required_inputs:`; each is the value of the
     # CLI's per-input flag (`--<name>`). A value given here is not asked.
     inputs: dict[str, str] | None = None
+
+    @model_validator(mode="after")
+    def _inline_excludes_named(self) -> LaunchRequest:
+        if self.inline_sequence is not None and (self.sequence or self.no_sequence):
+            raise ValueError(
+                "`inline_sequence` cannot be combined with `sequence` or `no_sequence`"
+            )
+        if self.inline_profile is not None and (self.test_profile or self.no_test_profile):
+            raise ValueError(
+                "`inline_profile` cannot be combined with `test_profile` or `no_test_profile`"
+            )
+        return self
 
 
 class RunStatus(BaseModel):
