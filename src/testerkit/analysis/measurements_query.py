@@ -13,10 +13,10 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import date, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from testerkit.analysis.measurement_facets import (
     ColumnSchema,
@@ -47,7 +47,6 @@ from testerkit.data._sql_helpers import (
     sql_escape,
 )
 from testerkit.data.data_dir import resolve_data_dir
-from testerkit.data.measurement_lookup import filter_identities
 from testerkit.data.read_models import (
     InputSetCell,
     InputSetCellsRequest,
@@ -61,9 +60,12 @@ from testerkit.data.read_models import (
     StationTimeRow,
     input_set_cells_select,
     input_set_days_select,
+    input_set_last_day_select,
     input_sets_for_identity_select,
     local_input_set_include_types_select,
+    local_input_set_values_count_select,
     local_input_set_values_select,
+    local_measurement_combinations_count_select,
     local_measurement_combinations_select,
     local_station_time_select,
     station_day_expr,
@@ -1649,13 +1651,22 @@ class MeasurementsQuery:
         sql = input_set_cells_select(request, "measurements_day_summary")
         return [InputSetCell.model_validate(row) for row in self._query_dicts(sql)]
 
-    def input_set_days(self, request: InputSetCellsRequest) -> list[MeasurementDaySummaryRow]:
+    def input_set_days(
+        self, request: InputSetCellsRequest, *, period: Literal["day", "week"] = "day"
+    ) -> list[MeasurementDaySummaryRow]:
         """The cells of :meth:`input_set_cells` one station day at a time: the day rows of the
         local ``measurements_day_summary`` view under the same filters (no default phase
         filter, final attempts unless ``request.include_retried``), unfolded, oldest day
-        first. A cell's trend is its rows across the days."""
-        sql = input_set_days_select(request, "measurements_day_summary")
+        first. A cell's trend is its rows across the days. With ``period="week"`` the SQL
+        folds the days exactly into Monday-start weeks (a row's ``day`` is its Monday)."""
+        sql = input_set_days_select(request, "measurements_day_summary", period=period)
         return [MeasurementDaySummaryRow.model_validate(row) for row in self._query_dicts(sql)]
+
+    def input_set_last_day(self, request: InputSetCellsRequest) -> date | None:
+        """The newest station day under the filters of :meth:`input_set_days` (none when no day
+        row matches): where an open-ended window ends."""
+        sql = input_set_last_day_select(request, "measurements_day_summary")
+        return self._query_dicts(sql)[0]["day"]
 
     def input_sets(self, identity: MeasurementIdentity) -> list[InputSetsCatalogRow]:
         """The input sets seen on one measurement identity: each one's short code (the
@@ -1673,27 +1684,50 @@ class MeasurementsQuery:
         measurement_name: str | None = None,
         step_path: str | None = None,
         name_contains: str | None = None,
+        after: Sequence[str | None] | None = None,
+        limit: int | None = None,
     ) -> list[MeasurementCombinationsCatalogRow]:
         """The measurement identities (step, name, characteristic ID, pin) seen on each part
-        and station, narrowed (AND) to ``part`` and ``station`` (exact), ``measurement_name``
-        and ``step_path`` (exact) and ``name_contains`` (a case-insensitive substring of the
-        step path or the measurement name) when given. Count-free and all-time; the picker's
-        catalog."""
+        and station, narrowed in the SQL (AND) to ``part`` and ``station`` (exact; the empty
+        text is "none recorded"), ``measurement_name`` and ``step_path`` (exact) and
+        ``name_contains`` (a case-insensitive substring of the step path or the measurement
+        name) when given, in identity order. ``after`` (an identity's six-column sort key) and
+        ``limit`` page them in the SQL read. Count-free and all-time; the picker's catalog."""
         sql = local_measurement_combinations_select(
             part=part,
             station=station,
             measurements="measurements_materialized",
             runs="runs_materialized",
+            measurement_name=measurement_name,
+            step_path=step_path,
+            name_contains=name_contains,
+            after=after,
+            limit=limit,
         )
-        return filter_identities(
-            (
-                MeasurementCombinationsCatalogRow.model_validate(row)
-                for row in self._query_dicts(sql)
-            ),
+        return [
+            MeasurementCombinationsCatalogRow.model_validate(row) for row in self._query_dicts(sql)
+        ]
+
+    def measurement_identities_count(
+        self,
+        *,
+        part: str | None = None,
+        station: str | None = None,
+        measurement_name: str | None = None,
+        step_path: str | None = None,
+        name_contains: str | None = None,
+    ) -> int:
+        """How many identities :meth:`measurement_identities` returns for the same filters."""
+        sql = local_measurement_combinations_count_select(
+            part=part,
+            station=station,
+            measurements="measurements_materialized",
+            runs="runs_materialized",
             measurement_name=measurement_name,
             step_path=step_path,
             name_contains=name_contains,
         )
+        return int(self._query_dicts(sql)[0]["total"])
 
     def station_day_label(
         self,
@@ -1741,7 +1775,18 @@ class MeasurementsQuery:
         vt = rows[0]["value_type"] if rows else None
         return str(vt) if vt else None
 
-    def input_set_values(self, request: InputSetValuesRequest) -> list[InputSetValueRow]:
+    def input_set_values_count(self, request: InputSetValuesRequest) -> int:
+        """How many rows :meth:`input_set_values` returns for ``request`` (counted in SQL)."""
+        sql = local_input_set_values_count_select(request)
+        return int(self._query_dicts(sql)[0]["total"])
+
+    def input_set_values(
+        self,
+        request: InputSetValuesRequest,
+        *,
+        limit: int | None = None,
+        after: Sequence[Any] | None = None,
+    ) -> list[InputSetValueRow]:
         """The raw measurement rows of one input set (``request.input_set_code``).
 
         The rows behind one cell of :meth:`input_set_cells` (its input set, outcome and limit
@@ -1751,7 +1796,9 @@ class MeasurementsQuery:
         ``retried``. Finalized runs only.
         ``request.include`` adds each named input / output value of the row's vector to the
         row's ``inputs`` / ``outputs`` (the typed ``inputs`` / ``outputs`` tables, joined per
-        field like :meth:`parametric`)."""
+        field like :meth:`parametric`). ``after`` (a row's sort key, as
+        ``values_row_key`` gives it) and ``limit`` page the ordered rows in the SQL read: the
+        rows after that key, the first ``limit`` of them (none: every row)."""
         joins = _EAVJoins()
         included: list[tuple[str, FieldRef]] = []  # (result column, ref)
         select = ""
@@ -1766,7 +1813,11 @@ class MeasurementsQuery:
             select += f", {expr} AS {column}"
             included.append((column, ref))
         sql = local_input_set_values_select(
-            request, extra_select=select, extra_joins=joins.join_sql()
+            request,
+            extra_select=select,
+            extra_joins=joins.join_sql(),
+            limit=limit,
+            after=after,
         )
         rows: list[InputSetValueRow] = []
         for raw in self._query_dicts(sql):

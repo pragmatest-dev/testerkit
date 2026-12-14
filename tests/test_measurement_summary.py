@@ -5,18 +5,16 @@ from __future__ import annotations
 import json
 from datetime import date, timedelta
 
-import pytest
-
 from testerkit.data.measurement_summary import (
     CONDITIONS_PAGE_SIZE,
     SUMMARY_MAX_BYTES,
     WEEKLY_MERGE_OVER_DAYS,
     body_bytes,
     condition_summaries,
+    day_period,
     input_set_labels,
     summarize_conditions,
     summarize_days,
-    week_start,
 )
 from testerkit.data.read_models import (
     InputSetCell,
@@ -187,74 +185,54 @@ def _day(day: date, code: str = "a", n: int = 2, mean: float = 5.0) -> Measureme
 
 
 def test_short_windows_stay_daily() -> None:
-    days = [_day(SINCE + timedelta(days=i)) for i in range(WEEKLY_MERGE_OVER_DAYS)]
     until = SINCE + timedelta(days=WEEKLY_MERGE_OVER_DAYS - 1)  # exactly 120 days
-    got = summarize_days(
-        IDENTITY, days, [_set("a", 1)], since=SINCE, until=until, matched_input_sets=1
-    )
-    assert got.period == "day"
-    assert got.total == WEEKLY_MERGE_OVER_DAYS
+    assert day_period(SINCE, until, None) == "day"
 
 
 def test_the_period_follows_the_requested_window_not_the_span_of_the_data() -> None:
-    days = [_day(SINCE + timedelta(days=i)) for i in range(10)]  # 10 days of data
     wide = SINCE + timedelta(days=WEEKLY_MERGE_OVER_DAYS)  # a 121-day window
+    assert day_period(SINCE, wide, SINCE + timedelta(days=9)) == "week"
+    assert day_period(SINCE, SINCE + timedelta(days=9), SINCE + timedelta(days=300)) == "day"
+    # no until: the window runs to the last day with data
+    assert day_period(SINCE, None, SINCE + timedelta(days=WEEKLY_MERGE_OVER_DAYS)) == "week"
+    assert day_period(SINCE, None, SINCE + timedelta(days=5)) == "day"
+    assert day_period(SINCE, None, None) == "day"  # no data
+
+
+def test_days_are_listed_as_read_with_the_period_the_read_used() -> None:
+    """The rows come out of the SQL read already per period: the summary merges only across
+    part, station, phase and outcome, and labels each by the row's own period start."""
+    monday = date(2025, 12, 29)
+    rows = [
+        _day(monday, "a", n=2, mean=4.0),
+        _day(monday, "a", n=2, mean=6.0).model_copy(update={"station_hostname": "s2"}),
+        _day(monday + timedelta(days=7), "a"),
+    ]
     got = summarize_days(
-        IDENTITY, days, [_set("a", 1)], since=SINCE, until=wide, matched_input_sets=1
-    )
-    assert got.period == "week"
-    narrow = summarize_days(
         IDENTITY,
-        [*days, _day(SINCE + timedelta(days=300))],  # data far out, but the window ends at day 9
+        rows,
         [_set("a", 1)],
         since=SINCE,
-        until=SINCE + timedelta(days=9),
+        until=SINCE + timedelta(days=200),
         matched_input_sets=1,
+        period="week",
     )
-    assert narrow.period == "day"
+    assert got.period == "week" and got.total == 2
+    first = (got.days or [])[0]
+    assert first.period_start == monday and first.n == 4 and first.mean == 5.0
+    assert got.totals.n == 6
 
 
-def _wide_days() -> list[MeasurementDaySummaryRow]:
-    """Three days a week for 18 weeks, for two input sets and two limit sets of the first."""
-    days = []
-    for i in range(WEEKLY_MERGE_OVER_DAYS + 1):
-        day = SINCE + timedelta(days=i)
-        for code, high in (("a", 10.0), ("a", 20.0), ("b", 10.0)):
-            row = _day(day, code, mean=float(i % 7), n=3)
-            days.append(row.model_copy(update={"limit_high": high, "m2": float(i % 5)}))
-    return days
-
-
-def test_long_windows_merge_to_exact_weeks_per_set_and_limit_set() -> None:
-    days = _wide_days()
-    until = SINCE + timedelta(days=WEEKLY_MERGE_OVER_DAYS)
-    got = summarize_days(
-        IDENTITY,
-        days,
-        [_set("a", 1), _set("b", 2)],
-        since=SINCE,
-        until=until,
-        matched_input_sets=2,
-        offset=0,
-    )
-    assert got.period == "week"
-    merged = got.days or []
-    assert all(d.period_start == week_start(d.period_start) for d in merged)
-    keys = {(d.input_set_code, d.limit_high) for d in merged}
-    assert keys == {("a", 10.0), ("a", 20.0), ("b", 10.0)}  # separate per set and limit set
-    # 2026-01-01 is a Thursday: Thu..Sun (4 days) fall in the week of Mon 2025-12-29
-    first = next(d for d in merged if (d.input_set_code, d.limit_high) == ("a", 10.0))
-    assert first.period_start == date(2025, 12, 29)
-    week = [
-        (d.n, d.mean or 0.0, d.m2 or 0.0)
-        for d in days
-        if d.input_set_code == "a" and d.limit_high == 10.0
-    ][:4]
-    assert first.n == 12 and first.row_count == 12
-    assert first.mean == sum(mean for _, mean, _ in week) / 4
-    # exact merge (parallel variance): within-day m2 plus the spread of the day means
-    grand = first.mean or 0.0
-    expected_m2 = sum(m2 + n * (mean - grand) ** 2 for n, mean, m2 in week)
-    assert first.std == pytest.approx((expected_m2 / (first.n - 1)) ** 0.5)
-    assert first.std is not None and first.std > 0
-    assert got.totals.n == 3 * len(days)
+def test_conditions_of_one_input_set_with_different_limits_have_a_fixed_order() -> None:
+    cells = [
+        _cell("a", limit_high=high, limit_low=low)
+        for low, high in ((0.0, 14.0), (0.0, 12.0), (None, 10.0), (0.0, 10.0))
+    ]
+    orders = [
+        [(c.limit_low, c.limit_high) for c in condition_summaries(ordering, {})]
+        for ordering in (cells, cells[::-1], cells[2:] + cells[:2])
+    ]
+    assert (
+        orders[0] == orders[1] == orders[2]
+    )  # equal margins (4.0): only the limit set tells them apart
+    assert len(orders[0]) == 4

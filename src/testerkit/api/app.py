@@ -30,6 +30,7 @@ from testerkit.analysis.measurement_surface import (
     MeasurementRowsRequest,
     MeasurementRowsResult,
     MeasurementViewRequest,
+    find_identities,
     measurement_rows,
     measurement_view,
 )
@@ -96,6 +97,7 @@ from testerkit.api.schemas import CapabilitySummary, RequirementSummary, RunView
 from testerkit.config_errors import ConfigError
 from testerkit.data.backends.parquet import ParquetBackend, is_file_reference, load_ref
 from testerkit.data.data_dir import project_data_dir, resolve_data_dir
+from testerkit.data.measurement_lookup import FIND_PAGE_DEFAULT
 from testerkit.data.models import Waveform
 from testerkit.data.read_models import (
     InputSetCell,
@@ -1280,20 +1282,33 @@ def create_api_router() -> APIRouter:
         measurement_name: str | None = None,
         step_path: str | None = None,
         name_contains: str | None = None,
+        cursor: str | None = None,
+        limit: int = Query(FIND_PAGE_DEFAULT, ge=1),
     ):
         """The measurement identities (step, name, characteristic ID, pin) seen on each part
         and station, narrowed (AND) to ``uut_part_number``, ``station_hostname``,
         ``measurement_name`` and ``step_path`` (each exact) and ``name_contains`` (a
-        case-insensitive substring of the step path or the measurement name) when given."""
+        case-insensitive substring of the step path or the measurement name) when given. A
+        page of ``limit`` (50 by default, at most 100; a larger value is clamped and the
+        answer's ``limit`` says so) after ``cursor``, with the ``total`` and, when more remain,
+        an opaque ``next_cursor`` (pass it back as ``cursor``) and a ``hint`` to narrow down. The
+        empty text for ``uut_part_number`` or ``station_hostname`` matches identities seen with
+        none."""
         with _measurements_query() as q:
-            rows = q.measurement_identities(
-                part=uut_part_number,
-                station=station_hostname,
-                measurement_name=measurement_name,
-                step_path=step_path,
-                name_contains=name_contains,
-            )
-            return {"data": [r.model_dump(mode="json") for r in rows]}
+            try:
+                page = find_identities(
+                    q,
+                    part=uut_part_number,
+                    station=station_hostname,
+                    measurement_name=measurement_name,
+                    step_path=step_path,
+                    name_contains=name_contains,
+                    limit=limit,
+                    cursor=cursor,
+                )
+            except MeasurementRefusal as refusal:
+                return _refusal_response(refusal.body)
+        return page.model_dump(mode="json")
 
     @router.post(
         "/metrics/measurement-view",
@@ -1322,7 +1337,9 @@ def create_api_router() -> APIRouter:
     def metrics_measurement_rows(request: MeasurementRowsRequest):
         """The raw readings of the input sets named by ``where``, ``input_set_code`` or
         ``cell`` for one measurement named as in ``/metrics/measurement-view``, one page
-        (``offset``, ``limit``, 50 by default) with the ``total``."""
+        (``limit``: 50 by default, at most 100, a larger value is clamped) after ``cursor``, with
+        the ``total`` and, when more remain, an opaque ``next_cursor`` (pass it back as
+        ``cursor``) and a ``hint`` to narrow down."""
         with _measurements_query() as q:
             try:
                 result = measurement_rows(q, request)

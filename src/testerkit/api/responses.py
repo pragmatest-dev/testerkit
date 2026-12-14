@@ -29,12 +29,12 @@ from testerkit.analysis.runs_query import RunRow
 from testerkit.analysis.steps_query import StepNode, StepRow
 from testerkit.api.models import ActiveRun
 from testerkit.api.schemas import CapabilitySummary, RequirementSummary
+from testerkit.data.measurement_lookup import MeasurementIdentitiesPage
 from testerkit.data.measurement_summary import MeasurementViewResult
 from testerkit.data.read_models import (
     InputSetCell,
     InputSetsCatalogRow,
     InputSetValueRow,
-    MeasurementCombinationsCatalogRow,
     MeasurementDaySummaryRow,
     StationDayLabel,
 )
@@ -417,11 +417,9 @@ class InputSetsResponse(BaseModel):
     data: list[InputSetsCatalogRow]
 
 
-class MeasurementIdentitiesResponse(BaseModel):
-    """``GET /metrics/measurement-identities`` — the measurement identities seen on each part
-    and station."""
-
-    data: list[MeasurementCombinationsCatalogRow]
+class MeasurementIdentitiesResponse(MeasurementIdentitiesPage):
+    """``GET /metrics/measurement-identities`` — one bounded page of the measurement identities
+    seen on each part and station (``limit`` is the effective page size, at most 100)."""
 
 
 class MeasurementViewResponse(BaseModel):

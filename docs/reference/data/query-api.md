@@ -244,9 +244,15 @@ Cells of one measurement identity over a window of station days.
 
 ### `MeasurementsQuery.input_set_days`
 
-`input_set_days(request: InputSetCellsRequest) → list[MeasurementDaySummaryRow]`
+`input_set_days(request: InputSetCellsRequest, *, period: Literal['day', 'week'] = 'day') → list[MeasurementDaySummaryRow]`
 
-The cells of :meth:`input_set_cells` one station day at a time: the day rows of the local ``measurements_day_summary`` view under the same filters (no default phase filter, final attempts unless ``request.include_retried``), unfolded, oldest day first. A cell's trend is its rows across the days.
+The cells of :meth:`input_set_cells` one station day at a time: the day rows of the local ``measurements_day_summary`` view under the same filters (no default phase filter, final attempts unless ``request.include_retried``), unfolded, oldest day first. A cell's trend is its rows across the days. With ``period="week"`` the SQL folds the days exactly into Monday-start weeks (a row's ``day`` is its Monday).
+
+### `MeasurementsQuery.input_set_last_day`
+
+`input_set_last_day(request: InputSetCellsRequest) → date | None`
+
+The newest station day under the filters of :meth:`input_set_days` (none when no day row matches): where an open-ended window ends.
 
 ### `MeasurementsQuery.input_sets`
 
@@ -256,9 +262,15 @@ The input sets seen on one measurement identity: each one's short code (the ``in
 
 ### `MeasurementsQuery.measurement_identities`
 
-`measurement_identities(*, part: str | None = None, station: str | None = None, measurement_name: str | None = None, step_path: str | None = None, name_contains: str | None = None) → list[MeasurementCombinationsCatalogRow]`
+`measurement_identities(*, part: str | None = None, station: str | None = None, measurement_name: str | None = None, step_path: str | None = None, name_contains: str | None = None, after: Sequence[str | None] | None = None, limit: int | None = None) → list[MeasurementCombinationsCatalogRow]`
 
-The measurement identities (step, name, characteristic ID, pin) seen on each part and station, narrowed (AND) to ``part`` and ``station`` (exact), ``measurement_name`` and ``step_path`` (exact) and ``name_contains`` (a case-insensitive substring of the step path or the measurement name) when given. Count-free and all-time; the picker's catalog.
+The measurement identities (step, name, characteristic ID, pin) seen on each part and station, narrowed in the SQL (AND) to ``part`` and ``station`` (exact; the empty text is "none recorded"), ``measurement_name`` and ``step_path`` (exact) and ``name_contains`` (a case-insensitive substring of the step path or the measurement name) when given, in identity order. ``after`` (an identity's six-column sort key) and ``limit`` page them in the SQL read. Count-free and all-time; the picker's catalog.
+
+### `MeasurementsQuery.measurement_identities_count`
+
+`measurement_identities_count(*, part: str | None = None, station: str | None = None, measurement_name: str | None = None, step_path: str | None = None, name_contains: str | None = None) → int`
+
+How many identities :meth:`measurement_identities` returns for the same filters.
 
 ### `MeasurementsQuery.station_day_label`
 
@@ -266,9 +278,15 @@ The measurement identities (step, name, characteristic ID, pin) seen on each par
 
 The label for the station days of the runs of ``part`` and ``station`` (each a value or a list of values; each narrows when given and non-empty; exact match) whose station day falls in ``since`` .. ``until`` (``YYYY-MM-DD``, inclusive; the same station days as the view's window): ``Day (station time, America/Los_Angeles)`` for one zone name, ``Day (station time, UTC−07:00)`` for one offset and no name, ``Day (station time)`` for offsets that differ across a DST change, ``Day (each station's local time)`` for several zones, and ``UTC day`` when none of the runs recorded an offset. When only some runs recorded one, ``; older runs in UTC`` ends the parenthesis (``Day (station time, America/Los_Angeles; older runs in UTC)``). Runs outside the window add nothing, so older runs before ``since`` do not add that suffix. All-time when no bound is given.
 
+### `MeasurementsQuery.input_set_values_count`
+
+`input_set_values_count(request: InputSetValuesRequest) → int`
+
+How many rows :meth:`input_set_values` returns for ``request`` (counted in SQL).
+
 ### `MeasurementsQuery.input_set_values`
 
-`input_set_values(request: InputSetValuesRequest) → list[InputSetValueRow]`
+`input_set_values(request: InputSetValuesRequest, *, limit: int | None = None, after: Sequence[Any] | None = None) → list[InputSetValueRow]`
 
 The raw measurement rows of one input set (``request.input_set_code``).
 

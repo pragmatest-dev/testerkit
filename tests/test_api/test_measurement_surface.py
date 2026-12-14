@@ -10,7 +10,7 @@ from __future__ import annotations
 import asyncio
 import json
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from uuid import uuid4
 
@@ -26,6 +26,7 @@ from testerkit.api.app import create_api_router, register_problem_handlers
 from testerkit.cli import main
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.measurement_summary import MeasurementViewResult, body_bytes
+from testerkit.data.read_models import InputSetCellsRequest
 from testerkit.data.run_store import RunStore
 from testerkit.mcp.server import create_mcp_server
 from tests.test_api.test_input_set_endpoints import _call_registered_tool, _call_tool_raw
@@ -341,14 +342,16 @@ def test_rows_by_where_paged(client: TestClient, data: Data) -> None:
     page = client.post("/api/metrics/measurement-rows", json=body)
     assert page.status_code == 200, page.text
     whole = page.json()
-    assert whole["total"] == 2 and whole["offset"] == 0 and whole["limit"] == 50
+    assert whole["total"] == 2 and whole["limit"] == 50 and "offset" not in whole
     assert {r["measurement_value"] for r in whole["data"]} == {3.0, 4.0}
     assert "file_path" not in whole["data"][0]
+    first = client.post("/api/metrics/measurement-rows", json={**body, "limit": 1}).json()
     second = client.post(
-        "/api/metrics/measurement-rows", json={**body, "limit": 1, "offset": 1}
+        "/api/metrics/measurement-rows",
+        json={**body, "limit": 1, "cursor": first["next_cursor"]},
     ).json()
     assert second["total"] == 2 and len(second["data"]) == 1
-    assert second["data"][0] == whole["data"][1]
+    assert second["data"][0] == whole["data"][1] and second["next_cursor"] is None
 
 
 def test_rows_mcp_tool_matches_the_route_and_cli(client: TestClient, data: Data) -> None:
@@ -610,3 +613,243 @@ def test_the_chart_tools_point_agents_at_find_view_rows() -> None:
         got = pool.submit(asyncio.run, descriptions()).result()
     for name in _CHART_TOOLS:
         assert "testerkit_measurement_view" in got[name], name
+
+
+# --- weekly merge, lookup semantics, bounds (docs/48 2026-12-13) ------------------------------
+
+
+def test_a_long_window_by_day_is_merged_to_weeks_by_the_sql_read(
+    client: TestClient, data: Data
+) -> None:
+    body = _view(data, by="day", where={"vin": 5}, since="2026-01-01", until="2026-12-31")
+    got = client.post("/api/metrics/measurement-view", json=body).json()["data"]
+    assert got["period"] == "week"
+    # 2026-09-26 is a Saturday: its Monday-start week begins 2026-09-21
+    assert [d["period_start"] for d in got["days"]] == ["2026-09-21"] * len(got["days"])
+    assert sum(d["n"] for d in got["days"]) == got["totals"]["n"] == 2
+    short = client.post(
+        "/api/metrics/measurement-view",
+        json=_view(data, by="day", where={"vin": 5}, since="2026-09-01", until="2026-09-30"),
+    ).json()["data"]
+    assert short["period"] == "day"
+    # no until: the window runs to the last day with data (2026-09-26), time-independent
+    open_ended = client.post(
+        "/api/metrics/measurement-view",
+        json=_view(data, by="day", where={"vin": 5}, since="2026-01-01"),
+    ).json()["data"]
+    assert open_ended["period"] == "week"  # 2026-01-01 .. 2026-09-26 is over 120 days
+
+
+def test_omitted_lookup_field_is_any_and_empty_text_is_has_none(
+    client: TestClient, data: Data
+) -> None:
+    def view(**extra) -> int:
+        body = {"measurement_name": data.name, "since": "2026-09-01", "uut_part_number": data.part}
+        return client.post("/api/metrics/measurement-view", json={**body, **extra}).status_code
+
+    assert view(step_path=data.step_a) == 200  # pin left out: any pin
+    assert view(step_path=data.step_a, uut_pin="OUT1") == 200
+    assert view(step_path=data.step_a, uut_pin="") == 422  # OUT1 is recorded: not "has none"
+    other = {"measurement_name": data.other, "since": "2026-09-01", "uut_part_number": data.part}
+    assert (
+        client.post("/api/metrics/measurement-view", json={**other, "uut_pin": ""}).status_code
+        == 200
+    )
+    assert (
+        client.post("/api/metrics/measurement-view", json={**other, "uut_pin": "X"}).status_code
+        == 422
+    )
+    rows = {**other, "input_set_code": "nope"}
+    assert (
+        client.post("/api/metrics/measurement-rows", json={**rows, "uut_pin": ""}).status_code
+        == 200
+    )
+    assert (
+        client.post("/api/metrics/measurement-rows", json={**rows, "uut_pin": "X"}).status_code
+        == 422
+    )
+
+
+def _chart_body(data: Data, **extra) -> dict:
+    return {
+        "step_path": data.step_a,
+        "measurement_name": data.name,
+        "since": "2026-09-01",
+        "uut_part_number": data.part,
+        **extra,
+    }
+
+
+def test_chart_routes_and_tools_omitted_is_any_empty_text_is_has_none(
+    client: TestClient, data: Data
+) -> None:
+    def cells(**extra) -> list[dict]:
+        resp = client.post("/api/metrics/input-set-cells", json=_chart_body(data, **extra))
+        assert resp.status_code == 200
+        return resp.json()["data"]
+
+    assert {c["uut_pin"] for c in cells()} == {"OUT1"}  # pin left out: any
+    assert {c["uut_pin"] for c in cells(uut_pin="OUT1")} == {"OUT1"}
+    assert cells(uut_pin="") == []  # "" = has none
+    assert cells(uut_pin=None) == []  # an explicit null is the model's "none" too
+    assert {c["uut_pin"] for c in cells(characteristic="")} == {"OUT1"}  # none recorded: has none
+    assert cells(characteristic="X") == []
+    for body in (_chart_body(data), _chart_body(data, uut_pin="")):
+        http = client.post("/api/metrics/input-set-cells", json=body).json()
+        mcp = _call_registered_tool("testerkit_input_set_cells", body)
+        assert sorted(c["input_set_code"] for c in mcp["data"]) == sorted(
+            c["input_set_code"] for c in http["data"]
+        )
+    sets = client.post(
+        "/api/metrics/input-sets",
+        json={"step_path": data.step_a, "measurement_name": data.name},
+    ).json()["data"]
+    assert sets  # characteristic and pin left out: any
+    assert (
+        client.post(
+            "/api/metrics/input-sets",
+            json={"step_path": data.step_a, "measurement_name": data.name, "uut_pin": ""},
+        ).json()["data"]
+        == []
+    )
+
+
+def test_the_query_api_keeps_none_as_has_none_for_the_local_page(data: Data) -> None:
+    def request(**named) -> InputSetCellsRequest:
+        return InputSetCellsRequest(
+            step_path=data.step_a,
+            measurement_name=data.name,
+            since=date(2026, 9, 1),
+            uut_part_number=data.part,
+            **named,
+        )
+
+    with MeasurementsQuery() as q:
+        assert q.input_set_cells(request(characteristic=None, uut_pin=None)) == []
+        assert q.input_set_cells(request(characteristic=None, uut_pin="OUT1"))
+
+
+def test_find_is_bounded_default_50_max_100_and_says_how_to_narrow(
+    client: TestClient, data: Data
+) -> None:
+    def get(**params) -> dict:
+        resp = client.get("/api/metrics/measurement-identities", params=params)
+        assert resp.status_code == 200
+        return resp.json()
+
+    everything = get(limit=100)
+    assert everything["limit"] == 100 and everything["total"] >= 3
+    assert get()["limit"] == 50
+    assert get(limit=100000)["limit"] == 100  # over-max clamped, visibly
+    page = get(uut_part_number=data.part, limit=2)
+    assert page["total"] == 3 and len(page["data"]) == 2 and page["next_cursor"]
+    assert "name_contains" in page["hint"] and "cursor=next_cursor" in page["hint"]
+    last = get(uut_part_number=data.part, limit=2, cursor=page["next_cursor"])
+    assert len(last["data"]) == 1 and last["next_cursor"] is None and last["hint"] is None
+    bad = client.get("/api/metrics/measurement-identities", params={"cursor": "nope"})
+    assert bad.status_code == 422 and "cursor" in json.dumps(bad.json())
+    params = {"uut_part_number": data.part, "limit": 2}
+    assert _call_registered_tool("testerkit_measurement_find", params) == page
+    out = _cli("measurement", "find", "--uut-part-number", data.part, "--limit", "2", "--json")
+    assert out.exit_code == 0, out.output
+    assert json.loads(out.output) == page
+
+
+def test_rows_are_bounded_clamped_visibly_and_page_with_an_opaque_cursor(
+    client: TestClient, data: Data
+) -> None:
+    body = _view(data, where={"vin": 5})
+    whole = client.post("/api/metrics/measurement-rows", json=body).json()
+    assert whole["limit"] == 50 and whole["next_cursor"] is None and whole["hint"] is None
+    huge = client.post("/api/metrics/measurement-rows", json={**body, "limit": 5000}).json()
+    assert huge["limit"] == 100  # clamped, not refused
+    first = client.post("/api/metrics/measurement-rows", json={**body, "limit": 1}).json()
+    assert first["total"] == 2 and first["next_cursor"] and "where" in first["hint"]
+    assert "cursor=next_cursor" in first["hint"]
+    assert _call_registered_tool("testerkit_measurement_rows", {**body, "limit": 1}) == first
+    out = _cli(
+        "measurement", "rows", data.name, "--step-path", data.step_a, "--since", "2026-09-01",
+        "--uut-part-number", data.part, "--where", "vin=5", "--limit", "1",
+    )  # fmt: skip
+    assert json.loads(out.output) == first
+    again = {**body, "limit": 1, "cursor": first["next_cursor"]}
+    page2 = client.post("/api/metrics/measurement-rows", json=again).json()
+    assert _call_registered_tool("testerkit_measurement_rows", again) == page2
+    out = _cli(
+        "measurement", "rows", data.name, "--step-path", data.step_a, "--since", "2026-09-01",
+        "--uut-part-number", data.part, "--where", "vin=5", "--limit", "1",
+        "--cursor", first["next_cursor"],
+    )  # fmt: skip
+    assert json.loads(out.output) == page2
+
+
+def test_paging_by_cursor_walks_every_row_once(client: TestClient, data: Data) -> None:
+    body = _view(data, where={"vin": [5, 12]})
+    whole = client.post("/api/metrics/measurement-rows", json=body).json()
+    assert whole["total"] == 3 and len(whole["data"]) == 3
+    seen, cursor = [], None
+    for _ in range(5):
+        page = client.post(
+            "/api/metrics/measurement-rows",
+            json={**body, "limit": 1, **({"cursor": cursor} if cursor else {})},
+        ).json()
+        seen += page["data"]
+        cursor = page["next_cursor"]
+        if cursor is None:
+            break
+    assert seen == whole["data"]
+
+
+def test_a_bad_cursor_is_refused_never_read_as_the_top(client: TestClient, data: Data) -> None:
+    body = _view(data, where={"vin": 5})
+    for bad in ("not-a-cursor", "W10"):  # unreadable; a well-formed empty list
+        resp = client.post("/api/metrics/measurement-rows", json={**body, "cursor": bad})
+        assert resp.status_code == 422 and "cursor" in json.dumps(resp.json())
+
+
+def test_rows_push_limit_and_the_keyset_into_the_read(
+    client: TestClient, data: Data, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[tuple[int | None, bool]] = []
+    real = MeasurementsQuery.input_set_values
+
+    def spy(self, request, *, limit=None, after=None):
+        seen.append((limit, after is not None))
+        return real(self, request, limit=limit, after=after)
+
+    monkeypatch.setattr(MeasurementsQuery, "input_set_values", spy)
+    body = _view(data, where={"vin": 5}, limit=1)
+    first = client.post("/api/metrics/measurement-rows", json=body).json()
+    # one extra row tells whether more remain; the second set is asked only for what is left
+    assert seen == [(2, False), (1, False)]
+    seen.clear()
+    client.post("/api/metrics/measurement-rows", json={**body, "cursor": first["next_cursor"]})
+    assert seen[0] == (2, True)  # the keyset WHERE rides in the read
+
+
+def test_find_pages_by_keyset_nulls_last_never_repeating_and_reading_only_its_page(
+    client: TestClient, data: Data, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[int | None] = []
+    real = MeasurementsQuery.measurement_identities
+
+    def spy(self, **kwargs):
+        seen.append(kwargs.get("limit"))
+        return real(self, **kwargs)
+
+    monkeypatch.setattr(MeasurementsQuery, "measurement_identities", spy)
+    params = {"uut_part_number": data.part, "limit": 1}
+    keys, cursor = [], None
+    for _ in range(5):
+        page = client.get(
+            "/api/metrics/measurement-identities",
+            params={**params, **({"cursor": cursor} if cursor else {})},
+        ).json()
+        keys += [(r["step_path"], r["measurement_name"], r["uut_pin"]) for r in page["data"]]
+        assert page["total"] == 3
+        cursor = page["next_cursor"]
+        if cursor is None:
+            break
+    assert len(keys) == 3 == len(set(keys))
+    assert keys == sorted(keys, key=lambda k: (k[0], k[1], k[2] is None, k[2] or ""))
+    assert seen[:3] == [2, 2, 2]  # one more than the page: the SQL LIMIT, never read-all

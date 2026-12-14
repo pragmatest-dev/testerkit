@@ -13,6 +13,7 @@ from testerkit.analysis.measurement_surface import (
     MeasurementRefusal,
     MeasurementRowsRequest,
     MeasurementViewRequest,
+    find_identities,
     measurement_rows,
     measurement_view,
 )
@@ -20,6 +21,7 @@ from testerkit.analysis.measurements_query import MeasurementsQuery
 from testerkit.api.responses import MeasurementViewResponse
 from testerkit.cli._common import _get_data_dir
 from testerkit.cli.root import main
+from testerkit.data.measurement_lookup import FIND_PAGE_DEFAULT
 from testerkit.data.measurement_summary import ROWS_PAGE_SIZE_DEFAULT
 
 
@@ -40,8 +42,10 @@ def _lookup_option_list(name_required: bool) -> tuple:
     return (
         click.argument("measurement_name", required=name_required),
         click.option("--step-path", default=None, help="Step path (exact)"),
-        click.option("--characteristic", default=None, help="Characteristic (exact)"),
-        click.option("--uut-pin", default=None, help="UUT pin (exact)"),
+        click.option(
+            "--characteristic", default=None, help='Characteristic (exact; "" = has none)'
+        ),
+        click.option("--uut-pin", default=None, help='UUT pin (exact; "" = has none)'),
         click.option("--uut-part-number", default=None, help="Part number"),
         click.option("--station-hostname", default=None, help="Station hostname"),
         click.option("--since", required=True, help="First station day, YYYY-MM-DD"),
@@ -129,27 +133,46 @@ def measurement_group():
 @click.option("--step-path", default=None, help="Step path (exact)")
 @click.option("--uut-part-number", default=None, help="Part number (exact)")
 @click.option("--station-hostname", default=None, help="Station hostname (exact)")
+@click.option("--cursor", default=None, help="The next_cursor of the previous page")
+@click.option(
+    "--limit", default=FIND_PAGE_DEFAULT, help="Measurements in the page (default 50, at most 100)"
+)
 @_data_dir_option
 @click.option("--json", "as_json", is_flag=True, help="Output as JSON")
 def measurement_find(
-    name_contains, measurement_name, step_path, uut_part_number, station_hostname, data_dir, as_json
+    name_contains,
+    measurement_name,
+    step_path,
+    uut_part_number,
+    station_hostname,
+    cursor,
+    limit,
+    data_dir,
+    as_json,
 ):
-    """List the measurements seen on each part and station (filters combine with AND)."""
+    """List the measurements seen on each part and station (filters combine with AND), one
+    page at a time."""
     with MeasurementsQuery(_data_dir=_get_data_dir(data_dir)) as store:
-        rows = store.measurement_identities(
-            part=uut_part_number,
-            station=station_hostname,
-            measurement_name=measurement_name,
-            step_path=step_path,
-            name_contains=name_contains,
-        )
+        try:
+            page = find_identities(
+                store,
+                part=uut_part_number,
+                station=station_hostname,
+                measurement_name=measurement_name,
+                step_path=step_path,
+                name_contains=name_contains,
+                limit=limit,
+                cursor=cursor,
+            )
+        except MeasurementRefusal as refusal:
+            _refused(refusal)
     if as_json:
-        click.echo(json.dumps({"data": [r.model_dump(mode="json") for r in rows]}, indent=2))
+        click.echo(json.dumps(page.model_dump(mode="json"), indent=2))
         return
-    if not rows:
+    if not page.data:
         click.echo("No measurements match.")
         return
-    for r in rows:
+    for r in page.data:
         extra = " ".join(
             f"{label}={value}"
             for label, value in (("characteristic", r.characteristic), ("pin", r.uut_pin))
@@ -159,6 +182,8 @@ def measurement_find(
             f"{r.measurement_name}  step={r.step_path}  part={r.uut_part_number}  "
             f"station={r.station_hostname}" + (f"  {extra}" if extra else "")
         )
+    if page.hint:
+        click.echo(page.hint)
 
 
 @measurement_group.command("view")
@@ -202,8 +227,10 @@ def measurement_view_cmd(**options):
 @click.option("--limit-high", default=None, help="A cell's upper limit: a number, or null")
 @click.option("--limit-comparator", default=None, help="A cell's limit comparator, or null")
 @click.option("--cell", default=None, help="One row of the cells call, as JSON")
-@click.option("--offset", default=0, help="Skip this many rows")
-@click.option("--limit", default=ROWS_PAGE_SIZE_DEFAULT, help="Rows in the page")
+@click.option("--cursor", default=None, help="The next_cursor of the previous page")
+@click.option(
+    "--limit", default=ROWS_PAGE_SIZE_DEFAULT, help="Rows in the page (default 50, at most 100)"
+)
 def measurement_rows_cmd(**options):
     """Read the raw readings behind a measurement's input sets, one page (JSON)."""
     options["where"] = _where(options["where"])

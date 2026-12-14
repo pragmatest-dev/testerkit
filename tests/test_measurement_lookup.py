@@ -111,3 +111,60 @@ def test_candidate_lists_are_capped() -> None:
         resolve_identity(rows, MeasurementLookup(measurement_name="m"))
     assert len(caught.value.candidates) == IDENTITY_CANDIDATE_LIMIT
     assert caught.value.total == IDENTITY_CANDIDATE_LIMIT + 5
+
+
+def test_omitted_is_any_and_empty_text_is_has_none() -> None:
+    rows = [*ROWS, _row("tests/a.py::test_rail", "v_out", None)]
+    any_pin = resolve_identity(
+        [rows[2]], MeasurementLookup(measurement_name="V_Out")
+    )  # omitted pin: no narrowing
+    assert any_pin.uut_pin is None
+    with pytest.raises(IdentityAmbiguous):
+        resolve_identity(rows, MeasurementLookup(measurement_name="v_out"))  # pins OUT1, OUT2, none
+    none = resolve_identity(rows, MeasurementLookup(measurement_name="v_out", uut_pin=""))
+    assert none.uut_pin is None
+    named = resolve_identity(rows, MeasurementLookup(measurement_name="v_out", uut_pin="OUT2"))
+    assert named.uut_pin == "OUT2"
+    with pytest.raises(IdentityNotFound):
+        resolve_identity(ROWS, MeasurementLookup(measurement_name="i_load", characteristic="x"))
+
+
+def test_empty_text_has_none_for_part_and_station_too() -> None:
+    rows = [_row("s", "m", part="P1"), Row(step_path="s", measurement_name="m")]
+    got = resolve_identity(rows, MeasurementLookup(measurement_name="m", uut_part_number=""))
+    assert got.measurement_name == "m"
+    with pytest.raises(IdentityNotFound):
+        resolve_identity(
+            [_row("s", "m", part="P1")], MeasurementLookup(measurement_name="m", uut_part_number="")
+        )
+
+
+def test_recorded_empty_identity_text_is_stored_as_none() -> None:
+    """``""`` is normalised to null on write, so ``""`` in a query can only mean "has none"."""
+    from uuid import uuid4
+
+    from testerkit.data.events import MeasurementRecorded, Observation, RunStarted
+
+    session_id, run_id = uuid4(), uuid4()
+    recorded = MeasurementRecorded(
+        session_id=session_id,
+        run_id=run_id,
+        step_name="s",
+        step_index=0,
+        step_path="s",
+        measurement_name="m",
+        value=1.0,
+        characteristic="",
+        uut_pin="",
+    )
+    assert recorded.characteristic is None and recorded.uut_pin is None
+    kept = recorded.model_copy(update={}).model_validate(
+        {**recorded.model_dump(), "characteristic": "C1", "uut_pin": "P1"}
+    )
+    assert (kept.characteristic, kept.uut_pin) == ("C1", "P1")
+    obs = Observation(session_id=session_id, run_id=run_id, name="n", value=1, uut_pin="")
+    assert obs.uut_pin is None
+    started = RunStarted(
+        session_id=session_id, run_id=run_id, uut_part_number="", station_hostname=""
+    )
+    assert started.uut_part_number is None and started.station_hostname is None

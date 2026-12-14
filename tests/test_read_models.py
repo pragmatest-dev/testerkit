@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import dataclasses
 from collections.abc import Callable
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -1799,6 +1799,7 @@ def test_cells_select_filters_by_identity_window_and_attempt() -> None:
         since=datetime(2026, 9, 1, tzinfo=UTC).date(),
         until=datetime(2026, 9, 30, tzinfo=UTC).date(),
         uut_part_number="PN-X",
+        characteristic=None,  # named: has none
         include_retried=False,
     )
     for dialect in ("duckdb", "bigquery"):
@@ -2102,3 +2103,210 @@ def test_station_day_label_for_view_equals_the_local_read(tmp_path: Path) -> Non
 def test_station_days_catalog_is_in_the_registry_and_the_delta() -> None:
     assert "station_days_catalog" in read_models.READ_MODELS
     assert "station_days" in read_models.CatalogDelta.model_fields
+
+
+# -- D4 weekly merge in SQL; lookup field semantics; bounded values read --------------------
+
+
+def _day_rows_over_weeks() -> list[read_models.MeasurementDaySummaryRow]:
+    """Day rows across 3 Monday-start weeks, two input sets, two limit sets of the first,
+    to prove the weekly fold equals the merge of the same days."""
+    rows = []
+    start = datetime(2025, 12, 29, tzinfo=UTC).date()  # a Monday
+    for i in range(17):  # Mon 12-29 .. Wed 2026-01-14: weeks of 12-29, 01-05, 01-12
+        day = start + timedelta(days=i)
+        for code, high in (("a", 10.0), ("a", 20.0), ("b", 10.0)):
+            rows.append(
+                read_models.MeasurementDaySummaryRow(
+                    day=day,
+                    step_path="s",
+                    measurement_name="m",
+                    input_set_code=code,
+                    attempt="final",
+                    measurement_outcome="failed" if i % 5 == 0 else "passed",
+                    limit_low=0.0,
+                    limit_high=high,
+                    measurement_unit="V",
+                    row_count=3,
+                    n=3,
+                    mean=float(i % 7),
+                    m2=float(i % 5),
+                    vmin=float(i % 7) - 1,
+                    vmax=float(i % 7) + 1,
+                )
+            )
+    return rows
+
+
+def _weekly_request() -> read_models.InputSetCellsRequest:
+    return read_models.InputSetCellsRequest(
+        step_path="s",
+        measurement_name="m",
+        since=datetime(2025, 12, 29, tzinfo=UTC).date(),
+        characteristic=None,
+        uut_pin=None,
+    )
+
+
+def test_weekly_days_select_equals_the_merge_of_the_same_days() -> None:
+    days = _day_rows_over_weeks()
+    table = _rows_table(days, read_models.MEASUREMENTS_DAY_SUMMARY_COLUMNS)
+    request = _weekly_request()
+    weekly = _duck_select(
+        table,
+        lambda rel: read_models.input_set_days_select(request, rel, period="week"),
+    )
+    daily = _duck_select(table, lambda rel: read_models.input_set_days_select(request, rel))
+    assert len(daily) == len(days)
+    assert {r["day"] for r in weekly} == {
+        date(2025, 12, 29),
+        date(2026, 1, 5),
+        date(2026, 1, 12),
+    }
+    for row in weekly:
+        key = (row["day"], row["input_set_code"], row["limit_high"], row["measurement_outcome"])
+        parts = [
+            d
+            for d in daily
+            if d["day"] - timedelta(days=d["day"].weekday()) == row["day"]
+            and (d["input_set_code"], d["limit_high"], d["measurement_outcome"]) == key[1:]
+        ]
+        merged = read_models.merge_stats(
+            [
+                read_models.StatsPart(
+                    row_count=p["row_count"],
+                    n=p["n"],
+                    mean=p["mean"],
+                    m2=p["m2"],
+                    vmin=p["vmin"],
+                    vmax=p["vmax"],
+                )
+                for p in parts
+            ]
+        )
+        assert row["n"] == merged.n and row["row_count"] == merged.row_count
+        assert row["mean"] == pytest.approx(merged.mean)
+        assert row["m2"] == pytest.approx(merged.m2)
+        assert (row["vmin"], row["vmax"]) == (merged.vmin, merged.vmax)
+    assert [r["day"] for r in weekly] == sorted(r["day"] for r in weekly)
+
+
+def test_weekly_days_select_is_exact_in_both_dialects_text() -> None:
+    request = _weekly_request()
+    duck = read_models.input_set_days_select(request, "t", period="week")
+    bq = read_models.input_set_days_select(request, "t", dialect="bigquery", period="week")
+    assert "date_trunc('week', day)" in duck
+    assert "DATE_TRUNC(day, WEEK(MONDAY))" in bq
+    assert "OVER" not in bq.upper() and "UNNEST" in bq
+    assert read_models.input_set_days_select(request, "t") == read_models.input_set_days_select(
+        request, "t", period="day"
+    )
+
+
+def test_last_day_select_is_the_newest_day_under_the_same_filters() -> None:
+    days = _day_rows_over_weeks()
+    table = _rows_table(days, read_models.MEASUREMENTS_DAY_SUMMARY_COLUMNS)
+    request = _weekly_request()
+    (row,) = _duck_select(table, lambda rel: read_models.input_set_last_day_select(request, rel))
+    assert row["day"] == date(2026, 1, 14)
+    bounded = request.model_copy(update={"until": date(2026, 1, 3)})
+    (row,) = _duck_select(table, lambda rel: read_models.input_set_last_day_select(bounded, rel))
+    assert row["day"] == date(2026, 1, 3)
+
+
+def test_omitted_identity_lookup_fields_are_any_and_named_ones_are_exact() -> None:
+    since = datetime(2026, 9, 1, tzinfo=UTC).date()
+    omitted = read_models.InputSetCellsRequest(step_path="s", measurement_name="m", since=since)
+    sql = read_models.input_set_cells_select(omitted, "t")
+    assert "IS NOT DISTINCT FROM" not in sql  # left out: any
+    none = read_models.InputSetCellsRequest(
+        step_path="s", measurement_name="m", since=since, characteristic=None, uut_pin=None
+    )
+    sql = read_models.input_set_cells_select(none, "t")
+    assert "characteristic IS NOT DISTINCT FROM NULL" in sql
+    assert "uut_pin IS NOT DISTINCT FROM NULL" in sql
+    empty = read_models.InputSetCellsRequest(
+        step_path="s", measurement_name="m", since=since, characteristic="", uut_pin=""
+    )
+    assert empty.characteristic is None and empty.uut_pin is None  # "" = has none
+    assert read_models.input_set_cells_select(empty, "t") == sql
+    named = read_models.InputSetCellsRequest(
+        step_path="s", measurement_name="m", since=since, uut_pin="OUT1"
+    )
+    assert "uut_pin IS NOT DISTINCT FROM 'OUT1'" in read_models.input_set_cells_select(named, "t")
+    # the part and station follow the same rule: "" is has none
+    part = read_models.InputSetCellsRequest(
+        step_path="s", measurement_name="m", since=since, uut_part_number=""
+    )
+    assert "uut_part_number IS NULL" in read_models.input_set_cells_select(part, "t")
+
+
+def test_input_sets_identity_omitted_is_any_and_named_none_is_exact() -> None:
+    omitted = read_models.MeasurementIdentity(step_path="s", measurement_name="m")
+    sql = read_models.input_sets_for_identity_select(omitted, "t")
+    assert "IS NOT DISTINCT FROM" not in sql
+    named = read_models.MeasurementIdentity(
+        step_path="s", measurement_name="m", characteristic=None, uut_pin=""
+    )
+    sql = read_models.input_sets_for_identity_select(named, "t")
+    assert "characteristic IS NOT DISTINCT FROM NULL" in sql
+    assert "uut_pin IS NOT DISTINCT FROM NULL" in sql
+
+
+def test_values_select_pushes_limit_and_the_keyset_into_the_sql() -> None:
+    request = read_models.InputSetValuesRequest(
+        step_path="s",
+        measurement_name="m",
+        since=datetime(2026, 9, 1, tzinfo=UTC).date(),
+        input_set_code="abc",
+    )
+    assert "LIMIT" not in read_models.local_input_set_values_select(request)
+    key = ["2026-09-26 10:00:00", "run-1", "s", 0, -1, 2, 0, 1]
+    sql = read_models.local_input_set_values_select(request, limit=7, after=key)
+    assert sql.rstrip().endswith("LIMIT 7") and "OFFSET" not in sql
+    assert "m.run_id > 'run-1'" in sql and "m.ordinal, -1) > 1" in sql.replace("COALESCE(", "")
+    with pytest.raises(ValueError):
+        read_models.local_input_set_values_select(request, after=["x"])  # wrong shape
+    with pytest.raises(ValueError):
+        read_models.local_input_set_values_select(request, after=[1, *key[1:]])  # wrong type
+    count = read_models.local_input_set_values_count_select(request)
+    assert "COUNT(*)" in count and "ORDER BY" not in count
+
+
+def test_identity_catalog_select_pushes_filters_keyset_and_limit_into_the_sql() -> None:
+    plain = read_models.local_measurement_combinations_select(
+        part=None, station=None, measurements="m", runs="r"
+    )
+    assert "WHERE" not in plain.split("ORDER BY")[0].rsplit(")", 1)[-1] and "LIMIT" not in plain
+    sql = read_models.local_measurement_combinations_select(
+        part="P",
+        station="",
+        measurements="m",
+        runs="r",
+        measurement_name="v_out",
+        step_path="s",
+        name_contains="50%_x",
+        after=["s", "v_out", None, "OUT1", "P", "H"],
+        limit=51,
+    )
+    assert "uut_part_number = 'P'" in sql and "station_hostname IS NULL" in sql
+    assert "measurement_name = 'v_out'" in sql and "step_path = 's'" in sql
+    assert "LIKE '%50\\%\\_x%' ESCAPE" in sql  # a literal text, not a wildcard
+    assert sql.rstrip().endswith("LIMIT 51")
+    assert "characteristic IS NOT DISTINCT FROM NULL" in sql  # earlier columns equal, null-safe
+    count = read_models.local_measurement_combinations_count_select(
+        part="P", station=None, measurements="m", runs="r", name_contains="x"
+    )
+    assert "COUNT(*)" in count and "LIMIT" not in count and "ORDER BY" not in count
+    with pytest.raises(ValueError):
+        read_models.local_measurement_combinations_select(
+            part=None, station=None, measurements="m", runs="r", after=["only-one"]
+        )
+    with pytest.raises(ValueError):
+        read_models.local_measurement_combinations_select(
+            part=None,
+            station=None,
+            measurements="m",
+            runs="r",
+            after=[1, 2, 3, 4, 5, 6],  # type: ignore[list-item]  # pyright: ignore[reportArgumentType]
+        )

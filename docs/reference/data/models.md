@@ -1810,11 +1810,15 @@ Shared shape for ``GET /metrics/*`` endpoints.
 
 #### `MeasurementIdentitiesResponse`
 
-``GET /metrics/measurement-identities`` — the measurement identities seen on each part and station.
+``GET /metrics/measurement-identities`` — one bounded page of the measurement identities seen on each part and station (``limit`` is the effective page size, at most 100).
 
 | Field | Type | Default |
 |---|---|---|
 | `data` | `list[MeasurementCombinationsCatalogRow]` | *required* |
+| `total` | `int` | *required* |
+| `limit` | `int` | *required* |
+| `next_cursor` | `str \| None` | `None` |
+| `hint` | `str \| None` | `None` |
 
 #### `MeasurementViewResponse`
 

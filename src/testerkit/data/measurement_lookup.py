@@ -17,6 +17,12 @@ from testerkit.data.read_models import MeasurementCombinationsCatalogRow, Measur
 # The most candidates an ambiguity or not-found error lists; a longer list is cut and says so.
 IDENTITY_CANDIDATE_LIMIT = 10
 
+# Bounds on the agent-facing find list (docs/48 2026-12-13): a page is this many identities by
+# default, at most the maximum; a larger ``limit`` is clamped down, visibly (the answer carries
+# the effective ``limit``).
+FIND_PAGE_DEFAULT = 50
+FIND_PAGE_MAX = 100
+
 # The identity fields a caller can add to narrow an ambiguous name, in the order to ask for them.
 _NARROWING_FIELDS = ("step_path", "characteristic", "uut_pin")
 
@@ -48,8 +54,9 @@ def filter_identities(
 
 class MeasurementLookup(BaseModel):
     """What names one measurement: its name, and the fields that tell same-named ones apart.
-    A field left out does not narrow (it is not "none"). ``uut_part_number`` and
-    ``station_hostname`` narrow to identities seen there."""
+    A field left out means any (it does not narrow); ``""`` means "has none" (a measurement
+    recorded with no such value). ``uut_part_number`` and ``station_hostname`` narrow to
+    identities seen there."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -59,6 +66,16 @@ class MeasurementLookup(BaseModel):
     uut_pin: str | None = None
     uut_part_number: str | None = None
     station_hostname: str | None = None
+
+
+def _lookup_matches(recorded: str | None, wanted: str | None) -> bool:
+    """Whether a recorded value meets a lookup field: left out (``None``) is any, ``""`` is
+    "has none" (a recorded ``""`` is stored as null, so the two never differ), else equal."""
+    if wanted is None:
+        return True
+    if wanted == "":
+        return recorded is None
+    return recorded == wanted
 
 
 def _distinct_identities(
@@ -139,7 +156,7 @@ def resolve_identity(
             rows, measurement_name=lookup.measurement_name, step_path=lookup.step_path
         )
         if all(
-            wanted is None or getattr(row, field) == wanted
+            _lookup_matches(getattr(row, field), wanted)
             for field, wanted in (
                 ("characteristic", lookup.characteristic),
                 ("uut_pin", lookup.uut_pin),
@@ -172,4 +189,28 @@ def resolve_identity(
         identities[:IDENTITY_CANDIDATE_LIMIT],
         len(identities),
         fields,
+    )
+
+
+class MeasurementIdentitiesPage(BaseModel):
+    """One bounded page of identities: ``limit`` is the effective page size (a larger request
+    is clamped to :data:`FIND_PAGE_MAX`), ``total`` all that match, ``next_cursor`` (an opaque
+    token to pass back as ``cursor``) and ``hint`` (how to narrow down), both only when more
+    remain."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    data: list[MeasurementCombinationsCatalogRow]
+    total: int
+    limit: int
+    next_cursor: str | None = None
+    hint: str | None = None
+
+
+def narrow_hint(shown: int, total: int, next_page: str, narrow_with: str) -> str:
+    """The sentence an over-long page ends with: what was shown, how to narrow, how to page
+    (`next_page` says what to pass, e.g. ``cursor=next_cursor``)."""
+    return (
+        f"Showing {shown} of {total}. Narrow down with {narrow_with}, "
+        f"or read the next page with {next_page}."
     )

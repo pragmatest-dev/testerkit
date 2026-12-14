@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Annotated, Any, Literal
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, Field, JsonValue, model_validator
+from pydantic import BaseModel, Field, JsonValue, field_validator, model_validator
 
 from testerkit.data._process import process_uuid
 from testerkit.data._process import site_count as launch_site_count
@@ -108,6 +108,12 @@ TYPED_PAYLOAD_COLUMNS: tuple[str, ...] = (
     "dialog_type",
     "response_type",
 )
+
+
+def _empty_text_is_none(value: Any) -> Any:
+    """An identity field recorded as ``""`` is stored as null (docs/48 2026-12-13): a query's
+    ``""`` can then only mean "has none"."""
+    return None if value == "" else value
 
 
 class EventBase(BaseModel):
@@ -349,6 +355,10 @@ class RunStarted(EventBase):
     part_definition: str | None = None
     part_name: str | None = None
     part_revision: str | None = None
+
+    _identity_is_null_not_empty = field_validator(
+        "uut_part_number", "station_hostname", mode="before"
+    )(_empty_text_is_none)
 
     # Operator
     operator_id: str | None = None
@@ -608,6 +618,10 @@ class MeasurementRecorded(EventBase):
     instrument_role: str | None = None
     instrument_channel: str | None = None
 
+    _identity_is_null_not_empty = field_validator("characteristic", "uut_pin", mode="before")(
+        _empty_text_is_none
+    )
+
     # Carried by in-flight events (live daemon path). At rest, parquet
     # reconstruction reads conditions from the enclosing vector record.
     inputs: dict[str, Any] = Field(default_factory=dict)
@@ -643,6 +657,7 @@ class Observation(EventBase):
     value: Any = None
     unit: str | None = None
     uut_pin: str | None = None
+    _identity_is_null_not_empty = field_validator("uut_pin", mode="before")(_empty_text_is_none)
     # How the value was captured (``operator``, ``stand_in``); NULL = written by code.
     source_method: str | None = None
     # ``"run"`` for a value written with ``level="run"``: it belongs to the run record, not to

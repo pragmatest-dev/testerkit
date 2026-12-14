@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Sequence
-from datetime import date, timedelta
+from datetime import date
 from typing import Literal, TypeVar
 
 from pydantic import BaseModel, ConfigDict
@@ -29,13 +29,15 @@ from testerkit.data.read_models import (
 SUMMARY_MAX_BYTES = 16_000
 # D4: conditions per page, worst first.
 CONDITIONS_PAGE_SIZE = 10
-# D4: a per-day window longer than this many days is merged to weeks (Monday-start, as the
-# `period="week"` summaries are), per input set and limit set.
+# D4: a per-day window longer than this many days is read as Monday-start weeks (merged in the
+# SQL read, :func:`testerkit.data.read_models.input_set_days_select` with ``period="week"``).
 WEEKLY_MERGE_OVER_DAYS = 120
 # The bytes of the HTTP/MCP body around the result: ``{"data":`` and ``}``.
 _WRAPPER_BYTES = len('{"data":}')
-# D4: raw rows per page of the rows tool.
+# Raw rows per page of the rows tool (docs/48 2026-12-13): default and maximum; a larger
+# ``limit`` is clamped down, visibly.
 ROWS_PAGE_SIZE_DEFAULT = 50
+ROWS_PAGE_SIZE_MAX = 100
 
 _LimitKey = tuple[float | None, float | None, str | None]
 _Summary = TypeVar("_Summary", bound="ConditionSummary")
@@ -175,7 +177,8 @@ def condition_summaries(
     cells: Sequence[InputSetCell], labels: dict[str, str]
 ) -> list[ConditionSummary]:
     """The cells merged per input set and limit set, the worst first: most failed
-    measurements, then the smallest margin to a limit (none last), then the code."""
+    measurements, then the smallest margin to a limit (none last), then the code and the limit
+    set (a total order)."""
     groups: dict[tuple[str, _LimitKey], list[InputSetCell]] = {}
     for cell in cells:
         groups.setdefault((cell.input_set_code, _limits(cell)), []).append(cell)
@@ -187,44 +190,45 @@ def condition_summaries(
             s.margin is None,
             s.margin if s.margin is not None else 0.0,
             s.input_set_code,
+            *_limit_order(s.limit_low, s.limit_high, s.limit_comparator),
         ),
     )
 
 
-def week_start(day: date) -> date:
-    """The Monday of ``day``'s week."""
-    return day - timedelta(days=day.weekday())
-
-
-def day_period(
-    since: date, until: date | None, days: Sequence[MeasurementDaySummaryRow]
-) -> Literal["day", "week"]:
+def day_period(since: date, until: date | None, last_day: date | None) -> Literal["day", "week"]:
     """``week`` when the requested window, ``since`` to ``until``, is more than
-    :data:`WEEKLY_MERGE_OVER_DAYS` days. A window with no ``until`` runs to the last day with
-    data. Not the span of the data: 90 days of data in a 200-day window stay a weekly answer."""
-    end = until if until is not None else max((d.day for d in days), default=since)
+    :data:`WEEKLY_MERGE_OVER_DAYS` days. A window with no ``until`` runs to ``last_day``, the
+    last day with data (none: no data, a day answer). Not the span of the data: 90 days of data
+    in a 200-day window stay a weekly answer."""
+    end = until if until is not None else last_day
+    if end is None:
+        return "day"
     return "week" if (end - since).days + 1 > WEEKLY_MERGE_OVER_DAYS else "day"
 
 
 def day_summaries(
-    days: Sequence[MeasurementDaySummaryRow],
-    labels: dict[str, str],
-    period: Literal["day", "week"],
+    days: Sequence[MeasurementDaySummaryRow], labels: dict[str, str]
 ) -> list[DaySummary]:
-    """The day rows merged per period, input set and limit set, oldest first."""
+    """The rows (already one per day, or per Monday-start week, from the SQL read) merged per
+    period, input set and limit set across part, station, phase and outcome, oldest first."""
     groups: dict[tuple[date, str, _LimitKey], list[MeasurementDaySummaryRow]] = {}
     for row in days:
-        start = week_start(row.day) if period == "week" else row.day
-        groups.setdefault((start, row.input_set_code, _limits(row)), []).append(row)
+        groups.setdefault((row.day, row.input_set_code, _limits(row)), []).append(row)
     return [
         _condition(DaySummary, code, lim, rows, labels, period_start=start)
         for (start, code, lim), rows in sorted(groups.items(), key=_day_order)
     ]
 
 
+def _limit_order(low: float | None, high: float | None, comparator: str | None) -> tuple:
+    """A limit set as a total order (a missing limit sorts last), so conditions of one input
+    set that differ only in limits come out in a fixed order."""
+    return (low is None, low or 0.0, high is None, high or 0.0, comparator or "")
+
+
 def _day_order(item: tuple[tuple[date, str, _LimitKey], object]) -> tuple:
-    (start, code, (low, high, comparator)), _ = item
-    return (start, code, low is None, low or 0.0, high is None, high or 0.0, comparator or "")
+    (start, code, limits), _ = item
+    return (start, code, *_limit_order(*limits))
 
 
 def body_bytes(result: MeasurementViewResult) -> int:
@@ -294,12 +298,13 @@ def summarize_days(
     since: date,
     until: date | None,
     matched_input_sets: int,
+    period: Literal["day", "week"],
     offset: int = 0,
 ) -> MeasurementViewResult:
-    """Totals over every day row, then the per-period rows from ``offset`` (oldest first),
-    merged to weeks over :data:`WEEKLY_MERGE_OVER_DAYS` days and cut to the byte budget."""
-    period = day_period(since, until, days)
-    rows = day_summaries(days, input_set_labels(sets), period)
+    """Totals over every row read, then the per-period rows from ``offset`` (oldest first),
+    cut to the byte budget. ``days`` are the rows of the ``period`` read (per day, or per
+    Monday-start week over :data:`WEEKLY_MERGE_OVER_DAYS` days)."""
+    rows = day_summaries(days, input_set_labels(sets))
     page = rows[offset:]
 
     def make(count: int) -> MeasurementViewResult:

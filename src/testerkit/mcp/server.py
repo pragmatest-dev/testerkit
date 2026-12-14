@@ -916,7 +916,8 @@ def create_mcp_server() -> FastMCP:
         A cell is the measurements sharing one input set, scope (part, station, phase,
         sequence), outcome, attempt and limit set; it carries its ``input_set_code`` and
         statistics (n, mean, m2, min, max). No default phase filter. ``characteristic`` and
-        ``uut_pin`` match exactly: leave them out to match measurements that have none.
+        ``uut_pin`` match exactly: leave them out for any,
+        or pass ``""`` for a measurement that has none.
 
         Args:
             step_path: Step path of the measurement.
@@ -977,8 +978,8 @@ def create_mcp_server() -> FastMCP:
         The same arguments and filters (no default phase filter); a cell's trend is its rows
         across the days. ``input_set_codes`` is required: name one to ten input sets (the
         trend limit). A window with more day rows than the cell limit is refused.
-        ``characteristic`` and ``uut_pin`` match exactly: leave them out to match
-        measurements that have none.
+        ``characteristic`` and ``uut_pin`` match exactly: leave them out for any,
+        or pass ``""`` for a measurement that has none.
 
         Args:
             step_path: Step path of the measurement.
@@ -1030,8 +1031,8 @@ def create_mcp_server() -> FastMCP:
 
         Each row is an ``input_set_code`` (as a cell of ``testerkit_input_set_cells``
         carries it) and its full canonical set, a JSON list of input entries (name, pin,
-        typed value, unit). ``characteristic`` and ``uut_pin`` match exactly: leave them
-        out to match measurements that have none.
+        typed value, unit). ``characteristic`` and ``uut_pin`` match exactly: leave them out
+        for any, or pass ``""`` for a measurement that has none.
 
         Args:
             step_path: Step path of the measurement.
@@ -1057,10 +1058,12 @@ def create_mcp_server() -> FastMCP:
         measurement_name: str | None = None,
         step_path: str | None = None,
         name_contains: str | None = None,
+        cursor: str | None = None,
+        limit: int = 50,
         project: str | None = None,
     ) -> dict[str, Any] | ToolResult:
         """The measurement identities (step, name, characteristic ID, pin) seen on each part
-        and station, narrowed (AND) to the filters given.
+        and station, narrowed (AND) to the filters given; one page (default 50, at most 100).
 
         For the chart app: agents use ``testerkit_measurement_find``,
         ``testerkit_measurement_view`` and ``testerkit_measurement_rows`` instead.
@@ -1072,6 +1075,8 @@ def create_mcp_server() -> FastMCP:
             step_path: Narrow to one step path (exact).
             name_contains: Narrow to identities whose step path or measurement name contains
                 this text, case-insensitive.
+            cursor: The ``next_cursor`` of the previous page (opaque), to read the page after it.
+            limit: Identities in the page (default 50, at most 100).
             project: Project root path.
         """
         return _marked(
@@ -1081,6 +1086,8 @@ def create_mcp_server() -> FastMCP:
                 measurement_name=measurement_name,
                 step_path=step_path,
                 name_contains=name_contains,
+                cursor=cursor,
+                limit=limit,
                 project=project,
             )
         )
@@ -1092,13 +1099,17 @@ def create_mcp_server() -> FastMCP:
         step_path: str | None = None,
         uut_part_number: str | None = None,
         station_hostname: str | None = None,
+        cursor: str | None = None,
+        limit: int = 50,
         project: str | None = None,
     ) -> dict[str, Any] | ToolResult:
         """Find measurements by name. Start here: what measurements exist, on which part?
 
         Each row is one measurement identity (step, name, characteristic ID, pin) seen on a
         part and station; the filters combine with AND. Use the identity fields it returns
-        with ``testerkit_measurement_view``.
+        with ``testerkit_measurement_view``. One page (default 50, at most 100; a larger
+        ``limit`` is clamped and the answer's ``limit`` says so) with the ``total``; when more
+        remain it carries an opaque ``next_cursor`` and a ``hint`` to narrow down.
 
         Args:
             name_contains: Text the step path or measurement name contains, case-insensitive.
@@ -1106,6 +1117,8 @@ def create_mcp_server() -> FastMCP:
             step_path: One step path (exact).
             uut_part_number: One part number (exact).
             station_hostname: One station hostname (exact).
+            cursor: The ``next_cursor`` of the previous page (opaque), to read the page after it.
+            limit: Identities in the page (default 50, at most 100).
             project: Project root path.
         """
         return _marked(
@@ -1115,6 +1128,8 @@ def create_mcp_server() -> FastMCP:
                 step_path=step_path,
                 uut_part_number=uut_part_number,
                 station_hostname=station_hostname,
+                cursor=cursor,
+                limit=limit,
                 project=project,
             )
         )
@@ -1150,8 +1165,8 @@ def create_mcp_server() -> FastMCP:
             measurement_name: Measurement name (exact).
             since: First station day of the window (``YYYY-MM-DD``).
             step_path: Step path, to tell same-named measurements apart (exact).
-            characteristic: Characteristic of the measurement (exact).
-            uut_pin: UUT pin of the measurement (exact).
+            characteristic: Characteristic of the measurement (exact; left out: any; ``""``: none).
+            uut_pin: UUT pin of the measurement (exact; left out: any; ``""``: none).
             uut_part_number: Narrow to one part number.
             station_hostname: Narrow to one station hostname.
             until: Last station day of the window (default: no upper bound).
@@ -1211,7 +1226,7 @@ def create_mcp_server() -> FastMCP:
         input_set_code: str | None = None,
         where: dict[str, Any] | None = None,
         cell: dict[str, Any] | None = None,
-        offset: int = 0,
+        cursor: str | None = None,
         limit: int = 50,
         project: str | None = None,
     ) -> dict[str, Any] | ToolResult:
@@ -1220,14 +1235,15 @@ def create_mcp_server() -> FastMCP:
         Name the measurement as in ``testerkit_measurement_view``, and the condition with
         exactly one of ``where`` (input values), ``input_set_code`` or ``cell`` (a cells row).
         With ``cell`` the measurement is the cell's: ``measurement_name`` may be left out.
-        Returns ``data`` (rows), ``total``, ``offset`` and ``limit``.
+        Returns ``data`` (rows), ``total`` and the effective ``limit``; when more remain,
+        ``next_cursor`` (pass it back as ``cursor``) and a ``hint`` to narrow down.
 
         Args:
             since: First station day of the window (``YYYY-MM-DD``).
             measurement_name: Measurement name (exact); required unless ``cell`` is given.
             step_path: Step path, to tell same-named measurements apart (exact).
-            characteristic: Characteristic of the measurement (exact).
-            uut_pin: UUT pin of the measurement (exact).
+            characteristic: Characteristic of the measurement (exact; left out: any; ``""``: none).
+            uut_pin: UUT pin of the measurement (exact; left out: any; ``""``: none).
             uut_part_number: Narrow to one part number.
             station_hostname: Narrow to one station hostname.
             until: Last station day of the window (default: no upper bound).
@@ -1245,8 +1261,8 @@ def create_mcp_server() -> FastMCP:
             input_set_code: One input set's code.
             where: Choose input sets by value, as in ``testerkit_measurement_view``.
             cell: One row of ``testerkit_input_set_cells`` exactly as returned.
-            offset: Skip this many rows first.
-            limit: Rows in the page (default 50).
+            cursor: The ``next_cursor`` of the previous page (opaque), to read the page after it.
+            limit: Rows in the page (default 50, at most 100; a larger value is clamped).
             project: Project root path.
         """
         return _marked(
@@ -1272,7 +1288,7 @@ def create_mcp_server() -> FastMCP:
                     input_set_code=input_set_code,
                     where=where,
                     cell=cell,
-                    offset=offset,
+                    cursor=cursor,
                     limit=limit,
                 ),
                 project=project,
@@ -1353,8 +1369,8 @@ def create_mcp_server() -> FastMCP:
         phase, outcome, attempt and limit set all matched exactly, null included). Or, for a
         hand-written query, pass the separate filters (``outcome``, the limit set, ...); each
         row says whether it is the ``final`` or a ``retried`` attempt. No default phase
-        filter. ``characteristic`` and ``uut_pin`` match exactly: leave them out to match
-        measurements that have none.
+        filter. ``characteristic`` and ``uut_pin`` match exactly: leave them out for any,
+        or pass ``""`` for a measurement that has none.
 
         Args:
             step_path: Step path of the measurement.

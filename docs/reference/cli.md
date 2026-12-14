@@ -456,7 +456,7 @@ Find a measurement by name, summarize it, read its raw readings.
 
 #### `testerkit measurement find`
 
-List the measurements seen on each part and station (filters combine with AND).
+List the measurements seen on each part and station (filters combine with AND), one page at a time.
 
 | Argument / option | Type | Description |
 |---|---|---|
@@ -465,6 +465,8 @@ List the measurements seen on each part and station (filters combine with AND).
 | `--step-path` | `text` | Step path (exact) |
 | `--uut-part-number` | `text` | Part number (exact) |
 | `--station-hostname` | `text` | Station hostname (exact) |
+| `--cursor` | `text` | The next_cursor of the previous page |
+| `--limit` | `integer` | Measurements in the page (default 50, at most 100)  *(default: `50`)* |
 | `--data-dir` | `text` | Results directory |
 | `--json` | `flag` | Output as JSON |
 
@@ -476,8 +478,8 @@ Read the raw readings behind a measurement's input sets, one page (JSON).
 |---|---|---|
 | `MEASUREMENT_NAME` | `text` |  |
 | `--step-path` | `text` | Step path (exact) |
-| `--characteristic` | `text` | Characteristic (exact) |
-| `--uut-pin` | `text` | UUT pin (exact) |
+| `--characteristic` | `text` | Characteristic (exact; "" = has none) |
+| `--uut-pin` | `text` | UUT pin (exact; "" = has none) |
 | `--uut-part-number` | `text` | Part number |
 | `--station-hostname` | `text` | Station hostname |
 | `--since` | `text` | First station day, YYYY-MM-DD |
@@ -495,8 +497,8 @@ Read the raw readings behind a measurement's input sets, one page (JSON).
 | `--limit-high` | `text` | A cell's upper limit: a number, or null |
 | `--limit-comparator` | `text` | A cell's limit comparator, or null |
 | `--cell` | `text` | One row of the cells call, as JSON |
-| `--offset` | `integer` | Skip this many rows  *(default: `0`)* |
-| `--limit` | `integer` | Rows in the page  *(default: `50`)* |
+| `--cursor` | `text` | The next_cursor of the previous page |
+| `--limit` | `integer` | Rows in the page (default 50, at most 100)  *(default: `50`)* |
 
 #### `testerkit measurement view`
 
@@ -506,8 +508,8 @@ Summarize one measurement: totals, then the worst conditions (JSON).
 |---|---|---|
 | `MEASUREMENT_NAME` | `text` |  |
 | `--step-path` | `text` | Step path (exact) |
-| `--characteristic` | `text` | Characteristic (exact) |
-| `--uut-pin` | `text` | UUT pin (exact) |
+| `--characteristic` | `text` | Characteristic (exact; "" = has none) |
+| `--uut-pin` | `text` | UUT pin (exact; "" = has none) |
 | `--uut-part-number` | `text` | Part number |
 | `--station-hostname` | `text` | Station hostname |
 | `--since` | `text` | First station day, YYYY-MM-DD |

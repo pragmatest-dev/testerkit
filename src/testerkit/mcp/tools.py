@@ -22,6 +22,7 @@ from testerkit.analysis.measurement_surface import (
     MeasurementRefusal,
     MeasurementRowsRequest,
     MeasurementViewRequest,
+    find_identities,
     measurement_rows,
     measurement_view,
 )
@@ -71,6 +72,7 @@ from testerkit.data.channels.models import (
     stream_key,
 )
 from testerkit.data.data_dir import project_data_dir
+from testerkit.data.measurement_lookup import FIND_PAGE_DEFAULT
 from testerkit.data.models import ensure_utc
 from testerkit.matching.service import (
     MatchAllResponse,
@@ -2080,6 +2082,12 @@ def metrics_tool(
 # ---------------------------------------------------------------------------
 
 
+def _identity_fields(characteristic: str | None, uut_pin: str | None) -> dict[str, str]:
+    """The ``characteristic`` / ``uut_pin`` a call named: one left out is any, and is not sent."""
+    named = {"characteristic": characteristic, "uut_pin": uut_pin}
+    return {name: value for name, value in named.items() if value is not None}
+
+
 def input_set_cells_tool(
     step_path: str,
     measurement_name: str,
@@ -2100,15 +2108,15 @@ def input_set_cells_tool(
 
     A cell is the measurements sharing one input set, scope (part, station, phase,
     sequence), outcome, attempt and limit set. ``characteristic`` and ``uut_pin`` match
-    exactly: leave them out to match measurements that have none.
+    exactly: leave them out for any, or pass ``""`` for a measurement that has none.
 
     Args:
         step_path: Step path of the measurement.
         measurement_name: Measurement name.
         since: First station day of the window (``YYYY-MM-DD``).
         until: Last station day of the window (default: no upper bound).
-        characteristic: Characteristic of the measurement (default: none).
-        uut_pin: UUT pin of the measurement (default: none).
+        characteristic: Characteristic of the measurement (left out: any; ``""``: none).
+        uut_pin: UUT pin of the measurement (left out: any; ``""``: none).
         uut_part_number: Narrow to one part number.
         station_hostname: Narrow to one station hostname.
         test_phase: Narrow to these test phases, a list (no default phase filter; an empty
@@ -2130,8 +2138,7 @@ def input_set_cells_tool(
             {
                 "step_path": step_path,
                 "measurement_name": measurement_name,
-                "characteristic": characteristic,
-                "uut_pin": uut_pin,
+                **_identity_fields(characteristic, uut_pin),
                 "since": since,
                 "until": until,
                 "uut_part_number": uut_part_number,
@@ -2169,16 +2176,16 @@ def input_set_days_tool(
     The same arguments and filters; a cell's trend is its rows across the days.
     ``input_set_codes`` is required: name one to ten input sets (the trend limit). A window
     with more day rows than the cell limit is refused, never cut.
-    ``characteristic`` and ``uut_pin`` match exactly: leave them out to match
-    measurements that have none.
+    ``characteristic`` and ``uut_pin`` match exactly: leave them out for any,
+    or pass ``""`` for a measurement that has none.
 
     Args:
         step_path: Step path of the measurement.
         measurement_name: Measurement name.
         since: First station day of the window (``YYYY-MM-DD``).
         until: Last station day of the window (default: no upper bound).
-        characteristic: Characteristic of the measurement (default: none).
-        uut_pin: UUT pin of the measurement (default: none).
+        characteristic: Characteristic of the measurement (left out: any; ``""``: none).
+        uut_pin: UUT pin of the measurement (left out: any; ``""``: none).
         uut_part_number: Narrow to one part number.
         station_hostname: Narrow to one station hostname.
         test_phase: Narrow to these test phases, a list (an empty list or none means every
@@ -2201,8 +2208,7 @@ def input_set_days_tool(
             {
                 "step_path": step_path,
                 "measurement_name": measurement_name,
-                "characteristic": characteristic,
-                "uut_pin": uut_pin,
+                **_identity_fields(characteristic, uut_pin),
                 "since": since,
                 "until": until,
                 "uut_part_number": uut_part_number,
@@ -2237,8 +2243,8 @@ def input_sets_tool(
     Args:
         step_path: Step path of the measurement.
         measurement_name: Measurement name.
-        characteristic: Characteristic of the measurement (default: none).
-        uut_pin: UUT pin of the measurement (default: none).
+        characteristic: Characteristic of the measurement (left out: any; ``""``: none).
+        uut_pin: UUT pin of the measurement (left out: any; ``""``: none).
         project: Project root path.
     """
     from testerkit.analysis.measurements_query import MeasurementsQuery
@@ -2249,8 +2255,7 @@ def input_sets_tool(
             {
                 "step_path": step_path,
                 "measurement_name": measurement_name,
-                "characteristic": characteristic,
-                "uut_pin": uut_pin,
+                **_identity_fields(characteristic, uut_pin),
             }
         )
     except ValidationError as exc:
@@ -2265,10 +2270,15 @@ def measurement_identities_tool(
     measurement_name: str | None = None,
     step_path: str | None = None,
     name_contains: str | None = None,
+    cursor: str | None = None,
+    limit: int = FIND_PAGE_DEFAULT,
     project: str | None = None,
 ) -> dict[str, Any]:
     """The measurement identities (step, name, characteristic ID, pin) seen on each part and
-    station, narrowed (AND) to the filters given.
+    station, narrowed (AND) to the filters given: one page of ``limit`` (50 by default, at
+    most 100; a larger value is clamped and the answer's ``limit`` says so) after ``cursor``,
+    with the ``total`` and, when more remain, an opaque ``next_cursor`` (pass it back as
+    ``cursor``) and a ``hint`` to narrow down.
 
     Args:
         uut_part_number: Narrow to one part number (exact).
@@ -2277,19 +2287,27 @@ def measurement_identities_tool(
         step_path: Narrow to one step path (exact).
         name_contains: Narrow to identities whose step path or measurement name contains this
             text, case-insensitive.
+        cursor: The ``next_cursor`` of the previous page (opaque), to read the page after it.
+        limit: Identities in the page (default 50, at most 100).
         project: Project root path.
     """
     from testerkit.analysis.measurements_query import MeasurementsQuery
 
     with MeasurementsQuery(_data_dir=_resolve_data_dir(project)) as store:
-        rows = store.measurement_identities(
-            part=uut_part_number,
-            station=station_hostname,
-            measurement_name=measurement_name,
-            step_path=step_path,
-            name_contains=name_contains,
-        )
-        return {"data": [r.model_dump(mode="json") for r in rows]}
+        try:
+            page = find_identities(
+                store,
+                part=uut_part_number,
+                station=station_hostname,
+                measurement_name=measurement_name,
+                step_path=step_path,
+                name_contains=name_contains,
+                limit=limit,
+                cursor=cursor,
+            )
+        except MeasurementRefusal as refusal:
+            return refusal.body
+    return page.model_dump(mode="json")
 
 
 def measurement_find_tool(
@@ -2298,6 +2316,8 @@ def measurement_find_tool(
     step_path: str | None = None,
     uut_part_number: str | None = None,
     station_hostname: str | None = None,
+    cursor: str | None = None,
+    limit: int = FIND_PAGE_DEFAULT,
     project: str | None = None,
 ) -> dict[str, Any]:
     """Find measurements by name: the identities of ``GET /api/metrics/measurement-identities``
@@ -2309,6 +2329,8 @@ def measurement_find_tool(
         step_path: One step path (exact).
         uut_part_number: One part number (exact).
         station_hostname: One station hostname (exact).
+        cursor: The ``next_cursor`` of the previous page (opaque), to read the page after it.
+        limit: Identities in the page (default 50, at most 100).
         project: Project root path.
     """
     return measurement_identities_tool(
@@ -2317,6 +2339,8 @@ def measurement_find_tool(
         measurement_name=measurement_name,
         step_path=step_path,
         name_contains=name_contains,
+        cursor=cursor,
+        limit=limit,
         project=project,
     )
 
@@ -2429,7 +2453,7 @@ def input_set_values_tool(
     outcome, attempt and limit set all matched exactly, null included). Or, for a hand-written
     query, pass the separate filters (``outcome``, the limit set, ...); each row says whether
     it is the ``final`` or a ``retried`` attempt. ``characteristic`` and ``uut_pin`` match
-    exactly: leave them out to match measurements that have none.
+    exactly: leave them out for any, or pass ``""`` for a measurement that has none.
 
     Args:
         step_path: Step path of the measurement.
@@ -2438,8 +2462,8 @@ def input_set_values_tool(
         input_set_code: The input set's code, from ``testerkit_input_set_cells``.
         until: Last station day of the window (default: no upper bound).
         day: Narrow to one station day of the window (``YYYY-MM-DD``).
-        characteristic: Characteristic of the measurement (default: none).
-        uut_pin: UUT pin of the measurement (default: none).
+        characteristic: Characteristic of the measurement (left out: any; ``""``: none).
+        uut_pin: UUT pin of the measurement (left out: any; ``""``: none).
         uut_part_number: Narrow to one part number.
         station_hostname: Narrow to one station hostname.
         test_phase: Narrow to these test phases, a list (no default phase filter; an empty
@@ -2477,8 +2501,7 @@ def input_set_values_tool(
                 "outcome": outcome,
                 "step_path": step_path,
                 "measurement_name": measurement_name,
-                "characteristic": characteristic,
-                "uut_pin": uut_pin,
+                **_identity_fields(characteristic, uut_pin),
                 "since": since,
                 "until": until,
                 "day": day,

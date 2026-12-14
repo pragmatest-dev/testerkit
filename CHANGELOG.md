@@ -12,6 +12,20 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- MCP measurement surface: the weekly merge of `view` (`by="day"`, windows over 120 days) moves
+  into the exact SQL fold (`input_set_days_select(..., period="week")`, both dialects, Monday-start
+  weeks on the station day); the Python merge is removed. An identity lookup field left out now
+  means any and `""` means has none, in `find` / `view` / `rows`, the cells, days, values and
+  input-sets routes and their MCP tools (a recorded `""` for `characteristic`, `uut_pin`,
+  `uut_part_number` and `station_hostname` is stored as null). The Query API models keep an
+  explicitly named `None` as has none, so the Measurements page reads as before. `find` and `rows`
+  page with an opaque `next_cursor` (pass it back as `cursor`; there is no `offset`): `find` is a
+  keyset on the six-column identity sort key, `rows` a keyset on the row sort key. Both are
+  bounded (default 50, at most 100, clamped visibly, `total` in the answer) and add a narrow-down
+  `hint` when more remain. `view` still pages with `offset` / `next_offset`. The CLI takes
+  `--cursor` in `find` and `rows`. The view's condition order now ends in the limit set, so
+  conditions of one input set that differ only in limits come out in a fixed order.
+
 - `sequence_id` joins the measurement summary key, in the scope group right after `test_phase`
   (scope = `uut_part_number`, `station_hostname`, `test_phase`, `sequence_id`). Runs of different sequences at the same step path now fall in separate
   cells and fold separately; a run with no sequence keys on NULL. The input-set cells, days and

@@ -56,7 +56,7 @@ import os
 import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any, Literal, TypeVar
 
@@ -975,6 +975,12 @@ def _nullable_literal(value: str | None, dialect: Dialect) -> str:
     return "NULL" if value is None else _string_literal(value, dialect)
 
 
+def _equals_or_none(column: str, value: str, dialect: Dialect) -> str:
+    """`column` equals `value`; the empty text means "has none": `column IS NULL` (a recorded
+    empty text is stored as null)."""
+    return f"{column} IS NULL" if value == "" else f"{column} = {_string_literal(value, dialect)}"
+
+
 def _nullable_double(value: float | None) -> str:
     # A quoted literal parses straight to DOUBLE (exact round trip, incl. inf); a bare
     # number parses as DECIMAL first and can land one ulp off for 16-17 digit values.
@@ -1156,7 +1162,11 @@ class InputSetCellsRequest(BaseModel):
     with exactly those phases; an empty list or none is every phase) and a sequence. Final
     attempts only unless `include_retried`. `input_set_codes` keeps only those input sets (their
     `input_set_code`) in the cells and in the day rows; none or an empty list is every input
-    set."""
+    set.
+
+    `characteristic` and `uut_pin` left out are any; named, they match exactly, and null (or
+    the empty text, which is stored as null) matches a measurement that has none. `uut_part_number`
+    and `station_hostname` left out are any; the empty text matches runs that recorded none."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -1172,6 +1182,11 @@ class InputSetCellsRequest(BaseModel):
     sequence_id: str | None = None
     input_set_codes: list[str] | None = None
     include_retried: bool = False
+
+    @field_validator("characteristic", "uut_pin", mode="before")
+    @classmethod
+    def _empty_text_is_none(cls, value: Any) -> Any:
+        return None if value == "" else value
 
 
 class InputSetCellsBatchRequest(BaseModel):
@@ -1297,7 +1312,8 @@ def _phase_in(column: str, phases: list[str], dialect: Dialect) -> str:
 
 class MeasurementIdentity(BaseModel):
     """One measurement identity: step, name, characteristic ID and UUT pin. `characteristic`
-    and `uut_pin` match exactly (none matches a measurement that has none)."""
+    and `uut_pin` left out are any; named, they match exactly: null (or the empty text, which
+    is stored as null) matches a measurement that has none."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -1306,40 +1322,168 @@ class MeasurementIdentity(BaseModel):
     characteristic: str | None = None
     uut_pin: str | None = None
 
+    @field_validator("characteristic", "uut_pin", mode="before")
+    @classmethod
+    def _empty_text_is_none(cls, value: Any) -> Any:
+        return None if value == "" else value
+
 
 def input_sets_for_identity_select(identity: MeasurementIdentity, source_table: str) -> str:
     """The input sets of one measurement identity, from `source_table` (the local
     `input_sets_catalog` view)."""
     table = _table_ref(source_table, "duckdb", what="source_table")
+    where = [
+        f"step_path = {_string_literal(identity.step_path, 'duckdb')}",
+        f"measurement_name = {_string_literal(identity.measurement_name, 'duckdb')}",
+        *_lookup_none_clauses(identity, "", "duckdb"),
+    ]
     return f"""
         SELECT step_path, measurement_name, characteristic, uut_pin, input_set_code, input_set
         FROM {table}
-        WHERE step_path = {_string_literal(identity.step_path, "duckdb")}
-          AND measurement_name = {_string_literal(identity.measurement_name, "duckdb")}
-          AND characteristic IS NOT DISTINCT FROM
-              {_nullable_literal(identity.characteristic, "duckdb")}
-          AND uut_pin IS NOT DISTINCT FROM {_nullable_literal(identity.uut_pin, "duckdb")}
+        WHERE {" AND ".join(where)}
         ORDER BY input_set_code"""
 
 
-def local_measurement_combinations_select(
-    *, part: str | None, station: str | None, measurements: str, runs: str
-) -> str:
-    """The measurement identities seen on a part and station, narrowed to `part` and
-    `station` when given, over the local index's own tables (the rows the summaries read)."""
+# The identity sort key of the catalog read, in ORDER BY order (a null sorts after every value).
+IDENTITY_KEY_COLUMNS: tuple[str, ...] = (
+    "step_path",
+    "measurement_name",
+    "characteristic",
+    "uut_pin",
+    "uut_part_number",
+    "station_hostname",
+)
+
+
+def _like_pattern(text: str) -> str:
+    """`text` as the body of a LIKE pattern that matches it literally (backslash escapes)."""
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def _identity_seek_after(after: Sequence[str | None]) -> str:
+    """The keyset predicate "after the identity with key `after`" over
+    :data:`IDENTITY_KEY_COLUMNS` (ascending, nulls last): per column, the earlier columns equal
+    (null-safe) and this one greater (a null is greater than any value, and nothing follows a
+    null)."""
+    if len(after) != len(IDENTITY_KEY_COLUMNS):
+        raise ValueError("cursor does not match the key shape")
+    if not all(value is None or isinstance(value, str) for value in after):
+        raise ValueError("cursor values are not text or null")
+    literals = [_nullable_literal(value, "duckdb") for value in after]
+    branches = []
+    for i, column in enumerate(IDENTITY_KEY_COLUMNS):
+        if after[i] is None:
+            continue
+        equal = [f"{IDENTITY_KEY_COLUMNS[j]} IS NOT DISTINCT FROM {literals[j]}" for j in range(i)]
+        greater = f"({column} > {literals[i]} OR {column} IS NULL)"
+        branches.append("(" + " AND ".join([*equal, greater]) + ")")
+    return "(" + " OR ".join(branches) + ")" if branches else "FALSE"
+
+
+def _combination_filters(
+    *,
+    part: str | None,
+    station: str | None,
+    measurement_name: str | None,
+    step_path: str | None,
+    name_contains: str | None,
+) -> list[str]:
     narrowed = [
-        f"{column} = {_string_literal(value, 'duckdb')}"
+        _equals_or_none(column, value, "duckdb")
         for column, value in (("uut_part_number", part), ("station_hostname", station))
         if value is not None
     ]
+    narrowed += [
+        f"{column} = {_string_literal(value, 'duckdb')}"
+        for column, value in (("measurement_name", measurement_name), ("step_path", step_path))
+        if value is not None
+    ]
+    if name_contains is not None:
+        pattern = _string_literal(f"%{_like_pattern(name_contains.casefold())}%", "duckdb")
+        narrowed.append(
+            f"(lower(step_path) LIKE {pattern} ESCAPE '\\' "
+            f"OR lower(measurement_name) LIKE {pattern} ESCAPE '\\')"
+        )
+    return narrowed
+
+
+def local_measurement_combinations_select(
+    *,
+    part: str | None,
+    station: str | None,
+    measurements: str,
+    runs: str,
+    measurement_name: str | None = None,
+    step_path: str | None = None,
+    name_contains: str | None = None,
+    after: Sequence[str | None] | None = None,
+    limit: int | None = None,
+) -> str:
+    """The measurement identities seen on a part and station, over the local index's own tables
+    (the rows the summaries read), narrowed in the SQL to `part` and `station` (the empty text
+    matches none recorded), `measurement_name` and `step_path` (exact) and `name_contains` (a
+    case-insensitive substring of either). `after` (an identity's sort key, in
+    :data:`IDENTITY_KEY_COLUMNS` order) keeps only the identities after it and `limit` the first
+    of those, both in the SQL."""
+    narrowed = _combination_filters(
+        part=part,
+        station=station,
+        measurement_name=measurement_name,
+        step_path=step_path,
+        name_contains=name_contains,
+    )
+    if after is not None:
+        narrowed.append(_identity_seek_after(after))
     where = f" WHERE {' AND '.join(narrowed)}" if narrowed else ""
+    paging = f" LIMIT {int(limit)}" if limit is not None else ""
     rows = local_measurement_rows_select(measurements=measurements, runs=runs)
     return (
         "SELECT * FROM ("
         + measurement_combinations_catalog_over(rows)
-        + f"){where} ORDER BY step_path, measurement_name, characteristic, uut_pin, "
-        "uut_part_number, station_hostname"
+        + f"){where} ORDER BY {', '.join(IDENTITY_KEY_COLUMNS)}{paging}"
     )
+
+
+def local_measurement_combinations_count_select(
+    *,
+    part: str | None,
+    station: str | None,
+    measurements: str,
+    runs: str,
+    measurement_name: str | None = None,
+    step_path: str | None = None,
+    name_contains: str | None = None,
+) -> str:
+    """How many identities :func:`local_measurement_combinations_select` returns for the same
+    filters (no keyset or limit)."""
+    narrowed = _combination_filters(
+        part=part,
+        station=station,
+        measurement_name=measurement_name,
+        step_path=step_path,
+        name_contains=name_contains,
+    )
+    where = f" WHERE {' AND '.join(narrowed)}" if narrowed else ""
+    rows = local_measurement_rows_select(measurements=measurements, runs=runs)
+    return (
+        "SELECT COUNT(*) AS total FROM ("
+        + measurement_combinations_catalog_over(rows)
+        + f"){where}"
+    )
+
+
+def _lookup_none_clauses(
+    request: InputSetCellsRequest | MeasurementIdentity, prefix: str, dialect: Dialect
+) -> list[str]:
+    """The `characteristic` / `uut_pin` clauses of a request: a field the request names
+    narrows exactly (null, or the empty text, matches a measurement that has none); a field it
+    leaves out is any and adds no clause."""
+    return [
+        f"{prefix}{field} IS NOT DISTINCT FROM "
+        f"{_nullable_literal(getattr(request, field), dialect)}"
+        for field in ("characteristic", "uut_pin")
+        if field in request.model_fields_set
+    ]
 
 
 def _cells_source(
@@ -1351,10 +1495,9 @@ def _cells_source(
     where = [
         f"step_path = {_string_literal(request.step_path, dialect)}",
         f"measurement_name = {_string_literal(request.measurement_name, dialect)}",
-        f"characteristic IS NOT DISTINCT FROM {_nullable_literal(request.characteristic, dialect)}",
-        f"uut_pin IS NOT DISTINCT FROM {_nullable_literal(request.uut_pin, dialect)}",
         f"day >= {_date_literal(request.since)}",
     ]
+    where += _lookup_none_clauses(request, "", dialect)
     if org_id is not None:
         where.append(f"org_id = {_string_literal(org_id, dialect)}")
     if request.until is not None:
@@ -1362,7 +1505,7 @@ def _cells_source(
     for column in ("uut_part_number", "station_hostname"):
         value = getattr(request, column)
         if value is not None:
-            where.append(f"{column} = {_string_literal(value, dialect)}")
+            where.append(_equals_or_none(column, value, dialect))
     if request.test_phase:
         where.append(_phase_in("test_phase", request.test_phase, dialect))
     if request.sequence_id is not None:
@@ -1392,19 +1535,47 @@ def input_set_cells_select(
     )
 
 
+def _week_start_expr(dialect: Dialect) -> str:
+    """The Monday of the week of the `day` column, as a DATE (ISO weeks, Monday-start)."""
+    if dialect == "bigquery":
+        return "DATE_TRUNC(day, WEEK(MONDAY))"
+    return "CAST(date_trunc('week', day) AS DATE)"
+
+
 def input_set_days_select(
     request: InputSetCellsRequest,
     source_table: str,
     *,
     dialect: Dialect = "duckdb",
     org_id: str | None = None,
+    period: Literal["day", "week"] = "day",
 ) -> str:
     """The per-day query: the day rows `input_set_cells_select` folds, unfolded, ordered by
-    day (the same filters as the cells query, `org_id` included)."""
+    day (the same filters as the cells query, `org_id` included).
+
+    With `period="week"` the day rows are folded exactly (the same pairwise merge as the day and
+    cell folds, both dialects) into one row per key and Monday-start week of the station day;
+    the row's `day` is that Monday (docs/48 D4, 2026-12-13)."""
     order = "day, input_set_code, uut_part_number, station_hostname, test_phase, sequence_id"
     order += ", attempt"
     order += ", measurement_outcome, limit_low, limit_high, limit_comparator"
-    return f"SELECT * FROM {_cells_source(request, source_table, dialect, org_id)} ORDER BY {order}"
+    source = _cells_source(request, source_table, dialect, org_id)
+    if period == "day":
+        return f"SELECT * FROM {source} ORDER BY {order}"
+    weekly = f"(SELECT * REPLACE ({_week_start_expr(dialect)} AS day) FROM {source})"
+    return f"SELECT * FROM ({_fold_select(weekly, _DAY_KEY, dialect)}) ORDER BY {order}"
+
+
+def input_set_last_day_select(
+    request: InputSetCellsRequest,
+    source_table: str,
+    *,
+    dialect: Dialect = "duckdb",
+    org_id: str | None = None,
+) -> str:
+    """The newest station day (`day`; null when none) the cells query's filters keep: where an
+    open-ended window ends."""
+    return f"SELECT MAX(day) AS day FROM {_cells_source(request, source_table, dialect, org_id)}"
 
 
 class InputSetValuesRequest(InputSetCellsRequest):
@@ -1475,7 +1646,8 @@ class InputSetValuesRequest(InputSetCellsRequest):
                 "uut_pin",
                 "input_set_code",
             )
-            if getattr(cell, name) != getattr(self, name)
+            if (name not in ("characteristic", "uut_pin") or name in self.model_fields_set)
+            and getattr(cell, name) != getattr(self, name)
         ]
         if mismatched:
             raise ValueError(f"cell disagrees with the request on {mismatched}")
@@ -1560,9 +1732,7 @@ def _input_set_picked_ctes(request: InputSetValuesRequest) -> str:
     where = [
         f"mm.step_path = {_string_literal(request.step_path, 'duckdb')}",
         f"mm.measurement_name = {_string_literal(request.measurement_name, 'duckdb')}",
-        "mm.characteristic IS NOT DISTINCT FROM "
-        f"{_nullable_literal(request.characteristic, 'duckdb')}",
-        f"mm.uut_pin IS NOT DISTINCT FROM {_nullable_literal(request.uut_pin, 'duckdb')}",
+        *_lookup_none_clauses(request, "mm.", "duckdb"),
         f"mm.input_set_code = {_string_literal(request.input_set_code, 'duckdb')}",
         f"{day_expr} >= {_date_literal(request.since)}",
     ]
@@ -1594,7 +1764,7 @@ def _input_set_picked_ctes(request: InputSetValuesRequest) -> str:
         for column in ("uut_part_number", "station_hostname"):
             value = getattr(request, column)
             if value is not None:
-                where.append(f"r.{column} = {_string_literal(value, 'duckdb')}")
+                where.append(_equals_or_none(f"r.{column}", value, "duckdb"))
         if request.test_phase:
             where.append(_phase_in("r.test_phase", request.test_phase, "duckdb"))
         if request.sequence_id is not None:
@@ -1633,8 +1803,91 @@ def _input_set_picked_ctes(request: InputSetValuesRequest) -> str:
         )"""
 
 
+def local_input_set_values_count_select(request: InputSetValuesRequest) -> str:
+    """How many raw rows :func:`local_input_set_values_select` returns for `request`: the picked
+    carrier keys, counted without reading or ordering the rows."""
+    return f"WITH {_input_set_picked_ctes(request)} SELECT COUNT(*) AS total FROM picked"
+
+
+# The sort key of the raw rows read, in ORDER BY order: (SQL expression, kind). Nullable columns
+# are COALESCEd so the seek predicate compares plain values; a row's key values are what a
+# keyset cursor carries (:func:`values_row_key`).
+VALUES_KEY_COLUMNS: tuple[tuple[str, str], ...] = (
+    ("COALESCE(r.started_at, TIMESTAMP '1970-01-01')", "timestamp"),
+    ("m.run_id", "text"),
+    ("COALESCE(m.step_path, '')", "text"),
+    ("COALESCE(m.step_retry, -1)", "int"),
+    ("COALESCE(m.vector_outer_index, -1)", "int"),
+    ("COALESCE(m.vector_index, -1)", "int"),
+    ("COALESCE(m.vector_retry, -1)", "int"),
+    ("COALESCE(m.ordinal, -1)", "int"),
+)
+
+
+def values_row_key(row: MeasurementRow) -> list[Any]:
+    """The sort-key values of a raw row (`VALUES_KEY_COLUMNS`), JSON-safe: what its page's
+    cursor holds."""
+    started = row.run_started_at
+    if started is None:
+        stamp = "1970-01-01 00:00:00"
+    else:
+        if started.tzinfo is not None:
+            started = started.astimezone(UTC).replace(tzinfo=None)
+        stamp = started.isoformat(sep=" ")
+    return [
+        stamp,
+        row.run_id,
+        row.step_path or "",
+        *(
+            -1 if value is None else value
+            for value in (
+                row.step_retry,
+                row.vector_outer_index,
+                row.vector_index,
+                row.vector_retry,
+                row.ordinal,
+            )
+        ),
+    ]
+
+
+def _key_literal(value: Any, kind: str) -> str:
+    """One cursor value as a DuckDB literal of its column's kind (a wrong type is a refusal)."""
+    if kind == "int" and isinstance(value, int) and not isinstance(value, bool):
+        return str(value)
+    if kind == "text" and isinstance(value, str):
+        return _string_literal(value, "duckdb")
+    if kind == "timestamp" and isinstance(value, str):
+        try:
+            datetime.fromisoformat(value)
+        except ValueError:
+            raise ValueError(f"cursor timestamp {value!r} is not a timestamp") from None
+        return f"CAST({_string_literal(value, 'duckdb')} AS TIMESTAMP)"
+    raise ValueError(f"cursor value {value!r} is not a {kind}")
+
+
+def _seek_after(after: Sequence[Any]) -> str:
+    """The keyset predicate "after the row with key `after`" over :data:`VALUES_KEY_COLUMNS`
+    (all ascending): `(a > v0) OR (a = v0 AND b > v1) OR ...`."""
+    if len(after) != len(VALUES_KEY_COLUMNS):
+        raise ValueError("cursor does not match the key shape")
+    literals = [
+        _key_literal(v, kind) for v, (_, kind) in zip(after, VALUES_KEY_COLUMNS, strict=True)
+    ]
+    branches = []
+    for i, (expr, _) in enumerate(VALUES_KEY_COLUMNS):
+        equal = [f"{VALUES_KEY_COLUMNS[j][0]} = {literals[j]}" for j in range(i)]
+        branches.append("(" + " AND ".join([*equal, f"{expr} > {literals[i]}"]) + ")")
+    return "(" + " OR ".join(branches) + ")"
+
+
 def local_input_set_values_select(
-    request: InputSetValuesRequest, *, extra_select: str = "", extra_joins: str = ""
+    request: InputSetValuesRequest,
+    *,
+    extra_select: str = "",
+    extra_joins: str = "",
+    limit: int | None = None,
+    after: Sequence[Any] | None = None,
 ) -> str:
     """The raw rows of one input set: the local `measurements` view's rows (the
     `MeasurementRow` shape) for the measurement identity, input set, window and optional day,
@@ -1642,7 +1895,11 @@ def local_input_set_values_select(
     the summaries use (an attempt is superseded by a higher `(vector_retry, step_retry)` of the
     same point among the run's vector records). Finalized rows only, like the cells.
     `extra_select` (a leading-comma column list) and `extra_joins` (LEFT JOINs onto the view
-    alias `m`) carry the `request.include` fields, which the caller resolves."""
+    alias `m`) carry the `request.include` fields, which the caller resolves. `after` (the
+    sort-key values of the last row of the previous page, :func:`values_row_key`) keeps only the
+    rows after it, and `limit` keeps the first rows of those, both in the SQL (none: every row)."""
+    seek = f"\n        WHERE {_seek_after(after)}" if after is not None else ""
+    paging = f"\n        LIMIT {int(limit)}" if limit is not None else ""
     carrier_on = " AND ".join(
         f"p.{c} IS NOT DISTINCT FROM m.{c}" for c in _PICKED_CARRIER.split(", ")
     )
@@ -1661,9 +1918,8 @@ def local_input_set_values_select(
             AND ve.step_retry = m.step_retry
             AND ve.vector_outer_index_key = COALESCE(m.vector_outer_index, -1)
             AND ve.vector_index = m.vector_index AND ve.vector_retry = m.vector_retry
-        {extra_joins}
-        ORDER BY r.started_at, m.run_id, m.step_retry, m.vector_outer_index, m.vector_index,
-            m.vector_retry, m.ordinal"""
+        {extra_joins}{seek}
+        ORDER BY {", ".join(expr for expr, _ in VALUES_KEY_COLUMNS)}{paging}"""
 
 
 def local_input_set_include_types_select(
