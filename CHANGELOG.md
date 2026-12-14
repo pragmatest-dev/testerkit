@@ -23,6 +23,9 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Fixed
 
+- A full runs-index rebuild is about 4x faster (10,000 runs: 123 s to 30 s). Each run file's footer
+  is read once per batch, the batch is read into memory once for all tables, ingest records are
+  written in one statement per batch, and batches are 500 files. The index it builds is identical.
 - A run file the index cannot add is now recorded with its real cause and which run it is,
   instead of every such file reading "Current transaction is aborted". A file written by a newer
   TesterKit is listed (as "newer format") rather than left uncounted, and no longer risks being
