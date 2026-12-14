@@ -218,8 +218,45 @@ _index_file_is_the_cause = _index_epoch.index_file_is_the_cause
 #     problem is orthogonal to fingerprinting.
 
 
+# Bump when ingest changes how index VALUES are computed in a way the hashed SQL
+# templates cannot show (Python-side derivation, a dependency's behaviour, a
+# value-preserving-looking rewrite that is not). The golden-corpus test
+# (tests/test_data/test_derivation_golden.py) tells you when it is needed.
+DERIVATION_VERSION = 1
+
+# Stand-in "file" the ingest SQL templates are rendered against when fingerprinted:
+# no parquet is read and no path reaches the hash.
+_TEMPLATE_PATH = "<ingest-template>"
+
+
 def _shape_ddl_prefixes() -> tuple[str, ...]:
     return ("CREATE TABLE", "CREATE OR REPLACE VIEW", "ALTER TABLE", "CREATE INDEX", "CREATE TYPE")
+
+
+def _ingest_sql_templates() -> list[str]:
+    """Every ingest ``INSERT`` that computes index values, rendered against a stand-in
+    file by running the real ingest functions on a recording connection (so the hash
+    cannot drift from what ingest runs). Whitespace-normalized; file paths and bound
+    parameters never appear."""
+    recorded: list[str] = []
+
+    class _Sink:
+        def execute(self, sql: str, *args: Any, **kwargs: Any) -> None:
+            recorded.append(sql)
+
+    sink: Any = _Sink()
+    paths = [_TEMPLATE_PATH]
+    _bulk_insert_runs(sink, paths)
+    _bulk_insert_steps(sink, paths)
+    _bulk_insert_measurements(sink, paths)
+    _bulk_insert_measurement_rows(sink, _TEMPLATE_PATH)
+    _bulk_insert_instrument_rows(sink, _TEMPLATE_PATH)
+    _index_io_and_refs(sink, _TEMPLATE_PATH)
+    _batch_index_io_and_refs(sink, paths)
+    _batch_insert_measurement_rows(sink, paths)
+    _batch_insert_instrument_rows(sink, paths)
+    normalized = (" ".join(sql.split()) for sql in recorded)
+    return [sql for sql in normalized if sql.upper().startswith("INSERT")]
 
 
 def _projection_fingerprint() -> str:
@@ -237,7 +274,11 @@ def _projection_fingerprint() -> str:
     Widened (#53 P1) beyond DDL to a true read-path content-address: folds in
     the registered adapter-registry keys and the schema whitelist for
     ``SchemaStore.RUNS`` (both sorted, so the hash is order-independent and
-    reproducible). This makes the fingerprint — and the index filename it
+    reproducible). Widened again (decision 166) with the whitespace-normalized
+    ingest ``INSERT`` templates that compute index values
+    (:func:`_ingest_sql_templates`; no paths or parameters) and
+    :data:`DERIVATION_VERSION`, so a change to HOW a value is computed forks the
+    index too. This makes the fingerprint — and the index filename it
     names (:func:`_index_file_name`) — fork on any read-*semantics* change,
     not just a DDL change: registering a new adapter (which also adds its
     version to the whitelist, see ``register_adapter``) changes the
@@ -247,8 +288,7 @@ def _projection_fingerprint() -> str:
     change its registered ``source_version`` key (e.g. a bugfix to an
     existing adapter's transform) is invisible to this hash — the DDL,
     adapter keys, and whitelist are all unchanged, so the fingerprint (and
-    the file it names) do not fork. A real fix for that case needs an
-    explicit adapter-version bump folded into this hash; out of scope here.
+    the file it names) do not fork. Bump :data:`DERIVATION_VERSION` for it.
 
     ``_create_inflight_tables`` runs on the raw connection (its DROP/ATTACH and
     Arrow-API table creation are NOT projection shape and NOT recorded) purely
@@ -280,7 +320,17 @@ def _projection_fingerprint() -> str:
     adapter_keys = sorted(_ADAPTERS[SchemaStore.RUNS])
     whitelist = sorted(KNOWN_SCHEMA_VERSIONS[SchemaStore.RUNS])
     payload = "\n".join(
-        ["--ddl--", *ddl, "--adapters--", *adapter_keys, "--whitelist--", *whitelist]
+        [
+            "--ddl--",
+            *ddl,
+            "--adapters--",
+            *adapter_keys,
+            "--whitelist--",
+            *whitelist,
+            "--ingest-sql--",
+            *_ingest_sql_templates(),
+            f"--derivation-version--{DERIVATION_VERSION}",
+        ]
     )
     return hashlib.sha256(payload.encode()).hexdigest()
 
@@ -956,6 +1006,8 @@ def _runs_parquet_source(
     options = "filename=true, union_by_name=true" if filename else "union_by_name=true"
     present: set[str] = set()
     for path in paths:
+        if path == _TEMPLATE_PATH:  # fingerprint rendering reads no file
+            continue
         known = footer_names.get(path) if footer_names is not None else None
         present.update(known if known is not None else pq.read_schema(path).names)
     missing = [name for name in ADDITIVE_RUN_COLUMNS if name not in present]
