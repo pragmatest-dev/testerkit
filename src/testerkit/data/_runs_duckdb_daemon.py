@@ -2530,7 +2530,8 @@ def _create_views(conn: duckdb.DuckDBPyConnection) -> None:
     # ``vectors`` (vector_outcome). ``index`` is a STORED column on the fact
     # (materialized at ingest) — the view exposes it directly, replacing the
     # former query-time ``DENSE_RANK`` wrap; the inflight side computes the same
-    # window (its rows aren't materialized yet). UNION BY NAME matches columns
+    # window (its rows aren't materialized yet). UNION ALL BY NAME keeps every
+    # row (no dedup) and matches columns
     # by name, so the rejoined fact side and the still-denormalized inflight
     # side line up. file_path is absent from the inflight side (no parquet yet)
     # → automatically NULL.
@@ -2582,7 +2583,7 @@ def _create_views(conn: duckdb.DuckDBPyConnection) -> None:
             AND ve.step_retry = m.step_retry
             AND ve.vector_outer_index_key = COALESCE(m.vector_outer_index, -1)
             AND ve.vector_index = m.vector_index AND ve.vector_retry = m.vector_retry
-        UNION BY NAME
+        UNION ALL BY NAME
         SELECT
             run_id, session_id, site_index, site_name,
             run_started_at, run_ended_at, run_outcome,
@@ -2651,7 +2652,7 @@ def _create_views(conn: duckdb.DuckDBPyConnection) -> None:
             m.instrument_role, m.instrument_channel
         FROM measurements_materialized m
         LEFT JOIN runs_materialized r ON r.run_id = m.run_id
-        UNION BY NAME
+        UNION ALL BY NAME
         SELECT
             run_id, session_id, site_index, site_name,
             run_started_at, run_ended_at, run_outcome,
