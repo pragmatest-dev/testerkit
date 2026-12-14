@@ -389,6 +389,8 @@ class RunScope:
         git_branch: str | None = None,
         git_remote: str | None = None,
         project_name: str | None = None,
+        # SHA-256 of the run's config manifest (the config sections it used)
+        config_hash: str | None = None,
         # Project directory — used for auto-detection (git, etc.)
         project_dir: str | Path | None = None,
         # Results storage
@@ -469,6 +471,7 @@ class RunScope:
             git_branch=git_branch,
             git_remote=git_remote,
             project_name=project_name,
+            config_hash=config_hash,
         )
         # The station's local time at THIS run's start (its own ``started_at``, not a second
         # clock read, so the offset and the instant it buckets cannot straddle a DST switch).

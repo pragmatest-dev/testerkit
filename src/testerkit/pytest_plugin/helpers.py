@@ -28,7 +28,6 @@ from testerkit.copies import (
     choose_station,
 )
 from testerkit.data._process import site_count as launch_site_count
-from testerkit.execution import _git
 from testerkit.execution._state import (
     get_active_profile,
     get_active_profile_name,
@@ -36,13 +35,14 @@ from testerkit.execution._state import (
     get_current_site_name,
 )
 from testerkit.execution.profiles import (
+    decide_test_phase,
     load_project_defaults,
     mock_instruments_default,
-    resolve_test_phase,
 )
 from testerkit.execution.site_runner import is_worker_mode
 from testerkit.execution.sites import site_label
 from testerkit.models.project import ProjectConfig
+from testerkit.models.run_config import PhaseDecision
 from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import FixtureDefinition, PromptConfig
 from testerkit.prompts import (
@@ -302,7 +302,7 @@ def _choose_station(config) -> tuple[tuple[Path, str] | None, StationCopy]:
 
 
 _PART_CHOICE_KEY: pytest.StashKey[tuple[Path, str] | None] = pytest.StashKey()
-_TEST_PHASE_KEY: pytest.StashKey[str] = pytest.StashKey()
+_TEST_PHASE_KEY: pytest.StashKey[PhaseDecision] = pytest.StashKey()
 
 # The unit's connected driver (made at session start, yielded by the ``uut`` fixture and
 # disconnected at session end) and how the unit's identity was obtained.
@@ -985,41 +985,38 @@ def requested_test_phase(config: pytest.Config) -> str | None:
     return chosen
 
 
-def current_test_phase(config: pytest.Config) -> str:
-    """The phase the run is stamped with: the requested one after demotion to ``development``.
-
-    Decided once, at the first call (session start, Y152), and kept on ``config.stash``: a
-    later change to the working tree or the environment does not move the stamp."""
+def current_phase_decision(config: pytest.Config) -> PhaseDecision:
+    """The phase decision (stamp and reasons), made once at the first call (session start, Y152)
+    and kept on ``config.stash``: a later change to the working tree or the environment does
+    not move it."""
     stash = getattr(config, "stash", None)
     if stash is not None and _TEST_PHASE_KEY in stash:
         return stash[_TEST_PHASE_KEY]
-    phase = resolve_test_phase(
+    decision = decide_test_phase(
         requested_test_phase(config),
         mocks_active=mocks_active(config),
         auto_confirm=auto_confirm_active(),
     )
     if stash is not None:
-        stash[_TEST_PHASE_KEY] = phase
-    return phase
+        stash[_TEST_PHASE_KEY] = decision
+    return decision
+
+
+def current_test_phase(config: pytest.Config) -> str:
+    """The phase the run is stamped with: the requested one after demotion to ``development``."""
+    return current_phase_decision(config).phase
 
 
 def phase_demotion_line(config: pytest.Config) -> str | None:
-    """One line saying why a requested phase is stamped ``development``; ``None`` when it is not."""
-    requested = requested_test_phase(config)
-    if requested in (None, "development"):
-        return None
-    reasons: list[str] = []
-    if mocks_active(config):
-        reasons.append("mock instruments are on")
-    if auto_confirm_active():
-        reasons.append("auto-confirm is on")
-    if not _git.is_git_clean():
-        reasons.append("the working tree is not committed")
-    if not reasons:
+    """One line saying why a requested phase is stamped ``development``; ``None`` when it is not.
+
+    Reads the reasons off the stamped decision; it does not look at git again."""
+    decision = current_phase_decision(config)
+    if not decision.reasons:
         return None
     return (
-        f"testerkit: phase {requested!r} requested, run stamped 'development' "
-        f"({'; '.join(reasons)}); {requested} requirements do not apply"
+        f"testerkit: phase {decision.requested!r} requested, run stamped 'development' "
+        f"({'; '.join(decision.reasons)}); {decision.requested} requirements do not apply"
     )
 
 

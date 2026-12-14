@@ -12,12 +12,14 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Added
 
+- Every run writes a config manifest, `run_config.json`, as a run file beside the run. It names each config section the run used (project settings, profile, station, part, fixture, instrument definitions, sequence) with its source (`committed`, `modified`, `inline`, `env-launch`, or `unknown` when git is unavailable), its path and the SHA-256 of its content, plus the launch overrides and the phase decision with its reasons. The run row gains a nullable `config_hash` (the manifest's hash); runs written before it read it as NULL. Only the `runs` read models change fingerprint. Each section's content is also written once, by its SHA-256, to `<data_dir>/files/_sections/<hash[:2]>/<hash>.json`.
 - `testerkit_run`, `POST /api/runs` and `LaunchRequest` take `keyword` (pytest `-k`, one argument) and a list `test_path` (each item refused if it starts with `-`).
 - The launch result carries `live_url` (the run's live page) while `testerkit serve` is running on the machine; `testerkit serve` records where it listens in `serve.json` under the TesterKit home and removes it on exit.
 - A launch naming a station whose `hostname:` is not this machine is refused with a clear reason before it starts.
 
 ### Changed
 
+- The `development` demotion reasons are decided once with the stamped phase; the session header prints those same reasons instead of checking git a second time. With mock instruments or auto-confirm on, the dirty-tree reason is now listed too when the tree is dirty.
 - **Breaking:** the MCP `testerkit_run` tool requires `mock_instruments`; a caller that omits it is refused. The HTTP `POST /api/runs` body keeps it optional.
 - The development phase alone no longer allows an agent's answer to a prompt; the run takes agent answers only with mock instruments.
 - An agent-started launch (MCP `testerkit_run`, or HTTP with `started_by: "agent"`) with real instruments is refused if auto-confirm is on from the request, `TESTERKIT_AUTO_CONFIRM`, pytest `addopts` / `PYTEST_ADDOPTS`, or the profile.

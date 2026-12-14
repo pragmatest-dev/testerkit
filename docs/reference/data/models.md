@@ -1151,6 +1151,7 @@ A complete test run with steps and measurements.
 | `station_utc_offset_minutes` | `int \| None` | `None` |
 | `station_timezone` | `str \| None` | `None` |
 | `machine_id` | `str \| None` | `None` |
+| `config_hash` | `str \| None` | `None` |
 | `fixture_definition` | `str \| None` | `None` |
 | `fixture_serial_number` | `str \| None` | `None` |
 | `fixture_manufacturer` | `str \| None` | `None` |
@@ -2035,6 +2036,7 @@ One row from the ``runs`` table — denormalized run-level summary.
 | `station_utc_offset_minutes` | `int \| None` | `None` |
 | `station_timezone` | `str \| None` | `None` |
 | `machine_id` | `str \| None` | `None` |
+| `config_hash` | `str \| None` | `None` |
 | `fixture_definition` | `str \| None` | `None` |
 | `fixture_serial_number` | `str \| None` | `None` |
 | `fixture_manufacturer` | `str \| None` | `None` |

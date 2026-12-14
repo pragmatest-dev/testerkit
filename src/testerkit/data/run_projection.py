@@ -64,7 +64,22 @@ _GROUP_COLUMNS = (
 
 def runs_projection_select(source_sql: str) -> str:
     """The one-row-per-run projection SELECT over a measurement-grain ``source_sql``."""
-    group_by = ",\n            ".join(_GROUP_COLUMNS)
+    return _projection(source_sql, config_hash=False)
+
+
+def runs_projection_with_config_select(source_sql: str) -> str:
+    """:func:`runs_projection_select` plus the run's ``config_hash`` (the SHA-256 of its config
+    manifest) after ``machine_id``. Only the full ``runs`` model and the runs table the daemon
+    fills select it: every other model nested on the plain projection keeps its SQL, so its
+    fingerprint does not move."""
+    return _projection(source_sql, config_hash=True)
+
+
+def _projection(source_sql: str, *, config_hash: bool) -> str:
+    group_by = ",\n            ".join(
+        (*_GROUP_COLUMNS, "config_hash") if config_hash else _GROUP_COLUMNS
+    )
+    hash_column = "\n            config_hash," if config_hash else ""
     return f"""
         SELECT
             run_id,
@@ -77,7 +92,7 @@ def runs_projection_select(source_sql: str) -> str:
             station_definition, station_name, station_hostname,
             station_serial_number, station_manufacturer, station_model,
             station_utc_offset_minutes, station_timezone,
-            machine_id,
+            machine_id,{hash_column}
             fixture_definition, fixture_serial_number, fixture_manufacturer, fixture_model,
             run_outcome AS outcome,
             run_message AS message,

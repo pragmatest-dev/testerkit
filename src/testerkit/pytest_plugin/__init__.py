@@ -37,6 +37,7 @@ from testerkit.execution.connections import ConnectionIterator
 from testerkit.execution.harness import Context, _ScopedContext
 from testerkit.execution.instrument_events import emit_instrument_events
 from testerkit.execution.metadata import build_run_metadata
+from testerkit.execution.run_config import write_run_config
 from testerkit.execution.run_scope import RunScope
 from testerkit.execution.verify import (
     LimitsFn,
@@ -50,17 +51,13 @@ from testerkit.instruments.pool import InstrumentPool, served_roles
 from testerkit.instruments.route_manager import RouteManager
 from testerkit.models.instrument import InstrumentRecord
 from testerkit.models.part import PartDefinition
+from testerkit.models.run_config import RunConfigManifest
 from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import FixtureDefinition, PromptConfig
 from testerkit.parts.context import PartContext
 from testerkit.prompts import NO_STAND_IN, record_answer
 from testerkit.prompts import ask as ask_prompt
 from testerkit.prompts.core import resolve_stand_in
-
-# Pytest discovers fixtures by attribute lookup on the plugin module —
-# importing them here makes them attributes of ``testerkit.pytest_plugin``
-# without exposing them via ``__all__`` (they are framework internals,
-# named with leading ``_``).
 from testerkit.pytest_plugin.autouse import (
     _reseat_current_run_scope,  # noqa: F401
     _route_cleanup,  # noqa: F401
@@ -131,6 +128,12 @@ from testerkit.pytest_plugin.hooks import (
     pytest_sessionstart,
     pytest_unconfigure,
 )
+
+# Pytest discovers fixtures by attribute lookup on the plugin module —
+# importing them here makes them attributes of ``testerkit.pytest_plugin``
+# without exposing them via ``__all__`` (they are framework internals,
+# named with leading ``_``).
+from testerkit.pytest_plugin.run_config import build_run_config
 from testerkit.pytest_plugin.run_instruments import RunRoles, build_instrument_records
 
 # Pytest discovers hooks and fixtures by attribute lookup on this
@@ -216,6 +219,20 @@ def _build_run_metadata(config: pytest.Config, get: Callable[[str], Any]) -> dic
     )
 
 
+def _build_run_config(config: pytest.Config, get: Callable[[str], Any]) -> RunConfigManifest:
+    """The manifest of the config this run used (station, part, fixture and the instrument
+    definitions its roles name come from the same session fixtures the metadata reads)."""
+    records = get("instrument_records") or {}
+    return build_run_config(
+        config,
+        project_dir=config.rootpath,
+        station_config=get("station_config"),
+        fixture_config=get("fixture_config"),
+        part=get("part"),
+        instrument_definitions=[r.definition for r in records.values() if r.definition],
+    )
+
+
 # The run opened for a session whose every test is skipped by config.
 _SKIPPED_RUN_KEY: pytest.StashKey[RunScope] = pytest.StashKey()
 
@@ -251,6 +268,7 @@ def _emit_run_start_events(run_scope: RunScope, connected: Collection[str] = ())
             station_utc_offset_minutes=run_scope.test_run.station_utc_offset_minutes,
             station_timezone=run_scope.test_run.station_timezone,
             machine_id=run_scope.test_run.machine_id,
+            config_hash=run_scope.test_run.config_hash,
             uut_serial_number=run_scope.test_run.uut.serial,
             uut_part_number=run_scope.test_run.uut.part_number,
             uut_revision=run_scope.test_run.uut.revision,
@@ -337,6 +355,8 @@ def _open_run(session: pytest.Session, get: Callable[[str], Any]) -> RunScope:
     from testerkit.pytest_plugin.hooks import _RUN_SCOPE_KEY, _config_errors_as_usage
 
     meta = _build_run_metadata(session.config, get)
+    manifest = _build_run_config(session.config, get)
+    meta["config_hash"] = manifest.config_hash()
     data_dir = meta["data_dir"]
     if not data_dir:
         with _config_errors_as_usage():
@@ -372,6 +392,7 @@ def _open_run(session: pytest.Session, get: Callable[[str], Any]) -> RunScope:
 
     if scope is not None:
         run_scope.event_log = scope.event_log
+        write_run_config(manifest, run_id=run_scope.test_run.id, session_id=session_id)
         run_pool = session.config.stash.get(RUN_POOL_KEY, None)
         _emit_run_start_events(run_scope, run_pool.active.keys() if run_pool else ())
 

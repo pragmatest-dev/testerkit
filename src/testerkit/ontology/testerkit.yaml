@@ -1513,3 +1513,11 @@ ontology_ignored:
     reason: One steps entry of a profile; ProfileConfig is the concept.
   - model: testerkit.models.project.ProfileEntry
     reason: A profile paired with its name for the browsing scan; ProfileConfig is the concept.
+  - model: testerkit.models.run_config.RunConfigManifest
+    reason: The run_config.json record a run writes beside itself (the config sections it used); a record of what ran, not authored config.
+  - model: testerkit.models.run_config.ConfigSection
+    reason: One section entry of a run's config manifest (name, source, path, content hash).
+  - model: testerkit.models.run_config.LaunchValue
+    reason: One name and value (an override or launch value) inside a run's config manifest.
+  - model: testerkit.models.run_config.PhaseDecision
+    reason: The stamped phase and the reasons it was demoted, inside a run's config manifest.

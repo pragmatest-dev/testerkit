@@ -113,6 +113,7 @@ RUNS_COLUMNS: tuple[tuple[str, str], ...] = (
     ("station_utc_offset_minutes", "INTEGER"),
     ("station_timezone", "STRING"),
     ("machine_id", "STRING"),
+    ("config_hash", "STRING"),
     ("fixture_definition", "STRING"),
     ("fixture_serial_number", "STRING"),
     ("fixture_manufacturer", "STRING"),
@@ -143,10 +144,15 @@ RUNS_COLUMNS: tuple[tuple[str, str], ...] = (
 )
 
 
-def runs_select(source_sql: str) -> str:
+def runs_select(source_sql: str, *, config_hash: bool = True) -> str:
     """The `runs` projection: `runs_projection_select` + `DURATION_S_EXPR`
     (one row per run — `source_sql` is expected to expose exactly one run)."""
-    return f"SELECT *, {rp.DURATION_S_EXPR} FROM ({rp.runs_projection_select(source_sql)})"
+    projection = (
+        rp.runs_projection_with_config_select(source_sql)
+        if config_hash
+        else rp.runs_projection_select(source_sql)
+    )
+    return f"SELECT *, {rp.DURATION_S_EXPR} FROM ({projection})"
 
 
 # --------------------------------------------------------------------------- #
@@ -207,7 +213,7 @@ def runs_slim_select(source_sql: str) -> str:
     `started_at`/`ended_at` the same way `metrics_service.py` and the bench
     already do)."""
     cols = ", ".join(_RUNS_SLIM_NAMES)
-    return f"SELECT {cols} FROM ({runs_select(source_sql)})"
+    return f"SELECT {cols} FROM ({runs_select(source_sql, config_hash=False)})"
 
 
 # --------------------------------------------------------------------------- #
@@ -952,7 +958,7 @@ def station_days_catalog_select(source_sql: str) -> str:
     return (
         f"SELECT DISTINCT uut_part_number, station_hostname, {day} AS day, "
         "station_utc_offset_minutes, station_timezone "
-        f"FROM ({runs_select(source_sql)}) WHERE started_at IS NOT NULL"
+        f"FROM ({runs_select(source_sql, config_hash=False)}) WHERE started_at IS NOT NULL"
     )
 
 
@@ -1751,6 +1757,7 @@ class RunRow(BaseModel):
     station_utc_offset_minutes: int | None = None
     station_timezone: str | None = None
     machine_id: str | None = None
+    config_hash: str | None = None
     fixture_definition: str | None = None
     fixture_serial_number: str | None = None
     fixture_manufacturer: str | None = None
@@ -2162,6 +2169,7 @@ class RunAtRestRow(BaseModel):
     station_utc_offset_minutes: int | None = None
     station_timezone: str | None = None
     machine_id: str | None = None
+    config_hash: str | None = None
     fixture_definition: str | None = None
     fixture_serial_number: str | None = None
     fixture_manufacturer: str | None = None

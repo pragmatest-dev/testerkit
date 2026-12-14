@@ -5,7 +5,7 @@ Two responsibilities live here:
 * **Profile resolution.** Load the project's ``profiles/``, resolve the active profile
   from ``--test-profile`` or ``default_profile``, and install the
   :class:`ProfileConfig` on the ``_active_profile`` ContextVar.
-* **Test-phase demotion** (:func:`resolve_test_phase`). The data-stamp
+* **Test-phase demotion** (:func:`decide_test_phase`). The data-stamp
   phase demotes to ``"development"`` on dirty git or active mocks so
   untrustworthy runs never stamp production. Profile selection reads
   the raw CLI value — only the data stamp is rewritten.
@@ -31,6 +31,7 @@ from testerkit.execution._state import (
 )
 from testerkit.execution.phase_policy import requirement_in_force
 from testerkit.models.project import ProfileConfig, ProjectConfig
+from testerkit.models.run_config import PhaseDecision
 from testerkit.prompts import ask as ask_prompt
 from testerkit.store import load_project_config
 
@@ -303,10 +304,10 @@ def mock_instruments_default(profile: ProfileConfig | None, project: ProjectConf
     return project.mock_instruments
 
 
-def resolve_test_phase(
+def decide_test_phase(
     requested_phase: str | None, mocks_active: bool = False, auto_confirm: bool = False
-) -> str:
-    """Resolve the ``test_phase`` data stamp.
+) -> PhaseDecision:
+    """Decide the ``test_phase`` data stamp, and why.
 
     Demotes to ``"development"`` when the run cannot produce trustworthy
     data, regardless of what the operator requested:
@@ -321,14 +322,31 @@ def resolve_test_phase(
     --mock-instruments`` on a dev checkout still runs the profile's settings (limits,
     marks, fixtures) — it just stamps the run ``test_phase='development'`` so dashboards
     ignore it.
+
+    The returned :class:`PhaseDecision` holds every reason that applies when a production-class
+    phase was requested (the session header prints them, the run's manifest records them);
+    nothing else re-checks git.
     """
+    if not requested_phase or requested_phase == "development":
+        return PhaseDecision(requested=requested_phase or None, phase="development")
     # Lazy import: tests in test_phase_and_mocks.py patch
     # ``testerkit.execution._git.is_git_clean`` — top-level binding here
     # would freeze the reference at import time and break the patch.
     from testerkit.execution._git import is_git_clean
 
-    if mocks_active or auto_confirm:
-        return "development"
+    reasons: list[str] = []
+    if mocks_active:
+        reasons.append("mock instruments are on")
+    if auto_confirm:
+        reasons.append("auto-confirm is on")
     if not is_git_clean():
-        return "development"
-    return requested_phase or "development"
+        reasons.append("the working tree is not committed")
+    phase = "development" if reasons else requested_phase
+    return PhaseDecision(requested=requested_phase, phase=phase, reasons=reasons)
+
+
+def resolve_test_phase(
+    requested_phase: str | None, mocks_active: bool = False, auto_confirm: bool = False
+) -> str:
+    """The ``test_phase`` data stamp: :func:`decide_test_phase` without the reasons."""
+    return decide_test_phase(requested_phase, mocks_active, auto_confirm).phase

@@ -334,6 +334,10 @@ class RunStarted(EventBase):
     # machine-id.
     machine_id: str | None = None
 
+    # SHA-256 of the run's config manifest (the config sections the run used). ``None`` when
+    # no manifest was written. Run-scoped.
+    config_hash: str | None = None
+
     # Process
     pid: int | None = None
     client: str = Field(default_factory=_detect_client)

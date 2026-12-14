@@ -196,6 +196,8 @@ RUN_ROW_SCHEMA = pa.schema(
         # nullable — old parquet predates it and null-fills via
         # ``union_by_name`` (schema_versions.py's additive-column note).
         ("machine_id", pa.string()),
+        # SHA-256 of the run's config manifest. Additive, nullable, like ``machine_id``.
+        ("config_hash", pa.string()),
         # Station local time at the run's start: minutes east of UTC (decides the summary
         # day) and the IANA zone name (label only). Additive, nullable, like ``machine_id``.
         ("station_utc_offset_minutes", pa.int32()),
@@ -255,6 +257,7 @@ _SCHEMA_DICT = {f.name: f.type for f in RUN_ROW_SCHEMA}
 # reads as "not recorded" (no offset: its UTC day).
 ADDITIVE_RUN_COLUMNS: tuple[str, ...] = (
     "machine_id",
+    "config_hash",
     "station_utc_offset_minutes",
     "station_timezone",
     "step_message",

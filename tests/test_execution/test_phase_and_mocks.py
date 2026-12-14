@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 import pytest
 
-from testerkit.execution.profiles import resolve_test_phase
+from testerkit.execution.profiles import decide_test_phase, resolve_test_phase
 from testerkit.pytest_plugin.helpers import current_test_phase
 
 pytest_plugins = ["pytester"]
@@ -45,10 +45,11 @@ class TestResolveTestPhase:
         with patch("testerkit.execution._git.is_git_clean", return_value=True):
             assert resolve_test_phase(None) == "development"
 
-    def test_mocks_short_circuits_before_git_check(self) -> None:
-        """Mocks-active branch should not even consult git status."""
-        with patch("testerkit.execution._git.is_git_clean", side_effect=AssertionError):
-            assert resolve_test_phase("production", mocks_active=True) == "development"
+    def test_mocks_active_still_records_the_dirty_tree_reason(self) -> None:
+        """Every reason is decided once, so the printed line and the stamp cannot differ."""
+        with patch("testerkit.execution._git.is_git_clean", return_value=False):
+            decision = decide_test_phase("production", mocks_active=True)
+        assert decision.reasons == ["mock instruments are on", "the working tree is not committed"]
 
 
 class _PhaseConfig:

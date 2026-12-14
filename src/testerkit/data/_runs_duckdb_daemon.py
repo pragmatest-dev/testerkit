@@ -96,7 +96,7 @@ from testerkit.data.read_models import (
     measurements_day_summary_select,
     measurements_run_summary_over,
 )
-from testerkit.data.run_projection import runs_projection_select
+from testerkit.data.run_projection import runs_projection_with_config_select
 from testerkit.data.runs_duckdb_manager import RunsDuckDBManager
 from testerkit.data.schema_dispatch import (
     _ADAPTERS,
@@ -762,6 +762,7 @@ _RUNS_PERSISTED_COLUMNS: tuple[tuple[str, str], ...] = (
     ("station_utc_offset_minutes", "INTEGER"),
     ("station_timezone", "VARCHAR"),
     ("machine_id", "VARCHAR"),
+    ("config_hash", "VARCHAR"),
     ("fixture_definition", "VARCHAR"),
     ("fixture_serial_number", "VARCHAR"),
     ("fixture_manufacturer", "VARCHAR"),
@@ -1394,7 +1395,7 @@ def _bulk_insert_runs(conn: duckdb.DuckDBPyConnection, parquet_paths: list[str])
     # so the bench and the cloud can never derive a different runs shape.
     conn.execute(f"""
         INSERT INTO runs_materialized BY NAME
-        {runs_projection_select(source)}
+        {runs_projection_with_config_select(source)}
 ON CONFLICT (run_id) DO UPDATE SET
             file_path = excluded.file_path,
             session_id = excluded.session_id,
@@ -1414,6 +1415,7 @@ ON CONFLICT (run_id) DO UPDATE SET
             station_utc_offset_minutes = excluded.station_utc_offset_minutes,
             station_timezone = excluded.station_timezone,
             machine_id = excluded.machine_id,
+            config_hash = excluded.config_hash,
             fixture_definition = excluded.fixture_definition,
             fixture_serial_number = excluded.fixture_serial_number,
             fixture_manufacturer = excluded.fixture_manufacturer,
@@ -2164,7 +2166,7 @@ def _create_views(conn: duckdb.DuckDBPyConnection) -> None:
             station_definition, station_name, station_hostname,
             station_serial_number, station_manufacturer, station_model,
             station_utc_offset_minutes, station_timezone,
-            machine_id, station_location,
+            machine_id, config_hash, station_location,
             fixture_definition, fixture_serial_number, fixture_manufacturer, fixture_model,
             TRY_CAST(outcome AS outcome_kind) AS outcome, message,
             started_at, ended_at,

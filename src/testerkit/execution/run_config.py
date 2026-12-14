@@ -1,0 +1,109 @@
+"""Run config provenance, runner-neutral: build a section, write the manifest beside the run.
+
+A runner adapter (the pytest plugin) decides *which* config a run used; this module turns
+each piece into a :class:`ConfigSection` (its source kind from git, its content hash) and
+writes the finished :class:`RunConfigManifest` through the file store.
+"""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Sequence
+from pathlib import Path
+from uuid import UUID
+
+from pydantic import BaseModel
+
+from testerkit.data.data_dir import resolve_data_dir
+from testerkit.data.files import get_filestore
+from testerkit.execution._git import file_source_kinds
+from testerkit.models.run_config import (
+    ConfigSection,
+    RunConfigManifest,
+    SectionKind,
+    SectionSource,
+    canonical_json,
+    sha256_hex,
+)
+
+# The file-store name the manifest is written under (``run_config.json``).
+MANIFEST_NAME = "run_config"
+
+
+def section_text(content: BaseModel) -> str:
+    """A section's resolved content as canonical JSON: the text that is hashed and stored."""
+    return canonical_json(content.model_dump(mode="json"))
+
+
+def content_hash(content: BaseModel) -> str:
+    """SHA-256 of a section's resolved content: its loaded model as canonical JSON."""
+    return sha256_hex(section_text(content))
+
+
+def section_path(digest: str, data_dir: Path | None = None) -> Path:
+    """Where the content with SHA-256 *digest* lives:
+    ``<data_dir>/files/_sections/<digest[:2]>/<digest>.json``."""
+    return resolve_data_dir(data_dir) / "files" / "_sections" / digest[:2] / f"{digest}.json"
+
+
+def store_section(content: BaseModel, data_dir: Path | None = None) -> str:
+    """Write a section's canonical JSON to the content-addressed store; return its SHA-256.
+
+    Write-once: an existing file is never rewritten (equal hash means equal content). The
+    write is atomic (temp file, then rename), so a reader never sees half a section.
+    """
+    text = section_text(content)
+    digest = sha256_hex(text)
+    path = section_path(digest, data_dir)
+    if not path.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+        temp.write_text(text, encoding="utf-8")
+        os.replace(temp, path)
+    return digest
+
+
+def combined_source(kinds: Sequence[str]) -> SectionSource:
+    """One source for a section built from several files: ``unknown`` beats ``modified``
+    beats ``committed`` (a definition is only as committed as the least committed file)."""
+    if "unknown" in kinds:
+        return "unknown"
+    if "modified" in kinds:
+        return "modified"
+    return "committed"
+
+
+def build_section(
+    kind: SectionKind,
+    name: str,
+    content: BaseModel,
+    files: Sequence[Path],
+    project_dir: Path,
+) -> ConfigSection:
+    """A section from its loaded model and the definition files it was built from.
+
+    *files* is the definition's own file first, then each base it was merged from. The
+    section's path is the first file, shown relative to *project_dir* when it lies inside.
+    """
+    kinds = file_source_kinds(files, project_dir)
+    first = files[0].resolve()
+    root = project_dir.resolve()
+    path = first.relative_to(root).as_posix() if first.is_relative_to(root) else first.as_posix()
+    return ConfigSection(
+        kind=kind,
+        name=name,
+        source=combined_source([kinds[f] for f in files]),
+        path=path,
+        content_hash=store_section(content),
+    )
+
+
+def write_run_config(manifest: RunConfigManifest, *, run_id: UUID, session_id: UUID) -> str:
+    """Write the manifest as a run file (``run_config.json``) beside the run; return its URI."""
+    return get_filestore().write(
+        MANIFEST_NAME,
+        manifest,
+        session_id=str(session_id),
+        run_id=run_id,
+        attributes={"kind": "run_config", "config_hash": manifest.config_hash()},
+    )

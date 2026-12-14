@@ -744,7 +744,7 @@ def test_fingerprint_changes_when_columns_change(monkeypatch: pytest.MonkeyPatch
 # BigQuery tables by the slim models', so none of these may move when at-rest
 # models are added (a change forks the collection / orphans the tables).
 _PINNED_FINGERPRINTS: dict[str, str] = {
-    "runs": "053cf0a446ea042a07237cc37c933ec062b886508d7213909f3d94d0a7cd75a3",
+    "runs": "e1fbef649bb5e7a87860936e87534a463c8bd33efc685160bd4b8eeda5cf1aa9",
     "steps": "1d2f3938cd7093e46dfdc7d667a64af0bc504c232e139bdd22a75a2920fe2bbc",
     "vectors": "00cf91160fd8b65591abb6807892f5ab5cfdfb8e3dc8e4e42039bf8f086898a0",
     "measurements": "761d732fcb9cd03fd0084b45ad39d72cc78d1909bc90ecca7798b0936ff19aaf",
@@ -767,6 +767,12 @@ _PINNED_FINGERPRINTS: dict[str, str] = {
 # models below that read run context, and the three at-rest models (not pinned). Each forks its
 # server store (`X__{fp8}`), so the cloud re-derives at the P3a rollout; the local index
 # rebuilds once.
+
+# Run config provenance: the run's `config_hash` (the SHA-256 of its config manifest) joined
+# the `runs` model alone (docs/48 2026-12-13), so `runs` moved on purpose (before: runs
+# 053cf0a4...). `runs_slim` and `station_days_catalog` build on `runs_select(config_hash=False)`
+# and did not move. It forks the `runs` server store (`X__{fp8}`); `runs_at_rest` (not pinned)
+# moves with it.
 
 # L3c-1 (Y176): a record's `message` joined the runs, steps and vectors projections, so
 # `runs`, `runs_slim`, `steps`, `steps_slim`, `steps_catalog`, `vectors` and
