@@ -10,6 +10,12 @@ and the float sets stay separate sets, both chosen); there is no tolerance; ``Na
 5 with unit text ``V`` when the input is numeric); the unit text must equal the recorded unit
 exactly, and when a value names no unit while several are recorded the request is refused,
 listing the unit forms; an input set that lacks the input is not chosen.
+
+A typed value is read as the recorded type: integers compare exactly (``2**53 + 1`` is not
+``2**53``); ``true`` / ``false`` (any case) read as booleans, and as that text for a text
+input; a datetime is parsed (an offset is honoured, none means UTC) and compared as an instant;
+a list or dict input takes its value as JSON text and compares as canonical JSON (key order and
+spacing do not matter).
 """
 
 from __future__ import annotations
@@ -18,6 +24,7 @@ import json
 import math
 import re
 from collections.abc import Mapping, Sequence
+from datetime import UTC, datetime
 from typing import Any
 
 from testerkit.data.read_models import InputSetsCatalogRow
@@ -68,6 +75,17 @@ class _Entry:
     def is_numeric(self) -> bool:
         return self.value_type in _NUMERIC_TYPES
 
+    @property
+    def comparable(self) -> Any:
+        """The recorded value in the form a typed ``where`` value is compared in."""
+        match self.value_type:
+            case "scalar:datetime":
+                return _instant(self.value)
+            case "list" | "dict":
+                return _canonical_json(self.value)
+            case _:
+                return self.value
+
 
 def input_entries(row: InputSetsCatalogRow) -> list[_Entry]:
     """The input entries of a catalog row's canonical set."""
@@ -90,14 +108,45 @@ def describe_input_set(row: InputSetsCatalogRow) -> str:
     return ", ".join(f"{e.display}={_show(e.value, e.unit)}" for e in entries) or "(no inputs)"
 
 
+def _instant(raw: Any) -> datetime | None:
+    """``raw`` text as an instant in UTC (no offset means UTC), or none if it is not a datetime."""
+    if not isinstance(raw, str):
+        return None
+    try:
+        parsed = datetime.fromisoformat(raw.strip())
+    except ValueError:
+        return None
+    return parsed.replace(tzinfo=UTC) if parsed.tzinfo is None else parsed.astimezone(UTC)
+
+
+def _canonical_json(raw: Any) -> str | None:
+    """``raw`` JSON text as canonical JSON (sorted keys, no spaces), or none if it is not JSON."""
+    if not isinstance(raw, str):
+        return None
+    try:
+        return json.dumps(json.loads(raw), sort_keys=True, separators=(",", ":"))
+    except ValueError:
+        return None
+
+
 def _same_number(a: Any, b: Any) -> bool:
+    """Numbers equal as numbers: an int and a float compare exactly (never through a rounding
+    float), and ``NaN`` equals ``NaN``."""
     if isinstance(a, bool) or isinstance(b, bool):
         return False
     try:
-        x, y = float(a), float(b)
+        x = a if isinstance(a, int | float) else float(a)
+        y = b if isinstance(b, int | float) else float(b)
     except (TypeError, ValueError):
         return False
-    return x == y or (math.isnan(x) and math.isnan(y))
+    return x == y or (
+        isinstance(x, float) and isinstance(y, float) and math.isnan(x) and math.isnan(y)
+    )
+
+
+def _number(text: str) -> int | float:
+    """``text`` as an int when it is a whole-number literal, else a float."""
+    return int(text) if re.fullmatch(r"[+-]?\d+", text) else float(text)
 
 
 def _typed(raw: WhereValue, entry: _Entry) -> tuple[Any, str | None] | None:
@@ -111,12 +160,20 @@ def _typed(raw: WhereValue, entry: _Entry) -> tuple[Any, str | None] | None:
         found = _NUMBER_WITH_UNIT.match(raw)
         if found is None:
             return None
-        return float(found.group(1)), found.group(2) or None
+        return _number(found.group(1)), found.group(2) or None
     if entry.value_type == "scalar:bool":
         if isinstance(raw, bool):
             return raw, None
         lowered = str(raw).strip().casefold()
         return (lowered == "true", None) if lowered in ("true", "false") else None
+    if entry.value_type == "scalar:datetime":
+        instant = _instant(raw)
+        return None if instant is None else (instant, None)
+    if entry.value_type in ("list", "dict"):
+        canonical = _canonical_json(raw)
+        return None if canonical is None else (canonical, None)
+    if isinstance(raw, bool):
+        return ("true" if raw else "false"), None
     return str(raw), None
 
 
@@ -131,7 +188,7 @@ def _entry_matches(entry: _Entry, raw: WhereValue, unit_forms: set[str | None]) 
         return False
     if entry.is_numeric:
         return _same_number(value, entry.value)
-    return value == entry.value
+    return value == entry.comparable
 
 
 def _unit_refusal(name: str, unit_forms: set[str | None]) -> str:
@@ -150,10 +207,12 @@ def _resolve_entries(rows: Sequence[list[_Entry]], key: str) -> list[_Entry]:
     if exact:
         return exact
     bare = [e for entries in rows for e in entries if e.name == key]
-    pins = sorted({e.pin or "(no pin)" for e in bare})
+    pins = sorted({e.display for e in bare})
     if len(pins) > 1:
-        shown = ", ".join(f"{key} · {p}" for p in pins)
-        raise WhereRefused(f"input {key!r} is recorded on several pins; name one of: {shown}.")
+        raise WhereRefused(
+            f"input {key!r} is recorded on several pins; name the one you want, one of: "
+            f"{', '.join(pins)}."
+        )
     return bare
 
 
@@ -176,6 +235,11 @@ def match_input_sets(
     kept = list(parsed)
     for key, wanted in where.items():
         values = [wanted] if isinstance(wanted, str | int | float | bool) else list(wanted)
+        if not values:
+            raise WhereRefused(
+                f"input {key!r} was given an empty list; give one value, or a list of values "
+                "(any of them matches)."
+            )
         entries = _resolve_entries(all_entries, key)
         if not entries:
             names = sorted({e.display for es in all_entries for e in es})
@@ -195,8 +259,13 @@ def match_input_sets(
         ]
         if not follow:
             shown = ", ".join(repr(v) for v in values)
+            still = [e for _, es in kept for e in es if e.display == entries[0].display]
+            earlier = (
+                " among the input sets the earlier inputs kept" if len(kept) < len(parsed) else ""
+            )
             raise WhereRefused(
-                f"input {key!r} has no value {shown}; recorded: {_recorded(entries)}."
+                f"input {key!r} has no value {shown}{earlier}; recorded values: "
+                f"{_recorded(still) or '(none)'}."
             )
         kept = follow
     return [row.input_set_code for row, _ in kept]

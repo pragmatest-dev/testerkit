@@ -62,6 +62,7 @@ public contract. Renames after 0.1.0 require a deprecated-alias
 window. Pick names deliberately the first time.
 """
 
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Any, Literal, TypeVar
 
@@ -127,6 +128,18 @@ class _DefinitionProblems(Middleware):
             raise
 
 
+class _NamedArguments(Middleware):
+    """Records which arguments a tool call carried, so a tool can tell a ``null`` the caller
+    named from a default it was not given."""
+
+    async def on_call_tool(self, context: MiddlewareContext, call_next: Any) -> Any:
+        token = _named_arguments_var.set(frozenset(context.message.arguments or {}))
+        try:
+            return await call_next(context)
+        finally:
+            _named_arguments_var.reset(token)
+
+
 _R = TypeVar("_R")
 
 # D7 (docs/48 2026-12-13): the six chart tools are for the chart app. A host that honours
@@ -139,10 +152,27 @@ _FOR_AGENTS = (
 )
 
 
+_named_arguments_var: ContextVar[frozenset[str]] = ContextVar(
+    "named_arguments", default=frozenset()
+)
+
+
+# The arguments whose ``null`` is a value: a limit set names a missing limit.
+_NULL_MEANS_SOMETHING = frozenset({"limit_low", "limit_high", "limit_comparator"})
+
+
+def named_arguments() -> frozenset[str]:
+    """The argument names the running tool call carried, ``null`` ones included."""
+    return _named_arguments_var.get()
+
+
 def _given(**arguments: Any) -> dict[str, Any]:
     """The tool arguments that were given: a left-out one is ``None`` and is not sent, so a
-    request model sees only what the caller named (``limit_low=None`` is not a named limit)."""
-    return {name: value for name, value in arguments.items() if value is not None}
+    request model sees only what the caller named (``limit_low=None`` is not a named limit).
+    An argument the caller named ``null`` is kept, so ``limit_high: null`` names "no upper
+    limit" as it does over HTTP."""
+    named = named_arguments()
+    return {name: value for name, value in arguments.items() if value is not None or name in named}
 
 
 def _marked(result: _R) -> _R | ToolResult:
@@ -299,6 +329,7 @@ def create_mcp_server() -> FastMCP:
         instructions=_build_instructions(),
     )
     mcp.add_middleware(_DefinitionProblems())
+    mcp.add_middleware(_NamedArguments())
 
     # -------------------------------------------------------------------------
     # Tool 1: testerkit_project (unified CRUD over project entities)
@@ -1160,8 +1191,8 @@ def create_mcp_server() -> FastMCP:
 
     @mcp.tool(name="testerkit_measurement_rows")
     def query_measurement_rows(
-        measurement_name: str,
         since: str,
+        measurement_name: str | None = None,
         step_path: str | None = None,
         characteristic: str | None = None,
         uut_pin: str | None = None,
@@ -1188,11 +1219,12 @@ def create_mcp_server() -> FastMCP:
 
         Name the measurement as in ``testerkit_measurement_view``, and the condition with
         exactly one of ``where`` (input values), ``input_set_code`` or ``cell`` (a cells row).
+        With ``cell`` the measurement is the cell's: ``measurement_name`` may be left out.
         Returns ``data`` (rows), ``total``, ``offset`` and ``limit``.
 
         Args:
-            measurement_name: Measurement name (exact).
             since: First station day of the window (``YYYY-MM-DD``).
+            measurement_name: Measurement name (exact); required unless ``cell`` is given.
             step_path: Step path, to tell same-named measurements apart (exact).
             characteristic: Characteristic of the measurement (exact).
             uut_pin: UUT pin of the measurement (exact).
@@ -1206,9 +1238,10 @@ def create_mcp_server() -> FastMCP:
             include: Input / output fields to read back per row, ``{"role": "input" |
                 "output", "name": ...}``.
             outcome: Narrow to this measurement outcome.
-            limit_low: A cell's lower limit (see ``testerkit_input_set_values``).
-            limit_high: A cell's upper limit.
-            limit_comparator: A cell's limit comparator.
+            limit_low: A cell's lower limit; ``null`` names "no lower limit". Naming any of
+                the three limit fields matches all three exactly (a left-out one is null).
+            limit_high: A cell's upper limit (``null``: no upper limit).
+            limit_comparator: A cell's limit comparator (``null``: none).
             input_set_code: One input set's code.
             where: Choose input sets by value, as in ``testerkit_measurement_view``.
             cell: One row of ``testerkit_input_set_cells`` exactly as returned.

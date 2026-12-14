@@ -5,10 +5,15 @@ from __future__ import annotations
 import json
 from datetime import date, timedelta
 
+import pytest
+
 from testerkit.data.measurement_summary import (
     CONDITIONS_PAGE_SIZE,
     SUMMARY_MAX_BYTES,
     WEEKLY_MERGE_OVER_DAYS,
+    body_bytes,
+    condition_summaries,
+    input_set_labels,
     summarize_conditions,
     summarize_days,
     week_start,
@@ -92,15 +97,77 @@ def test_limit_sets_stay_separate_conditions() -> None:
     assert len(got.conditions or []) == 2
 
 
+def _wire_bytes(result) -> int:
+    """The bytes of the body HTTP sends: ``{"data": ...}``, compact JSON, UTF-8."""
+    body = {"data": result.model_dump(mode="json", exclude_none=True)}
+    return len(json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode())
+
+
+def _many(count: int, unit: str = "V"):
+    codes = [f"code{i:05d}" for i in range(count)]
+    cells = [_cell(c, measurement_unit=unit) for c in codes]
+    sets = [_set(c, i) for i, c in enumerate(codes)]
+    return cells, sets
+
+
 def test_the_answer_is_capped_to_the_byte_budget() -> None:
-    cells = [_cell(f"code{i:05d}") for i in range(300)]
-    sets = [_set(f"code{i:05d}", i) for i in range(300)]
+    cells, sets = _many(300)
     got = summarize_conditions(
         IDENTITY, cells, sets, since=SINCE, until=None, matched_input_sets=300, top=300
     )
-    assert len(got.model_dump_json(exclude_none=True)) <= SUMMARY_MAX_BYTES
+    assert _wire_bytes(got) <= SUMMARY_MAX_BYTES
     assert 1 <= len(got.conditions or []) < 300
     assert got.next_offset == len(got.conditions or [])
+
+
+def test_the_cap_counts_utf8_bytes_of_the_wrapped_body_not_characters() -> None:
+    # every label and unit is multi-byte: 2 bytes per character in UTF-8, one code point each
+    cells, sets = _many(300, unit="\u03a9")
+    unit = "\u00b5A"
+    sets = [
+        InputSetsCatalogRow(
+            step_path="s",
+            measurement_name="m",
+            input_set_code=s.input_set_code,
+            input_set=json.dumps(
+                [
+                    {
+                        "name": "ch\u00e4rge",
+                        "value_type": "scalar:float",
+                        "value_double": i,
+                        "unit": unit,
+                    }
+                ]
+            ),
+        )
+        for i, s in enumerate(sets)
+    ]
+    got = summarize_conditions(
+        IDENTITY, cells, sets, since=SINCE, until=None, matched_input_sets=300, top=300
+    )
+    wire = _wire_bytes(got)
+    chars = len(
+        json.dumps(
+            {"data": got.model_dump(mode="json", exclude_none=True)},
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
+    )
+    assert wire > chars  # the answer holds multi-byte characters
+    assert wire <= SUMMARY_MAX_BYTES
+    assert body_bytes(got) == wire  # the code measures exactly the body that is sent
+
+
+def test_the_answer_holds_as_many_items_as_fit_and_one_more_would_not() -> None:
+    cells, sets = _many(300)
+    got = summarize_conditions(
+        IDENTITY, cells, sets, since=SINCE, until=None, matched_input_sets=300, top=300
+    )
+    shown = len(got.conditions or [])
+    assert SUMMARY_MAX_BYTES - _wire_bytes(got) < 400  # close to the limit, not far under it
+    every = condition_summaries(cells, input_set_labels(sets))
+    one_more = got.model_copy(update={"conditions": every[: shown + 1]})
+    assert _wire_bytes(one_more) > SUMMARY_MAX_BYTES  # one more item would not fit
 
 
 def _day(day: date, code: str = "a", n: int = 2, mean: float = 5.0) -> MeasurementDaySummaryRow:
@@ -121,25 +188,73 @@ def _day(day: date, code: str = "a", n: int = 2, mean: float = 5.0) -> Measureme
 
 def test_short_windows_stay_daily() -> None:
     days = [_day(SINCE + timedelta(days=i)) for i in range(WEEKLY_MERGE_OVER_DAYS)]
+    until = SINCE + timedelta(days=WEEKLY_MERGE_OVER_DAYS - 1)  # exactly 120 days
     got = summarize_days(
-        IDENTITY, days, [_set("a", 1)], since=SINCE, until=None, matched_input_sets=1
+        IDENTITY, days, [_set("a", 1)], since=SINCE, until=until, matched_input_sets=1
     )
     assert got.period == "day"
     assert got.total == WEEKLY_MERGE_OVER_DAYS
 
 
-def test_long_windows_merge_to_exact_weeks_per_set_and_limit_set() -> None:
-    days = [
-        _day(SINCE + timedelta(days=i), mean=float(i)) for i in range(WEEKLY_MERGE_OVER_DAYS + 1)
-    ]
+def test_the_period_follows_the_requested_window_not_the_span_of_the_data() -> None:
+    days = [_day(SINCE + timedelta(days=i)) for i in range(10)]  # 10 days of data
+    wide = SINCE + timedelta(days=WEEKLY_MERGE_OVER_DAYS)  # a 121-day window
     got = summarize_days(
-        IDENTITY, days, [_set("a", 1)], since=SINCE, until=None, matched_input_sets=1
+        IDENTITY, days, [_set("a", 1)], since=SINCE, until=wide, matched_input_sets=1
     )
     assert got.period == "week"
-    assert all(d.period_start == week_start(d.period_start) for d in (got.days or []))
-    first = (got.days or [])[
-        0
-    ]  # 2026-01-01 is a Thursday: Thu, Fri, Sat, Sun of the week of Dec 29
+    narrow = summarize_days(
+        IDENTITY,
+        [*days, _day(SINCE + timedelta(days=300))],  # data far out, but the window ends at day 9
+        [_set("a", 1)],
+        since=SINCE,
+        until=SINCE + timedelta(days=9),
+        matched_input_sets=1,
+    )
+    assert narrow.period == "day"
+
+
+def _wide_days() -> list[MeasurementDaySummaryRow]:
+    """Three days a week for 18 weeks, for two input sets and two limit sets of the first."""
+    days = []
+    for i in range(WEEKLY_MERGE_OVER_DAYS + 1):
+        day = SINCE + timedelta(days=i)
+        for code, high in (("a", 10.0), ("a", 20.0), ("b", 10.0)):
+            row = _day(day, code, mean=float(i % 7), n=3)
+            days.append(row.model_copy(update={"limit_high": high, "m2": float(i % 5)}))
+    return days
+
+
+def test_long_windows_merge_to_exact_weeks_per_set_and_limit_set() -> None:
+    days = _wide_days()
+    until = SINCE + timedelta(days=WEEKLY_MERGE_OVER_DAYS)
+    got = summarize_days(
+        IDENTITY,
+        days,
+        [_set("a", 1), _set("b", 2)],
+        since=SINCE,
+        until=until,
+        matched_input_sets=2,
+        offset=0,
+    )
+    assert got.period == "week"
+    merged = got.days or []
+    assert all(d.period_start == week_start(d.period_start) for d in merged)
+    keys = {(d.input_set_code, d.limit_high) for d in merged}
+    assert keys == {("a", 10.0), ("a", 20.0), ("b", 10.0)}  # separate per set and limit set
+    # 2026-01-01 is a Thursday: Thu..Sun (4 days) fall in the week of Mon 2025-12-29
+    first = next(d for d in merged if (d.input_set_code, d.limit_high) == ("a", 10.0))
     assert first.period_start == date(2025, 12, 29)
-    assert first.n == 8 and first.mean == (0 + 1 + 2 + 3) / 4
-    assert got.totals.n == 2 * len(days)
+    week = [
+        (d.n, d.mean or 0.0, d.m2 or 0.0)
+        for d in days
+        if d.input_set_code == "a" and d.limit_high == 10.0
+    ][:4]
+    assert first.n == 12 and first.row_count == 12
+    assert first.mean == sum(mean for _, mean, _ in week) / 4
+    # exact merge (parallel variance): within-day m2 plus the spread of the day means
+    grand = first.mean or 0.0
+    expected_m2 = sum(m2 + n * (mean - grand) ** 2 for n, mean, m2 in week)
+    assert first.std == pytest.approx((expected_m2 / (first.n - 1)) ** 0.5)
+    assert first.std is not None and first.std > 0
+    assert got.totals.n == 3 * len(days)

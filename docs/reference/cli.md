@@ -490,6 +490,11 @@ Read the raw readings behind a measurement's input sets, one page (JSON).
 | `--include-retried` | `flag` |  |
 | `--input-set-code` | `text` | One input set's code |
 | `--outcome` | `text` |  |
+| `--include` | `text` | Field to read back per row, ROLE:NAME |
+| `--limit-low` | `text` | A cell's lower limit: a number, or null |
+| `--limit-high` | `text` | A cell's upper limit: a number, or null |
+| `--limit-comparator` | `text` | A cell's limit comparator, or null |
+| `--cell` | `text` | One row of the cells call, as JSON |
 | `--offset` | `integer` | Skip this many rows  *(default: `0`)* |
 | `--limit` | `integer` | Rows in the page  *(default: `50`)* |
 
@@ -512,6 +517,7 @@ Summarize one measurement: totals, then the worst conditions (JSON).
 | `--test-phase` | `text` | Test phase (repeatable) |
 | `--sequence-id` | `text` |  |
 | `--include-retried` | `flag` |  |
+| `--input-set-codes` | `text` | Keep only this input set (repeat) |
 | `--by` | `{condition, day}` | *(default: `condition`)* |
 | `--offset` | `integer` | Skip this many conditions (or day rows)  *(default: `0`)* |
 

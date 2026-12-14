@@ -20,10 +20,12 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from fastmcp import Client
 
+from testerkit.analysis.measurement_surface import MeasurementRowsRequest, MeasurementViewRequest
 from testerkit.analysis.measurements_query import MeasurementsQuery
 from testerkit.api.app import create_api_router, register_problem_handlers
 from testerkit.cli import main
 from testerkit.data.data_dir import resolve_data_dir
+from testerkit.data.measurement_summary import MeasurementViewResult, body_bytes
 from testerkit.data.run_store import RunStore
 from testerkit.mcp.server import create_mcp_server
 from tests.test_api.test_input_set_endpoints import _call_registered_tool, _call_tool_raw
@@ -36,6 +38,7 @@ class Data:
     def __init__(self) -> None:
         tag = uuid4().hex[:8]
         self.part = f"PN-SURFACE-{tag}"
+        self.part2 = f"PN-SURFACE2-{tag}"
         self.name = f"surf_{tag}"
         self.other = f"other_{tag}"
         self.step_a = f"surface/{tag}/a"
@@ -97,9 +100,26 @@ def data() -> Data:
     ]
     runs_dir = resolve_data_dir() / "runs" / "test-measurement-surface"
     path, _ = _synthetic_run(Path("."), ms, part=d.part, started=_DAY, output_dir=runs_dir)
+    # the same measurement and input set on another part, so part narrowing is observable
+    other_part = [
+        _Meas(
+            name=d.name,
+            step_path=d.step_a,
+            pin="OUT1",
+            value=7.0,
+            vector_index=0,
+            inputs={"vin": 5.0},
+            low=0.0,
+            high=10.0,
+        )
+    ]
+    path2, _ = _synthetic_run(
+        Path("."), other_part, part=d.part2, started=_DAY, output_dir=runs_dir
+    )
     notifier = RunStore()
     try:
         notifier.notify_new_run(path)
+        notifier.notify_new_run(path2)
     finally:
         notifier.close()
     return d
@@ -202,7 +222,8 @@ def test_view_answers_totals_then_conditions(client: TestClient, data: Data) -> 
     assert view["matched_input_sets"] == 3
     assert view["conditions"][0]["failed"] == 1  # worst first
     assert view["offset"] == 0 and "next_offset" not in view
-    assert len(json.dumps(view)) <= 16_000
+    assert len(resp.content) <= 16_000  # the real body, wrapper and all
+    assert len(resp.content) == body_bytes(MeasurementViewResult.model_validate(view))
 
 
 def test_view_where_five_is_five_point_zero(client: TestClient, data: Data) -> None:
@@ -215,10 +236,34 @@ def test_view_where_five_is_five_point_zero(client: TestClient, data: Data) -> N
 
 
 def test_view_where_refusals_are_422(client: TestClient, data: Data) -> None:
-    for where, expected in (({"vin": 5.1}, "recorded"), ({"vout": 1}, "recorded inputs")):
+    for where, expected in (
+        ({"vin": 5.1}, "no value 5.1"),
+        ({"vout": 1}, "no input 'vout'"),
+        ({"vin": []}, "empty list"),
+    ):
         resp = client.post("/api/metrics/measurement-view", json=_view(data, where=where))
         assert resp.status_code == 422
-        assert expected in json.dumps(resp.json())
+        body = resp.json()
+        assert expected in json.dumps(body)
+        assert "where" in json.dumps(body["errors"])
+
+
+def test_view_where_and_input_set_codes_with_no_code_in_common_are_refused(
+    client: TestClient, data: Data
+) -> None:
+    other = [
+        c["input_set_code"]
+        for c in client.post(
+            "/api/metrics/measurement-view", json=_view(data, where={"vin": 12})
+        ).json()["data"]["conditions"]
+    ]
+    assert len(other) == 1
+    body = _view(data, where={"vin": 5}, input_set_codes=other)
+    resp = client.post("/api/metrics/measurement-view", json=body)
+    assert resp.status_code == 422  # never read as "every input set"
+    assert "input_set_codes" in json.dumps(resp.json())
+    raw = _call_tool_raw("testerkit_measurement_view", body)
+    assert raw.is_error and raw.structured_content == resp.json()
 
 
 def test_view_by_day_needs_input_sets_and_answers_days(client: TestClient, data: Data) -> None:
@@ -264,7 +309,7 @@ def test_view_cli(data: Data) -> None:
         ],
     )
     assert out.exit_code == 0, out.output
-    assert json.loads(out.output)["matched_input_sets"] == 2
+    assert json.loads(out.output)["data"]["matched_input_sets"] == 2  # the HTTP body
     ambiguous = CliRunner().invoke(
         main,
         [
@@ -338,11 +383,171 @@ def test_rows_by_input_set_code(client: TestClient, data: Data) -> None:
     cells = client.post("/api/metrics/measurement-view", json=_view(data)).json()["data"][
         "conditions"
     ]
-    code = cells[0]["input_set_code"]
-    resp = client.post(
-        "/api/metrics/measurement-rows", json=_view(data, input_set_code=code)
+    for condition in cells:
+        resp = client.post(
+            "/api/metrics/measurement-rows",
+            json=_view(data, input_set_code=condition["input_set_code"]),
+        ).json()
+        assert resp["total"] == condition["row_count"]
+        assert len(resp["data"]) == condition["row_count"]
+
+
+def test_rows_and_view_both_narrow_to_the_part(client: TestClient, data: Data) -> None:
+    base = {"measurement_name": data.name, "step_path": data.step_a, "since": "2026-09-01"}
+    rows = lambda **kw: client.post(  # noqa: E731
+        "/api/metrics/measurement-rows", json={**base, "where": {"vin": 5}, **kw}
     ).json()
-    assert resp["total"] >= 1
+    view = lambda **kw: client.post(  # noqa: E731
+        "/api/metrics/measurement-view", json={**base, "where": {"vin": 5}, **kw}
+    ).json()["data"]
+    assert rows()["total"] == 3  # both parts
+    only = rows(uut_part_number=data.part)
+    assert only["total"] == 2 and {r["measurement_value"] for r in only["data"]} == {3.0, 4.0}
+    assert {r["measurement_value"] for r in rows(uut_part_number=data.part2)["data"]} == {7.0}
+    assert view(uut_part_number=data.part)["totals"]["row_count"] == 2
+    assert view()["totals"]["row_count"] == 3
+    unseen = client.post(
+        "/api/metrics/measurement-rows",
+        json={**base, "where": {"vin": 5}, "station_hostname": "no-such-station"},
+    )
+    assert unseen.status_code == 422  # no such measurement on that station: refused, not read
+
+
+def _a_cell(client: TestClient, data: Data) -> dict:
+    cells = client.post(
+        "/api/metrics/input-set-cells",
+        json={
+            "step_path": data.step_a,
+            "measurement_name": data.name,
+            "characteristic": None,
+            "uut_pin": "OUT1",
+            "since": "2026-09-01",
+            "uut_part_number": data.part,
+        },
+    ).json()["data"]
+    return next(c for c in cells if c["measurement_outcome"] == "failed")
+
+
+def test_rows_by_cell_need_no_name_and_check_the_identity(client: TestClient, data: Data) -> None:
+    cell = _a_cell(client, data)
+    base = {"since": "2026-09-01", "cell": cell}
+    ok = client.post("/api/metrics/measurement-rows", json=base)
+    assert ok.status_code == 200, ok.text
+    assert ok.json()["total"] == cell["row_count"] == 1
+    named = client.post(
+        "/api/metrics/measurement-rows", json={**base, "measurement_name": data.name}
+    )
+    assert named.json() == ok.json()
+    wrong = client.post(
+        "/api/metrics/measurement-rows", json={**base, "measurement_name": data.other}
+    )
+    assert wrong.status_code == 422 and "measurement_name" in json.dumps(wrong.json())
+    wrong_step = client.post(
+        "/api/metrics/measurement-rows", json={**base, "step_path": data.step_b}
+    )
+    assert wrong_step.status_code == 422
+    nameless = client.post(
+        "/api/metrics/measurement-rows", json={"since": "2026-09-01", "input_set_code": "x"}
+    )
+    assert nameless.status_code == 422 and "measurement_name" in json.dumps(nameless.json())
+    with_part = client.post(
+        "/api/metrics/measurement-rows", json={**base, "uut_part_number": data.part2}
+    )
+    assert with_part.status_code == 422  # a cell carries its own part: a conflicting one is refused
+    assert _call_tool_raw("testerkit_measurement_rows", base).structured_content == ok.json()
+
+
+def test_a_null_limit_is_named_the_same_over_http_and_mcp(client: TestClient, data: Data) -> None:
+    code = client.post("/api/metrics/measurement-view", json=_view(data)).json()["data"][
+        "conditions"
+    ][0]["input_set_code"]
+    base = _view(data, input_set_code=code)
+    free = client.post("/api/metrics/measurement-rows", json=base).json()
+    assert free["total"] > 0
+    named = {**base, "limit_low": 0.0, "limit_high": None, "limit_comparator": None}
+    http = client.post("/api/metrics/measurement-rows", json=named).json()
+    assert http["total"] == 0  # the data has limit_high 10, so (0, null) matches nothing
+    assert _call_registered_tool("testerkit_measurement_rows", named) == http
+    # left out entirely over MCP = no limit set named
+    assert _call_registered_tool("testerkit_measurement_rows", base) == free
+
+
+# --- the MCP tools take every request field, and the CLI matches them -------------------------
+
+
+def test_mcp_view_and_rows_tools_take_every_request_field() -> None:
+    async def schemas() -> dict[str, set[str]]:
+        async with Client(create_mcp_server()) as mcp_client:
+            tools = {t.name: t for t in await mcp_client.list_tools()}
+            return {
+                name: set(tools[name].inputSchema["properties"])
+                for name in ("testerkit_measurement_view", "testerkit_measurement_rows")
+            }
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        got = pool.submit(asyncio.run, schemas()).result()
+    for name, request in (
+        ("testerkit_measurement_view", MeasurementViewRequest),
+        ("testerkit_measurement_rows", MeasurementRowsRequest),
+    ):
+        fields = set(request.model_fields)
+        assert fields and fields <= got[name], f"{name} lacks {sorted(fields - got[name])}"
+
+
+def _cli(*args: str):
+    return CliRunner().invoke(main, [*args, "--data-dir", str(resolve_data_dir())])
+
+
+def test_cli_view_takes_input_set_codes_and_prints_the_http_body(
+    client: TestClient, data: Data
+) -> None:
+    codes = [
+        c["input_set_code"]
+        for c in client.post("/api/metrics/measurement-view", json=_view(data)).json()["data"][
+            "conditions"
+        ]
+    ][:1]
+    body = _view(data, input_set_codes=codes)
+    http = client.post("/api/metrics/measurement-view", json=body).json()
+    out = _cli(
+        "measurement", "view", data.name, "--step-path", data.step_a, "--since", "2026-09-01",
+        "--uut-part-number", data.part, "--input-set-codes", codes[0],
+    )  # fmt: skip
+    assert out.exit_code == 0, out.output
+    assert json.loads(out.output) == http
+    assert http["data"]["matched_input_sets"] == 1
+
+
+def test_cli_rows_takes_include_limits_and_cell(client: TestClient, data: Data) -> None:
+    base = _view(data, where={"vin": 5})
+    args = [
+        "measurement", "rows", data.name, "--step-path", data.step_a, "--since", "2026-09-01",
+        "--uut-part-number", data.part, "--where", "vin=5",
+    ]  # fmt: skip
+    with_include = client.post(
+        "/api/metrics/measurement-rows",
+        json={**base, "include": [{"role": "input", "name": "vin"}]},
+    ).json()
+    out = _cli(*args, "--include", "input:vin")
+    assert out.exit_code == 0, out.output
+    assert json.loads(out.output) == with_include
+    assert with_include["data"][0]["inputs"]
+    limited = client.post(
+        "/api/metrics/measurement-rows",
+        json={**base, "limit_low": 0.0, "limit_high": 10.0, "limit_comparator": None},
+    ).json()
+    out = _cli(*args, "--limit-low", "0", "--limit-high", "10", "--limit-comparator", "null")
+    assert json.loads(out.output) == limited
+    assert limited["total"] == 2
+    none_match = _cli(*args, "--limit-high", "null")
+    assert json.loads(none_match.output)["total"] == 0  # null is named, not left out
+    cell = _a_cell(client, data)
+    by_cell = client.post(
+        "/api/metrics/measurement-rows", json={"since": "2026-09-01", "cell": cell}
+    ).json()
+    out = _cli("measurement", "rows", "--since", "2026-09-01", "--cell", json.dumps(cell))
+    assert out.exit_code == 0, out.output
+    assert json.loads(out.output) == by_cell
 
 
 # --- runs measurements ------------------------------------------------------------------------

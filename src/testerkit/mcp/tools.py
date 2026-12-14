@@ -18,6 +18,14 @@ from uuid import UUID
 
 from pydantic import TypeAdapter, ValidationError
 
+from testerkit.analysis.measurement_surface import (
+    MeasurementRefusal,
+    MeasurementRowsRequest,
+    MeasurementViewRequest,
+    measurement_rows,
+    measurement_view,
+)
+from testerkit.analysis.measurements_query import MeasurementsQuery
 from testerkit.api.config_lists import (
     asset_row,
     list_assets_response,
@@ -2316,13 +2324,6 @@ def measurement_find_tool(
 def measurement_view_tool(arguments: dict[str, Any], project: str | None = None) -> dict[str, Any]:
     """The compact summary of one measurement (``POST /api/metrics/measurement-view``);
     ``arguments`` are the request's fields."""
-    from testerkit.analysis.measurement_surface import (
-        MeasurementRefusal,
-        MeasurementViewRequest,
-        measurement_view,
-    )
-    from testerkit.analysis.measurements_query import MeasurementsQuery
-
     try:
         request = MeasurementViewRequest.model_validate(arguments)
     except ValidationError as exc:
@@ -2338,13 +2339,6 @@ def measurement_view_tool(arguments: dict[str, Any], project: str | None = None)
 def measurement_rows_tool(arguments: dict[str, Any], project: str | None = None) -> dict[str, Any]:
     """One page of the raw readings of a measurement (``POST /api/metrics/measurement-rows``);
     ``arguments`` are the request's fields."""
-    from testerkit.analysis.measurement_surface import (
-        MeasurementRefusal,
-        MeasurementRowsRequest,
-        measurement_rows,
-    )
-    from testerkit.analysis.measurements_query import MeasurementsQuery
-
     try:
         request = MeasurementRowsRequest.model_validate(arguments)
     except ValidationError as exc:

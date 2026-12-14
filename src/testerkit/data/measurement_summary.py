@@ -10,7 +10,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Sequence
 from datetime import date, timedelta
-from typing import Literal
+from typing import Literal, TypeVar
 
 from pydantic import BaseModel, ConfigDict
 
@@ -32,10 +32,13 @@ CONDITIONS_PAGE_SIZE = 10
 # D4: a per-day window longer than this many days is merged to weeks (Monday-start, as the
 # `period="week"` summaries are), per input set and limit set.
 WEEKLY_MERGE_OVER_DAYS = 120
+# The bytes of the HTTP/MCP body around the result: ``{"data":`` and ``}``.
+_WRAPPER_BYTES = len('{"data":}')
 # D4: raw rows per page of the rows tool.
 ROWS_PAGE_SIZE_DEFAULT = 50
 
 _LimitKey = tuple[float | None, float | None, str | None]
+_Summary = TypeVar("_Summary", bound="ConditionSummary")
 
 
 class Stats(BaseModel):
@@ -131,23 +134,32 @@ def _stats(rows: Sequence[InputSetCell | MeasurementDaySummaryRow]) -> Stats:
 
 
 def _condition(
+    model: type[_Summary],
     code: str,
     limits: _LimitKey,
     rows: Sequence[InputSetCell | MeasurementDaySummaryRow],
     labels: dict[str, str],
-) -> dict:
+    **extra: date,
+) -> _Summary:
+    """``rows`` merged into one ``model`` (a condition, or a day with ``period_start``)."""
     merged = merge_stats([_part(r) for r in rows])
-    unit = next((r.measurement_unit for r in rows if r.measurement_unit), None)
-    return {
-        **_stats(rows).model_dump(),
-        "input_set_code": code,
-        "input_set": labels.get(code, code),
-        "limit_low": limits[0],
-        "limit_high": limits[1],
-        "limit_comparator": limits[2],
-        "unit": unit,
-        "margin": _margin(limits[0], limits[1], merged),
-    }
+    return model(
+        row_count=merged.row_count,
+        n=merged.n,
+        failed=_failed(rows),
+        mean=merged.mean,
+        std=_std(merged),
+        vmin=merged.vmin,
+        vmax=merged.vmax,
+        input_set_code=code,
+        input_set=labels.get(code, code),
+        limit_low=limits[0],
+        limit_high=limits[1],
+        limit_comparator=limits[2],
+        unit=next((r.measurement_unit for r in rows if r.measurement_unit), None),
+        margin=_margin(limits[0], limits[1], merged),
+        **extra,
+    )
 
 
 def _limits(row: InputSetCell | MeasurementDaySummaryRow) -> _LimitKey:
@@ -167,7 +179,7 @@ def condition_summaries(
     groups: dict[tuple[str, _LimitKey], list[InputSetCell]] = {}
     for cell in cells:
         groups.setdefault((cell.input_set_code, _limits(cell)), []).append(cell)
-    found = [ConditionSummary(**_condition(c, lim, rs, labels)) for (c, lim), rs in groups.items()]
+    found = [_condition(ConditionSummary, c, lim, rs, labels) for (c, lim), rs in groups.items()]
     return sorted(
         found,
         key=lambda s: (
@@ -184,12 +196,14 @@ def week_start(day: date) -> date:
     return day - timedelta(days=day.weekday())
 
 
-def day_period(days: Sequence[MeasurementDaySummaryRow]) -> Literal["day", "week"]:
-    """``week`` when the day rows span more than :data:`WEEKLY_MERGE_OVER_DAYS` days."""
-    if not days:
-        return "day"
-    span = (max(d.day for d in days) - min(d.day for d in days)).days + 1
-    return "week" if span > WEEKLY_MERGE_OVER_DAYS else "day"
+def day_period(
+    since: date, until: date | None, days: Sequence[MeasurementDaySummaryRow]
+) -> Literal["day", "week"]:
+    """``week`` when the requested window, ``since`` to ``until``, is more than
+    :data:`WEEKLY_MERGE_OVER_DAYS` days. A window with no ``until`` runs to the last day with
+    data. Not the span of the data: 90 days of data in a 200-day window stay a weekly answer."""
+    end = until if until is not None else max((d.day for d in days), default=since)
+    return "week" if (end - since).days + 1 > WEEKLY_MERGE_OVER_DAYS else "day"
 
 
 def day_summaries(
@@ -203,27 +217,35 @@ def day_summaries(
         start = week_start(row.day) if period == "week" else row.day
         groups.setdefault((start, row.input_set_code, _limits(row)), []).append(row)
     return [
-        DaySummary(period_start=start, **_condition(code, lim, rows, labels))
-        for (start, code, lim), rows in sorted(groups.items(), key=lambda kv: (kv[0][0], kv[0][1]))
+        _condition(DaySummary, code, lim, rows, labels, period_start=start)
+        for (start, code, lim), rows in sorted(groups.items(), key=_day_order)
     ]
 
 
-def _size(result: MeasurementViewResult) -> int:
-    return len(result.model_dump_json(exclude_none=True))
+def _day_order(item: tuple[tuple[date, str, _LimitKey], object]) -> tuple:
+    (start, code, (low, high, comparator)), _ = item
+    return (start, code, low is None, low or 0.0, high is None, high or 0.0, comparator or "")
+
+
+def body_bytes(result: MeasurementViewResult) -> int:
+    """The UTF-8 bytes of the response body that carries ``result``: ``{"data": ...}`` with
+    no unset fields, as HTTP sends it and MCP sends it as ``structuredContent`` and text."""
+    return len(result.model_dump_json(exclude_none=True).encode()) + _WRAPPER_BYTES
 
 
 def fit_to_budget(
     make: Callable[[int], MeasurementViewResult], available: int
 ) -> MeasurementViewResult:
     """The result holding as many of the ``available`` page items as fit
-    :data:`SUMMARY_MAX_BYTES` (at least one), found by bisection."""
+    :data:`SUMMARY_MAX_BYTES` of body (:func:`body_bytes`), found by bisection. One item is
+    always kept, even when that one alone is over the budget."""
     whole = make(available)
-    if _size(whole) <= SUMMARY_MAX_BYTES or available <= 1:
+    if body_bytes(whole) <= SUMMARY_MAX_BYTES or available <= 1:
         return whole
     low, high = 1, available - 1
     while low < high:
         middle = (low + high + 1) // 2
-        if _size(make(middle)) <= SUMMARY_MAX_BYTES:
+        if body_bytes(make(middle)) <= SUMMARY_MAX_BYTES:
             low = middle
         else:
             high = middle - 1
@@ -276,7 +298,7 @@ def summarize_days(
 ) -> MeasurementViewResult:
     """Totals over every day row, then the per-period rows from ``offset`` (oldest first),
     merged to weeks over :data:`WEEKLY_MERGE_OVER_DAYS` days and cut to the byte budget."""
-    period = day_period(days)
+    period = day_period(since, until, days)
     rows = day_summaries(days, input_set_labels(sets), period)
     page = rows[offset:]
 

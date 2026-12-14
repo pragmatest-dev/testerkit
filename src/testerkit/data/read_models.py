@@ -1234,19 +1234,14 @@ def batch_limit() -> int:
     return _limit_setting(BATCH_LIMIT_ENV, BATCH_LIMIT_DEFAULT)
 
 
-def _refusal(path: Sequence[str], message: str) -> dict[str, Any]:
+def request_refusal(path: Sequence[str], message: str) -> dict[str, Any]:
     """The 422 `request-not-valid` problem body naming one field (the same on the local and
-    the cloud routes, and the MCP tools' error result)."""
+    the cloud routes, and the MCP tools' error result; also the measurement surface's refusal
+    of an ambiguous name or a `where` that matches nothing)."""
     prefix = None if path else "Request not valid"
     return RequestNotValidResponse.from_errors([(path, message)], detail_prefix=prefix).model_dump(
         mode="json"
     )
-
-
-def request_refusal(path: Sequence[str], message: str) -> dict[str, Any]:
-    """The 422 `request-not-valid` problem body naming one request field, for the refusals of
-    the measurement surface (an ambiguous name, a `where` that matches nothing)."""
-    return _refusal(path, message)
 
 
 _NARROW = (
@@ -1263,7 +1258,7 @@ def cells_limit_refusal(count: int, path: Sequence[str] = ()) -> dict[str, Any] 
     limit = cell_limit()
     if count <= limit:
         return None
-    return _refusal(
+    return request_refusal(
         path,
         f"the request matches more than {limit:,} rows, the most one request returns. {_NARROW}",
     )
@@ -1277,7 +1272,7 @@ def trend_codes_refusal(
     count = len(input_set_codes or [])
     if 1 <= count <= limit:
         return None
-    return _refusal(
+    return request_refusal(
         path,
         f"a trend names 1 to {limit} input sets; this request names {count}. Pass "
         "input_set_codes from the measurement's input-sets list.",
@@ -1289,7 +1284,7 @@ def batch_limit_refusal(count: int) -> dict[str, Any] | None:
     limit = batch_limit()
     if count <= limit:
         return None
-    return _refusal(
+    return request_refusal(
         ("requests",),
         f"a batch holds at most {limit:,} requests; this one holds {count:,}. "
         "Split it into several batch calls.",
