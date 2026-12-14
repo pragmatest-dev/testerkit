@@ -236,6 +236,7 @@ def reset_index(
     index_path: Path,
     *,
     ensure_schema: Callable[[duckdb.DuckDBPyConnection], None],
+    extra_config: dict[str, Any] | None = None,
 ) -> duckdb.DuckDBPyConnection:
     """Discard the on-disk index and reopen it empty with the current schema.
 
@@ -243,7 +244,9 @@ def reset_index(
     so this stays store-agnostic.
     """
     discard_index(index_path)
-    conn = duckdb.connect(str(index_path), config=daemon_duckdb_config())
+    conn = duckdb.connect(
+        str(index_path), config={**daemon_duckdb_config(), **(extra_config or {})}
+    )
     ensure_schema(conn)
     return conn
 
@@ -254,6 +257,7 @@ def open_index(
     ensure_schema: Callable[[duckdb.DuckDBPyConnection], None],
     stamp_meta: Callable[[duckdb.DuckDBPyConnection], None],
     index_file_is_the_cause: Callable[[Path], bool],
+    extra_config: dict[str, Any] | None = None,
 ) -> tuple[duckdb.DuckDBPyConnection, bool]:
     """Open the content-addressed derived index at *index_path* (named
     ``_index.<fp>.duckdb`` by the caller, see :func:`index_file_name`) and
@@ -293,9 +297,10 @@ def open_index(
     triple) is owned by the caller, keeping this function store-agnostic.
     """
     is_fresh = not index_path.exists()
+    config = {**daemon_duckdb_config(), **(extra_config or {})}
     conn: duckdb.DuckDBPyConnection | None = None
     try:
-        conn = duckdb.connect(str(index_path), config=daemon_duckdb_config())
+        conn = duckdb.connect(str(index_path), config=config)
         ensure_schema(conn)
     except duckdb.Error as exc:
         # Path 1 — unreadable file. Self-heal only when BOTH conditions hold;
@@ -316,7 +321,7 @@ def open_index(
                 conn.close()
             except duckdb.Error:
                 pass
-        conn = reset_index(index_path, ensure_schema=ensure_schema)
+        conn = reset_index(index_path, ensure_schema=ensure_schema, extra_config=extra_config)
         stamp_meta(conn)
         return conn, True
 
@@ -335,7 +340,7 @@ def open_index(
             conn.close()
         except duckdb.Error:
             pass
-        conn = reset_index(index_path, ensure_schema=ensure_schema)
+        conn = reset_index(index_path, ensure_schema=ensure_schema, extra_config=extra_config)
     stamp_meta(conn)
     return conn, True
 
