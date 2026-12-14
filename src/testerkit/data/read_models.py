@@ -771,7 +771,7 @@ def input_set_text_expr(inputs: str) -> str:
     `NaN`, and a timestamp is its UTC text, so equal sets give equal text whatever the
     session's time zone. DuckDB dialect (the per-run builders run in DuckDB)."""
     return (
-        f"CAST(to_json(list_sort(list_transform({inputs}, e -> {{"
+        f"CAST(to_json(list_sort(list_transform({inputs}, lambda e: {{"
         "'name': e.name, 'uut_pin': e.uut_pin, 'value_type': e.value_type, "
         "'value_int': e.value_int, "
         "'value_double': CAST(e.value_double AS DOUBLE) + 0.0, "
@@ -975,7 +975,7 @@ def _fold_select(source_sql: str, key: tuple[str, ...], dialect: Dialect) -> str
         m2_sum = "(SELECT SUM(p.m2 + p.n * POW(p.mean - g.mean, 2)) FROM UNNEST(g.parts) AS p)"
     else:
         parts = "list(struct_pack(n := n, mean := mean, m2 := m2))"
-        m2_sum = "list_sum(list_transform(g.parts, p -> p.m2 + p.n * pow(p.mean - g.mean, 2)))"
+        m2_sum = "list_sum(list_transform(g.parts, lambda p: p.m2 + p.n * pow(p.mean - g.mean, 2)))"
     return f"""
         WITH g AS (
             SELECT {keys}, ANY_VALUE(measurement_unit) AS measurement_unit,
@@ -1508,7 +1508,8 @@ def local_input_set_include_types_select(
         FROM {table} AS t
         JOIN picked AS p ON {on_vector}
         WHERE t.name = {_string_literal(name, "duckdb")}
-        GROUP BY t.value_type"""
+        GROUP BY t.value_type
+        ORDER BY t.value_type"""
 
 
 def local_measurement_rows_select(*, measurements: str, runs: str) -> str:

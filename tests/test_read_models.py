@@ -802,9 +802,9 @@ _MOVED_FINGERPRINTS: dict[str, str] = {
 
 # D28 P1's new models, pinned in full.
 _D28_MODELS: dict[str, str] = {
-    "measurements_run_summary": "f7dacb7110d93d5419eaee7d415442d58f7d71cb6a4feecffac2f114b9fcf66a",
-    "measurements_day_summary": "bf4f9c7333815b8ebc240621f66223787b35e8ce85506416831c590e16e66fc1",
-    "input_sets_catalog": "338ce8957b55c0cb4d2b38dddf5f3722bbf44338b0a130bab9384936200c788d",
+    "measurements_run_summary": "b11a824b77f0aff2ac5a1beb55cdd9212612dd4c8d7eab65822408bd32c8aa7c",
+    "measurements_day_summary": "efaebd20335dc49bd46683456ac4f04345a01e93dd30c460074d2aeaa06a9738",
+    "input_sets_catalog": "16f09102c5e9ae0b7b07cd4b887749fa9e42ae90c4d4f17bd0a69da5fc76306d",
     "measurement_combinations_catalog": (
         "799997f826144f59dbe96b2ab833d87fb8b1fce79e2acd2ed29947b6868fa528"
     ),

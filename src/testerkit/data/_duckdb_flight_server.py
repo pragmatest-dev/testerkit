@@ -653,11 +653,11 @@ class DuckDBFlightServer(flight.FlightServerBase):
             # Lock-free: per-thread cursor reads an MVCC snapshot,
             # unaffected by a concurrent write on another cursor.
             cursor = self._cursor_for(conn)
-            result = cursor.execute(sql).to_arrow_table()
+            result = cursor.sql(sql).to_arrow_table()
             return flight.RecordBatchStream(result)
 
         with self._lock:
-            result = conn.execute(sql).to_arrow_table()
+            result = conn.sql(sql).to_arrow_table()
 
         return flight.RecordBatchStream(result)
 
@@ -711,7 +711,7 @@ class DuckDBFlightServer(flight.FlightServerBase):
                         # whole result — replay memory stays flat no matter
                         # how far behind the cursor is (scale-to-full-disk).
                         rcur = self._cursor_for(conn) if self._parallel else conn
-                        reader = rcur.execute(sql).fetch_record_batch()
+                        reader = rcur.sql(sql).to_arrow_reader()
                         while True:
                             try:
                                 replayed = reader.read_next_batch()
