@@ -13,6 +13,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 ### Added
 
 - `testerkit_run`, `POST /api/runs` and `LaunchRequest` take `keyword` (pytest `-k`, one argument) and a list `test_path` (each item refused if it starts with `-`).
+- The launch result carries `live_url` (the run's live page) while `testerkit serve` is running on the machine; `testerkit serve` records where it listens in `serve.json` under the TesterKit home and removes it on exit.
 - A launch naming a station whose `hostname:` is not this machine is refused with a clear reason before it starts.
 
 ### Changed

@@ -87,6 +87,8 @@ class RunLaunchResponse(BaseModel):
 
     run_id: str
     status: Literal["running"]
+    #: The run's live page, when ``testerkit serve`` is running on this machine.
+    live_url: str | None = None
 
 
 # ---------------------------------------------------------------------------

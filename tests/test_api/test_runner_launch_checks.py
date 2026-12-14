@@ -6,12 +6,18 @@ refusal are not built.
 
 from __future__ import annotations
 
+import asyncio
+import os
 import socket
 from pathlib import Path
 
 import pytest
 
+from testerkit.api.models import LaunchRequest
+from testerkit.api.runner import TestRunner
 from testerkit.config_errors import ConfigError
+from testerkit.data.data_dir import resolve_data_dir
+from testerkit.serve_state import clear_serve_state, write_serve_state
 from tests.test_api.test_runner_agent_launch import _project, _start, launched  # noqa: F401
 
 
@@ -90,3 +96,30 @@ def test_a_station_without_hostname_runs(
     _station(project, None)
     _start(project, station_definition="bench", mock_instruments=True)
     assert len(launched) == 1
+
+
+def test_the_launch_carries_live_url_only_while_serve_runs(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    launched: list[tuple[str, ...]],  # noqa: F811
+) -> None:
+    monkeypatch.setenv("TESTERKIT_HOME", str(tmp_path / "home"))
+    project = _project(tmp_path)
+
+    async def go():
+        runner = TestRunner(data_dir=resolve_data_dir())
+        answer = await runner.start(LaunchRequest(mock_instruments=True), project)
+        await asyncio.gather(*(r.task for r in runner.runs.values() if r.task))
+        return answer
+
+    assert asyncio.run(go()).live_url is None
+    write_serve_state("0.0.0.0", 8123)
+    answer = asyncio.run(go())
+    assert answer.live_url == f"http://127.0.0.1:8123/live/{answer.run_id}"
+    clear_serve_state()
+    assert asyncio.run(go()).live_url is None
+    # A file left by a serve that died is ignored.
+    write_serve_state("127.0.0.1", 8123)
+    state = tmp_path / "home" / "serve.json"
+    state.write_text(state.read_text().replace(f'"pid":{os.getpid()}', '"pid":2147483646'))
+    assert asyncio.run(go()).live_url is None

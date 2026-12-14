@@ -1208,7 +1208,7 @@ async def run_tool(project: str, fields: dict[str, Any]) -> dict[str, Any]:
         return definition_problem(exc)
     except NotADirectoryError as exc:
         return problem(404, str(exc))
-    return launched.model_dump(mode="json")
+    return launched.model_dump(mode="json", exclude_none=True)
 
 
 def dialogs_tool(

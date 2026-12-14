@@ -7,6 +7,7 @@ from pathlib import Path
 import click
 
 from testerkit.cli.root import main
+from testerkit.serve_state import clear_serve_state, write_serve_state
 
 _PKG_ROOT = Path(__file__).resolve().parent.parent
 
@@ -17,6 +18,15 @@ _PKG_ROOT = Path(__file__).resolve().parent.parent
 @click.option("--reload", is_flag=True, help="Enable auto-reload for development")
 def serve(host: str, port: int, reload: bool):
     """Start the operator UI server."""
+    # Launches read this file to link a run's live page; it goes when the server does.
+    write_serve_state(host, port)
+    try:
+        _run_server(host, port, reload)
+    finally:
+        clear_serve_state()
+
+
+def _run_server(host: str, port: int, reload: bool) -> None:
     if reload:
         import uvicorn
 

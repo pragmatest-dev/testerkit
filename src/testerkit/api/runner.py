@@ -31,6 +31,7 @@ from testerkit.models.data_options import resolve_orphan_timeout
 from testerkit.models.names_and_units import find_project_root
 from testerkit.models.project import ProjectConfig
 from testerkit.prompts.core import TESTERKIT_AUTO_CONFIRM, auto_confirm_active
+from testerkit.serve_state import live_url
 from testerkit.store import get_station, load_project_config, load_station, same_hostname
 
 logger = logging.getLogger(__name__)
@@ -99,8 +100,7 @@ def _check_station_host(request: LaunchRequest, project_root: Path) -> None:
     Raises:
         ConfigError: the station's ``hostname:`` differs from this machine's host name.
     """
-    # TODO(E3): `live_url` on the launch result and the run-in-flight refusal wait for
-    # owner rulings; they are not built.
+    # TODO(E3): the run-in-flight refusal waits for an owner ruling; it is not built.
     ref = request.station_definition
     if not ref:
         return
@@ -294,7 +294,7 @@ class TestRunner:
         # can be garbage-collected mid-run, and the MCP server's loop has no other holder.
         run_info.task = asyncio.create_task(self._run_tests(run_info))
 
-        return RunLaunchResponse(run_id=run_id, status=RUNNING)
+        return RunLaunchResponse(run_id=run_id, status=RUNNING, live_url=live_url(run_id))
 
     async def _run_tests(self, run_info: RunInfo) -> None:
         """Run pytest in the project; a launch that cannot be carried out ends with its

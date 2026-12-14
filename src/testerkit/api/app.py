@@ -686,7 +686,7 @@ def create_api_router() -> APIRouter:
             },
         )
 
-    @router.post("/runs", response_model=RunLaunchResponse)
+    @router.post("/runs", response_model=RunLaunchResponse, response_model_exclude_none=True)
     async def start_run(request: LaunchRequest):
         """Start a new test run."""
         return await get_runner().start(request, served_project_root())

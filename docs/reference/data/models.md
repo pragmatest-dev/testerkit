@@ -1458,6 +1458,7 @@ Request body for saving an entity via the unified save endpoint.
 |---|---|---|
 | `run_id` | `str` | *required* |
 | `status` | `Literal['running']` | *required* |
+| `live_url` | `str \| None` | `None` |
 
 #### `ActiveRunsResponse`
 
