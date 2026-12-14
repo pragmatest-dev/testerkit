@@ -152,6 +152,20 @@ class TestInlineMarksRefused:
             load_inline_bodies()
 
 
+class TestPluginRefusesCallStep:
+    def test_a_hand_set_variable_with_a_call_step_is_refused(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from testerkit.execution.inline import load_inline_bodies
+        from testerkit.store import dump_yaml
+
+        path = tmp_path / "inline.yaml"
+        path.write_text(dump_yaml({"steps": [{"name": "c", "sequence": "other"}]}))
+        monkeypatch.setenv(INLINE_SEQUENCE_ENV, str(path))
+        with pytest.raises(ConfigError, match="cannot call another sequence"):
+            load_inline_bodies()
+
+
 class TestCarriage:
     def test_the_bodies_ride_as_run_scoped_files_and_the_project_stays_clean(
         self, tmp_path: Path, launched: list[dict[str, Any]]

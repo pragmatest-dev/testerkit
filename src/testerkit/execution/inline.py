@@ -91,16 +91,18 @@ def inline_has_mocks(
 
 def load_inline_bodies() -> tuple[SequenceConfig | None, ProfileConfig | None]:
     """The inline bodies this process was launched with, read from their run-scoped files and
-    checked for ``marks:`` again, so a hand-set environment variable cannot bypass the launch's
-    check.
+    checked for ``marks:`` and call steps again, so a hand-set environment variable cannot
+    bypass the launch's checks.
 
     Raises:
-        ConfigError: a body carries ``marks:``.
+        ConfigError: a body carries ``marks:``, or the sequence has a call step.
     """
     sequence_path, profile_path = inline_sequence_path(), inline_profile_path()
     sequence = load_sequence(sequence_path) if sequence_path else None
     profile = load_profile(profile_path) if profile_path else None
     check_inline_marks(sequence, profile)
+    if sequence is not None:
+        check_inline_sequence(sequence)
     return sequence, profile
 
 
