@@ -8,7 +8,7 @@ writes the finished :class:`RunConfigManifest` through the file store.
 from __future__ import annotations
 
 import os
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from uuid import UUID
 
@@ -17,8 +17,10 @@ from pydantic import BaseModel
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.files import get_filestore
 from testerkit.execution._git import file_source_kinds
+from testerkit.execution.redaction import redact, redact_value
 from testerkit.models.run_config import (
     ConfigSection,
+    LaunchValue,
     RunConfigManifest,
     SectionKind,
     SectionSource,
@@ -30,9 +32,30 @@ from testerkit.models.run_config import (
 MANIFEST_NAME = "run_config"
 
 
+# The only environment variables a manifest records: the ones TesterKit reads to choose
+# config (each has a command-line flag in the override list). Never credentials, server
+# settings, per-unit identity, internal ``_TESTERKIT_*`` names or arbitrary environment.
+ENV_ALLOWLIST: tuple[str, ...] = (
+    "TESTERKIT_AUTO_CONFIRM",
+    "TESTERKIT_FIXTURE_SERIAL",
+    "TESTERKIT_MOCK_INSTRUMENTS",
+    "TESTERKIT_TEST_PHASE",
+    "TESTERKIT_TEST_PROFILE",
+    "TESTERKIT_UUT_PART_NUMBER",
+    "TESTERKIT_UUT_REVISION",
+)
+
+
+def launch_env(environ: Mapping[str, str] | None = None) -> list[LaunchValue]:
+    """The allowlisted environment variables that are set, redacted, sorted by name."""
+    environ = os.environ if environ is None else environ
+    return [redact_value(n, environ[n]) for n in sorted(ENV_ALLOWLIST) if n in environ]
+
+
 def section_text(content: BaseModel) -> str:
-    """A section's resolved content as canonical JSON: the text that is hashed and stored."""
-    return canonical_json(content.model_dump(mode="json"))
+    """A section's resolved content as canonical JSON, secrets redacted: the text that is
+    hashed and stored."""
+    return canonical_json(redact(content.model_dump(mode="json")))
 
 
 def content_hash(content: BaseModel) -> str:
