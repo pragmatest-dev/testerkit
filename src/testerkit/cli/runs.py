@@ -29,6 +29,10 @@ def _find_parquet_for_run(run_id: str, data_dir: str) -> Path | None:
     return Path(row.file_path) if row is not None and row.file_path else None
 
 
+# ``ctx.meta`` key carrying ``testerkit runs --data-dir X`` to its subcommands.
+_GROUP_DATA_DIR = "testerkit.runs.data_dir"
+
+
 @main.group(invoke_without_command=True)
 @click.option("--data-dir", default=None, help="Results directory")
 @click.option("--limit", default=20, help="Number of runs to show")
@@ -63,7 +67,7 @@ def _find_parquet_for_run(run_id: str, data_dir: str) -> Path | None:
     "--refused",
     is_flag=True,
     help="List the runs the index could not show (older or newer format, damaged, not added) "
-    "with the reason each was refused",
+    "with the reason each was refused. Cannot be combined with --limit, --since or --until.",
 )
 @click.option("--json", "as_json", is_flag=True, help="Output as JSON")
 @click.pass_context
@@ -77,8 +81,10 @@ def runs(
     refused: bool,
     as_json: bool,
 ):
-    """List recent test runs (``add-again`` tries refused runs again)."""
+    """List recent test runs; the add-again command tries refused runs again."""
     if ctx.invoked_subcommand is not None:
+        # The group's --data-dir applies to the subcommand too.
+        ctx.meta[_GROUP_DATA_DIR] = data_dir
         return
     from testerkit.analysis.runs_query import RunsQuery
     from testerkit.data._flight_errors import FlightPermanentError
@@ -86,6 +92,11 @@ def runs(
     data_dir = _get_data_dir(data_dir)
 
     if refused:
+        for option in ("limit", "since", "until"):
+            if ctx.get_parameter_source(option) is not click.core.ParameterSource.DEFAULT:
+                raise click.UsageError(
+                    f"--refused lists every refused run; --{option} does not apply."
+                )
         try:
             with RunsQuery(_data_dir=data_dir) as q:
                 refused_runs = q.refused_runs()
@@ -131,9 +142,10 @@ def runs(
 
 @runs.command("add-again")
 @click.option("--data-dir", default=None, help="Results directory")
-def add_again(data_dir: str | None) -> None:
+@click.pass_context
+def add_again(ctx: click.Context, data_dir: str | None) -> None:
     """Try the refused runs again: one attempt at each refused run file, then a line per run."""
-    data_dir = _get_data_dir(data_dir)
+    data_dir = _get_data_dir(data_dir or ctx.meta.get(_GROUP_DATA_DIR))
     from testerkit.data.refused_runs import TryAddingAgainOutcome, try_adding_refused_runs_again
 
     result = try_adding_refused_runs_again(data_dir=data_dir)
@@ -147,7 +159,7 @@ def add_again(data_dir: str | None) -> None:
         elif run.outcome is TryAddingAgainOutcome.NO_LONGER_ON_DISK:
             click.echo(f"{who}: file no longer on disk, removed from the list")
         else:
-            click.echo(f"{who}: still not shown ({run.reason}): {run.error or ''}")
+            click.echo(f"{who}: still not shown: {run.error or 'no reason recorded'}")
     click.echo(
         f"{result.added} added, {result.still_not_added} still not shown, "
         f"{result.no_longer_on_disk} no longer on disk."

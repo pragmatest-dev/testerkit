@@ -133,13 +133,45 @@ def classify_failure(exc: BaseException, path: str | Path | None = None) -> RunF
     """
     if isinstance(exc, pa.ArrowInvalid):
         return _failure(FailureKind.DAMAGED, "damaged file", exc, reason=RefusalReason.UNREADABLE)
+    if isinstance(exc, duckdb.Error) and path is not None:
+        return _classify_duckdb_error(exc, Path(path))
     if isinstance(exc, duckdb.IOException):
-        if path is not None and not Path(path).exists():
-            return _failure(FailureKind.VANISHED, "file no longer on disk", exc)
         return _failure(FailureKind.UNAVAILABLE, "file unavailable", exc, in_moment=True, auto=True)
     if isinstance(exc, OSError):
         return _classify_os_error(exc)
     return _failure(FailureKind.STORE_FAULT, f"{type(exc).__name__}", exc)
+
+
+def _file_fault(path: Path) -> Exception | None:
+    """What reading the whole run file with pyarrow raises, or ``None`` when it reads fine."""
+    try:
+        for _batch in pq.ParquetFile(str(path)).iter_batches():
+            pass
+    except Exception as exc:  # noqa: BLE001 - the caller classifies whatever it is
+        return exc
+    return None
+
+
+def _classify_duckdb_error(exc: duckdb.Error, path: Path) -> RunFileFailure:
+    """Classify a DuckDB error raised while reading ``path`` and storing its rows.
+
+    DuckDB reads the file and writes the index in one statement, so its error does not say
+    which side failed. The run file is read on its own: when that fails, the file is the
+    cause (damaged row groups, a vanished or briefly unavailable file) and is classified
+    on that error. When the file reads fine, the fault is the index's (disk full, a
+    locked index): a store fault that blames no file, except an I/O error that names this
+    file, which is a read DuckDB lost that pyarrow did not.
+    """
+    if not path.exists():
+        return _failure(FailureKind.VANISHED, "file no longer on disk", exc)
+    fault = _file_fault(path)
+    if fault is not None:
+        return classify_failure(fault, path)
+    if isinstance(exc, duckdb.IOException) and path.name in str(exc):
+        return _failure(FailureKind.UNAVAILABLE, "file unavailable", exc, in_moment=True, auto=True)
+    if isinstance(exc, duckdb.IOException):
+        return _failure(FailureKind.STORE_FAULT, "results index not written", exc)
+    return _failure(FailureKind.STORE_FAULT, type(exc).__name__, exc)
 
 
 def _classify_os_error(exc: OSError) -> RunFileFailure:
@@ -235,10 +267,6 @@ class RetryQueue:
                 del self._entries[entry.path]
         return due
 
-    def discard(self, path: str) -> None:
-        with self._lock:
-            self._entries.pop(path, None)
-
     def __len__(self) -> int:
         with self._lock:
             return len(self._entries)
@@ -321,8 +349,8 @@ def identity_from_file_name(path: str | Path) -> RunIdentity:
     return RunIdentity(run_id=run_id8, started_at=started, uut_serial_number=serial)
 
 
-def read_run_identity(path: str | Path) -> RunIdentity:
-    """The file's own run row (only the columns that exist), else the file name."""
+def read_file_identity(path: str | Path) -> RunIdentity | None:
+    """The file's own run row (only the columns that exist); ``None`` when it cannot give one."""
     try:
         present = [
             c for c in _IDENTITY_COLUMNS if c in pq.ParquetFile(str(path)).schema_arrow.names
@@ -333,6 +361,11 @@ def read_run_identity(path: str | Path) -> RunIdentity:
             identity = RunIdentity(**row)
             if identity.run_id or identity.uut_serial_number or identity.started_at:
                 return identity
-    except Exception:  # noqa: BLE001 - a file that will not open is identified by its name
+    except Exception:  # noqa: BLE001 - a file that will not open gives no identity
         pass
-    return identity_from_file_name(path)
+    return None
+
+
+def read_run_identity(path: str | Path) -> RunIdentity:
+    """The file's own run row, else what the file name says."""
+    return read_file_identity(path) or identity_from_file_name(path)

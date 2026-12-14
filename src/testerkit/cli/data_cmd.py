@@ -12,7 +12,6 @@ import click
 
 from testerkit.cli._common import _get_data_dir
 from testerkit.cli.root import main
-from testerkit.data._run_refusals import LIST_REFUSED_COMMAND
 from testerkit.data.data_dir import global_data_dir
 from testerkit.data.schema_dispatch import SchemaVersionRefused, dispatch, stamp_from_arrow_metadata
 from testerkit.data.schema_versions import SchemaStore
@@ -412,6 +411,16 @@ def _resolve_runs_dir(data_dir: str | None) -> Path:
     return Path(_get_data_dir(data_dir)) / "runs"
 
 
+def _refusal_notice(runs_dir: Path) -> list[str]:
+    """The notice lines for the runs the index refused (one per reason), as ``testerkit runs``
+    prints them; empty when none were refused."""
+    from testerkit.analysis.runs_query import RunsQuery
+    from testerkit.data.data_dir import display_data_dir
+
+    with RunsQuery(_data_dir=runs_dir.parent) as q:
+        return q.refused_files().notice_lines(display_data_dir(runs_dir.parent))
+
+
 def _flight_client_for_runs(runs_dir: Path, label: str) -> FlightQueryClient:
     """Acquire the runs daemon (spawning it if idle) and return a Flight SQL
     client bound to it, with reacquire-on-failure wired up."""
@@ -806,12 +815,12 @@ def data_index_build(data_dir: str | None, rebuild: bool, background: bool) -> N
         click.echo("Already warm — 0 new files ingested.")
     else:
         new_files = max(ingested_ok - initial_ok, 0)
-        note = (
-            f" ({quarantined} refused — `{LIST_REFUSED_COMMAND}` lists them)" if quarantined else ""
-        )
-        click.echo(f"{new_files} new file(s) indexed this run{note}.")
-    if unreconciled and not timed_out:
-        click.echo(f"{unreconciled} file(s) not indexed.")
+        click.echo(f"{new_files} new file(s) indexed this run.")
+    if quarantined or (unreconciled and not timed_out):
+        # The same one-sentence-per-reason notice `testerkit runs` prints.
+        fallback = [f"{quarantined or unreconciled} file(s) not indexed."]
+        for line in _refusal_notice(runs_dir) or fallback:
+            click.echo(line)
     if timed_out:
         click.echo(
             f"Warning: did not finish warming within {_BUILD_WARM_TIMEOUT_S:.0f}s "

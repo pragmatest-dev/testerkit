@@ -35,6 +35,11 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
   retried about ten times over a minute before it is listed as "not added" with the system error,
   and a "not added" run whose cause was temporary is tried again when the runs data process
   starts (first after 5 minutes, then doubling to a 1-day cap, for up to 7 days).
+- A run file whose rows are damaged is listed as "damaged", not "not added", and a failure
+  writing the index itself (disk full) is no longer blamed on the run file. A run whose file is
+  briefly unreadable stays visible as live until it is added. `testerkit data index build` prints
+  the same one-sentence-per-reason notice as `testerkit runs`. `testerkit runs --refused` rejects
+  `--limit`, `--since` and `--until`, and `testerkit runs --data-dir X add-again` uses X.
 - The runs index now records a refused run's identity (run id, start time, serial, project,
   station) at refusal, so this release rebuilds the runs index once.
 

@@ -142,7 +142,7 @@ class RunRow(BaseModel):
 
 
 class RefusedRunFiles(BaseModel):
-    """Run files the index refused, counted by reason (Y157, Y218 158).
+    """Run files the index refused, counted by reason.
 
     Four reasons, one plain sentence and one next step each: ``older_format`` and
     ``newer_format`` (the file's data-format stamp), ``unreadable`` (damaged contents) and
@@ -223,7 +223,7 @@ _REASON_LABELS: dict[RefusalReason, str] = {
 
 
 class RefusedRun(BaseModel):
-    """One run the index refused, as recorded at refusal (Y218 162).
+    """One run the index refused, as recorded at refusal.
 
     The identity fields come from the run's own file, or from its file name when the file
     will not open. ``file`` is ``<date folder>/<file name>``, never a data-directory path.
@@ -241,7 +241,7 @@ class RefusedRun(BaseModel):
     last_attempt: datetime | None = None
     file: str
     # The run file's full path; used to try the run again, never serialized.
-    file_path: str = Field(default="", exclude=True)
+    file_path: str = Field(default="", exclude=True, json_schema_extra={"reference": "hidden"})
 
     @property
     def reason_label(self) -> str:

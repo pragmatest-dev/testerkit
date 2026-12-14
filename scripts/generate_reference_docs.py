@@ -153,6 +153,9 @@ def _render_field_table(model: type[BaseModel]) -> str:
     """Render a Pydantic model's fields as a markdown table."""
     rows = ["| Field | Type | Default |", "|---|---|---|"]
     for name, field in model.model_fields.items():
+        extra = field.json_schema_extra
+        if isinstance(extra, dict) and extra.get("reference") == "hidden":
+            continue  # an internal handle, not data a reader sees
         type_str = _render_annotation(field.annotation).replace("|", "\\|")
         default = _render_default(field)
         rows.append(f"| `{name}` | `{type_str}` | {default} |")
@@ -754,10 +757,32 @@ def _render_click_param(param: Any) -> tuple[str, str, str]:
     return cell, type_str, help_text
 
 
-def _render_click_command(cmd: Any, dotted: str, *, level: int = 4) -> list[str]:
-    """Render one click Command as heading + summary + params table."""
+def _render_click_params(cmd: Any) -> list[str]:
+    """The options / arguments table of one click command, or ``[]`` when it has none.
+
+    Skips the implicit ``--help`` (readers know it) and hidden options (renamed flags kept
+    only to name their replacement).
+    """
     import click
 
+    visible_params = [
+        p
+        for p in cmd.params
+        if not (isinstance(p, click.Option) and (p.opts == ["--help"] or p.hidden))
+    ]
+    if not visible_params:
+        return []
+    out = ["| Argument / option | Type | Description |", "|---|---|---|"]
+    for p in visible_params:
+        name_cell, type_cell, help_cell = _render_click_param(p)
+        type_disp = f"`{type_cell}`" if type_cell else ""
+        out.append(f"| {name_cell} | {type_disp} | {help_cell} |")
+    out.append("")
+    return out
+
+
+def _render_click_command(cmd: Any, dotted: str, *, level: int = 4) -> list[str]:
+    """Render one click Command as heading + summary + params table."""
     hashes = "#" * level
     out = [f"{hashes} `testerkit {dotted}`"]
     summary = (cmd.help or cmd.short_help or "").strip()
@@ -767,24 +792,7 @@ def _render_click_command(cmd: Any, dotted: str, *, level: int = 4) -> list[str]
         out.append("")
         out.append(summary_first)
     out.append("")
-
-    # Skip the implicit --help on every command — readers know — and hidden options
-    # (renamed flags kept only to name their replacement).
-    visible_params = [
-        p
-        for p in cmd.params
-        if not (isinstance(p, click.Option) and (p.opts == ["--help"] or p.hidden))
-    ]
-    if visible_params:
-        out.append("| Argument / option | Type | Description |")
-        out.append("|---|---|---|")
-        for p in visible_params:
-            name_cell, type_cell, help_cell = _render_click_param(p)
-            type_disp = f"`{type_cell}`" if type_cell else ""
-            out.append(f"| {name_cell} | {type_disp} | {help_cell} |")
-    else:
-        out.append("*(no options or arguments.)*")
-    out.append("")
+    out.extend(_render_click_params(cmd) or ["*(no options or arguments.)*", ""])
     return out
 
 
@@ -824,6 +832,8 @@ def _generate_cli(*, check: bool) -> bool:
                 parts.append("")
                 parts.append(help_first)
             parts.append("")
+            # A group can take options of its own (``testerkit runs --refused``).
+            parts.extend(_render_click_params(cmd))
             continue
         # Leaf command — top-level uses ###, subcommand-of-group uses ####.
         level = depth + 3

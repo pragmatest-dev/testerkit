@@ -24,6 +24,7 @@ import sys
 import time
 import warnings
 import zlib
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -435,10 +436,13 @@ class DaemonManager:
         *,
         idle_timeout: float = _IDLE_TIMEOUT,
         poll_interval: float = _POLL_INTERVAL,
+        busy: Callable[[], bool] | None = None,
     ) -> None:
         """Block until refs drop to zero and idle timeout expires.
 
-        Called from daemon processes to know when to shut down.
+        Called from daemon processes to know when to shut down. ``busy`` reports work the
+        daemon still has queued (nothing holds a ref for it); while it returns true the
+        daemon is not idle, so it does not shut down and drop that work.
         """
         state = self._dir / self._state_name
         lock = FileLock(self._dir / self._lock_name, timeout=10)
@@ -463,7 +467,7 @@ class DaemonManager:
                 except (json.JSONDecodeError, OSError):
                     break
 
-            if not refs:
+            if not refs and not (busy is not None and busy()):
                 if idle_since is None:
                     idle_since = time.monotonic()
                 elif time.monotonic() - idle_since >= idle_timeout:

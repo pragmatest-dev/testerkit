@@ -47,7 +47,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, Protocol
 from uuid import UUID
 
 import duckdb
@@ -75,13 +75,15 @@ from testerkit.data._run_refusals import (
     IN_MOMENT_GAPS,
     FailureKind,
     RefusalReason,
+    RetryEntry,
     RetryQueue,
     RunFileFailure,
     RunIdentity,
     classify_failure,
+    identity_from_file_name,
     is_cloud_placeholder,
     next_auto_retry,
-    read_run_identity,
+    read_file_identity,
 )
 from testerkit.data._schema_keys import (
     STEPS_KEY,
@@ -958,10 +960,37 @@ def _runs_parquet_source(paths: list[str], *, filename: bool = False) -> str:
     return f"(SELECT *, {nulls} FROM read_parquet({flist}, {options}))"
 
 
+def _identity_of(conn: duckdb.DuckDBPyConnection, path_str: str, stat: _Stamp) -> RunIdentity:
+    """Who a file being refused is: its own run row, else what the ledger already knows of
+    this same file (same time and size), else its name.
+
+    A retry that fails because the file will not open must not replace an identity read from
+    the file with the thinner one its name gives.
+    """
+    from_file = read_file_identity(path_str)
+    if from_file is not None:
+        return from_file
+    row = conn.execute(
+        "SELECT run_id, started_at, uut_serial_number, project_name, station_name "
+        "FROM _ingested WHERE path = ? AND mtime = ? AND size = ? AND status = 'quarantined' "
+        "AND (run_id IS NOT NULL OR uut_serial_number IS NOT NULL OR started_at IS NOT NULL)",
+        [path_str, stat.st_mtime, stat.st_size],
+    ).fetchone()
+    if row is not None:
+        return RunIdentity(
+            run_id=row[0],
+            started_at=row[1],
+            uut_serial_number=row[2],
+            project_name=row[3],
+            station_name=row[4],
+        )
+    return identity_from_file_name(path_str)
+
+
 def _mark_ingested(
     conn: duckdb.DuckDBPyConnection,
     path_str: str,
-    stat: os.stat_result,
+    stat: _Stamp,
     status: str,
     error: str | None = None,
     *,
@@ -990,7 +1019,7 @@ def _mark_ingested(
             resolved = str(RefusalReason.NEWER_FORMAT)
         else:
             resolved = str(RefusalReason.OLDER_FORMAT)
-        ident = identity if identity is not None else read_run_identity(path_str)
+        ident = identity if identity is not None else _identity_of(conn, path_str, stat)
     conn.execute(
         "INSERT INTO _ingested "
         "(path, mtime, size, row_count, status, error, reason, refused_version, last_attempt, "
@@ -1846,8 +1875,84 @@ class IngestOutcome(StrEnum):
     GONE = "gone"  # no longer on disk; nothing recorded
 
 
+def _drain_retries(
+    stop_event: threading.Event,
+    retries: RetryQueue,
+    retry_one: Callable[[RetryEntry], None],
+    *,
+    poll: float = 0.25,
+) -> None:
+    """Drain the in-the-moment retry queue: a briefly unreadable run file gets another
+    attempt at its due time (about 10 over a minute) while other runs keep ingesting.
+    One failing entry never ends the loop."""
+    while not stop_event.is_set():
+        stop_event.wait(poll)
+        for entry in retries.pop_due():
+            try:
+                retry_one(entry)
+            except Exception as exc:  # noqa: BLE001 — never kill the retry thread
+                logger.warning("Retry of %s failed: %s", entry.path, exc)
+
+
+class AwaitingIngest:
+    """Live runs whose run file is not in the index yet, and what to do when it is.
+
+    A run that finished is written to its file and ingested. When the file is briefly
+    unreadable the ingest is queued for a retry; the run stays in the live overlay (an
+    overlap is better than a gap, invariant R1) and is announced as materialized only when
+    a later attempt adds it. If it ends up recorded as "not added" the run is closed as
+    failed, as for any run that cannot be added. Used by the materialize worker (first try)
+    and the retry loop (later tries).
+    """
+
+    def __init__(
+        self,
+        *,
+        announce: Callable[[EventAccumulator, str, str], None],
+        mark_failed: Callable[[EventAccumulator, str], None],
+    ) -> None:
+        self._announce = announce
+        self._mark_failed = mark_failed
+        self._lock = threading.Lock()
+        self._waiting: dict[str, tuple[EventAccumulator, str]] = {}
+
+    def expect(self, path: str, acc: EventAccumulator, run_id: str) -> None:
+        """Register a run before its file is ingested, so no outcome can arrive unseen."""
+        with self._lock:
+            self._waiting[path] = (acc, run_id)
+
+    def settle(self, path: str, outcome: IngestOutcome) -> None:
+        """Act on one ingest outcome for ``path``; a queued retry leaves the run waiting."""
+        if outcome is IngestOutcome.RETRY_LATER:
+            return
+        with self._lock:
+            entry = self._waiting.pop(path, None)
+        if entry is None:
+            return
+        acc, run_id = entry
+        if outcome is IngestOutcome.ADDED:
+            self._announce(acc, run_id, path)
+        else:
+            logger.warning("Run %s was not added to the index: %s", run_id, outcome)
+            self._mark_failed(acc, run_id)
+
+    def __len__(self) -> int:
+        with self._lock:
+            return len(self._waiting)
+
+
+class _Stamp(Protocol):
+    """The two file-stat fields the ledger records (``os.stat_result`` has both)."""
+
+    @property
+    def st_mtime(self) -> float: ...
+
+    @property
+    def st_size(self) -> int: ...
+
+
 class _FileStamp(NamedTuple):
-    """The two ``os.stat_result`` fields the ledger records, for a file that cannot be stat'd."""
+    """A stat stand-in for a file that cannot be stat'd."""
 
     st_mtime: float
     st_size: int
@@ -1934,13 +2039,19 @@ def _display_name(path_str: str) -> str:
     return f"{p.parent.name}/{p.name}"
 
 
-def _duplicate_run_files(conn: duckdb.DuckDBPyConnection, paths: list[str]) -> dict[str, str]:
-    """``{path: message}`` for each file whose run id is already stored from a different file
-    (Y218 161), or appears in an earlier file of the same ``paths``.
+def _same_file_key(path: str | Path) -> str:
+    """A path as one comparable string: absolute, symlinks resolved, case per platform."""
+    return os.path.normcase(os.path.realpath(path))
 
-    A file that is the stored run's own file is not a duplicate (re-writing a run to the
-    same file is the supersede path). A stored file that is no longer on disk does not hold
-    the run id, so it does not make a duplicate.
+
+def _duplicate_run_files(conn: duckdb.DuckDBPyConnection, paths: list[str]) -> dict[str, str]:
+    """``{path: message}`` for each file whose run id is already stored from a different file,
+    or appears in an earlier file of the same ``paths``.
+
+    A file is never a duplicate of itself (paths are compared normalised): re-writing a run
+    to the same file is the supersede path. A stored file that is no longer on disk does not
+    hold the run id; its rows are deleted here, in the caller's transaction, so the new
+    file's rows never count the run twice.
     """
     if not paths:
         return {}
@@ -1957,8 +2068,12 @@ def _duplicate_run_files(conn: duckdb.DuckDBPyConnection, paths: list[str]) -> d
         for run_id, file_path in conn.execute(
             f"SELECT run_id, file_path FROM runs_materialized WHERE run_id IN ({marks})", part
         ).fetchall():
-            if file_path and os.path.exists(file_path):
+            if not file_path:
+                continue
+            if os.path.exists(file_path):
                 holders[str(run_id)] = str(file_path)
+            else:
+                _delete_file_rows(conn, str(file_path))
     out: dict[str, str] = {}
     first_in_batch: dict[str, str] = {}
     for filename, run_id in sorted(found):
@@ -1966,16 +2081,37 @@ def _duplicate_run_files(conn: duckdb.DuckDBPyConnection, paths: list[str]) -> d
         holder = holders.get(run_id)
         if holder is None:
             holder = first_in_batch.setdefault(run_id, filename)
-        if holder != filename:
+        if _same_file_key(holder) != _same_file_key(filename):
             out[filename] = (
                 f"run {run_id[:8]} is already stored from {_display_name(holder)}; "
-                "trying again will not help — remove or rename one copy"
+                "trying again will not help — remove one copy"
             )
     return out
 
 
+def _duplicate_run_files_of_batch(
+    conn: duckdb.DuckDBPyConnection, paths: list[str]
+) -> dict[str, str]:
+    """The duplicate check over a batch; when it fails (one bad file in the set), each file
+    is checked on its own so the good ones are still checked. A file whose own check fails
+    is left to the ingest, which classifies and records the failure."""
+    try:
+        return _duplicate_run_files(conn, paths)
+    except Exception as exc:  # noqa: BLE001 - a bad file in the set: isolate it per file
+        logger.warning(
+            "Duplicate run-id check over %d files failed (%s); checking per file", len(paths), exc
+        )
+    out: dict[str, str] = {}
+    for path in paths:
+        try:
+            out.update(_duplicate_run_files(conn, [path]))
+        except Exception as exc:  # noqa: BLE001 - the ingest records this file's failure
+            logger.warning("Duplicate run-id check of %s failed: %s", path, exc)
+    return out
+
+
 def _mark_duplicate(
-    conn: duckdb.DuckDBPyConnection, path_str: str, stat: os.stat_result, message: str
+    conn: duckdb.DuckDBPyConnection, path_str: str, stat: _Stamp, message: str
 ) -> None:
     """Record a duplicate run id as "not added"; never retried automatically."""
     logger.warning("Not adding %s: %s", path_str, message)
@@ -2014,7 +2150,7 @@ def _index_unified_parquet(conn: duckdb.DuckDBPyConnection, fkey: str) -> None:
 def _handle_ingest_failure(
     conn: duckdb.DuckDBPyConnection,
     path_str: str,
-    stat: os.stat_result | _FileStamp,
+    stat: _Stamp,
     exc: BaseException,
     *,
     retries: RetryQueue | None = None,
@@ -2050,7 +2186,7 @@ def _handle_ingest_failure(
 def _record_failure(
     conn: duckdb.DuckDBPyConnection,
     path_str: str,
-    stat: os.stat_result | _FileStamp,
+    stat: _Stamp,
     failure: RunFileFailure,
     exc: BaseException,
     *,
@@ -2061,7 +2197,7 @@ def _record_failure(
     _mark_ingested(
         conn,
         path_str,
-        stat,  # type: ignore[arg-type]
+        stat,
         "quarantined",
         failure.message,
         reason=failure.reason,
@@ -2150,11 +2286,7 @@ def _ingest_file_batch(
         report_schema_refusal(refusal, entry[0])
         _mark_ingested(conn, entry[0], entry[3], "quarantined", str(refusal), refusal=refusal)
     batch = kept
-    try:
-        duplicates = _duplicate_run_files(conn, [e[0] for e in batch])
-    except Exception as exc:  # noqa: BLE001 — a bad file in the set: the per-file fallback isolates it
-        logger.debug("Duplicate run-id check over the batch failed: %s", exc)
-        duplicates = {}
+    duplicates = _duplicate_run_files_of_batch(conn, [e[0] for e in batch])
     if duplicates:
         for entry in batch:
             if entry[0] in duplicates:
@@ -2839,6 +2971,11 @@ def daemon_run(runs_dir: Path) -> None:
             # but defensive). Evict directly.
             pool.evict(run_id)
 
+    awaiting = AwaitingIngest(
+        announce=lambda acc, run_id, path: _emit_run_materialized(acc, run_id, path),
+        mark_failed=lambda acc, run_id: _mark_unmaterializable(acc, run_id, "failed"),
+    )
+
     def _materialize_and_emit(
         run_id: str,
         outcome: str | None,
@@ -2942,11 +3079,14 @@ def daemon_run(runs_dir: Path) -> None:
                     return
             # One atomic transaction per run (R1), with a failure recorded in the ledger
             # under its real cause so the run is listed as "not added" right away, not
-            # after the next daemon start's sweep. A refused or queued run has no rows.
+            # after the next daemon start's sweep. A refused or queued run has no rows. A
+            # queued run stays live (in the overlay) until a retry adds it or gives up;
+            # ``awaiting`` then announces or closes it.
+            path_str = str(parquet_path)
+            awaiting.expect(path_str, acc, run_id)
             outcome = _ingest_run_file_atomic(conn, parquet_path, stat, retries=retries)
             if outcome is not IngestOutcome.ADDED:
-                logger.warning("Run %s was not added to the index: %s", run_id, outcome)
-                _mark_unmaterializable(acc, run_id, "failed")
+                awaiting.settle(path_str, outcome)
                 return
             if debug_211:
                 try:
@@ -2965,11 +3105,11 @@ def daemon_run(runs_dir: Path) -> None:
                 except Exception as exc:  # noqa: BLE001
                     logger.warning("[211] post-ingest count query failed: %s", exc)
 
-        # Emit RunMaterialized. The in-process subscriber (this daemon)
-        # will receive it via ``_on_event`` and evict the pool entry.
-        # Cross-process subscribers (retention, future audit) see it via
-        # the events-daemon watcher.
-        _emit_run_materialized(acc, run_id, str(parquet_path))
+        # Emit RunMaterialized (``awaiting`` announces an added run). The in-process
+        # subscriber (this daemon) will receive it via ``_on_event`` and evict the pool
+        # entry. Cross-process subscribers (retention, future audit) see it via the
+        # events-daemon watcher.
+        awaiting.settle(path_str, outcome)
 
     def _rehydrate_and_supersede(run_id: str) -> None:
         """A real ``run.ended`` arrived for a run already materialized as a
@@ -3232,34 +3372,30 @@ def daemon_run(runs_dir: Path) -> None:
                     attempts=int(recorded[0] or 0) if recorded else 0,
                 )
 
-    def _retry_loop() -> None:
-        """Drain the in-the-moment retry queue: a briefly unreadable run file gets another
-        attempt at its due time (about 10 over a minute) while other runs keep ingesting."""
-        while not stop_event.is_set():
-            stop_event.wait(0.25)
-            for entry in retries.pop_due():
-                with write_lock:
-                    try:
-                        stat: os.stat_result | _FileStamp = os.stat(entry.path)
-                    except OSError as exc:
-                        _handle_ingest_failure(
-                            conn,
-                            entry.path,
-                            _FileStamp(0.0, 0),
-                            exc,
-                            retries=retries,
-                            attempt=entry.attempt,
-                            recheck=entry.recheck,
-                        )
-                        continue
-                    _ingest_run_file_atomic(
-                        conn,
-                        Path(entry.path),
-                        stat,  # type: ignore[arg-type]
-                        retries=retries,
-                        attempt=entry.attempt,
-                        recheck=entry.recheck,
-                    )
+    def _retry_one(entry: RetryEntry) -> None:
+        with write_lock:
+            try:
+                stat: _Stamp = os.stat(entry.path)
+            except OSError as exc:
+                outcome = _handle_ingest_failure(
+                    conn,
+                    entry.path,
+                    _FileStamp(0.0, 0),
+                    exc,
+                    retries=retries,
+                    attempt=entry.attempt,
+                    recheck=entry.recheck,
+                )
+            else:
+                outcome = _ingest_run_file_atomic(
+                    conn,
+                    Path(entry.path),
+                    stat,
+                    retries=retries,
+                    attempt=entry.attempt,
+                    recheck=entry.recheck,
+                )
+        awaiting.settle(entry.path, outcome)
 
     server, port_file, *_ = start_flight_server_in_daemon(
         mgr=mgr,
@@ -3285,13 +3421,20 @@ def daemon_run(runs_dir: Path) -> None:
     ).start()
 
     # Start the events-attach and orphan-sweep threads.
-    threading.Thread(target=_retry_loop, daemon=True, name="runs-ingest-retry").start()
+    threading.Thread(
+        target=_drain_retries,
+        args=(stop_event, retries, _retry_one),
+        daemon=True,
+        name="runs-ingest-retry",
+    ).start()
     threading.Thread(target=_attach_loop, daemon=True, name="runs-events-attach").start()
     threading.Thread(target=_sweep_loop, daemon=True, name="runs-orphan-sweep").start()
     threading.Thread(target=_materialize_worker, daemon=True, name="runs-materialize").start()
     threading.Thread(target=_overlay_sync_loop, daemon=True, name="runs-overlay-sync").start()
 
-    mgr.monitor_refs()
+    # A queued retry is work no client holds a ref for: the daemon is not idle until the
+    # retries are done, so it does not shut down and drop them.
+    mgr.monitor_refs(busy=lambda: len(retries) > 0 or len(awaiting) > 0)
 
     # Shutdown
     stop_event.set()

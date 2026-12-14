@@ -19,11 +19,13 @@ from fastapi.testclient import TestClient
 
 from testerkit.api.app import create_api_router
 from testerkit.cli import main
+from testerkit.data._run_refusals import RefusalReason
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.refused_runs import (
     RefusedRunsReport,
     TryAddingAgainOutcome,
     TryAddingAgainResult,
+    TryAddingAgainRun,
     refused_runs_report,
     try_adding_refused_runs_again,
 )
@@ -111,7 +113,9 @@ def test_a_deleted_file_leaves_the_list_when_tried_again(damaged: Damaged) -> No
     result = try_adding_refused_runs_again()
 
     mine = [r for r in result.runs if r.uut_serial_number == damaged.serial]
-    assert [r.outcome for r in mine] == [TryAddingAgainOutcome.NO_LONGER_ON_DISK]
+    # Tests running in parallel share this index; another one's try-again may have cleared
+    # the entry first, in which case this call has nothing left to report for it.
+    assert [r.outcome for r in mine] in ([], [TryAddingAgainOutcome.NO_LONGER_ON_DISK])
     assert not _mine(refused_runs_report(), damaged)
 
 
@@ -129,7 +133,16 @@ def test_mcp_lists_refused_runs_exactly_as_http_does(client: TestClient, damaged
 
     mcp = _call_registered_tool("testerkit_runs", {"action": "refused"})
 
-    assert mcp == http
+    # Other tests share this data dir and may try runs again between the two calls, so
+    # compare this test's own run, without the time it was last tried.
+    def mine(report: dict) -> list[dict]:
+        return [
+            {k: v for k, v in r.items() if k != "last_attempt"}
+            for r in report["runs"]
+            if r["uut_serial_number"] == damaged.serial
+        ]
+
+    assert mine(mcp) == mine(http) and len(mine(http)) == 1
 
 
 def test_http_and_mcp_try_adding_again(client: TestClient, damaged: Damaged) -> None:
@@ -179,3 +192,54 @@ def test_runs_add_again_tries_again_and_says_what_happened(damaged: Damaged) -> 
     line = next(ln for ln in result.output.splitlines() if damaged.serial in ln)
     assert "still not shown" in line
     assert "added" in result.output.splitlines()[-1]
+
+
+def test_runs_add_again_names_the_cause_in_words_not_the_reason_code(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    result = TryAddingAgainResult(
+        still_not_added=1,
+        runs=[
+            TryAddingAgainRun(
+                uut_serial_number="SN-X",
+                file="d/f.parquet",
+                outcome=TryAddingAgainOutcome.STILL_NOT_ADDED,
+                reason=RefusalReason.NOT_STORED,
+                error="in use by another program: locked",
+            )
+        ],
+    )
+    monkeypatch.setattr(
+        "testerkit.data.refused_runs.try_adding_refused_runs_again", lambda **_kw: result
+    )
+
+    out = CliRunner().invoke(main, ["runs", "add-again"]).output
+
+    line = next(ln for ln in out.splitlines() if "SN-X" in ln)
+    assert line.endswith("still not shown: in use by another program: locked")
+    assert "not_stored" not in out and "`" not in out
+
+
+@pytest.mark.parametrize("option", [["--limit", "5"], ["--since", "7d"], ["--until", "1d"]])
+def test_runs_refused_rejects_the_options_it_does_not_honour(option: list[str]) -> None:
+    result = CliRunner().invoke(main, ["runs", "--refused", *option])
+
+    assert result.exit_code != 0
+    assert f"{option[0]} does not apply" in result.output
+
+
+def test_runs_add_again_uses_the_data_dir_given_to_runs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[str] = []
+
+    def fake(*, data_dir: Path | str | None = None) -> TryAddingAgainResult:
+        seen.append(str(data_dir))
+        return TryAddingAgainResult()
+
+    monkeypatch.setattr("testerkit.data.refused_runs.try_adding_refused_runs_again", fake)
+
+    result = CliRunner().invoke(main, ["runs", "--data-dir", str(tmp_path), "add-again"])
+
+    assert result.exit_code == 0, result.output
+    assert seen == [str(tmp_path.resolve())] or seen == [str(tmp_path)]

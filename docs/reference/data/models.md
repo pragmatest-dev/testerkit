@@ -2053,7 +2053,7 @@ One row from the ``runs`` table — denormalized run-level summary.
 
 #### `RefusedRunFiles`
 
-Run files the index refused, counted by reason (Y157, Y218 158).
+Run files the index refused, counted by reason.
 
 | Field | Type | Default |
 |---|---|---|
@@ -2066,7 +2066,7 @@ Run files the index refused, counted by reason (Y157, Y218 158).
 
 #### `RefusedRun`
 
-One run the index refused, as recorded at refusal (Y218 162).
+One run the index refused, as recorded at refusal.
 
 | Field | Type | Default |
 |---|---|---|
@@ -2080,7 +2080,6 @@ One run the index refused, as recorded at refusal (Y218 162).
 | `refused_version` | `str \| None` | `None` |
 | `last_attempt` | `datetime \| None` | `None` |
 | `file` | `str` | *required* |
-| `file_path` | `str` | `''` |
 
 ### Query API row records (steps) — `testerkit.analysis.steps_query`
 

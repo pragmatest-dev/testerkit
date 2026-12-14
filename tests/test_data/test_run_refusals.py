@@ -75,15 +75,68 @@ def test_missing_file_is_vanished_not_recorded() -> None:
     assert classify_failure(_win_error(2)).kind is FailureKind.VANISHED
 
 
-def test_duckdb_io_error_for_a_present_file_is_unavailable_and_for_a_missing_one_vanished(
-    tmp_path: Path,
-) -> None:
-    here = tmp_path / "here.parquet"
-    here.write_bytes(b"x")
+def _good_parquet(tmp_path: Path, name: str = "good.parquet") -> Path:
+    path = tmp_path / name
+    pq.write_table(pa.table({"a": list(range(1000))}), path)
+    return path
+
+
+def _damaged_row_groups(tmp_path: Path) -> Path:
+    """A file whose footer opens but whose row-group bytes are garbage."""
+    src = tmp_path / "src.parquet"
+    pq.write_table(pa.table({"b": [str(i) * 5 for i in range(50000)]}), src, row_group_size=10000)
+    raw = bytearray(src.read_bytes())
+    for i in range(1000, 1400):
+        raw[i] = 0xFF
+    path = tmp_path / "damaged.parquet"
+    path.write_bytes(bytes(raw))
+    return path
+
+
+def test_duckdb_io_error_for_a_missing_file_is_vanished(tmp_path: Path) -> None:
     exc = duckdb.IOException("could not read")
 
-    assert classify_failure(exc, here).kind is FailureKind.UNAVAILABLE
     assert classify_failure(exc, tmp_path / "gone.parquet").kind is FailureKind.VANISHED
+
+
+def test_duckdb_io_error_naming_a_readable_file_is_unavailable_and_retried(tmp_path: Path) -> None:
+    here = _good_parquet(tmp_path)
+    exc = duckdb.IOException(f'IO Error: Could not read from file "{here}"')
+
+    failure = classify_failure(exc, here)
+
+    assert failure.kind is FailureKind.UNAVAILABLE
+    assert failure.in_moment_retry and failure.auto_retry
+
+
+def test_a_file_with_damaged_row_groups_is_damaged_whichever_duckdb_error_names_it(
+    tmp_path: Path,
+) -> None:
+    path = _damaged_row_groups(tmp_path)
+
+    for exc in (
+        duckdb.IOException(f'IO Error: Could not read from file "{path}"'),
+        duckdb.InvalidInputException(f'Failed to read file "{path}": Snappy decompression failure'),
+    ):
+        failure = classify_failure(exc, path)
+
+        assert failure.kind is FailureKind.DAMAGED
+        assert failure.reason is RefusalReason.UNREADABLE
+        assert not failure.in_moment_retry and not failure.auto_retry
+
+
+def test_a_failure_writing_the_index_is_not_filed_as_the_files_fault(tmp_path: Path) -> None:
+    here = _good_parquet(tmp_path)
+    exc = duckdb.IOException(
+        'IO Error: Could not write file "/data/runs/_index.abc.duckdb.wal": No space left on device'
+    )
+
+    failure = classify_failure(exc, here)
+
+    assert failure.kind is FailureKind.STORE_FAULT
+    assert failure.reason is RefusalReason.NOT_STORED
+    assert "file unavailable" not in failure.message and "damaged" not in failure.message
+    assert not failure.in_moment_retry and not failure.auto_retry
 
 
 def test_a_store_fault_is_recorded_once_and_never_retried() -> None:

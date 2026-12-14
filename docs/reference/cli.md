@@ -610,7 +610,17 @@ Show a profile as written (authoring syntax).
 
 ### `testerkit runs` (group)
 
-List recent test runs (``add-again`` tries refused runs again).
+List recent test runs; the add-again command tries refused runs again.
+
+| Argument / option | Type | Description |
+|---|---|---|
+| `--data-dir` | `text` | Results directory |
+| `--limit` | `integer` | Number of runs to show  *(default: `20`)* |
+| `--since` | `text` | Show runs started at or after this time.  Accepts a relative duration (e.g. '7d', '4h', '30m') or an absolute ISO date/datetime (e.g. '2024-01-01', '2024-01-01T08:00:00', '2024-01-01T08:00:00+05:00').  Bare values are interpreted as local time unless --utc is set. |
+| `--until` | `text` | Show runs started at or before this time.  Same format as --since. |
+| `--utc` | `flag` | Display timestamps in UTC (trailing Z) and interpret bare --since/--until values as UTC.  Also enabled by setting TESTERKIT_UTC=1 in the environment. |
+| `--refused` | `flag` | List the runs the index could not show (older or newer format, damaged, not added) with the reason each was refused. Cannot be combined with --limit, --since or --until. |
+| `--json` | `flag` | Output as JSON |
 
 #### `testerkit runs add-again`
 
