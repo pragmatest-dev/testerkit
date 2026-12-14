@@ -267,7 +267,7 @@ def _many(cur: duckdb.DuckDBPyConnection, sql: str, rows: list[list[Any]]) -> No
 
 def _maintain_derived_state(cur: duckdb.DuckDBPyConnection, table: pa.Table) -> None:
     """Fold one inserted batch into ``open_sessions`` / ``sealed_sessions`` /
-    ``unmaterialized_runs``. Cost follows the batch, never the history."""
+    ``unmaterialized_runs`` / ``open_dialogs``. Cost follows the batch, never the history."""
     if table.num_rows == 0:
         return
     ets = table.column("event_type")
@@ -339,6 +339,66 @@ def _maintain_derived_state(cur: duckdb.DuckDBPyConnection, table: pa.Table) -> 
         )
     if materialized:
         _many(cur, "DELETE FROM unmaterialized_runs WHERE run_id = ?", [[r] for r in materialized])
+
+    _maintain_open_dialogs(cur, table)
+
+
+def _maintain_open_dialogs(cur: duckdb.DuckDBPyConnection, table: pa.Table) -> None:
+    """Fold one batch into ``open_dialogs``: add each ``dialog.opened`` that is not already
+    answered or ended (judged against the whole log, so an out-of-order arrival is still
+    right), then drop the dialogs this batch answers or whose run / session it ends."""
+    ets = table.column("event_type")
+
+    def _rows(event_type: str, *cols: str) -> list[tuple[Any, ...]]:
+        sel = table.filter(pc.equal(ets, event_type)).select(list(cols))  # type: ignore[attr-defined]  # pyarrow.compute stubs omit these
+        return list(zip(*(sel.column(c).to_pylist() for c in cols), strict=True))
+
+    opened = _rows("dialog.opened", "id", "dialog_id", "session_id", "run_id")
+    if opened:
+        dialog_ids = [d for _, d, _, _ in opened if d]
+        run_ids = [r for _, _, _, r in opened if r]
+        session_ids = [s for _, _, s, _ in opened if s]
+        answered = _members(
+            cur,
+            "SELECT dialog_id FROM events WHERE event_type = 'dialog.responded' "
+            "AND dialog_id IN ({ph})",
+            dialog_ids,
+        )
+        run_ended = _members(
+            cur,
+            "SELECT run_id FROM events WHERE event_type = 'run.ended' AND run_id IN ({ph})",
+            run_ids,
+        )
+        session_ended = _members(
+            cur,
+            "SELECT session_id FROM events WHERE event_type = 'session.ended' "
+            "AND session_id IN ({ph})",
+            session_ids,
+        )
+        _many(
+            cur,
+            "INSERT INTO open_dialogs VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING",
+            [
+                [i, d, s, r]
+                for i, d, s, r in opened
+                if d not in answered and r not in run_ended and s not in session_ended
+            ],
+        )
+    _many(
+        cur,
+        "DELETE FROM open_dialogs WHERE dialog_id = ?",
+        [[d] for (d,) in _rows("dialog.responded", "dialog_id") if d],
+    )
+    _many(
+        cur,
+        "DELETE FROM open_dialogs WHERE run_id = ?",
+        [[r] for (r,) in _rows("run.ended", "run_id") if r],
+    )
+    _many(
+        cur,
+        "DELETE FROM open_dialogs WHERE session_id = ?",
+        [[x] for (x,) in _rows("session.ended", "session_id") if x],
+    )
 
 
 def _apply_batch(cur: duckdb.DuckDBPyConnection, table: pa.Table) -> int:
@@ -471,6 +531,11 @@ def _stamp_index_meta(conn: duckdb.DuckDBPyConnection) -> None:
     )
 
 
+# New events indexes use DuckDB's newer storage format so the ``json`` column can be
+# zstd-compressed (``_ensure_schema``); the older format ignores the column option.
+_INDEX_CONFIG: dict[str, Any] = {"storage_compatibility_version": "v1.2.0"}
+
+
 def _open_index(index_path: Path) -> tuple[duckdb.DuckDBPyConnection, bool]:
     """Open the content-addressed derived index at *index_path* (named
     ``_index.<fp>.duckdb`` by the caller, see :func:`_index_epoch.index_file_name`)
@@ -490,6 +555,7 @@ def _open_index(index_path: Path) -> tuple[duckdb.DuckDBPyConnection, bool]:
         ensure_schema=_ensure_schema,
         stamp_meta=_stamp_index_meta,
         index_file_is_the_cause=_index_epoch.index_file_is_the_cause,
+        extra_config=_INDEX_CONFIG,
     )
 
 
@@ -513,7 +579,7 @@ def _ensure_schema(conn: duckdb.DuckDBPyConnection) -> None:
             run_id VARCHAR,
             writer_key VARCHAR,
             event_offset BIGINT,
-            json VARCHAR
+            json VARCHAR USING COMPRESSION zstd
         )
     """)
     for col, sql_type in _EVENTS_COLUMNS:
@@ -556,26 +622,16 @@ def _ensure_schema(conn: duckdb.DuckDBPyConnection) -> None:
     """)
     conn.execute("CREATE TABLE IF NOT EXISTS sealed_sessions (session_id VARCHAR PRIMARY KEY)")
     conn.execute("CREATE TABLE IF NOT EXISTS unmaterialized_runs (run_id VARCHAR PRIMARY KEY)")
-    for index_sql in (
-        "CREATE INDEX IF NOT EXISTS idx_events_received_at ON events(received_at)",
-        "CREATE INDEX IF NOT EXISTS idx_events_number ON events(event_number)",
-        "CREATE INDEX IF NOT EXISTS idx_events_event_type ON events(event_type)",
-        "CREATE INDEX IF NOT EXISTS idx_events_session_id ON events(session_id)",
-        "CREATE INDEX IF NOT EXISTS idx_events_run_id ON events(run_id)",
-        # Typed-payload-column indexes. Cover the high-traffic filters
-        # (operator pages, role-scoped queries, pass/fail dashboards).
-        # Low-cardinality enums (reason, format, dialog_type,
-        # response_type) skip the index — DuckDB columnar scans are
-        # cheap on them.
-        "CREATE INDEX IF NOT EXISTS idx_events_channel_id ON events(channel_id)",
-        "CREATE INDEX IF NOT EXISTS idx_events_outcome ON events(outcome)",
-        "CREATE INDEX IF NOT EXISTS idx_events_uut_serial_number ON events(uut_serial_number)",
-        "CREATE INDEX IF NOT EXISTS idx_events_role ON events(role)",
-        "CREATE INDEX IF NOT EXISTS idx_events_instrument_role ON events(instrument_role)",
-        "CREATE INDEX IF NOT EXISTS idx_events_step_name ON events(step_name)",
-        "CREATE INDEX IF NOT EXISTS idx_events_measurement_name ON events(measurement_name)",
-    ):
-        conn.execute(index_sql)
+    #   open_dialogs        — a dialog.opened with no dialog.responded, whose run and
+    #                         session have not ended. ``id`` is the opened event's id.
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS open_dialogs (
+            id VARCHAR PRIMARY KEY,
+            dialog_id VARCHAR,
+            session_id VARCHAR,
+            run_id VARCHAR
+        )
+    """)
 
 
 # Columns that should exist on ``events`` regardless of when the

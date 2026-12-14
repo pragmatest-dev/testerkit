@@ -21,6 +21,12 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
   `try_adding_again` actions of `testerkit_runs`. Trying again only re-reads files; it never
   deletes one.
 
+- The events index is smaller: new indexes store the event payload zstd-compressed in DuckDB's
+  newer storage format, keep only the primary key (the 12 secondary indexes are gone), and answer
+  open questions from a small table kept up at write time. Event reads return the same results;
+  existing benches build one fresh events index on the next start (6.9 to 1.28 GiB on a 5M-event
+  corpus).
+
 ### Fixed
 
 - A run file the index cannot add is now recorded with its real cause and which run it is,
