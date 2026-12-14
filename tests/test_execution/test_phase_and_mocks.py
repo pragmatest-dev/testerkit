@@ -52,6 +52,42 @@ class TestResolveTestPhase:
         assert decision.reasons == ["mock instruments are on", "the working tree is not committed"]
 
 
+class TestInlineMocksDemote:
+    def test_inline_mocks_demote_with_their_reason(self) -> None:
+        with patch("testerkit.execution._git.is_git_clean", return_value=True):
+            decision = decide_test_phase("production", inline_mocks=True)
+        assert (decision.phase, decision.reasons) == ("development", ["inline mocks"])
+
+    def test_no_inline_mocks_no_demotion(self) -> None:
+        with patch("testerkit.execution._git.is_git_clean", return_value=True):
+            assert decide_test_phase("production", inline_mocks=False).phase == "production"
+
+    @pytest.mark.parametrize(
+        ("body", "is_profile"),
+        [
+            ({"mocks": [{"target": "a.b"}], "steps": []}, False),
+            ({"steps": [{"name": "s", "test": "t.py::t", "mocks": [{"target": "a.b"}]}]}, False),
+            ({"steps": {"s": {"mocks": [{"target": "a.b"}]}}}, True),
+        ],
+    )
+    def test_the_plugin_stamps_it_from_the_inline_file(
+        self, body: dict, is_profile: bool, tmp_path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from testerkit.execution.inline import INLINE_PROFILE_ENV, INLINE_SEQUENCE_ENV
+        from testerkit.pytest_plugin.helpers import current_phase_decision
+        from testerkit.store import dump_yaml
+
+        path = tmp_path / "inline.yaml"
+        path.write_text(dump_yaml(body))
+        monkeypatch.setenv(INLINE_PROFILE_ENV if is_profile else INLINE_SEQUENCE_ENV, str(path))
+        monkeypatch.delenv("TESTERKIT_AUTO_CONFIRM", raising=False)
+        monkeypatch.delenv("TESTERKIT_TEST_PHASE", raising=False)
+        config = cast("pytest.Config", _PhaseConfig())
+        with patch("testerkit.execution._git.is_git_clean", return_value=True):
+            decision = current_phase_decision(config)
+        assert (decision.phase, decision.reasons) == ("development", ["inline mocks"])
+
+
 class _PhaseConfig:
     """Config stand-in for ``current_test_phase``: a stash and ``--test-phase production``."""
 

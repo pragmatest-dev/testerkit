@@ -100,6 +100,58 @@ class TestRequest:
             _request(inline_profile={}, **named)
 
 
+MARKS_BODIES = [
+    ("inline_sequence", {"marks": [{"skipif": "1 == 1"}], **SEQUENCE}, "inline_sequence.marks"),
+    (
+        "inline_sequence",
+        {"steps": [{"name": "a", "test": "t.py::t", "marks": [{"xfail": "True"}]}]},
+        "inline_sequence.steps.0.marks",
+    ),
+    ("inline_profile", {"steps": {"first": {"marks": [{"slow": None}]}}}, "steps.first.marks"),
+]
+
+
+class TestInlineMarksRefused:
+    @pytest.mark.parametrize(("key", "body", "field"), MARKS_BODIES)
+    def test_a_marks_key_is_a_validation_error_naming_it(
+        self, key: str, body: dict[str, Any], field: str
+    ) -> None:
+        with pytest.raises(ValidationError, match="not accepted in inline bodies") as info:
+            _request(**{key: body})
+        assert field in str(info.value) and "sequence or profile as a file" in str(info.value)
+
+    def test_the_http_route_answers_422(self, tmp_path: Path) -> None:
+        from fastapi.testclient import TestClient
+
+        from testerkit.api.app import create_app
+
+        response = TestClient(create_app()).post(
+            "/api/runs", json={"inline_sequence": {"marks": [{"skipif": "1"}], **SEQUENCE}}
+        )
+        assert response.status_code == 422
+        assert "not accepted in inline bodies" in response.text
+
+    def test_a_committed_file_with_marks_still_loads(self, tmp_path: Path) -> None:
+        path = tmp_path / "s.yaml"
+        path.write_text("marks: [{skipif: 'False'}]\nsteps: []\n")
+        assert load_sequence(path).marks == [{"skipif": "False"}]
+
+    @pytest.mark.parametrize(("key", "body", "field"), MARKS_BODIES)
+    def test_the_plugin_refuses_a_hand_set_variable_too(
+        self, key: str, body: dict[str, Any], field: str, tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:  # fmt: skip
+        from testerkit.execution.inline import INLINE_PROFILE_ENV as P
+        from testerkit.execution.inline import load_inline_bodies
+        from testerkit.store import dump_yaml
+
+        path = tmp_path / "inline.yaml"
+        path.write_text(dump_yaml(body))
+        monkeypatch.setenv(INLINE_SEQUENCE_ENV if key == "inline_sequence" else P, str(path))
+        with pytest.raises(ConfigError, match="not accepted in inline bodies"):
+            load_inline_bodies()
+
+
 class TestCarriage:
     def test_the_bodies_ride_as_run_scoped_files_and_the_project_stays_clean(
         self, tmp_path: Path, launched: list[dict[str, Any]]
@@ -176,6 +228,21 @@ class TestAgentChecks:
         (project / "profiles" / "bench.yaml").write_text("auto_confirm: true\n")
         _start(project, started_by="agent", inline_profile={})
         assert launched
+
+
+class TestInlineMocksKeepE5:
+    def test_inline_mocks_on_real_instruments_still_refuse_agent_auto_confirm(
+        self, tmp_path: Path, launched: list[dict[str, Any]]
+    ) -> None:
+        body = {"steps": [{"name": "a", "test": "t.py::t", "mocks": [{"target": "x.y"}]}]}
+        with pytest.raises(ConfigError, match="profile's `auto_confirm`"):
+            _start(
+                _bare_project(tmp_path),
+                started_by="agent",
+                inline_sequence=body,
+                inline_profile={"auto_confirm": True},
+            )
+        assert launched == []
 
 
 def test_the_run_tool_takes_both_bodies_and_says_so() -> None:

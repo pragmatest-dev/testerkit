@@ -34,7 +34,11 @@ from testerkit.execution._state import (
     get_current_site_index,
     get_current_site_name,
 )
-from testerkit.execution.inline import inline_sequence_path
+from testerkit.execution.inline import (
+    inline_has_mocks,
+    inline_sequence_path,
+    load_inline_bodies,
+)
 from testerkit.execution.profiles import (
     decide_test_phase,
     load_project_defaults,
@@ -1021,6 +1025,7 @@ def current_phase_decision(config: pytest.Config) -> PhaseDecision:
         requested_test_phase(config),
         mocks_active=mocks_active(config),
         auto_confirm=auto_confirm_active(),
+        inline_mocks=inline_has_mocks(*load_inline_bodies()),
     )
     if stash is not None:
         stash[_TEST_PHASE_KEY] = decision

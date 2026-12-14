@@ -16,7 +16,7 @@ from testerkit.config_errors import ConfigError
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.models.project import ProfileConfig
 from testerkit.models.sequence import CallStep, SequenceConfig
-from testerkit.store import dump_yaml
+from testerkit.store import dump_yaml, load_profile, load_sequence
 
 #: The name an inline sequence and an inline profile run under (their file's stem).
 INLINE_NAME = "inline"
@@ -49,6 +49,59 @@ def check_inline_sequence(sequence: SequenceConfig) -> None:
                 fix="write the called steps into the inline sequence, or save the sequence "
                 "and run it by name",
             )
+
+
+def check_inline_marks(
+    sequence: SequenceConfig | None = None, profile: ProfileConfig | None = None
+) -> None:
+    """Refuse ``marks:`` anywhere in an inline body (for now): pytest evaluates a string
+    ``skipif`` / ``xfail`` condition, so a mark in a body nobody committed would run its text.
+
+    Raises:
+        ConfigError: a ``marks:`` key is set at the sequence's top level, on a step, or on a
+            profile step.
+    """
+    places: list[tuple[str, object]] = []
+    if sequence is not None:
+        places.append(("inline_sequence", sequence))
+        places += [(f"inline_sequence.steps.{i}", s) for i, s in enumerate(sequence.steps)]
+    if profile is not None:
+        places += [(f"inline_profile.steps.{k}", s) for k, s in profile.steps.items()]
+    for field, place in places:
+        if getattr(place, "marks", None):
+            raise ConfigError(
+                field=f"{field}.marks",
+                problem="`marks:` is not accepted in inline bodies for now",
+                fix="remove `marks:` from the inline body, or save the sequence or profile "
+                "as a file and run it by name",
+            )
+
+
+def inline_has_mocks(
+    sequence: SequenceConfig | None = None, profile: ProfileConfig | None = None
+) -> bool:
+    """Whether an inline body carries ``mocks:`` (sequence top level, a step, a profile step)."""
+    owners: list[object] = []
+    if sequence is not None:
+        owners += [sequence, *sequence.steps]
+    if profile is not None:
+        owners += list(profile.steps.values())
+    return any(getattr(owner, "mocks", None) for owner in owners)
+
+
+def load_inline_bodies() -> tuple[SequenceConfig | None, ProfileConfig | None]:
+    """The inline bodies this process was launched with, read from their run-scoped files and
+    checked for ``marks:`` again, so a hand-set environment variable cannot bypass the launch's
+    check.
+
+    Raises:
+        ConfigError: a body carries ``marks:``.
+    """
+    sequence_path, profile_path = inline_sequence_path(), inline_profile_path()
+    sequence = load_sequence(sequence_path) if sequence_path else None
+    profile = load_profile(profile_path) if profile_path else None
+    check_inline_marks(sequence, profile)
+    return sequence, profile
 
 
 def _write(path: Path, model: SequenceConfig | ProfileConfig) -> str:
