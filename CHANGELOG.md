@@ -10,6 +10,11 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ## [Unreleased]
 
+### Added
+
+- `testerkit_run`, `POST /api/runs` and `LaunchRequest` take `keyword` (pytest `-k`, one argument) and a list `test_path` (each item refused if it starts with `-`).
+- A launch naming a station whose `hostname:` is not this machine is refused with a clear reason before it starts.
+
 ### Changed
 
 - **Breaking:** the MCP `testerkit_run` tool requires `mock_instruments`; a caller that omits it is refused. The HTTP `POST /api/runs` body keeps it optional.

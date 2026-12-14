@@ -1340,7 +1340,8 @@ Request to launch a test run.
 | `fixture_definition` | `str \| None` | `None` |
 | `fixture_serial_number` | `str \| None` | `None` |
 | `site` | `str \| None` | `None` |
-| `test_path` | `str \| None` | `None` |
+| `test_path` | `str \| list[str] \| None` | `None` |
+| `keyword` | `str \| None` | `None` |
 | `sequence` | `str \| None` | `None` |
 | `no_sequence` | `bool` | `False` |
 | `test_profile` | `str \| None` | `None` |

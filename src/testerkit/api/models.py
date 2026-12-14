@@ -25,7 +25,9 @@ class LaunchRequest(BaseModel):
     fixture_definition: str | None = None  # --fixture
     fixture_serial_number: str | None = None  # --fixture-serial
     site: str | None = None  # index or name; --site
-    test_path: str | None = None  # pytest target — directory or node-id list; none = no path
+    # pytest target(s): a directory, file or node id, or a list of them; none = no path
+    test_path: str | list[str] | None = None
+    keyword: str | None = None  # pytest -k expression, one argument
     sequence: str | None = None  # --sequence (none = default_sequence)
     no_sequence: bool = False  # --no-sequence
     test_profile: str | None = None  # --test-profile

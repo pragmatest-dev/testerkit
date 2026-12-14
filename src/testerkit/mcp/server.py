@@ -469,7 +469,8 @@ def create_mcp_server() -> FastMCP:
         fixture_definition: str | None = None,
         fixture_serial_number: str | None = None,
         site: str | None = None,
-        test_path: str | None = None,
+        test_path: str | list[str] | None = None,
+        keyword: str | None = None,
         sequence: str | None = None,
         no_sequence: bool = False,
         test_profile: str | None = None,
@@ -505,7 +506,9 @@ def create_mcp_server() -> FastMCP:
             fixture_definition: Fixture id (`--fixture`)
             fixture_serial_number: Fixture serial number (`--fixture-serial`)
             site: Site index or name (`--site`)
-            test_path: pytest target, a directory or node ids; none = no path
+            test_path: pytest target (a directory, file or node id) or a list of them;
+                none = no path
+            keyword: pytest `-k` expression, passed as one argument
             sequence: Sequence id from `sequences/<id>.yaml` (`--sequence`); none = the
                 project's `default_sequence`
             no_sequence: Run without a sequence (`--no-sequence`)
@@ -535,6 +538,7 @@ def create_mcp_server() -> FastMCP:
             "fixture_serial_number": fixture_serial_number,
             "site": site,
             "test_path": test_path,
+            "keyword": keyword,
             "sequence": sequence,
             "no_sequence": no_sequence,
             "test_profile": test_profile,

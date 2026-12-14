@@ -4,6 +4,7 @@ import asyncio
 import logging
 import os
 import shlex
+import socket
 import time
 import uuid
 from collections.abc import AsyncIterator
@@ -30,7 +31,7 @@ from testerkit.models.data_options import resolve_orphan_timeout
 from testerkit.models.names_and_units import find_project_root
 from testerkit.models.project import ProjectConfig
 from testerkit.prompts.core import TESTERKIT_AUTO_CONFIRM, auto_confirm_active
-from testerkit.store import load_project_config
+from testerkit.store import get_station, load_project_config, load_station, same_hostname
 
 logger = logging.getLogger(__name__)
 
@@ -65,17 +66,57 @@ def _check_inputs(request: LaunchRequest, project: ProjectConfig) -> None:
             )
 
 
+def _test_targets(request: LaunchRequest) -> list[str]:
+    """The pytest targets of the request: its ``test_path`` as a list (none = empty)."""
+    if not request.test_path:
+        return []
+    if isinstance(request.test_path, str):
+        return [request.test_path]
+    return request.test_path
+
+
 def _check_test_path(request: LaunchRequest) -> None:
-    """Refuse a ``test_path`` that pytest would read as an option.
+    """Refuse a ``test_path`` item that pytest would read as an option.
 
     Raises:
-        ConfigError: the target starts with ``-``.
+        ConfigError: a target starts with ``-``.
     """
-    if request.test_path and request.test_path.startswith("-"):
+    for target in _test_targets(request):
+        if target.startswith("-"):
+            raise ConfigError(
+                field="test_path",
+                problem=f"{target!r} starts with '-' and would be read as a pytest option",
+                fix="give a test folder, file or node id; options are set by the launch's "
+                "own fields",
+            )
+
+
+def _check_station_host(request: LaunchRequest, project_root: Path) -> None:
+    """Refuse a launch on a station whose configured ``hostname:`` is not this machine (E3).
+
+    A station that names no host, or no station named, is not checked.
+
+    Raises:
+        ConfigError: the station's ``hostname:`` differs from this machine's host name.
+    """
+    # TODO(E3): `live_url` on the launch result and the run-in-flight refusal wait for
+    # owner rulings; they are not built.
+    ref = request.station_definition
+    if not ref:
+        return
+    path = Path(ref)
+    if not path.is_absolute():
+        path = project_root / path
+    station = load_station(path) if path.is_file() else get_station(ref, project_root=project_root)
+    host = socket.gethostname()
+    if station and station.hostname and not same_hostname(station.hostname, host):
         raise ConfigError(
-            field="test_path",
-            problem=f"{request.test_path!r} starts with '-' and would be read as a pytest option",
-            fix="give a test folder, file or node id; options are set by the launch's own fields",
+            field="station_definition",
+            problem=(
+                f"station {ref!r} is configured for host {station.hostname!r}, "
+                f"this machine is {host!r}"
+            ),
+            fix="launch on that machine, or remove or correct `hostname:` in the station file",
         )
 
 
@@ -237,6 +278,7 @@ class TestRunner:
         run_id = str(uuid.uuid4())
         project = load_project_config(project_root)
         _check_test_path(request)
+        _check_station_host(request, project_root)
         _check_inputs(request, project)
         _check_agent_launch(request, project, project_root)
         run_info = RunInfo(
@@ -273,7 +315,7 @@ class TestRunner:
 
         # pytest discovers tests in the requested path / node-id list. With no path, a run
         # follows the project's ``default_sequence`` (or ``--sequence``) like the CLI does.
-        test_targets = [req.test_path] if req.test_path else []
+        test_targets = _test_targets(req)
 
         # Use uv run to ensure pytest (dev dependency) is available
         cmd = [
@@ -310,6 +352,8 @@ class TestRunner:
             "--operator": req.operator_id,
         }
         cmd.extend(f"{flag}={value}" for flag, value in values.items() if value)
+        if req.keyword:
+            cmd.append(f"-k{req.keyword}")  # one token: an expression never reads as an option
         # A required input given here is not asked: it is the value of its own flag.
         cmd.extend(
             f"{required_input_key_to_cli_flag(key)}={value}"
