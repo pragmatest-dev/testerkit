@@ -402,9 +402,10 @@ testerkit data promote
 
 This:
 
-- Walks your project-local `data/runs/runs/*/*.parquet`
+- Walks your project-local `data/` folder: runs, events, channels and files
 - **Skips** runs that match starter sentinels (`part_definition: example_part`, `station_definition: starter`, etc.) — the throwaway scaffolding you ran while learning
-- Copies the rest into the global store (`~/.local/share/testerkit/data/` on Linux; platformdirs equivalents on Mac/Windows)
+- **Skips** channel, file and event data that only those starter runs reference
+- Copies the rest into the global store, including data no run references (`~/.local/share/testerkit/data/` on Linux; platformdirs equivalents on Mac/Windows)
 - Removes the `data_dir:` override from your `testerkit.yaml` so future runs go straight to the global store
 
 Add `--dry-run` to preview without writing. Add `--include-starter` to bring the scaffolding runs along too if you happened to capture something worth keeping.

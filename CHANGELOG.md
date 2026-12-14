@@ -66,6 +66,19 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
   `--limit`, `--since` and `--until`, and `testerkit runs --data-dir X add-again` uses X.
 - The runs index now records a refused run's identity (run id, start time, serial, project,
   station) at refusal, so this release rebuilds the runs index once.
+- **Breaking:** `testerkit data index build --rebuild` now requires `--store
+  runs|events|channels|files|all` to say which current index to discard; without it the command
+  lists the choices with the number of files each would rebuild from.
+- **Breaking:** `testerkit data prune` now requires `--type` (`channels`, `files`, `events`, `runs`,
+  repeatable, or `all`); it used to default to channels, files and events.
+- `testerkit data index list`, `rm` and `prune`, the older-index hint after `testerkit setup`, and
+  `testerkit data reindex` now cover the channels and files indexes as well as runs and events.
+  The current index of a store is never removed by `prune`.
+- **Breaking:** `testerkit data promote` carries all of the project's data in all four stores
+  (runs, events, channels, files); `--with-events` is removed because events are always carried.
+  It still skips starter runs and the channel, file and event data only they reference, and it now
+  also carries data no run references. A run refused for an older schema is not promoted, but
+  the data it references is carried.
 
 - `/uuts` pages its rows (newest-tested first, 50 a page, like Results) instead of loading
   every UUT ever seen, so it opens fast on a long history.

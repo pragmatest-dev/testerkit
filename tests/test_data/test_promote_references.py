@@ -1,8 +1,8 @@
-"""`testerkit data promote` carries a run's referenced data — no dangling refs.
+"""`testerkit data promote` carries all four stores, minus data only starter runs reference.
 
-Promotion is the *fine* portability grain: a run + the channel slices and files
-it references (reachability via the run's own ``out_*`` columns), not the whole
-``data_dir``. Unreferenced data is left behind.
+Promotion carries the project's data in all four stores: every run except the
+starter (learning) runs, and every channel slice, file and event log except the
+ones only a skipped run references. Data no run references is carried.
 """
 
 from __future__ import annotations
@@ -12,7 +12,7 @@ from pathlib import Path
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from testerkit.cli import _copy_run_references
+from testerkit.cli.data_cmd import _plan_data_copy, _run_refs
 from testerkit.data.backends.parquet import extract_refs
 
 _SID = "abcdef1234567890"  # session_id; short = abcdef12
@@ -56,32 +56,76 @@ def test_extract_parquet_refs_finds_both_schemes(tmp_path: Path) -> None:
     assert files == {f"{_DATE}/{_SID}/capture.bin"}
 
 
-def test_copy_run_references_carries_referenced_data(tmp_path: Path) -> None:
+def _add_orphans(src: Path) -> None:
+    """Data no run references: a channel segment, a file, and an events log."""
+    (src / "channels" / _DATE / "scope.ch9_99999999.arrow").write_bytes(b"other")
+    orphan = src / "files" / _DATE / "99999999-aaaa" / "orphan.bin"
+    orphan.parent.mkdir(parents=True)
+    orphan.write_bytes(b"x")
+    ev = src / "events" / _DATE
+    ev.mkdir(parents=True)
+    (ev / "99999999-aaaa-bbbb-cccc-dddddddddddd-123.arrow").write_bytes(b"ev")
+
+
+def _copied(plan: list) -> set[str]:
+    return {c.src.name for c in plan}
+
+
+def test_promote_carries_data_no_run_references(tmp_path: Path) -> None:
     src, parquet = _build_src(tmp_path)
-    dst = tmp_path / "dst"
+    _add_orphans(src)
+    plan = _plan_data_copy(src, tmp_path / "dst", skipped=[], kept=[_run_refs(parquet)])
+    assert _copied(plan) == {
+        f"scope.ch1_{_SID[:8]}.arrow",
+        "scope.ch9_99999999.arrow",
+        "capture.bin",
+        "capture.bin.meta.json",
+        "orphan.bin",
+        "99999999-aaaa-bbbb-cccc-dddddddddddd-123.arrow",
+    }
 
-    n_chan, n_files = _copy_run_references(parquet, src, dst, with_events=False)
-    assert (n_chan, n_files) == (1, 1)
 
-    # referenced channel segment + file + sidecar carried
-    assert (dst / "channels" / _DATE / f"scope.ch1_{_SID[:8]}.arrow").read_bytes() == b"seg"
-    assert (dst / "files" / _DATE / _SID / "capture.bin").read_bytes() == b"blob"
-    assert (dst / "files" / _DATE / _SID / "capture.bin.meta.json").exists()
-    # the UNreferenced channel segment is left behind
-    assert not (dst / "channels" / _DATE / "scope.ch9_99999999.arrow").exists()
+def test_promote_skips_data_only_starter_runs_reference(tmp_path: Path) -> None:
+    src, starter = _build_src(tmp_path)
+    _add_orphans(src)
+    plan = _plan_data_copy(src, tmp_path / "dst", skipped=[_run_refs(starter)], kept=[])
+    assert _copied(plan) == {
+        "scope.ch9_99999999.arrow",
+        "orphan.bin",
+        "99999999-aaaa-bbbb-cccc-dddddddddddd-123.arrow",
+    }
 
 
-def test_with_events_is_opt_in(tmp_path: Path) -> None:
+def test_promote_keeps_data_a_kept_run_also_references(tmp_path: Path) -> None:
+    src, starter = _build_src(tmp_path)
+    plan = _plan_data_copy(
+        src, tmp_path / "dst", skipped=[_run_refs(starter)], kept=[_run_refs(starter)]
+    )
+    assert {"capture.bin", f"scope.ch1_{_SID[:8]}.arrow"} <= _copied(plan)
+
+
+def test_promote_carries_a_runs_events_and_is_idempotent(tmp_path: Path) -> None:
     src, parquet = _build_src(tmp_path)
     ev = src / "events" / _DATE
     ev.mkdir(parents=True)
     (ev / f"{_SID}-12345.arrow").write_bytes(b"events")
+    dst = tmp_path / "dst"
+    plan = _plan_data_copy(src, dst, skipped=[], kept=[_run_refs(parquet)])
+    assert f"{_SID}-12345.arrow" in _copied(plan)
+    for item in plan:
+        item.dst.parent.mkdir(parents=True, exist_ok=True)
+        item.dst.write_bytes(item.src.read_bytes())
+    assert _plan_data_copy(src, dst, skipped=[], kept=[_run_refs(parquet)]) == []
 
-    _copy_run_references(parquet, src, tmp_path / "with", with_events=True)
-    assert (tmp_path / "with" / "events" / _DATE / f"{_SID}-12345.arrow").exists()
 
-    _copy_run_references(parquet, src, tmp_path / "without", with_events=False)
-    assert not (tmp_path / "without" / "events").exists()
+def test_promote_has_no_with_events_flag() -> None:
+    from click.testing import CliRunner
+
+    from testerkit.cli import main
+
+    result = CliRunner().invoke(main, ["data", "promote", "--with-events"])
+    assert result.exit_code != 0
+    assert "No such option" in result.output
 
 
 def test_starter_sentinels_match_the_scaffold_not_ordinary_runs(tmp_path: Path) -> None:

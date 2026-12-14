@@ -163,11 +163,11 @@ Every store's index is **content-addressed**. The file name embeds a short finge
 
 A store's writer tells its daemon about each new file as it is written (a finished run, a closed channel segment, a new artifact), so the index sees it at once. If the daemon was not running at that moment, the daemon catches up when it starts: each index records the newest date folder it has reconciled, and a start reads that folder, the day before it, and every newer folder. That covers a run that crossed midnight and landed in the previous day's folder. Start-up cost follows the time the daemon was down, not the size of your history.
 
-A file placed by hand into an older date folder is **not** found by that catch-up. To pick it up, force a full rebuild: `testerkit data index build --rebuild` for runs, or `testerkit data reindex` for events and runs. A freshly built or rebuilt index always reads every folder once.
+A file placed by hand into an older date folder is **not** found by that catch-up. To pick it up, force a full rebuild: `testerkit data index build --rebuild --store <store>` (`runs`, `events`, `channels`, `files` or `all`), or `testerkit data reindex` for all four. A freshly built or rebuilt index always reads every folder once.
 
-### Managing runs- and events-index files
+### Managing index files
 
-`testerkit data index` manages the index files of the RunStore and the EventStore (called *epochs* — one per fingerprint). Output labels each epoch `runs` or `events`. It does not touch the channels or files indexes.
+`testerkit data index` manages the index files of all four stores (called *epochs* — one per fingerprint). Output labels each epoch `runs`, `events`, `channels` or `files`.
 
 ```cli
 $ testerkit data index list
@@ -177,18 +177,19 @@ $ testerkit data index list
   runs    f0e1d2c3b4a5  0.2     0.5.0     0.5.0, 0.6.0  1,204    17.9 MB  6 days ago
 
 $ testerkit data index build            # warm the current epoch
+$ testerkit data index build --rebuild --store all   # discard the current epochs, rebuild fresh
 $ testerkit data index rm f0e1d2c3b4a5  # drop one epoch by its fingerprint prefix
 $ testerkit data index prune            # reap epochs no recent version has touched
 ```
 
 - `list` — every epoch present, with its fingerprint, schema version, the TesterKit version that built it, every version that has since read it, row count, size, and last access.
-- `build` — warms the runs epoch matching the currently installed TesterKit version by ingesting from parquet, and starts the events daemon so its epoch builds in the background. `--rebuild` discards both current epochs first for a clean rebuild.
-- `rm <fingerprint-prefix>` — deletes one epoch (runs or events). Refuses to remove the epoch actively serving queries unless `--force`.
+- `build` — warms the runs epoch matching the currently installed TesterKit version by ingesting from parquet, and starts the events daemon so its epoch builds in the background. `--rebuild` discards current epochs first for a clean rebuild and requires `--store runs|events|channels|files|all` to say which; without it the command lists the choices with the number of files each would rebuild from. The channels and files indexes rebuild on their next access.
+- `rm <fingerprint-prefix>` — deletes one epoch (any of the four stores). Refuses to remove the epoch actively serving queries unless `--force`.
 - `prune` — removes epochs no recent TesterKit version has touched. For each store separately, it keeps the current epoch, the `--keep-last 3` most-recently-seen epochs (the current epoch counts toward the three), and every epoch seen within `--older-than 30d`. Epochs with no recorded last-seen time are never removed. `--dry-run` previews.
 
 None of these touch the parquet or event files. Nothing is ever removed automatically; only these commands remove an epoch. Every command is safe to run at any time — the worst case is that the next query pays the cost of a rebuild.
 
-To force a rebuild of the events and runs indexes, run `testerkit data reindex`: it stops the events and runs index daemons and deletes their `_index*.duckdb` files, and they rebuild on the next query. The channels and files indexes are not covered by either `data index` or `data reindex`; they rebuild by themselves under a new fingerprint when their projection changes. To discard one by hand, stop every TesterKit process using the data dir, delete that store's `_index.<fingerprint>.duckdb` file, and it rebuilds on next access.
+To force a rebuild of every index, run `testerkit data reindex`: it stops the runs, events, channels and files index daemons and deletes their `_index*.duckdb` files, and they rebuild on the next access. A projection change also rebuilds an index by itself under a new fingerprint.
 
 ## Mixed versions on one machine
 
