@@ -2,14 +2,22 @@
 
 from __future__ import annotations
 
+import hashlib
+import io
 import json
 import re
 import shutil
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
+import pyarrow as pa
+import pyarrow.parquet as pq
+
 from testerkit.data._events_prune import prune_events_index
 from testerkit.data._index_epoch import runs_scan_roots
+from testerkit.data._runs_prune import prune_runs_index
+from testerkit.data.backends.parquet import RunFileUnreadable, extract_refs
 from testerkit.data.channels.models import SEGMENT_STEM_RE
 
 _DURATION_RE = re.compile(r"^(\d+)d$")
@@ -23,6 +31,18 @@ _DURATION_RE = re.compile(r"^(\d+)d$")
 # format/path convention, the same loose coupling `read_segments` already
 # has with the WAL files themselves.
 _FORWARD_CURSOR_NAME = "_forward_cursor.json"
+
+# The uploader's files, read the same way (the on-disk format is the coupling): the sent list
+# lives beside the runs, the per-store watermarks beside the events, and the runs the server set
+# aside in a log beside the sent list.
+_FORWARD_WATERMARKS_NAME = "_forward_watermarks.json"
+_FORWARD_CONFLICTS_NAME = "_forward_conflicts.jsonl"
+
+# Why `data prune` keeps a run older than the cutoff.
+KEPT_WAITING = "waiting to upload"
+KEPT_SET_ASIDE = "set aside by the server"
+KEPT_CLIENT = "saved through the Python client, which never uploads"
+KEPT_DAMAGED = "damaged, cannot be read"
 
 
 def parse_duration(s: str) -> timedelta:
@@ -260,25 +280,45 @@ def _prune_channels_ref_aware(data_dir: Path, cutoff: date, *, dry_run: bool) ->
 _SIDECAR_SUFFIX = ".meta.json"  # matches FileStore's per-blob sidecar
 
 
-def _referenced_file_keys(data_dir: Path) -> set[str]:
-    """``file://`` keys any run references — scanned from the run parquets.
+@dataclass
+class PruneNotes:
+    """What ``prune_all`` reports besides the files it removed."""
+
+    # Runs older than the cutoff that were kept, by reason.
+    kept_runs: dict[str, list[Path]] = field(default_factory=dict)
+    # Run files that cannot be read. While any exist, files pruning deletes nothing.
+    unreadable_runs: list[Path] = field(default_factory=list)
+
+
+def _referenced_file_keys(data_dir: Path) -> tuple[set[str], list[Path]]:
+    """``(file:// keys any run references, run files that cannot be read)``, scanned from the
+    run parquets under both run roots.
 
     Files have no daemon ref index (``measurement_refs`` is channel-only), so
     retention reads the runs directly. It's a periodic maintenance op, off the
-    hot path, so the O(runs) parquet scan is fine.
+    hot path, so the O(runs) parquet scan is fine. A run file that cannot be read
+    references unknown files; it is reported, never counted as referencing nothing.
     """
-    from testerkit.data.backends.parquet import extract_refs
-
     keys: set[str] = set()
+    unreadable: list[Path] = []
     for root in runs_scan_roots(data_dir / "runs"):
-        for pq_file in root.glob("*/*.parquet"):
-            _, files = extract_refs(pq_file)
+        for pq_file in sorted(root.glob("*/*.parquet")):
+            try:
+                _, files = extract_refs(pq_file)
+            except RunFileUnreadable:
+                unreadable.append(pq_file)
+                continue
             keys |= files
-    return keys
+    return keys, unreadable
 
 
 def _prune_files_ref_aware(
-    data_dir: Path, cutoff: date, *, dry_run: bool, exts: frozenset[str] | None = None
+    data_dir: Path,
+    cutoff: date,
+    *,
+    dry_run: bool,
+    exts: frozenset[str] | None = None,
+    notes: PruneNotes | None = None,
 ) -> list[Path]:
     """Prune *unreferenced* files older than *cutoff*; pin referenced ones.
 
@@ -288,6 +328,9 @@ def _prune_files_ref_aware(
     sidecar is removed with its blob. ``exts`` (lowercase, no dot) restricts pruning to
     those file types — tiered retention (e.g. age out ``tdms`` raw, keep ``png`` evidence).
     Returns the files removed.
+
+    A run file that cannot be read makes what it references unknown, so nothing is deleted:
+    the unreadable files are listed in ``notes`` and the result is empty.
     """
     files_dir = data_dir / "files"
     if not _is_project_owned(files_dir):
@@ -299,7 +342,11 @@ def _prune_files_ref_aware(
     removed: list[Path] = []
     if not files_dir.is_dir():
         return removed
-    referenced = _referenced_file_keys(data_dir)
+    referenced, unreadable = _referenced_file_keys(data_dir)
+    if unreadable:
+        if notes is not None:
+            notes.unreadable_runs.extend(unreadable)
+        return removed
 
     for date_dir in sorted(files_dir.iterdir()):
         if not date_dir.is_dir():
@@ -330,6 +377,140 @@ def _prune_files_ref_aware(
     return removed
 
 
+def _read_json(path: Path) -> dict:
+    try:
+        raw = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return {}
+    return raw if isinstance(raw, dict) else {}
+
+
+def _set_aside_run_ids(conflicts_path: Path) -> set[str]:
+    """The run ids the server set aside, from the uploader's ``_forward_conflicts.jsonl``
+    (one JSON record per line; a torn last line is skipped)."""
+    ids: set[str] = set()
+    try:
+        lines = conflicts_path.read_text(encoding="utf-8").splitlines()
+    except FileNotFoundError:
+        return ids
+    for line in lines:
+        try:
+            record = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(record, dict) and record.get("run_id"):
+            ids.add(str(record["run_id"]))
+    return ids
+
+
+@dataclass
+class _UploadState:
+    """What the uploader has recorded about the runs it handled."""
+
+    sent: set[tuple[str, str]]  # (run_id, content hash) pairs the server has
+    set_aside: set[str]  # run ids the server set aside
+    finished_before: str | None  # date folders earlier than this are done with
+
+
+def _upload_state(data_dir: Path) -> _UploadState | None:
+    """The uploader's records, or ``None`` when this bench never uploaded (neither of its
+    files exists).
+
+    A run is known to have reached the server when its ``(run_id, hash)`` is in the sent list.
+    A finished pass never reads date folders older than one day before the ``runs`` watermark,
+    so those are done with.
+    """
+    cursor_path = data_dir / "runs" / _FORWARD_CURSOR_NAME
+    marks_path = data_dir / "events" / _FORWARD_WATERMARKS_NAME
+    if not cursor_path.exists() and not marks_path.exists():
+        return None
+    sent = {(str(r), str(h)) for r, h in _read_json(cursor_path).get("sent_runs", [])}
+    mark = _read_json(marks_path).get("runs")
+    finished_before = None
+    if mark is not None:
+        try:
+            finished_before = (date.fromisoformat(str(mark)) - timedelta(days=1)).isoformat()
+        except ValueError:
+            finished_before = None
+    return _UploadState(
+        sent, _set_aside_run_ids(data_dir / "runs" / _FORWARD_CONFLICTS_NAME), finished_before
+    )
+
+
+def _why_kept(run_file: Path, *, client_root: bool, state: _UploadState) -> str | None:
+    """Why an uploading bench must keep *run_file*, or ``None`` when it is safe to delete."""
+    if client_root:
+        return KEPT_CLIENT  # only runs in the daemon's folder are ever uploaded
+    try:
+        data = run_file.read_bytes()
+        run_ids = pq.read_table(io.BytesIO(data), columns=["run_id"]).column("run_id").to_pylist()
+    except (OSError, pa.ArrowException):
+        return KEPT_DAMAGED
+    run_id = next((str(v) for v in run_ids if v), None)
+    if run_id is None:
+        return KEPT_DAMAGED
+    if run_id in state.set_aside:
+        return KEPT_SET_ASIDE  # the sent list also records these, so check this first
+    if (run_id, hashlib.sha256(data).hexdigest()) in state.sent:
+        return None
+    folder = run_file.parent.name
+    if state.finished_before is not None and folder < state.finished_before:
+        return None
+    return KEPT_WAITING
+
+
+def _prune_runs(
+    data_dir: Path, cutoff: date, *, dry_run: bool, notes: PruneNotes | None = None
+) -> list[Path]:
+    """Prune run files in date folders older than *cutoff*, from both run roots
+    (``runs/<date>`` saved by the Python client and ``runs/runs/<date>`` written for pytest).
+
+    A bench that never uploads prunes by age. A bench that uploads keeps a run unless it is
+    known to have reached the server (see :func:`_upload_state`); what it keeps is listed by
+    reason in ``notes``. Removed runs also leave the runs index. Returns the run files removed.
+    """
+    runs_dir = data_dir / "runs"
+    if not _is_project_owned(runs_dir):
+        raise PermissionError(
+            f"Refusing to prune: {runs_dir}\n"
+            "Only project-owned directories can be pruned (data_dir in testerkit.yaml "
+            "or under the project repo folder)."
+        )
+    state = _upload_state(data_dir)
+    removed: list[Path] = []
+    for root in runs_scan_roots(runs_dir):
+        if not root.is_dir():
+            continue
+        for folder in sorted(root.iterdir()):
+            if not folder.is_dir():
+                continue
+            try:
+                if date.fromisoformat(folder.name) >= cutoff:
+                    continue
+            except ValueError:
+                continue  # not a date folder (the daemon's own "runs" folder, for one)
+            for run_file in sorted(folder.glob("*.parquet")):
+                if run_file.name.endswith(".tmp.parquet"):
+                    continue
+                reason = (
+                    None
+                    if state is None
+                    else _why_kept(run_file, client_root=root == runs_dir, state=state)
+                )
+                if reason is not None:
+                    if notes is not None:
+                        notes.kept_runs.setdefault(reason, []).append(run_file)
+                    continue
+                removed.append(run_file)
+                if not dry_run:
+                    run_file.unlink(missing_ok=True)
+            if not dry_run and folder.is_dir() and not any(folder.iterdir()):
+                folder.rmdir()
+    if not dry_run:
+        prune_runs_index(runs_dir, removed)
+    return removed
+
+
 def prune_all(
     data_dir: Path,
     older_than: str,
@@ -337,6 +518,7 @@ def prune_all(
     data_types: tuple[str, ...] = ("channels", "files", "events"),
     dry_run: bool = False,
     exts: frozenset[str] | None = None,
+    notes: PruneNotes | None = None,
 ) -> dict[str, list[Path]]:
     """Prune date-partitioned data under *data_dir*, reference-aware for channels + files.
 
@@ -345,14 +527,18 @@ def prune_all(
     unreferenced data ages out. Events prune whole date dirs older than the cutoff,
     EXCEPT a date dir holding any WAL segment the forwarder hasn't sent yet
     (``skip_unforwarded`` — docs/36 P2, testerkit-server docs/06 F10) — pinned
-    until forwarded, never silently lost. Runs are never pruned here — they
-    are the durable record.
+    until forwarded, never silently lost. Runs, when named, are pruned last: a run
+    still on disk keeps the channel slices and files it references. A bench that never
+    uploads prunes runs by age; one that uploads keeps every run it cannot show reached
+    the server (see ``_prune_runs``), and ``notes`` lists them by reason.
 
     Args:
         data_dir: Root results directory.
         older_than: Duration string (e.g. '30d').
         data_types: Which subdirectories to prune.
         dry_run: If True, report but don't delete.
+        exts: Limit file pruning to these extensions.
+        notes: Filled with the runs kept and the unreadable run files that stopped file pruning.
 
     Raises:
         PermissionError: If *data_dir* is not project-owned.
@@ -370,11 +556,15 @@ def prune_all(
     # Cutoff in UTC to match the UTC-partitioned date dirs the stores write.
     cutoff = datetime.now(UTC).date() - parse_duration(older_than)
     result: dict[str, list[Path]] = {}
-    for subdir in data_types:
+    for subdir in sorted(data_types, key=lambda name: name == "runs"):
         if subdir == "channels":
             result["channels"] = _prune_channels_ref_aware(data_dir, cutoff, dry_run=dry_run)
         elif subdir == "files":
-            result["files"] = _prune_files_ref_aware(data_dir, cutoff, dry_run=dry_run, exts=exts)
+            result["files"] = _prune_files_ref_aware(
+                data_dir, cutoff, dry_run=dry_run, exts=exts, notes=notes
+            )
+        elif subdir == "runs":
+            result["runs"] = _prune_runs(data_dir, cutoff, dry_run=dry_run, notes=notes)
         elif subdir == "events":
             event_files: list[Path] = []
             result["events"] = prune_date_dirs(

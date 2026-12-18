@@ -1002,6 +1002,15 @@ def _iter_strings(value: Any) -> Iterator[str]:
             yield from _iter_strings(v)
 
 
+class RunFileUnreadable(Exception):
+    """A run file cannot be read, so what it references is unknown."""
+
+    def __init__(self, path: Path, reason: str) -> None:
+        super().__init__(f"{path}: {reason}")
+        self.path = path
+        self.reason = reason
+
+
 def extract_refs(parquet_path: Path) -> tuple[set[tuple[str, str]], set[str]]:
     """Channel ``(channel_id, session_id)`` pairs + ``file://`` keys a run references.
 
@@ -1009,13 +1018,17 @@ def extract_refs(parquet_path: Path) -> tuple[set[tuple[str, str]], set[str]]:
     (``outputs[].value_text`` and others) for ``channel://`` / ``file://`` URIs — the run's
     full reachable set, both schemes. Used by promote (carry a run's data) and
     retention (reference-aware file pruning).
+
+    Raises:
+        RunFileUnreadable: the file cannot be read. An unreadable run is not "a run with no
+            references": callers decide what to leave alone.
     """
     channels: set[tuple[str, str]] = set()
     files: set[str] = set()
     try:
         table = pq.read_table(parquet_path)
-    except (OSError, pa.ArrowException):
-        return channels, files
+    except (OSError, pa.ArrowException) as exc:
+        raise RunFileUnreadable(parquet_path, str(exc)) from exc
     for name in table.column_names:
         col = table.column(name)
         if not (

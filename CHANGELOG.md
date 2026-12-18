@@ -20,10 +20,10 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
   would compute.
 - Refused runs are visible and recoverable. The Results page banner names four reasons (older
   format, newer format, damaged, not added) with a plain sentence and next step each, a **Show
-  runs** link expands a table (serial, project, station, started, reason), and **Try adding
+  runs** link expands a table (serial, project, hostname, started, reason), and **Try adding
   again** re-reads the refused files. `testerkit runs --refused` lists them with the real cause
   and `testerkit runs add-again` tries them again; the same two actions are
-  `GET /runs/refused`, `POST /runs/refused/try-adding-again` and the `refused` and
+  `GET /api/runs/refused`, `POST /api/runs/refused/try-adding-again` and the `refused` and
   `try_adding_again` actions of `testerkit_runs`. Trying again only re-reads files; it never
   deletes one.
 - `testerkit data index list / build / rm / prune` and the old-version hint after `testerkit setup`
@@ -41,12 +41,22 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
   and open/ended records), keeping sessions whose events are not yet uploaded, then rebuilds the
   index file so the disk space is returned. The events data process restarts for the rebuild.
 
+- `testerkit data prune --type runs` (and `all`) now prunes runs in both run folders
+  (`runs/runs/<date>` and `runs/<date>`) and removes the pruned runs from the runs index; before,
+  it could not reach the runs pytest records and left pruned runs listed. A bench that never
+  uploads prunes by age. A bench that uploads keeps a run older than the cutoff unless it is known
+  to have reached the server, prints how many it kept and why, and never deletes runs waiting to
+  upload, runs the server set aside, runs saved through the Python client, or damaged run files.
+  Runs are pruned last, so a `--type all` prune keeps the files and channel data of runs that are
+  still stored.
+
 ### Fixed
 
 - `testerkit data prune` could delete files that a stored run still refers to; it now keeps
   them. Links held inside a run's outputs were not being found, and runs in
   `runs/runs/<date>` were not read, so `data promote` also carried data that only skipped
-  starter runs reference.
+  starter runs reference. If any run file cannot be read, files pruning now deletes nothing and
+  names that run, because the files it uses are unknown.
 - In 0.7.0, runs recorded by pytest could be missing from Results after the runs index was
   rebuilt. The run files were never affected; this version lists them again. The runs scan now
   reads both `runs/<date>` and `runs/runs/<date>`.
@@ -66,7 +76,8 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
   next daemon start. Deleting a refused run file clears it from the notice.
 - A run file whose run id is already stored from a different file is refused as "not added"
   (naming the file that holds it) instead of silently merging into that run and double-counting
-  its measurements. Benches already hit keep the stale counts until a reindex.
+  its measurements. Benches already hit get correct counts when this release rebuilds the runs
+  index on first start.
 - A run file that is briefly unreadable (in use, access denied, network or cloud-sync error) is
   retried about ten times over a minute before it is listed as "not added" with the system error,
   and a "not added" run whose cause was temporary is tried again when the runs data process

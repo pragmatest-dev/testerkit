@@ -140,7 +140,7 @@ Run ID     Started                    UUT Serial      Project              Stati
 `testerkit runs --refused` lists the refused runs, newest first, with
 the reason and the system's error text (`--json` for machine-readable
 rows), and `testerkit runs add-again` tries them again. The same two
-actions are `GET /runs/refused` and `POST /runs/refused/try-adding-again`
+actions are `GET /api/runs/refused` and `POST /api/runs/refused/try-adding-again`
 on the HTTP API, and the `refused` and `try_adding_again` actions of the
 `testerkit_runs` MCP tool.
 

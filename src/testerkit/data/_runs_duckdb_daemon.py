@@ -85,6 +85,7 @@ from testerkit.data._run_refusals import (
     next_auto_retry,
     read_file_identity,
 )
+from testerkit.data._runs_prune import RUNS_PRUNE_ACTION
 from testerkit.data._schema_keys import (
     STEPS_KEY,
     VECTORS_KEY,
@@ -1306,6 +1307,18 @@ _INDEX_TABLES_BY_FILE_PATH = (
     "outputs_materialized",
     "instruments_materialized",
 )
+
+
+def _run_prune_action(
+    conn: duckdb.DuckDBPyConnection, write_lock: threading.Lock, body: bytes
+) -> bytes:
+    """The daemon's ``prune_runs`` action: delete the index rows of the run files named in the
+    JSON *body*, serialized with ingest under the write lock."""
+    paths = json.loads(body)["paths"]
+    with write_lock:
+        for path in paths:
+            _delete_file_rows(conn, path)
+    return json.dumps({"runs_removed": len(paths)}).encode()
 
 
 def _delete_file_rows(conn: duckdb.DuckDBPyConnection, path_str: str) -> None:
@@ -3551,6 +3564,10 @@ def daemon_run(runs_dir: Path) -> None:
         thread_name="runs-duckdb-flight",
         pre_ready=None,
         parallel=True,
+    )
+    # ``testerkit data prune`` asks this daemon to drop the pruned runs' rows.
+    server.register_action(
+        RUNS_PRUNE_ACTION, lambda body: _run_prune_action(conn, write_lock, body)
     )
 
     # Background sweep — picks up parquets that exist on disk but

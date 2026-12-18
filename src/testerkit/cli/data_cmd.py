@@ -131,16 +131,28 @@ def data_prune(
     Channels and files prune reference-aware (data a run references is kept);
     ``--ext`` further limits file pruning to specific types. Pruning events also
     drops those sessions from the event index and rebuilds the index file.
+
+    Runs are pruned from both run folders and leave the runs index. A bench that never
+    uploads prunes runs by age. A bench that uploads keeps every run older than the cutoff
+    unless it is known to have reached the server, and prints what it kept and why. If any
+    run file cannot be read, files pruning deletes nothing and names that run, because the
+    files it uses are unknown.
     """
-    from testerkit.data.retention import prune_all
+    from testerkit.data.retention import PruneNotes, prune_all
 
     data_dir_path = Path(_get_data_dir(data_dir))
 
     types = tuple(dict.fromkeys(s.name for t in data_types for s in _selected_stores(t)))
     ext_filter = frozenset(e.lower().lstrip(".") for e in exts) or None
+    notes = PruneNotes()
     try:
         result = prune_all(
-            data_dir_path, older_than, data_types=types, dry_run=dry_run, exts=ext_filter
+            data_dir_path,
+            older_than,
+            data_types=types,
+            dry_run=dry_run,
+            exts=ext_filter,
+            notes=notes,
         )
     except ValueError as e:
         raise click.BadParameter(str(e), param_hint="'--older-than'") from e
@@ -157,6 +169,15 @@ def data_prune(
         click.echo(f"\n{total} items would be removed.")
     else:
         click.echo(f"\n{total} items removed.")
+    for reason, kept in notes.kept_runs.items():
+        click.echo(f"Kept {len(kept)} run(s) older than {older_than}: {reason}.")
+    if notes.unreadable_runs:
+        click.echo(
+            f"Files were not pruned: {len(notes.unreadable_runs)} run file(s) cannot be read, "
+            "so the files they use are unknown:"
+        )
+        for run_file in notes.unreadable_runs:
+            click.echo(f"  {run_file}")
 
 
 # Starter sentinels (what ``testerkit init`` writes: bench station ``starter``, part
