@@ -833,7 +833,7 @@ def _rebuild_fixture(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[st
         current[store] = store_dir / f"_index.{fp}.duckdb"
     monkeypatch.setattr(runs_duckdb_manager.RunsDuckDBManager, "force_restart", lambda self: None)
     monkeypatch.setattr(data_cmd._IndexStore, "force_restart", lambda self, d: None)
-    monkeypatch.setattr(data_cmd, "_start_events_daemon", lambda d: True)
+    monkeypatch.setattr(data_cmd._IndexStore, "start_daemon", lambda self, d: True)
     monkeypatch.setattr(runs_duckdb_manager, "acquire", lambda d: None)
     return current
 
@@ -880,17 +880,17 @@ def test_rebuild_store_all_discards_all_four(
     assert not any(path.exists() for path in current.values())
 
 
-def test_prune_requires_type(tmp_path: Path) -> None:
+def test_prune_requires_store(tmp_path: Path) -> None:
     result = CliRunner().invoke(
         main, ["data", "prune", "--older-than", "30d", "--data-dir", str(tmp_path)]
     )
     assert result.exit_code != 0
-    assert "--type" in result.output
+    assert "--store" in result.output
     for choice in ("channels", "files", "events", "runs", "all"):
         assert choice in result.output
 
 
-def test_prune_type_all_covers_four_stores_and_repeats(
+def test_prune_store_all_covers_four_stores_and_repeats(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     seen: list[tuple[str, ...]] = []
@@ -904,8 +904,8 @@ def test_prune_type_all_covers_four_stores_and_repeats(
     monkeypatch.setattr("testerkit.data.retention.prune_all", fake_prune_all)
     runner = CliRunner()
     base = ["data", "prune", "--older-than", "30d", "--data-dir", str(tmp_path)]
-    assert runner.invoke(main, [*base, "--type", "all"]).exit_code == 0
-    assert runner.invoke(main, [*base, "--type", "files", "--type", "events"]).exit_code == 0
+    assert runner.invoke(main, [*base, "--store", "all"]).exit_code == 0
+    assert runner.invoke(main, [*base, "--store", "files", "--store", "events"]).exit_code == 0
     assert seen == [("runs", "events", "channels", "files"), ("files", "events")]
 
 

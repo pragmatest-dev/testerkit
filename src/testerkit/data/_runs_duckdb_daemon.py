@@ -85,6 +85,7 @@ from testerkit.data._run_refusals import (
     next_auto_retry,
     read_file_identity,
 )
+from testerkit.data._runs_prune import RUNS_PRUNE_ACTION
 from testerkit.data._schema_keys import (
     STEPS_KEY,
     VECTORS_KEY,
@@ -317,22 +318,34 @@ def _projection_fingerprint() -> str:
 
     prefixes = _shape_ddl_prefixes()
     ddl = [norm for sql in recorded if (norm := " ".join(sql.split())).upper().startswith(prefixes)]
-    adapter_keys = sorted(_ADAPTERS[SchemaStore.RUNS])
-    whitelist = sorted(KNOWN_SCHEMA_VERSIONS[SchemaStore.RUNS])
-    payload = "\n".join(
-        [
-            "--ddl--",
-            *ddl,
-            "--adapters--",
-            *adapter_keys,
-            "--whitelist--",
-            *whitelist,
-            "--ingest-sql--",
-            *_ingest_sql_templates(),
-            f"--derivation-version--{DERIVATION_VERSION}",
-        ]
-    )
+    payload = "\n".join(["--ddl--", *ddl, *_derivation_payload()])
     return hashlib.sha256(payload.encode()).hexdigest()
+
+
+def _derivation_payload() -> list[str]:
+    """The lines that decide the VALUES the runs index stores: adapter keys,
+    schema whitelist, ingest ``INSERT`` templates and :data:`DERIVATION_VERSION`.
+
+    Shared by :func:`_projection_fingerprint` (which adds the table and view
+    shape) and :func:`_derivation_fingerprint` (which does not), so the two
+    cannot drift.
+    """
+    return [
+        "--adapters--",
+        *sorted(_ADAPTERS[SchemaStore.RUNS]),
+        "--whitelist--",
+        *sorted(KNOWN_SCHEMA_VERSIONS[SchemaStore.RUNS]),
+        "--ingest-sql--",
+        *_ingest_sql_templates(),
+        f"--derivation-version--{DERIVATION_VERSION}",
+    ]
+
+
+def _derivation_fingerprint() -> str:
+    """Hash of what decides the values stored in the runs index, without its
+    table or view shape. Recorded in ``_index_meta`` so a later release can tell
+    whether an old index holds the values a new build would compute."""
+    return hashlib.sha256("\n".join(_derivation_payload()).encode()).hexdigest()
 
 
 # ``_index_file_name`` is store-agnostic (#64) — moved to ``_index_epoch.py``;
@@ -365,6 +378,7 @@ def _stamp_index_meta(conn: duckdb.DuckDBPyConnection) -> None:
         testerkit_version=testerkit_version,
         schema_version=schema_version,
         fingerprint=fingerprint,
+        extra={"derivation_fingerprint": _derivation_fingerprint()},
     )
 
 
@@ -1274,6 +1288,18 @@ _INDEX_TABLES_BY_FILE_PATH = (
     "outputs_materialized",
     "instruments_materialized",
 )
+
+
+def _run_prune_action(
+    conn: duckdb.DuckDBPyConnection, write_lock: threading.Lock, body: bytes
+) -> bytes:
+    """The daemon's ``prune_runs`` action: delete the index rows of the run files named in the
+    JSON *body*, serialized with ingest under the write lock."""
+    paths = json.loads(body)["paths"]
+    with write_lock:
+        for path in paths:
+            _delete_file_rows(conn, path)
+    return json.dumps({"runs_removed": len(paths)}).encode()
 
 
 def _delete_file_rows(conn: duckdb.DuckDBPyConnection, path_str: str) -> list[str]:
@@ -3590,6 +3616,10 @@ def daemon_run(runs_dir: Path) -> None:
         thread_name="runs-duckdb-flight",
         pre_ready=None,
         parallel=True,
+    )
+    # ``testerkit data prune`` asks this daemon to drop the pruned runs' rows.
+    server.register_action(
+        RUNS_PRUNE_ACTION, lambda body: _run_prune_action(conn, write_lock, body)
     )
 
     # Background sweep — picks up parquets that exist on disk but

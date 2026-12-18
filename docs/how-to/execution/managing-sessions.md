@@ -86,15 +86,32 @@ Session data is stored in date-partitioned directories under `<data_dir>/events/
 
 ```bash
 # Preview what a 90-day cutoff would delete — nothing is removed
-testerkit data prune --older-than 90d --type all --dry-run
+testerkit data prune --older-than 90d --store all --dry-run
 
 # Prune data older than 90 days (run the preview first — this is permanent)
-testerkit data prune --older-than 90d --type all
+testerkit data prune --older-than 90d --store all
 ```
 
-`--type` is required and names what to prune: `channels`, `files`, `events`, `runs` (repeatable) or `all`. Without `--dry-run`, the prune is permanent.
+`--store` is required and names what to prune: `channels`, `files`, `events`, `runs` (repeatable) or `all`. Without `--dry-run`, the prune is permanent.
 
 When the prune removes session event files, it also removes those sessions from the event index (their events, and the records that mark them open, ended or already read), then rebuilds the index file so the disk space comes back. Date folders holding events not yet uploaded by `testerkit forward` are kept, and so are their sessions in the index. A session that also has an event file in a kept date folder stays in the index. The rebuild restarts the events data process, so a running UI or script reconnects by itself on its next query. Nothing is removed unless you run the prune.
+
+### Pruning runs
+
+`--store runs` removes run files in date folders older than the cutoff, from both run folders: `runs/runs/<date>` (pytest runs) and `runs/<date>` (runs saved through the Python client). The removed runs also leave the runs index, so Results stops listing them.
+
+What happens next depends on whether the bench uploads with `testerkit forward`:
+
+- **A bench that has never uploaded** prunes by age.
+- **A bench that uploads** keeps every run older than the cutoff unless it is known to have reached the server: the uploader's record of sent runs holds it with the same content, or its date folder is one the uploader has finished with. The prune prints how many runs it kept and why. It always keeps:
+  - runs still waiting to upload;
+  - runs the server set aside (listed in `runs/_forward_conflicts.jsonl`);
+  - runs saved through the Python client, which never uploads;
+  - run files that cannot be read.
+
+Runs are pruned last, so one `--store all` prune does not delete the files and channel data of runs that are still stored. Prune again to remove data that only a just-deleted run referenced.
+
+If any run file under either folder cannot be read, `--store files` deletes nothing and names that run, because the files it uses are unknown. Fix or remove the damaged run, then prune again.
 
 ## See also
 - [Sessions Concept](../../concepts/data/sessions.md) — Why sessions exist

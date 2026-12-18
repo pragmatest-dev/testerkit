@@ -58,6 +58,7 @@ def stamp_index_meta(
     testerkit_version: str,
     schema_version: str,
     fingerprint: str,
+    extra: dict[str, str] | None = None,
 ) -> None:
     """Write this build's provenance into ``_index_meta`` and mark it complete.
 
@@ -71,7 +72,9 @@ def stamp_index_meta(
 
     Provenance is taken as explicit arguments (never computed here) so this
     stays store-agnostic — each store's daemon supplies its own
-    ``(testerkit_version, schema_version, fingerprint)`` triple.
+    ``(testerkit_version, schema_version, fingerprint)`` triple. *extra* holds
+    any further provenance pairs a store records (the runs index's
+    ``derivation_fingerprint``).
     """
     conn.execute("CREATE TABLE IF NOT EXISTS _index_meta (key VARCHAR PRIMARY KEY, value VARCHAR)")
     conn.execute(
@@ -80,6 +83,12 @@ def stamp_index_meta(
         "ON CONFLICT (key) DO UPDATE SET value = excluded.value",
         [testerkit_version, schema_version, fingerprint],
     )
+    for key, value in (extra or {}).items():
+        conn.execute(
+            "INSERT INTO _index_meta (key, value) VALUES (?, ?) "
+            "ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+            [key, value],
+        )
     conn.execute(
         "INSERT INTO _index_meta (key, value) VALUES ('built_at', ?) "
         "ON CONFLICT (key) DO UPDATE SET value = excluded.value",
