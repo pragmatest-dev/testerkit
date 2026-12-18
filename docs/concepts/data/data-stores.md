@@ -133,7 +133,7 @@ Before 1.0 the **minor number is the epoch**. Within an epoch and across an epoc
 
 - **Within an epoch (`0.2`):** a release may add a new optional column. Older files simply lack it, and `read_parquet(..., union_by_name=true)` reads it as NULL for those rows. Existing columns keep their names, types and meaning. The version stamp does not change.
 - **Epoch change (`0.1` to `0.2`):** a breaking reshape. Columns may be renamed, removed or change meaning. `0.2` renamed run, step, measurement, instrument, channel and file columns (for example `part_id` to `part_definition`); the full list is in the `0.2` data-epoch entry of the CHANGELOG.
-- **No adapters ship for old epochs.** TesterKit's readers accept only the current version. Files stamped `0.1`, or with no stamp, are skipped: they do not appear in the CLI, web UI, `testerkit data promote` or the Grafana server, and the readers of all four stores (events, runs, channels, files) log `Skipping unsupported (unstamped/unknown) schema in <path>` once per file per process. A file stamped with a newer version than the running TesterKit knows is deferred, not refused: that is logged at debug level only. Nothing is migrated or deleted; the files stay on disk.
+- **No adapters ship for old epochs.** TesterKit's readers accept only the current version. Files stamped `0.1`, or with no stamp, are skipped: they do not appear in the CLI, web UI, `testerkit data promote` or the Grafana server, and the readers of all four stores (events, runs, channels, files) log `Skipping unsupported (unstamped/unknown) schema in <path>` once per file per process. A file stamped with a newer version than the running TesterKit knows is not read yet. Events, channels and files log that at debug level only and read the file once a TesterKit that knows its version runs. A run file is listed as `newer format` in Results and by `testerkit runs --refused`, and `testerkit runs add-again` tries it again after an upgrade. Nothing is migrated or deleted; the files stay on disk.
 - **Keep epochs apart.** Do not point a direct DuckDB query at a directory that holds files from two epochs. A column renamed between epochs reads as NULL for the files that have the old name, with no error. Regenerate the data at the current epoch, or move old-epoch files out of the data dir.
 
 The `record_type` values written at rest (`'run'`, `'step'`, `'vector'`) and the identity keys are fixed for the `0.2` epoch:
@@ -157,17 +157,17 @@ FROM read_parquet('~/.local/share/testerkit/data/runs/**/*.parquet',
 
 Every store keeps a DuckDB index alongside its data files, to speed up queries like `testerkit runs` and the web UI. The index is always a **disposable cache** — it rebuilds from the parquet, Arrow or file-catalog data underneath. Deleting an index file never loses data.
 
-Every store's index is **content-addressed**. The file name embeds a short fingerprint of the query it serves — the shape of the projection (its table and view definitions, plus the registered schema adapters and accepted schema versions) — as `_index.<fingerprint>.duckdb`. The TesterKit version is not part of the fingerprint; it is recorded as provenance, and an `_epochs.json` beside the index records, per fingerprint, every version that has used it ("seen by") and when it was last used. A projection change never rewrites an existing file in place: it produces a different fingerprint, and the next build writes a *new* file alongside any older ones. A new index file appears only when the projection changes, so two TesterKit versions with the same projection share one file, while a version pinned to an older projection keeps opening its own, untouched by a newer index built next to it.
+Every store's index is **content-addressed**. The file name embeds a short fingerprint of the query it serves — the shape of the projection (its table and view definitions, plus the registered schema adapters and accepted schema versions; for the runs index, also the SQL that computes the values it stores) — as `_index.<fingerprint>.duckdb`. The TesterKit version is not part of the fingerprint; it is recorded as provenance, and an `_epochs.json` beside the index records, per fingerprint, every version that has used it ("seen by") and when it was last used. A projection change never rewrites an existing file in place: it produces a different fingerprint, and the next build writes a *new* file alongside any older ones. A new index file appears only when the projection changes, so two TesterKit versions with the same projection share one file, while a version pinned to an older projection keeps opening its own, untouched by a newer index built next to it.
 
 ### How new files reach the index
 
 A store's writer tells its daemon about each new file as it is written (a finished run, a closed channel segment, a new artifact), so the index sees it at once. If the daemon was not running at that moment, the daemon catches up when it starts: each index records the newest date folder it has reconciled, and a start reads that folder, the day before it, and every newer folder. That covers a run that crossed midnight and landed in the previous day's folder. Start-up cost follows the time the daemon was down, not the size of your history.
 
-A file placed by hand into an older date folder is **not** found by that catch-up. To pick it up, force a full rebuild: `testerkit data index build --rebuild --store <store>` (`runs`, `events`, `channels`, `files` or `all`), or `testerkit data reindex` for all four. A freshly built or rebuilt index always reads every folder once.
+A file placed by hand into an older date folder is **not** found by that catch-up. To pick it up, force a full rebuild: `testerkit data index build --rebuild --store <store>` (`runs`, `events`, `channels`, `files` or `all`), or `testerkit data reindex --store <store>`. A freshly built or rebuilt index always reads every folder once.
 
 ### Managing index files
 
-`testerkit data index` manages the index files of all four stores (called *epochs* — one per fingerprint). Output labels each epoch `runs`, `events`, `channels` or `files`.
+`testerkit data index` manages the index files of all four stores (called *epochs* — one per fingerprint). Output labels each epoch `runs`, `events`, `channels` or `files`. Every subcommand except `rm` takes `--store runs|events|channels|files|all` (repeatable) to act on only the stores you name; left out, it acts on all four.
 
 ```cli
 $ testerkit data index list
@@ -176,20 +176,21 @@ $ testerkit data index list
 * events  9a8b7c6d5e4f  0.2     0.6.0     0.6.0         412,090  96.0 MB  just now
   runs    f0e1d2c3b4a5  0.2     0.5.0     0.5.0, 0.6.0  1,204    17.9 MB  6 days ago
 
-$ testerkit data index build            # warm the current epoch
+$ testerkit data index build            # warm the current epoch of all four stores
+$ testerkit data index build --store runs --store events   # only these two
 $ testerkit data index build --rebuild --store all   # discard the current epochs, rebuild fresh
 $ testerkit data index rm f0e1d2c3b4a5  # drop one epoch by its fingerprint prefix
 $ testerkit data index prune            # reap epochs no recent version has touched
 ```
 
 - `list` — every epoch present, with its fingerprint, schema version, the TesterKit version that built it, every version that has since read it, row count, size, and last access.
-- `build` — warms the runs epoch matching the currently installed TesterKit version by ingesting from parquet, and starts the events daemon so its epoch builds in the background. `--rebuild` discards current epochs first for a clean rebuild and requires `--store runs|events|channels|files|all` to say which; without it the command lists the choices with the number of files each would rebuild from. The channels and files indexes rebuild on their next access.
+- `build` — warms the runs epoch matching the currently installed TesterKit version by ingesting from parquet, and starts the events, channels and files daemons so their epochs build in the background. `--store` limits it to the stores you name. `--rebuild` discards current epochs first for a clean rebuild and requires `--store` to say which; without it the command lists the choices with the number of files each would rebuild from.
 - `rm <fingerprint-prefix>` — deletes one epoch (any of the four stores). Refuses to remove the epoch actively serving queries unless `--force`.
 - `prune` — removes epochs no recent TesterKit version has touched. For each store separately, it keeps the current epoch, the `--keep-last 3` most-recently-seen epochs (the current epoch counts toward the three), and every epoch seen within `--older-than 30d`. Epochs with no recorded last-seen time are never removed. `--dry-run` previews.
 
 None of these touch the parquet or event files. Nothing is ever removed automatically; only these commands remove an epoch. Every command is safe to run at any time — the worst case is that the next query pays the cost of a rebuild.
 
-To force a rebuild of every index, run `testerkit data reindex`: it stops the runs, events, channels and files index daemons and deletes their `_index*.duckdb` files, and they rebuild on the next access. A projection change also rebuilds an index by itself under a new fingerprint.
+To force a rebuild of every index, run `testerkit data reindex`: it stops the runs, events, channels and files index daemons and deletes their `_index*.duckdb` files, and they rebuild on the next access. `--store` limits it to the stores you name. A projection change also rebuilds an index by itself under a new fingerprint.
 
 ## Mixed versions on one machine
 
@@ -199,7 +200,7 @@ When multiple projects use different TesterKit versions but share the global res
 |---|---|---|
 | Parquet files | Each version writes the schema of its epoch. Within an epoch, newer files may have more columns. | NULL values for columns added after the file was written. Files from an older epoch are refused, not read. |
 | Runs query index | Content-addressed: each projection has its own epoch file, keyed by its fingerprint; versions with the same projection share one. Old and new epochs coexist in `<data_dir>/runs/` without contention. | `testerkit data index list` shows every epoch present; nothing to migrate by hand. Run `testerkit data index prune` to reclaim disk from epochs no version uses anymore. |
-| Channels / files query index | Content-addressed like the runs index: each projection uses its own `_index.<fingerprint>.duckdb`; versions with the same projection share it. | Old files stay on disk until you delete them. |
+| Channels / files query index | Content-addressed like the runs index: each projection uses its own `_index.<fingerprint>.duckdb`; versions with the same projection share it. | Old index files stay on disk until you remove them with `testerkit data index prune` or `testerkit data index rm`. |
 | Web UI / CLI | Shows whatever the current process's index has. | Some fields may be empty for older runs. |
 
 The rule: within one epoch, newer is a superset. An older TesterKit version reading newer results in the same epoch ignores unknown columns; a newer version reading older results in the same epoch sees NULL for missing columns. Across epochs nothing is read: a version refuses files stamped with another epoch (see [Schema versioning](#schema-versioning)). No version corrupts or downgrades another's data.

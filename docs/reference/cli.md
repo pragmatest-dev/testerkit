@@ -118,29 +118,31 @@ Derived-index (DuckDB) epoch lifecycle tooling, for runs, events, channels and f
 
 ##### `testerkit data index build`
 
-Eagerly build/warm the CURRENT runs-index epoch (blocks until warm), then start the events daemon so its index builds in the background.
+Eagerly build the CURRENT index epoch of every store (or those named by --store).
 
 | Argument / option | Type | Description |
 |---|---|---|
+| `--store` | `{runs, events, channels, files, all}` | Indexes to build (required with --rebuild): runs, events, channels, files or all (repeatable). Default: all four. |
 | `--data-dir` | `text` | Results directory |
-| `--rebuild` | `flag` | Discard the current epoch first, so it rebuilds fresh from parquet. |
-| `--store` | `{runs, events, channels, files, all}` | Which store's current index --rebuild discards (required with --rebuild). |
-| `--background` | `flag` | Start the daemon and return immediately; don't block until warm. |
+| `--rebuild` | `flag` | Discard the current epoch of each --store first, so it rebuilds fresh from the files. |
+| `--background` | `flag` | Start the daemons and return immediately; don't block until the runs index is warm. |
 
 ##### `testerkit data index list`
 
-List every index epoch (all four stores): fingerprint, versions, rows, size, last seen.
+List every index epoch (all four stores unless --store names some): fingerprint, versions, rows, size, last seen.
 
 | Argument / option | Type | Description |
 |---|---|---|
+| `--store` | `{runs, events, channels, files, all}` | Stores to list: runs, events, channels, files or all (repeatable). Default: all four. |
 | `--data-dir` | `text` | Results directory |
 
 ##### `testerkit data index prune`
 
-Remove stale index epochs of all four stores by last-access (never the current epoch).
+Remove stale index epochs by last-access (never the current epoch), in all four stores unless --store names some.
 
 | Argument / option | Type | Description |
 |---|---|---|
+| `--store` | `{runs, events, channels, files, all}` | Stores whose stale epochs to prune: runs, events, channels, files or all (repeatable). Default: all four. |
 | `--data-dir` | `text` | Results directory |
 | `--keep-last` | `integer` | Always keep at least this many most-recently-seen epochs.  *(default: `3`)* |
 | `--older-than` | `text` | Never remove an epoch last seen more recently than this (e.g. 30d).  *(default: `30d`)* |
@@ -172,17 +174,18 @@ Delete date-partitioned data older than the specified period.
 | Argument / option | Type | Description |
 |---|---|---|
 | `--older-than` | `text` | Retention period (e.g. 30d, 90d) |
-| `--type` | `{runs, events, channels, files, all}` | Data to prune: channels, files, events, runs or all (repeatable). |
+| `--store` | `{runs, events, channels, files, all}` | Data to prune: runs, events, channels, files or all (repeatable). |
 | `--data-dir` | `text` | Results directory |
 | `--dry-run` | `flag` | Show what would be deleted |
 | `--ext` | `text` | Only prune files with these extensions (tiered retention, e.g. --ext tdms). Files only. |
 
 #### `testerkit data reindex`
 
-Kill the runs, events, channels and files index daemons and rebuild on next access.
+Kill the index daemons and rebuild on next access (all four unless --store names some).
 
 | Argument / option | Type | Description |
 |---|---|---|
+| `--store` | `{runs, events, channels, files, all}` | Indexes to rebuild: runs, events, channels, files or all (repeatable). Default: all four. |
 | `--data-dir` | `text` | Results directory |
 
 ### `testerkit dialogs` (group)

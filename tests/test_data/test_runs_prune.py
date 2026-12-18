@@ -248,7 +248,7 @@ def test_cli_prints_what_it_kept_and_names_unreadable_runs(data: Path) -> None:
 
     result = CliRunner().invoke(
         main,
-        ["data", "prune", "--older-than", "30d", "--type", "runs", "--type", "files"]
+        ["data", "prune", "--older-than", "30d", "--store", "runs", "--store", "files"]
         + ["--data-dir", str(data)],
     )
 
@@ -264,7 +264,7 @@ def test_a_runs_dry_run_deletes_nothing(data: Path) -> None:
     old = _daemon_run(data)
     result = CliRunner().invoke(
         main,
-        ["data", "prune", "--older-than", "30d", "--type", "runs", "--dry-run"]
+        ["data", "prune", "--older-than", "30d", "--store", "runs", "--dry-run"]
         + ["--data-dir", str(data)],
     )
     assert result.exit_code == 0, result.output

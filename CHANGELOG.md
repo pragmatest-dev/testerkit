@@ -26,11 +26,6 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
   `GET /api/runs/refused`, `POST /api/runs/refused/try-adding-again` and the `refused` and
   `try_adding_again` actions of `testerkit_runs`. Trying again only re-reads files; it never
   deletes one.
-- `testerkit data index list / build / rm / prune` and the old-version hint after `testerkit setup`
-  now cover the events index as well as the runs index (output labelled `runs` / `events`). Same
-  rules for both: explicit command only, the current version is never removed, and `prune` keeps
-  anything seen in the last 30 days. Nothing is removed automatically.
-
 - The events index is smaller: new indexes store the event payload zstd-compressed in DuckDB's
   newer storage format, keep only the primary key (the 12 secondary indexes are gone), and answer
   open questions from a small table kept up at write time. Event reads return the same results;
@@ -41,7 +36,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
   and open/ended records), keeping sessions whose events are not yet uploaded, then rebuilds the
   index file so the disk space is returned. The events data process restarts for the rebuild.
 
-- `testerkit data prune --type runs` (and `all`) now prunes runs in both run folders
+- `testerkit data prune --store runs` (and `all`) now prunes runs in both run folders
   (`runs/runs/<date>` and `runs/<date>`) and removes the pruned runs from the runs index; before,
   it could not reach the runs pytest records and left pruned runs listed. A bench that never
   uploads prunes by age. A bench that uploads keeps a run older than the cutoff unless it is known
@@ -92,11 +87,19 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 - **Breaking:** `testerkit data index build --rebuild` now requires `--store
   runs|events|channels|files|all` to say which current index to discard; without it the command
   lists the choices with the number of files each would rebuild from.
-- **Breaking:** `testerkit data prune` now requires `--type` (`channels`, `files`, `events`, `runs`,
-  repeatable, or `all`); it used to default to channels, files and events.
-- `testerkit data index list`, `rm` and `prune`, the older-index hint after `testerkit setup`, and
-  `testerkit data reindex` now cover the channels and files indexes as well as runs and events.
-  The current index of a store is never removed by `prune`.
+- **Breaking:** `testerkit data prune` now requires `--store` (`channels`, `files`, `events`,
+  `runs`, repeatable, or `all`); it used to default to channels, files and events, and its option
+  was called `--type`.
+- `testerkit data index list`, `build`, `rm` and `prune`, the older-index hint after `testerkit
+  setup`, and `testerkit data reindex` now cover all four indexes (runs, events, channels, files),
+  with output labelled by store. Same rules for each: explicit command only, the current version
+  is never removed, `prune` keeps anything seen in the last 30 days, and nothing is removed
+  automatically.
+- One `--store runs|events|channels|files|all` option (repeatable) on `data reindex`, `data index
+  list`, `data index build`, `data index prune` and `data prune`. Left out, a command acts on all
+  four stores, except `data prune` and `data index build --rebuild`, where it is required. Plain
+  `testerkit data index build` now builds all four indexes (it did runs and events and ignored
+  `--store`). `data import`, `data promote` and `data index rm` take no `--store`.
 - **Breaking:** `testerkit data promote` carries all of the project's data in all four stores
   (runs, events, channels, files); `--with-events` is removed because events are always carried.
   It still skips starter runs and the channel, file and event data only they reference, and it now
