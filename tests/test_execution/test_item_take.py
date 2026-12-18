@@ -132,3 +132,71 @@ def test_a_class_that_holds_nothing_takes_nothing() -> None:
         pass
 
     assert hooks._class_hold_take(_item("dmm", cls=Plain), Plain) == Take()
+
+
+class _Pool:
+    """What the guard asks the pool: which roles and channels the running test holds."""
+
+    def __init__(self, roles: set[str] = frozenset(), channels: set[tuple[str, str]] = frozenset()):  # type: ignore[assignment]
+        self.roles, self.channels = roles, channels
+
+    def holds_reservation(self, role: str) -> bool:
+        return role in self.roles
+
+    def holds_channel(self, role: str, channel: str) -> bool:
+        return (role, channel) in self.channels
+
+
+def _guard(pool: _Pool, repointed: dict[str, str] | None = None) -> Any:
+    return reservation._Guard(
+        pool=pool,  # type: ignore[arg-type]
+        shared=frozenset({"dmm", "dmm_b", "mux", "psu"}),
+        repointed=repointed or {},
+        connections=CONNECTIONS,
+        test="test_x",
+    )
+
+
+def _fails(guard: Any, name: str) -> str | None:
+    try:
+        reservation._check_request(guard, name)
+    except pytest.fail.Exception as exc:
+        return str(exc)
+    return None
+
+
+def test_a_shared_role_the_test_did_not_reserve_fails_with_the_advice() -> None:
+    message = _fails(_guard(_Pool()), "dmm")
+    assert message is not None and "Fix: add `dmm` to the test's arguments" in message
+
+
+def test_a_role_the_test_reserved_is_never_refused() -> None:
+    assert _fails(_guard(_Pool({"dmm"})), "dmm") is None
+
+
+def test_a_repointed_role_is_judged_by_its_target() -> None:
+    guard = _guard(_Pool({"dmm_b"}), {"dmm": "dmm_b"})
+    assert _fails(guard, "dmm") is None
+    message = _fails(_guard(_Pool(), {"dmm": "dmm_b"}), "dmm")
+    assert message is not None and "`dmm_b`" in message and "add `dmm`" not in message
+
+
+def test_a_role_that_is_not_shared_is_never_refused() -> None:
+    assert _fails(_guard(_Pool()), "scope") is None
+
+
+@pytest.mark.parametrize("name", ["instrument", "instruments"])
+def test_instrument_and_instruments_fail_at_once(name: str) -> None:
+    message = _fails(_guard(_Pool({"dmm"})), name)
+    assert message is not None and "cannot be requested while the test runs" in message
+
+
+@pytest.mark.parametrize("name", ["pins", "routes", "fixture_manager"])
+def test_the_wiring_fixtures_need_the_instruments_and_channels_reserved(name: str) -> None:
+    held = {"dmm", "psu"}
+    channels = {("mux", "1"), ("mux", "2"), ("mux", "3")}
+    assert _fails(_guard(_Pool(held, channels)), name) is None
+    message = _fails(_guard(_Pool(held, channels - {("mux", "3")})), name)
+    assert message is not None and "`mux`" in message and f"add `{name}`" in message
+    assert _fails(_guard(_Pool(held | {"mux"})), name) is None  # the whole switch is enough
+    assert _fails(_guard(_Pool(set(), channels)), name) is not None  # instruments missing

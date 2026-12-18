@@ -7,18 +7,34 @@ order, waiting for other sites without limit. Nothing is waited for inside a tes
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
 import pytest
 
+from testerkit.data._process import site_count
 from testerkit.execution._state import get_current_site_index
-from testerkit.instruments.pool import served_roles
+from testerkit.execution.sites import (
+    detect_shared_instruments,
+    resolve_fixture_sites,
+    roles_sharing_resources,
+)
+from testerkit.instruments.pool import InstrumentPool
 from testerkit.models.enums import InstrumentType
+from testerkit.models.station import StationInstrumentConfig
 from testerkit.models.test_config import FixtureConnection, FixtureDefinition
-from testerkit.pytest_plugin.helpers import load_chosen_fixture, load_run_station
-from testerkit.pytest_plugin.run_instruments import fixturenames, item_connections, item_roles
+from testerkit.pytest_plugin.helpers import (
+    STEP_ROLES_KEY,
+    load_chosen_fixture,
+    load_run_station,
+)
+from testerkit.pytest_plugin.run_instruments import (
+    WIRING_FIXTURES,
+    fixturenames,
+    item_connections,
+    item_roles,
+)
 
 # The fixtures that reach any instrument by name at run time: nothing to reserve in advance.
 UNNAMED_ACCESS = ("instrument", "instruments")
@@ -55,13 +71,26 @@ class _Wiring:
     fixture: FixtureDefinition | None
     connections: dict[str, FixtureConnection]
     switch_roles: frozenset[str]
+    # The roles whose instrument another site reaches too (empty outside a multi-site site).
+    shared: frozenset[str] = frozenset()
 
 
 _WIRING_KEY: pytest.StashKey[_Wiring] = pytest.StashKey()
 
-# A reservation that failed before the run was open: raised once the run's fixtures exist, so
-# the step still gets its record.
+# A reservation that failed: raised by the first fixture after the run's, where the step
+# can be recorded; no other fixture of the test runs.
 RESERVATION_FAILURE: pytest.StashKey[Exception] = pytest.StashKey()
+RESERVATION_FAILED_FIXTURE = "_testerkit_reservation_failed"
+
+
+def shared_roles(
+    fixture: FixtureDefinition, station_instruments: Mapping[str, StationInstrumentConfig]
+) -> frozenset[str]:
+    """The roles two sites of *fixture* share: by role name, or by naming one resource."""
+    sites = resolve_fixture_sites(fixture)
+    return frozenset(
+        detect_shared_instruments(sites) | roles_sharing_resources(sites, station_instruments)
+    )
 
 
 def _wiring(config: pytest.Config) -> _Wiring:
@@ -77,13 +106,16 @@ def _wiring(config: pytest.Config) -> _Wiring:
     )
     fixture = load_chosen_fixture(config)
     connections: dict[str, FixtureConnection] = {}
+    shared: frozenset[str] = frozenset()
     if fixture is not None:
+        if station is not None and site_count() > 1:
+            shared = shared_roles(fixture, station.instruments)
         connections = fixture.connections
         site = get_current_site_index()
         if fixture.sites and site < len(fixture.sites):
             connections = fixture.site_connections(site)
             fixture = fixture.model_copy(update={"connections": connections, "sites": []})
-    wiring = _Wiring(fixture, connections, switch_roles)
+    wiring = _Wiring(fixture, connections, switch_roles, shared)
     config.stash[_WIRING_KEY] = wiring
     return wiring
 
@@ -156,39 +188,106 @@ def refuse_unnamed_access(session: pytest.Session, shared: Iterable[str]) -> Non
         pytest.exit(unnamed_access_message(shared, found), returncode=pytest.ExitCode.USAGE_ERROR)
 
 
-def guard_role_requests(item: pytest.Item, taken: frozenset[str]) -> None:
-    """Make ``request.getfixturevalue`` of a shared role the test did not take fail at once.
+@dataclass(frozen=True)
+class _Guard:
+    """What the running test may reach: checked on every fixture request while it runs."""
 
-    The test cannot be seen asking for it in advance, so nothing is reserved for it: using it
-    would run unprotected beside the other sites. ``instrument`` and ``instruments`` fail the
-    same way. Only a run whose sites share instruments is guarded.
-    """
-    shared = served_roles()
-    request: Any = getattr(item, "_request", None)
-    if not shared or request is None:
+    pool: InstrumentPool
+    shared: frozenset[str]
+    repointed: dict[str, str]
+    connections: dict[str, FixtureConnection]
+    test: str
+
+
+_active: _Guard | None = None
+_original_getfixturevalue = pytest.FixtureRequest.getfixturevalue
+_UNRESERVED = (
+    "is shared with the other sites, and this test did not take it as an argument, so it is "
+    "not reserved."
+)
+
+
+def _advice(name: str, test: str) -> str:
+    return f"Fix: add `{name}` to the test's arguments (`def {test}(..., {name}):`)."
+
+
+def _unreserved_by(guard: _Guard, connection: FixtureConnection) -> list[str]:
+    """The shared roles *connection* reaches that the running test has not reserved: its
+    instrument, and its switch unless the whole switch or every one of its channels is."""
+    missing: list[str] = []
+    if connection.instrument_role in guard.shared and not guard.pool.holds_reservation(
+        connection.instrument_role
+    ):
+        missing.append(connection.instrument_role)
+    route = connection.route
+    if (
+        route is not None
+        and route.switch_role in guard.shared
+        and not guard.pool.holds_reservation(route.switch_role)
+        and not all(guard.pool.holds_channel(route.switch_role, ch) for ch in route.channels)
+    ):
+        missing.append(route.switch_role)
+    return missing
+
+
+def _check_request(guard: _Guard, argname: str) -> None:
+    """Fail at once when a request would reach a shared instrument or route the test did not
+    reserve before it started."""
+    if argname in UNNAMED_ACCESS:
+        pytest.fail(
+            f"`{argname}` cannot be requested while the test runs: the sites share "
+            f"{', '.join(sorted(guard.shared))}, and what the test uses must be reserved before "
+            "it starts.\nFix: take the instruments the test uses by name, for example "
+            "`def test_x(dmm, psu):`.",
+            pytrace=False,
+        )
+    if argname in WIRING_FIXTURES:
+        for connection in guard.connections.values():
+            for role in _unreserved_by(guard, connection):
+                pytest.fail(
+                    f"`{argname}` reaches the site's connections, which use `{role}`, "
+                    f"shared with the other sites; this test did not take `{argname}` as an "
+                    f"argument, so `{role}` is not reserved.\n"
+                    f"{_advice(argname, guard.test)}",
+                    pytrace=False,
+                )
         return
-    original: Callable[[str], Any] = getattr(
-        request.getfixturevalue, "__wrapped__", request.getfixturevalue
+    target = guard.repointed.get(argname, argname)
+    if target in guard.shared and not guard.pool.holds_reservation(target):
+        pytest.fail(f"`{target}` {_UNRESERVED}\n{_advice(target, guard.test)}", pytrace=False)
+
+
+def _guarded_getfixturevalue(self: pytest.FixtureRequest, argname: str) -> Any:
+    if _active is not None:
+        _check_request(_active, argname)
+    return _original_getfixturevalue(self, argname)
+
+
+def guard_role_requests(item: pytest.Item, pool: InstrumentPool) -> None:
+    """Make a request for a shared instrument or route the test did not reserve fail at once,
+    until :func:`release_role_requests`.
+
+    Every fixture request is checked, the test's own, a fixture's and a late
+    ``request.getfixturevalue``, against what the pool holds for the running test; a role the
+    sequence step re-points is judged by its target. Only a site of a run whose sites share
+    instruments is guarded. ``instrument`` and ``instruments`` fail too: they reach any
+    instrument by name, so they cannot be reserved in advance.
+    """
+    global _active  # noqa: PLW0603
+    wiring = _wiring(item.config)
+    if not wiring.shared:
+        return
+    pytest.FixtureRequest.getfixturevalue = _guarded_getfixturevalue  # type: ignore[method-assign]
+    _active = _Guard(
+        pool=pool,
+        shared=wiring.shared,
+        repointed=dict(item.stash.get(STEP_ROLES_KEY, {})),
+        connections=wiring.connections,
+        test=item.name,
     )
 
-    def guarded(argname: str) -> Any:
-        if argname in UNNAMED_ACCESS:
-            pytest.fail(
-                f"`{argname}` cannot be requested while the test runs: the sites share "
-                f"{', '.join(sorted(shared))}, and what the test uses must be reserved before "
-                "it starts.\nFix: take the instruments the test uses by name, for example "
-                "`def test_x(dmm, psu):`.",
-                pytrace=False,
-            )
-        if argname in shared and argname not in taken:
-            pytest.fail(
-                f"`{argname}` is shared with the other sites, and this test did not take it "
-                "as an argument, so it is not reserved.\n"
-                f"Fix: add `{argname}` to the test's arguments "
-                f"(`def {item.name}(..., {argname}):`).",
-                pytrace=False,
-            )
-        return original(argname)
 
-    guarded.__wrapped__ = original  # type: ignore[attr-defined]
-    request.getfixturevalue = guarded
+def release_role_requests() -> None:
+    """Stop checking fixture requests (the test is over)."""
+    global _active  # noqa: PLW0603
+    _active = None

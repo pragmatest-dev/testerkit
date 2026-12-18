@@ -18,6 +18,7 @@ from testerkit.data.events import RouteOpened
 from testerkit.execution._state import (
     get_channel_store,
     get_current_run_scope,
+    get_current_site_index,
     get_current_site_name,
     get_registered_instrument_roles,
     set_instrument_records,
@@ -139,13 +140,17 @@ def item_roles(item: pytest.Item) -> set[str]:
 WIRING_FIXTURES = frozenset({"pins", "routes", "fixture_manager"})
 
 
-def site_connection_sets(fixture: FixtureDefinition | None) -> list[dict[str, FixtureConnection]]:
+def site_connection_sets(
+    fixture: FixtureDefinition | None, site: int | None = None
+) -> list[dict[str, FixtureConnection]]:
     """The connections of each site of *fixture*, one dict per site (one for a fixture without
-    sites); empty without a fixture."""
+    sites); empty without a fixture. With *site*, only that site's."""
     if fixture is None:
         return []
     if not fixture.sites:
         return [fixture.connections]
+    if site is not None:
+        return [fixture.site_connections(site)] if site < len(fixture.sites) else []
     return [fixture.site_connections(index) for index in range(len(fixture.sites))]
 
 
@@ -170,7 +175,10 @@ def item_connections(
 
 
 def run_roles(
-    session: pytest.Session, station_roles: Collection[str], fixture: FixtureDefinition | None
+    session: pytest.Session,
+    station_roles: Collection[str],
+    fixture: FixtureDefinition | None,
+    site: int | None = None,
 ) -> set[str]:
     """Every role the selected tests take or their sequence steps name (Y198, Y218 (1)-(3), (42)).
 
@@ -178,6 +186,9 @@ def run_roles(
     their instrument role and their route's switch role; a ``mocks:`` entry adds the role it
     patches (the ``<role>`` of ``<role>.<attr>``), which is the real driver or, under
     ``--mock-instruments``, its stand-in (Y218 (71)).
+
+    The connections of the fixture's sites count: every site's for the multi-site orchestrator,
+    only *site*'s for a site process (it connects what its own site uses, nothing of another's).
     """
     roles: set[str] = set()
     for item in session.items:
@@ -192,7 +203,7 @@ def run_roles(
             roles |= {entry.target.partition(".")[0] for entry in entries}
         for mark in item.iter_markers("testerkit_connections"):
             roles |= set(mark.kwargs)
-        for connections in site_connection_sets(fixture):
+        for connections in site_connection_sets(fixture, site):
             for connection in item_connections(item, fixture, connections):
                 roles.add(connection.instrument_role)
                 if connection.route is not None:
@@ -326,7 +337,12 @@ def connect_before_step_one(session: pytest.Session) -> None:
         config.stash[RUN_POOL_KEY] = pool
         config.stash[RUN_SESSION_KEY] = session
         up_front = sorted(
-            run_roles(session, station.instruments.keys(), load_chosen_fixture(config))
+            run_roles(
+                session,
+                station.instruments.keys(),
+                load_chosen_fixture(config),
+                site=get_current_site_index(),
+            )
             & records.keys()
         )
         for role in up_front:

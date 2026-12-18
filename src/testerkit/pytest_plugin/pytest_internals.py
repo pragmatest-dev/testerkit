@@ -1,6 +1,6 @@
 """The pytest internals the sequence collector leans on, in one place.
 
-pytest has no public API for three things a sequence file needs, so each use is one
+pytest has no public API for four things a sequence file needs, so each use is one
 small function here, and ``tests/test_pytest_plugin_internals.py`` pins every one of them
 against the installed pytest. Nothing else in TesterKit reaches into pytest's private
 attributes; when a pytest upgrade changes one of these, that test fails and this is the
@@ -11,6 +11,8 @@ only file to fix.
 * :func:`fixture_wanted`, :func:`fixture_requesters`, :func:`override_fixture` — which
   fixtures a step item sets up, and a per-item replacement for one of them (a step's
   re-pointed role, Y156).
+* :func:`skip_marks_apply` — will pytest skip this item for its ``skip`` / ``skipif`` marks?
+  pytest decides that in its own setup hook, after the test's reservation has to be decided.
 * :func:`load_conftests` — import every ``conftest.py`` from the project down to a folder,
   so a step's test file sees the same fixtures it sees when pytest runs it directly.
 * :func:`blank_name` — give a directory, module or class node an empty name, so ``-k``
@@ -25,6 +27,7 @@ from typing import Any
 
 import pytest
 from _pytest.fixtures import FixtureDef
+from _pytest.skipping import evaluate_skip_marks
 
 
 def fixture_is_defined(node: pytest.Collector | pytest.Item, name: str) -> bool:
@@ -69,6 +72,18 @@ def override_fixture(item: pytest.Item, name: str, func: Callable[..., Any]) -> 
     # The item's request copied the table when the item was built, so both are updated.
     item._fixtureinfo.name2fixturedefs[name] = (definition,)  # type: ignore[attr-defined]
     item._request._arg2fixturedefs[name] = (definition,)  # type: ignore[attr-defined]
+
+
+def skip_marks_apply(item: pytest.Item) -> bool:
+    """True when *item*'s ``skip`` or ``skipif`` marks skip it.
+
+    A condition that cannot be evaluated is not a skip here: pytest reports it when the test
+    sets up.
+    """
+    try:
+        return evaluate_skip_marks(item) is not None
+    except pytest.fail.Exception:  # a bad condition is pytest's to report at setup
+        return False
 
 
 def load_conftests(config: pytest.Config, directory: Path) -> None:

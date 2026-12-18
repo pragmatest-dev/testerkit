@@ -14,6 +14,7 @@ from testerkit.pytest_plugin.pytest_internals import (
     fixture_is_defined,
     fixture_requesters,
     fixture_wanted,
+    skip_marks_apply,
 )
 
 pytest_plugins = ["pytester"]
@@ -105,6 +106,38 @@ def test_fixture_wanted_follows_the_closure(pytester: pytest.Pytester) -> None:
     assert fixture_wanted(item, "who")
     assert fixture_wanted(item, "helper")
     assert not fixture_wanted(item, "rig")
+
+
+def test_skip_marks_apply_reads_skip_and_skipif(pytester: pytest.Pytester) -> None:
+    pytester.makeini(INI)
+    items = pytester.getitems(
+        textwrap.dedent(
+            """
+            import pytest
+
+            @pytest.mark.skip
+            def test_skip(): pass
+
+            @pytest.mark.skipif(True, reason="now")
+            def test_skipif_true(): pass
+
+            @pytest.mark.skipif("1 == 2", reason="never")
+            def test_skipif_false(): pass
+
+            @pytest.mark.skipif("nope(", reason="broken")
+            def test_skipif_broken(): pass
+
+            def test_plain(): pass
+            """
+        )
+    )
+    assert {item.name: skip_marks_apply(item) for item in items} == {
+        "test_skip": True,
+        "test_skipif_true": True,
+        "test_skipif_false": False,
+        "test_skipif_broken": False,
+        "test_plain": False,
+    }
 
 
 def test_fixture_requesters_lists_the_wider_scoped_fixtures(pytester: pytest.Pytester) -> None:

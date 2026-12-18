@@ -36,6 +36,22 @@ class Instrument:
     def read(self): return 1.0
 
 
+class Exclusive(Instrument):
+    # An instrument one process at a time can connect to (a serial port, say).
+
+    def connect(self):
+        import fcntl
+
+        self._port = open("port_" + self.resource.split("::")[0], "w")
+        try:
+            fcntl.flock(self._port, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            raise RuntimeError(f"port {self.resource} is busy: {exc}") from exc
+
+    def disconnect(self):
+        self._port.close()
+
+
 class Mux(Instrument):
     def _log(self, line):
         with open("mux.log", "a") as handle:
@@ -57,12 +73,14 @@ class Project:
     def resource(self, name: str) -> str:
         return f"{name}-{self.tag}::1"
 
-    def station(self, roles: dict[str, str]) -> None:
-        """*roles* maps a role to its resource name; roles named ``mux*`` are switches."""
+    def station(self, roles: dict[str, str], *, exclusive: bool = False) -> None:
+        """*roles* maps a role to its resource name; roles named ``mux*`` are switches, and
+        with *exclusive* the others are instruments only one process at a time can connect to."""
         lines = ["name: Reserve", "instruments:"]
         for role, resource in roles.items():
             kind = "switch" if role.startswith("mux") else "dmm"
-            driver = "fakedrv.Mux" if kind == "switch" else "fakedrv.Instrument"
+            plain = "fakedrv.Exclusive" if exclusive else "fakedrv.Instrument"
+            driver = "fakedrv.Mux" if kind == "switch" else plain
             lines.append(
                 f"  {role}: {{type: {kind}, driver: {driver}, resource_name: '{resource}'}}"
             )
@@ -73,15 +91,22 @@ class Project:
         (self.path / name).write_text(textwrap.dedent(text))
 
     def launch(
-        self, test_file: str, fixture: str, serials: list[str], env: dict[str, str] | None = None
+        self,
+        test_file: str | None,
+        fixture: str,
+        serials: list[str],
+        env: dict[str, str] | None = None,
+        args: tuple[str, ...] = (),
     ) -> Run:
-        """Start one pytest process (an orchestrator when the fixture has sites)."""
+        """Start one pytest process (an orchestrator when the fixture has sites); *args* are
+        more pytest arguments, and no *test_file* runs what they select (a sequence)."""
         out = open(self.path / f"out_{uuid4().hex[:6]}.txt", "w+")  # noqa: SIM115
         flag = "--uut-serials" if len(serials) > 1 else "--uut-serial"
         python_path = os.pathsep.join([str(self.path), os.environ.get("PYTHONPATH", "")])
         proc = subprocess.Popen(
             [
-                sys.executable, "-m", "pytest", str(self.path / test_file),
+                sys.executable, "-m", "pytest",
+                *([str(self.path / test_file)] if test_file else []), *args,
                 f"--fixture={self.path / fixture}",
                 f"--station={self.path / 'station.yaml'}",
                 f"{flag}={','.join(serials)}",

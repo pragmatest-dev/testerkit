@@ -8,7 +8,9 @@ from testerkit.execution.sites import (
     format_known_sites,
     resolve_fixture_sites,
     resolve_site_token,
+    roles_sharing_resources,
 )
+from testerkit.models.station import StationInstrumentConfig
 from testerkit.models.test_config import (
     FixtureConnection,
     FixtureConnectionOverride,
@@ -339,6 +341,49 @@ class TestDetectSharedInstruments:
             ResolvedSite(site_index=2, instrument_roles={"dmm"}),
         ]
         assert detect_shared_instruments(sites) == {"dmm"}
+
+
+class TestRolesSharingResources:
+    """Sites share an instrument when their roles name one resource, whatever the roles are."""
+
+    @staticmethod
+    def _station(**resources: str) -> dict[str, StationInstrumentConfig]:
+        return {
+            role: StationInstrumentConfig(type="dmm", driver="x.Y", resource_name=resource)
+            for role, resource in resources.items()
+        }
+
+    def test_two_names_for_one_resource_are_shared(self):
+        sites = [
+            ResolvedSite(site_index=0, instrument_roles={"dmm_l"}),
+            ResolvedSite(site_index=1, instrument_roles={"dmm_r"}),
+        ]
+        station = self._station(dmm_l="GPIB::1", dmm_r="GPIB::1")
+        assert detect_shared_instruments(sites) == set()
+        assert roles_sharing_resources(sites, station) == {"dmm_l", "dmm_r"}
+
+    def test_different_resources_are_not_shared(self):
+        sites = [
+            ResolvedSite(site_index=0, instrument_roles={"dmm_l"}),
+            ResolvedSite(site_index=1, instrument_roles={"dmm_r"}),
+        ]
+        assert roles_sharing_resources(sites, self._station(dmm_l="A", dmm_r="B")) == set()
+
+    def test_two_roles_of_one_resource_in_one_site_are_not_shared(self):
+        sites = [
+            ResolvedSite(site_index=0, instrument_roles={"mux_a", "mux_b"}),
+            ResolvedSite(site_index=1, instrument_roles={"dmm"}),
+        ]
+        station = self._station(mux_a="M1", mux_b="M1", dmm="D1")
+        assert roles_sharing_resources(sites, station) == set()
+
+    def test_a_role_without_a_resource_is_never_shared(self):
+        sites = [
+            ResolvedSite(site_index=0, instrument_roles={"dmm"}),
+            ResolvedSite(site_index=1, instrument_roles={"dmm"}),
+        ]
+        station = {"dmm": StationInstrumentConfig(type="dmm", driver="x.Y", mock=True)}
+        assert roles_sharing_resources(sites, station) == set()
 
 
 class TestFormatKnownSites:

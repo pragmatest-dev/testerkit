@@ -31,6 +31,7 @@ from testerkit.instruments.locks import ReservationError, ResourceInUse
 from testerkit.instruments.pool import InstrumentPool
 from testerkit.models.instrument import InstrumentRecord
 from testerkit.pytest_plugin import hooks, reservation
+from testerkit.pytest_plugin.reservation import RESERVATION_FAILURE
 
 
 @pytest.mark.usefixtures("dmm")
@@ -84,9 +85,11 @@ def _item(cls, *takes: str) -> Any:
         getparent=lambda _kind: SimpleNamespace(nodeid=f"tests/test_x.py::{cls.__name__}"),
         fixturenames=list(takes),
         stash=pytest.Stash(),
-        config=SimpleNamespace(stash=pytest.Stash()),
+        config=SimpleNamespace(
+            stash=pytest.Stash(), pluginmanager=SimpleNamespace(get_plugin=lambda _name: None)
+        ),
         get_closest_marker=lambda _name: None,
-        iter_markers=lambda _name: iter(()),
+        iter_markers=lambda name=None: iter(()),
     )
     item.session = SimpleNamespace(items=[item])
     return item
@@ -322,8 +325,10 @@ class TestRefusedClassReservation:
         monkeypatch.setattr(pool, "reserve", refuse)
         item = _item(_ClassHoldsDmm)
         _state.set_current_run_scope(logger)
-        with pytest.raises(ReservationError, match="resource unavailable"):
-            hooks._reserve_before_setup(item)
+        hooks._reserve_before_setup(item)
+        # The failure waits for the test's first fixture after the run's, which raises it.
+        failure = item.stash[RESERVATION_FAILURE]
+        assert isinstance(failure, ReservationError) and "resource unavailable" in str(failure)
         hooks._ensure_class_container(logger, item)
 
         stack = getattr(logger, hooks._OPEN_CLASS_ATTR)

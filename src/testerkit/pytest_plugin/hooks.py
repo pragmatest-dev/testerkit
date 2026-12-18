@@ -144,9 +144,8 @@ from testerkit.execution.sites import site_label
 from testerkit.execution.vectors import Vector
 from testerkit.execution.verify import exception_message
 from testerkit.instruments.loader import check_identical_models_are_pinned
-from testerkit.instruments.locks import ReservationError, ResourceInUse
+from testerkit.instruments.locks import ReservationError
 from testerkit.instruments.pool import Held
-from testerkit.instruments.switch import RouteConflictError
 from testerkit.models.names_and_units import (
     find_project_root,
     reset_project_root,
@@ -239,12 +238,15 @@ from testerkit.pytest_plugin.pytest_internals import (
     fixture_wanted,
     load_conftests,
     override_fixture,
+    skip_marks_apply,
 )
 from testerkit.pytest_plugin.reservation import (
+    RESERVATION_FAILED_FIXTURE,
     RESERVATION_FAILURE,
     Take,
     guard_role_requests,
     item_take,
+    release_role_requests,
 )
 from testerkit.pytest_plugin.retry import retry_config_to_flaky_kwargs
 from testerkit.pytest_plugin.run_instruments import RunRoles, connect_before_step_one
@@ -2226,19 +2228,28 @@ def _pending_class_take(logger_inst: Any, item: pytest.Item) -> Take:
     return _class_hold_take(item, cls if isinstance(cls, type) else None)
 
 
+def _skipped_before_setup(item: pytest.Item) -> bool:
+    """True when the item will be skipped before any fixture runs (``skip``, ``skipif``, a
+    sequence step whose ``requires:`` is unmet): it reserves nothing and never waits."""
+    if skip_marks_apply(item):
+        return True
+    gate = item.config.pluginmanager.get_plugin("testerkit-sequence-gate")
+    return isinstance(gate, _SequenceStepGate) and gate.settle_skip(item)
+
+
 def _reserve_before_setup(item: pytest.Item) -> None:
     """Reserve, before the test's setup fixtures run, everything it takes and, when its class
     container is about to open, everything the class takes (one fixed order, no time limit).
 
-    A test its sequence skips reserves nothing. A reservation that fails gives the test a
-    setup error recorded as the step's "resource unavailable"; before the run is open there is
-    no step to record it on yet, so it is raised once the run's fixtures exist.
+    A test that will be skipped reserves nothing. A reservation that fails, whatever the
+    error, gives the test one setup error recorded as the step's "resource unavailable": no
+    fixture of the test runs, and the error is raised by the first fixture after the run's, where
+    the step can be recorded.
     """
     pool = _run_pool(item.config)
-    if pool is None or item.get_closest_marker("skip") is not None:
+    if pool is None or _skipped_before_setup(item):
         return
     take = item_take(item)
-    guard_role_requests(item, take.named_roles)
     logger_inst = get_current_run_scope()
     if logger_inst is not None:
         _close_left_containers(logger_inst, item)
@@ -2261,17 +2272,23 @@ def _reserve_before_setup(item: pytest.Item) -> None:
                 step_index=step_idx,
                 step_retry=step_retry,
             )
-    except _RESERVATION_FAILURES as exc:
-        failure = ReservationError(f"resource unavailable: {exc}")
+    except Exception as exc:
+        failure = ReservationError(f"resource unavailable: {exc or type(exc).__name__}")
         failure.__cause__ = exc
-        if logger_inst is None:
-            item.stash[RESERVATION_FAILURE] = failure
-            return
-        raise failure from exc
+        item.stash[RESERVATION_FAILURE] = failure
+        if isinstance(item, pytest.Function):
+            item.fixturenames[:] = [
+                name
+                for name in item.fixturenames
+                if name in _RECORDING_FIXTURES or name == RESERVATION_FAILED_FIXTURE
+            ]
+        return
+    guard_role_requests(item, pool)
 
 
 def _release_after_teardown(item: pytest.Item) -> None:
     """Give back the test's reservation, and a class hold no container took over."""
+    release_role_requests()
     pool = _run_pool(item.config)
     if pool is None:
         return
@@ -2645,9 +2662,6 @@ def _start_item_step(
         ),
     )
 
-
-# The ways a reservation fails that are recorded as a step error (decision 10).
-_RESERVATION_FAILURES = (ResourceInUse, RouteConflictError, ReservationError)
 
 # The class hold taken for an item whose class container is about to open; the container
 # takes it over when it opens.
@@ -4573,12 +4587,20 @@ class _SequenceStepGate:
 
     @pytest.hookimpl(tryfirst=True)
     def pytest_runtest_setup(self, item: pytest.Item) -> None:
+        self.settle_skip(item)
+
+    def settle_skip(self, item: pytest.Item) -> bool:
+        """Decide now whether *item* is skipped (a step whose ``requires:`` is unmet is), and
+        when it is, keep only the recording fixtures. True when the step is skipped.
+
+        Safe to call again: the test's reservation asks first, so a skipped step reserves nothing.
+        """
         if not isinstance(item, SequenceStepItem):
-            return
+            return False
         # A `skip:` of the sequence or profile carries pytest's skip mark: it skips before
         # any fixture runs.
         if _CONFIG_SKIP in item.stash:
-            return
+            return True
         if _SKIP_REASON not in item.stash:
             instance = item.stash[_STEP_INSTANCE]
             scopes = item.stash[_STEP_REQ_SCOPES]
@@ -4587,10 +4609,11 @@ class _SequenceStepGate:
                 lambda name: self._outcome_of(name, instance[: scopes.get(name, len(instance))]),
             )
             if why is None:
-                return
+                return False
             item.stash[_SKIP_REASON] = f"step {_step_key(item)!r} {why}"
         item.fixturenames[:] = [n for n in item.fixturenames if n in _RECORDING_FIXTURES]
         item.stash[STEP_ROLE_ARGS_KEY] = []
+        return True
 
     def in_ended_call(self, item: pytest.Item) -> bool:
         """Whether *item* is a step of a call that a ``stop`` inside has ended."""

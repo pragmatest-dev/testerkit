@@ -182,3 +182,81 @@ def test_step_reserves_roles_in_resource_order(
     taken = [line.split() for line in order_file.read_text().splitlines()]
     assert [role for role, _ in taken] == ["b_second", "a_first"]
     assert {timeout for _, timeout in taken} == {"-1"}  # no limit
+
+
+FAILS = textwrap.dedent(
+    """
+    import os
+    from testerkit.instruments import pool as _pool
+    from testerkit.instruments.locks import ReservationError
+
+    _KINDS = {
+        "reservation": ReservationError("instrument server went away"),
+        "eof": EOFError("server went away"),
+        "runtime": RuntimeError("server said no"),
+        "silent": KeyError(),
+    }
+
+    def _refuse(self, role, timeout=0, **kw):
+        raise _KINDS[os.environ["REFUSE_KIND"]]
+
+    _pool.InstrumentPool.reserve = _refuse
+    """
+)
+FAIL_STATION = textwrap.dedent(
+    """
+    name: Refuse
+    instruments:
+      dmm:
+        type: dmm
+        mock: true
+        resource_name: AAA::FIRST
+    """
+)
+
+
+@pytest.mark.parametrize("kind", ["reservation", "eof", "runtime", "silent"])
+@pytest.mark.parametrize("first", [True, False], ids=["first_test", "later_test"])
+def test_every_reservation_failure_is_one_errored_step(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch, kind: str, first: bool
+) -> None:
+    """Any error while reserving, on the first test or a later one, is one setup error and one
+    errored step "resource unavailable"; the run does not end early or read as done."""
+    pytester.makepyfile(
+        test_refuse="""
+        def test_before():
+            pass
+
+        def test_needs_dmm(dmm):
+            raise AssertionError("must not run")
+
+        def test_after():
+            pass
+        """
+        if not first
+        else """
+        def test_needs_dmm(dmm):
+            raise AssertionError("must not run")
+
+        def test_after():
+            pass
+        """
+    )
+    (pytester.path / "stations").mkdir()
+    (pytester.path / "stations" / "refuse.yaml").write_text(FAIL_STATION)
+    pytester.makeconftest(FAILS)
+    monkeypatch.setenv("REFUSE_KIND", kind)
+    serial = uuid.uuid4().hex
+    result = pytester.runpytest_subprocess(
+        "--station=refuse", "--mock-instruments", f"--uut-serial={serial}", "-p", "no:randomly"
+    )
+    result.assert_outcomes(passed=2 if not first else 1, errors=1)
+    output = result.stdout.str()
+    assert "resource unavailable" in output
+    assert "KeyError: <" not in output and "ERROR at teardown" not in output
+    run, rows = _run_rows(serial)
+    refused = [r for r in rows if (r.step_path or "").endswith("test_needs_dmm")]
+    assert len(refused) == 1 and refused[0].outcome == "errored"
+    assert "resource unavailable" in (refused[0].message or "")
+    assert not any("ended before it started" in (r.message or "") for r in rows)
+    assert run.outcome == "errored"

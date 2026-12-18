@@ -128,11 +128,11 @@ def _reseat_current_run_scope(_run_scope: RunScope) -> None:
 
 
 @pytest.fixture(autouse=True)
-def _testerkit_reservation_failed(request: pytest.FixtureRequest) -> None:
-    """Raise a reservation that failed before the run was open (the first test's).
+def _testerkit_reservation_failed(request: pytest.FixtureRequest, _run_scope: RunScope) -> None:
+    """Raise the failed reservation of this test, once the run is open to record the step.
 
-    The test reserves before its setup fixtures run, but the run its step is recorded on opens
-    with them, so the failure waits here: the first function-scoped fixture, after the run's.
+    A test whose reservation failed sets up nothing else: it is the only fixture of the test
+    that runs besides the run's own.
     """
     failure = request.node.stash.get(RESERVATION_FAILURE, None)
     if failure is not None:

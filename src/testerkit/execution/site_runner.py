@@ -929,7 +929,11 @@ def run_multi_site_session(
     test-execution loop.
     """
     # Lazy: the pytest plugin modules import this module (``is_orchestrator_mode``).
-    from testerkit.execution.sites import detect_shared_instruments, resolve_fixture_sites
+    from testerkit.execution.sites import (
+        detect_shared_instruments,
+        resolve_fixture_sites,
+        roles_sharing_resources,
+    )
     from testerkit.execution.uut_provider import CLIUUTProvider
     from testerkit.pytest_plugin import _mocks_active
     from testerkit.pytest_plugin.helpers import find_fixture_file
@@ -952,7 +956,11 @@ def run_multi_site_session(
     shared_roles = detect_shared_instruments(sites)
     # Before anything starts: a test that reaches instruments by name at run time cannot reserve
     # what the other sites share.
-    refuse_unnamed_access(session, shared_roles)
+    # (sites share an instrument when their roles name the same resource, whatever the role
+    # names are; only the roles named alike are served.)
+    refuse_unnamed_access(
+        session, shared_roles | roles_sharing_resources(sites, station_instruments)
+    )
     up_front_roles = shared_roles & run_roles(session, station_instruments.keys(), fixture_config)
 
     uut_serial = session.config.getoption("--uut-serial")

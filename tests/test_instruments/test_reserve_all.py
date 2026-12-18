@@ -23,6 +23,7 @@ from testerkit.instruments.locks import ResourceInUse, ResourceMeta
 from testerkit.instruments.pool import InstrumentPool
 from testerkit.instruments.route_manager import RouteConflictError, RouteManager
 from testerkit.instruments.server import InstrumentServer, RemoteInstrumentProxy
+from testerkit.instruments.switch import other_reservation_of
 from testerkit.models.instrument import InstrumentRecord
 from testerkit.models.test_config import FixtureConnection, SwitchRoute
 from tests.polling import wait_until
@@ -209,6 +210,36 @@ class TestFileLockPath:
             lambda: right.reserve_all(set(), channels={("mux", "102"), ("mux", "103")}), let_go
         )
 
+    def test_a_channel_is_never_taken_for_one_whose_name_it_begins(self, tmp_path: Path) -> None:
+        resource = f"FAKE::{uuid4().hex}::INSTR"
+        let_go = _hold_in_child(tmp_path, resource, channels=("10", "1A"))
+        try:
+            assert other_reservation_of(resource, "1") is None
+            assert other_reservation_of(resource, "10") is not None
+            pool = _pool(dmm=f"AAA::{uuid4().hex}", mux=resource)
+            assert _finishes(lambda: pool.reserve_all({"dmm"}, channels={("mux", "1")}))
+            switch = _Switch()
+            manager = RouteManager(
+                connections={
+                    "vout": FixtureConnection(
+                        name="vout",
+                        instrument_role="dmm",
+                        instrument_channel="1",
+                        uut_pin="TP1",
+                        route=SwitchRoute(switch_role="mux", channels=["1"]),
+                    )
+                },
+                instruments={"dmm": object(), "mux": switch},
+                session_id=pool.session_id,
+                pool=pool,
+                switch_resource_names={"mux": resource},
+                lock_timeout=0.3,
+            )
+            assert _finishes(lambda: manager.activate("vout"), within=0.25)
+            manager.deactivate_all()
+        finally:
+            let_go()
+
     def test_a_route_finds_its_instrument_and_channels_already_reserved(self) -> None:
         pool = _pool(dmm="AAA::1", mux="M1")
         switch = _Switch()
@@ -305,6 +336,14 @@ class TestServedPath:
         first.reserve_channels(["1"], _holder(session), -1)
         assert second.close_route(["1"], _holder(session), 0.2) is None
         assert stranger.close_route(["1"], _holder(uuid4()), 0.1) is not None
+
+    def test_a_channel_is_never_taken_for_one_whose_name_it_begins(
+        self, served: InstrumentServer
+    ) -> None:
+        ten, one = _proxy(served, "mux_a"), _proxy(served, "mux_a")
+        ten.reserve_channels(["10", "1A"], _holder(uuid4()), -1)
+        assert _finishes(lambda: one.reserve_channels(["1"], _holder(uuid4()), -1))
+        assert one.close_route(["1"], _holder(uuid4()), 0.2) is None
 
     def test_a_whole_switch_waits_for_another_clients_channel_then_runs(
         self, served: InstrumentServer

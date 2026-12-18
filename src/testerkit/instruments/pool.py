@@ -131,6 +131,8 @@ class InstrumentPool:
         self._whole_switch_locks: dict[str, tuple[BaseFileLock, int]] = {}
         # Channels reserved on a local switch: (resource, channel) → the keys taken, one per hold.
         self._channel_holds: dict[tuple[str, str], list[tuple[str, BaseFileLock]]] = {}
+        # Channels this pool reserved by (switch role, channel), served or not: how often.
+        self._channel_counts: dict[tuple[str, str], int] = {}
 
     @property
     def session_id(self) -> UUID:
@@ -360,6 +362,7 @@ class InstrumentPool:
             raw = self._remote_proxies.get(switch_role)
             if raw is not None:
                 raw.reserve_channels(wanted, self._holder_meta(switch_role), timeout)
+                self._count_channels(switch_role, wanted, 1)
             return
         if record.mocked or not record.resource_name:
             return
@@ -373,6 +376,23 @@ class InstrumentPool:
         )
         for channel, taken in zip(wanted, keys, strict=True):
             self._channel_holds.setdefault((record.resource_name, channel), []).append(taken)
+        self._count_channels(switch_role, wanted, 1)
+
+    def _count_channels(self, switch_role: str, channels: Iterable[str], step: int) -> None:
+        for channel in channels:
+            key = (switch_role, channel)
+            count = self._channel_counts.get(key, 0) + step
+            if count > 0:
+                self._channel_counts[key] = count
+            else:
+                self._channel_counts.pop(key, None)
+
+    def holds_channel(self, switch_role: str, channel: str) -> bool:
+        """True when this pool has *channel* of *switch_role* reserved, or the switch has
+        nothing to reserve (mocked or without a resource)."""
+        return not self._is_channel_keyed(switch_role) or (
+            self._channel_counts.get((switch_role, channel), 0) > 0
+        )
 
     def release_channels(self, switch_role: str, channels: Iterable[str]) -> None:
         """Give back one reservation of each of *channels* of a switch."""
@@ -384,6 +404,7 @@ class InstrumentPool:
             raw = self._remote_proxies.get(switch_role)
             if raw is not None:
                 raw.release_channels(wanted)
+                self._count_channels(switch_role, wanted, -1)
             return
         for channel in reversed(wanted):
             holds = self._channel_holds.get((record.resource_name, channel))
@@ -392,6 +413,7 @@ class InstrumentPool:
                 drop_key(key, lock)
                 if not holds:
                     del self._channel_holds[(record.resource_name, channel)]
+        self._count_channels(switch_role, wanted, -1)
 
     def _holder_meta(self, role: str) -> ResourceMeta:
         return ResourceMeta(
@@ -778,6 +800,8 @@ class InstrumentPool:
                     drop_key(lock_key, lock)
         self._switch_roles.pop(role, None)
         self._reservation_counts.pop(role, None)
+        for key in [k for k in self._channel_counts if k[0] == role]:
+            del self._channel_counts[key]
 
     def disconnect_all(self) -> None:
         """Disconnect all instruments in reverse acquisition order."""

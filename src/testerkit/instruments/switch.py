@@ -71,7 +71,8 @@ def other_route_owners(resource_name: str) -> list[ResourceMeta]:
 
 def other_whole_switch_holders(resource_name: str) -> list[ResourceMeta]:
     """Holder details of the whole-switch key when another process holds it."""
-    return [m for m in owned_keys(whole_switch_key(resource_name)) if m.pid != os.getpid()]
+    key = whole_switch_key(resource_name)
+    return [m for m in owned_keys(key) if m.key == key and m.pid != os.getpid()]
 
 
 def other_reservations(resource_name: str) -> list[ResourceMeta]:
@@ -82,8 +83,9 @@ def other_reservations(resource_name: str) -> list[ResourceMeta]:
 
 def other_reservation_of(resource_name: str, channel: str) -> ResourceMeta | None:
     """Holder details of *channel*'s reservation when another process holds it."""
-    for meta in owned_keys(reserve_key(resource_name, channel)):
-        if meta.pid != os.getpid():
+    key = reserve_key(resource_name, channel)
+    for meta in owned_keys(key):
+        if meta.key == key and meta.pid != os.getpid():
             return meta
     return None
 
