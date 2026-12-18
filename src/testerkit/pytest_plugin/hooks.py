@@ -247,6 +247,7 @@ from testerkit.pytest_plugin.reservation import (
     Take,
     guard_role_requests,
     item_take,
+    long_lived_takes,
     release_role_requests,
 )
 from testerkit.pytest_plugin.retry import retry_config_to_flaky_kwargs
@@ -2406,20 +2407,28 @@ def _class_scoped_instrument_roles(cls: type | None) -> list[str]:
 def _class_hold_take(item: pytest.Item, cls: type | None) -> Take:
     """Everything a class that holds instruments takes when its container opens.
 
-    The roles the class hoists plus what its selected tests take in this iteration, so the
+    A class holds instruments when it hoists a role with ``usefixtures`` or when a selected
+    test of it uses a class-scoped fixture of the user's that takes an instrument. The hold is
+    the roles the class hoists plus what its selected tests take in this iteration, so the
     class takes them together in the one fixed order before its first test sets up, and each
     test's own reservation only repeats what is held. Adding something while others are held
-    would break that order, and two sites could then wait on each other. Empty when the class
-    hoists no instrument: its tests keep their own reservations.
+    would break that order, and two sites could then wait on each other. Empty otherwise: its
+    tests keep their own reservations.
     """
-    hoisted = _class_scoped_instrument_roles(cls)
-    if not hoisted or cls is None:
+    if cls is None:
         return Take()
+    hoisted = _class_scoped_instrument_roles(cls)
     outer_values = _outer_values_for(item)
+    members = [
+        other
+        for other in item.session.items
+        if getattr(other, "cls", None) is cls and _outer_values_for(other) == outer_values
+    ]
+    if not hoisted and not any(long_lived_takes(other, ("class",)) for other in members):
+        return Take()
     take = Take(roles=frozenset(hoisted))
-    for other in item.session.items:
-        if getattr(other, "cls", None) is cls and _outer_values_for(other) == outer_values:
-            take |= item_take(other)
+    for other in members:
+        take |= item_take(other)
     return take
 
 
