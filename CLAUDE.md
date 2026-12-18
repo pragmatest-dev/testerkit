@@ -15,6 +15,8 @@ TesterKit is a Python-native hardware test **platform** for the AI-assisted era.
 3. **Configuration as source of truth** — Non-developers can modify test behavior without touching code
 4. **AI-ready, not AI-dependent** — Expose MCP tools and HTTP APIs for external agents; platform does NOT call LLMs
 5. **Starts simple, grows with you** — After install, `pytest` passes on any machine — no server, no account, no hardware needed to begin. Add what you need as you need it: measurement logging, station config, part specs, capability matching — in whatever order fits your project.
+6. **Rules that simplify** — A framework sets the rules that make testing easier to manage. A rule that needs an arbitrary number or exception means the mechanism fits poorly: change the mechanism, don't keep it because it "can't do better"
+7. **Hard to misuse** — Reduce the errors a user can make through improper use or combination. Consistent terms and one way to say each thing come first; when a mistake is still possible, prefer it to cost time rather than give a wrong result, a hang or a confusing error
 
 ## Common Commands
 
