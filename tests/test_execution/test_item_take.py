@@ -143,8 +143,8 @@ class _Pool:
     def holds_reservation(self, role: str) -> bool:
         return role in self.roles
 
-    def holds_resource(self, role: str) -> bool:
-        return role in self.roles
+    def holds_resource(self, role: str, resource: str | None = None) -> bool:
+        return role in self.roles or (resource is not None and resource in self.roles)
 
     def holds_channel(self, role: str, channel: str) -> bool:
         return (role, channel) in self.channels
@@ -154,14 +154,16 @@ def _guard(
     pool: _Pool,
     repointed: dict[str, str] | None = None,
     visible: set[str] = frozenset(),  # type: ignore[assignment]
+    resources: dict[str, str] | None = None,
 ) -> Any:
     return reservation._Guard(
         pool=pool,  # type: ignore[arg-type]
-        shared=frozenset({"dmm", "dmm_b", "mux", "psu"}),
+        shared=frozenset({"dmm", "dmm_b", "dmm2", "mux", "psu"}),
         visible=frozenset(visible),
         repointed=repointed or {},
         connections=CONNECTIONS,
         test="test_x",
+        resources=resources or {},
     )
 
 
@@ -252,3 +254,18 @@ def test_what_is_in_the_tests_own_closure_is_never_refused() -> None:
 def test_what_is_held_is_compared_by_resource_not_role_name() -> None:
     # `dmm_b` names a resource the test holds under another role: the pool says it holds it.
     assert _fails(_guard(_Pool({"dmm_b"})), "dmm_b") is None
+
+
+def test_a_repointed_role_is_not_visible_unless_the_closure_has_it() -> None:
+    # A step's role mapping does not switch the guard off for a late request.
+    guard = _guard(_Pool(), {"dmm": "dmm_b"})
+    assert _fails(guard, "dmm_b") is not None
+    assert _fails(guard, "dmm") is not None
+    assert _fails(_guard(_Pool({"dmm_b"}), {"dmm": "dmm_b"}), "dmm") is None
+
+
+def test_a_role_without_a_record_is_compared_by_the_stations_resource() -> None:
+    # `dmm2` names the resource the test holds as `dmm`; the pool has no record of `dmm2` yet.
+    guard = _guard(_Pool({"AAA::1"}), resources={"dmm2": "AAA::1"})
+    assert _fails(guard, "dmm2") is None
+    assert _fails(_guard(_Pool(), resources={"dmm2": "AAA::1"}), "dmm2") is not None

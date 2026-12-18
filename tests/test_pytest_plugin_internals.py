@@ -5,6 +5,7 @@ If a pytest upgrade changes one of them, these fail and that module is the one p
 
 from __future__ import annotations
 
+import sys
 import textwrap
 
 import pytest
@@ -193,3 +194,23 @@ def test_session_opens_before_identity_is_resolved(monkeypatch: pytest.MonkeyPat
     monkeypatch.setattr(hooks, "_resolve_identity", lambda c: calls.append("identity"))
     hooks.pytest_sessionstart(session)
     assert calls == ["open", "identity"]
+
+
+def test_merge_suspended_finalizers_adds_what_the_attempt_registered(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import ModuleType, SimpleNamespace
+
+    from testerkit.pytest_plugin.pytest_internals import merge_suspended_finalizers
+
+    def own() -> None: ...
+    def fixture() -> None: ...
+
+    old = [own]
+    new = [own, fixture]
+    plugin = ModuleType("pytest_rerunfailures")
+    plugin.suspended_finalizers = {"node": (old, None)}  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "pytest_rerunfailures", plugin)
+    session = SimpleNamespace(_setupstate=SimpleNamespace(stack={"node": (new, None)}))
+    merge_suspended_finalizers(session)  # type: ignore[arg-type]
+    assert old == [own, fixture]

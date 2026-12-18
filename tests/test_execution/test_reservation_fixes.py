@@ -492,7 +492,11 @@ class TestOnlyWhatCouldNotBeSeenIsRefused:
         project.station({"dmm": resource, "dmm2": resource})
         project.write(
             "fixture.yaml",
-            "connections:\n  v: {instrument_role: dmm, instrument_channel: '1', uut_pin: TP1}\n"
+            """
+            connections:
+              v: {instrument_role: dmm, instrument_channel: "1", uut_pin: TP1}
+              w: {instrument_role: dmm2, instrument_channel: "2", uut_pin: TP2}
+            """
             + _SITES,
         )
         project.write(
@@ -615,3 +619,39 @@ class TestNoOrdinaryWayOfTakingAnInstrumentIsRefused:
         code, text = run.finish()
         assert code == 0, text
         assert "did not take" not in text, text
+
+
+class TestAStepsRoleMappingDoesNotSwitchTheGuardOff:
+    def test_a_late_request_for_a_repointed_role_is_refused(self, project: Project) -> None:
+        project.station({"dmm": project.resource("AAA"), "dmm_b": project.resource("BBB")})
+        project.write("fixture.yaml", _REPOINT_FIXTURE + _SITES)
+        (project.path / "sequences").mkdir()
+        project.write(
+            "sequences/sub.yaml",
+            "steps:\n  - {name: uses, test: 'test_body.py::test_uses'}\n"
+            "  - {name: late, test: 'test_body.py::test_late'}\n",
+        )
+        project.write(
+            "sequences/top.yaml", "steps:\n  - {name: c, sequence: sub, roles: {dmm: dmm_b}}\n"
+        )
+        project.write(
+            "test_body.py",
+            """
+            def test_uses(dmm):
+                dmm.read()
+
+            def test_late(request):
+                for role in ("dmm", "dmm_b"):
+                    request.getfixturevalue(role).read()
+                    print("REACHED", role)
+            """,
+        )
+        run = project.launch(
+            None,
+            "fixture.yaml",
+            _serials(project, 2),
+            {"PYTEST_ADDOPTS": "-s"},
+            args=("--sequence=top",),
+        )
+        code, text = run.finish()
+        assert "REACHED" not in text and "did not take" in text, text

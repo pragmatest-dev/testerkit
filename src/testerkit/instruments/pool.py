@@ -394,10 +394,10 @@ class InstrumentPool:
             self._channel_counts.get((self._resource_of(switch_role), channel), 0) > 0
         )
 
-    def holds_resource(self, role: str) -> bool:
+    def holds_resource(self, role: str, resource: str | None = None) -> bool:
         """True when this pool holds a reservation of *role* or of any role that names the
-        same resource."""
-        resource = self._resource_of(role)
+        same resource. A role the pool has no record of yet is looked up by its *resource*."""
+        resource = resource or self._resource_of(role)
         return any(
             count > 0 and self._resource_of(other) == resource
             for other, count in self._reservation_counts.items()

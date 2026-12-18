@@ -17,6 +17,7 @@ not user-facing." Test authors interact through the public surface
 from __future__ import annotations
 
 from collections.abc import Iterator
+from typing import Any
 
 import pytest
 
@@ -50,7 +51,7 @@ from testerkit.pytest_plugin.markers import (
     extract_characteristic_marker_ids,
     mock_entries,
 )
-from testerkit.pytest_plugin.reservation import RESERVATION_FAILURE
+from testerkit.pytest_plugin.reservation import RESERVATION_FAILURE, requests_unguarded
 
 # Stash key for chaining ``Context._prev`` across parametrize cases of
 # the same ``(parent_node, method)``. Lives at module level so the
@@ -341,6 +342,11 @@ def _testerkit_resolve_connections(
         )
 
 
+def _resolve_unguarded(request: pytest.FixtureRequest, name: str) -> Any:
+    with requests_unguarded(request.config):
+        return request.getfixturevalue(name)
+
+
 @pytest.fixture(autouse=True)
 def _testerkit_apply_mocks(request: pytest.FixtureRequest) -> Iterator[None]:
     """Install mocks declared via ``testerkit_mocks`` markers.
@@ -380,7 +386,7 @@ def _testerkit_apply_mocks(request: pytest.FixtureRequest) -> Iterator[None]:
 
     install_mocks(
         by_target,
-        resolve_fixture=request.getfixturevalue,
+        resolve_fixture=lambda name: _resolve_unguarded(request, name),
         register_cleanup=request.addfinalizer,
         fixture_lookup_error=pytest.FixtureLookupError,
     )

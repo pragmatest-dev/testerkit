@@ -7,8 +7,9 @@ order, waiting for other sites without limit. Nothing is waited for inside a tes
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from collections.abc import Iterable, Iterator, Mapping
+from contextlib import contextmanager
+from dataclasses import dataclass, field
 from typing import Any
 
 import pytest
@@ -34,7 +35,6 @@ from testerkit.pytest_plugin.run_instruments import (
     fixturenames,
     item_connections,
     item_roles,
-    mock_roles,
 )
 
 # The fixtures that reach any instrument by name at run time: nothing to reserve in advance.
@@ -74,6 +74,8 @@ class _Wiring:
     switch_roles: frozenset[str]
     # The roles whose instrument another site reaches too (empty outside a multi-site site).
     shared: frozenset[str] = frozenset()
+    # Each station role's resource name, for a role the pool has no record of yet.
+    resources: Mapping[str, str] = field(default_factory=dict)
 
 
 _WIRING_KEY: pytest.StashKey[_Wiring] = pytest.StashKey()
@@ -116,7 +118,12 @@ def _wiring(config: pytest.Config) -> _Wiring:
         if fixture.sites and site < len(fixture.sites):
             connections = fixture.site_connections(site)
             fixture = fixture.model_copy(update={"connections": connections, "sites": []})
-    wiring = _Wiring(fixture, connections, switch_roles, shared)
+    resources = {
+        role: inst.resource_name
+        for role, inst in (station.instruments if station is not None else {}).items()
+        if inst.resource_name
+    }
+    wiring = _Wiring(fixture, connections, switch_roles, shared, resources)
     config.stash[_WIRING_KEY] = wiring
     return wiring
 
@@ -204,6 +211,7 @@ class _Guard:
     repointed: dict[str, str]
     connections: dict[str, FixtureConnection]
     test: str
+    resources: Mapping[str, str]
 
 
 # The guard of the test running now, by the pytest session it belongs to.
@@ -225,14 +233,14 @@ def _unreserved_by(guard: _Guard, connection: FixtureConnection) -> list[str]:
     instrument, and its switch unless the whole switch or every one of its channels is."""
     missing: list[str] = []
     if connection.instrument_role in guard.shared and not guard.pool.holds_resource(
-        connection.instrument_role
+        connection.instrument_role, guard.resources.get(connection.instrument_role)
     ):
         missing.append(connection.instrument_role)
     route = connection.route
     if (
         route is not None
         and route.switch_role in guard.shared
-        and not guard.pool.holds_resource(route.switch_role)
+        and not guard.pool.holds_resource(route.switch_role, guard.resources.get(route.switch_role))
         and not all(guard.pool.holds_channel(route.switch_role, ch) for ch in route.channels)
     ):
         missing.append(route.switch_role)
@@ -264,7 +272,9 @@ def _check_request(guard: _Guard, argname: str) -> None:
                 )
         return
     target = guard.repointed.get(argname, argname)
-    if target in guard.shared and not guard.pool.holds_resource(target):
+    if target in guard.shared and not guard.pool.holds_resource(
+        target, guard.resources.get(target)
+    ):
         pytest.fail(f"`{target}` {_UNRESERVED}\n{_advice(target, guard.test)}", pytrace=False)
 
 
@@ -287,7 +297,7 @@ def guard_role_requests(item: pytest.Item, pool: InstrumentPool) -> None:
 
     Every fixture request of the test's own session is checked, the test's, a fixture's and a
     late ``request.getfixturevalue``. Only what could not be seen in advance is refused: not the
-    test's fixture closure, not what a sequence step re-points or its ``testerkit_mocks`` patch.
+    test's own fixture closure (a re-pointed role is judged by its target).
     What the test holds is compared by resource and channel. Only a site of a run whose sites
     share instruments is guarded. ``instrument`` and ``instruments`` fail too: they reach any
     instrument by name, so they cannot be reserved in advance.
@@ -301,7 +311,7 @@ def guard_role_requests(item: pytest.Item, pool: InstrumentPool) -> None:
         _installed_by = item.config
         item.config.add_cleanup(_uninstall)
     repointed = dict(item.stash.get(STEP_ROLES_KEY, {}))
-    visible = set(fixturenames(item)) | set(repointed) | set(repointed.values()) | mock_roles(item)
+    visible = set(fixturenames(item))
     _active[item.config] = _Guard(
         pool=pool,
         shared=wiring.shared,
@@ -309,7 +319,20 @@ def guard_role_requests(item: pytest.Item, pool: InstrumentPool) -> None:
         repointed=repointed,
         connections=wiring.connections,
         test=item.name,
+        resources=wiring.resources,
     )
+
+
+@contextmanager
+def requests_unguarded(config: pytest.Config) -> Iterator[None]:
+    """Let TesterKit's own requests through: the roles a ``testerkit_mocks`` marker patches are
+    resolved for the test before it runs, not asked for by it."""
+    guard = _active.pop(config, None)
+    try:
+        yield
+    finally:
+        if guard is not None:
+            _active[config] = guard
 
 
 def release_role_requests(config: pytest.Config) -> None:

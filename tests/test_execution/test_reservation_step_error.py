@@ -339,3 +339,51 @@ def test_a_malformed_skip_mark_is_pytests_own_single_error(pytester: pytest.Pyte
     )
     result.assert_outcomes(passed=1, errors=1)
     assert "KeyError" not in result.stdout.str()
+
+
+_WIDE_FIXTURES = """
+import pytest
+
+@pytest.fixture(scope="session")
+def sess():
+    print("LOG s+")
+    yield
+    print("LOG s-")
+
+@pytest.fixture(scope="module")
+def mod():
+    print("LOG m+")
+    yield
+    print("LOG m-")
+
+@pytest.fixture(scope="class")
+def kls():
+    print("LOG c+")
+    yield
+    print("LOG c-")
+
+class TestK:
+    @pytest.mark.flaky(reruns=2)
+    def test_x(self, sess, mod, kls, dmm):
+        assert dmm is not None
+"""
+
+
+def test_every_fixture_the_rerun_sets_up_is_torn_down(pytester: pytest.Pytester) -> None:
+    """A reservation that fails once, then a rerun: the class, module and session fixtures
+    the rerun sets up are torn down (a supply they switched on would stay on)."""
+    pytester.makepyfile(test_wide=_WIDE_FIXTURES)
+    (pytester.path / "stations").mkdir()
+    (pytester.path / "stations" / "refuse.yaml").write_text(FAIL_STATION)
+    pytester.makeconftest(FAIL_ONCE)
+    result = pytester.runpytest_subprocess(
+        "--station=refuse",
+        "--mock-instruments",
+        f"--uut-serial={uuid.uuid4().hex}",
+        "-p",
+        "no:randomly",
+        "-s",
+    )
+    assert "1 passed, 1 rerun" in result.stdout.str()
+    log = [line.split()[-1] for line in result.stdout.lines if "LOG " in line]
+    assert log == ["s+", "m+", "c+", "c-", "m-", "s-"], log

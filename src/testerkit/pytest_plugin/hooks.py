@@ -237,6 +237,7 @@ from testerkit.pytest_plugin.pytest_internals import (
     fixture_requesters,
     fixture_wanted,
     load_conftests,
+    merge_suspended_finalizers,
     override_fixture,
     skip_marks_apply,
 )
@@ -2204,6 +2205,10 @@ def pytest_runtest_setup(item):
 @pytest.hookimpl(wrapper=True, tryfirst=True)
 def pytest_runtest_teardown(item, nextitem):
     """Give back what the test reserved once its teardown has finished, on every path."""
+    if item.stash.get(_RESERVATION_FAILED, False):
+        # A rerun after a failed reservation sets up wider fixtures the failed attempt did not;
+        # their teardown must survive the plugin's restore of the failed attempt's.
+        merge_suspended_finalizers(item.session)
     try:
         return (yield)
     finally:
@@ -2228,6 +2233,8 @@ def _pending_class_take(logger_inst: Any, item: pytest.Item) -> Take:
     return _class_hold_take(item, cls if isinstance(cls, type) else None)
 
 
+# The item's reservation failed in an attempt (kept for its reruns).
+_RESERVATION_FAILED: pytest.StashKey[bool] = pytest.StashKey()
 # The fixture names an item had before a failed reservation or a skip cut them down.
 _FULL_FIXTURES: pytest.StashKey[list[str]] = pytest.StashKey()
 
@@ -2302,6 +2309,7 @@ def _reserve_before_setup(item: pytest.Item) -> None:
         failure = ReservationError(f"resource unavailable: {exc or type(exc).__name__}")
         failure.__cause__ = exc
         item.stash[RESERVATION_FAILURE] = failure
+        item.stash[_RESERVATION_FAILED] = True
         _keep_fixtures(item, lambda name: name == RESERVATION_FAILED_FIXTURE)
         return
     guard_role_requests(item, pool)

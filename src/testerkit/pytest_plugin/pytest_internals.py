@@ -1,6 +1,6 @@
 """The pytest internals the sequence collector leans on, in one place.
 
-pytest has no public API for four things a sequence file needs, so each use is one
+pytest has no public API for five things a sequence file needs, so each use is one
 small function here, and ``tests/test_pytest_plugin_internals.py`` pins every one of them
 against the installed pytest. Nothing else in TesterKit reaches into pytest's private
 attributes; when a pytest upgrade changes one of these, that test fails and this is the
@@ -13,6 +13,8 @@ only file to fix.
   re-pointed role, Y156).
 * :func:`skip_marks_apply` — will pytest skip this item for its ``skip`` / ``skipif`` marks?
   pytest decides that in its own setup hook, after the test's reservation has to be decided.
+* :func:`merge_suspended_finalizers` — keep a rerun's fixture teardowns when pytest-rerunfailures
+  sets the failed attempt's aside.
 * :func:`load_conftests` — import every ``conftest.py`` from the project down to a folder,
   so a step's test file sees the same fixtures it sees when pytest runs it directly.
 * :func:`blank_name` — give a directory, module or class node an empty name, so ``-k``
@@ -21,6 +23,7 @@ only file to fix.
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -84,6 +87,27 @@ def skip_marks_apply(item: pytest.Item) -> bool:
         return evaluate_skip_marks(item) is not None
     except (pytest.fail.Exception, TypeError):  # a bad mark is pytest's to report at setup
         return False
+
+
+def merge_suspended_finalizers(session: pytest.Session) -> None:
+    """Keep the teardown of a fixture a rerun set up, when pytest-rerunfailures has set aside the
+    teardown of the failed attempt.
+
+    The plugin sets a scope's teardown aside for the rerun and puts the *old* one back at the
+    end, over the one the rerun filled: a class, module or session fixture first set up by the
+    rerun (which a setup that failed early leaves for it) would never be torn down. This adds
+    what the current attempt registered to what was set aside. Call it before the attempt's
+    teardown. Does nothing when the plugin is not loaded or nothing is set aside.
+    """
+    plugin = sys.modules.get("pytest_rerunfailures")
+    held = getattr(plugin, "suspended_finalizers", None)
+    if not isinstance(held, dict) or not held:
+        return
+    stack = session._setupstate.stack  # type: ignore[attr-defined]
+    for key, (old, _) in held.items():
+        current = stack.get(key)
+        if current is not None and current[0] is not old:
+            old.extend(finalizer for finalizer in current[0] if finalizer not in old)
 
 
 def load_conftests(config: pytest.Config, directory: Path) -> None:
