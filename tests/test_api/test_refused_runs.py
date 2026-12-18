@@ -33,6 +33,10 @@ from testerkit.data.run_store import RunStore
 from tests.test_api.test_input_set_endpoints import _call_registered_tool
 from tests.test_read_models import _Meas, _synthetic_run
 
+# Trying again re-reads every refused run in the shared data dir, so another worker's test
+# could add this file's run first: keep these tests on one worker.
+pytestmark = pytest.mark.xdist_group("refused_runs")
+
 
 @dataclass
 class Damaged:

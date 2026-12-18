@@ -204,7 +204,7 @@ _LOCK_TIMEOUT = 10.0
 # While a live process has left a maintenance marker (``data prune`` rebuilding an index
 # under the lock), ``acquire`` keeps waiting this long (seconds) before it gives up.
 _MAINTENANCE_NAME = "_maintenance.json"
-_MAINTENANCE_WAIT = float(os.environ.get("TESTERKIT_DAEMON_MAINTENANCE_WAIT", "1800"))
+_MAINTENANCE_WAIT = 1800.0
 
 
 class MaintenanceTimeout(Timeout):
