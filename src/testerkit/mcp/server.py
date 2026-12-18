@@ -459,7 +459,7 @@ def create_mcp_server() -> FastMCP:
     )
     async def run(
         project: str,
-        mock_instruments: bool,
+        mock_instruments: bool | None = None,
         uut_part_number: str | None = None,
         uut_revision: str | None = None,
         uut_serial_number: str | None = None,
@@ -521,8 +521,10 @@ def create_mcp_server() -> FastMCP:
             no_test_profile: Run without a profile (`--no-test-profile`)
             test_phase: Test phase (`--test-phase`)
             operator_id: Operator (`--operator`)
-            mock_instruments: Required. true passes `--mock-instruments` (simulated
-                instruments); false passes `--no-mock-instruments` (real hardware)
+            mock_instruments: true passes `--mock-instruments` (simulated instruments);
+                false passes `--no-mock-instruments` (real hardware); left out sends
+                neither and the run decides as `pytest` does (the environment variable,
+                then the profile, then `testerkit.yaml`, else off)
             auto_confirm: Answer operator prompts automatically (`--auto-confirm`); refused
                 on a run with real instruments (use `mock_instruments=true`)
             inputs: Values for the project's `required_inputs:`, name to value (each is the

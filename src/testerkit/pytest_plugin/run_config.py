@@ -16,7 +16,8 @@ import pytest
 
 from testerkit.execution._state import get_active_profile, get_active_profile_name
 from testerkit.execution.inline import INLINE_NAME, inline_profile_path
-from testerkit.execution.run_config import build_section, inline_section
+from testerkit.execution.redaction import redact_value
+from testerkit.execution.run_config import build_section, inline_section, launch_env
 from testerkit.models.run_config import (
     ConfigSection,
     LaunchValue,
@@ -82,7 +83,7 @@ def overrides_given(config: pytest.Config) -> list[LaunchValue]:
         value = config.getoption(flag, default=None)
         if value is None or value is False:
             continue
-        given.append(LaunchValue(name=flag, value="true" if value is True else str(value)))
+        given.append(redact_value(flag, "true" if value is True else str(value)))
     return given
 
 
@@ -153,6 +154,7 @@ def build_run_config(
 
     return RunConfigManifest(
         sections=[s for s in sections if s is not None],
+        env_launch=launch_env(),
         overrides=overrides_given(config),
         phase=current_phase_decision(config),
     )

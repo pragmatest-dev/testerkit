@@ -25,6 +25,7 @@ from testerkit.data.data_dir import project_data_dir
 from testerkit.execution.inline import (
     INLINE_NAME,
     check_inline_sequence,
+    remove_inline_files,
     write_inline_files,
 )
 from testerkit.execution.profiles import (
@@ -105,7 +106,6 @@ def _check_station_host(request: LaunchRequest, project_root: Path) -> None:
     Raises:
         ConfigError: the station's ``hostname:`` differs from this machine's host name.
     """
-    # TODO(E3): the run-in-flight refusal waits for an owner ruling; it is not built.
     ref = request.station_definition
     if not ref:
         return
@@ -326,6 +326,12 @@ class TestRunner:
             run_info.message = f"The run could not be carried out: {exc}"
             run_info.ended_at = datetime.now(UTC)
             run_info.progress_pct = 100
+        finally:
+            # A launcher that stops mid-run leaves the files: the test process may still read
+            # them (`testerkit data prune` removes them later).
+            process = run_info.process
+            if run_info.inline_env and (process is None or process.returncode is not None):
+                remove_inline_files(run_info.run_id, run_info.data_dir)
 
     async def _run_pytest(self, run_info: RunInfo) -> None:
         """Execute pytest in a subprocess."""

@@ -254,9 +254,9 @@ def test_the_run_and_status_tools_carry_their_hints() -> None:
     assert tools["testerkit_run_status"]["annotations"]["readOnlyHint"] is True
 
 
-def test_mock_instruments_is_required_on_the_mcp_tool_only() -> None:
+def test_mock_instruments_is_optional_on_the_mcp_tool_like_the_launch_request() -> None:
     schema = _listed_tools()["testerkit_run"]["inputSchema"]
-    assert set(schema["required"]) == {"project", "mock_instruments"}
+    assert set(schema["required"]) == {"project"}
     assert LaunchRequest().mock_instruments is None
 
 

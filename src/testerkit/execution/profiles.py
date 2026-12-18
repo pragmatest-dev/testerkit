@@ -29,7 +29,7 @@ from testerkit.execution._state import (
     set_active_profile_name,
     set_session_inputs,
 )
-from testerkit.execution.inline import INLINE_NAME, inline_profile_path
+from testerkit.execution.inline import INLINE_NAME, inline_profile_path, load_inline_bodies
 from testerkit.execution.phase_policy import requirement_in_force
 from testerkit.models.project import ProfileConfig, ProjectConfig
 from testerkit.models.run_config import PhaseDecision
@@ -117,6 +117,7 @@ def install_active_profile(config) -> None:
     ``--test-profile`` or ``--no-test-profile`` beside it is an error.
     """
     inline = inline_profile_path()
+    load_inline_bodies()  # refuses `marks:` in a body a launch did not check
     if inline is not None:
         if config.getoption("--test-profile", default=None) or config.getoption(
             "--no-test-profile", default=False
@@ -321,7 +322,10 @@ def mock_instruments_default(profile: ProfileConfig | None, project: ProjectConf
 
 
 def decide_test_phase(
-    requested_phase: str | None, mocks_active: bool = False, auto_confirm: bool = False
+    requested_phase: str | None,
+    mocks_active: bool = False,
+    auto_confirm: bool = False,
+    inline_mocks: bool = False,
 ) -> PhaseDecision:
     """Decide the ``test_phase`` data stamp, and why.
 
@@ -330,6 +334,8 @@ def decide_test_phase(
 
     * Dirty git (or git unavailable) — code under test isn't recorded.
     * ``--mock-instruments`` active — measurements aren't real.
+    * An inline sequence or profile carries ``mocks:`` — unreviewed patches, so the data is
+      not trustworthy.
     * The auto-confirm switch is on (``--auto-confirm``) — decided at run start from the
       switch alone, whether or not a prompt is planned, reached or asked: no operator gives
       the answers.
@@ -353,6 +359,8 @@ def decide_test_phase(
     reasons: list[str] = []
     if mocks_active:
         reasons.append("mock instruments are on")
+    if inline_mocks:
+        reasons.append("inline mocks")
     if auto_confirm:
         reasons.append("auto-confirm is on")
     if not is_git_clean():

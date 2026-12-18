@@ -369,7 +369,7 @@ limits:
   ripple:         {callable: "Limit(high=ctx.get_param('vin') * 0.01, unit='V')"}
 ```
 
-It works from a marker, a sequence or a profile, in pytest tests and with `TestHarness` alike. Inline expressions run as Python: use them only in config you wrote.
+It works from a marker, a sequence or a profile, in pytest tests and with `TestHarness` alike. Inline expressions run as Python: use them only in config you wrote. A sequence or profile given [in the launch itself](sequences.md#run-a-sequence-that-is-not-saved) takes the dotted path only.
 
 ## Characterization mode (no limits)
 
