@@ -373,3 +373,24 @@ def test_a_bench_that_never_uploads_keeps_a_damaged_run_and_reads_only_its_foote
     assert damaged.exists() and not good.exists()
     assert result["runs"] == [good]
     assert notes.kept_runs == {KEPT_DAMAGED: [damaged]}
+
+
+@pytest.mark.parametrize(
+    "uploader_file",
+    [
+        "events/_forward_cursor.json",
+        "channels/_forward_cursor.json",
+        "files/_forward_cursor.json",
+        "runs/_forward_conflicts.jsonl",
+    ],
+)
+def test_any_uploader_file_means_the_bench_uploads_so_a_waiting_run_is_kept(
+    data: Path, uploader_file: str
+) -> None:
+    waiting = _daemon_run(data)
+    path = data / uploader_file
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("{}" if path.suffix == ".json" else "")
+    result, notes = _prune(data)
+    assert result["runs"] == [] and waiting.exists()
+    assert notes.kept_runs == {KEPT_WAITING: [waiting]}

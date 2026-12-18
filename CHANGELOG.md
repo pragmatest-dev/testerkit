@@ -48,6 +48,9 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Fixed
 
+- `testerkit data prune --store runs` treats a bench as uploading as soon as any uploader file
+  exists (the cursor of any store, the watermarks or the set-aside log), so runs waiting for a
+  first upload that has not finished are no longer deleted by age.
 - `testerkit data prune --store channels` (and `all`) no longer deletes channel data that stored
   runs use: it reads the channel links from the run files in both run folders instead of asking
   the runs index, which is empty while it builds and has no row for a run it refused, and it

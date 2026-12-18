@@ -443,8 +443,8 @@ class _UploadState:
 
 
 def _upload_state(data_dir: Path) -> _UploadState | None:
-    """The uploader's records, or ``None`` when this bench never uploaded (neither of its
-    files exists).
+    """The uploader's records, or ``None`` when this bench never uploaded (none of its files
+    exists: the four stores' cursors, the watermarks and the set-aside log).
 
     A run is known to have reached the server when its ``(run_id, hash)`` is in the sent list.
     A finished pass never reads date folders older than one day before the ``runs`` watermark,
@@ -452,7 +452,16 @@ def _upload_state(data_dir: Path) -> _UploadState | None:
     """
     cursor_path = data_dir / "runs" / _FORWARD_CURSOR_NAME
     marks_path = data_dir / "events" / _FORWARD_WATERMARKS_NAME
-    if not cursor_path.exists() and not marks_path.exists():
+    conflicts_path = data_dir / "runs" / _FORWARD_CONFLICTS_NAME
+    uploader_files = [
+        *(
+            data_dir / store / _FORWARD_CURSOR_NAME
+            for store in ("runs", "events", "channels", "files")
+        ),
+        marks_path,
+        conflicts_path,
+    ]
+    if not any(f.exists() for f in uploader_files):
         return None
     sent = {(str(r), str(h)) for r, h in _read_json(cursor_path).get("sent_runs", [])}
     mark = _read_json(marks_path).get("runs")
@@ -462,9 +471,7 @@ def _upload_state(data_dir: Path) -> _UploadState | None:
             finished_before = (date.fromisoformat(str(mark)) - timedelta(days=1)).isoformat()
         except ValueError:
             finished_before = None
-    return _UploadState(
-        sent, _set_aside_run_ids(data_dir / "runs" / _FORWARD_CONFLICTS_NAME), finished_before
-    )
+    return _UploadState(sent, _set_aside_run_ids(conflicts_path), finished_before)
 
 
 def _why_kept(run_file: Path, *, client_root: bool, state: _UploadState) -> str | None:
