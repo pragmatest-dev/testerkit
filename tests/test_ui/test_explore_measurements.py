@@ -184,7 +184,7 @@ def _explore_url(part: str | None = None, **params: str) -> str:
     return "/explore?" + "&".join(f"{k}={v}" for k, v in query.items())
 
 
-async def _until(check, what: str, timeout: float = 15.0) -> None:
+async def _until(check, what: str, timeout: float = 60.0) -> None:
     """Wait for ``check()`` to hold; a fixed sleep raced the render on a busy box."""
     loop = asyncio.get_running_loop()
     deadline = loop.time() + timeout
@@ -197,6 +197,25 @@ async def _until(check, what: str, timeout: float = 15.0) -> None:
         if loop.time() > deadline:
             raise AssertionError(f"{what} did not happen within {timeout}s")
         await asyncio.sleep(0.05)
+
+
+async def _see(
+    user: User, target: str = "", *, marker: str | None = None, timeout: float = 60.0
+) -> None:
+    """Wait until the page shows ``target`` (text) or ``marker``. The page reads through the
+    daemon, so how long that takes follows the machine's load: wait for the condition itself
+    up to a generous bound, not for a fixed number of polls."""
+    deadline = asyncio.get_running_loop().time() + timeout
+    while True:
+        try:
+            if marker is not None:
+                await user.should_see(marker=marker, retries=1)
+            else:
+                await user.should_see(target, retries=1)
+            return
+        except AssertionError:
+            if asyncio.get_running_loop().time() > deadline:
+                raise
 
 
 def _cells(data: page.ViewData, **kw) -> list[Cell]:
@@ -915,7 +934,7 @@ def _chart_options(user: User) -> list[dict]:
     return [e.options for e in user.find(kind=ui.echart).elements]
 
 
-async def _chart_where(user: User, check, timeout: float = 15.0) -> dict:
+async def _chart_where(user: User, check, timeout: float = 60.0) -> dict:
     """The first drawn chart that passes ``check``, waiting for the page to redraw.
 
     A fixed sleep raced the render when the suite was busy; this waits for the chart itself.
@@ -939,7 +958,7 @@ async def test_page_draws_cells_and_a_numerically_sortable_table(
     explore_user: User, explore_part: str
 ) -> None:
     await explore_user.open(_explore_url(explore_part))
-    await explore_user.should_see("4 cells, worst first", retries=50)
+    await _see(explore_user, "4 cells, worst first")
     cell_chart = next(o for o in _chart_options(explore_user) if o["series"])
     assert {s["type"] for s in cell_chart["series"]} == {"custom"}
     rows = _table(explore_user).rows
@@ -968,7 +987,7 @@ async def test_picker_is_narrowed_by_the_part_on_first_load(
     explore_user: User, explore_part: str
 ) -> None:
     await explore_user.open(_explore_url(explore_part))
-    await explore_user.should_see("4 cells, worst first", retries=50)
+    await _see(explore_user, "4 cells, worst first")
     picker = next(
         e
         for e in explore_user.find(kind=ui.select).elements
@@ -983,7 +1002,7 @@ async def test_values_matching_no_input_set_get_their_own_empty_state(
     explore_user: User, explore_part: str
 ) -> None:
     await explore_user.open(_explore_url(explore_part, where="vin=99.0"))
-    await explore_user.should_see("No input set has those values", retries=50)
+    await _see(explore_user, "No input set has those values")
 
 
 async def test_a_development_only_measurement_shows_its_rows_and_the_note() -> None:
@@ -996,10 +1015,8 @@ async def test_a_development_only_measurement_shows_its_rows_and_the_note() -> N
         user.javascript_rules[re.compile(r".*getItem.*", re.S)] = lambda _: None
         url = _explore_url(part=None, measurement=name, station=station)
         await user.open(url)
-        await user.should_see(
-            "Showing development runs. None are production or validation yet.", retries=50
-        )
-        await user.should_see("1 cells, worst first", retries=50)
+        await _see(user, "Showing development runs. None are production or validation yet.")
+        await _see(user, "1 cells, worst first")
 
 
 async def test_the_phase_choice_is_remembered_in_the_browser_and_the_url_wins(
@@ -1046,7 +1063,7 @@ async def test_page_reads_once_on_load_and_a_refresh_keeps_the_open_drill_down(
         lambda *a, **k: subscriptions.append((a, k)) or (lambda: None),
     )
     await explore_user.open(_explore_url(explore_part))
-    await explore_user.should_see("4 cells, worst first", retries=50)
+    await _see(explore_user, "4 cells, worst first")
     # no replayed run.ended event renders the page a second time
     assert len(subscriptions) == 1
     assert subscriptions[0][0][1] == ["run.ended"]
@@ -1056,24 +1073,20 @@ async def test_page_reads_once_on_load_and_a_refresh_keeps_the_open_drill_down(
     assert before == 1
     table = _table(explore_user)
     await _fire(table, "rowClick", [{}, table.rows[0], 0])
-    await explore_user.should_see(marker="explore-detail", retries=50)
+    await _see(explore_user, marker="explore-detail")
     explore_user.find("Refresh").click()
     await _until(lambda: len(reads) == before + 1, "the refresh reads once more")
-    await explore_user.should_see(
-        marker="explore-detail", retries=50
-    )  # the finished run did not close it
+    await _see(explore_user, marker="explore-detail")  # the finished run did not close it
 
 
 async def test_selected_rows_overlay_their_trends(explore_user: User, explore_part: str) -> None:
     await explore_user.open(_explore_url(explore_part))
-    await explore_user.should_see("4 cells, worst first", retries=50)
+    await _see(explore_user, "4 cells, worst first")
     table = _table(explore_user)
     await _fire(table, "selection", {"rows": table.rows[:2], "added": True, "keys": []})
-    await explore_user.should_see(marker="explore-overlay", retries=50)
-    overlay = [
-        o for o in _chart_options(explore_user) if o["series"] and o["xAxis"][0]["type"] == "time"
-    ]
-    assert overlay and len({s["name"] for s in overlay[0]["series"]}) == 2
+    await _see(explore_user, marker="explore-overlay")
+    overlay = await _chart_where(explore_user, lambda o: o["xAxis"][0]["type"] == "time")
+    assert len({s["name"] for s in overlay["series"]}) == 2
 
 
 async def test_more_ticked_rows_than_colours_are_capped_with_a_note(
@@ -1082,14 +1095,12 @@ async def test_more_ticked_rows_than_colours_are_capped_with_a_note(
     live = sys.modules["testerkit.ui.pages.explore"]  # the simulation re-imports the page
     monkeypatch.setattr(live, "OVERLAY_LIMIT", 1)
     await explore_user.open(_explore_url(explore_part))
-    await explore_user.should_see("4 cells, worst first", retries=50)
+    await _see(explore_user, "4 cells, worst first")
     table = _table(explore_user)
     await _fire(table, "selection", {"rows": table.rows[:2], "added": True, "keys": []})
-    await explore_user.should_see(marker="explore-overlay-cap", retries=50)
-    overlay = [
-        o for o in _chart_options(explore_user) if o["series"] and o["xAxis"][0]["type"] == "time"
-    ]
-    assert overlay and len({s["name"] for s in overlay[0]["series"]}) == 1
+    await _see(explore_user, marker="explore-overlay-cap")
+    overlay = await _chart_where(explore_user, lambda o: o["xAxis"][0]["type"] == "time")
+    assert len({s["name"] for s in overlay["series"]}) == 1
 
 
 def test_the_overlay_limit_is_the_palette_size() -> None:
@@ -1112,7 +1123,7 @@ async def test_a_click_in_the_selection_cell_does_not_open_the_row(
     explore_user: User, explore_part: str
 ) -> None:
     await explore_user.open(_explore_url(explore_part))
-    await explore_user.should_see("4 cells, worst first", retries=50)
+    await _see(explore_user, "4 cells, worst first")
     listeners = [
         listener
         for listener in _table(explore_user)._event_listeners.values()
@@ -1151,7 +1162,7 @@ async def test_a_slashed_since_date_is_stored_and_pushed_as_the_parsed_day(
         lambda path, params: (pushed.append(params), real_push(path, params)),
     )
     await explore_user.open(_explore_url(explore_part))
-    await explore_user.should_see("4 cells, worst first", retries=50)
+    await _see(explore_user, "4 cells, worst first")
     since = next(
         e for e in explore_user.find(kind=ui.input).elements if e.props.get("label") == "Since"
     )
@@ -1159,7 +1170,5 @@ async def test_a_slashed_since_date_is_stored_and_pushed_as_the_parsed_day(
     await _until(
         lambda: pushed and pushed[-1]["since"] == "2026-01-05", "the since filter reaches the URL"
     )
-    await explore_user.should_see(
-        "4 cells, worst first", retries=50
-    )  # the view reloaded without error
+    await _see(explore_user, "4 cells, worst first")  # the view reloaded without error
     assert pushed and pushed[-1]["since"] == "2026-01-05"
