@@ -164,6 +164,21 @@ def folders_to_scan(
     return out, False
 
 
+def runs_scan_roots(runs_dir: Path) -> list[Path]:
+    """The two folders that hold run date folders: ``<runs_dir>`` (runs saved by
+    ``TesterKitClient``) and ``<runs_dir>/runs`` (runs the daemon writes for pytest)."""
+    return [runs_dir, runs_dir / "runs"]
+
+
+def runs_folders_to_scan(runs_dir: Path, watermark: str | None) -> tuple[list[Path], bool]:
+    """``folders_to_scan`` over both run roots; the scan is full when the watermark is unset."""
+    folders: list[Path] = []
+    for root in runs_scan_roots(runs_dir):
+        if root.is_dir():
+            folders.extend(folders_to_scan(root, watermark)[0])
+    return folders, watermark is None
+
+
 def ledger_rows(
     conn: duckdb.DuckDBPyConnection,
     ledger_table: str,

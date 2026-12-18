@@ -40,6 +40,9 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Fixed
 
+- In 0.7.0, runs recorded by pytest could be missing from Results after the runs index was
+  rebuilt. The run files were never affected; this version lists them again. The runs scan now
+  reads both `runs/<date>` and `runs/runs/<date>`.
 - Ppk and trend count every reading: two identical readings of one measurement in a step are no
   longer merged into one in the measurements views, stored or live.
 - A full runs-index rebuild is about 4x faster (10,000 runs: 123 s to 30 s). Each run file's footer

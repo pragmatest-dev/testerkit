@@ -1843,7 +1843,7 @@ def _ingest_parquet_files(
     # per path — never loaded whole.
     with lock:
         watermark = _index_epoch.get_scan_watermark(conn)
-    folders, full = _index_epoch.folders_to_scan(runs_dir, watermark)
+    folders, full = _index_epoch.runs_folders_to_scan(runs_dir, watermark)
     disk_entries: list[tuple[str, float, int, os.stat_result]] = []
     for folder in folders:
         for pq_file in folder.glob("*.parquet"):
