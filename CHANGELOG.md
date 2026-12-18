@@ -40,6 +40,9 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 - A refused or timed-out instrument reservation is recorded as an errored step, "resource unavailable", and the run no longer reads as passed (before, the step left no record).
 - Two roles that name one resource share one reservation, on the instrument server and the file-lock path, instead of one role blocking the other.
+- A shared instrument no longer errors every test after the first at setup: a driver
+  attribute that does not exist now reaches the caller as `AttributeError`, as on a local
+  driver, so `hasattr(instrument, "reset_mock_state")` is `False` instead of raising.
 
 ## [0.7.0] - 2026-12-11
 

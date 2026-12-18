@@ -104,6 +104,10 @@ def _holder_text(holder: ResourceMeta | None) -> str:
     return "a client" if holder is None else describe_holder(holder)
 
 
+class _MissingAttribute(Exception):
+    """The driver has no attribute of the name asked for (not an error raised inside it)."""
+
+
 class InstrumentServer:
     """TCP-based RPC server for shared instrument access.
 
@@ -895,6 +899,8 @@ class InstrumentServer:
                 lock.acquire()
         try:
             return ("ok", self._dispatch(driver, action, rest))
+        except _MissingAttribute as exc:
+            return ("attribute_error", str(exc))
         finally:
             if lock is not None:
                 lock.release()
@@ -922,7 +928,7 @@ class InstrumentServer:
         """Execute a single request against the driver."""
         if action == _GETATTR:
             name = rest[0]
-            attr = getattr(driver, name)
+            attr = InstrumentServer._attribute(driver, name)
             if callable(attr):
                 return ("callable", name)
             return ("value", attr)
@@ -939,8 +945,16 @@ class InstrumentServer:
             raise ValueError(f"Cannot invoke private method via RPC: {action!r}")
         args = rest[0] if rest else ()
         kwargs = rest[1] if len(rest) > 1 else {}
-        attr = getattr(driver, action)
+        attr = InstrumentServer._attribute(driver, action)
         return attr(*args, **kwargs)
+
+    @staticmethod
+    def _attribute(driver: Any, name: str) -> Any:
+        """``getattr(driver, name)``, telling a missing attribute from any other error."""
+        try:
+            return getattr(driver, name)
+        except AttributeError as exc:
+            raise _MissingAttribute(str(exc)) from exc
 
 
 class RemoteInstrumentProxy:
@@ -966,6 +980,8 @@ class RemoteInstrumentProxy:
 
         conn.send((role, _GETATTR, name))
         status, result = conn.recv()
+        if status == "attribute_error":
+            raise AttributeError(result)
         if status == "error":
             raise RuntimeError(result)
 
@@ -975,6 +991,8 @@ class RemoteInstrumentProxy:
             def _remote_call(*args: Any, **kwargs: Any) -> Any:
                 conn.send((role, name, args, kwargs))
                 st, res = conn.recv()
+                if st == "attribute_error":
+                    raise AttributeError(res)
                 if st == "error":
                     raise RuntimeError(res)
                 if st == "switch_refused":

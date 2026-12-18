@@ -157,6 +157,41 @@ class TestRemoteInstrumentProxy:
         finally:
             proxy._disconnect()
 
+    def test_missing_attribute_is_attribute_error(self, server_and_driver):
+        server, _ = server_and_driver
+        proxy = RemoteInstrumentProxy(_addr(server), "dmm")
+        try:
+            assert not hasattr(proxy, "no_such_thing")
+            with pytest.raises(AttributeError, match="no_such_thing"):
+                proxy.no_such_thing
+        finally:
+            proxy._disconnect()
+
+    def test_missing_method_on_the_call_path_is_attribute_error(self, server_and_driver):
+        server, _ = server_and_driver
+        proxy = RemoteInstrumentProxy(_addr(server), "dmm")
+        try:
+            conn = object.__getattribute__(proxy, "_conn")
+            conn.send(("dmm", "no_such_thing", (), {}))
+            status, _ = conn.recv()
+            assert status == "attribute_error"
+        finally:
+            proxy._disconnect()
+
+    def test_other_driver_errors_stay_runtime_errors(self, server_and_driver):
+        server, driver = server_and_driver
+
+        def boom() -> None:
+            raise AttributeError("inside the method")
+
+        driver.boom = boom
+        proxy = RemoteInstrumentProxy(_addr(server), "dmm")
+        try:
+            with pytest.raises(RuntimeError, match="inside the method"):
+                proxy.boom()
+        finally:
+            proxy._disconnect()
+
     def test_unknown_role_returns_error(self, server_and_driver):
         server, _ = server_and_driver
         proxy = RemoteInstrumentProxy(_addr(server), "nonexistent")
