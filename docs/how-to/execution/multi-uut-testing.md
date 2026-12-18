@@ -157,24 +157,6 @@ When connections on more than one site carry a [`route`](../../concepts/configur
 
 When the switch is a shared instrument, TesterKit keeps these records itself and takes no lock files; otherwise the keys are file locks on one PC, and two PCs on the same matrix do not see each other. A `close_channels` call you make on the switch yourself is not checked. Details: [What protects a switch](../../concepts/configuration/fixtures.md#what-protects-a-switch).
 
-## Sync Points
-
-Use the [`sync`](../../reference/pytest/fixtures.md#sync--session) fixture to hold all sites at a named point until every site arrives:
-
-```python
-def test_thermal_soak(dmm, sync):
-    # All sites wait here until every site arrives
-    if sync:
-        sync.wait("thermal_soak", timeout=300)
-
-    # Now all sites measure simultaneously
-    v = dmm.measure_voltage()
-```
-
-`sync.wait("label", timeout=...)` blocks each site until every site reaches the same labeled point, then releases them together. If a site fails or exits before reaching the point, TesterKit releases the remaining sites automatically so the run does not get stuck.
-
-A wait that outlasts `timeout=` raises `SyncError` in that site's test, so the test errors; with no `timeout=` the site waits until every other site arrives or exits. `sync` is `None` when the run is a single process: a one-site fixture, or any run with `--site`. Keep the `if sync:` guard so the same test runs in both.
-
 ## Debugging Failures
 
 ### Environment Variables
@@ -201,8 +183,6 @@ In a terminal the orchestrator shows one live row per site instead (the site's n
 
 ### Common Issues
 
-**Sites appear to hang:** A `sync.wait()` may be waiting on a site that already failed. TesterKit releases the other sites automatically when a site exits, but shorten a too-long `timeout=` if the wait is the bottleneck.
-
 **One site fails:** The other sites keep running to the end. The `Multi-UUT Results` block marks the failed site `FAIL`, and the run exits non-zero.
 
 **One serial for several sites:** `--uut-serial` with a multi-site fixture stops the run before any site starts; give each site its own serial with `--uut-serials`.
@@ -218,7 +198,6 @@ In a terminal the orchestrator shows one live row per site instead (the site's n
 
 ## See also
 
-- [TesterKit fixtures → `sync`](../../reference/pytest/fixtures.md#sync--session) — the sync-point fixture's full API
 - [CLI reference](../../reference/cli.md) — every flag and environment variable used on this page
 - [Configuration reference → Fixture YAML](../../reference/configuration.md#fixture--fixturesidyaml) — field-by-field `sites:` / `connections:` schema
 - [Fixtures concept](../../concepts/configuration/fixtures.md) — shared connections, per-site overrides, fixture choice, switch protection

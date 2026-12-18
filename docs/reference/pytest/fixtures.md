@@ -15,7 +15,7 @@ Grouped by what you reach for the fixture **for**:
 | Talking to instruments | Get a driver instance, route a signal, hit a UUT pin | `instruments`, `instrument`, `instrument_records`, `uut`, `pins`, `routes`, `fixture_manager` |
 | Reading and writing run, step and vector state | Active sweep params, configured inputs, observed outputs, run-level values, the connection currently being iterated | `context`, `connections` |
 | Reading loaded configuration | The typed YAML / CLI that shaped this run | `part`, `station_config`, `fixture_config`, `mock_instruments` |
-| Flow control | Drive the test body's iteration / synchronization | `vectors`, `sync` |
+| Flow control | Drive the test body's iteration | `vectors` |
 
 Plus **one role-named fixture per instrument the station YAML declares** (e.g. `dmm`, `psu`, `scope`). See [Per-role auto-fixtures](#per-role-auto-fixtures).
 
@@ -302,7 +302,7 @@ Returns `bool`. The first source that is set decides: `--mock-instruments` (True
 
 ## Flow control
 
-Two fixtures that drive the test body's iteration shape, not just expose data. `vectors` collapses pytest's per-row case multiplication into one in-body loop; `sync` blocks the body until peer workers reach the same named point.
+One fixture drives the test body's iteration shape, not just exposes data. `vectors` collapses pytest's per-row case multiplication into one in-body loop.
 
 ### `vectors` — function
 
@@ -318,17 +318,6 @@ def test_sweep(vectors, psu, dmm, measure):
 Each `for` iteration pushes the row's params + index into active state so `measure`, `verify`, and `context` see the same row-scoped context they would in normal (one-case-per-row) mode. The fixture fails the test at teardown if the matrix is non-empty but the body iterated zero times.
 
 Choose self-loop mode when an outer setup (thermal soak, supply ramp) shouldn't repeat per row; choose normal parametrize mode when you want pytest to report one case per row.
-
-### `sync` — session
-
-Yields a sync object for multi-UUT coordination when the test runs in a multi-site worker process, or `None` in single-site mode. `sync.wait(name, timeout=...)` blocks until every site reaches the same name:
-
-```python
-def test_measure_hot(dmm, sync):
-    if sync:
-        sync.wait("thermal_soak", timeout=300)
-    v = dmm.measure_voltage()
-```
 
 ---
 

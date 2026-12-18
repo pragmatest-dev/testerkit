@@ -20,6 +20,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- **Breaking:** the `sync` fixture and `station.sync()` are removed, with the cross-site sync coordinator; a test that used them must drop the `sync` argument. `SyncArrived` and `SyncRelease` stay readable in older event logs but nothing emits them.
 - The `development` demotion reasons are decided once with the stamped phase; the session header prints those same reasons instead of checking git a second time. With mock instruments or auto-confirm on, the dirty-tree reason is now listed too when the tree is dirty.
 - **Breaking:** the MCP `testerkit_run` tool requires `mock_instruments`; a caller that omits it is refused. The HTTP `POST /api/runs` body keeps it optional.
 - The development phase alone no longer allows an agent's answer to a prompt; the run takes agent answers only with mock instruments.

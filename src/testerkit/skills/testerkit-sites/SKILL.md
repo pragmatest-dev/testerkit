@@ -94,23 +94,7 @@ mid-measurement, with no lock code in the test. Under
 its own mock state, so a fault injected on one site's driver never
 leaks into the other's.
 
-## 4. Coordinate across sites
-
-The `sync` fixture is a rendezvous point across sites in the same
-session — `None` outside worker mode, a wait-for-all object inside it:
-
-```python
-def test_measure_hot(dmm, sync):
-    if sync:
-        sync.wait("thermal_soak", timeout=300)
-    assert dmm.measure_voltage() > 3.0
-```
-
-Every worker calling `sync.wait("thermal_soak")` blocks until every
-other site in the session has called it too (or dies, which unblocks
-the rest rather than deadlocking forever).
-
-## 5. Query per-site data
+## 4. Query per-site data
 
 `site_index` and `site_name` are columns on every run row. `testerkit runs
 --json` and `testerkit show <run_id>` surface them per run; `RunsQuery`'s
@@ -131,8 +115,6 @@ testerkit validate                  # fixtures/*.yaml against FixtureDefinition
   the bare orchestrator, not N manual invocations.
 - Never hardcode a site index or name inside a test body — it comes from
   the fixture's flattened `context.connections`, not from test code.
-- Use `sync` for a real rendezvous (thermal soak, sequenced power-up);
-  don't invent a `time.sleep` in its place.
 - 0-based `site_index` everywhere, including STDF export; the frozen
   `site_name` is the human label.
 

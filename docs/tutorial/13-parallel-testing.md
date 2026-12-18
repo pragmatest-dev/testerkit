@@ -225,7 +225,7 @@ No `[site:N]` prefix, no `Multi-UUT Results` banner — this ran in the current 
 
 `psu` and `dmm` are one physical box each in this example, shared by both sites. A step that needs a shared instrument waits until the other site's step releases it, so `left` and `right` never talk to it at the same instant — you didn't write a lock anywhere in `test_dual_rail.py` for that to be true. Mock instruments are the one exception: under `--mock-instruments` each site gets its own mock state, so a fault injected on one site's `dmm` never leaks into the other's.
 
-For sync points, per-site environment variables, and debugging a hung or failing site, see [Multi-UUT testing](../how-to/execution/multi-uut-testing.md) — the full reference this chapter walked through.
+For per-site environment variables, and debugging a hung or failing site, see [Multi-UUT testing](../how-to/execution/multi-uut-testing.md) — the full reference this chapter walked through.
 
 ## You've completed the tutorial
 
@@ -233,7 +233,7 @@ You've taken a suite from a bare `conftest.py` with one mock fixture through pro
 
 ## Next Steps
 
-- [Multi-UUT testing](../how-to/execution/multi-uut-testing.md) — the full recipe: sync points, environment variables, debugging failures
+- [Multi-UUT testing](../how-to/execution/multi-uut-testing.md) — the full recipe: environment variables, debugging failures
 - [Fixtures → Multi-UUT scaling](../concepts/configuration/fixtures.md#multi-uut-scaling-sites-shared-instruments-switching) — the design behind sites, shared instruments, and switched routing
 - [Configuration reference](../reference/configuration.md#fixture--fixturesidyaml) — fixture YAML field-by-field
 - [CLI reference](../reference/cli.md) — every `testerkit` command

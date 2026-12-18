@@ -16,7 +16,7 @@ All three are available on every test run — no station and no sweep required. 
 | `verify` | Records the row, resolves a limit, raises on FAIL      | `verify(name, value, limit=..., characteristic=...)` (`characteristic` = a named measurable property on the part spec — covered in step 6 / [concepts/capabilities](../concepts/configuration/capabilities.md)) |
 | `context`| What's active — the run, UUT, station, and (if parametrized) sweep values | `get_param`, `changed`, `last`, `observe`, `.part`, `.station`, `.run` |
 
-These are the three you'll reach for most. The TesterKit plugin for pytest provides more — hardware accessors (`pins`, `instruments`, `uut`), config accessors (`part`, `station_config`), and special-purpose fixtures (`vectors`, `sync`) — see the [TesterKit fixtures reference](../reference/pytest/fixtures.md) for the full set.
+These are the three you'll reach for most. The TesterKit plugin for pytest provides more — hardware accessors (`pins`, `instruments`, `uut`), config accessors (`part`, `station_config`), and special-purpose fixtures (`vectors`) — see the [TesterKit fixtures reference](../reference/pytest/fixtures.md) for the full set.
 
 ## From assert to measure
 
