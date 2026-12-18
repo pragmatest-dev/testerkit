@@ -152,6 +152,83 @@ class TestInlineMarksRefused:
             load_inline_bodies()
 
 
+CODE = "Limit(high=ctx.get_param('vin') * 0.01)"
+
+
+def _limit_bodies(limit: dict[str, Any]) -> list[tuple[str, dict[str, Any], str]]:
+    """The same limit in every place an inline body can carry one: key, body, field."""
+    limits = {"limits": {"v": limit}}
+    return [
+        ("inline_sequence", {**SEQUENCE, **limits}, "inline_sequence.limits.v"),
+        (
+            "inline_sequence",
+            {"steps": [{"name": "a", "test": "t.py::t", **limits}]},
+            "inline_sequence.steps.0.limits.v",
+        ),
+        ("inline_profile", {"steps": {"first": limits}}, "inline_profile.steps.first.limits.v"),
+    ]
+
+
+class TestInlineLimitCode:
+    """A launch may name code that is already on the machine, but not contain code."""
+
+    @pytest.mark.parametrize(("key", "body", "field"), _limit_bodies({"callable": CODE}))
+    def test_python_text_is_a_validation_error_naming_it(
+        self, key: str, body: dict[str, Any], field: str
+    ) -> None:
+        with pytest.raises(ValidationError, match="Python text is not accepted") as info:
+            _request(**{key: body})
+        assert f"{field}.callable" in str(info.value)
+
+    def test_python_text_in_a_band_is_refused(self) -> None:
+        limit = {"bands": [{"when": {"vin": 5}, "callable": CODE}]}
+        with pytest.raises(ValidationError, match=r"limits\.v\.bands\.0\.callable"):
+            _request(inline_sequence={**SEQUENCE, "limits": {"v": limit}})
+
+    @pytest.mark.parametrize(
+        "text", ["__import__('os').getcwd()", "ctx", "a.b()", "a.b if x else y", "a.b\nc.d", "a."]
+    )
+    def test_anything_but_a_dotted_name_is_refused(self, text: str) -> None:
+        with pytest.raises(ValidationError, match="Python text is not accepted"):
+            _request(inline_sequence={**SEQUENCE, "limits": {"v": {"callable": text}}})
+
+    @pytest.mark.parametrize(("key", "body", "field"), _limit_bodies({"callable": "my_limits.v"}))
+    def test_a_function_name_is_accepted(self, key: str, body: dict[str, Any], field: str) -> None:
+        assert getattr(_request(**{key: body}), key) is not None
+
+    def test_the_http_route_answers_422(self) -> None:
+        from fastapi.testclient import TestClient
+
+        from testerkit.api.app import create_app
+
+        body = {**SEQUENCE, "limits": {"v": {"callable": CODE}}}
+        response = TestClient(create_app()).post("/api/runs", json={"inline_sequence": body})
+        assert response.status_code == 422
+        assert "Python text is not accepted" in response.text
+
+    def test_a_committed_file_keeps_python_text(self, tmp_path: Path) -> None:
+        path = tmp_path / "s.yaml"
+        path.write_text(f'limits: {{v: {{callable: "{CODE}"}}}}\nsteps: []\n')
+        limit = load_sequence(path).limits["v"]
+        assert limit is not None and limit.callable == CODE
+
+    @pytest.mark.parametrize(("key", "body", "field"), _limit_bodies({"callable": CODE}))
+    def test_the_plugin_refuses_a_hand_set_variable_too(
+        self, key: str, body: dict[str, Any], field: str, tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:  # fmt: skip
+        from testerkit.execution.inline import load_inline_bodies
+        from testerkit.store import dump_yaml
+
+        path = tmp_path / "inline.yaml"
+        path.write_text(dump_yaml(body))
+        monkeypatch.setenv(
+            INLINE_SEQUENCE_ENV if key == "inline_sequence" else INLINE_PROFILE_ENV, str(path)
+        )
+        with pytest.raises(ConfigError, match="Python text is not accepted"):
+            load_inline_bodies()
+
+
 class TestPluginRefusesCallStep:
     def test_a_hand_set_variable_with_a_call_step_is_refused(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

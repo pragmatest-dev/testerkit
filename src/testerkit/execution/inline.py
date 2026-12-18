@@ -15,7 +15,7 @@ from pathlib import Path
 from testerkit.config_errors import ConfigError
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.models.project import ProfileConfig
-from testerkit.models.sequence import CallStep, SequenceConfig
+from testerkit.models.sequence import CallStep, SequenceConfig, SequenceLimit, SequenceStep
 from testerkit.store import dump_yaml, load_profile, load_sequence
 
 #: The name an inline sequence and an inline profile run under (their file's stem).
@@ -77,6 +77,49 @@ def check_inline_marks(
             )
 
 
+def _is_dotted_name(ref: str) -> bool:
+    parts = ref.split(".")
+    return len(parts) > 1 and all(part.isidentifier() for part in parts)
+
+
+def check_inline_limits(
+    sequence: SequenceConfig | None = None, profile: ProfileConfig | None = None
+) -> None:
+    """Refuse a ``callable:`` limit that is Python text anywhere in an inline body: a launch may
+    name code that is already on the machine (``my_limits.vout``), but not contain code.
+
+    Raises:
+        ConfigError: a ``callable:`` in a limit, or in one of its bands, is not a dotted name.
+    """
+
+    def check(limit: SequenceLimit, field: str) -> None:
+        if limit.callable is not None and not _is_dotted_name(limit.callable):
+            raise ConfigError(
+                field=f"{field}.callable",
+                problem="Python text is not accepted in inline bodies; `callable:` must be the "
+                "dotted name of a function",
+                fix="put the code in a function and name it (`my_limits.vout`), or save the "
+                "sequence or profile as a file and run it by name",
+            )
+        for i, band in enumerate(limit.bands):
+            check(band, f"{field}.bands.{i}")
+
+    places: list[tuple[str, dict[str, SequenceLimit | None]]] = []
+    if sequence is not None:
+        places.append(("inline_sequence", sequence.limits))
+        places += [
+            (f"inline_sequence.steps.{i}", s.limits)
+            for i, s in enumerate(sequence.steps)
+            if isinstance(s, SequenceStep)
+        ]
+    if profile is not None:
+        places += [(f"inline_profile.steps.{k}", s.limits) for k, s in profile.steps.items()]
+    for field, limits in places:
+        for name, limit in limits.items():
+            if limit is not None:
+                check(limit, f"{field}.limits.{name}")
+
+
 def inline_has_mocks(
     sequence: SequenceConfig | None = None, profile: ProfileConfig | None = None
 ) -> bool:
@@ -91,16 +134,18 @@ def inline_has_mocks(
 
 def load_inline_bodies() -> tuple[SequenceConfig | None, ProfileConfig | None]:
     """The inline bodies this process was launched with, read from their run-scoped files and
-    checked for ``marks:`` and call steps again, so a hand-set environment variable cannot
-    bypass the launch's checks.
+    checked for ``marks:``, Python text in limits and call steps again, so a hand-set
+    environment variable cannot bypass the launch's checks.
 
     Raises:
-        ConfigError: a body carries ``marks:``, or the sequence has a call step.
+        ConfigError: a body carries ``marks:`` or Python text in a ``callable:`` limit, or the
+            sequence has a call step.
     """
     sequence_path, profile_path = inline_sequence_path(), inline_profile_path()
     sequence = load_sequence(sequence_path) if sequence_path else None
     profile = load_profile(profile_path) if profile_path else None
     check_inline_marks(sequence, profile)
+    check_inline_limits(sequence, profile)
     if sequence is not None:
         check_inline_sequence(sequence)
     return sequence, profile

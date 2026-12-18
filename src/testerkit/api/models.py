@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pydantic.json_schema import SkipJsonSchema
 
 from testerkit.data.models import Outcome
-from testerkit.execution.inline import check_inline_marks
+from testerkit.execution.inline import check_inline_limits, check_inline_marks
 from testerkit.models.project import ProfileConfig
 from testerkit.models.sequence import SequenceConfig
 
@@ -76,6 +76,7 @@ class LaunchRequest(BaseModel):
                 "`inline_profile` cannot be combined with `test_profile` or `no_test_profile`"
             )
         check_inline_marks(self.inline_sequence, self.inline_profile)
+        check_inline_limits(self.inline_sequence, self.inline_profile)
         return self
 
 
