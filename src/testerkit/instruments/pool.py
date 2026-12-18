@@ -38,6 +38,7 @@ from testerkit.instruments.lifecycle import (
 )
 from testerkit.instruments.loader import apply_asset_calibration
 from testerkit.instruments.locks import (
+    ReservationError,
     ResourceMeta,
     acquire_resource,
     release_resource,
@@ -281,30 +282,40 @@ class InstrumentPool:
         the refcount without contending. Each call requires a matching
         ``release_reservation``.
 
-        For remote/shared roles the server owns arbitration; this is a no-op
-        at the client (server leases are Phase 2b). For mocked or resource-less
+        For remote/shared roles the server owns arbitration: the client asks the server
+        for the lease and waits there. For mocked or resource-less
         roles, no lock is taken but an event is still emitted.
 
         Raises:
             ResourceInUse: If the resource is held by a different process and
                 ``timeout`` expires (``0`` = fail immediately; ``-1`` = wait
                 forever for a live holder).
+            ReservationError: If the instrument server answers with an error or goes
+                away, or the lock library refuses the acquisition.
         """
         if role in served_roles():
             raw = self._remote_proxies.get(role)
             if raw is not None:
                 t0 = time.monotonic()
-                raw.reserve(
-                    timeout,
-                    holder=ResourceMeta(
-                        pid=os.getpid(),
-                        session_id=self._session_id,
-                        station_definition=self._station_definition,
-                        role=role,
-                        acquired_at=datetime.now(UTC),
-                        site=get_current_site_name() or "",
-                    ),
-                )
+                try:
+                    raw.reserve(
+                        timeout,
+                        holder=ResourceMeta(
+                            pid=os.getpid(),
+                            session_id=self._session_id,
+                            station_definition=self._station_definition,
+                            role=role,
+                            acquired_at=datetime.now(UTC),
+                            site=get_current_site_name() or "",
+                        ),
+                    )
+                except (RuntimeError, EOFError, ConnectionError) as exc:
+                    # The server answered with an error (a served switch's gate timeout)
+                    # or went away mid-wait.
+                    raise ReservationError(
+                        f"instrument server could not reserve role {role!r}: "
+                        f"{exc or type(exc).__name__}"
+                    ) from exc
                 waited_ms = (time.monotonic() - t0) * 1000.0
                 record = self._records.get(role)
                 if self._event_log is not None and record is not None:

@@ -19,11 +19,14 @@ pytest_plugins = ["pytester"]
 REFUSE = textwrap.dedent(
     """
     from testerkit.instruments import pool as _pool
-    from testerkit.instruments.locks import ResourceInUse
+    from testerkit.instruments.locks import ReservationError
 
+    # With no time limit the real path never raises ResourceInUse; the errors it does
+    # raise are a served reserve that fails (server error, server gone) and the lock
+    # library's deadlock refusal, all surfaced as ReservationError.
     def _refuse(self, role, timeout=0, **kw):
         if kw.get("step_index") == 0:
-            raise ResourceInUse("FAKE::A")
+            raise ReservationError("instrument server went away")
 
     _pool.InstrumentPool.reserve = _refuse
     """
@@ -73,6 +76,59 @@ def test_refused_reservation_is_a_step_error(pytester: pytest.Pytester) -> None:
     assert "resource unavailable" in (refused.message or "")
     assert by_name["meter_b"].outcome == "passed"
     assert run.outcome != "passed"
+
+
+RELEASES = textwrap.dedent(
+    """
+    import os
+    from testerkit.instruments import pool as _pool
+    from testerkit.pytest_plugin import hooks as _hooks
+
+    _release = _pool.InstrumentPool.release_reservation
+
+    def _record(self, role, **kw):
+        with open(os.environ["RELEASE_FILE"], "a") as f:
+            f.write(f"{role}\\n")
+        return _release(self, role, **kw)
+
+    _pool.InstrumentPool.release_reservation = _record
+
+    def _boom(*args, **kwargs):
+        raise OSError("step setup failed")
+
+    _hooks._start_item_step = _boom
+    """
+)
+
+
+def test_reservations_are_released_when_step_setup_raises(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    station = textwrap.dedent(
+        """
+        name: Release
+        instruments:
+          dmm:
+            type: dmm
+            mock: true
+            resource_name: AAA::FIRST
+        """
+    )
+    pytester.makepyfile(
+        test_release="""
+        def test_uses_dmm(dmm):
+            assert True
+        """
+    )
+    (pytester.path / "stations").mkdir()
+    (pytester.path / "stations" / "release.yaml").write_text(station)
+    pytester.makeconftest(RELEASES)
+    release_file = pytester.path / "released.txt"
+    monkeypatch.setenv("RELEASE_FILE", str(release_file))
+    pytester.runpytest_subprocess(
+        "--station=release", "--mock-instruments", f"--uut-serial={uuid.uuid4().hex}"
+    )
+    assert release_file.read_text().split() == ["dmm"]
 
 
 ORDER = textwrap.dedent(

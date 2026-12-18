@@ -16,6 +16,7 @@ import logging
 import threading
 import time
 from collections.abc import Callable
+from datetime import UTC, datetime
 from multiprocessing.connection import Client, Listener
 from typing import Any, Literal
 
@@ -384,8 +385,11 @@ class InstrumentServer:
             if holder != self._conn_owners.get(conn_id, conn_id):
                 return
             count_key = (resource_key, conn_id)
-            if self._lease_counts.get(count_key, 0) > 0:
-                self._lease_counts[count_key] -= 1
+            if self._lease_counts.get(count_key, 0) <= 0:
+                # This connection has no share left: an extra release must not lower
+                # the count the other connections of its owner still rely on.
+                return
+            self._lease_counts[count_key] -= 1
             if refcount > 1:
                 self._leases[resource_key] = (refcount - 1, holder)
             else:
@@ -396,6 +400,7 @@ class InstrumentServer:
         """Release every lease share held by conn_id. Called on disconnect."""
         with self._lease_condition:
             freed = False
+            owner = self._conn_owners.get(conn_id, conn_id)
             for (resource_key, holder_conn), count in list(self._lease_counts.items()):
                 if holder_conn != conn_id:
                     continue
@@ -404,6 +409,8 @@ class InstrumentServer:
                 if existing is None:
                     continue
                 refcount, holder = existing
+                if holder != owner:
+                    continue  # the lease now belongs to someone else
                 if refcount > count:
                     self._leases[resource_key] = (refcount - count, holder)
                 else:
@@ -566,6 +573,7 @@ class InstrumentServer:
                                 conn_id,
                                 holder.model_copy(
                                     update={
+                                        "acquired_at": datetime.now(UTC),
                                         "channel": channel,
                                         "key": channel_key(resource, channel),
                                     }
@@ -630,7 +638,15 @@ class InstrumentServer:
                 if whole is not None and whole[0] != conn_id:
                     return SwitchRefusal(resource=resource, holder=whole[2])
                 count = whole[1] if whole is not None else 0
-                self._whole_switch[resource] = (conn_id, count + 1, holder)
+                # Since when the client holds the switch, not since it began waiting.
+                granted = (
+                    whole[2]
+                    if whole is not None
+                    else holder.model_copy(update={"acquired_at": datetime.now(UTC)})
+                    if holder is not None
+                    else None
+                )
+                self._whole_switch[resource] = (conn_id, count + 1, granted)
             return None
         finally:
             self._release_switch_gate(resource)

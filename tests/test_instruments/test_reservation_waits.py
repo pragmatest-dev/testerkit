@@ -12,18 +12,22 @@ from datetime import UTC, datetime
 import pytest
 
 from testerkit.instruments import locks
+from testerkit.instruments import pool as pool_module
 from testerkit.instruments.locks import (
+    ReservationError,
     ResourceInUse,
     ResourceMeta,
     acquire_resource,
     release_resource,
 )
+from testerkit.instruments.pool import InstrumentPool
 from testerkit.instruments.server import (
     _RESERVE,
     InstrumentServer,
     RemoteInstrumentProxy,
     ReserveRequest,
 )
+from testerkit.models.instrument import InstrumentRecord
 
 RES = "TCPIP::10.9.9.9::INSTR"
 
@@ -55,6 +59,19 @@ def two_role_server():
     server.start()
     yield server
     server.stop(force=True)
+
+
+def _record_grants(server: InstrumentServer) -> list[int]:
+    """The connections a lease is granted to from now on."""
+    grants: list[int] = []
+    real = server._grant_lease
+
+    def grant(resource_key, conn_id, owner, refcount):
+        grants.append(conn_id)
+        real(resource_key, conn_id, owner, refcount)
+
+    server._grant_lease = grant  # type: ignore[method-assign]
+    return grants
 
 
 def _interrupt_after(seconds: float):
@@ -126,6 +143,82 @@ class TestSharedReservation:
         release_resource(RES, other)
 
 
+class TestExtraRelease:
+    def test_an_extra_release_leaves_the_other_roles_share_held(self, two_role_server):
+        sid = uuid.uuid4()
+        dmm = RemoteInstrumentProxy(two_role_server.address, "dmm")
+        scope = RemoteInstrumentProxy(two_role_server.address, "scope")
+        dmm.reserve(0, holder=_meta("dmm", sid))
+        scope.reserve(0, holder=_meta("scope", sid))
+        dmm.release_reservation()
+        dmm.release_reservation()  # one more than it took
+        other = RemoteInstrumentProxy(two_role_server.address, "dmm")
+        with pytest.raises(ResourceInUse):  # scope still holds its share
+            other.reserve(0, holder=_meta("dmm", uuid.uuid4()))
+
+    def test_a_disconnect_does_not_delete_a_lease_now_held_by_another_session(
+        self, two_role_server
+    ):
+        mine, theirs = uuid.uuid4(), uuid.uuid4()
+        scope = RemoteInstrumentProxy(two_role_server.address, "scope")
+        scope.reserve(0, holder=_meta("scope", mine))
+        ((_, conn_id),) = two_role_server._lease_counts
+        scope.release_reservation()
+        other = RemoteInstrumentProxy(two_role_server.address, "dmm")
+        other.reserve(0, holder=_meta("dmm", theirs))
+        # A stale share count of the first connection survives (as an unbalanced release
+        # sequence could leave it); its disconnect must not touch the other session's lease.
+        two_role_server._lease_counts[(RES, conn_id)] = 1
+        two_role_server._release_all_leases(conn_id)
+        assert RES in two_role_server._leases
+
+
+class TestGrantTime:
+    def test_the_holder_note_says_when_the_lock_was_granted(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(locks, "_lock_dir", lambda: tmp_path)
+        asked = datetime(2020, 1, 1, tzinfo=UTC)  # when the wait began
+        meta = _meta("dmm", uuid.uuid4()).model_copy(update={"acquired_at": asked})
+        lock = acquire_resource(RES, meta, timeout=0)
+        try:
+            holder = locks.lock_holder(RES)
+            assert holder is not None
+            assert holder.acquired_at > asked
+        finally:
+            release_resource(RES, lock)
+
+
+class TestReservationFailures:
+    """Failures other than ResourceInUse reach the step as one specific error."""
+
+    @pytest.mark.parametrize("failure", [RuntimeError("gate held"), EOFError(), BrokenPipeError()])
+    def test_a_served_reserve_that_fails_is_a_reservation_error(self, failure, monkeypatch):
+        pool = InstrumentPool(session_id=uuid.uuid4(), event_log=None, channel_store=None)
+        pool._records["dmm"] = InstrumentRecord(role="dmm", resource_name=RES, mocked=False)
+
+        class Proxy:
+            def reserve(self, timeout, holder=None):
+                raise failure
+
+        pool._remote_proxies["dmm"] = Proxy()
+        monkeypatch.setattr(pool_module, "served_roles", lambda: frozenset({"dmm"}))
+        with pytest.raises(ReservationError):
+            pool.reserve("dmm", -1)
+
+    def test_filelocks_deadlock_error_is_a_reservation_error(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(locks, "_lock_dir", lambda: tmp_path)
+
+        class Deadlocked:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def acquire(self, timeout):
+                raise RuntimeError("Deadlock: lock already held by this thread")
+
+        monkeypatch.setattr(locks, "FileLock", Deadlocked)
+        with pytest.raises(ReservationError):
+            acquire_resource(RES, _meta("dmm", uuid.uuid4()), timeout=-1)
+
+
 class TestWaitingReserve:
     def test_server_wait_without_limit_proceeds_on_release(self, two_role_server):
         holder = RemoteInstrumentProxy(two_role_server.address, "dmm")
@@ -148,20 +241,24 @@ class TestWaitingReserve:
         holder = RemoteInstrumentProxy(two_role_server.address, "dmm")
         waiter = RemoteInstrumentProxy(two_role_server.address, "scope")
         holder.reserve(0, holder=_meta("dmm", uuid.uuid4()))
+        grants = _record_grants(two_role_server)
         previous = _interrupt_after(0.4)
         try:
             with pytest.raises(KeyboardInterrupt):
                 waiter.reserve(-1, holder=_meta("scope", uuid.uuid4()))
         finally:
             _clear_interrupt(previous)
+        time.sleep(0.6)  # the server noticed the closed client while the holder still holds
         holder.release_reservation()
-        time.sleep(0.6)  # the server noticed the closed client
-        assert two_role_server._leases == {}  # the abandoned wait took nothing
+        time.sleep(0.3)
+        assert grants == []  # the abandoned wait was never granted the lease
+        assert two_role_server._leases == {}
 
     def test_server_wait_of_a_vanished_client_takes_nothing(self, two_role_server):
         holder = RemoteInstrumentProxy(two_role_server.address, "dmm")
         waiter = RemoteInstrumentProxy(two_role_server.address, "scope")
         holder.reserve(0, holder=_meta("dmm", uuid.uuid4()))
+        grants = _record_grants(two_role_server)
         conn = waiter._conn
         conn.send(
             (
@@ -171,9 +268,10 @@ class TestWaitingReserve:
         )
         time.sleep(0.2)
         conn.close()
-        time.sleep(0.6)
+        time.sleep(0.6)  # the server noticed the closed client while the holder still holds
         holder.release_reservation()
         time.sleep(0.3)
+        assert grants == []  # the vanished client was never granted the lease
         assert two_role_server._leases == {}
 
     def test_file_lock_wait_is_interrupted(self, tmp_path, monkeypatch):

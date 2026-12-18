@@ -165,3 +165,32 @@ class TestContainerHold:
         contender.release_reservation("dmm")
 
         hooks._close_open_class_container(logger)
+
+
+class TestRefusedClassReservation:
+    """A refused class reservation still opens the container (holding nothing), so the
+    method's "resource unavailable" step record lands under the class path."""
+
+    def test_refusal_opens_the_container_and_holds_nothing(self, monkeypatch):
+        monkeypatch.setattr(hooks, "_WAIT_WITHOUT_LIMIT", 0)  # refuse instead of waiting
+        logger = RunScope(uut_serial="SN1", station_definition="st1")
+        _state.set_registered_instrument_roles(frozenset({"dmm"}))
+        pool = InstrumentPool(
+            session_id=logger.test_run.session_id, event_log=None, channel_store=None
+        )
+        pool._records["dmm"] = _real_record()
+        _state.set_instrument_pool(pool)
+        other = InstrumentPool(session_id=uuid4(), event_log=None, channel_store=None)
+        other._records["dmm"] = _real_record()
+        other.reserve("dmm", timeout=0)
+
+        with pytest.raises(ResourceInUse):
+            hooks._ensure_class_container(logger, _item(_ClassHoldsDmm))
+
+        stack = getattr(logger, hooks._OPEN_CLASS_ATTR)
+        assert [state["name"] for state in stack] == ["_ClassHoldsDmm"]
+        assert stack[0]["reserved_roles"] == []
+        assert [s.step_path for s in logger.test_run.steps] == ["_ClassHoldsDmm"]
+        assert not pool.holds_reservation("dmm")
+        hooks._close_open_class_container(logger)
+        other.release_reservation("dmm")

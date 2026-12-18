@@ -78,6 +78,12 @@ class ResourceInUse(Exception):
         super().__init__(msg)
 
 
+class ReservationError(Exception):
+    """Raised when a reservation cannot be taken for a reason other than the resource being
+    in use: the instrument server's reply was an error, the server went away, or the lock
+    library refused the acquisition (a deadlock inside one process)."""
+
+
 _registry: dict[tuple[str, int, UUID], tuple[int, BaseFileLock]] = {}
 _lock_to_key: dict[int, tuple[str, int, UUID]] = {}
 _registry_lock = threading.Lock()
@@ -125,6 +131,8 @@ def acquire_resource(key: str, meta: ResourceMeta, timeout: float = 0) -> BaseFi
     Raises:
         ResourceInUse: If the lock is held by a different holder and
             ``timeout`` expires before it is released.
+        ReservationError: If the lock library refuses the acquisition (a deadlock inside
+            one process).
     """
     holder_key = _holder_key(key, meta)
 
@@ -141,9 +149,13 @@ def acquire_resource(key: str, meta: ResourceMeta, timeout: float = 0) -> BaseFi
     except Timeout:
         holder = lock_holder(key)
         raise ResourceInUse(key, holder) from None
+    except RuntimeError as exc:
+        raise ReservationError(f"cannot lock {key!r}: {exc}") from exc
 
     try:
-        _holder_path(key).write_text(meta.model_copy(update={"key": key}).model_dump_json())
+        # The note says since when the holder has the resource, not since it began waiting.
+        granted = meta.model_copy(update={"key": key, "acquired_at": datetime.now(UTC)})
+        _holder_path(key).write_text(granted.model_dump_json())
     except OSError:
         pass
 

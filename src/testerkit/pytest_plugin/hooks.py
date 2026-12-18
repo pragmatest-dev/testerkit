@@ -144,7 +144,7 @@ from testerkit.execution.sites import site_label
 from testerkit.execution.vectors import Vector
 from testerkit.execution.verify import exception_message
 from testerkit.instruments.loader import check_identical_models_are_pinned
-from testerkit.instruments.locks import ResourceInUse
+from testerkit.instruments.locks import ReservationError, ResourceInUse
 from testerkit.instruments.switch import RouteConflictError
 from testerkit.models.names_and_units import (
     find_project_root,
@@ -2241,7 +2241,7 @@ def _class_scoped_instrument_roles(cls: type | None) -> list[str]:
     **container step** rather than cycled per method. A role requested as a
     method parameter (``def test_x(self, dmm)``) is NOT a class marker and keeps
     its per-step grain. Returned sorted so multi-role acquisition uses a
-    canonical order (deadlock avoidance), matching the per-step reserve loop.
+    canonical order, matching the per-step reserve loop.
     """
     if cls is None:
         return []
@@ -2351,6 +2351,7 @@ def _ensure_class_container(logger_inst: Any, item: pytest.Item) -> None:
         _close_container(logger_inst, stack.pop())
     setattr(logger_inst, _OPEN_CLASS_ATTR, stack)
 
+    reservation_failure: Exception | None = None
     for want in wanted[keep:]:
         identity = want["container"]
         outer_values = want["outer_values"]
@@ -2364,16 +2365,22 @@ def _ensure_class_container(logger_inst: Any, item: pytest.Item) -> None:
         # resource), so each method's own per-step reserve for the same role is a
         # refcount increment — the flock never drops between methods and the
         # instrument is held continuously across the sequence. Reserve BEFORE
-        # opening the container step (mirrors the per-method path) so a refused or
-        # timed-out reserve leaves no dangling container; the call wrapper records it
-        # as the method's "resource unavailable" step error.
+        # opening the container step (mirrors the per-method path); a refused or
+        # timed-out reserve still opens the container, holding nothing, and the call
+        # wrapper records the error as the method's "resource unavailable" step.
         container_retry = getattr(item, "execution_count", 1) - 1
         pool = get_instrument_pool()
         reserved_roles: list[str] = []
         if pool is not None:
-            reserved_roles = _reserve_roles(
-                pool, _class_scoped_instrument_roles(cls), step_retry=container_retry
-            )
+            try:
+                reserved_roles = _reserve_roles(
+                    pool, _class_scoped_instrument_roles(cls), step_retry=container_retry
+                )
+            except _RESERVATION_FAILURES as exc:
+                # Open the container anyway, holding nothing, so the method's
+                # "resource unavailable" step record lands under the class path; the error
+                # is raised once every container is open.
+                reservation_failure = reservation_failure or exc
 
         counters: dict[str, int] | None = getattr(logger_inst, _CLASS_ITERATION_COUNTERS_ATTR, None)
         if counters is None:
@@ -2430,6 +2437,8 @@ def _ensure_class_container(logger_inst: Any, item: pytest.Item) -> None:
                 "reserved_roles": reserved_roles,
             }
         )
+    if reservation_failure is not None:
+        raise reservation_failure
 
 
 def _close_open_class_container(logger_inst: Any) -> None:
@@ -2521,6 +2530,9 @@ def _start_item_step(
         ),
     )
 
+
+# The ways a reservation fails that are recorded as a step error (decision 10).
+_RESERVATION_FAILURES = (ResourceInUse, RouteConflictError, ReservationError)
 
 # A step or class reservation waits until its holder releases or the operator stops the run.
 _WAIT_WITHOUT_LIMIT = -1
@@ -2627,38 +2639,44 @@ def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
                 reserved = _reserve_roles(
                     pool, item_roles(item), step_index=step_idx, step_retry=step_retry
                 )
-        except (ResourceInUse, RouteConflictError) as exc:
+        except _RESERVATION_FAILURES as exc:
             # A refused or timed-out reservation errors the step at setup (decision 10): the
             # step gets its record, so the run never reads as passed.
             _record_setup_failure_step(
                 logger_inst, item, f"resource unavailable: {exc}", ensure_container=False
             )
             raise
-        _start_item_step(logger_inst, item, func, func_name, step_idx, step_retry)
-        outer_keys = frozenset(k for k, _ in _outer_values_for(item))
-        inner_inputs = {k: v for k, v in inputs.items() if k not in outer_keys}
-        outer_vec: TestVector | None = None
-        if inner_inputs:
-            outer_vec = TestVector(index=vec_idx if vec_idx is not None else 0, params=dict(inputs))
-            logger_inst.begin_outer_vector(outer_vec)
         try:
-            outcome_obj = yield
-            with _resumed_loop_vector():
-                _stamp_step_from_call_outcome(logger_inst, outcome_obj)
-            if outcome_obj.excinfo is None:
-                _audit_traceability(item, logger_inst)
-            if outcome_obj.excinfo is not None and issubclass(
-                outcome_obj.excinfo[0], PromptCancelledError
-            ):
-                # The operator stopped the run at a prompt: finish this step, run teardown,
-                # start nothing else.
-                item.session.shouldstop = _prompt_stop_reason(outcome_obj.excinfo[1])
+            _start_item_step(logger_inst, item, func, func_name, step_idx, step_retry)
+            outer_keys = frozenset(k for k, _ in _outer_values_for(item))
+            inner_inputs = {k: v for k, v in inputs.items() if k not in outer_keys}
+            outer_vec: TestVector | None = None
+            if inner_inputs:
+                outer_vec = TestVector(
+                    index=vec_idx if vec_idx is not None else 0, params=dict(inputs)
+                )
+                logger_inst.begin_outer_vector(outer_vec)
+            try:
+                outcome_obj = yield
+                with _resumed_loop_vector():
+                    _stamp_step_from_call_outcome(logger_inst, outcome_obj)
+                if outcome_obj.excinfo is None:
+                    _audit_traceability(item, logger_inst)
+                if outcome_obj.excinfo is not None and issubclass(
+                    outcome_obj.excinfo[0], PromptCancelledError
+                ):
+                    # The operator stopped the run at a prompt: finish this step, run teardown,
+                    # start nothing else.
+                    item.session.shouldstop = _prompt_stop_reason(outcome_obj.excinfo[1])
+            finally:
+                if outer_vec is not None:
+                    logger_inst.end_outer_vector(outer_vec)
+                logger_inst.end_step()
+                logger_inst._step_seen_names.clear()
+                logger_inst._step_seen_repeatable.clear()
         finally:
-            if outer_vec is not None:
-                logger_inst.end_outer_vector(outer_vec)
-            logger_inst.end_step()
-            logger_inst._step_seen_names.clear()
-            logger_inst._step_seen_repeatable.clear()
+            # Released even when opening the step raised, so no other site waits on a
+            # reservation nothing will release.
             if pool is not None:
                 for role in reserved:
                     pool.release_reservation(
