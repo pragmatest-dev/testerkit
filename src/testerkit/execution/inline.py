@@ -10,6 +10,7 @@ through, so an inline body is checked exactly like a file.
 from __future__ import annotations
 
 import os
+import shutil
 from pathlib import Path
 
 from testerkit.config_errors import ConfigError
@@ -152,9 +153,17 @@ def load_inline_bodies() -> tuple[SequenceConfig | None, ProfileConfig | None]:
 
 
 def _write(path: Path, model: SequenceConfig | ProfileConfig) -> str:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(dump_yaml(model.model_dump(exclude_defaults=True)))
+    """Write a body readable only by the launching user: it holds any secret unredacted."""
+    path.parent.mkdir(mode=0o700, exist_ok=True)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w") as file:
+        file.write(dump_yaml(model.model_dump(exclude_defaults=True)))
     return str(path)
+
+
+def remove_inline_files(run_id: str, data_dir: Path) -> None:
+    """Delete a run's inline files; the run's config manifest keeps the redacted bodies."""
+    shutil.rmtree(inline_dir(run_id, data_dir), ignore_errors=True)
 
 
 def write_inline_files(
@@ -166,6 +175,9 @@ def write_inline_files(
 ) -> dict[str, str]:
     """Write the inline bodies as run-scoped files; return the environment that carries them."""
     folder = inline_dir(run_id, data_dir)
+    if sequence is not None or profile is not None:
+        folder.parent.mkdir(parents=True, exist_ok=True)
+        folder.mkdir(mode=0o700)
     env: dict[str, str] = {}
     if sequence is not None:
         env[INLINE_SEQUENCE_ENV] = _write(folder / f"{INLINE_NAME}.yaml", sequence)

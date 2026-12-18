@@ -267,6 +267,21 @@ def _referenced_file_keys(data_dir: Path) -> set[str]:
     return keys
 
 
+def _prune_inline_leftovers(files_dir: Path, cutoff: date, *, dry_run: bool) -> list[Path]:
+    """Prune launch-carried sequence/profile files older than *cutoff*.
+
+    The launcher deletes them when the run ends; one that stopped mid-run left them behind.
+    """
+    removed: list[Path] = []
+    for folder in sorted((files_dir / "_inline").glob("*")):
+        if datetime.fromtimestamp(folder.stat().st_mtime, UTC).date() >= cutoff:
+            continue
+        removed += sorted(p for p in folder.rglob("*") if p.is_file())
+        if not dry_run:
+            shutil.rmtree(folder, ignore_errors=True)
+    return removed
+
+
 def _prune_files_ref_aware(
     data_dir: Path, cutoff: date, *, dry_run: bool, exts: frozenset[str] | None = None
 ) -> list[Path]:
@@ -290,6 +305,8 @@ def _prune_files_ref_aware(
     if not files_dir.is_dir():
         return removed
     referenced = _referenced_file_keys(data_dir)
+    if exts is None:
+        removed += _prune_inline_leftovers(files_dir, cutoff, dry_run=dry_run)
 
     for date_dir in sorted(files_dir.iterdir()):
         if not date_dir.is_dir():

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -14,7 +15,11 @@ from testerkit.api.models import LaunchRequest
 from testerkit.api.runner import TestRunner
 from testerkit.config_errors import ConfigError
 from testerkit.data.data_dir import resolve_data_dir
-from testerkit.execution.inline import INLINE_PROFILE_ENV, INLINE_SEQUENCE_ENV
+from testerkit.execution.inline import (
+    INLINE_PROFILE_ENV,
+    INLINE_SEQUENCE_ENV,
+    remove_inline_files,
+)
 from testerkit.store import load_profile, load_sequence
 
 SEQUENCE: dict[str, Any] = {
@@ -27,9 +32,17 @@ SEQUENCE: dict[str, Any] = {
 
 class _FakeProcess:
     stdout = None
-    returncode = 0
+    returncode: int | None = 0
 
     async def wait(self) -> int:
+        return 0
+
+
+class _EndlessProcess(_FakeProcess):
+    returncode = None
+
+    async def wait(self) -> int:
+        await asyncio.Event().wait()
         return 0
 
 
@@ -39,7 +52,19 @@ def launched(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
     calls: list[dict[str, Any]] = []
 
     async def fake_exec(*cmd: str, **kwargs: Any) -> _FakeProcess:
-        calls.append({"cmd": cmd, "env": kwargs["env"]})
+        env = kwargs["env"]
+        call: dict[str, Any] = {"cmd": cmd, "env": env}
+        # The inline files live only while the process runs: read them here, as it would.
+        if sequence := env.get(INLINE_SEQUENCE_ENV):
+            call["steps"] = [s.name for s in load_sequence(Path(sequence)).steps]
+            folder = Path(sequence).parent
+            call["modes"] = {
+                p.relative_to(folder).as_posix(): p.stat().st_mode & 0o777
+                for p in [folder, *folder.rglob("*")]
+            }
+        if profile := env.get(INLINE_PROFILE_ENV):
+            call["mock_instruments"] = load_profile(Path(profile)).mock_instruments
+        calls.append(call)
         return _FakeProcess()
 
     monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
@@ -57,6 +82,10 @@ def _start(project: Path, **fields: Any) -> str:
         return launch.run_id
 
     return asyncio.run(go())
+
+
+def _inline_folder(run_id: str) -> Path:
+    return resolve_data_dir() / "files" / "_inline" / run_id
 
 
 def _bare_project(tmp_path: Path) -> Path:
@@ -258,16 +287,74 @@ class TestCarriage:
         env = launched[0]["env"]
         sequence_file = Path(env[INLINE_SEQUENCE_ENV])
         profile_file = Path(env[INLINE_PROFILE_ENV])
-        folder = resolve_data_dir() / "files" / "_inline" / run_id
+        folder = _inline_folder(run_id)
         assert sequence_file.is_relative_to(folder) and profile_file.is_relative_to(folder)
-        assert [s.name for s in load_sequence(sequence_file).steps] == ["first", "second"]
-        assert load_profile(profile_file).mock_instruments is True
+        assert launched[0]["steps"] == ["first", "second"]
+        assert launched[0]["mock_instruments"] is True
+
+    @pytest.mark.skipif(os.name == "nt", reason="POSIX file modes")
+    def test_only_the_launching_user_can_read_the_files(
+        self, tmp_path: Path, launched: list[dict[str, Any]]
+    ) -> None:
+        _start(_bare_project(tmp_path), inline_sequence=SEQUENCE, inline_profile={})
+        assert launched[0]["modes"] == {
+            ".": 0o700,
+            "inline.yaml": 0o600,
+            "profile": 0o700,
+            "profile/inline.yaml": 0o600,
+        }
+
+    def test_the_files_are_deleted_when_the_run_ends(
+        self, tmp_path: Path, launched: list[dict[str, Any]]
+    ) -> None:
+        run_id = _start(_bare_project(tmp_path), inline_sequence=SEQUENCE, inline_profile={})
+        assert launched[0]["steps"] == ["first", "second"]  # there while the process ran
+        assert not _inline_folder(run_id).exists()
+
+    def test_the_files_are_deleted_when_the_process_never_starts(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        async def no_exec(*cmd: str, **kwargs: Any) -> None:
+            raise FileNotFoundError("uv")
+
+        monkeypatch.setattr(asyncio, "create_subprocess_exec", no_exec)
+        run_id = _start(_bare_project(tmp_path), inline_sequence=SEQUENCE)
+        assert not _inline_folder(run_id).exists()
+
+    def test_a_launcher_that_stops_mid_run_leaves_them_for_the_test_process(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        project = _bare_project(tmp_path)
+
+        async def go() -> str:
+            started = asyncio.Event()
+
+            async def fake_exec(*cmd: str, **kwargs: Any) -> _EndlessProcess:
+                started.set()
+                return _EndlessProcess()
+
+            monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
+            runner = TestRunner(data_dir=resolve_data_dir())
+            launch = await runner.start(_request(inline_sequence=SEQUENCE), project)
+            await started.wait()
+            await asyncio.sleep(0)
+            task = runner.runs[launch.run_id].task
+            assert task is not None
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+            return launch.run_id
+
+        run_id = asyncio.run(go())
+        try:
+            assert (_inline_folder(run_id) / "inline.yaml").is_file()
+        finally:
+            remove_inline_files(run_id, resolve_data_dir())
 
     def test_no_new_cli_flag_carries_them(
         self, tmp_path: Path, launched: list[dict[str, Any]]
     ) -> None:
         _start(_bare_project(tmp_path), inline_sequence=SEQUENCE, inline_profile={})
-        flags = [t for t in launched[0]["cmd"] if t.startswith("--")]
+        flags = [t.partition("=")[0] for t in launched[0]["cmd"] if t.startswith("--")]
         assert not any(
             "inline" in f or f.startswith(("--sequence", "--test-profile")) for f in flags
         )
