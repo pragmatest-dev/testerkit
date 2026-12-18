@@ -40,6 +40,10 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Fixed
 
+- A second copy of a run in the same batch is no longer refused before the first copy has been
+  stored: if the first fails, the second is stored. A copy refused as a duplicate is tried again
+  when the stored copy's file is removed, and the message no longer says trying again will not
+  help.
 - A lock conflict on a derived index file (for example `testerkit data index list` open while
   a data process starts) is no longer treated as a damaged index: it waits briefly, then reports
   the lock error. The index file is never deleted for that reason.

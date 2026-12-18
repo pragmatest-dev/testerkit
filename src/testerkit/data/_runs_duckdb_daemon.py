@@ -1276,8 +1276,9 @@ _INDEX_TABLES_BY_FILE_PATH = (
 )
 
 
-def _delete_file_rows(conn: duckdb.DuckDBPyConnection, path_str: str) -> None:
-    """Delete rows associated with a vanished parquet file from all tables.
+def _delete_file_rows(conn: duckdb.DuckDBPyConnection, path_str: str) -> list[str]:
+    """Delete rows associated with a vanished parquet file from all tables; returns the run
+    ids that were stored from it.
 
     The unified per-run parquet is referenced as ``file_path`` in
     every persistent index table (runs / steps / measurements /
@@ -1286,12 +1287,41 @@ def _delete_file_rows(conn: duckdb.DuckDBPyConnection, path_str: str) -> None:
     the public views over them).
     One DELETE per table is enough; no separate sidecar to clean up.
     """
+    run_ids = [
+        str(r[0])
+        for r in conn.execute(
+            "SELECT run_id FROM runs_materialized WHERE file_path = ?", [path_str]
+        ).fetchall()
+    ]
     conn.execute("DELETE FROM runs_materialized WHERE file_path = ?", [path_str])
     conn.execute("DELETE FROM steps_materialized WHERE file_path = ?", [path_str])
     conn.execute("DELETE FROM vectors_materialized WHERE file_path = ?", [path_str])
     for table in _INDEX_TABLES_BY_FILE_PATH:
         conn.execute(f"DELETE FROM {table} WHERE file_path = ?", [path_str])
     conn.execute("DELETE FROM _ingested WHERE path = ?", [path_str])
+    return run_ids
+
+
+def _retry_refused_duplicates(conn: duckdb.DuckDBPyConnection, run_ids: list[str]) -> None:
+    """Try again the files refused as "not added" for the run ids whose stored file is gone:
+    one of them can now be stored. Caller holds the write lock, outside any transaction."""
+    for i in range(0, len(run_ids), 200):
+        part = run_ids[i : i + 200]
+        marks = ",".join("?" * len(part))
+        paths = [
+            str(r[0])
+            for r in conn.execute(
+                "SELECT path FROM _ingested WHERE status = 'quarantined' AND reason = ? "
+                f"AND run_id IN ({marks}) ORDER BY path",
+                [str(RefusalReason.NOT_STORED), *part],
+            ).fetchall()
+        ]
+        for path_str in paths:
+            try:
+                stat = os.stat(path_str)
+            except OSError:
+                continue  # its own file is gone too; the next scan clears the record
+            _ingest_run_file_atomic(conn, Path(path_str), stat)
 
 
 # ── Bulk ingest ─────────────────────────────────────────────────────
@@ -1897,15 +1927,18 @@ def _ingest_parquet_files(
     # set-difference; no per-candidate stat.
     disk_paths = {e[0] for e in disk_entries}
     with lock:
+        freed: list[str] = []
         for path_str, status in frozen.items():
             if path_str in disk_paths:
                 continue
-            _delete_file_rows(conn, path_str)
+            freed.extend(_delete_file_rows(conn, path_str))
             if status == "ok":
                 warnings.warn(
                     f"Indexed run file gone from disk: {Path(path_str).name}",
                     stacklevel=2,
                 )
+        # A copy refused as a duplicate of a run whose stored file is gone gets its turn.
+        _retry_refused_duplicates(conn, sorted(set(freed)))
         _index_epoch.bump_after_scan(conn, folders)
 
         # Flush WAL → main file so next daemon start opens instantly
@@ -2134,9 +2167,12 @@ def _duplicate_run_files(
     paths: list[str],
     *,
     footer_names: dict[str, frozenset[str]] | None = None,
+    held: set[str] | None = None,
 ) -> dict[str, str]:
     """``{path: message}`` for each file whose run id is already stored from a different file,
-    or appears in an earlier file of the same ``paths``.
+    or appears in an earlier file of the same ``paths``. When ``held`` is given, a file that
+    only repeats an earlier file of the same ``paths`` is added to it instead: the earlier
+    copy may still fail, so the caller decides once that copy has been tried.
 
     A file is never a duplicate of itself (paths are compared normalised): re-writing a run
     to the same file is the supersede path. A stored file that is no longer on disk does not
@@ -2169,12 +2205,15 @@ def _duplicate_run_files(
     for filename, run_id in sorted(found):
         filename, run_id = str(filename), str(run_id)
         holder = holders.get(run_id)
+        in_batch = holder is None
         if holder is None:
             holder = first_in_batch.setdefault(run_id, filename)
         if _same_file_key(holder) != _same_file_key(filename):
+            if in_batch and held is not None:
+                held.add(filename)
+                continue
             out[filename] = (
-                f"run {run_id[:8]} is already stored from {_display_name(holder)}; "
-                "trying again will not help — remove one copy"
+                f"run {run_id[:8]} is already stored from {_display_name(holder)}; remove one copy"
             )
     return out
 
@@ -2184,12 +2223,13 @@ def _duplicate_run_files_of_batch(
     paths: list[str],
     *,
     footer_names: dict[str, frozenset[str]] | None = None,
+    held: set[str] | None = None,
 ) -> dict[str, str]:
     """The duplicate check over a batch; when it fails (one bad file in the set), each file
     is checked on its own so the good ones are still checked. A file whose own check fails
     is left to the ingest, which classifies and records the failure."""
     try:
-        return _duplicate_run_files(conn, paths, footer_names=footer_names)
+        return _duplicate_run_files(conn, paths, footer_names=footer_names, held=held)
     except Exception as exc:  # noqa: BLE001 - a bad file in the set: isolate it per file
         logger.warning(
             "Duplicate run-id check over %d files failed (%s); checking per file", len(paths), exc
@@ -2206,7 +2246,7 @@ def _duplicate_run_files_of_batch(
 def _mark_duplicate(
     conn: duckdb.DuckDBPyConnection, path_str: str, stat: _Stamp, message: str
 ) -> None:
-    """Record a duplicate run id as "not added"; never retried automatically."""
+    """Record a duplicate run id as "not added". It is tried again when the stored copy goes."""
     logger.warning("Not adding %s: %s", path_str, message)
     _mark_ingested(conn, path_str, stat, "quarantined", message, reason=RefusalReason.NOT_STORED)
 
@@ -2393,14 +2433,30 @@ def _ingest_file_batch(
         report_schema_refusal(refusal, entry[0])
         _mark_ingested(conn, entry[0], entry[3], "quarantined", str(refusal), refusal=refusal)
     batch = kept
+    held: set[str] = set()
     duplicates = _duplicate_run_files_of_batch(
-        conn, [e[0] for e in batch], footer_names=footer_names
+        conn, [e[0] for e in batch], footer_names=footer_names, held=held
     )
     if duplicates:
         for entry in batch:
             if entry[0] in duplicates:
                 _mark_duplicate(conn, entry[0], entry[3], duplicates[entry[0]])
         batch = [e for e in batch if e[0] not in duplicates]
+    if held:
+        # A second copy of a run in this batch waits until the first has really been
+        # stored; if the first fails, the copy is then stored like any other file.
+        waiting = [e for e in batch if e[0] in held]
+        run_ids = _ingest_file_batch(
+            conn,
+            [e for e in batch if e[0] not in held],
+            collect_run_ids=collect_run_ids,
+            retries=retries,
+        )
+        for path_str, _mtime, _size, stat in waiting:
+            _ingest_run_file_atomic(conn, Path(path_str), stat, retries=retries)
+        if collect_run_ids:
+            run_ids += _run_ids_of(conn, [e[0] for e in waiting])
+        return run_ids
     if not batch:
         return []
     paths = [e[0] for e in batch]
@@ -2434,7 +2490,12 @@ def _ingest_file_batch(
     finally:
         conn.execute("DROP TABLE IF EXISTS _stage")
 
-    if not collect_run_ids:
+    return _run_ids_of(conn, paths) if collect_run_ids else []
+
+
+def _run_ids_of(conn: duckdb.DuckDBPyConnection, paths: list[str]) -> list[str]:
+    """The run ids stored from ``paths`` (``[]`` when the lookup fails)."""
+    if not paths:
         return []
     placeholders = ", ".join("?" * len(paths))
     try:
