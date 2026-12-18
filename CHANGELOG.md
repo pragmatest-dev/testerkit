@@ -40,6 +40,10 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Fixed
 
+- `testerkit data prune` could delete files that a stored run still refers to; it now keeps
+  them. Links held inside a run's outputs were not being found, and runs in
+  `runs/runs/<date>` were not read, so `data promote` also carried data that only skipped
+  starter runs reference.
 - In 0.7.0, runs recorded by pytest could be missing from Results after the runs index was
   rebuilt. The run files were never affected; this version lists them again. The runs scan now
   reads both `runs/<date>` and `runs/runs/<date>`.

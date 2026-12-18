@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from testerkit.data.retention import parse_duration, prune_all, prune_date_dirs
+from tests.test_data.real_run import write_run
 
 
 class TestParseDuration:
@@ -172,20 +173,14 @@ class TestFilesRefAware:
         monkeypatch.chdir(tmp_path)
         return tmp_path / "data"
 
-    def test_pins_referenced_prunes_orphan(self, project_dir: Path) -> None:
-        import pyarrow as pa
-        import pyarrow.parquet as pq
-
+    @pytest.mark.parametrize("root", ["runs", "."], ids=["daemon-layout", "client-layout"])
+    def test_pins_referenced_prunes_orphan(self, project_dir: Path, root: str) -> None:
         old = (date.today() - timedelta(days=60)).isoformat()
         sid = "abcdef1234567890"
 
-        # A run parquet referencing files/{old}/{sid}/kept.bin.
-        runs = project_dir / "runs" / "runs" / old
-        runs.mkdir(parents=True)
-        pq.write_table(
-            pa.table({"out_x": [f"file://{old}/{sid}/kept.bin"]}),
-            runs / "120000_UUT.parquet",
-        )
+        # A real-writer run referencing files/{old}/{sid}/kept.bin from its nested outputs:
+        # root "runs" writes <data>/runs/runs/<date>, root "." writes <data>/runs/<date>.
+        write_run(project_dir / root, {"capture": f"file://{old}/{sid}/kept.bin"})
 
         fdir = project_dir / "files" / old / sid
         fdir.mkdir(parents=True)

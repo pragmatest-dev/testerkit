@@ -14,27 +14,22 @@ import pyarrow.parquet as pq
 
 from testerkit.cli.data_cmd import _plan_data_copy, _run_refs
 from testerkit.data.backends.parquet import extract_refs
+from tests.test_data.real_run import write_run
 
 _SID = "abcdef1234567890"  # session_id; short = abcdef12
 _DATE = "2026-01-01"
 
 
 def _build_src(tmp_path: Path) -> tuple[Path, Path]:
-    """A src data_dir: a run parquet referencing one channel + one file, both present."""
+    """A src data_dir: a real-writer run referencing one channel + one file, both present."""
     src = tmp_path / "src"
-    runs = src / "runs" / "runs" / _DATE
-    runs.mkdir(parents=True)
-    parquet = runs / "120000_UUT1.parquet"
     file_key = f"{_DATE}/{_SID}/capture.bin"
-    pq.write_table(
-        pa.table(
-            {
-                "measurement_name": ["m1", "m2"],
-                "out_scope.ch1": [f"channel://scope.ch1?session={_SID}", None],
-                "out_capture": [None, f"file://{file_key}"],
-            }
-        ),
-        parquet,
+    parquet = write_run(
+        src / "runs",  # the daemon's layout: <data>/runs/runs/<date>
+        {
+            "scope.ch1": f"channel://scope.ch1?session={_SID}",
+            "capture": f"file://{file_key}",
+        },
     )
 
     chdir = src / "channels" / _DATE
