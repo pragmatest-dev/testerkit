@@ -23,7 +23,6 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 ### Changed
 
 - The `development` demotion reasons are decided once with the stamped phase; the session header prints those same reasons instead of checking git a second time. With mock instruments or auto-confirm on, the dirty-tree reason is now listed too when the tree is dirty.
-- **Breaking:** the MCP `testerkit_run` tool requires `mock_instruments`; a caller that omits it is refused. The HTTP `POST /api/runs` body keeps it optional.
 - The development phase alone no longer allows an agent's answer to a prompt; the run takes agent answers only with mock instruments.
 - An agent-started launch (MCP `testerkit_run`, or HTTP with `started_by: "agent"`) with real instruments is refused if auto-confirm is on from the request, `TESTERKIT_AUTO_CONFIRM`, pytest `addopts` / `PYTEST_ADDOPTS`, or the profile.
 - `test_path` refuses a target that starts with `-` (it would be read as a pytest option).
