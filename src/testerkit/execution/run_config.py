@@ -17,7 +17,7 @@ from pydantic import BaseModel
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.files import get_filestore
 from testerkit.execution._git import file_source_kinds
-from testerkit.execution.redaction import redact, redact_value
+from testerkit.execution.redaction import redact_section, redact_value
 from testerkit.models.run_config import (
     ConfigSection,
     LaunchValue,
@@ -53,9 +53,9 @@ def launch_env(environ: Mapping[str, str] | None = None) -> list[LaunchValue]:
 
 
 def section_text(content: BaseModel) -> str:
-    """A section's resolved content as canonical JSON, secrets redacted: the text that is
-    hashed and stored."""
-    return canonical_json(redact(content.model_dump(mode="json")))
+    """A section's resolved content as canonical JSON, secrets redacted (free-form values and
+    URL credentials only): the text that is hashed and stored."""
+    return canonical_json(redact_section(content.model_dump(mode="json")))
 
 
 def content_hash(content: BaseModel) -> str:

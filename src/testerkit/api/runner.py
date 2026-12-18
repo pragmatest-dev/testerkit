@@ -106,7 +106,6 @@ def _check_station_host(request: LaunchRequest, project_root: Path) -> None:
     Raises:
         ConfigError: the station's ``hostname:`` differs from this machine's host name.
     """
-    # TODO(E3): the run-in-flight refusal waits for an owner ruling; it is not built.
     ref = request.station_definition
     if not ref:
         return
