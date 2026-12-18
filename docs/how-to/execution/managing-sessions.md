@@ -103,7 +103,7 @@ When the prune removes session event files, it also removes those sessions from 
 What happens next depends on whether the bench uploads with `testerkit forward`:
 
 - **A bench that has never uploaded** (it has none of the files `testerkit forward` writes in the data folder) prunes by age, but keeps run files that cannot be read.
-- **A bench that uploads** keeps every run older than the cutoff only when the uploader's list of sent runs holds it with the same content. The prune prints how many runs it kept and why. It always keeps:
+- **A bench that uploads** deletes a run older than the cutoff only when the uploader's list of sent runs holds it with the same content. The prune prints how many runs it kept and why. It always keeps:
   - runs not on the list (never sent, or sent before the file changed);
   - runs the server set aside (listed in `runs/_forward_conflicts.jsonl`);
   - runs saved through the Python client, which never uploads;
