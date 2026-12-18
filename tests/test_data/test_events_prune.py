@@ -52,6 +52,10 @@ def _put(conn: duckdb.DuckDBPyConnection, session: str, n: int, *, ended: bool =
         [f"dlg-{session}", session, run, f"d-{session}"],
     )
     conn.execute("INSERT INTO unmaterialized_runs VALUES (?)", [run])
+    conn.execute(
+        "INSERT INTO open_dialogs VALUES (?, ?, ?, ?)",
+        [f"dlg-{session}", f"d-{session}", session, run],
+    )
     if ended:
         conn.execute("INSERT INTO sealed_sessions VALUES (?)", [session])
     else:
@@ -154,6 +158,7 @@ def test_delete_sessions_removes_rows_and_derived_state(index) -> None:
     assert _count(conn, "SELECT count(*) FROM open_sessions") == 0
     assert _count(conn, "SELECT count(*) FROM sealed_sessions") == 1
     assert _count(conn, "SELECT count(*) FROM unmaterialized_runs") == 1
+    assert _count(conn, "SELECT count(*) FROM open_dialogs") == 1  # the kept session's only
     assert _count(conn, "SELECT count(*) FROM _ingested") == 1
 
 
@@ -326,3 +331,21 @@ class TestPruneAllUsesTheSamePinnedSet:
 
         assert calls == [[gone]]
         assert not gone.exists()
+
+
+def test_compact_works_in_a_folder_with_an_apostrophe(tmp_path: Path) -> None:
+    folder = tmp_path / "O'Brien"
+    folder.mkdir()
+    path = folder / index_file_name(_projection_fingerprint())
+    conn, _ = _open_index(path)
+    _put(conn, KEPT, 5)
+    conn.close()
+
+    compact_index(path)
+
+    reopened, fresh = _open_index(path)
+    try:
+        assert fresh is False
+        assert _count(reopened, "SELECT count(*) FROM events") == 6
+    finally:
+        reopened.close()
