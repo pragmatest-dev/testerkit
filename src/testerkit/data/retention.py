@@ -250,6 +250,8 @@ def _scan_run_refs(data_dir: Path) -> _RunRefs:
     refs = _RunRefs(set(), set(), [])
     for root in runs_scan_roots(data_dir / "runs"):
         for pq_file in sorted(root.glob("*/*.parquet")):
+            if pq_file.name.endswith(".tmp.parquet"):
+                continue  # a torn leftover; runs pruning and promote skip it too
             try:
                 channels, files = extract_refs(pq_file)
             except RunFileUnreadable:

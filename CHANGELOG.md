@@ -48,6 +48,14 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Fixed
 
+- When `testerkit data prune` removes the stored copy of a run, a good second copy of that run
+  (refused as a duplicate) is now added at once, whether or not a runs data process is running.
+- A damaged derived index is no longer taken for a lock conflict because its folder name
+  contains "lock" (for example `clock`): only DuckDB's own lock messages, Linux and Windows,
+  count, with the path ignored.
+- The catch-up scan finds deleted run files on Windows (stored paths use a backslash there).
+  Not run on Windows.
+- Files pruning no longer reads a leftover `*.tmp.parquet` file.
 - `testerkit data promote` and `data import` copy to a temporary name and rename it into place,
   so a stopped copy never leaves a half-written file under its final name. A file already in the
   destination counts as "already there" only when its size and hash match; otherwise it is left

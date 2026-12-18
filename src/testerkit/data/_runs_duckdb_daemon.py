@@ -1300,8 +1300,11 @@ def _run_prune_action(
     with write_lock:
         if request.get("runs_dir"):
             paths += stale_run_paths(conn, Path(request["runs_dir"]))
+        freed: list[str] = []
         for path in paths:
-            _delete_file_rows(conn, path)
+            freed.extend(_delete_file_rows(conn, path))
+        # A copy refused as a duplicate of a run whose stored file is gone gets its turn.
+        _retry_refused_duplicates(conn, sorted(set(freed)))
     return json.dumps({"runs_removed": len(paths)}).encode()
 
 
@@ -1917,7 +1920,7 @@ def _ingest_parquet_files(
                     (str(r[0]), str(r[1]))
                     for r in conn.execute(
                         "SELECT path, status FROM _ingested WHERE starts_with(path, ?)",
-                        [f"{folder}/"],
+                        [_index_epoch.folder_prefix(folder)],
                     ).fetchall()
                 )
     needs_ingest = sorted(

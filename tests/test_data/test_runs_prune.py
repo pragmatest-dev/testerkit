@@ -20,7 +20,7 @@ from click.testing import CliRunner
 from testerkit.cli import main
 from testerkit.data import _index_epoch, retention
 from testerkit.data import _runs_duckdb_daemon as daemon
-from testerkit.data._runs_prune import stale_run_paths
+from testerkit.data._runs_prune import prune_runs_index, stale_run_paths
 from testerkit.data.backends.parquet import RunFileUnreadable, extract_refs
 from testerkit.data.retention import (
     KEPT_CLIENT,
@@ -394,3 +394,57 @@ def test_any_uploader_file_means_the_bench_uploads_so_a_waiting_run_is_kept(
     result, notes = _prune(data)
     assert result["runs"] == [] and waiting.exists()
     assert notes.kept_runs == {KEPT_WAITING: [waiting]}
+
+
+def _duplicate_pair(data: Path) -> tuple[Path, Path]:
+    """The same run in both run folders, indexed: one copy stored, the other refused as a
+    duplicate. Returns (stored copy, refused copy)."""
+    first = _daemon_run(data)
+    second = data / "runs" / first.parent.name / first.name
+    second.parent.mkdir(parents=True, exist_ok=True)
+    second.write_bytes(first.read_bytes())
+    index_path = _index_runs(data)
+    check = duckdb.connect(str(index_path), read_only=True)
+    try:
+        row = check.execute("SELECT file_path FROM runs_materialized").fetchone()
+        assert row is not None
+        stored = Path(row[0])
+    finally:
+        check.close()
+    return stored, (second if stored == first.resolve() else first)
+
+
+def test_the_daemon_action_gives_the_refused_duplicate_its_turn(data: Path) -> None:
+    stored, other = _duplicate_pair(data)
+    index_path = _index_runs(data)
+    conn = duckdb.connect(str(index_path))
+    daemon._create_inflight_tables(conn)
+    daemon._create_views(conn)
+    stored.unlink()
+    body = json.dumps({"paths": [str(stored)]}).encode()
+
+    daemon._run_prune_action(conn, threading.Lock(), body)
+
+    rows = conn.execute("SELECT file_path FROM runs_materialized").fetchall()
+    conn.close()
+    assert rows == [(str(other.resolve()),)]
+
+
+def test_the_offline_prune_gives_the_refused_duplicate_its_turn(data: Path) -> None:
+    stored, other = _duplicate_pair(data)
+    stored.unlink()
+
+    prune_runs_index((data / "runs").resolve(), [stored])
+
+    check = duckdb.connect(
+        str(
+            (data / "runs").resolve()
+            / _index_epoch.index_file_name(daemon._projection_fingerprint())
+        ),
+        read_only=True,
+    )
+    try:
+        rows = check.execute("SELECT file_path FROM runs_materialized").fetchall()
+    finally:
+        check.close()
+    assert rows == [(str(other.resolve()),)]

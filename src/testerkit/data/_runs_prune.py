@@ -35,9 +35,9 @@ def stale_run_paths(conn: duckdb.DuckDBPyConnection, runs_dir: Path) -> list[str
     are ever dropped, never files."""
     if not runs_dir.is_dir() or not os.access(runs_dir, os.R_OK | os.X_OK):
         return []
-    root = str(runs_dir)
     listed = conn.execute(
-        "SELECT path FROM _ingested WHERE starts_with(path, ?)", [root + os.sep]
+        "SELECT path FROM _ingested WHERE starts_with(path, ?)",
+        [_index_epoch.folder_prefix(runs_dir)],
     ).fetchall()
     return [str(r[0]) for r in listed if not os.path.exists(r[0])]
 
@@ -71,7 +71,11 @@ def prune_runs_index(runs_dir: Path, removed_files: list[Path]) -> None:
     no longer on disk (so a prune that was killed is repaired by the next one). *runs_dir* is
     ``<data>/runs``, the folder holding the runs index."""
     # Lazy: the daemon module imports this one (to register the action).
-    from testerkit.data._runs_duckdb_daemon import _delete_file_rows, _projection_fingerprint
+    from testerkit.data._runs_duckdb_daemon import (
+        _delete_file_rows,
+        _projection_fingerprint,
+        _retry_refused_duplicates,
+    )
 
     runs_dir = runs_dir.resolve()
     paths = [str(Path(p).resolve()) for p in removed_files]
@@ -85,8 +89,11 @@ def prune_runs_index(runs_dir: Path, removed_files: list[Path]) -> None:
             return
         conn = duckdb.connect(str(index_path), config=daemon_duckdb_config())
         try:
+            freed: list[str] = []
             for path in [*paths, *stale_run_paths(conn, runs_dir)]:
-                _delete_file_rows(conn, path)
+                freed.extend(_delete_file_rows(conn, path))
+            # A copy refused as a duplicate of a run whose stored file is gone gets its turn.
+            _retry_refused_duplicates(conn, sorted(set(freed)))
             conn.execute("CHECKPOINT")
         finally:
             conn.close()

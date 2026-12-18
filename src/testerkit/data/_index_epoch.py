@@ -22,7 +22,7 @@ import re
 import time
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
-from pathlib import Path
+from pathlib import Path, PurePath, PureWindowsPath
 from typing import Any
 
 import duckdb
@@ -280,9 +280,33 @@ LOCK_RETRY_SECONDS = 30.0
 LOCK_RETRY_STEP = 0.25
 
 
+# What DuckDB says when another process holds the file: "Could not set lock on file ...:
+# Conflicting lock is held in ..." (Linux, macOS), "... being used by another process" (Windows).
+_LOCK_CONFLICT_PHRASES = (
+    "could not set lock on file",
+    "conflicting lock is held",
+    "being used by another process",
+)
+_QUOTED = re.compile(r"\"[^\"]*\"|'[^']*'")
+
+
 def _is_lock_conflict(exc: duckdb.Error) -> bool:
-    """True when DuckDB refused the open because another process holds the file."""
-    return isinstance(exc, duckdb.IOException) and "lock" in str(exc).lower()
+    """True when DuckDB refused the open because another process holds the file.
+
+    Matches the lock messages themselves, with any quoted path removed first: a folder named
+    ``clock`` or ``unlocked`` must not make a damaged index look locked.
+    """
+    if not isinstance(exc, duckdb.IOException):
+        return False
+    message = _QUOTED.sub("", str(exc)).lower()
+    return any(phrase in message for phrase in _LOCK_CONFLICT_PHRASES)
+
+
+def folder_prefix(folder: PurePath) -> str:
+    """*folder* as the start of the paths stored under it: the folder, then its separator
+    (a backslash for a Windows path, a slash otherwise)."""
+    sep = "\\" if isinstance(folder, PureWindowsPath) else "/"
+    return str(folder).rstrip("/\\") + sep
 
 
 def _connect_waiting_for_lock(
