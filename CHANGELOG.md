@@ -32,6 +32,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
   `measurements_run_summary` and `measurements_day_summary` read models change fingerprint, so
   the local index rebuilds once and the cloud re-derives them.
 - A step or class that needs an instrument another holder has reserved now waits, with no time limit, until the holder releases it or the operator stops the run (before, a site contending for a shared instrument failed at once with `ResourceInUse`). Stop ends the wait on both the instrument-server and the file-lock paths.
+- A test class that holds instruments (`@pytest.mark.usefixtures("psu")`) now takes them together with every instrument its selected tests take, once, before its first test. Taking a test's instruments later, while the class held others, could leave two sites waiting on each other. The class holds all of them until it ends.
 - A step reserves its instruments in the order of their resources (not their role names), so two steps that need the same pair never wait on each other.
 
 ### Fixed

@@ -2255,6 +2255,26 @@ def _class_scoped_instrument_roles(cls: type | None) -> list[str]:
     return sorted(roles)
 
 
+def _class_hold_roles(item: pytest.Item, cls: type | None) -> set[str]:
+    """Every role a class that holds instruments takes when its container opens.
+
+    The roles the class hoists plus those its selected tests take in this iteration, so the
+    class takes them together in resource order and each test's own reservation only repeats
+    one already held. Adding a role while others are held would break that order, and two
+    sites could then wait on each other. Empty when the class hoists no instrument: its tests
+    keep their per-step reservations.
+    """
+    hoisted = _class_scoped_instrument_roles(cls)
+    if not hoisted:
+        return set()
+    outer_values = _outer_values_for(item)
+    roles = set(hoisted)
+    for other in item.session.items:
+        if getattr(other, "cls", None) is cls and _outer_values_for(other) == outer_values:
+            roles |= item_roles(other)
+    return roles
+
+
 def _release_container_reservations(open_state: dict[str, Any]) -> None:
     """Release the class-scoped reservations taken when the container opened.
 
@@ -2360,21 +2380,21 @@ def _ensure_class_container(logger_inst: Any, item: pytest.Item) -> None:
         container_name = group.name if group is not None else identity.__name__
         counter_key = group.path if group is not None else container_name
 
-        # Reserve the instruments the class hoists to class scope, held for the
-        # container's whole lifetime. ``reserve`` is reentrant per (pid, session,
-        # resource), so each method's own per-step reserve for the same role is a
-        # refcount increment — the flock never drops between methods and the
-        # instrument is held continuously across the sequence. Reserve BEFORE
-        # opening the container step (mirrors the per-method path); a refused or
-        # timed-out reserve still opens the container, holding nothing, and the call
-        # wrapper records the error as the method's "resource unavailable" step.
+        # Reserve the instruments of a class that hoists any to class scope (its own and
+        # its tests', in one go), held for the container's whole lifetime. ``reserve`` is
+        # reentrant per (pid, session, resource), so each method's own per-step reserve for
+        # the same role is a refcount increment: the flock never drops between methods and
+        # the instrument is held continuously across the sequence. Reserve BEFORE opening
+        # the container step (mirrors the per-method path); a refused or timed-out reserve
+        # still opens the container, holding nothing, and the call wrapper records the error
+        # as the method's "resource unavailable" step.
         container_retry = getattr(item, "execution_count", 1) - 1
         pool = get_instrument_pool()
         reserved_roles: list[str] = []
         if pool is not None:
             try:
                 reserved_roles = _reserve_roles(
-                    pool, _class_scoped_instrument_roles(cls), step_retry=container_retry
+                    pool, _class_hold_roles(item, cls), step_retry=container_retry
                 )
             except _RESERVATION_FAILURES as exc:
                 # Open the container anyway, holding nothing, so the method's
