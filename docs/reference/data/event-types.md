@@ -159,7 +159,7 @@ Emitted when a UUT site finishes execution.
 
 ### `sync.arrived` — `SyncArrived`
 
-Emitted by a child process when it reaches a named sync point.
+Nothing emits this any more; it exists only to read older event logs.
 
 | Field | Type | Default |
 |---|---|---|
@@ -168,7 +168,7 @@ Emitted by a child process when it reaches a named sync point.
 
 ### `sync.release` — `SyncRelease`
 
-Emitted by the orchestrator to unblock all sites at a sync point.
+Nothing emits this any more; it exists only to read older event logs.
 
 | Field | Type | Default |
 |---|---|---|

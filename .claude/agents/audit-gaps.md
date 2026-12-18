@@ -28,7 +28,7 @@ Check for:
 3. **Missing constraints** — limits, ranges, or rules that govern the feature but aren't stated:
    - Scope constraints (`session` vs `function` scope and when that matters)
    - Field-length limits, allowed characters, naming rules for YAML ids
-   - Ordering rules (e.g., `sync.wait` must be called before the instruments are connected)
+   - Ordering rules (e.g., a fixture must be requested before the instruments are connected)
 
 4. **Missing "how do I know it worked" guidance** — no way for a reader to verify their own setup:
    - No example of successful output

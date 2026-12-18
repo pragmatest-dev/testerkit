@@ -17,7 +17,6 @@ from testerkit.execution._state import (
     get_collected_items,
     get_current_context,
     get_current_step,
-    get_event_store,
     get_instrument_pool,
     get_instrument_records,
     get_session_inputs,
@@ -815,39 +814,6 @@ def fixture_manager(request, fixture_config, _route_manager) -> FixtureManager:
     roles = RunRoles(request.config)
     _require_fixture_and_instruments(fixture_config, roles, "fixture_manager")
     return FixtureManager(fixture_config, roles, route_manager=_route_manager)
-
-
-# ---------------------------------------------------------------------------
-# Worker-mode fixtures
-# ---------------------------------------------------------------------------
-
-
-@pytest.fixture(scope="session")
-def sync(_run_scope):
-    """Provide sync point for multi-UUT test coordination.
-
-    In worker mode (_TESTERKIT_SITE_INDEX set), returns a SyncPoint that
-    blocks until all sites arrive. In single-site mode, returns None.
-
-    Usage:
-        def test_measure_hot(dmm, sync):
-            if sync:
-                sync.wait("thermal_soak", timeout=300)
-            v = dmm.measure_voltage()
-            assert v > 3.0
-    """
-    del _run_scope  # dependency-only: forces the session EventStore to exist
-    from testerkit.execution.site_runner import is_worker_mode  # checks _TESTERKIT_SITE_INDEX
-
-    if not is_worker_mode():
-        yield None
-        return
-
-    from testerkit.execution.sync import get_sync
-
-    event_store = get_event_store()
-    sync_point = get_sync(event_store)
-    yield sync_point
 
 
 # Late import — Vector is used by the ``vectors`` fixture below.

@@ -453,7 +453,7 @@ class SiteCompleted(EventBase):
 
 
 class SyncArrived(EventBase):
-    """Emitted by a child process when it reaches a named sync point."""
+    """Nothing emits this any more; it exists only to read older event logs."""
 
     event_type: Literal["sync.arrived"] = "sync.arrived"
     site_index: int
@@ -461,7 +461,7 @@ class SyncArrived(EventBase):
 
 
 class SyncRelease(EventBase):
-    """Emitted by the orchestrator to unblock all sites at a sync point."""
+    """Nothing emits this any more; it exists only to read older event logs."""
 
     event_type: Literal["sync.release"] = "sync.release"
     name: str  # Sync point name

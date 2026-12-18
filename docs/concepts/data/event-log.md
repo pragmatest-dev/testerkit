@@ -46,8 +46,8 @@ TesterKit defines events across 12 categories.
 ### Sync (2 events — multi-UUT)
 | Event | Type String | Description |
 |-------|-------------|-------------|
-| `SyncArrived` | `sync.arrived` | A worker reached a synchronization barrier |
-| `SyncRelease` | `sync.release` | All workers arrived; barrier released |
+| `SyncArrived` | `sync.arrived` | Retired: no longer emitted; read from older logs |
+| `SyncRelease` | `sync.release` | Retired: no longer emitted; read from older logs |
 
 ### Route (2 events — signal switching)
 | Event | Type String | Description |

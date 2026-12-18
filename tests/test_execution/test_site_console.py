@@ -156,7 +156,7 @@ class TestWorkerOutputPieces:
         pieces: list[str] = []
         lines: list[str] = []
         SiteRunner._monitor_site(
-            proc, result, None, lambda _i, line: lines.append(line), lambda _i, p: pieces.append(p)
+            proc, result, lambda _i, line: lines.append(line), lambda _i, p: pieces.append(p)
         )
         assert pieces[0] == "a.py ."  # seen before the line ended
         assert lines == ["a.py .F\n", "next\n"]

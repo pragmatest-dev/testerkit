@@ -854,7 +854,7 @@ concepts:
   - id: sync_arrived
     category: event
     event_type: sync.arrived
-    summary: Child process has reached a named sync point.
+    summary: Retired; nothing emits it. Kept to read older event logs.
     model: testerkit.data.events.SyncArrived
     relationships:
       - { kind: stored_in,     target: event_store }
@@ -864,7 +864,7 @@ concepts:
   - id: sync_release
     category: event
     event_type: sync.release
-    summary: Orchestrator unblocks all slots at a sync point.
+    summary: Retired; nothing emits it. Kept to read older event logs.
     model: testerkit.data.events.SyncRelease
     relationships:
       - { kind: stored_in,     target: event_store }
