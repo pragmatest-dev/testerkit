@@ -103,8 +103,15 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 - **Breaking:** `testerkit data promote` carries all of the project's data in all four stores
   (runs, events, channels, files); `--with-events` is removed because events are always carried.
   It still skips starter runs and the channel, file and event data only they reference, and it now
-  also carries data no run references. A run refused for an older schema is not promoted, but
-  the data it references is carried.
+  also carries data no run references and the runs saved through the Python client (`runs/<date>`),
+  which it used to leave out. A run this version cannot read (an older or newer data format, or a
+  damaged file) stays in the project folder with the data only it uses; promote prints how many
+  and why, a damaged file no longer stops it, and it no longer suggests deleting the folder while
+  any remain. Its closing message names the folder and says that once a TesterKit version can read
+  those runs, `testerkit data import <folder>` brings them in along with the starter runs. The
+  global store's indexes rebuild after the copy, as after `data import`. Promote runs once: its
+  help no longer says it can be re-run, because `data_dir` is gone from `testerkit.yaml` after the
+  first run.
 
 - `/uuts` pages its rows (newest-tested first, 50 a page, like Results) instead of loading
   every UUT ever seen, so it opens fast on a long history.

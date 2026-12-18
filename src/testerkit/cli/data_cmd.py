@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -13,6 +14,7 @@ import click
 
 from testerkit.cli._common import _get_data_dir
 from testerkit.cli.root import main
+from testerkit.data._index_epoch import runs_scan_roots
 from testerkit.data.data_dir import global_data_dir
 from testerkit.data.schema_dispatch import SchemaVersionRefused, dispatch, stamp_from_arrow_metadata
 from testerkit.data.schema_versions import SchemaStore
@@ -219,22 +221,27 @@ _STARTER_FIXTURE_IDS = {"example_fixture"}
 _STARTER_UUT_SERIALS = {"SMOKE001"}
 
 
-def _refused_stamp(parquet_path: Path) -> SchemaVersionRefused | None:
-    """Return the refusal when the run parquet's schema stamp is not readable.
+_OLDER_FORMAT = "older format"
+_NEWER_FORMAT = "newer format"
+_DAMAGED = "damaged"
 
-    The same whitelist check the runs daemon applies at ingest. An unreadable
-    footer returns ``None`` (the copy proceeds exactly as before).
+
+def _unreadable_run_reason(parquet_path: Path) -> tuple[str, str] | None:
+    """``(reason, detail)`` when this version cannot read the run file, else ``None``.
+
+    The reason is ``older format`` or ``newer format`` (by the file's schema stamp, the same
+    whitelist check the runs daemon applies at ingest) or ``damaged`` (the footer fails to read).
     """
     import pyarrow.parquet as pq
 
     try:
         metadata = pq.ParquetFile(parquet_path).schema_arrow.metadata
-    except Exception:  # noqa: BLE001 — unreadable footer is not a stamp problem
-        return None
+    except Exception as exc:  # noqa: BLE001 — any read failure means a damaged file
+        return _DAMAGED, str(exc)
     try:
         dispatch(SchemaStore.RUNS, stamp_from_arrow_metadata(metadata))
     except SchemaVersionRefused as exc:
-        return exc
+        return (_NEWER_FORMAT if exc.deferrable else _OLDER_FORMAT), str(exc)
     return None
 
 
@@ -243,12 +250,13 @@ def _is_starter_parquet(parquet_path: Path) -> bool:
 
     Reads only the columns needed; one parquet = one run = small file.
     """
+    import pyarrow as pa
     import pyarrow.parquet as pq
 
     cols = ["part_definition", "station_definition", "uut_serial_number", "fixture_definition"]
     try:
         t = pq.read_table(parquet_path, columns=cols)
-    except (FileNotFoundError, OSError, KeyError):
+    except (FileNotFoundError, OSError, KeyError, pa.ArrowException):
         return False
     if t.num_rows == 0:
         return False
@@ -351,6 +359,18 @@ def _plan_data_copy(
     return plan
 
 
+def _echo_left_behind(count: int, folder: Path) -> None:
+    """Say which runs promote left in *folder* and how to bring them in later."""
+    click.echo(
+        f"{count} run(s) this version cannot read stay in {folder}, with the data only they use."
+    )
+    click.echo(
+        "Once a TesterKit version can read them, "
+        f"`testerkit data import {folder}` brings them in, along with the starter runs, "
+        "because it copies the whole folder."
+    )
+
+
 @data.command("promote")
 @click.option(
     "--include-starter",
@@ -368,17 +388,24 @@ def data_promote(include_starter: bool, dry_run: bool) -> None:
     don't pollute the platformdirs global store shared across projects
     on this machine. When you're ready to share data across projects,
     `testerkit data promote` copies the project's data in all four stores
-    (runs, events, channels, files) into the global store and removes the
-    ``data_dir`` override from your testerkit.yaml. Starter runs are skipped,
-    and so is any channel, file or event data referenced only by them; data
-    no run references is carried.
+    (runs, events, channels, files) into the global store, then removes the
+    ``data_dir`` override from your testerkit.yaml. Runs saved by pytest and by
+    the Python client are both carried. Starter runs are skipped, and so is any
+    channel, file or event data referenced only by them; data no run references
+    is carried.
 
-    Idempotent. Re-running promote with ``--include-starter`` picks up
-    anything previously skipped.
+    A run this version cannot read (an older or newer format, or a damaged
+    file) stays in the project folder with the data only it uses; promote
+    prints how many and why. Promote copies and never deletes. It runs once:
+    afterwards ``data_dir`` is gone from testerkit.yaml and the project already
+    uses the global store. To bring the starter runs or the unreadable runs in
+    later, run ``testerkit data import <folder>``, which copies the whole
+    folder.
     """
     import shutil
 
     from testerkit.connect import _find_project_config
+    from testerkit.data.backends.parquet import RunFileUnreadable
     from testerkit.store import remove_project_key
 
     found = _find_project_config()
@@ -402,31 +429,41 @@ def data_promote(include_starter: bool, dry_run: bool) -> None:
             f"Project data_dir resolves to the global store ({src_data}); nothing to promote."
         )
 
-    src_runs_root = src_data / "runs" / "runs"
-    parquets = sorted(src_runs_root.glob("*/*.parquet"))
+    src_runs = src_data / "runs"
+    parquets = sorted(
+        p
+        for root in runs_scan_roots(src_runs)
+        for p in root.glob("*/*.parquet")
+        if not p.name.endswith(".tmp.parquet")
+    )
 
     to_copy: list[tuple[Path, Path]] = []
     skipped_starter = 0
     skipped_collision = 0
-    refused: list[tuple[Path, SchemaVersionRefused]] = []
-    skipped_refs: list[_RunRefs] = []  # starter runs left behind
+    left_behind: list[tuple[Path, str, str]] = []  # (run file, reason, detail)
+    skipped_refs: list[_RunRefs] = []  # runs left behind: the data only they use stays
     kept_refs: list[_RunRefs] = []  # every other run: its data is not skipped
 
     for src in parquets:
-        refusal = _refused_stamp(src)
-        if refusal is not None:
-            refused.append((src, refusal))
-            kept_refs.append(_run_refs(src))
+        unreadable = _unreadable_run_reason(src)
+        try:
+            refs = _run_refs(src)
+        except RunFileUnreadable as exc:
+            # Nothing can be said about what a damaged run uses, so nothing is held back for it.
+            refs = _RunRefs(set(), set(), set())
+            unreadable = unreadable or (_DAMAGED, exc.reason)
+        if unreadable is not None:
+            left_behind.append((src, unreadable[0], unreadable[1]))
+            skipped_refs.append(refs)
             continue
         is_starter = _is_starter_parquet(src)
         if is_starter and not include_starter:
             skipped_starter += 1
-            skipped_refs.append(_run_refs(src))
+            skipped_refs.append(refs)
             continue
-        kept_refs.append(_run_refs(src))
-        # dst preserves the YYYY-MM-DD subdir from the source path.
-        rel = src.relative_to(src_runs_root)
-        dst = dst_data / "runs" / "runs" / rel
+        kept_refs.append(refs)
+        # dst keeps the run folder layout: runs/<date>/ (client) or runs/runs/<date>/ (pytest).
+        dst = dst_data / "runs" / src.relative_to(src_runs)
         if dst.exists():
             skipped_collision += 1
             continue
@@ -449,10 +486,14 @@ def data_promote(include_starter: bool, dry_run: bool) -> None:
         click.echo(f"  {skipped_starter} starter / example run(s) — skipped{flag_hint}")
     if skipped_collision:
         click.echo(f"  {skipped_collision} already in global store — skipped (idempotent)")
-    for src, refusal in refused:
-        click.echo(f"  {src.name}: refused — {refusal}")
-    if refused:
-        click.echo(f"  {len(refused)} run(s) refused (older schema) — not promoted")
+    for src, reason, detail in left_behind:
+        click.echo(f"  {src.name}: left behind — {reason}: {detail}")
+    if left_behind:
+        by_reason = Counter(reason for _src, reason, _detail in left_behind)
+        reasons = ", ".join(f"{n} {reason}" for reason, n in by_reason.items())
+        click.echo(
+            f"  {len(left_behind)} run(s) left behind, this version cannot read them: {reasons}"
+        )
     click.echo(f"  {len(to_copy)} to promote")
     click.echo(
         f"  {data_counts['events']} event file(s), {data_counts['channels']} channel "
@@ -465,6 +506,8 @@ def data_promote(include_starter: bool, dry_run: bool) -> None:
 
     if not to_copy and not data_copies:
         click.echo("\nNothing to promote. testerkit.yaml unchanged.")
+        if left_behind:
+            _echo_left_behind(len(left_behind), src_data)
         return
 
     # Copy the run parquets, then every other store's data. Each is independent —
@@ -481,6 +524,10 @@ def data_promote(include_starter: bool, dry_run: bool) -> None:
         f"+ {data_counts['channels']} channel segment(s) + {data_counts['files']} "
         f"stored file(s) to {dst_data}/"
     )
+
+    # The global store gained files in folders its indexes have already passed, so each index
+    # is dropped and rebuilds from the files on next access, as `data import` does.
+    _drop_indexes(dst_data, _INDEX_STORES)
 
     # Update testerkit.yaml — drop the data_dir override so future runs
     # and queries from this project use the global store. The store
@@ -501,10 +548,14 @@ def data_promote(include_starter: bool, dry_run: bool) -> None:
         "The global store now holds the promoted runs and the events, channels and "
         "files carried with them, so they resolve there."
     )
-    click.echo(
-        f"The local {src_data} still has the starter runs (and data only they reference); "
-        f"remove it once you've verified the global store:  rm -rf {src_data}"
-    )
+    click.echo("The global store's indexes rebuild from these files on next access.")
+    if left_behind:
+        _echo_left_behind(len(left_behind), src_data)
+    else:
+        click.echo(
+            f"The local {src_data} still has the starter runs (and data only they reference); "
+            f"remove it once you've verified the global store:  rm -rf {src_data}"
+        )
 
 
 def _drop_indexes(root: Path, stores: tuple[_IndexStore, ...]) -> None:
