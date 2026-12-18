@@ -17,7 +17,7 @@ import pyarrow.parquet as pq
 import pytest
 from click.testing import CliRunner
 
-from testerkit.cli import main
+from testerkit.cli import data_cmd, forward_cmd, main
 from testerkit.data import _index_epoch, retention
 from testerkit.data import _runs_duckdb_daemon as daemon
 from testerkit.data._runs_prune import prune_runs_index, stale_run_paths
@@ -29,6 +29,7 @@ from testerkit.data.retention import (
     KEPT_WAITING,
     PruneNotes,
     prune_all,
+    request_full_forward_check,
 )
 from tests.test_data.real_run import write_run
 
@@ -81,6 +82,10 @@ def _set_aside(data: Path, run: Path) -> None:
     record = {"ts": "2026-01-01T00:00:00Z", "run_id": _run_id(run), "disposition": "conflict"}
     (data / "runs").mkdir(parents=True, exist_ok=True)
     (data / "runs" / "_forward_conflicts.jsonl").write_text(json.dumps(record) + "\n")
+
+
+def _full_check(data: Path) -> None:
+    request_full_forward_check(data)
 
 
 def _prune(data: Path) -> tuple[dict[str, list[Path]], PruneNotes]:
@@ -146,15 +151,14 @@ def test_a_sent_run_rewritten_since_is_waiting_again(data: Path) -> None:
     assert run.exists() and notes.kept_runs == {KEPT_WAITING: [run]}
 
 
-def test_uploading_bench_deletes_a_run_in_a_folder_the_uploader_has_finished_with(
+def test_a_run_in_a_folder_the_uploader_has_passed_is_kept_unless_it_is_listed(
     data: Path,
 ) -> None:
-    finished = _daemon_run(data, datetime.now(UTC) - timedelta(days=50))
-    recent = _daemon_run(data, datetime.now(UTC) - timedelta(days=40))
-    _watermark(data, date.today() - timedelta(days=45))  # folders before day 46 are done
+    late = _daemon_run(data, datetime.now(UTC) - timedelta(days=50))
+    _watermark(data, date.today() - timedelta(days=5))  # the uploader is far past the folder
     result, notes = _prune(data)
-    assert result["runs"] == [finished]
-    assert notes.kept_runs == {KEPT_WAITING: [recent]}
+    assert result["runs"] == [] and late.exists()
+    assert notes.kept_runs == {KEPT_WAITING: [late]}
 
 
 def test_a_watermark_alone_marks_the_bench_as_uploading(data: Path) -> None:
@@ -448,3 +452,120 @@ def test_the_offline_prune_gives_the_refused_duplicate_its_turn(data: Path) -> N
     finally:
         check.close()
     assert rows == [(str(other.resolve()),)]
+
+
+def test_a_bench_with_watermarks_but_no_cursor_still_uploads_after_a_full_check(
+    data: Path,
+) -> None:
+    run = _daemon_run(data)
+    _watermark(data, date.today())
+    _full_check(data)
+    _result, notes = _prune(data)
+    assert run.exists() and notes.kept_runs == {KEPT_WAITING: [run]}
+
+
+def test_a_full_check_does_not_make_a_never_uploaded_bench_an_uploading_one(data: Path) -> None:
+    run = _daemon_run(data)
+    _full_check(data)
+    result, notes = _prune(data)
+    assert result["runs"] == [run] and not run.exists()
+    assert notes.kept_runs == {}
+
+
+def _import(data: Path, source: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(data_cmd, "_drop_indexes", lambda *a, **k: None)
+    return CliRunner().invoke(main, ["data", "import", str(source)])
+
+
+def _pass_once(data: Path, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """One runs pass as the forwarder takes it; returns the run ids it posts."""
+    runs_dir = data / "runs" / "runs"
+    cursor = data / "runs" / "_forward_cursor.json"
+    marks = data / "events" / forward_cmd._WATERMARKS_FILE
+    posted: list[str] = []
+    monkeypatch.setattr(
+        forward_cmd,
+        "_post_run_parquet",
+        lambda url, token, art, *, timeout: (
+            posted.append(art.run_id) or {"disposition": "accepted"}
+        ),
+    )
+    token = forward_cmd._check_token(marks)
+    win = forward_cmd._window(runs_dir, marks, "runs", use_cursor=True)
+    forward_cmd._forward_runs_once(runs_dir, cursor, "http://x", "t", timeout=5, window=win)
+    forward_cmd._advance_window(marks, "runs", win, runs_dir, token)
+    return posted
+
+
+def test_a_late_run_copied_in_by_import_is_sent_by_the_next_pass_then_prune_may_delete_it(
+    data: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    listed = _daemon_run(data)
+    _pass_once(data, monkeypatch)  # lists it and moves the watermark to today
+    source = tmp_path / "src"
+    late = _daemon_run(source)  # same old date folder
+    assert _import(data, source, monkeypatch).exit_code == 0
+    copied = data / "runs" / "runs" / late.parent.name / late.name
+    assert copied.exists()
+
+    first, notes = _prune(data)
+    assert first["runs"] == [listed]  # listed: deleted
+    assert notes.kept_runs == {KEPT_WAITING: [copied]}  # not listed yet: kept, never guessed
+
+    assert _pass_once(data, monkeypatch) == [_run_id(late)]  # only what is not listed
+    assert _pass_once(data, monkeypatch) == []
+    result, _notes = _prune(data)
+    assert result["runs"] == [copied]
+
+
+def test_a_pass_running_during_the_import_does_not_hide_the_copied_runs(
+    data: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runs_dir = data / "runs" / "runs"
+    marks = data / "events" / forward_cmd._WATERMARKS_FILE
+    first = _daemon_run(data)
+    # A first-ever pass takes its window (no watermark yet), then the import lands.
+    token = forward_cmd._check_token(marks)
+    win = forward_cmd._window(runs_dir, marks, "runs", use_cursor=True)
+    source = tmp_path / "src"
+    _daemon_run(source)
+    assert _import(data, source, monkeypatch).exit_code == 0
+    forward_cmd._advance_window(marks, "runs", win, runs_dir, token)
+    assert first.exists()
+    assert forward_cmd._window(runs_dir, marks, "runs", use_cursor=True).folders is None
+
+
+def test_import_does_not_copy_the_sources_uploader_records_or_start_an_upload_record(
+    data: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = tmp_path / "src"
+    run = _daemon_run(source)
+    _uploader_sent(source, run)
+    _watermark(source, date.today())
+    _set_aside(source, run)
+    for store in ("events", "channels", "files"):
+        (source / store).mkdir(exist_ok=True)
+        (source / store / "_forward_cursor.json").write_text("{}")
+        (source / store / "._fwd-abc.json").write_text("{}")
+    (source / "events" / "_forward_watermarks.json.lock").write_text("")
+    assert _import(data, source, monkeypatch).exit_code == 0
+
+    names = {p.name for p in data.rglob("*") if p.is_file()}
+    assert "_forward_cursor.json" not in names and "_forward_conflicts.jsonl" not in names
+    assert "._fwd-abc.json" not in names and "_forward_watermarks.json.lock" not in names
+    assert (data / "runs" / "runs" / run.parent.name / run.name).exists()  # data is copied
+    # The destination never uploaded, so it still prunes by age.
+    result, notes = _prune(data)
+    assert len(result["runs"]) == 1 and notes.kept_runs == {}
+
+
+def test_a_dry_run_promote_does_not_ask_for_a_full_check(
+    data: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked: list[Path] = []
+    monkeypatch.setattr(data_cmd, "request_full_forward_check", asked.append)
+    monkeypatch.setattr(data_cmd, "global_data_dir", lambda: tmp_path / "global")
+    _daemon_run(data)
+    result = CliRunner().invoke(main, ["data", "promote", "--dry-run"])
+    assert result.exit_code == 0, result.output
+    assert asked == []

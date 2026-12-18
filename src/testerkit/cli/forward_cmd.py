@@ -62,13 +62,14 @@ import uuid
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 import click
 import duckdb
 import pyarrow as pa
+from filelock import FileLock
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from testerkit.cli.root import main
@@ -128,6 +129,10 @@ from testerkit.data.live_rows import (
     LivePush,
     LivePushResponse,
     LiveSyncState,
+)
+from testerkit.data.retention import (
+    FORWARD_LOCK_SUFFIX,
+    FORWARD_TOKEN_KEY,
 )
 from testerkit.replication import (
     ChannelFile,
@@ -197,28 +202,47 @@ class _Window:
     folder (no watermark yet, or ``--no-cursor``): the first pass reconciles
     everything once. Otherwise the folders named from one day before the store's
     watermark through tomorrow, looked up by name, so a poll costs the recent days,
-    not the history. ``start`` is the earliest date a cursor entry can still matter."""
+    not the history."""
 
     folders: list[Path] | None
-    start: str | None
 
 
 def _window(store_dir: Path, marks_path: Path, key: str, *, use_cursor: bool) -> _Window:
     mark = _load_json(marks_path).get(key) if use_cursor else None
     if mark is None:
-        return _Window(None, None)
+        return _Window(None)
     folders, _ = folders_to_scan(store_dir, str(mark))
-    return _Window(folders, (date.fromisoformat(str(mark)) - timedelta(days=1)).isoformat())
+    return _Window(folders)
 
 
-def _advance_window(marks_path: Path, key: str, window: _Window, store_dir: Path) -> None:
-    """Record a finished pass: the store's watermark moves to the newest folder read."""
+def _check_token(marks_path: Path) -> str | None:
+    """The change token a pass reads before it takes its windows (``None`` when unset)."""
+    token = _load_json(marks_path).get(FORWARD_TOKEN_KEY)
+    return None if token is None else str(token)
+
+
+def _advance_window(
+    marks_path: Path, key: str, window: _Window, store_dir: Path, token: str | None
+) -> None:
+    """Record a finished pass: the store's watermark moves to the newest folder read, unless a
+    full check was requested since the pass took its windows (the token changed): then the
+    folders copied meanwhile were not read, and the next pass must scan everything."""
     folders = window.folders
     if folders is None:
         folders = folders_to_scan(store_dir, None)[0] if store_dir.is_dir() else []
-    marks = _load_json(marks_path)
-    marks[key] = watermark_after(folders)
-    _save_json(marks_path, marks)
+    marks_path.parent.mkdir(parents=True, exist_ok=True)
+    with FileLock(str(marks_path) + FORWARD_LOCK_SUFFIX):
+        marks = _load_json(marks_path)
+        current = marks.get(FORWARD_TOKEN_KEY)
+        if (None if current is None else str(current)) != token:
+            return
+        marks[key] = watermark_after(folders)
+        _save_json(marks_path, marks)
+
+
+def _existing_dates(store_dir: Path, dates: set[str]) -> set[str]:
+    """The dates that still have a folder in *store_dir*: one check per distinct date."""
+    return {d for d in dates if (store_dir / d).is_dir()}
 
 
 def _load_cursor(path: Path) -> dict[str, int]:
@@ -932,27 +956,34 @@ def _forward_files_once(
 
     Every URI is its own file on the server (a different URI with identical
     bytes is stored as a separate file there), so each record is POSTed once.
-    A record is retired into ``sent_uris`` only after a confirmed 2xx POST, and
-    the cursor is persisted after EACH record for the same crash-window
-    reasoning as channel segments; a resend of the same URI is a server no-op.
+    A record is retired into ``sent_uris`` only after a confirmed 2xx POST. The list is saved
+    once per pass, in a ``finally``, so a pass that fails part-way still records what the
+    server accepted (a killed pass resends; a resend of the same URI is a server no-op).
+    An entry is forgotten only when its date folder no longer exists in ``files_dir``, so a
+    file that lands late in an old folder is still known; nothing is saved when nothing was
+    sent.
     """
     from testerkit.replication import read_new_file_records
 
     sent_uris = _load_files_cursor(cursor_path) if use_cursor else set()
     folders = window.folders if window else None
-    if window is not None and window.start is not None:
-        # A URI older than the window is never read again, so it need not be remembered.
-        sent_uris = {u for u in sent_uris if u.split("/")[2] >= window.start}
+    if use_cursor and sent_uris:
+        alive = _existing_dates(
+            files_dir, {u.split("/")[2] for u in sent_uris if u.count("/") >= 3}
+        )
+        sent_uris = {u for u in sent_uris if u.count("/") < 3 or u.split("/")[2] in alive}
     records = read_new_file_records(files_dir, sent_uris, folders)
     if not records:
         return None
     forwarded = 0
-    for rec in records:
-        _post_file_blob(url, token, rec, timeout=timeout)
-        sent_uris.add(rec.uri)
-        if use_cursor:
+    try:
+        for rec in records:
+            _post_file_blob(url, token, rec, timeout=timeout)
+            sent_uris.add(rec.uri)
+            forwarded += 1
+    finally:
+        if use_cursor and forwarded:
             _save_files_cursor(cursor_path, sent_uris)
-        forwarded += 1
     return {"files": forwarded}
 
 
@@ -1033,56 +1064,61 @@ def _forward_runs_once(
 ) -> dict | None:
     """Forward every finished run Parquet not yet in the durable ledger.
 
-    Persists the ledger after EACH run (not batched at the end) — same
-    crash-window reasoning as channels/files: a raised exception mid-pass
-    (network/HTTP error) stops the pass without recording that run, so it
-    re-sends next poll. A resend is safe, never a duplicate — server-side
-    idempotency (the ``(run_id, hash)`` supersede policy, docs/36 §7.6 G3).
+    The ledger is saved once per pass, in a ``finally``, so a pass that fails part-way (a
+    network or HTTP error stops it) still records the runs the server accepted; the run that
+    failed is not recorded and is sent again next poll (a killed pass resends too). A resend
+    is safe, never a duplicate — server-side idempotency (the ``(run_id, hash)`` supersede
+    policy, docs/36 §7.6 G3). An entry is forgotten only when its date folder no longer
+    exists in ``runs_dir``, so a run that lands late in an old folder is still known; an
+    entry with no recorded date stays. Conflict lines are appended as they happen. Nothing is
+    saved when nothing was sent.
     """
     from testerkit.replication import read_new_run_artifacts
 
     sent_runs = _load_runs_cursor(cursor_path) if use_cursor else set()
     dates = _load_run_dates(cursor_path) if use_cursor else {}
-    if window is not None and window.start is not None:
-        # A run older than the window is never read again, so it need not be remembered.
-        old = {r for r, d in dates.items() if d < window.start}
-        sent_runs = {(r, h) for r, h in sent_runs if r not in old}
-        dates = {r: d for r, d in dates.items() if r not in old}
+    if use_cursor and dates:
+        alive = _existing_dates(runs_dir, set(dates.values()))
+        gone = {r for r, d in dates.items() if d not in alive}
+        sent_runs = {(r, h) for r, h in sent_runs if r not in gone}
+        dates = {r: d for r, d in dates.items() if r not in gone}
     artifacts = read_new_run_artifacts(runs_dir, sent_runs, window.folders if window else None)
     if not artifacts:
         return None
     forwarded = 0
-    for art in artifacts:
-        raw = _post_run_parquet(url, token, art, timeout=timeout)
-        resp = RunIngestResponse.model_validate(raw)
-        if resp.disposition in ("conflict", "rejected"):
-            log.warning(
-                "run %s %s by server (not ingested): reason=%s quarantined_as=%s",
-                art.run_id,
-                resp.disposition,
-                resp.reason,
-                resp.quarantined_as,
-            )
-            _append_forward_conflict(
-                cursor_path.parent / "_forward_conflicts.jsonl",
-                ForwardConflictRecord(
-                    ts=datetime.now(UTC),
-                    run_id=art.run_id,
-                    disposition=resp.disposition,
-                    local_hash=art.content_hash,
-                    reason=resp.reason,
-                    quarantined_as=resp.quarantined_as,
-                    server=url,
-                ),
-            )
-        # Terminal outcome either way (accepted/duplicate/conflict/rejected):
-        # the server has made its decision and quarantined what it didn't
-        # keep, so there is nothing to retry — advance past it like a success.
-        sent_runs.add((art.run_id, art.content_hash))
-        dates[art.run_id] = art.path.parent.name
-        if use_cursor:
+    try:
+        for art in artifacts:
+            raw = _post_run_parquet(url, token, art, timeout=timeout)
+            resp = RunIngestResponse.model_validate(raw)
+            if resp.disposition in ("conflict", "rejected"):
+                log.warning(
+                    "run %s %s by server (not ingested): reason=%s quarantined_as=%s",
+                    art.run_id,
+                    resp.disposition,
+                    resp.reason,
+                    resp.quarantined_as,
+                )
+                _append_forward_conflict(
+                    cursor_path.parent / "_forward_conflicts.jsonl",
+                    ForwardConflictRecord(
+                        ts=datetime.now(UTC),
+                        run_id=art.run_id,
+                        disposition=resp.disposition,
+                        local_hash=art.content_hash,
+                        reason=resp.reason,
+                        quarantined_as=resp.quarantined_as,
+                        server=url,
+                    ),
+                )
+            # Terminal outcome either way (accepted/duplicate/conflict/rejected):
+            # the server has made its decision and quarantined what it didn't
+            # keep, so there is nothing to retry — advance past it like a success.
+            sent_runs.add((art.run_id, art.content_hash))
+            dates[art.run_id] = art.path.parent.name
+            forwarded += 1
+    finally:
+        if use_cursor and forwarded:
             _save_runs_cursor(cursor_path, sent_runs, dates)
-        forwarded += 1
     return {"runs": forwarded}
 
 
@@ -1127,6 +1163,7 @@ def _forward_all_once(  # noqa: PLR0913
     result: dict[str, dict] = {}
     marks = events_cursor_path.parent / _WATERMARKS_FILE
     stores = {"events": events_dir, "channels": channels_dir, "files": files_dir, "runs": runs_dir}
+    check_token = _check_token(marks)  # read before the windows: see _advance_window
     win = {k: _window(d, marks, k, use_cursor=use_cursor) for k, d in stores.items()}
     disp = _forward_once(
         events_dir,
@@ -1143,7 +1180,7 @@ def _forward_all_once(  # noqa: PLR0913
         window=win["events"],
     )
     if use_cursor:
-        _advance_window(marks, "events", win["events"], events_dir)
+        _advance_window(marks, "events", win["events"], events_dir, check_token)
     if disp is not None:
         result["events"] = disp
     if channels:
@@ -1161,7 +1198,7 @@ def _forward_all_once(  # noqa: PLR0913
             window=win["channels"],
         )
         if use_cursor:
-            _advance_window(marks, "channels", win["channels"], channels_dir)
+            _advance_window(marks, "channels", win["channels"], channels_dir, check_token)
         if cdisp is not None:
             result["channels"] = cdisp
     if files:
@@ -1175,7 +1212,7 @@ def _forward_all_once(  # noqa: PLR0913
             window=win["files"],
         )
         if use_cursor:
-            _advance_window(marks, "files", win["files"], files_dir)
+            _advance_window(marks, "files", win["files"], files_dir, check_token)
         if fdisp is not None:
             result["files"] = fdisp
     if runs:
@@ -1189,7 +1226,7 @@ def _forward_all_once(  # noqa: PLR0913
             window=win["runs"],
         )
         if use_cursor:
-            _advance_window(marks, "runs", win["runs"], runs_dir)
+            _advance_window(marks, "runs", win["runs"], runs_dir, check_token)
         if rdisp is not None:
             result["runs"] = rdisp
     return result

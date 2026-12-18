@@ -39,9 +39,10 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 - `testerkit data prune --store runs` (and `all`) now prunes runs in both run folders
   (`runs/runs/<date>` and `runs/<date>`) and removes the pruned runs from the runs index; before,
   it could not reach the runs pytest records and left pruned runs listed. A bench that never
-  uploads prunes by age. A bench that uploads keeps a run older than the cutoff unless it is known
-  to have reached the server, prints how many it kept and why, and never deletes runs waiting to
-  upload, runs the server set aside, runs saved through the Python client, or damaged run files.
+  uploads prunes by age. A bench that uploads deletes a run older than the cutoff only when the
+  uploader's list of sent runs holds its id and content hash (no date folder is assumed finished),
+  prints how many it kept and why, and never deletes runs not on the list, runs the server set aside,
+  runs saved through the Python client, or damaged run files.
   A bench that never uploads prunes by age but keeps damaged run files too.
   Runs are pruned last, so a `--store all` prune keeps the files and channel data of runs that are
   still stored.
@@ -69,6 +70,13 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 - `testerkit data prune --store runs` treats a bench as uploading as soon as any uploader file
   exists (the cursor of any store, the watermarks or the set-aside log), so runs waiting for a
   first upload that has not finished are no longer deleted by age.
+- The forwarder keeps a run's or file's entry in its sent lists until that date folder is gone from
+  the bench (before, until it was older than its scan window), and saves the lists once per pass,
+  also when a pass fails part-way. `testerkit data import` and `testerkit data promote` make the
+  destination's next forward pass check every date folder of all four stores, also when a forward
+  pass is running during the copy, and send only what its lists do not hold. `data import` no
+  longer copies the source bench's upload records. After changing servers, run
+  `testerkit forward --once --no-cursor` and let it finish before pruning.
 - `testerkit data prune --store channels` (and `all`) no longer deletes channel data that stored
   runs use: it reads the channel links from the run files in both run folders instead of asking
   the runs index, which is empty while it builds and has no row for a run it refused, and it
@@ -125,7 +133,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 - A run file that is briefly unreadable (in use, access denied, network or cloud-sync error) is
   retried about ten times over a minute before it is listed as "not added" with the system error,
   and a "not added" run whose cause was temporary is tried again when the runs data process
-  starts (first after 5 minutes, then doubling to a 1-day cap, for up to 7 days).
+  starts (first after 5 minutes, then doubling to a 1-day cap, for up to 15 tries).
 - A run file whose rows are damaged is listed as "damaged", not "not added", and a failure
   writing the index itself (disk full) is no longer blamed on the run file. A run whose file is
   briefly unreadable stays visible as live until it is added. `testerkit data index build` prints

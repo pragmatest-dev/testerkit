@@ -411,7 +411,7 @@ This:
 
 Add `--dry-run` to preview without writing. Add `--include-starter` to bring the scaffolding runs along too if you happened to capture something worth keeping.
 
-Promote copies and never deletes: the local `data/` directory stays in place. Promote runs once. Afterwards `data_dir:` is gone from `testerkit.yaml`, so the project already uses the global store and running it again stops with "nothing to promote". To bring the skipped starter runs in later, run `testerkit data import data`, which copies the whole folder (it skips what the global store already has).
+Promote copies and never deletes: the local `data/` directory stays in place. Promote runs once. Afterwards `data_dir:` is gone from `testerkit.yaml`, so the project already uses the global store and running it again stops with "nothing to promote". To bring the skipped starter runs in later, run `testerkit data import data`, which copies the whole folder (it skips what the global store already has). Import does not copy the source's upload records; after a promote or an import, the next `testerkit forward` pass checks every date folder and sends only what the global store's own records do not hold.
 
 If promote left runs behind because this version could not read them, its closing message names the folder and keeps the folder in place: once a TesterKit version can read those runs, `testerkit data import <folder>` brings them in, along with the starter runs. When no run was left behind, promote prints the folder to remove once you have checked the global store.
 

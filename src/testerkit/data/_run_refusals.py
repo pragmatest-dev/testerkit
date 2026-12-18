@@ -299,12 +299,15 @@ def _max_auto_attempts() -> int:
     return attempts
 
 
-# Automatic tries stop once the gaps taken add up to seven days.
+# Automatic tries stop after a count of tries (15), the count at which the gaps taken add up to
+# at least seven days; a bench that is often off takes longer than seven days to use them.
 AUTO_MAX_ATTEMPTS = _max_auto_attempts()
 
 
 def next_auto_retry(attempts: int, *, now: datetime | None = None) -> datetime | None:
-    """When to try again after ``attempts`` automatic tries; ``None`` after seven days of tries."""
+    """When to try again after ``attempts`` automatic tries; ``None`` after 15 tries
+    (the count at which the gaps add up to at least seven days; a bench that is often off takes
+    longer)."""
     if attempts >= AUTO_MAX_ATTEMPTS:
         return None
     return (now or datetime.now(UTC)) + auto_retry_gap(attempts)

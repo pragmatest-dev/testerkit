@@ -5,8 +5,11 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import os
 import re
 import shutil
+import tempfile
+import uuid
 import warnings
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
@@ -14,6 +17,7 @@ from pathlib import Path
 
 import pyarrow as pa
 import pyarrow.parquet as pq
+from filelock import FileLock
 
 from testerkit.data._events_prune import prune_events_index
 from testerkit.data._index_epoch import runs_scan_roots
@@ -39,8 +43,59 @@ _FORWARD_CURSOR_NAME = "_forward_cursor.json"
 _FORWARD_WATERMARKS_NAME = "_forward_watermarks.json"
 _FORWARD_CONFLICTS_NAME = "_forward_conflicts.jsonl"
 
+# The watermarks file also holds a change token: a pass reads it when it takes its windows and
+# advances a mark only if it is unchanged, so a full check requested meanwhile is not undone.
+FORWARD_WATERMARKS_NAME = _FORWARD_WATERMARKS_NAME
+FORWARD_TOKEN_KEY = "check_token"
+FORWARD_STORES = ("events", "channels", "files", "runs")
+FORWARD_LOCK_SUFFIX = ".lock"
+FORWARD_TEMP_PREFIX = "._fwd-"
+# Every file the uploader keeps inside a data folder, by name; a copy of a data folder leaves
+# these behind (they describe one bench's uploads) along with the lock and temp files.
+FORWARD_RECORD_NAMES = frozenset(
+    {
+        _FORWARD_CURSOR_NAME,
+        _FORWARD_WATERMARKS_NAME,
+        _FORWARD_WATERMARKS_NAME + FORWARD_LOCK_SUFFIX,
+        _FORWARD_CONFLICTS_NAME,
+    }
+)
+
+
+def is_forward_record(path: Path) -> bool:
+    """Whether *path* is a file the uploader keeps in a data folder (records, lock, temp)."""
+    return path.name in FORWARD_RECORD_NAMES or path.name.startswith(FORWARD_TEMP_PREFIX)
+
+
+def request_full_forward_check(data_dir: Path) -> None:
+    """Make the next forward pass of *data_dir* scan every date folder of all four stores.
+
+    Clears each store's watermark to ``null`` (the key stays, so a bench that had watermarks
+    still counts as uploading) and sets a new change token, under the file lock; a pass already
+    running sees the token changed and does not write its watermarks back. A bench with no
+    watermarks gets only the token, which does not make it an uploading bench. The sent lists
+    are untouched, so the check sends only what is not listed.
+    """
+    marks_path = data_dir / "events" / _FORWARD_WATERMARKS_NAME
+    marks_path.parent.mkdir(parents=True, exist_ok=True)
+    with FileLock(str(marks_path) + FORWARD_LOCK_SUFFIX):
+        marks = _read_json(marks_path)
+        for store in FORWARD_STORES:
+            if store in marks:
+                marks[store] = None
+        marks[FORWARD_TOKEN_KEY] = uuid.uuid4().hex
+        fd, tmp = tempfile.mkstemp(
+            dir=marks_path.parent, prefix=FORWARD_TEMP_PREFIX, suffix=".json"
+        )
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(marks, f)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, marks_path)
+
+
 # Why `data prune` keeps a run older than the cutoff.
-KEPT_WAITING = "waiting to upload"
+KEPT_WAITING = "not on the upload list"
 KEPT_SET_ASIDE = "set aside by the server"
 KEPT_CLIENT = "saved through the Python client, which never uploads"
 KEPT_DAMAGED = "damaged, cannot be read"
@@ -441,16 +496,15 @@ class _UploadState:
 
     sent: set[tuple[str, str]]  # (run_id, content hash) pairs the server has
     set_aside: set[str]  # run ids the server set aside
-    finished_before: str | None  # date folders earlier than this are done with
 
 
 def _upload_state(data_dir: Path) -> _UploadState | None:
     """The uploader's records, or ``None`` when this bench never uploaded (none of its files
-    exists: the four stores' cursors, the watermarks and the set-aside log).
+    exists: the four stores' cursors, the set-aside log, and watermarks for any store; a
+    watermarks file holding only a change token does not count).
 
-    A run is known to have reached the server when its ``(run_id, hash)`` is in the sent list.
-    A finished pass never reads date folders older than one day before the ``runs`` watermark,
-    so those are done with.
+    A run is known to have reached the server only when its ``(run_id, hash)`` is in the sent
+    list; no date folder is assumed finished.
     """
     cursor_path = data_dir / "runs" / _FORWARD_CURSOR_NAME
     marks_path = data_dir / "events" / _FORWARD_WATERMARKS_NAME
@@ -460,20 +514,13 @@ def _upload_state(data_dir: Path) -> _UploadState | None:
             data_dir / store / _FORWARD_CURSOR_NAME
             for store in ("runs", "events", "channels", "files")
         ),
-        marks_path,
         conflicts_path,
     ]
-    if not any(f.exists() for f in uploader_files):
+    has_marks = any(store in _read_json(marks_path) for store in FORWARD_STORES)
+    if not has_marks and not any(f.exists() for f in uploader_files):
         return None
     sent = {(str(r), str(h)) for r, h in _read_json(cursor_path).get("sent_runs", [])}
-    mark = _read_json(marks_path).get("runs")
-    finished_before = None
-    if mark is not None:
-        try:
-            finished_before = (date.fromisoformat(str(mark)) - timedelta(days=1)).isoformat()
-        except ValueError:
-            finished_before = None
-    return _UploadState(sent, _set_aside_run_ids(conflicts_path), finished_before)
+    return _UploadState(sent, _set_aside_run_ids(conflicts_path))
 
 
 def _why_kept(run_file: Path, *, client_root: bool, state: _UploadState) -> str | None:
@@ -491,9 +538,6 @@ def _why_kept(run_file: Path, *, client_root: bool, state: _UploadState) -> str 
     if run_id in state.set_aside:
         return KEPT_SET_ASIDE  # the sent list also records these, so check this first
     if (run_id, hashlib.sha256(data).hexdigest()) in state.sent:
-        return None
-    folder = run_file.parent.name
-    if state.finished_before is not None and folder < state.finished_before:
         return None
     return KEPT_WAITING
 

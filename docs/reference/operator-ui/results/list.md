@@ -120,7 +120,7 @@ times over roughly a minute before it is listed as "Not added" with
 the system's own error text. A "Not added" run whose cause was
 temporary is tried again automatically when the runs data process
 starts: first after 5 minutes, then at doubling gaps up to one day, for
-up to 7 days; after that it stays listed. Damaged files and files in an
+up to 15 tries; after that it stays listed. Damaged files and files in an
 older or newer format are never retried automatically. A run id already
 stored from another file (remove one copy) is tried again once the stored
 copy is gone: at once when `testerkit data prune` removes it, and at the

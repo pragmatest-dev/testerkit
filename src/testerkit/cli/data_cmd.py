@@ -20,6 +20,7 @@ from testerkit.cli._common import _get_data_dir
 from testerkit.cli.root import main
 from testerkit.data._index_epoch import runs_scan_roots
 from testerkit.data.data_dir import global_data_dir
+from testerkit.data.retention import is_forward_record, request_full_forward_check
 from testerkit.data.schema_dispatch import SchemaVersionRefused, dispatch, stamp_from_arrow_metadata
 from testerkit.data.schema_versions import SchemaStore
 
@@ -454,7 +455,9 @@ def data_promote(include_starter: bool, dry_run: bool) -> None:
 
     A run this version cannot read (an older or newer format, or a damaged
     file) stays in the project folder with the data only it uses; promote
-    prints how many and why. Promote copies and never deletes. It runs once:
+    prints how many and why. The global store's next ``testerkit forward`` pass
+    checks every date folder and sends what its upload lists do not hold.
+    Promote copies and never deletes. It runs once:
     afterwards ``data_dir`` is gone from testerkit.yaml and the project already
     uses the global store. To bring the starter runs or the unreadable runs in
     later, run ``testerkit data import <folder>``, which copies the whole
@@ -583,10 +586,15 @@ def data_promote(include_starter: bool, dry_run: bool) -> None:
 
     # Copy the run parquets, then every other store's data. Each is independent —
     # failures don't roll back, but a file already there is skipped, so re-running is safe.
-    for src, dst in to_copy:
-        _copy_into(src, dst)
-    for item in data_copies:
-        _copy_into(item.src, item.dst)
+    try:
+        for src, dst in to_copy:
+            _copy_into(src, dst)
+        for item in data_copies:
+            _copy_into(item.src, item.dst)
+    finally:
+        # The global store gained files in folders its forwarder may have passed, also when the
+        # copy stopped part-way: its next pass checks every date folder.
+        request_full_forward_check(dst_data)
     if to_copy or data_copies:
         click.echo(
             f"\nCopied {len(to_copy)} run parquet(s) + {data_counts['events']} event file(s) "
@@ -1411,7 +1419,9 @@ def _merge_data_dir(src: Path, dst: Path, differing: list[Path] | None = None) -
 
     Identities are unique (uuid4 sessions, ts+serial run files) so a plain union is
     safe; a file already there with the same bytes is skipped, making re-runs idempotent.
-    One with other bytes is left alone and added to *differing*.
+    One with other bytes is left alone and added to *differing*. The source's uploader records
+    (sent lists, watermarks, set-aside log, lock and temp files) are not copied: they describe
+    the source bench's uploads, not the destination's.
     """
     copied = 0
     for sub in ("runs", "events", "channels", "files"):
@@ -1419,7 +1429,7 @@ def _merge_data_dir(src: Path, dst: Path, differing: list[Path] | None = None) -
         if not s.is_dir():
             continue
         for item in s.rglob("*"):
-            if not item.is_file():
+            if not item.is_file() or is_forward_record(item):
                 continue
             d = dst / item.relative_to(src)
             outcome = _copy_into(item, d)
@@ -1438,7 +1448,9 @@ def data_import(source: Path, data_dir: str | None) -> None:
 
     Copies SOURCE's runs / events / channels / files into the destination store
     (skipping collisions — identities are unique), then restarts the store daemons
-    so they rebuild their warm indexes from the merged files. Use after copying a
+    so they rebuild their warm indexes from the merged files. The source's uploader records are
+    not copied, and the destination's next ``testerkit forward`` pass checks every date folder,
+    sending what its own lists do not hold. Use after copying a
     ``data_dir`` from another machine, or merging two stores: the data files are the
     source of truth, so the daemons reconcile by rebuilding — but their state files
     (pids/ports from the other machine) are stale and must be cleared.
@@ -1449,7 +1461,12 @@ def data_import(source: Path, data_dir: str | None) -> None:
         raise click.ClickException(f"Source and destination are the same: {src}")
 
     differing: list[Path] = []
-    copied = _merge_data_dir(src, dst, differing)
+    try:
+        copied = _merge_data_dir(src, dst, differing)
+    finally:
+        # The destination gained files in folders its forwarder may have passed, also when the
+        # copy stopped part-way: its next pass checks every date folder.
+        request_full_forward_check(dst)
     click.echo(f"Merged {copied} file(s) from {src} into {dst}.")
     if differing:
         click.echo(
