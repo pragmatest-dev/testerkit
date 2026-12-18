@@ -18,7 +18,7 @@ from datetime import UTC, datetime
 from typing import Any, Protocol, runtime_checkable
 from uuid import UUID
 
-from filelock._api import BaseFileLock
+from filelock import BaseFileLock
 
 from testerkit.execution._state import get_current_site_name
 from testerkit.instruments.locks import (

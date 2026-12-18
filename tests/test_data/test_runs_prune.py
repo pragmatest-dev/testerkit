@@ -547,12 +547,15 @@ def test_import_does_not_copy_the_sources_uploader_records_or_start_an_upload_re
         (source / store).mkdir(exist_ok=True)
         (source / store / "_forward_cursor.json").write_text("{}")
         (source / store / "._fwd-abc.json").write_text("{}")
-    (source / "events" / "_forward_watermarks.json.lock").write_text("")
+    (source / "events" / "_forward_watermarks.json.lock").write_text("source")
     assert _import(data, source, monkeypatch).exit_code == 0
 
     names = {p.name for p in data.rglob("*") if p.is_file()}
     assert "_forward_cursor.json" not in names and "_forward_conflicts.jsonl" not in names
-    assert "._fwd-abc.json" not in names and "_forward_watermarks.json.lock" not in names
+    assert "._fwd-abc.json" not in names
+    # The destination may have a lock file of its own (newer filelock leaves it behind).
+    lock = data / "events" / "_forward_watermarks.json.lock"
+    assert not lock.exists() or lock.read_text() != "source"
     assert (data / "runs" / "runs" / run.parent.name / run.name).exists()  # data is copied
     # The destination never uploaded, so it still prunes by age.
     result, notes = _prune(data)

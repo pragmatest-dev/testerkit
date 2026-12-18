@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 from nicegui import ui
+from nicegui.testing.user_interaction import UserInteraction
 from nicegui.testing.user_simulation import user_simulation
 
 from testerkit.store import copy_instrument_template, get_catalog_entry, get_fixture
@@ -98,5 +99,7 @@ async def test_add_instrument_with_catalog_models(project: Path) -> None:
             i for i in user.find(kind=ui.input).elements if i.props.get("label") == "Role Name"
         )
         role.set_value("psu")
-        user.find("Add").click()
+        # The button that says exactly "Add", not the one that opened the dialog.
+        add = next(b for b in user.find(kind=ui.button).elements if b.text == "Add")
+        UserInteraction(user, {add}, None).click()
         await user.should_see("2 instruments", retries=50)

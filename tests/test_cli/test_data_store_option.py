@@ -149,4 +149,5 @@ def test_prune_type_is_renamed_to_store(tmp_path: Path) -> None:
 def test_no_store_option_on_import_promote_and_index_rm(args: list[str]) -> None:
     result = _run(*args, "--store", "runs")
     assert result.exit_code != 0
-    assert "No such option: --store" in result.output
+    # click 8.5 writes "No such option '--store'", earlier versions "No such option: --store"
+    assert "No such option" in result.output and "--store" in result.output

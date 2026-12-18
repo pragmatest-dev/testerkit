@@ -49,6 +49,11 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Fixed
 
+- TesterKit can be imported with `filelock` 4.5 and newer. A fresh install of 0.7.0 picks that
+  version up and fails on `import testerkit`, the `testerkit` command and `pytest`, because it used
+  a private `filelock` module that no longer exists.
+- A TDMS stream's "file ended" event has its file size again with newer npTDMS versions, which
+  hold writes back until the file is closed.
 - When `testerkit data prune` removes the stored copy of a run, a good second copy of that run
   (refused as a duplicate) is now added at once, whether or not a runs data process is running.
 - A damaged derived index is no longer taken for a lock conflict because its folder name

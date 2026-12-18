@@ -14,7 +14,7 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
-from filelock._api import BaseFileLock
+from filelock import BaseFileLock
 from pydantic import ValidationError
 
 from testerkit.config_errors import ConfigError

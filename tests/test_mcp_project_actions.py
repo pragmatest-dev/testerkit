@@ -122,7 +122,8 @@ def test_the_datasheet_prompt_returns_the_workflow_file() -> None:
     prompt = asyncio.run(server.get_prompt("datasheet-to-test"))
     rendered = asyncio.run(prompt.render())
 
-    content = rendered[0].content
+    # FastMCP 3 wraps the messages in a result; FastMCP 2 returns the list.
+    content = getattr(rendered, "messages", rendered)[0].content
     assert isinstance(content, TextContent)
     text = content.text
     assert text == WORKFLOW_FILE.read_text()
