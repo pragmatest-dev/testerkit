@@ -14,7 +14,10 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 - The runs index fingerprint now also covers the SQL that computes index values and a
   `DERIVATION_VERSION`, so a change to how a value is computed builds a new index from the run
-  files; a golden-corpus test fails if rows change without the fingerprint changing.
+  files; a golden-corpus test fails if rows change without the fingerprint changing. Every new
+  runs index also records a `derivation_fingerprint` (a hash of just those value-deciding parts) in
+  its `_index_meta`, so a later release can tell whether an old index holds the values a new build
+  would compute.
 - Refused runs are visible and recoverable. The Results page banner names four reasons (older
   format, newer format, damaged, not added) with a plain sentence and next step each, a **Show
   runs** link expands a table (serial, project, station, started, reason), and **Try adding

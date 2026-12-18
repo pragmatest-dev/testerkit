@@ -317,22 +317,34 @@ def _projection_fingerprint() -> str:
 
     prefixes = _shape_ddl_prefixes()
     ddl = [norm for sql in recorded if (norm := " ".join(sql.split())).upper().startswith(prefixes)]
-    adapter_keys = sorted(_ADAPTERS[SchemaStore.RUNS])
-    whitelist = sorted(KNOWN_SCHEMA_VERSIONS[SchemaStore.RUNS])
-    payload = "\n".join(
-        [
-            "--ddl--",
-            *ddl,
-            "--adapters--",
-            *adapter_keys,
-            "--whitelist--",
-            *whitelist,
-            "--ingest-sql--",
-            *_ingest_sql_templates(),
-            f"--derivation-version--{DERIVATION_VERSION}",
-        ]
-    )
+    payload = "\n".join(["--ddl--", *ddl, *_derivation_payload()])
     return hashlib.sha256(payload.encode()).hexdigest()
+
+
+def _derivation_payload() -> list[str]:
+    """The lines that decide the VALUES the runs index stores: adapter keys,
+    schema whitelist, ingest ``INSERT`` templates and :data:`DERIVATION_VERSION`.
+
+    Shared by :func:`_projection_fingerprint` (which adds the table and view
+    shape) and :func:`_derivation_fingerprint` (which does not), so the two
+    cannot drift.
+    """
+    return [
+        "--adapters--",
+        *sorted(_ADAPTERS[SchemaStore.RUNS]),
+        "--whitelist--",
+        *sorted(KNOWN_SCHEMA_VERSIONS[SchemaStore.RUNS]),
+        "--ingest-sql--",
+        *_ingest_sql_templates(),
+        f"--derivation-version--{DERIVATION_VERSION}",
+    ]
+
+
+def _derivation_fingerprint() -> str:
+    """Hash of what decides the values stored in the runs index, without its
+    table or view shape. Recorded in ``_index_meta`` so a later release can tell
+    whether an old index holds the values a new build would compute."""
+    return hashlib.sha256("\n".join(_derivation_payload()).encode()).hexdigest()
 
 
 # ``_index_file_name`` is store-agnostic (#64) — moved to ``_index_epoch.py``;
@@ -365,6 +377,7 @@ def _stamp_index_meta(conn: duckdb.DuckDBPyConnection) -> None:
         testerkit_version=testerkit_version,
         schema_version=schema_version,
         fingerprint=fingerprint,
+        extra={"derivation_fingerprint": _derivation_fingerprint()},
     )
 
 
