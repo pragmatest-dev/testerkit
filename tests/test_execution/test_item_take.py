@@ -143,14 +143,22 @@ class _Pool:
     def holds_reservation(self, role: str) -> bool:
         return role in self.roles
 
+    def holds_resource(self, role: str) -> bool:
+        return role in self.roles
+
     def holds_channel(self, role: str, channel: str) -> bool:
         return (role, channel) in self.channels
 
 
-def _guard(pool: _Pool, repointed: dict[str, str] | None = None) -> Any:
+def _guard(
+    pool: _Pool,
+    repointed: dict[str, str] | None = None,
+    visible: set[str] = frozenset(),  # type: ignore[assignment]
+) -> Any:
     return reservation._Guard(
         pool=pool,  # type: ignore[arg-type]
         shared=frozenset({"dmm", "dmm_b", "mux", "psu"}),
+        visible=frozenset(visible),
         repointed=repointed or {},
         connections=CONNECTIONS,
         test="test_x",
@@ -200,3 +208,47 @@ def test_the_wiring_fixtures_need_the_instruments_and_channels_reserved(name: st
     assert message is not None and "`mux`" in message and f"add `{name}`" in message
     assert _fails(_guard(_Pool(held | {"mux"})), name) is None  # the whole switch is enough
     assert _fails(_guard(_Pool(set(), channels)), name) is not None  # instruments missing
+
+
+def test_the_request_patch_is_installed_once_and_put_back(monkeypatch: pytest.MonkeyPatch) -> None:
+    original = reservation._original_getfixturevalue
+    cleanups: list[Any] = []
+
+    class Config:
+        stash = pytest.Stash()
+        add_cleanup = staticmethod(cleanups.append)
+
+    config = Config()
+    monkeypatch.setattr(
+        reservation,
+        "_wiring",
+        lambda _config: reservation._Wiring(None, {}, frozenset(), frozenset({"dmm"})),
+    )
+    monkeypatch.setattr(reservation, "_installed_by", None)
+    monkeypatch.setattr(reservation, "_active", {})
+    first, second = _item("dmm"), _item("dmm")
+    first.config = second.config = config
+    first.name = second.name = "test_x"
+    try:
+        reservation.guard_role_requests(first, _Pool())  # type: ignore[arg-type]
+        patched = pytest.FixtureRequest.getfixturevalue
+        reservation.release_role_requests(config)  # type: ignore[arg-type]
+        reservation.guard_role_requests(second, _Pool())  # type: ignore[arg-type]
+        assert pytest.FixtureRequest.getfixturevalue is patched is not original
+        assert len(cleanups) == 1  # never re-installed per test
+        cleanups[0]()
+        assert pytest.FixtureRequest.getfixturevalue is original
+    finally:
+        pytest.FixtureRequest.getfixturevalue = original  # type: ignore[method-assign]
+
+
+def test_what_is_in_the_tests_own_closure_is_never_refused() -> None:
+    guard = _guard(_Pool(), visible={"dmm", "pins"})
+    assert _fails(guard, "dmm") is None
+    assert _fails(guard, "pins") is None
+    assert _fails(guard, "psu") is not None
+
+
+def test_what_is_held_is_compared_by_resource_not_role_name() -> None:
+    # `dmm_b` names a resource the test holds under another role: the pool says it holds it.
+    assert _fails(_guard(_Pool({"dmm_b"})), "dmm_b") is None

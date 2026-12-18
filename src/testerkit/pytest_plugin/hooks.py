@@ -2228,6 +2228,32 @@ def _pending_class_take(logger_inst: Any, item: pytest.Item) -> Take:
     return _class_hold_take(item, cls if isinstance(cls, type) else None)
 
 
+# The fixture names an item had before a failed reservation or a skip cut them down.
+_FULL_FIXTURES: pytest.StashKey[list[str]] = pytest.StashKey()
+
+
+def _keep_fixtures(item: pytest.Item, also: Callable[[str], bool]) -> None:
+    """Set up only the run's recording fixtures (and those *also* names) for this item.
+
+    pytest shares one list of fixture names between every parameter value of a test and its
+    reruns, so the item gets a list of its own and :func:`_restore_fixtures` puts the full one
+    back after its teardown.
+    """
+    if not isinstance(item, pytest.Function):
+        return
+    full = item.stash.get(_FULL_FIXTURES, None)
+    if full is None:
+        full = item.stash[_FULL_FIXTURES] = list(item.fixturenames)
+    item.fixturenames = [n for n in full if n in _RECORDING_FIXTURES or also(n)]
+
+
+def _restore_fixtures(item: pytest.Item) -> None:
+    full = item.stash.get(_FULL_FIXTURES, None)
+    if full is not None and isinstance(item, pytest.Function):
+        item.fixturenames = full
+        del item.stash[_FULL_FIXTURES]
+
+
 def _skipped_before_setup(item: pytest.Item) -> bool:
     """True when the item will be skipped before any fixture runs (``skip``, ``skipif``, a
     sequence step whose ``requires:`` is unmet): it reserves nothing and never waits."""
@@ -2276,19 +2302,15 @@ def _reserve_before_setup(item: pytest.Item) -> None:
         failure = ReservationError(f"resource unavailable: {exc or type(exc).__name__}")
         failure.__cause__ = exc
         item.stash[RESERVATION_FAILURE] = failure
-        if isinstance(item, pytest.Function):
-            item.fixturenames[:] = [
-                name
-                for name in item.fixturenames
-                if name in _RECORDING_FIXTURES or name == RESERVATION_FAILED_FIXTURE
-            ]
+        _keep_fixtures(item, lambda name: name == RESERVATION_FAILED_FIXTURE)
         return
     guard_role_requests(item, pool)
 
 
 def _release_after_teardown(item: pytest.Item) -> None:
     """Give back the test's reservation, and a class hold no container took over."""
-    release_role_requests()
+    release_role_requests(item.config)
+    _restore_fixtures(item)
     pool = _run_pool(item.config)
     if pool is None:
         return
@@ -4611,7 +4633,7 @@ class _SequenceStepGate:
             if why is None:
                 return False
             item.stash[_SKIP_REASON] = f"step {_step_key(item)!r} {why}"
-        item.fixturenames[:] = [n for n in item.fixturenames if n in _RECORDING_FIXTURES]
+        _keep_fixtures(item, lambda _name: False)
         item.stash[STEP_ROLE_ARGS_KEY] = []
         return True
 

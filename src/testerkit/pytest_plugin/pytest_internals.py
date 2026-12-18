@@ -82,7 +82,7 @@ def skip_marks_apply(item: pytest.Item) -> bool:
     """
     try:
         return evaluate_skip_marks(item) is not None
-    except pytest.fail.Exception:  # a bad condition is pytest's to report at setup
+    except (pytest.fail.Exception, TypeError):  # a bad mark is pytest's to report at setup
         return False
 
 

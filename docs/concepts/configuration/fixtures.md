@@ -346,7 +346,7 @@ A `sites:` list with one entry is not treated as multi-site: the run stays singl
 
 ### Shared instruments
 
-When multiple sites reference the same instrument role (e.g. both sites' `dmm` connections point at the bench's single DMM), TesterKit treats it as a **shared** instrument. A real instrument connects once and is shared across the parallel site workers; each one calls it as if it owned it. Sites also share an instrument when their roles are named differently but name the same `resource_name`. Each site connects only the instruments its own tests use. (Under `--mock-instruments`, each worker gets its own mock.)
+When multiple sites reference the same instrument role (e.g. both sites' `dmm` connections point at the bench's single DMM), TesterKit treats it as a **shared** instrument. A real instrument connects once and is shared across the parallel site workers; each one calls it as if it owned it. Sites take turns on an instrument when they use the same role name for it. Roles with different names for one `resource_name` are not connected once: each site connects it itself, so give the sites one role name. The refusal and checks described below still treat such roles as shared. Each site connects only the instruments its own tests use. (Under `--mock-instruments`, each worker gets its own mock.)
 
 Reservation is per **resource** (the VISA address, COM port, or other connection identifier). A test reserves what it takes before its setup fixtures run and releases it after its teardown has finished, so a fixture's teardown can still use the instrument. What a test takes:
 

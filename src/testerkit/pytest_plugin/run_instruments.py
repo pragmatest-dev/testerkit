@@ -174,6 +174,18 @@ def item_connections(
     return list(taken.values())
 
 
+def mock_roles(item: pytest.Item) -> set[str]:
+    """The roles *item*'s ``testerkit_mocks`` marks patch (the ``<role>`` of ``<role>.<attr>``)."""
+    roles: set[str] = set()
+    for mark in item.iter_markers("testerkit_mocks"):
+        try:
+            entries = mock_entries(mark)
+        except ValueError:
+            continue  # the mock fixture reports a malformed entry at the step
+        roles |= {entry.target.partition(".")[0] for entry in entries}
+    return roles
+
+
 def run_roles(
     session: pytest.Session,
     station_roles: Collection[str],
@@ -195,12 +207,7 @@ def run_roles(
         roles |= item_roles(item)
         if "instruments" in fixturenames(item):
             roles |= set(station_roles)
-        for mark in item.iter_markers("testerkit_mocks"):
-            try:
-                entries = mock_entries(mark)
-            except ValueError:
-                continue  # the mock fixture reports a malformed entry at the step
-            roles |= {entry.target.partition(".")[0] for entry in entries}
+        roles |= mock_roles(item)
         for mark in item.iter_markers("testerkit_connections"):
             roles |= set(mark.kwargs)
         for connections in site_connection_sets(fixture, site):

@@ -260,3 +260,82 @@ def test_every_reservation_failure_is_one_errored_step(
     assert "resource unavailable" in (refused[0].message or "")
     assert not any("ended before it started" in (r.message or "") for r in rows)
     assert run.outcome == "errored"
+
+
+FAIL_ONCE = textwrap.dedent(
+    """
+    from testerkit.instruments import pool as _pool
+    from testerkit.instruments.locks import ReservationError
+
+    _reserve = _pool.InstrumentPool.reserve
+    _calls = [0]
+
+    def _once(self, role, *args, **kw):
+        _calls[0] += 1
+        if _calls[0] == 1:
+            raise ReservationError("server hiccup")
+        return _reserve(self, role, *args, **kw)
+
+    _pool.InstrumentPool.reserve = _once
+    """
+)
+
+
+def _failing_once(pytester: pytest.Pytester, tests: str) -> pytest.RunResult:
+    pytester.makepyfile(test_once=tests)
+    (pytester.path / "stations").mkdir()
+    (pytester.path / "stations" / "refuse.yaml").write_text(FAIL_STATION)
+    pytester.makeconftest(FAIL_ONCE)
+    return pytester.runpytest_subprocess(
+        "--station=refuse",
+        "--mock-instruments",
+        f"--uut-serial={uuid.uuid4().hex}",
+        "-p",
+        "no:randomly",
+    )
+
+
+def test_a_failed_reservation_spares_the_other_parameter_values(pytester: pytest.Pytester) -> None:
+    result = _failing_once(
+        pytester,
+        """
+        import pytest
+
+        @pytest.mark.parametrize("v", [1, 2, 3])
+        def test_x(dmm, v):
+            assert dmm is not None
+        """,
+    )
+    result.assert_outcomes(passed=2, errors=1)
+
+
+def test_a_failed_reservation_spares_the_rerun(pytester: pytest.Pytester) -> None:
+    result = _failing_once(
+        pytester,
+        """
+        import pytest
+
+        @pytest.mark.flaky(reruns=1)
+        def test_x(dmm):
+            assert dmm is not None
+        """,
+    )
+    assert "1 passed, 1 rerun" in result.stdout.str()
+
+
+def test_a_malformed_skip_mark_is_pytests_own_single_error(pytester: pytest.Pytester) -> None:
+    result = _failing_once(
+        pytester,
+        """
+        import pytest
+
+        def test_before():
+            pass
+
+        @pytest.mark.skip(True, "x", foo=1)
+        def test_x(dmm):
+            pass
+        """,
+    )
+    result.assert_outcomes(passed=1, errors=1)
+    assert "KeyError" not in result.stdout.str()

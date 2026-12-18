@@ -131,7 +131,7 @@ class InstrumentPool:
         self._whole_switch_locks: dict[str, tuple[BaseFileLock, int]] = {}
         # Channels reserved on a local switch: (resource, channel) → the keys taken, one per hold.
         self._channel_holds: dict[tuple[str, str], list[tuple[str, BaseFileLock]]] = {}
-        # Channels this pool reserved by (switch role, channel), served or not: how often.
+        # Channels this pool reserved by (resource, channel), served or not: how often.
         self._channel_counts: dict[tuple[str, str], int] = {}
 
     @property
@@ -380,7 +380,7 @@ class InstrumentPool:
 
     def _count_channels(self, switch_role: str, channels: Iterable[str], step: int) -> None:
         for channel in channels:
-            key = (switch_role, channel)
+            key = (self._resource_of(switch_role), channel)
             count = self._channel_counts.get(key, 0) + step
             if count > 0:
                 self._channel_counts[key] = count
@@ -391,7 +391,16 @@ class InstrumentPool:
         """True when this pool has *channel* of *switch_role* reserved, or the switch has
         nothing to reserve (mocked or without a resource)."""
         return not self._is_channel_keyed(switch_role) or (
-            self._channel_counts.get((switch_role, channel), 0) > 0
+            self._channel_counts.get((self._resource_of(switch_role), channel), 0) > 0
+        )
+
+    def holds_resource(self, role: str) -> bool:
+        """True when this pool holds a reservation of *role* or of any role that names the
+        same resource."""
+        resource = self._resource_of(role)
+        return any(
+            count > 0 and self._resource_of(other) == resource
+            for other, count in self._reservation_counts.items()
         )
 
     def release_channels(self, switch_role: str, channels: Iterable[str]) -> None:
@@ -800,8 +809,9 @@ class InstrumentPool:
                     drop_key(lock_key, lock)
         self._switch_roles.pop(role, None)
         self._reservation_counts.pop(role, None)
-        for key in [k for k in self._channel_counts if k[0] == role]:
-            del self._channel_counts[key]
+        if record is not None and record.resource_name:
+            for key in [k for k in self._channel_counts if k[0] == record.resource_name]:
+                del self._channel_counts[key]
 
     def disconnect_all(self) -> None:
         """Disconnect all instruments in reverse acquisition order."""

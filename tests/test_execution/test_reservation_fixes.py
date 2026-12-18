@@ -18,6 +18,7 @@ from tests.test_execution.test_reserve_before_setup import (
     _ONE_ROUTE,
     _RIGHT_OVERRIDE,
     _SITES,
+    _TWO_ROLES_ONE_SWITCH,
     Project,
     _serials,
 )
@@ -471,3 +472,146 @@ class TestChannelsAreReservedBeforeTheRouteCloses:
             ]
         )
         self._check(project)
+
+
+def _two_names_for_one_switch(project: Project) -> None:
+    shared = project.resource("MMM")
+    project.station({"dmm": project.resource("AAA"), "mux_a": shared, "mux_b": shared})
+
+
+class TestOnlyWhatCouldNotBeSeenIsRefused:
+    def test_pins_with_two_role_names_for_one_switch(self, project: Project) -> None:
+        _two_names_for_one_switch(project)
+        project.write("fixture.yaml", _TWO_ROLES_ONE_SWITCH + _SITES)
+        project.write("test_body.py", "def test_x(pins):\n    pins['TP1'].read()\n")
+        code, text = project.launch("test_body.py", "fixture.yaml", _serials(project, 2)).finish()
+        assert code == 0, text
+
+    def test_a_late_request_for_a_second_name_of_a_held_resource(self, project: Project) -> None:
+        resource = project.resource("AAA")
+        project.station({"dmm": resource, "dmm2": resource})
+        project.write(
+            "fixture.yaml",
+            "connections:\n  v: {instrument_role: dmm, instrument_channel: '1', uut_pin: TP1}\n"
+            + _SITES,
+        )
+        project.write(
+            "test_body.py", "def test_x(dmm, request):\n    request.getfixturevalue('dmm2')\n"
+        )
+        code, text = project.launch("test_body.py", "fixture.yaml", _serials(project, 2)).finish()
+        assert code == 0, text
+
+    def test_a_mocked_role_the_test_does_not_take(self, project: Project) -> None:
+        project.station({"dmm": project.resource("AAA")})
+        project.write("fixture.yaml", _ONE_DMM + _SITES)
+        project.write(
+            "test_body.py",
+            """
+            import pytest
+
+            @pytest.fixture
+            def reads():
+                return 1
+
+            @pytest.mark.testerkit_mocks([{"target": "dmm.read", "return_value": 5.0}])
+            def test_x(reads):
+                pass
+            """,
+        )
+        code, text = project.launch(
+            "test_body.py", "fixture.yaml", _serials(project, 2), args=("--mock-instruments",)
+        ).finish()
+        assert code == 0, text
+
+
+_EVERY_WAY = """
+import pytest
+from testerkit.execution._state import get_instrument_pool
+
+
+@pytest.fixture
+def rig(dmm):
+    return dmm
+
+
+@pytest.mark.parametrize("v", [1, 2])
+def test_role_argument(dmm, v):
+    assert dmm.read() == 1.0
+
+
+def test_through_a_fixture(rig):
+    assert rig.read() == 1.0
+
+
+def test_pins(pins):
+    assert pins["TP1"].read() == 1.0
+
+
+def test_routes(routes):
+    with routes.for_pin("TP2"):
+        pass
+
+
+@pytest.mark.testerkit_connections(["va"])
+def test_marker(context, routes):
+    for _ in context.connections:
+        with routes.for_pin("TP1"):
+            pass
+
+
+def test_two_names_for_one_switch(mux_a, mux_b):
+    assert mux_a is not None and mux_b is not None
+
+
+@pytest.mark.flaky(reruns=1)
+def test_rerun(dmm):
+    assert dmm.read() == 1.0
+
+
+def test_a_repointed_role(dmm):
+    assert dmm.read() == 1.0
+
+
+"""
+_EVERY_SEQUENCE = """
+steps:
+  - {name: role_argument, test: 'test_body.py::test_role_argument', params: {}}
+  - {name: through_a_fixture, test: 'test_body.py::test_through_a_fixture'}
+  - {name: pins, test: 'test_body.py::test_pins'}
+  - {name: routes, test: 'test_body.py::test_routes'}
+  - {name: two_names, test: 'test_body.py::test_two_names_for_one_switch'}
+  - {name: repointed, test: 'test_body.py::test_a_repointed_role', roles: {dmm: dmm_b}}
+"""
+
+
+class TestNoOrdinaryWayOfTakingAnInstrumentIsRefused:
+    def test_plain_tests(self, project: Project) -> None:
+        shared = project.resource("MMM")
+        project.station({"dmm": project.resource("AAA"), "mux_a": shared, "mux_b": shared})
+        project.write("fixture.yaml", _TWO_ROLES_ONE_SWITCH + _SITES)
+        project.write(
+            "test_body.py",
+            _EVERY_WAY.replace("def test_a_repointed_role", "def _unused_repointed"),
+        )
+        code, text = project.launch("test_body.py", "fixture.yaml", _serials(project, 2)).finish()
+        assert code == 0, text
+        assert "did not take" not in text, text
+
+    def test_a_repointed_sequence_role(self, project: Project) -> None:
+        shared = project.resource("MMM")
+        project.station(
+            {
+                "dmm": project.resource("AAA"),
+                "dmm_b": project.resource("BBB"),
+                "mux_a": shared,
+                "mux_b": shared,
+            }
+        )
+        project.write("fixture.yaml", _TWO_ROLES_ONE_SWITCH + _SITES)
+        (project.path / "sequences").mkdir()
+        project.write("sequences/every.yaml", _EVERY_SEQUENCE)
+        project.write("test_body.py", _EVERY_WAY)
+        run = project.launch(None, "fixture.yaml", _serials(project, 2), args=("--sequence=every",))
+        code, text = run.finish()
+        assert code == 0, text
+        assert "did not take" not in text, text

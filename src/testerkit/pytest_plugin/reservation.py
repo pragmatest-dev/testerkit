@@ -34,6 +34,7 @@ from testerkit.pytest_plugin.run_instruments import (
     fixturenames,
     item_connections,
     item_roles,
+    mock_roles,
 )
 
 # The fixtures that reach any instrument by name at run time: nothing to reserve in advance.
@@ -190,17 +191,25 @@ def refuse_unnamed_access(session: pytest.Session, shared: Iterable[str]) -> Non
 
 @dataclass(frozen=True)
 class _Guard:
-    """What the running test may reach: checked on every fixture request while it runs."""
+    """What the running test may reach: checked on every fixture request while it runs.
+
+    Only what could not be seen in advance is refused: a request for something outside the
+    test's own fixture closure (and its re-pointed and mocked roles), that the test did not
+    reserve. What it holds is compared by resource and channel, not by role name.
+    """
 
     pool: InstrumentPool
     shared: frozenset[str]
+    visible: frozenset[str]
     repointed: dict[str, str]
     connections: dict[str, FixtureConnection]
     test: str
 
 
-_active: _Guard | None = None
+# The guard of the test running now, by the pytest session it belongs to.
+_active: dict[pytest.Config, _Guard] = {}
 _original_getfixturevalue = pytest.FixtureRequest.getfixturevalue
+_installed_by: pytest.Config | None = None
 _UNRESERVED = (
     "is shared with the other sites, and this test did not take it as an argument, so it is "
     "not reserved."
@@ -215,7 +224,7 @@ def _unreserved_by(guard: _Guard, connection: FixtureConnection) -> list[str]:
     """The shared roles *connection* reaches that the running test has not reserved: its
     instrument, and its switch unless the whole switch or every one of its channels is."""
     missing: list[str] = []
-    if connection.instrument_role in guard.shared and not guard.pool.holds_reservation(
+    if connection.instrument_role in guard.shared and not guard.pool.holds_resource(
         connection.instrument_role
     ):
         missing.append(connection.instrument_role)
@@ -223,7 +232,7 @@ def _unreserved_by(guard: _Guard, connection: FixtureConnection) -> list[str]:
     if (
         route is not None
         and route.switch_role in guard.shared
-        and not guard.pool.holds_reservation(route.switch_role)
+        and not guard.pool.holds_resource(route.switch_role)
         and not all(guard.pool.holds_channel(route.switch_role, ch) for ch in route.channels)
     ):
         missing.append(route.switch_role)
@@ -233,6 +242,8 @@ def _unreserved_by(guard: _Guard, connection: FixtureConnection) -> list[str]:
 def _check_request(guard: _Guard, argname: str) -> None:
     """Fail at once when a request would reach a shared instrument or route the test did not
     reserve before it started."""
+    if argname in guard.visible:
+        return  # in the test's own closure: reserved before it started
     if argname in UNNAMED_ACCESS:
         pytest.fail(
             f"`{argname}` cannot be requested while the test runs: the sites share "
@@ -253,41 +264,54 @@ def _check_request(guard: _Guard, argname: str) -> None:
                 )
         return
     target = guard.repointed.get(argname, argname)
-    if target in guard.shared and not guard.pool.holds_reservation(target):
+    if target in guard.shared and not guard.pool.holds_resource(target):
         pytest.fail(f"`{target}` {_UNRESERVED}\n{_advice(target, guard.test)}", pytrace=False)
 
 
 def _guarded_getfixturevalue(self: pytest.FixtureRequest, argname: str) -> Any:
-    if _active is not None:
-        _check_request(_active, argname)
+    guard = _active.get(self.config)
+    if guard is not None:
+        _check_request(guard, argname)
     return _original_getfixturevalue(self, argname)
+
+
+def _uninstall() -> None:
+    global _installed_by  # noqa: PLW0603
+    pytest.FixtureRequest.getfixturevalue = _original_getfixturevalue  # type: ignore[method-assign]
+    _installed_by = None
 
 
 def guard_role_requests(item: pytest.Item, pool: InstrumentPool) -> None:
     """Make a request for a shared instrument or route the test did not reserve fail at once,
     until :func:`release_role_requests`.
 
-    Every fixture request is checked, the test's own, a fixture's and a late
-    ``request.getfixturevalue``, against what the pool holds for the running test; a role the
-    sequence step re-points is judged by its target. Only a site of a run whose sites share
-    instruments is guarded. ``instrument`` and ``instruments`` fail too: they reach any
+    Every fixture request of the test's own session is checked, the test's, a fixture's and a
+    late ``request.getfixturevalue``. Only what could not be seen in advance is refused: not the
+    test's fixture closure, not what a sequence step re-points or its ``testerkit_mocks`` patch.
+    What the test holds is compared by resource and channel. Only a site of a run whose sites
+    share instruments is guarded. ``instrument`` and ``instruments`` fail too: they reach any
     instrument by name, so they cannot be reserved in advance.
     """
-    global _active  # noqa: PLW0603
+    global _installed_by  # noqa: PLW0603
     wiring = _wiring(item.config)
     if not wiring.shared:
         return
-    pytest.FixtureRequest.getfixturevalue = _guarded_getfixturevalue  # type: ignore[method-assign]
-    _active = _Guard(
+    if _installed_by is None:
+        pytest.FixtureRequest.getfixturevalue = _guarded_getfixturevalue  # type: ignore[method-assign]
+        _installed_by = item.config
+        item.config.add_cleanup(_uninstall)
+    repointed = dict(item.stash.get(STEP_ROLES_KEY, {}))
+    visible = set(fixturenames(item)) | set(repointed) | set(repointed.values()) | mock_roles(item)
+    _active[item.config] = _Guard(
         pool=pool,
         shared=wiring.shared,
-        repointed=dict(item.stash.get(STEP_ROLES_KEY, {})),
+        visible=frozenset(visible),
+        repointed=repointed,
         connections=wiring.connections,
         test=item.name,
     )
 
 
-def release_role_requests() -> None:
-    """Stop checking fixture requests (the test is over)."""
-    global _active  # noqa: PLW0603
-    _active = None
+def release_role_requests(config: pytest.Config) -> None:
+    """Stop checking fixture requests of *config*'s session (the test is over)."""
+    _active.pop(config, None)
