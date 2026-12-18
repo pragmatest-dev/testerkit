@@ -354,12 +354,12 @@ def test_input_sets_route_returns_the_catalog_rows(client: TestClient, endpoint_
     assert any('"vin"' in r.input_set for r in got)
     with MeasurementsQuery() as q:
         expected = q.input_sets(MeasurementIdentity.model_validate(_IDENTITY))
-    assert sorted(got, key=lambda r: r.input_set_code) == sorted(
-        expected, key=lambda r: r.input_set_code
-    )
+    # Another test can add an input set to the shared store between two reads: compare this
+    # part's own.
+    mine = lambda rows: {r.input_set_code: r for r in rows if r.input_set_code in codes}  # noqa: E731
+    assert mine(got) == mine(expected)
     mcp = _call_registered_tool("testerkit_input_sets", _IDENTITY)
-    by_code = lambda body: sorted(body["data"], key=lambda r: r["input_set_code"])  # noqa: E731
-    assert by_code(mcp) == by_code(resp.json())
+    assert mine(InputSetsCatalogRow.model_validate(r) for r in mcp["data"]) == mine(got)
 
 
 def test_input_sets_route_rejects_an_unknown_field(client: TestClient) -> None:

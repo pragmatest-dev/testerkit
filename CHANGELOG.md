@@ -10,6 +10,12 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ## [Unreleased]
 
+### Fixed
+
+- A shared instrument no longer errors every test after the first at setup: a driver
+  attribute that does not exist now reaches the caller as `AttributeError`, as on a local
+  driver, so `hasattr(instrument, "reset_mock_state")` is `False` instead of raising.
+
 ## [0.7.0] - 2026-12-11
 
 ### Added

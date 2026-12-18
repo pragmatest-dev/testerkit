@@ -13,6 +13,7 @@ testerkit
 testerkit.analysis.measurements_query
 testerkit.analysis.runs_query
 testerkit.cli.forward_cmd
+testerkit.data
 testerkit.data._accumulator_pool
 testerkit.data._catalog_keys
 testerkit.data._schema_keys

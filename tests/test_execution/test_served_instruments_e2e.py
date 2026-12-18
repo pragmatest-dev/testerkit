@@ -352,3 +352,23 @@ def test_sites_route_through_a_served_switch_without_file_keys(pytester: pytest.
     body = "\n".join(lines)
     for channel in ("101", "102"):
         assert f"close ['{channel}']" in body and f"open ['{channel}']" in body
+
+
+def test_a_second_test_on_a_shared_instrument_runs_in_each_site(pytester: pytest.Pytester) -> None:
+    # The driver has no ``reset_mock_state``: setup of the second test asks for it with
+    # ``hasattr``, which must see False, not an error.
+    _project(
+        pytester,
+        _DMM,
+        """
+        def test_one(dmm):
+            assert dmm.read() == 1.0
+
+        def test_two(dmm):
+            assert dmm.read() == 1.0
+        """,
+    )
+    result, _, _ = _run(pytester)
+    text = _text(result)
+    assert result.ret == 0, text
+    assert "site[0]: PASS" in text and "site[1]: PASS" in text
