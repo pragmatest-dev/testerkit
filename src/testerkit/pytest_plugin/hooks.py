@@ -145,6 +145,7 @@ from testerkit.execution.vectors import Vector
 from testerkit.execution.verify import exception_message
 from testerkit.instruments.loader import check_identical_models_are_pinned
 from testerkit.instruments.locks import ReservationError, ResourceInUse
+from testerkit.instruments.pool import Held
 from testerkit.instruments.switch import RouteConflictError
 from testerkit.models.names_and_units import (
     find_project_root,
@@ -181,6 +182,7 @@ from testerkit.pytest_plugin.helpers import (
     FIXTURE_DRIVER_KEY,
     PROJECT_FILE_KEY,
     PROJECT_KEY,
+    RUN_POOL_KEY,
     SESSION_ID_KEY,
     SESSION_SCOPE_KEY,
     STEP_INHERITED_MARKS,
@@ -238,8 +240,14 @@ from testerkit.pytest_plugin.pytest_internals import (
     load_conftests,
     override_fixture,
 )
+from testerkit.pytest_plugin.reservation import (
+    RESERVATION_FAILURE,
+    Take,
+    guard_role_requests,
+    item_take,
+)
 from testerkit.pytest_plugin.retry import retry_config_to_flaky_kwargs
-from testerkit.pytest_plugin.run_instruments import RunRoles, connect_before_step_one, item_roles
+from testerkit.pytest_plugin.run_instruments import RunRoles, connect_before_step_one
 from testerkit.pytest_plugin.step_code import code_layers, entries_from_marks, marks_of
 from testerkit.pytest_plugin.sweeps import (
     parametrize_call_rows,
@@ -2171,9 +2179,15 @@ def _extract_code_identity(item: pytest.Item) -> dict[str, str | None]:
     }
 
 
-@pytest.hookimpl(tryfirst=True)
+@pytest.hookimpl(wrapper=True, tryfirst=True)
 def pytest_runtest_setup(item):
-    """Per-test setup: clear aliases/config, capture code identity, reset mocks."""
+    """Per-test setup: reserve what the test takes, clear aliases/config, capture code
+    identity, reset mocks.
+
+    The reservation is taken before any setup fixture runs and given back by
+    :func:`pytest_runtest_teardown` after the teardown has finished.
+    """
+    _reserve_before_setup(item)
     set_current_step_aliases(dict(item.stash.get(STEP_ROLES_KEY, {})))
     set_current_step_config({})
 
@@ -2182,6 +2196,93 @@ def pytest_runtest_setup(item):
     for inst in get_active_instruments().values():
         if hasattr(inst, "reset_mock_state"):
             inst.reset_mock_state()
+    return (yield)
+
+
+@pytest.hookimpl(wrapper=True, tryfirst=True)
+def pytest_runtest_teardown(item, nextitem):
+    """Give back what the test reserved once its teardown has finished, on every path."""
+    try:
+        return (yield)
+    finally:
+        _release_after_teardown(item)
+
+
+def _run_pool(config: pytest.Config) -> Any:
+    """The run's instrument pool: published by the run fixture, held in the stash before."""
+    return get_instrument_pool() or config.stash.get(RUN_POOL_KEY, None)
+
+
+def _pending_class_take(logger_inst: Any, item: pytest.Item) -> Take:
+    """What the class container *item* is about to open takes, empty when it is already open
+    (or the class holds no instrument)."""
+    if getattr(item, "cls", None) is None or isinstance(item, SequenceStepItem):
+        return Take()
+    stack = (getattr(logger_inst, _OPEN_CLASS_ATTR, None) or []) if logger_inst else []
+    wanted = _containers_for(item)
+    if len(stack) >= len(wanted):
+        return Take()
+    cls = wanted[-1]["container"]
+    return _class_hold_take(item, cls if isinstance(cls, type) else None)
+
+
+def _reserve_before_setup(item: pytest.Item) -> None:
+    """Reserve, before the test's setup fixtures run, everything it takes and, when its class
+    container is about to open, everything the class takes (one fixed order, no time limit).
+
+    A test its sequence skips reserves nothing. A reservation that fails gives the test a
+    setup error recorded as the step's "resource unavailable"; before the run is open there is
+    no step to record it on yet, so it is raised once the run's fixtures exist.
+    """
+    pool = _run_pool(item.config)
+    if pool is None or item.get_closest_marker("skip") is not None:
+        return
+    take = item_take(item)
+    guard_role_requests(item, take.named_roles)
+    logger_inst = get_current_run_scope()
+    if logger_inst is not None:
+        _close_left_containers(logger_inst, item)
+    step_idx, _vec_idx, _inputs = _step_vector_for_item(item)
+    step_retry = getattr(item, "execution_count", 1) - 1
+    try:
+        class_take = _pending_class_take(logger_inst, item)
+        if class_take:
+            item.stash[_CLASS_HOLD] = pool.reserve_all(
+                class_take.roles,
+                class_take.switches,
+                class_take.channels,
+                step_retry=step_retry,
+            )
+        if take:
+            item.stash[_ITEM_HOLD] = pool.reserve_all(
+                take.roles,
+                take.switches,
+                take.channels,
+                step_index=step_idx,
+                step_retry=step_retry,
+            )
+    except _RESERVATION_FAILURES as exc:
+        failure = ReservationError(f"resource unavailable: {exc}")
+        failure.__cause__ = exc
+        if logger_inst is None:
+            item.stash[RESERVATION_FAILURE] = failure
+            return
+        raise failure from exc
+
+
+def _release_after_teardown(item: pytest.Item) -> None:
+    """Give back the test's reservation, and a class hold no container took over."""
+    pool = _run_pool(item.config)
+    if pool is None:
+        return
+    step_idx, _vec_idx, _inputs = _step_vector_for_item(item)
+    step_retry = getattr(item, "execution_count", 1) - 1
+    for key in (_ITEM_HOLD, _CLASS_HOLD):
+        held = item.stash.get(key, None)
+        if held is None:
+            continue
+        del item.stash[key]
+        pool.release_all(held, step_index=step_idx, step_retry=step_retry)
 
 
 def _step_vector_for_item(
@@ -2255,42 +2356,39 @@ def _class_scoped_instrument_roles(cls: type | None) -> list[str]:
     return sorted(roles)
 
 
-def _class_hold_roles(item: pytest.Item, cls: type | None) -> set[str]:
-    """Every role a class that holds instruments takes when its container opens.
+def _class_hold_take(item: pytest.Item, cls: type | None) -> Take:
+    """Everything a class that holds instruments takes when its container opens.
 
-    The roles the class hoists plus those its selected tests take in this iteration, so the
-    class takes them together in resource order and each test's own reservation only repeats
-    one already held. Adding a role while others are held would break that order, and two
-    sites could then wait on each other. Empty when the class hoists no instrument: its tests
-    keep their per-step reservations.
+    The roles the class hoists plus what its selected tests take in this iteration, so the
+    class takes them together in the one fixed order before its first test sets up, and each
+    test's own reservation only repeats what is held. Adding something while others are held
+    would break that order, and two sites could then wait on each other. Empty when the class
+    hoists no instrument: its tests keep their own reservations.
     """
     hoisted = _class_scoped_instrument_roles(cls)
-    if not hoisted:
-        return set()
+    if not hoisted or cls is None:
+        return Take()
     outer_values = _outer_values_for(item)
-    roles = set(hoisted)
+    take = Take(roles=frozenset(hoisted))
     for other in item.session.items:
         if getattr(other, "cls", None) is cls and _outer_values_for(other) == outer_values:
-            roles |= item_roles(other)
-    return roles
+            take |= item_take(other)
+    return take
 
 
 def _release_container_reservations(open_state: dict[str, Any]) -> None:
-    """Release the class-scoped reservations taken when the container opened.
+    """Release the class hold taken when the container's first test began to set up.
 
-    Drops the container's outer refcount for each class-held role. The flock
-    is freed only when every method's per-step refcount has also unwound, so
-    this is what ends the cross-sequence hold. Best-effort at teardown/session
-    end: a missing pool or already-released role is a no-op.
+    Drops the container's own share of each reservation; a resource is freed only when every
+    test's share has also unwound, so this is what ends the hold across the class.
     """
-    roles = open_state.get("reserved_roles") or []
-    if not roles:
+    held = open_state.get("held")
+    if not held:
         return
     pool = get_instrument_pool()
     if pool is None:
         return
-    for role in reversed(roles):
-        pool.release_reservation(role)
+    pool.release_all(held)
 
 
 def _containers_for(item: pytest.Item) -> list[dict[str, Any]]:
@@ -2338,6 +2436,25 @@ def _close_container(logger_inst: Any, open_state: dict[str, Any]) -> None:
     _release_container_reservations(open_state)
 
 
+def _close_left_containers(
+    logger_inst: Any, item: pytest.Item
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], int]:
+    """Close the open containers *item* has left, innermost first, releasing their class holds.
+
+    Returns the open stack, the containers *item* wants (outermost first) and how many of
+    them are already open.
+    """
+    stack: list[dict[str, Any]] = getattr(logger_inst, _OPEN_CLASS_ATTR, None) or []
+    wanted = _containers_for(item)
+    keep = 0
+    while keep < min(len(stack), len(wanted)) and _same_container(stack[keep], wanted[keep]):
+        keep += 1
+    while len(stack) > keep:
+        _close_container(logger_inst, stack.pop())
+    setattr(logger_inst, _OPEN_CLASS_ATTR, stack)
+    return stack, wanted, keep
+
+
 def _ensure_class_container(logger_inst: Any, item: pytest.Item) -> None:
     """Open the containers an item runs inside, closing those it has left.
 
@@ -2359,48 +2476,28 @@ def _ensure_class_container(logger_inst: Any, item: pytest.Item) -> None:
     ``pytest_runtest_makereport`` so a setup-phase failure also closes the
     container instead of leaving it dangling until session end.
     """
-    stack: list[dict[str, Any]] = getattr(logger_inst, _OPEN_CLASS_ATTR, None) or []
-    wanted = _containers_for(item)
-    keep = 0
-    while keep < min(len(stack), len(wanted)) and _same_container(stack[keep], wanted[keep]):
-        keep += 1
+    stack, wanted, keep = _close_left_containers(logger_inst, item)
     if keep == len(stack) == len(wanted):
         return  # same iteration of every container — still inside; nothing to do
 
-    while len(stack) > keep:
-        _close_container(logger_inst, stack.pop())
-    setattr(logger_inst, _OPEN_CLASS_ATTR, stack)
-
-    reservation_failure: Exception | None = None
+    held: Held | None = item.stash.get(_CLASS_HOLD, None)
+    if held is not None:
+        del item.stash[_CLASS_HOLD]  # the container owns it from here
     for want in wanted[keep:]:
         identity = want["container"]
         outer_values = want["outer_values"]
         group: _Group | None = want["group"]
-        cls = identity if isinstance(identity, type) else None
         container_name = group.name if group is not None else identity.__name__
         counter_key = group.path if group is not None else container_name
 
-        # Reserve the instruments of a class that hoists any to class scope (its own and
-        # its tests', in one go), held for the container's whole lifetime. ``reserve`` is
-        # reentrant per (pid, session, resource), so each method's own per-step reserve for
-        # the same role is a refcount increment: the flock never drops between methods and
-        # the instrument is held continuously across the sequence. Reserve BEFORE opening
-        # the container step (mirrors the per-method path); a refused or timed-out reserve
-        # still opens the container, holding nothing, and the call wrapper records the error
-        # as the method's "resource unavailable" step.
+        # A class that hoists instruments to class scope took them (its own and its tests',
+        # in one go) when its first test began to set up (``_reserve_before_setup``); the
+        # container owns that hold for its whole lifetime. Each test's own reservation is a
+        # share of the same reservations, so the resources are held continuously across the
+        # class. A refused class hold leaves the container open holding nothing, so the
+        # test's "resource unavailable" step record lands under the class path.
         container_retry = getattr(item, "execution_count", 1) - 1
-        pool = get_instrument_pool()
-        reserved_roles: list[str] = []
-        if pool is not None:
-            try:
-                reserved_roles = _reserve_roles(
-                    pool, _class_hold_roles(item, cls), step_retry=container_retry
-                )
-            except _RESERVATION_FAILURES as exc:
-                # Open the container anyway, holding nothing, so the method's
-                # "resource unavailable" step record lands under the class path; the error
-                # is raised once every container is open.
-                reservation_failure = reservation_failure or exc
+        container_held = held if held is not None else Held()
 
         counters: dict[str, int] | None = getattr(logger_inst, _CLASS_ITERATION_COUNTERS_ATTR, None)
         if counters is None:
@@ -2454,11 +2551,9 @@ def _ensure_class_container(logger_inst: Any, item: pytest.Item) -> None:
                 "vector_index": vi,
                 "first_step_index": first_step_index,
                 "vector": c_vec,
-                "reserved_roles": reserved_roles,
+                "held": container_held,
             }
         )
-    if reservation_failure is not None:
-        raise reservation_failure
 
 
 def _close_open_class_container(logger_inst: Any) -> None:
@@ -2554,38 +2649,11 @@ def _start_item_step(
 # The ways a reservation fails that are recorded as a step error (decision 10).
 _RESERVATION_FAILURES = (ResourceInUse, RouteConflictError, ReservationError)
 
-# A step or class reservation waits until its holder releases or the operator stops the run.
-_WAIT_WITHOUT_LIMIT = -1
-
-
-def _reserve_roles(
-    pool: Any,
-    roles: Iterable[str],
-    *,
-    step_index: int | None = None,
-    step_retry: int | None = None,
-) -> list[str]:
-    """Reserve *roles* in resource order, each waiting without limit.
-
-    Ordering by the underlying resource (not the role name) keeps two steps that need the
-    same resources from waiting on each other. On a failure the roles already taken are
-    released and the error propagates. Returns the roles taken, in the order taken.
-    """
-    taken: list[str] = []
-    try:
-        for role in sorted(roles, key=pool.reservation_order_key):
-            pool.reserve(
-                role,
-                _WAIT_WITHOUT_LIMIT,
-                step_index=step_index,
-                step_retry=step_retry,
-            )
-            taken.append(role)
-    except BaseException:
-        for role in reversed(taken):
-            pool.release_reservation(role, step_index=step_index, step_retry=step_retry)
-        raise
-    return taken
+# The class hold taken for an item whose class container is about to open; the container
+# takes it over when it opens.
+_CLASS_HOLD: pytest.StashKey[Held] = pytest.StashKey()
+# What the item itself reserved before its setup, given back after its teardown.
+_ITEM_HOLD: pytest.StashKey[Held] = pytest.StashKey()
 
 
 def _record_setup_failure_step(
@@ -2651,59 +2719,32 @@ def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
         }
         # Open the class container if we just transitioned to a new class.
         step_retry = getattr(item, "execution_count", 1) - 1
-        pool = get_instrument_pool()
-        reserved: list[str] = []
+        _ensure_class_container(logger_inst, item)
+        _start_item_step(logger_inst, item, func, func_name, step_idx, step_retry)
+        outer_keys = frozenset(k for k, _ in _outer_values_for(item))
+        inner_inputs = {k: v for k, v in inputs.items() if k not in outer_keys}
+        outer_vec: TestVector | None = None
+        if inner_inputs:
+            outer_vec = TestVector(index=vec_idx if vec_idx is not None else 0, params=dict(inputs))
+            logger_inst.begin_outer_vector(outer_vec)
         try:
-            _ensure_class_container(logger_inst, item)
-            if pool is not None:
-                reserved = _reserve_roles(
-                    pool, item_roles(item), step_index=step_idx, step_retry=step_retry
-                )
-        except _RESERVATION_FAILURES as exc:
-            # A refused or timed-out reservation errors the step at setup (decision 10): the
-            # step gets its record, so the run never reads as passed.
-            _record_setup_failure_step(
-                logger_inst, item, f"resource unavailable: {exc}", ensure_container=False
-            )
-            raise
-        try:
-            _start_item_step(logger_inst, item, func, func_name, step_idx, step_retry)
-            outer_keys = frozenset(k for k, _ in _outer_values_for(item))
-            inner_inputs = {k: v for k, v in inputs.items() if k not in outer_keys}
-            outer_vec: TestVector | None = None
-            if inner_inputs:
-                outer_vec = TestVector(
-                    index=vec_idx if vec_idx is not None else 0, params=dict(inputs)
-                )
-                logger_inst.begin_outer_vector(outer_vec)
-            try:
-                outcome_obj = yield
-                with _resumed_loop_vector():
-                    _stamp_step_from_call_outcome(logger_inst, outcome_obj)
-                if outcome_obj.excinfo is None:
-                    _audit_traceability(item, logger_inst)
-                if outcome_obj.excinfo is not None and issubclass(
-                    outcome_obj.excinfo[0], PromptCancelledError
-                ):
-                    # The operator stopped the run at a prompt: finish this step, run teardown,
-                    # start nothing else.
-                    item.session.shouldstop = _prompt_stop_reason(outcome_obj.excinfo[1])
-            finally:
-                if outer_vec is not None:
-                    logger_inst.end_outer_vector(outer_vec)
-                logger_inst.end_step()
-                logger_inst._step_seen_names.clear()
-                logger_inst._step_seen_repeatable.clear()
+            outcome_obj = yield
+            with _resumed_loop_vector():
+                _stamp_step_from_call_outcome(logger_inst, outcome_obj)
+            if outcome_obj.excinfo is None:
+                _audit_traceability(item, logger_inst)
+            if outcome_obj.excinfo is not None and issubclass(
+                outcome_obj.excinfo[0], PromptCancelledError
+            ):
+                # The operator stopped the run at a prompt: finish this step, run teardown,
+                # start nothing else.
+                item.session.shouldstop = _prompt_stop_reason(outcome_obj.excinfo[1])
         finally:
-            # Released even when opening the step raised, so no other site waits on a
-            # reservation nothing will release.
-            if pool is not None:
-                for role in reserved:
-                    pool.release_reservation(
-                        role,
-                        step_index=step_idx,
-                        step_retry=step_retry,
-                    )
+            if outer_vec is not None:
+                logger_inst.end_outer_vector(outer_vec)
+            logger_inst.end_step()
+            logger_inst._step_seen_names.clear()
+            logger_inst._step_seen_repeatable.clear()
         return
 
     yield

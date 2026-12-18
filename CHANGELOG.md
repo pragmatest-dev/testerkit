@@ -23,6 +23,8 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- **Breaking:** when the sites of a multi-site run share an instrument, a selected test that takes `instrument` or `instruments` is refused before any site starts. The message lists every such test, the shared roles and the fix: take the instruments you use by name (`def test_x(dmm, psu)`). `request.getfixturevalue("dmm")` on a shared role the test did not take fails at once with the same advice. A run with one site is not affected. Fixtures with module or session scope that use a shared instrument are not covered.
+- A test now reserves what it takes before its setup fixtures run and releases it after its teardown has finished: the instruments of its role arguments (a switch role is the whole switch), the instruments and switch channels of all its site's connections for `pins`, `routes` and `fixture_manager` (never the rest of the switch), and those of the connections a `testerkit_connections` marker names, through other fixtures too. Everything is taken in one order (instruments by resource, then switches by address, a switch's channels sorted) and waited for without limit; nothing waits while the test runs. A route closes its relays on first use and finds its instrument and channels already reserved, so a route whose channel another site holds no longer waits 30 seconds and then fails: the test waits before it starts. A whole-switch test waits for other sites' routes instead of failing at once; routes that share no channel run side by side. A fixture's teardown can still use the instrument. A class that holds instruments takes them, and everything its tests take, before its first test sets up.
 - **Breaking:** the `sync` fixture and `station.sync()` are removed, with the cross-site sync coordinator; a test that used them must drop the `sync` argument. `SyncArrived` and `SyncRelease` stay readable in older event logs but nothing emits them.
 - The `development` demotion reasons are decided once with the stamped phase; the session header prints those same reasons instead of checking git a second time. With mock instruments or auto-confirm on, the dirty-tree reason is now listed too when the tree is dirty.
 - The development phase alone no longer allows an agent's answer to a prompt; the run takes agent answers only with mock instruments.
@@ -42,6 +44,8 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 - A refused or timed-out instrument reservation is recorded as an errored step, "resource unavailable", and the run no longer reads as passed (before, the step left no record).
 - Two roles that name one resource share one reservation, on the instrument server and the file-lock path, instead of one role blocking the other.
+- A test that uses `pins`, `routes` or `fixture_manager` no longer needs its instruments taken by name to connect them: the roles of all its connections, and the switches they route through, are connected and checked before step 1.
+- Two roles that name one served switch no longer refuse each other's whole-switch use or routes within one session.
 - A shared instrument no longer errors every test after the first at setup: a driver
   attribute that does not exist now reaches the caller as `AttributeError`, as on a local
   driver, so `hasattr(instrument, "reset_mock_state")` is `False` instead of raising.

@@ -22,6 +22,7 @@ from testerkit.execution._state import (
     get_registered_instrument_roles,
     set_instrument_records,
 )
+from testerkit.execution.connections import ConnectionResolutionError, marked_connections
 from testerkit.execution.phase_policy import (
     enforce_band_coverage,
     enforce_calibration,
@@ -36,7 +37,7 @@ from testerkit.instruments.route_manager import recover_switch_orphans
 from testerkit.matching.service import band_findings
 from testerkit.models.instrument import CalibrationInfo, InstrumentRecord
 from testerkit.models.station import StationDefinition
-from testerkit.models.test_config import FixtureDefinition, SwitchRoute
+from testerkit.models.test_config import FixtureConnection, FixtureDefinition, SwitchRoute
 from testerkit.pytest_plugin.helpers import (
     FIXTURE_DRIVER_KEY,
     PROJECT_FILE_KEY,
@@ -117,7 +118,7 @@ def take_fixture_driver(config: pytest.Config, role: str) -> Any:
     return driver  # the pool disconnects it when the connect fails (``InstrumentPool.connect``)
 
 
-def _fixturenames(item: pytest.Item) -> list[str]:
+def fixturenames(item: pytest.Item) -> list[str]:
     """The fixture names in *item*'s closure (only function items have any)."""
     return list(getattr(item, "fixturenames", ()))
 
@@ -129,9 +130,43 @@ def item_roles(item: pytest.Item) -> set[str]:
     the step hands to the test as arguments are added.
     """
     repointed = set(item.stash.get(STEP_ROLES_KEY, {}))
-    return ((set(_fixturenames(item)) & get_registered_instrument_roles()) - repointed) | set(
+    return ((set(fixturenames(item)) & get_registered_instrument_roles()) - repointed) | set(
         item.stash.get(STEP_ROLE_ARGS_KEY, [])
     )
+
+
+# The fixtures that reach every connection of the site (their routes and instruments).
+WIRING_FIXTURES = frozenset({"pins", "routes", "fixture_manager"})
+
+
+def site_connection_sets(fixture: FixtureDefinition | None) -> list[dict[str, FixtureConnection]]:
+    """The connections of each site of *fixture*, one dict per site (one for a fixture without
+    sites); empty without a fixture."""
+    if fixture is None:
+        return []
+    if not fixture.sites:
+        return [fixture.connections]
+    return [fixture.site_connections(index) for index in range(len(fixture.sites))]
+
+
+def item_connections(
+    item: pytest.Item, fixture: FixtureDefinition | None, connections: dict[str, FixtureConnection]
+) -> list[FixtureConnection]:
+    """The connections *item* takes among a site's *connections*: all of them when it takes
+    ``pins``, ``routes`` or ``fixture_manager``, plus the ones its ``testerkit_connections``
+    marker names (a name the fixture does not have is reported by the resolver at the step)."""
+    taken: dict[str, FixtureConnection] = {}
+    if WIRING_FIXTURES & set(fixturenames(item)):
+        taken.update(connections)
+    marker = next(iter(item.iter_markers("testerkit_connections")), None)
+    if marker is not None and fixture is not None:
+        flat = fixture.model_copy(update={"connections": connections, "sites": []})
+        try:
+            named = marked_connections(marker, flat)
+        except ConnectionResolutionError:
+            named = []
+        taken.update({connection.name: connection for connection in named})
+    return list(taken.values())
 
 
 def run_roles(
@@ -147,7 +182,7 @@ def run_roles(
     roles: set[str] = set()
     for item in session.items:
         roles |= item_roles(item)
-        if "instruments" in _fixturenames(item):
+        if "instruments" in fixturenames(item):
             roles |= set(station_roles)
         for mark in item.iter_markers("testerkit_mocks"):
             try:
@@ -157,26 +192,12 @@ def run_roles(
             roles |= {entry.target.partition(".")[0] for entry in entries}
         for mark in item.iter_markers("testerkit_connections"):
             roles |= set(mark.kwargs)
-            if fixture is None:
-                continue
-            for name in mark.args:
-                for connection in _positional_names(name):
-                    entry = fixture.connections.get(connection)
-                    if entry is None:
-                        continue  # the resolver reports an unknown name at the step
-                    roles.add(entry.instrument_role)
-                    if entry.route is not None:
-                        roles.add(entry.route.switch_role)
+        for connections in site_connection_sets(fixture):
+            for connection in item_connections(item, fixture, connections):
+                roles.add(connection.instrument_role)
+                if connection.route is not None:
+                    roles.add(connection.route.switch_role)
     return roles
-
-
-def _positional_names(arg: Any) -> Iterator[str]:
-    """The connection names one positional argument of ``testerkit_connections`` carries."""
-    if isinstance(arg, str):
-        yield arg
-    elif isinstance(arg, (list, tuple, set, frozenset)):
-        for name in arg:
-            yield from _positional_names(name)
 
 
 def role_file(config: pytest.Config, role: str) -> Path | None:
@@ -300,6 +321,7 @@ def connect_before_step_one(session: pytest.Session) -> None:
             mock_all=mocks_active(config),
             station_definition=station.id or "",
             run_id=None,
+            defer_reservation_events=True,
         )
         config.stash[RUN_POOL_KEY] = pool
         config.stash[RUN_SESSION_KEY] = session

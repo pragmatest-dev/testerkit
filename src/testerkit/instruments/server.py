@@ -42,6 +42,8 @@ _RELEASE = "__release__"
 _CLOSE_ROUTE = "__close_route__"
 _OPEN_ROUTE = "__open_route__"
 _CONNECT = "__connect__"
+_RESERVE_CHANNELS = "__reserve_channels__"
+_RELEASE_CHANNELS = "__release_channels__"
 
 _DEAD_CLIENT_TIMEOUT = 15.0
 # A waiting reserve checks every so often whether its client has gone (an operator Stop).
@@ -90,6 +92,22 @@ class CloseRouteRequest(BaseModel):
     channels: list[str]
     holder: ResourceMeta
     timeout: float
+
+
+class ReserveChannelsRequest(BaseModel):
+    """A client reserves channels of a served switch for a test, before its routes close."""
+
+    role: str
+    channels: list[str]
+    holder: ResourceMeta
+    timeout: float
+
+
+class ReleaseChannelsRequest(BaseModel):
+    """A client gives back channels it reserved."""
+
+    role: str
+    channels: list[str]
 
 
 class OpenRouteRequest(BaseModel):
@@ -170,6 +188,8 @@ class InstrumentServer:
         self._route_lock = threading.RLock()
         self._channel_owners: dict[tuple[str, str], tuple[int, ResourceMeta]] = {}
         self._whole_switch: dict[str, tuple[int, int, ResourceMeta | None]] = {}
+        # Channels a client reserved for a test: (resource, channel) -> (connection, holds, who).
+        self._channel_holds: dict[tuple[str, str], tuple[int, int, ResourceMeta]] = {}
         self._orphans: dict[tuple[str, str], tuple[str, ResourceMeta]] = {}
         self._routes_opened = False
         for role in instruments:
@@ -335,6 +355,12 @@ class InstrumentServer:
             if holder is not None:
                 self._conn_owners[conn_id] = (holder.pid, str(holder.session_id))
             return self._conn_owners.get(conn_id, conn_id)
+
+    def _same_owner(self, first: int, second: int) -> bool:
+        """True when two connections belong to one client: the same process and session, so
+        two roles of one session never refuse each other."""
+        with self._lease_condition:
+            return self._conn_owners.get(first, first) == self._conn_owners.get(second, second)
 
     def _acquire_lease(
         self,
@@ -535,7 +561,7 @@ class InstrumentServer:
             for channel in channels:
                 owner = self._channel_owners.get((resource, channel))
                 known = owner[1] if owner is not None else holder
-                if owner is not None and owner[0] == conn_id:
+                if owner is not None and self._same_owner(owner[0], conn_id):
                     del self._channel_owners[(resource, channel)]
                 if known is not None:
                     self._orphans[(resource, channel)] = (role, known)
@@ -548,6 +574,7 @@ class InstrumentServer:
         driver = self._instruments[role]
         wanted = sorted(channels)
         deadline = time.monotonic() + timeout
+        self._owner_of(conn_id, holder)
         while True:
             if not self._take_switch_gate(
                 resource, max(deadline - time.monotonic(), _RETRY_SECONDS)
@@ -558,19 +585,25 @@ class InstrumentServer:
                 self._retry_orphans(resource)
                 with self._route_lock:
                     whole = self._whole_switch.get(resource)
-                    if whole is not None and whole[0] != conn_id:
+                    if whole is not None and not self._same_owner(whole[0], conn_id):
                         refusal = RouteRefusal(kind="whole", resource=resource, holder=whole[2])
                     else:
                         for channel in wanted:
                             owner = self._channel_owners.get((resource, channel))
-                            if owner is not None and owner[0] != conn_id:
-                                refusal = RouteRefusal(
-                                    kind="channel",
-                                    resource=resource,
-                                    channel=channel,
-                                    holder=owner[1],
-                                )
-                                break
+                            hold = self._channel_holds.get((resource, channel))
+                            if owner is not None and not self._same_owner(owner[0], conn_id):
+                                holder_of = owner[1]
+                            elif hold is not None and not self._same_owner(hold[0], conn_id):
+                                holder_of = hold[2]
+                            else:
+                                continue
+                            refusal = RouteRefusal(
+                                kind="channel",
+                                resource=resource,
+                                channel=channel,
+                                holder=holder_of,
+                            )
+                            break
                     if refusal is None:
                         for channel in wanted:
                             self._channel_owners[(resource, channel)] = (
@@ -616,7 +649,7 @@ class InstrumentServer:
             with self._route_lock:
                 for channel in channels:
                     owner = self._channel_owners.get((resource, channel))
-                    if owner is not None and owner[0] == conn_id:
+                    if owner is not None and self._same_owner(owner[0], conn_id):
                         del self._channel_owners[(resource, channel)]
                     self._orphans.pop((resource, channel), None)
         finally:
@@ -624,42 +657,58 @@ class InstrumentServer:
                 self._release_switch_gate(resource)
 
     def _take_whole_switch(
-        self, conn_id: int, role: str, timeout: float, holder: ResourceMeta | None
+        self,
+        conn_id: int,
+        role: str,
+        timeout: float,
+        holder: ResourceMeta | None,
+        abandoned: Callable[[], bool] | None = None,
     ) -> SwitchRefusal | None:
-        """Take (or re-enter) the whole-switch hold for a client, as ``take_whole_switch`` does."""
+        """Take (or re-enter) the whole-switch hold for a client, as ``take_whole_switch`` does.
+
+        A negative *timeout* waits, without limit, until no other client owns or has reserved
+        a channel or holds the whole switch (or *abandoned* says the client is gone).
+        """
         resource = self._switch_resource[role]
-        if not self._take_switch_gate(resource, timeout if timeout > 0 else 30.0):
-            raise RouteConflictError(
-                f"switch {resource} (role '{role}'): the command gate is held by another "
-                f"process. Waited {timeout if timeout > 0 else 30.0:g} s."
-            )
-        try:
-            with self._route_lock:
-                owners = self._other_owners(resource, conn_id)
-                if owners:
-                    return SwitchRefusal(resource=resource, owners=owners)
-                whole = self._whole_switch.get(resource)
-                if whole is not None and whole[0] != conn_id:
-                    return SwitchRefusal(resource=resource, holder=whole[2])
-                count = whole[1] if whole is not None else 0
-                # Since when the client holds the switch, not since it began waiting.
-                granted = (
-                    whole[2]
-                    if whole is not None
-                    else holder.model_copy(update={"acquired_at": datetime.now(UTC)})
-                    if holder is not None
-                    else None
+        waiting = timeout < 0
+        while True:
+            if not self._take_switch_gate(resource, timeout if timeout > 0 else 30.0):
+                raise RouteConflictError(
+                    f"switch {resource} (role '{role}'): the command gate is held by another "
+                    f"process. Waited {timeout if timeout > 0 else 30.0:g} s."
                 )
-                self._whole_switch[resource] = (conn_id, count + 1, granted)
-            return None
-        finally:
-            self._release_switch_gate(resource)
+            refusal: SwitchRefusal | None
+            try:
+                with self._route_lock:
+                    owners = self._other_claims(resource, conn_id)
+                    whole = self._whole_switch.get(resource)
+                    if owners:
+                        refusal = SwitchRefusal(resource=resource, owners=owners)
+                    elif whole is not None and not self._same_owner(whole[0], conn_id):
+                        refusal = SwitchRefusal(resource=resource, holder=whole[2])
+                    else:
+                        count = whole[1] if whole is not None else 0
+                        # Since when the client holds the switch, not since it began waiting.
+                        granted = (
+                            whole[2]
+                            if whole is not None
+                            else holder.model_copy(update={"acquired_at": datetime.now(UTC)})
+                            if holder is not None
+                            else None
+                        )
+                        self._whole_switch[resource] = (conn_id, count + 1, granted)
+                        return None
+            finally:
+                self._release_switch_gate(resource)
+            if not waiting or (abandoned is not None and abandoned()):
+                return refusal
+            time.sleep(_RETRY_SECONDS)
 
     def _release_whole_switch(self, conn_id: int, role: str) -> None:
         resource = self._switch_resource[role]
         with self._route_lock:
             whole = self._whole_switch.get(resource)
-            if whole is None or whole[0] != conn_id:
+            if whole is None or not self._same_owner(whole[0], conn_id):
                 return
             if whole[1] > 1:
                 self._whole_switch[resource] = (conn_id, whole[1] - 1, whole[2])
@@ -671,9 +720,100 @@ class InstrumentServer:
         owners = [
             holder
             for (res, _), (owner, holder) in self._channel_owners.items()
-            if res == resource and owner != conn_id
+            if res == resource and not self._same_owner(owner, conn_id)
         ]
         return sorted(owners, key=lambda holder: holder.channel)
+
+    def _other_claims(self, resource: str, conn_id: int) -> list[ResourceMeta]:
+        """Channels other clients own or have reserved on *resource*, by channel (lock held)."""
+        reserved = [
+            holder
+            for (res, _), (owner, _, holder) in self._channel_holds.items()
+            if res == resource and not self._same_owner(owner, conn_id)
+        ]
+        return sorted(
+            [*self._other_owners(resource, conn_id), *reserved], key=lambda holder: holder.channel
+        )
+
+    def _reserve_channels(
+        self,
+        conn_id: int,
+        role: str,
+        channels: list[str],
+        holder: ResourceMeta,
+        timeout: float,
+        abandoned: Callable[[], bool] | None,
+    ) -> RouteRefusal | None:
+        """Reserve channels of a served switch for a client, all or none.
+
+        Waits (a negative *timeout*: without limit) while another client has the whole switch,
+        owns one of the channels or has reserved it; nothing is held while it waits. Taking a
+        channel the client already holds never waits.
+        """
+        resource = self._switch_resource[role]
+        wanted = sorted(set(channels))
+        self._owner_of(conn_id, holder)
+        deadline = None if timeout < 0 else time.monotonic() + timeout
+        while True:
+            refusal: RouteRefusal | None = None
+            with self._route_lock:
+                whole = self._whole_switch.get(resource)
+                if whole is not None and not self._same_owner(whole[0], conn_id):
+                    refusal = RouteRefusal(kind="whole", resource=resource, holder=whole[2])
+                else:
+                    for channel in wanted:
+                        owner = self._channel_owners.get((resource, channel))
+                        hold = self._channel_holds.get((resource, channel))
+                        if owner is not None and not self._same_owner(owner[0], conn_id):
+                            other = owner[1]
+                        elif hold is not None and not self._same_owner(hold[0], conn_id):
+                            other = hold[2]
+                        else:
+                            continue
+                        refusal = RouteRefusal(
+                            kind="channel", resource=resource, channel=channel, holder=other
+                        )
+                        break
+                if refusal is None:
+                    for channel in wanted:
+                        key = (resource, channel)
+                        existing = self._channel_holds.get(key)
+                        count = existing[1] if existing is not None else 0
+                        who = (
+                            existing[2]
+                            if existing is not None
+                            else holder.model_copy(
+                                update={
+                                    "acquired_at": datetime.now(UTC),
+                                    "channel": channel,
+                                    "key": channel_key(resource, channel),
+                                }
+                            )
+                        )
+                        self._channel_holds[key] = (
+                            existing[0] if existing is not None else conn_id,
+                            count + 1,
+                            who,
+                        )
+                    return None
+            if (deadline is not None and time.monotonic() >= deadline) or (
+                abandoned is not None and abandoned()
+            ):
+                return refusal
+            time.sleep(_RETRY_SECONDS)
+
+    def _release_channels(self, conn_id: int, role: str, channels: list[str]) -> None:
+        """Give back one reservation of each of *channels* for a client."""
+        resource = self._switch_resource[role]
+        with self._route_lock:
+            for channel in set(channels):
+                hold = self._channel_holds.get((resource, channel))
+                if hold is None or not self._same_owner(hold[0], conn_id):
+                    continue
+                if hold[1] > 1:
+                    self._channel_holds[(resource, channel)] = (hold[0], hold[1] - 1, hold[2])
+                else:
+                    del self._channel_holds[(resource, channel)]
 
     def _open_all(self, conn_id: int, role: str) -> SwitchRefusal | None:
         """``open_all`` on a served switch: refused while another client owns a channel."""
@@ -693,7 +833,7 @@ class InstrumentServer:
                 for key in [
                     k
                     for k, (owner, _) in self._channel_owners.items()
-                    if k[0] == resource and owner == conn_id
+                    if k[0] == resource and self._same_owner(owner, conn_id)
                 ]:
                     del self._channel_owners[key]
             return None
@@ -706,6 +846,9 @@ class InstrumentServer:
             for resource, whole in list(self._whole_switch.items()):
                 if whole[0] == conn_id:
                     del self._whole_switch[resource]
+            for key, hold in list(self._channel_holds.items()):
+                if hold[0] == conn_id:
+                    del self._channel_holds[key]
             owned: dict[str, list[tuple[str, ResourceMeta]]] = {}
             for (resource, channel), (owner, holder) in list(self._channel_owners.items()):
                 if owner == conn_id:
@@ -817,6 +960,26 @@ class InstrumentServer:
             )
             return ("ok", None) if refusal is None else ("route_conflict", refusal)
 
+        if tag == _RESERVE_CHANNELS:
+            reserving = ReserveChannelsRequest.model_validate(msg[1])
+            if reserving.role not in self._switch_resource:
+                return ("error", f"Not a served switch: {reserving.role!r}")
+            refusal = self._reserve_channels(
+                conn_id,
+                reserving.role,
+                reserving.channels,
+                reserving.holder,
+                reserving.timeout,
+                abandoned,
+            )
+            return ("ok", None) if refusal is None else ("route_conflict", refusal)
+
+        if tag == _RELEASE_CHANNELS:
+            giving = ReleaseChannelsRequest.model_validate(msg[1])
+            if giving.role in self._switch_resource:
+                self._release_channels(conn_id, giving.role, giving.channels)
+            return ("ok", None)
+
         if tag == _OPEN_ROUTE:
             opening = OpenRouteRequest.model_validate(msg[1])
             if opening.role not in self._switch_resource:
@@ -826,9 +989,10 @@ class InstrumentServer:
 
         if tag == _RESERVE:
             reserve = ReserveRequest.model_validate(msg[1])
+            self._owner_of(conn_id, reserve.holder)
             if reserve.role in self._switch_resource:
                 return self._reply_for_whole_switch(
-                    conn_id, reserve.role, reserve.timeout, reserve.holder
+                    conn_id, reserve.role, reserve.timeout, reserve.holder, abandoned
                 )
             resource_key = self._role_to_resource.get(reserve.role)
             if resource_key is None:
@@ -906,11 +1070,16 @@ class InstrumentServer:
                 lock.release()
 
     def _reply_for_whole_switch(
-        self, conn_id: int, role: str, timeout: float, holder: ResourceMeta | None
+        self,
+        conn_id: int,
+        role: str,
+        timeout: float,
+        holder: ResourceMeta | None,
+        abandoned: Callable[[], bool] | None = None,
     ) -> tuple[str, Any]:
         """The reply to a whole-switch ``_RESERVE`` of a served switch."""
         try:
-            refusal = self._take_whole_switch(conn_id, role, timeout, holder)
+            refusal = self._take_whole_switch(conn_id, role, timeout, holder, abandoned)
         except RouteConflictError as exc:
             return ("error", f"RouteConflictError: {exc}")
         return ("ok", None) if refusal is None else ("switch_refused", refusal)
@@ -1100,6 +1269,56 @@ class RemoteInstrumentProxy:
         if status == "error":
             raise RuntimeError(result)
         return result if status == "route_conflict" else None
+
+    def reserve_channels(
+        self, channels: list[str], holder: ResourceMeta, timeout: float = -1
+    ) -> None:
+        """Reserve *channels* of this served switch for this client, waiting for other clients.
+
+        *timeout* is seconds, or ``-1`` to wait without limit.
+
+        Raises:
+            RouteConflictError: A bounded *timeout* ran out; the text names what blocked it.
+        """
+        conn = object.__getattribute__(self, "_conn")
+        role = object.__getattribute__(self, "_role")
+        try:
+            conn.send(
+                (
+                    _RESERVE_CHANNELS,
+                    ReserveChannelsRequest(
+                        role=role, channels=channels, holder=holder, timeout=timeout
+                    ),
+                )
+            )
+            status, result = conn.recv()
+        except BaseException:
+            # Interrupted while waiting (the operator's Stop): see :meth:`reserve`.
+            try:
+                conn.close()
+            except OSError:
+                pass
+            raise
+        if status == "error":
+            raise RuntimeError(result)
+        if status == "route_conflict":
+            what = (
+                f"switch {result.resource} is in use as a whole by "
+                f"{'another process' if result.holder is None else describe_holder(result.holder)}"
+                if result.kind == "whole"
+                else f"channel {result.channel} on switch {result.resource} is held by "
+                f"{'another process' if result.holder is None else describe_holder(result.holder)}"
+            )
+            raise RouteConflictError(
+                f"cannot reserve switch {result.resource} (role '{role}'): {what}"
+            )
+
+    def release_channels(self, channels: list[str]) -> None:
+        """Give back one reservation of each of *channels* of this served switch."""
+        conn = object.__getattribute__(self, "_conn")
+        role = object.__getattribute__(self, "_role")
+        conn.send((_RELEASE_CHANNELS, ReleaseChannelsRequest(role=role, channels=channels)))
+        conn.recv()
 
     def open_route(self, channels: list[str], timeout: float) -> None:
         """Open *channels* of this served switch, releasing this client's ownership."""

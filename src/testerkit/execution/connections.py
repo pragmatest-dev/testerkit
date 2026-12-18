@@ -460,6 +460,22 @@ def resolve_test_connections(
     return connections, conn_to_char
 
 
+def marked_connections(
+    conn_marker: pytest.Mark, fixture_cfg: FixtureDefinition | None
+) -> list[FixtureConnection]:
+    """The fixture connections a ``testerkit_connections`` marker names, in listed order.
+
+    The names, or the instrument channels, resolved against the fixture alone: no
+    characteristic narrows them. Raises :class:`ConnectionResolutionError` for a name the
+    fixture does not have.
+    """
+    names, instrument_channels = _resolve_connections_payload(conn_marker)
+    if names is not None:
+        return _named_connections(names, fixture_cfg, None)
+    assert instrument_channels is not None
+    return _channel_selectors(instrument_channels, fixture_cfg, None)
+
+
 def _connections_to_char_map(
     connections: list[FixtureConnection],
     per_char_pins: dict[str, list[str]],

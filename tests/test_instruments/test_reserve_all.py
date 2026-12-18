@@ -1,0 +1,362 @@
+"""What a test reserves before it starts: instruments, whole switches and switch channels,
+in one fixed order, waiting for other sites without limit (owner ruling 2026-12-18).
+
+Both protection paths are covered: the file-lock path (separate processes on one machine,
+here two pools with their own session ids) and the served path (one ``InstrumentServer`` and a
+``RemoteInstrumentProxy`` per role). Nothing here moves ``TESTERKIT_HOME`` off a temp dir.
+"""
+
+from __future__ import annotations
+
+import multiprocessing
+import os
+import threading
+from collections.abc import Callable, Iterator
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+from uuid import UUID, uuid4
+
+import pytest
+
+from testerkit.instruments.locks import ResourceInUse, ResourceMeta
+from testerkit.instruments.pool import InstrumentPool
+from testerkit.instruments.route_manager import RouteConflictError, RouteManager
+from testerkit.instruments.server import InstrumentServer, RemoteInstrumentProxy
+from testerkit.models.instrument import InstrumentRecord
+from testerkit.models.test_config import FixtureConnection, SwitchRoute
+from tests.polling import wait_until
+
+
+class _Switch:
+    def __init__(self) -> None:
+        self.calls: list[tuple[Any, ...]] = []
+
+    def close_channels(self, channels: list[str]) -> None:
+        self.calls.append(("close", list(channels)))
+
+    def open_channels(self, channels: list[str]) -> None:
+        self.calls.append(("open", list(channels)))
+
+    def open_all(self) -> None:
+        self.calls.append(("open_all",))
+
+
+@pytest.fixture(autouse=True)
+def _locks_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TESTERKIT_HOME", str(tmp_path / "home"))
+
+
+def _pool(session: UUID | None = None, **resources: str) -> InstrumentPool:
+    """A pool with one real (file-locked) record per role; roles named ``mux*`` are switches."""
+    pool = InstrumentPool(session_id=session or uuid4(), event_log=None, channel_store=None)
+    for role, resource in resources.items():
+        pool._records[role] = InstrumentRecord(role=role, resource_name=resource, mocked=False)
+        if role.startswith("mux"):
+            pool._switch_roles[role] = resource
+    return pool
+
+
+def _finishes(work: Callable[[], object], within: float = 2.0) -> bool:
+    """True when *work* returns within *within* seconds (it never waits for anyone)."""
+    done = threading.Event()
+
+    def run() -> None:
+        work()
+        done.set()
+
+    thread = threading.Thread(target=run, daemon=True)
+    thread.start()
+    return done.wait(within)
+
+
+def _waits_until(work: Callable[[], object], release: Callable[[], None]) -> None:
+    """*work* does not finish while it is blocked, and finishes once *release* has run."""
+    done = threading.Event()
+
+    def run() -> None:
+        work()
+        done.set()
+
+    thread = threading.Thread(target=run, daemon=True)
+    thread.start()
+    assert not done.wait(0.4), "it did not wait"
+    release()
+    assert done.wait(5.0), "it kept waiting after the other holder let go"
+
+
+def _hold_in_child(
+    tmp_path: Path, resource: str, *, channels: tuple[str, ...] = (), whole: bool = False
+) -> Callable[[], None]:
+    """Another process reserves what it is told and holds it until the returned function runs.
+
+    A reservation is another site's only when another process holds it, so the file-lock path
+    needs a real second process.
+    """
+    ready, release = tmp_path / f"ready_{uuid4().hex}", tmp_path / f"release_{uuid4().hex}"
+    child = multiprocessing.get_context("spawn").Process(
+        target=_hold_child, args=(resource, channels, whole, str(ready), str(release))
+    )
+    child.start()
+    wait_until(ready.exists, timeout=30.0, what="the other process to hold its reservation")
+
+    def let_go() -> None:
+        release.write_text("x")
+        child.join(30)
+
+    return let_go
+
+
+def _hold_child(
+    resource: str, channels: tuple[str, ...], whole: bool, ready: str, release: str
+) -> None:
+    pool = _pool(mux=resource)
+    held = pool.reserve_all(
+        set(), switches={"mux"} if whole else (), channels={("mux", ch) for ch in channels}
+    )
+    Path(ready).write_text("x")
+    wait_until(Path(release).exists, timeout=60.0, what="the release")
+    pool.release_all(held)
+
+
+class TestOneOrder:
+    def test_instruments_by_resource_then_switches_whole_before_channels(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        pool = _pool(psu="ZZZ::1", dmm="AAA::1", mux1="M1", mux2="M2", mux3="M2")
+        taken: list[tuple[str, ...]] = []
+        monkeypatch.setattr(
+            pool,
+            "reserve",
+            lambda role, timeout=0, **kw: taken.append(("role", role, str(timeout))),
+        )
+        monkeypatch.setattr(
+            pool,
+            "reserve_channels",
+            lambda role, chans, timeout=-1: taken.append(("channels", role, *sorted(chans))),
+        )
+        held = pool.reserve_all(
+            {"psu", "dmm"},
+            switches={"mux1"},
+            channels={("mux1", "5"), ("mux2", "3"), ("mux3", "1"), ("mux2", "1")},
+        )
+        # mux1 is taken whole, so its channel 5 is not taken again; mux2 and mux3 are one
+        # switch (one resource) named by two roles, and its channels are taken once, sorted.
+        assert taken == [
+            ("role", "dmm", "-1"),
+            ("role", "psu", "-1"),
+            ("role", "mux1", "-1"),
+            ("channels", "mux2", "1", "3"),
+        ]
+        assert held.taken[-1] == ("mux2", ("1", "3"))
+
+    def test_everything_is_released_when_a_later_take_fails(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        pool = _pool(dmm="AAA::1", psu="ZZZ::1")
+        contender = _pool(dmm="AAA::1", psu="ZZZ::1")
+        contender.reserve("psu", 0)
+        real = pool.reserve
+
+        def reserve(role: str, timeout: float = 0, **kw: Any) -> None:
+            return real(role, 0 if role == "psu" else timeout, **kw)  # psu is busy: refuse
+
+        monkeypatch.setattr(pool, "reserve", reserve)
+        with pytest.raises(ResourceInUse):
+            pool.reserve_all({"dmm", "psu"})
+        assert not pool.holds_reservation("dmm")
+        contender.reserve("dmm", 0)  # dmm was given back
+
+
+class TestFileLockPath:
+    def test_retaking_something_held_never_waits(self) -> None:
+        pool = _pool(dmm="AAA::1", mux="M1")
+        pool.reserve_all({"dmm"}, channels={("mux", "1")})
+        assert _finishes(lambda: pool.reserve_all({"dmm"}, channels={("mux", "1")}))
+
+    def test_two_roles_of_one_switch_never_refuse_each_other(self) -> None:
+        pool = _pool(mux_a="M1", mux_b="M1")
+        assert _finishes(lambda: pool.reserve_all(set(), switches={"mux_a", "mux_b"}))
+        assert _finishes(lambda: pool.reserve_all(set(), channels={("mux_a", "1")}))
+
+    def test_a_whole_switch_waits_for_another_sites_channel_then_runs(self, tmp_path: Path) -> None:
+        resource = f"FAKE::{uuid4().hex}::INSTR"
+        let_go = _hold_in_child(tmp_path, resource, channels=("7",))
+        whole = _pool(mux=resource)
+        _waits_until(lambda: whole.reserve_all(set(), switches={"mux"}), let_go)
+        assert whole.holds_reservation("mux")
+
+    def test_channels_wait_for_another_sites_whole_switch(self, tmp_path: Path) -> None:
+        resource = f"FAKE::{uuid4().hex}::INSTR"
+        let_go = _hold_in_child(tmp_path, resource, whole=True)
+        routed = _pool(mux=resource)
+        _waits_until(lambda: routed.reserve_all(set(), channels={("mux", "7")}), let_go)
+
+    def test_routes_that_do_not_overlap_are_held_side_by_side(self, tmp_path: Path) -> None:
+        resource = f"FAKE::{uuid4().hex}::INSTR"
+        let_go = _hold_in_child(tmp_path, resource, channels=("101",))
+        right = _pool(mux=resource)
+        try:
+            assert _finishes(lambda: right.reserve_all(set(), channels={("mux", "102")}))
+        finally:
+            let_go()
+
+    def test_overlapping_channels_wait_for_the_other_holder(self, tmp_path: Path) -> None:
+        resource = f"FAKE::{uuid4().hex}::INSTR"
+        let_go = _hold_in_child(tmp_path, resource, channels=("101", "102"))
+        right = _pool(mux=resource)
+        _waits_until(
+            lambda: right.reserve_all(set(), channels={("mux", "102"), ("mux", "103")}), let_go
+        )
+
+    def test_a_route_finds_its_instrument_and_channels_already_reserved(self) -> None:
+        pool = _pool(dmm="AAA::1", mux="M1")
+        switch = _Switch()
+        manager = RouteManager(
+            connections={
+                "vout": FixtureConnection(
+                    name="vout",
+                    instrument_role="dmm",
+                    instrument_channel="1",
+                    uut_pin="TP1",
+                    route=SwitchRoute(switch_role="mux", channels=["101"]),
+                )
+            },
+            instruments={"dmm": object(), "mux": switch},
+            session_id=pool.session_id,
+            pool=pool,
+            switch_resource_names={"mux": "M1"},
+            lock_timeout=0.3,
+        )
+        pool.reserve_all({"dmm"}, channels={("mux", "101")})
+        # Another site would wait on the reservation; this one closes at once.
+        assert _finishes(lambda: manager.activate("vout"), within=0.25)
+        manager.deactivate_all()
+        assert switch.calls == [("close", ["101"]), ("open", ["101"])]
+
+    def test_a_script_closing_a_channel_another_site_reserved_still_waits_then_errors(
+        self, tmp_path: Path
+    ) -> None:
+        resource = f"FAKE::{uuid4().hex}::INSTR"
+        let_go = _hold_in_child(tmp_path, resource, channels=("101",))
+        script = _pool(dmm="AAA::1", mux=resource)
+        manager = RouteManager(
+            connections={
+                "vout": FixtureConnection(
+                    name="vout",
+                    instrument_role="dmm",
+                    instrument_channel="1",
+                    uut_pin="TP1",
+                    route=SwitchRoute(switch_role="mux", channels=["101"]),
+                )
+            },
+            instruments={"dmm": object(), "mux": _Switch()},
+            session_id=script.session_id,
+            pool=script,
+            switch_resource_names={"mux": resource},
+            lock_timeout=0.3,
+        )
+        try:
+            with pytest.raises(RouteConflictError, match="Waited 0.3 s"):
+                manager.activate("vout")
+        finally:
+            let_go()
+
+
+def _holder(session: UUID, pid: int | None = None) -> ResourceMeta:
+    return ResourceMeta(
+        pid=os.getpid() if pid is None else pid,
+        session_id=session,
+        station_definition="bench",
+        role="mux",
+        acquired_at=datetime.now(UTC),
+    )
+
+
+@pytest.fixture
+def served() -> Iterator[InstrumentServer]:
+    server = InstrumentServer(
+        {"mux_a": _Switch(), "mux_b": _Switch(), "dmm": object()},
+        resources={"mux_a": "M1", "mux_b": "M1", "dmm": "AAA::1"},
+        concurrent_roles={"mux_a", "mux_b"},
+    )
+    server.start()
+    yield server
+    server.stop(force=True)
+
+
+def _proxy(server: InstrumentServer, role: str) -> RemoteInstrumentProxy:
+    assert server.address is not None
+    return RemoteInstrumentProxy(server.address, role)
+
+
+class TestServedPath:
+    def test_two_roles_of_one_switch_in_one_session_never_refuse_each_other(
+        self, served: InstrumentServer
+    ) -> None:
+        session = uuid4()
+        first, second = _proxy(served, "mux_a"), _proxy(served, "mux_b")
+        first.reserve(-1, holder=_holder(session))
+        assert _finishes(lambda: second.reserve(-1, holder=_holder(session)))
+        stranger = _proxy(served, "mux_a")
+        with pytest.raises(RouteConflictError):
+            stranger.reserve(0, holder=_holder(uuid4()))
+        # Channels reserved through one role are closed through the other.
+        first.reserve_channels(["1"], _holder(session), -1)
+        assert second.close_route(["1"], _holder(session), 0.2) is None
+        assert stranger.close_route(["1"], _holder(uuid4()), 0.1) is not None
+
+    def test_a_whole_switch_waits_for_another_clients_channel_then_runs(
+        self, served: InstrumentServer
+    ) -> None:
+        owner, whole = _proxy(served, "mux_a"), _proxy(served, "mux_a")
+        owner.reserve_channels(["7"], _holder(uuid4()), -1)
+        _waits_until(
+            lambda: whole.reserve(-1, holder=_holder(uuid4())),
+            lambda: owner.release_channels(["7"]),
+        )
+
+    def test_channels_wait_for_another_clients_whole_switch(self, served: InstrumentServer) -> None:
+        whole, routed = _proxy(served, "mux_a"), _proxy(served, "mux_a")
+        whole.reserve(-1, holder=_holder(uuid4()))
+        _waits_until(
+            lambda: routed.reserve_channels(["7"], _holder(uuid4()), -1),
+            lambda: whole.release_reservation(),
+        )
+
+    def test_routes_that_do_not_overlap_are_held_side_by_side(
+        self, served: InstrumentServer
+    ) -> None:
+        left, right = _proxy(served, "mux_a"), _proxy(served, "mux_a")
+        left.reserve_channels(["101"], _holder(uuid4()), -1)
+        assert _finishes(lambda: right.reserve_channels(["102"], _holder(uuid4()), -1))
+
+    def test_overlapping_channels_wait_for_the_other_holder(self, served: InstrumentServer) -> None:
+        left, right = _proxy(served, "mux_a"), _proxy(served, "mux_a")
+        left.reserve_channels(["101", "102"], _holder(uuid4()), -1)
+        _waits_until(
+            lambda: right.reserve_channels(["102", "103"], _holder(uuid4()), -1),
+            lambda: left.release_channels(["101", "102"]),
+        )
+
+    def test_a_departing_client_gives_its_reservations_back(self, served: InstrumentServer) -> None:
+        gone, waiting = _proxy(served, "mux_a"), _proxy(served, "mux_a")
+        gone.reserve_channels(["7"], _holder(uuid4()), -1)
+        _waits_until(
+            lambda: waiting.reserve(-1, holder=_holder(uuid4())),
+            lambda: gone.disconnect(),
+        )
+
+    def test_a_pool_reserves_a_served_switchs_channels(self, served: InstrumentServer) -> None:
+        pool = InstrumentPool(session_id=uuid4(), event_log=None, channel_store=None)
+        proxy = _proxy(served, "mux_a")
+        pool._records["mux_a"] = InstrumentRecord(role="mux_a", resource_name="M1")
+        pool._remote_proxies["mux_a"] = proxy
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setenv("_TESTERKIT_INSTRUMENT_SERVER", "127.0.0.1:1")
+            patch.setenv("_TESTERKIT_SHARED_ROLES", "mux_a")
+            held = pool.reserve_all(set(), channels={("mux_a", "5")})
+            rival = _proxy(served, "mux_a")
+            assert rival.close_route(["5"], _holder(uuid4()), 0.1) is not None
+            pool.release_all(held)
+            assert rival.close_route(["5"], _holder(uuid4()), 0.1) is None

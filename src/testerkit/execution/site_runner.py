@@ -933,6 +933,7 @@ def run_multi_site_session(
     from testerkit.execution.uut_provider import CLIUUTProvider
     from testerkit.pytest_plugin import _mocks_active
     from testerkit.pytest_plugin.helpers import find_fixture_file
+    from testerkit.pytest_plugin.reservation import refuse_unnamed_access
     from testerkit.pytest_plugin.run_instruments import run_roles
     from testerkit.store import load_fixture, load_project_config
 
@@ -949,6 +950,9 @@ def run_multi_site_session(
     # Every shared role is served; only those the selected tests take or their steps name are
     # connected and checked before the sites start (Y218 (43)(d), (64)).
     shared_roles = detect_shared_instruments(sites)
+    # Before anything starts: a test that reaches instruments by name at run time cannot reserve
+    # what the other sites share.
+    refuse_unnamed_access(session, shared_roles)
     up_front_roles = shared_roles & run_roles(session, station_instruments.keys(), fixture_config)
 
     uut_serial = session.config.getoption("--uut-serial")

@@ -348,7 +348,19 @@ A `sites:` list with one entry is not treated as multi-site: the run stays singl
 
 When multiple sites reference the same instrument role (e.g. both sites' `dmm` connections point at the bench's single DMM), TesterKit treats it as a **shared** instrument. A real instrument connects once and is shared across the parallel site workers; each one calls it as if it owned it. (Under `--mock-instruments`, each worker gets its own mock.)
 
-Reservation is per **resource** (the VISA address, COM port, or other connection identifier). A step reserves the instruments it uses for its whole run. When another site holds one, the step waits, with no time limit, until that site releases it or you stop the run; it then proceeds. Two roles of one station that name the same resource share one reservation, so a step using both never waits on itself. A step that needs several instruments reserves them in the order of their resources, not their role names, so two sites that need the same pair never wait on each other. Roles on separate resources run at the same time. A step that cannot get its instrument is recorded as an error, "resource unavailable", and the run does not read as passed.
+Reservation is per **resource** (the VISA address, COM port, or other connection identifier). A test reserves what it takes before its setup fixtures run and releases it after its teardown has finished, so a fixture's teardown can still use the instrument. What a test takes:
+
+- **A role argument** (`def test_x(dmm)`) is that instrument. A switch role is the whole switch.
+- **`pins`, `routes` and `fixture_manager`** are every instrument and every switch channel of the test's own site, never the rest of the switch.
+- **`connections`** the test names with a `testerkit_connections` marker are those connections' instruments and channels.
+
+A fixture the test uses counts as the test taking what that fixture takes.
+
+When another site holds something the test takes, the test waits, with no time limit, until that site releases it or you stop the run; nothing waits while the test is running. Two roles of one station that name the same resource share one reservation, so a test using both never waits on itself, and taking what you already hold never waits. A test that takes several instruments reserves them in one fixed order: instruments by resource, then switches by address, with a switch's channels sorted, not by role name. Two sites that need the same things can never each hold what the other waits for. Roles on separate resources run at the same time. A test that cannot get what it takes is recorded as an error, "resource unavailable", and the run does not read as passed.
+
+Because a test reserves only what it names, **a run whose sites share an instrument refuses a test that takes `instrument` or `instruments`**: they reach any instrument by name while the test runs, so nothing can be reserved in advance. The run stops before any site starts, and the message lists every such test, the shared roles and the fix: take the instruments you use by name (`def test_x(dmm, psu)`). The same goes for `request.getfixturevalue("dmm")` on a shared role the test did not take: it fails at once with the same advice. A run with one site shares nothing and is unaffected.
+
+A fixture with module or session scope that uses a shared instrument sits outside this rule: it is set up and torn down when no test holds the instrument, so another site's test may be using it then.
 
 ### Switched routing
 
@@ -366,19 +378,19 @@ connections:
       settling_ms: 10
 ```
 
-A route activates on demand. The first time a test touches that connection's instrument (through `pins[...]` or inside a `connections` iteration), TesterKit reserves the routed instrument for the step, closes the listed channels, waits `settling_ms`, then lets the call through. It opens the route's channels at the end of the test. The switch is your driver: it implements `close_channels(channels)`, `open_channels(channels)` and `open_all()`, and TesterKit calls those.
+A route closes on first use. The test reserved the routed instrument and the route's channels before it started, so when it first touches that connection's instrument (through `pins[...]`, `routes.for_pin(...)` or inside a `connections` iteration), TesterKit closes the listed channels without waiting for anyone, waits `settling_ms`, then lets the call through. It opens the route's channels at the end of the test. The switch is your driver: it implements `close_channels(channels)`, `open_channels(channels)` and `open_all()`, and TesterKit calls those.
 
 #### What protects a switch
 
 Closing a relay can connect a supply to a load, so a closed route is owned:
 
-- **Per channel, across processes.** The process that closes a channel owns it. Roles on two stations that name the same physical matrix (the same VISA address or port) share that ownership, so they collide as they should.
-- **A conflicting route waits, then fails.** A route whose channel another process owns waits 30 seconds (not configurable) and then fails with an error naming the owner: its pid, station, site, connection and the time it took the channel.
-- **Whole-switch use.** A step that takes a (non-mocked) switch role as a pytest fixture holds the whole switch for the step, and other processes' routes on that switch wait. The step fails if another process already owns a channel. `open_all` on the switch is refused while another process owns channels; the error lists each channel and its owner. Your own routes need no `open_all`: they open at the end of the test.
+- **Per channel, across processes.** A test reserves the channels of its routes before it starts, and the process that closes a channel owns it. Roles on two stations that name the same physical matrix (the same VISA address or port) share that ownership, so they collide as they should. Routes that do not share a channel run side by side.
+- **A conflicting test waits before it starts.** A test whose channel another process has reserved waits, with no time limit, until that process releases it. It never waits partway through the test.
+- **Whole-switch use.** A test that takes a (non-mocked) switch role as an argument holds the whole switch for the test. It waits, with no time limit, while another process has a channel reserved or closed, and other processes' routes on that switch wait for it. `open_all` on the switch is refused while another process owns channels; the error lists each channel and its owner. Your own routes need no `open_all`: they open at the end of the test.
 - **Teardown opens only your own routes**, by channel. It never calls `open_all`.
 - **After a crash**, the dead process's closed channels stay recorded as orphaned. The next route that wants such a channel opens it before closing, and a new session whose selected tests take that switch opens every orphaned channel on it before step 1.
 - **A failed open leaves the channels orphaned.** If opening a route fails, its channels are recorded as orphaned and the next user of the switch opens them first.
-- **The routed instrument is reserved** for the step too, so no other step uses it while the route is closed.
+- **The routed instrument is reserved** for the test too, so no other test uses it while the route is closed.
 - **A switch shared across sites is protected by the process that serves it.** The same rules apply. A departed site's channels are opened at once and logged, a failed open is retried at the next route on the switch, and a stopping run opens everything still closed.
 - **A mocked switch, or one with no `resource_name`, is not protected.**
 

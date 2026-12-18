@@ -50,6 +50,7 @@ from testerkit.pytest_plugin.markers import (
     extract_characteristic_marker_ids,
     mock_entries,
 )
+from testerkit.pytest_plugin.reservation import RESERVATION_FAILURE
 
 # Stash key for chaining ``Context._prev`` across parametrize cases of
 # the same ``(parent_node, method)``. Lives at module level so the
@@ -124,6 +125,19 @@ def _reseat_current_run_scope(_run_scope: RunScope) -> None:
     test keeps ``get_current_run_scope()`` correct regardless.
     """
     set_current_run_scope(_run_scope)
+
+
+@pytest.fixture(autouse=True)
+def _testerkit_reservation_failed(request: pytest.FixtureRequest) -> None:
+    """Raise a reservation that failed before the run was open (the first test's).
+
+    The test reserves before its setup fixtures run, but the run its step is recorded on opens
+    with them, so the failure waits here: the first function-scoped fixture, after the run's.
+    """
+    failure = request.node.stash.get(RESERVATION_FAILURE, None)
+    if failure is not None:
+        del request.node.stash[RESERVATION_FAILURE]
+        raise failure
 
 
 @pytest.fixture(autouse=True)
@@ -384,4 +398,5 @@ __all__ = [
     "_testerkit_resolve_connections",
     "_reseat_current_run_scope",
     "_route_cleanup",
+    "_testerkit_reservation_failed",
 ]

@@ -45,6 +45,7 @@ from testerkit.instruments.switch import (
     channel_key,
     drop_key,
     gate_key,
+    other_reservation_of,
     other_whole_switch_holders,
 )
 from testerkit.models.test_config import FixtureConnection, SwitchRoute
@@ -185,7 +186,10 @@ class RouteManager:
 
         Reserves the routed instrument for the step, takes the route's channel
         keys under the switch's command gate, closes the channels, and waits for
-        settling. No-op if the route is already active.
+        settling. No-op if the route is already active. A pytest test reserved the
+        instrument and the channels before it started, so there is nothing to wait for:
+        the reservation is re-entered and the keys are free. Used without that
+        reservation (a script), it waits up to ``lock_timeout`` for a busy channel.
 
         Raises:
             KeyError: If connection not found or has no route.
@@ -472,6 +476,12 @@ class RouteManager:
                     blocked = ("", whole[0])
                 else:
                     self._open_orphans(route.switch_role, resource, switch, only=set(channels))
+                    # A channel another process reserved for its test is not ours to close.
+                    for channel in channels:
+                        reserved = other_reservation_of(resource, channel)
+                        if reserved is not None:
+                            blocked = (channel, reserved)
+                            break
                 for channel in channels if blocked is None else []:
                     key = channel_key(resource, channel)
                     try:

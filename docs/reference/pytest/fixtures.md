@@ -145,7 +145,7 @@ In most tests you take **role names directly** as fixtures (`def test_x(dmm, psu
 
 ### `instrument` — function
 
-Returns a callable accessor: `instrument("dmm")` returns the driver for that role. A role not yet connected connects (and is identity-checked) on this call. Inside a sequence step that sets `roles:`, the call follows the re-pointing (see [Per-role auto-fixtures](#per-role-auto-fixtures)). A role the station does not have raises `KeyError` listing the available roles.
+Returns a callable accessor: `instrument("dmm")` returns the driver for that role. A role not yet connected connects (and is identity-checked) on this call. Inside a sequence step that sets `roles:`, the call follows the re-pointing (see [Per-role auto-fixtures](#per-role-auto-fixtures)). A role the station does not have raises `KeyError` listing the available roles. In a multi-site run whose sites share an instrument, a test that takes `instrument` (or `instruments`) is refused before any site starts: take the roles you use by name instead. See [Sharing one instrument across sites](../../how-to/execution/multi-uut-testing.md#sharing-one-instrument-across-sites).
 
 ```python
 def test_one(instrument):

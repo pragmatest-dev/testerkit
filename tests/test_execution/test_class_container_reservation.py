@@ -27,10 +27,10 @@ import pytest
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.execution import _state
 from testerkit.execution.run_scope import RunScope
-from testerkit.instruments.locks import ResourceInUse
+from testerkit.instruments.locks import ReservationError, ResourceInUse
 from testerkit.instruments.pool import InstrumentPool
 from testerkit.models.instrument import InstrumentRecord
-from testerkit.pytest_plugin import hooks
+from testerkit.pytest_plugin import hooks, reservation
 
 
 @pytest.mark.usefixtures("dmm")
@@ -64,8 +64,13 @@ def _isolate(tmp_path, monkeypatch):
     # The container helper resolves outer-dim sweep values off the item stash;
     # these tests carry no sweeps, so short-circuit to "unswept".
     monkeypatch.setattr(hooks, "_outer_values_for", lambda item: ())
+    # No station or fixture file: a test takes only the roles in its closure.
+    monkeypatch.setattr(
+        reservation, "_wiring", lambda config: reservation._Wiring(None, {}, frozenset())
+    )
     yield
     _state.set_instrument_pool(None)
+    _state.set_current_run_scope(None)
     _state.set_registered_instrument_roles(frozenset())
 
 
@@ -79,9 +84,19 @@ def _item(cls, *takes: str) -> Any:
         getparent=lambda _kind: SimpleNamespace(nodeid=f"tests/test_x.py::{cls.__name__}"),
         fixturenames=list(takes),
         stash=pytest.Stash(),
+        config=SimpleNamespace(stash=pytest.Stash()),
+        get_closest_marker=lambda _name: None,
+        iter_markers=lambda _name: iter(()),
     )
     item.session = SimpleNamespace(items=[item])
     return item
+
+
+def _begin(logger: RunScope, item: Any) -> None:
+    """What a test goes through before its call: reserve, then its container opens."""
+    _state.set_current_run_scope(logger)
+    hooks._reserve_before_setup(item)
+    hooks._ensure_class_container(logger, item)
 
 
 class TestClassScopedRoleDetection:
@@ -127,7 +142,7 @@ class TestContainerHold:
         contender = self._contender()
 
         # Method A enters → container opens → dmm reserved for the sequence.
-        hooks._ensure_class_container(logger, _item(_ClassHoldsDmm))
+        _begin(logger, _item(_ClassHoldsDmm))
         with pytest.raises(ResourceInUse):
             contender.reserve("dmm", timeout=0)
 
@@ -139,7 +154,7 @@ class TestContainerHold:
             contender.reserve("dmm", timeout=0)
 
         # Method B of the SAME class → container stays open, still held.
-        hooks._ensure_class_container(logger, _item(_ClassHoldsDmm))
+        _begin(logger, _item(_ClassHoldsDmm))
         with pytest.raises(ResourceInUse):
             contender.reserve("dmm", timeout=0)
 
@@ -152,13 +167,13 @@ class TestContainerHold:
         logger, _ = self._setup_pool()
         contender = self._contender()
 
-        hooks._ensure_class_container(logger, _item(_ClassHoldsDmm))
+        _begin(logger, _item(_ClassHoldsDmm))
         with pytest.raises(ResourceInUse):
             contender.reserve("dmm", timeout=0)
 
         # A different class with no dmm fixture → prior container closes and
         # releases before the new one opens.
-        hooks._ensure_class_container(logger, _item(_ClassHoldsNothing))
+        _begin(logger, _item(_ClassHoldsNothing))
         contender.reserve("dmm", timeout=0)
         contender.release_reservation("dmm")
 
@@ -169,7 +184,7 @@ class TestContainerHold:
         contender = self._contender()
 
         # Class declares no instrument at class scope → container takes no lock.
-        hooks._ensure_class_container(logger, _item(_ClassHoldsNothing))
+        _begin(logger, _item(_ClassHoldsNothing))
         contender.reserve("dmm", timeout=0)
         contender.release_reservation("dmm")
 
@@ -192,12 +207,12 @@ class TestOneOrderForTheWholeClass:
         _state.set_instrument_pool(pool)
         for item in items:
             item.session.items = list(items)
-        hooks._ensure_class_container(logger, items[0])
+        _begin(logger, items[0])
         return logger, pool
 
     @staticmethod
     def _held(logger: RunScope) -> list[str]:
-        return getattr(logger, hooks._OPEN_CLASS_ATTR)[0]["reserved_roles"]
+        return getattr(logger, hooks._OPEN_CLASS_ATTR)[0]["held"].roles
 
     def test_the_tests_roles_are_taken_with_the_class_in_resource_order(self):
         class Holds(_ClassHoldsDmm):
@@ -290,7 +305,6 @@ class TestRefusedClassReservation:
     method's "resource unavailable" step record lands under the class path."""
 
     def test_refusal_opens_the_container_and_holds_nothing(self, monkeypatch):
-        monkeypatch.setattr(hooks, "_WAIT_WITHOUT_LIMIT", 0)  # refuse instead of waiting
         logger = RunScope(uut_serial="SN1", station_definition="st1")
         _state.set_registered_instrument_roles(frozenset({"dmm"}))
         pool = InstrumentPool(
@@ -302,12 +316,19 @@ class TestRefusedClassReservation:
         other._records["dmm"] = _real_record()
         other.reserve("dmm", timeout=0)
 
-        with pytest.raises(ResourceInUse):
-            hooks._ensure_class_container(logger, _item(_ClassHoldsDmm))
+        def refuse(role, timeout=0, **kw):
+            raise ResourceInUse("GPIB::16::INSTR")  # what a bounded wait would end in
+
+        monkeypatch.setattr(pool, "reserve", refuse)
+        item = _item(_ClassHoldsDmm)
+        _state.set_current_run_scope(logger)
+        with pytest.raises(ReservationError, match="resource unavailable"):
+            hooks._reserve_before_setup(item)
+        hooks._ensure_class_container(logger, item)
 
         stack = getattr(logger, hooks._OPEN_CLASS_ATTR)
         assert [state["name"] for state in stack] == ["_ClassHoldsDmm"]
-        assert stack[0]["reserved_roles"] == []
+        assert not stack[0]["held"]
         assert [s.step_path for s in logger.test_run.steps] == ["_ClassHoldsDmm"]
         assert not pool.holds_reservation("dmm")
         hooks._close_open_class_container(logger)

@@ -63,6 +63,7 @@ from testerkit.pytest_plugin.autouse import (
     _testerkit_apply_mocks,  # noqa: F401
     _testerkit_push_limits,  # noqa: F401
     _testerkit_push_params,  # noqa: F401
+    _testerkit_reservation_failed,  # noqa: F401
     _testerkit_resolve_connections,  # noqa: F401
 )
 from testerkit.pytest_plugin.helpers import (
@@ -122,6 +123,7 @@ from testerkit.pytest_plugin.hooks import (
     pytest_runtest_call,
     pytest_runtest_makereport,
     pytest_runtest_setup,
+    pytest_runtest_teardown,
     pytest_runtestloop,
     pytest_sessionfinish,
     pytest_sessionstart,
@@ -158,6 +160,7 @@ __all__ = [
     "pytest_runtest_call",
     "pytest_runtest_makereport",
     "pytest_runtest_setup",
+    "pytest_runtest_teardown",
     "pytest_runtestloop",
     "pytest_sessionfinish",
     "pytest_sessionstart",
@@ -719,7 +722,9 @@ def _route_manager(
         yield None
         return
 
-    session_id = _run_scope._session_id if _run_scope else None
+    # The pool's own session: the channels a test reserved and the routes that close them must
+    # name one holder, or a route would wait on its own test.
+    session_id = pool.session_id
     event_log = _run_scope.event_log if _run_scope else None
     station_definition = _run_scope.test_run.station_definition or "" if _run_scope else ""
 
