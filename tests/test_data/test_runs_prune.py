@@ -256,7 +256,7 @@ def test_cli_prints_what_it_kept_and_names_unreadable_runs(data: Path) -> None:
     assert result.exit_code == 0, result.output
     assert f"Kept 1 run(s) older than 30d: {KEPT_WAITING}." in result.output
     assert f"Kept 1 run(s) older than 30d: {KEPT_CLIENT}." in result.output
-    assert "Files were not pruned: 1 run file(s) cannot be read" in result.output
+    assert "Files and channels were not pruned: 1 run file(s) cannot be read" in result.output
     assert str(damaged) in result.output
     assert waiting.exists() and client.exists() and orphan.exists()
 

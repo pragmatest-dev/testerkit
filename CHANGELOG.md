@@ -48,6 +48,12 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Fixed
 
+- `testerkit data prune --store channels` (and `all`) no longer deletes channel data that stored
+  runs use: it reads the channel links from the run files in both run folders instead of asking
+  the runs index, which is empty while it builds and has no row for a run it refused, and it
+  matches channel names with spaces or other quoted characters. Like files pruning, it deletes
+  nothing and names the file when a run file cannot be read. Files and channels pruning share one
+  read of the run files.
 - `testerkit data prune` now tells the events and runs indexes what it removed even when a later
   deletion fails, and every prune also drops index rows for files that are no longer on disk, so a
   prune that was killed is repaired by the next one. Sessions that still have an event file keep

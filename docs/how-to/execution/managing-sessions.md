@@ -111,7 +111,7 @@ What happens next depends on whether the bench uploads with `testerkit forward`:
 
 Runs are pruned last, so one `--store all` prune does not delete the files and channel data of runs that are still stored. Prune again to remove data that only a just-deleted run referenced.
 
-If any run file under either folder cannot be read, `--store files` deletes nothing and names that run, because the files it uses are unknown. Fix or remove the damaged run, then prune again.
+If any run file under either folder cannot be read, `--store files` and `--store channels` delete nothing and name that run, because the data it uses is unknown. Fix or remove the damaged run, then prune again.
 
 ## See also
 - [Sessions Concept](../../concepts/data/sessions.md) — Why sessions exist

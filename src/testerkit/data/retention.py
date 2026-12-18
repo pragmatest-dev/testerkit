@@ -203,26 +203,84 @@ def prune_date_dirs(
     return removed
 
 
-def _referenced_pairs(data_dir: Path, session_shorts: set[str]) -> set[tuple[str, str]]:
-    """``(channel_id, session_short)`` pairs any run references, via the runs index.
+_SIDECAR_SUFFIX = ".meta.json"  # matches FileStore's per-blob sidecar
 
-    Reference-aware retention asks the runs store *which channel slices are
-    evidence* (the lakehouse VACUUM reachability query) rather than copying them
-    out. No cross-store file read — the runs daemon answers from its index.
+
+@dataclass
+class PruneNotes:
+    """What ``prune_all`` reports besides the files it removed."""
+
+    # Runs older than the cutoff that were kept, by reason.
+    kept_runs: dict[str, list[Path]] = field(default_factory=dict)
+    # Run files that cannot be read. While any exist, files and channels pruning delete nothing.
+    unreadable_runs: list[Path] = field(default_factory=list)
+
+
+@dataclass
+class _RunRefs:
+    """What the run files reference, read once per prune from both run roots.
+
+    Channel links are ``(channel name, 8-character session)`` pairs, the unquoted name a
+    segment file carries. A run file that cannot be read references unknown data; it is listed
+    in ``unreadable``, never counted as referencing nothing.
     """
-    if not session_shorts or not (data_dir / "runs").is_dir():
-        return set()
-    from testerkit.data.run_store import RunStore
 
-    store = RunStore(_data_dir=data_dir)
-    try:
-        refs = store.find_channel_refs(session_shorts)
-    finally:
-        store.close()
-    return {(r["channel_id"], r["session_short"]) for r in refs}
+    channels: set[tuple[str, str]]
+    files: set[str]
+    unreadable: list[Path]
 
 
-def _prune_channels_ref_aware(data_dir: Path, cutoff: date, *, dry_run: bool) -> list[Path]:
+class _RunRefsScan:
+    """Reads the run files at most once, on first use, and shares the result."""
+
+    def __init__(self, data_dir: Path) -> None:
+        self._data_dir = data_dir
+        self._refs: _RunRefs | None = None
+
+    def get(self) -> _RunRefs:
+        if self._refs is None:
+            self._refs = _scan_run_refs(self._data_dir)
+        return self._refs
+
+
+def _scan_run_refs(data_dir: Path) -> _RunRefs:
+    """Read every run file under both run roots (not the runs index, which is empty while it
+    builds and has no row for a run it refused). It is a periodic maintenance op, off the hot
+    path, so the O(runs) parquet scan is fine."""
+    refs = _RunRefs(set(), set(), [])
+    for root in runs_scan_roots(data_dir / "runs"):
+        for pq_file in sorted(root.glob("*/*.parquet")):
+            try:
+                channels, files = extract_refs(pq_file)
+            except RunFileUnreadable:
+                refs.unreadable.append(pq_file)
+                continue
+            refs.channels |= {(name, session[:8]) for name, session in channels}
+            refs.files |= files
+    return refs
+
+
+def _blocked_by_unreadable_runs(refs: _RunRefs, notes: PruneNotes | None) -> bool:
+    """Whether an unreadable run file stops channels and files pruning (names the files in
+    *notes*). The one place that decides what an unreadable run means for them: for now,
+    nothing is deleted."""
+    if not refs.unreadable:
+        return False
+    if notes is not None:
+        for path in refs.unreadable:
+            if path not in notes.unreadable_runs:
+                notes.unreadable_runs.append(path)
+    return True
+
+
+def _prune_channels_ref_aware(
+    data_dir: Path,
+    cutoff: date,
+    *,
+    dry_run: bool,
+    scan: _RunRefsScan | None = None,
+    notes: PruneNotes | None = None,
+) -> list[Path]:
     """Prune *unreferenced* channel segments older than *cutoff*; pin referenced ones.
 
     Reference-aware retention (the lakehouse VACUUM model): a channel slice a run
@@ -230,6 +288,10 @@ def _prune_channels_ref_aware(data_dir: Path, cutoff: date, *, dry_run: bool) ->
     copy. Unreferenced slices age out. Replaces the old copy-on-prune
     (``materialize_channel_refs``), which duplicated referenced data into FileStore.
     Returns the segment files removed (a now-empty date dir is removed too).
+
+    The links are read from the run files in both run folders. A run file that cannot be
+    read makes what it references unknown, so nothing is deleted: the files are listed in
+    ``notes`` and the result is empty.
     """
     channels_dir = data_dir / "channels"
     if not _is_project_owned(channels_dir):
@@ -262,8 +324,10 @@ def _prune_channels_ref_aware(data_dir: Path, cutoff: date, *, dry_run: bool) ->
     if not old:
         return removed
 
-    session_shorts = {sess for segs in old.values() for (_, _, sess) in segs}
-    referenced = _referenced_pairs(data_dir, session_shorts)
+    refs = (scan or _RunRefsScan(data_dir)).get()
+    if _blocked_by_unreadable_runs(refs, notes):
+        return removed
+    referenced = refs.channels
 
     for date_dir, segs in old.items():
         for seg, cid, sess in segs:
@@ -278,41 +342,6 @@ def _prune_channels_ref_aware(data_dir: Path, cutoff: date, *, dry_run: bool) ->
     return removed
 
 
-_SIDECAR_SUFFIX = ".meta.json"  # matches FileStore's per-blob sidecar
-
-
-@dataclass
-class PruneNotes:
-    """What ``prune_all`` reports besides the files it removed."""
-
-    # Runs older than the cutoff that were kept, by reason.
-    kept_runs: dict[str, list[Path]] = field(default_factory=dict)
-    # Run files that cannot be read. While any exist, files pruning deletes nothing.
-    unreadable_runs: list[Path] = field(default_factory=list)
-
-
-def _referenced_file_keys(data_dir: Path) -> tuple[set[str], list[Path]]:
-    """``(file:// keys any run references, run files that cannot be read)``, scanned from the
-    run parquets under both run roots.
-
-    Files have no daemon ref index (``measurement_refs`` is channel-only), so
-    retention reads the runs directly. It's a periodic maintenance op, off the
-    hot path, so the O(runs) parquet scan is fine. A run file that cannot be read
-    references unknown files; it is reported, never counted as referencing nothing.
-    """
-    keys: set[str] = set()
-    unreadable: list[Path] = []
-    for root in runs_scan_roots(data_dir / "runs"):
-        for pq_file in sorted(root.glob("*/*.parquet")):
-            try:
-                _, files = extract_refs(pq_file)
-            except RunFileUnreadable:
-                unreadable.append(pq_file)
-                continue
-            keys |= files
-    return keys, unreadable
-
-
 def _prune_files_ref_aware(
     data_dir: Path,
     cutoff: date,
@@ -320,6 +349,7 @@ def _prune_files_ref_aware(
     dry_run: bool,
     exts: frozenset[str] | None = None,
     notes: PruneNotes | None = None,
+    scan: _RunRefsScan | None = None,
 ) -> list[Path]:
     """Prune *unreferenced* files older than *cutoff*; pin referenced ones.
 
@@ -343,11 +373,10 @@ def _prune_files_ref_aware(
     removed: list[Path] = []
     if not files_dir.is_dir():
         return removed
-    referenced, unreadable = _referenced_file_keys(data_dir)
-    if unreadable:
-        if notes is not None:
-            notes.unreadable_runs.extend(unreadable)
+    refs = (scan or _RunRefsScan(data_dir)).get()
+    if _blocked_by_unreadable_runs(refs, notes):
         return removed
+    referenced = refs.files
 
     for date_dir in sorted(files_dir.iterdir()):
         if not date_dir.is_dir():
@@ -580,12 +609,15 @@ def prune_all(
     # Cutoff in UTC to match the UTC-partitioned date dirs the stores write.
     cutoff = datetime.now(UTC).date() - parse_duration(older_than)
     result: dict[str, list[Path]] = {}
+    scan = _RunRefsScan(data_dir)  # channels and files share one read of the run files
     for subdir in sorted(data_types, key=lambda name: name == "runs"):
         if subdir == "channels":
-            result["channels"] = _prune_channels_ref_aware(data_dir, cutoff, dry_run=dry_run)
+            result["channels"] = _prune_channels_ref_aware(
+                data_dir, cutoff, dry_run=dry_run, scan=scan, notes=notes
+            )
         elif subdir == "files":
             result["files"] = _prune_files_ref_aware(
-                data_dir, cutoff, dry_run=dry_run, exts=exts, notes=notes
+                data_dir, cutoff, dry_run=dry_run, exts=exts, notes=notes, scan=scan
             )
         elif subdir == "runs":
             result["runs"] = _prune_runs(data_dir, cutoff, dry_run=dry_run, notes=notes)

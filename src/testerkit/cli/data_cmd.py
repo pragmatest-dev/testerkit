@@ -166,8 +166,8 @@ def data_prune(
     uploads prunes runs by age and keeps any run file that cannot
     be read. A bench that uploads keeps every run older than the cutoff
     unless it is known to have reached the server, and prints what it kept and why. If any
-    run file cannot be read, files pruning deletes nothing and names that run, because the
-    files it uses are unknown.
+    run file cannot be read, files and channels pruning delete nothing and name that run,
+    because the data it uses is unknown.
     """
     from testerkit.data.retention import PruneNotes, prune_all
 
@@ -204,8 +204,8 @@ def data_prune(
         click.echo(f"Kept {len(kept)} run(s) older than {older_than}: {reason}.")
     if notes.unreadable_runs:
         click.echo(
-            f"Files were not pruned: {len(notes.unreadable_runs)} run file(s) cannot be read, "
-            "so the files they use are unknown:"
+            f"Files and channels were not pruned: {len(notes.unreadable_runs)} run file(s) "
+            "cannot be read, so the data they use is unknown:"
         )
         for run_file in notes.unreadable_runs:
             click.echo(f"  {run_file}")
