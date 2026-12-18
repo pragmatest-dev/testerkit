@@ -248,7 +248,10 @@ def test_channels_query_tool_returns_streams_per_wiring() -> None:
     store = _producer()
     try:
         _write_two_pins(store, ch)
-        assert _wait(lambda: len(channels_query(ch).get("streams", [])) == 2)
+        # A stream is listed just before its first rows can be read, so wait for both.
+        assert _wait(
+            lambda: [len(s["data"]) for s in channels_query(ch).get("streams", [])] == [1, 1]
+        )
         result = channels_query(ch)
         assert result["channel_id"] == ch
         assert {s["uut_pin"] for s in result["streams"]} == {"TP1", "TP2"}
