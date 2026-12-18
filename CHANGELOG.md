@@ -43,11 +43,21 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
   to have reached the server, prints how many it kept and why, and never deletes runs waiting to
   upload, runs the server set aside, runs saved through the Python client, or damaged run files.
   A bench that never uploads prunes by age but keeps damaged run files too.
-  Runs are pruned last, so a `--type all` prune keeps the files and channel data of runs that are
+  Runs are pruned last, so a `--store all` prune keeps the files and channel data of runs that are
   still stored.
 
 ### Fixed
 
+- `testerkit data promote` and `data import` copy to a temporary name and rename it into place,
+  so a stopped copy never leaves a half-written file under its final name. A file already in the
+  destination counts as "already there" only when its size and hash match; otherwise it is left
+  alone, reported, and promote no longer suggests deleting the project folder.
+- Re-running `data promote` after it failed partway (for example while dropping the indexes) now
+  finishes: it re-indexes and removes `data_dir` from `testerkit.yaml` instead of stopping at
+  "Nothing to promote".
+- `data promote` names the leftover project folder instead of printing an `rm -rf` command, and
+  quotes the folder in its `data import` hint. It says the project switched to the global store
+  only when it removed `data_dir`, and mentions starter runs only when there were some.
 - `testerkit data prune --store runs` treats a bench as uploading as soon as any uploader file
   exists (the cursor of any store, the watermarks or the set-aside log), so runs waiting for a
   first upload that has not finished are no longer deleted by age.

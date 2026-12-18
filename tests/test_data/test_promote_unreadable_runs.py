@@ -147,13 +147,14 @@ def test_the_closing_message_names_the_folder_and_how_to_bring_the_runs_in_later
     assert "whole folder" in result.output
 
 
-def test_the_folder_is_still_suggested_for_removal_when_every_run_was_readable(
+def test_the_folder_is_still_named_for_removal_when_every_run_was_readable(
     project: Path,
 ) -> None:
     write_run(project / "data" / "runs", {})
     result = _promote()
     assert result.exit_code == 0, result.output
-    assert "rm -rf" in result.output
+    assert "rm -rf" not in result.output  # the folder is named, with no shell command
+    assert "delete it yourself" in result.output
 
 
 def test_the_global_store_re_indexes_after_the_copy(project: Path, tmp_path: Path) -> None:

@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import hashlib
+import os
+import shlex
+import shutil
 import time
 from collections import Counter
 from collections.abc import Callable
@@ -306,6 +310,46 @@ def _run_refs(parquet_path: Path) -> _RunRefs:
     return _RunRefs(channels, files, sessions)
 
 
+def _same_file(a: Path, b: Path) -> bool:
+    """Whether two files hold the same bytes (the sizes first, then the hashes)."""
+    if a.stat().st_size != b.stat().st_size:
+        return False
+
+    def digest(path: Path) -> str:
+        h = hashlib.sha256()
+        with path.open("rb") as handle:
+            for block in iter(lambda: handle.read(1 << 20), b""):
+                h.update(block)
+        return h.hexdigest()
+
+    return digest(a) == digest(b)
+
+
+def _copy_into(src: Path, dst: Path) -> str:
+    """Copy *src* to *dst* without ever leaving a half-written *dst*.
+
+    Returns ``copied``; ``present`` when *dst* already holds the same bytes; ``differs`` when
+    *dst* exists with other bytes (left alone: it may be a copy an earlier run did not finish
+    under its own name, or a different file). The copy goes to a temporary name beside *dst* and
+    is renamed into place, so an interrupted copy leaves only the temporary file.
+    """
+    if dst.exists():
+        return "present" if _same_file(src, dst) else "differs"
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    partial = dst.with_name(f".{dst.name}.partial")
+    shutil.copy2(src, partial)
+    os.replace(partial, dst)
+    return "copied"
+
+
+def _quote_path(path: Path, *, windows: bool | None = None) -> str:
+    """*path* quoted for the user's shell, for a hint they may paste."""
+    text = str(path)
+    if windows if windows is not None else os.name == "nt":
+        return f'"{text}"'
+    return shlex.quote(text)
+
+
 @dataclass
 class _DataCopy:
     """One non-run file promote carries: its store, source and destination."""
@@ -316,13 +360,21 @@ class _DataCopy:
 
 
 def _plan_data_copy(
-    src_data: Path, dst_data: Path, skipped: list[_RunRefs], kept: list[_RunRefs]
+    src_data: Path,
+    dst_data: Path,
+    skipped: list[_RunRefs],
+    kept: list[_RunRefs],
+    *,
+    already: list[Path] | None = None,
+    differing: list[Path] | None = None,
 ) -> list[_DataCopy]:
     """The channel segments, files (with their ``.meta.json`` sidecars) and event files
     promote carries: everything except data referenced ONLY by *skipped* runs.
 
     Data no run references is carried. Data referenced by a skipped run AND by a kept run
-    is carried. A destination that already exists is left out (re-running is idempotent).
+    is carried. A destination that already holds the same bytes is left out (re-running is
+    idempotent) and added to *already*; one that holds other bytes is left out and added to
+    *differing*.
     """
     from testerkit.data._events_prune import session_id_of
     from testerkit.data.channels.models import SEGMENT_STEM_RE
@@ -340,6 +392,11 @@ def _plan_data_copy(
         dst = dst_data / src.relative_to(src_data)
         if not dst.exists():
             plan.append(_DataCopy(store, src, dst))
+        elif _same_file(src, dst):
+            if already is not None:
+                already.append(dst)
+        elif differing is not None:
+            differing.append(dst)
 
     for seg in _dated("channels", "*/*.arrow"):
         m = SEGMENT_STEM_RE.match(seg.stem)
@@ -367,8 +424,8 @@ def _echo_left_behind(count: int, folder: Path) -> None:
     )
     click.echo(
         "Once a TesterKit version can read them, "
-        f"`testerkit data import {folder}` brings them in, along with the starter runs, "
-        "because it copies the whole folder."
+        f"`testerkit data import {_quote_path(folder)}` brings them in, "
+        "along with the starter runs, because it copies the whole folder."
     )
 
 
@@ -403,8 +460,6 @@ def data_promote(include_starter: bool, dry_run: bool) -> None:
     later, run ``testerkit data import <folder>``, which copies the whole
     folder.
     """
-    import shutil
-
     from testerkit.connect import _find_project_config
     from testerkit.data.backends.parquet import RunFileUnreadable
     from testerkit.store import remove_project_key
@@ -441,6 +496,7 @@ def data_promote(include_starter: bool, dry_run: bool) -> None:
     to_copy: list[tuple[Path, Path]] = []
     skipped_starter = 0
     skipped_collision = 0
+    differing: list[Path] = []  # destinations that exist with other bytes: never overwritten
     left_behind: list[tuple[Path, str, str]] = []  # (run file, reason, detail)
     skipped_refs: list[_RunRefs] = []  # runs left behind: the data only they use stays
     kept_refs: list[_RunRefs] = []  # every other run: its data is not skipped
@@ -466,11 +522,17 @@ def data_promote(include_starter: bool, dry_run: bool) -> None:
         # dst keeps the run folder layout: runs/<date>/ (client) or runs/runs/<date>/ (pytest).
         dst = dst_data / "runs" / src.relative_to(src_runs)
         if dst.exists():
-            skipped_collision += 1
+            if _same_file(src, dst):
+                skipped_collision += 1
+            else:
+                differing.append(dst)
             continue
         to_copy.append((src, dst))
 
-    data_copies = _plan_data_copy(src_data, dst_data, skipped_refs, kept_refs)
+    data_already: list[Path] = []
+    data_copies = _plan_data_copy(
+        src_data, dst_data, skipped_refs, kept_refs, already=data_already, differing=differing
+    )
     data_counts = {
         store: sum(
             1 for c in data_copies if c.store == store and not c.src.name.endswith(".meta.json")
@@ -487,6 +549,13 @@ def data_promote(include_starter: bool, dry_run: bool) -> None:
         click.echo(f"  {skipped_starter} starter / example run(s) — skipped{flag_hint}")
     if skipped_collision:
         click.echo(f"  {skipped_collision} already in global store — skipped (idempotent)")
+    if differing:
+        click.echo(
+            f"  {len(differing)} file(s) already in the global store differ from the project's "
+            "copy; they are not overwritten:"
+        )
+        for dst in differing[:10]:
+            click.echo(f"    {dst}")
     for src, reason, detail in left_behind:
         click.echo(f"  {src.name}: left behind — {reason}: {detail}")
     if left_behind:
@@ -505,26 +574,30 @@ def data_promote(include_starter: bool, dry_run: bool) -> None:
         click.echo("\n[dry-run] No files copied. testerkit.yaml unchanged.")
         return
 
-    if not to_copy and not data_copies:
+    already_copied = bool(skipped_collision or data_already)
+    if not to_copy and not data_copies and not already_copied:
         click.echo("\nNothing to promote. testerkit.yaml unchanged.")
         if left_behind:
             _echo_left_behind(len(left_behind), src_data)
         return
 
     # Copy the run parquets, then every other store's data. Each is independent —
-    # failures don't roll back, but files are skipped on collision so re-running
-    # is safe.
+    # failures don't roll back, but a file already there is skipped, so re-running is safe.
     for src, dst in to_copy:
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(src, dst)
+        _copy_into(src, dst)
     for item in data_copies:
-        item.dst.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(item.src, item.dst)
-    click.echo(
-        f"\nCopied {len(to_copy)} run parquet(s) + {data_counts['events']} event file(s) "
-        f"+ {data_counts['channels']} channel segment(s) + {data_counts['files']} "
-        f"stored file(s) to {dst_data}/"
-    )
+        _copy_into(item.src, item.dst)
+    if to_copy or data_copies:
+        click.echo(
+            f"\nCopied {len(to_copy)} run parquet(s) + {data_counts['events']} event file(s) "
+            f"+ {data_counts['channels']} channel segment(s) + {data_counts['files']} "
+            f"stored file(s) to {dst_data}/"
+        )
+    else:
+        click.echo(
+            "\nEverything is already in the global store (an earlier promote copied it); "
+            "finishing the switch."
+        )
 
     # The global store gained files in folders its indexes have already passed, so each index
     # is dropped and rebuilds from the files on next access, as `data import` does.
@@ -534,7 +607,8 @@ def data_promote(include_starter: bool, dry_run: bool) -> None:
     # and queries from this project use the global store. The store
     # preserves formatting + comments.
     testerkit_yaml = project_root / "testerkit.yaml"
-    if remove_project_key(testerkit_yaml, "data_dir"):
+    removed_override = remove_project_key(testerkit_yaml, "data_dir")
+    if removed_override:
         try:
             display_path = testerkit_yaml.relative_to(Path.cwd())
         except ValueError:
@@ -542,9 +616,14 @@ def data_promote(include_starter: bool, dry_run: bool) -> None:
         click.echo(f"Updated {display_path}: removed `data_dir` override.")
 
     click.echo("")
-    click.echo(
-        "Future runs and `testerkit runs` queries from this project now use the global store."
-    )
+    if removed_override:
+        click.echo(
+            "Future runs and `testerkit runs` queries from this project now use the global store."
+        )
+    else:
+        click.echo(
+            f"{testerkit_yaml} still sets `data_dir`; remove that line to use the global store."
+        )
     click.echo(
         "The global store now holds the promoted runs and the events, channels and "
         "files carried with them, so they resolve there."
@@ -552,10 +631,16 @@ def data_promote(include_starter: bool, dry_run: bool) -> None:
     click.echo("The global store's indexes rebuild from these files on next access.")
     if left_behind:
         _echo_left_behind(len(left_behind), src_data)
-    else:
+    elif differing:
         click.echo(
-            f"The local {src_data} still has the starter runs (and data only they reference); "
-            f"remove it once you've verified the global store:  rm -rf {src_data}"
+            f"Keep {src_data}: {len(differing)} file(s) in the global store differ from its copy."
+        )
+    else:
+        has_starter = skipped_starter and not include_starter
+        what = "the starter runs (and data only they reference)" if has_starter else "its copy"
+        click.echo(
+            f"The project's local folder {src_data} still holds {what}; "
+            "delete it yourself once you've verified the global store."
         )
 
 
@@ -1321,14 +1406,13 @@ def data_index_prune(
     click.echo(f"\nRemoved {len(to_reap)} epoch(s), reclaiming {_format_bytes(reap_size)}.")
 
 
-def _merge_data_dir(src: Path, dst: Path) -> int:
+def _merge_data_dir(src: Path, dst: Path, differing: list[Path] | None = None) -> int:
     """Copy src's store subdirs into dst, skipping collisions. Returns files copied.
 
     Identities are unique (uuid4 sessions, ts+serial run files) so a plain union is
-    safe; an already-present file is skipped, making re-runs idempotent.
+    safe; a file already there with the same bytes is skipped, making re-runs idempotent.
+    One with other bytes is left alone and added to *differing*.
     """
-    import shutil
-
     copied = 0
     for sub in ("runs", "events", "channels", "files"):
         s = src / sub
@@ -1338,11 +1422,11 @@ def _merge_data_dir(src: Path, dst: Path) -> int:
             if not item.is_file():
                 continue
             d = dst / item.relative_to(src)
-            if d.exists():
-                continue
-            d.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(item, d)
-            copied += 1
+            outcome = _copy_into(item, d)
+            if outcome == "copied":
+                copied += 1
+            elif outcome == "differs" and differing is not None:
+                differing.append(d)
     return copied
 
 
@@ -1364,8 +1448,16 @@ def data_import(source: Path, data_dir: str | None) -> None:
     if src == dst:
         raise click.ClickException(f"Source and destination are the same: {src}")
 
-    copied = _merge_data_dir(src, dst)
+    differing: list[Path] = []
+    copied = _merge_data_dir(src, dst, differing)
     click.echo(f"Merged {copied} file(s) from {src} into {dst}.")
+    if differing:
+        click.echo(
+            f"{len(differing)} file(s) already in {dst} differ from the source's copy and were "
+            "not overwritten:"
+        )
+        for path in differing[:10]:
+            click.echo(f"  {path}")
 
     # Restart the store daemons: clear their now-stale state files + rebuild from
     # the merged data on next access (every store drops its persisted index).
