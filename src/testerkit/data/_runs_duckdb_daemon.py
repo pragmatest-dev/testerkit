@@ -1168,67 +1168,54 @@ _IO_ROLES: tuple[tuple[str, str], ...] = (
 )
 
 
-def _index_io_and_refs(conn: duckdb.DuckDBPyConnection, fkey: str) -> str | None:
+def _index_io_and_refs(conn: duckdb.DuckDBPyConnection, fkey: str) -> None:
     """Index measurement_io_schema_materialized and measurement_refs_materialized
     for one file.
 
     Reads the nested ``inputs``/``outputs`` IO lists. ``io_schema`` records
     ``(role, name, value_type)`` per step_index; ``refs`` extracts
-    ``channel://`` URIs from the outputs' ``uri``-value_type values.
+    ``channel://`` URIs from the outputs' ``uri``-value_type values. A failed statement
+    raises with its real cause: the caller owns the transaction, and swallowing the error
+    here would leave it aborted and hide the cause behind a later statement's error.
     """
     src = _runs_parquet_source([fkey])
-    try:
-        io_parts = [
-            f"SELECT DISTINCT step_index, '{role}' AS role, "
-            f"u.name AS name, u.value_type AS value_type "
-            f"FROM {src}, UNNEST({col}) AS t(u) "
-            f"WHERE u.name IS NOT NULL AND {_SIGNAL_PATH_SUFFIX_PRED}"
-            for col, role in _IO_ROLES
-        ]
-        try:
-            conn.execute(
-                f"""
-                INSERT INTO measurement_io_schema_materialized
-                SELECT ? AS file_path, step_index, role, name, value_type
-                FROM ({" UNION ALL ".join(io_parts)})
-            """,
-                [fkey],
-            )
-        except duckdb.Error as exc:
-            warnings.warn(f"Could not index I/O schema for {fkey}: {exc}", stacklevel=2)
+    io_parts = [
+        f"SELECT DISTINCT step_index, '{role}' AS role, "
+        f"u.name AS name, u.value_type AS value_type "
+        f"FROM {src}, UNNEST({col}) AS t(u) "
+        f"WHERE u.name IS NOT NULL AND {_SIGNAL_PATH_SUFFIX_PRED}"
+        for col, role in _IO_ROLES
+    ]
+    conn.execute(
+        f"""
+        INSERT INTO measurement_io_schema_materialized
+        SELECT ? AS file_path, step_index, role, name, value_type
+        FROM ({" UNION ALL ".join(io_parts)})
+    """,
+        [fkey],
+    )
 
-        # refs: channel:// URIs ride in the outputs' value_text (kind='uri').
-        try:
-            conn.execute(
-                f"""
-                INSERT INTO measurement_refs_materialized
-                    (file_path, step_index, measurement_name, col_name, role,
-                     row_idx, uri, channel_id, session_short, session_id)
-                SELECT ? AS file_path, step_index, NULL AS measurement_name,
-                       u.name AS col_name, 'output' AS role,
-                       (row_number() OVER ()) - 1 AS row_idx,
-                       u.value_text AS uri,
-                       regexp_extract(u.value_text, 'channel://([^?]+)', 1) AS channel_id,
-                       left(regexp_extract(u.value_text, '[?&]session=([^&]+)', 1), 8)
-                           AS session_short,
-                       regexp_extract(u.value_text, '[?&]session=([^&]+)', 1) AS session_id
-                FROM {src}, UNNEST(outputs) AS t(u)
-                WHERE u.value_text IS NOT NULL
-                  AND u.value_text LIKE 'channel://%'
-                  AND regexp_extract(u.value_text, 'channel://([^?]+)', 1) != ''
-            """,
-                [fkey],
-            )
-        except duckdb.Error as exc:
-            warnings.warn(f"Could not scan refs for {fkey}: {exc}", stacklevel=2)
-
-        return None
-    except duckdb.IOException as exc:
-        logger.debug("File gone during io/refs ingest: %s — %s", fkey, exc)
-        return f"file unavailable: {exc}"
-    except Exception as exc:  # noqa: BLE001 — per-file ingest tolerance: warn + skip
-        warnings.warn(f"Error indexing io/refs for {fkey}: {exc}", stacklevel=2)
-        return str(exc)
+    # refs: channel:// URIs ride in the outputs' value_text (kind='uri').
+    conn.execute(
+        f"""
+        INSERT INTO measurement_refs_materialized
+            (file_path, step_index, measurement_name, col_name, role,
+             row_idx, uri, channel_id, session_short, session_id)
+        SELECT ? AS file_path, step_index, NULL AS measurement_name,
+               u.name AS col_name, 'output' AS role,
+               (row_number() OVER ()) - 1 AS row_idx,
+               u.value_text AS uri,
+               regexp_extract(u.value_text, 'channel://([^?]+)', 1) AS channel_id,
+               left(regexp_extract(u.value_text, '[?&]session=([^&]+)', 1), 8)
+                   AS session_short,
+               regexp_extract(u.value_text, '[?&]session=([^&]+)', 1) AS session_id
+        FROM {src}, UNNEST(outputs) AS t(u)
+        WHERE u.value_text IS NOT NULL
+          AND u.value_text LIKE 'channel://%'
+          AND regexp_extract(u.value_text, 'channel://([^?]+)', 1) != ''
+    """,
+        [fkey],
+    )
 
 
 def _batch_index_io_and_refs(
@@ -1238,48 +1225,42 @@ def _batch_index_io_and_refs(
     whole batch (``filename`` carries each row's file_path), instead of opening
     each parquet per file. Same rows as ``_index_io_and_refs``; this is the
     dominant catchup phase, so batching it is the big startup-drain win. The
-    caller already holds the batch transaction; per-file fallback handles a
-    corrupt file in the set.
+    caller already holds the batch transaction and, on a raised error, rolls back and
+    ingests per file to isolate a corrupt file in the set.
     """
     if not paths:
         return
     src = staged or _runs_parquet_source(paths, filename=True)
-    try:
-        io_parts = [
-            f"SELECT DISTINCT filename, step_index, '{role}' AS role, "
-            f"u.name AS name, u.value_type AS value_type "
-            f"FROM {src}, UNNEST({col}) AS t(u) "
-            f"WHERE u.name IS NOT NULL AND {_SIGNAL_PATH_SUFFIX_PRED}"
-            for col, role in _IO_ROLES
-        ]
-        conn.execute(f"""
-            INSERT INTO measurement_io_schema_materialized
-            SELECT filename AS file_path, step_index, role, name, value_type
-            FROM ({" UNION ALL ".join(io_parts)})
-        """)
-    except duckdb.Error as exc:
-        warnings.warn(f"Could not batch-index I/O schema: {exc}", stacklevel=2)
+    io_parts = [
+        f"SELECT DISTINCT filename, step_index, '{role}' AS role, "
+        f"u.name AS name, u.value_type AS value_type "
+        f"FROM {src}, UNNEST({col}) AS t(u) "
+        f"WHERE u.name IS NOT NULL AND {_SIGNAL_PATH_SUFFIX_PRED}"
+        for col, role in _IO_ROLES
+    ]
+    conn.execute(f"""
+        INSERT INTO measurement_io_schema_materialized
+        SELECT filename AS file_path, step_index, role, name, value_type
+        FROM ({" UNION ALL ".join(io_parts)})
+    """)
 
-    try:
-        conn.execute(f"""
-            INSERT INTO measurement_refs_materialized
-                (file_path, step_index, measurement_name, col_name, role,
-                 row_idx, uri, channel_id, session_short, session_id)
-            SELECT filename AS file_path, step_index, NULL AS measurement_name,
-                   u.name AS col_name, 'output' AS role,
-                   (row_number() OVER (PARTITION BY filename)) - 1 AS row_idx,
-                   u.value_text AS uri,
-                   regexp_extract(u.value_text, 'channel://([^?]+)', 1) AS channel_id,
-                   left(regexp_extract(u.value_text, '[?&]session=([^&]+)', 1), 8)
-                       AS session_short,
-                   regexp_extract(u.value_text, '[?&]session=([^&]+)', 1) AS session_id
-            FROM {src}, UNNEST(outputs) AS t(u)
-            WHERE u.value_text IS NOT NULL
-              AND u.value_text LIKE 'channel://%'
-              AND regexp_extract(u.value_text, 'channel://([^?]+)', 1) != ''
-        """)
-    except duckdb.Error as exc:
-        warnings.warn(f"Could not batch-scan refs: {exc}", stacklevel=2)
+    conn.execute(f"""
+        INSERT INTO measurement_refs_materialized
+            (file_path, step_index, measurement_name, col_name, role,
+             row_idx, uri, channel_id, session_short, session_id)
+        SELECT filename AS file_path, step_index, NULL AS measurement_name,
+               u.name AS col_name, 'output' AS role,
+               (row_number() OVER (PARTITION BY filename)) - 1 AS row_idx,
+               u.value_text AS uri,
+               regexp_extract(u.value_text, 'channel://([^?]+)', 1) AS channel_id,
+               left(regexp_extract(u.value_text, '[?&]session=([^&]+)', 1), 8)
+                   AS session_short,
+               regexp_extract(u.value_text, '[?&]session=([^&]+)', 1) AS session_id
+        FROM {src}, UNNEST(outputs) AS t(u)
+        WHERE u.value_text IS NOT NULL
+          AND u.value_text LIKE 'channel://%'
+          AND regexp_extract(u.value_text, 'channel://([^?]+)', 1) != ''
+    """)
 
 
 # ── Cascade delete when a parquet file vanishes ─────────────────────
@@ -1843,7 +1824,7 @@ def _ingest_parquet_files(
     # per path — never loaded whole.
     with lock:
         watermark = _index_epoch.get_scan_watermark(conn)
-    folders, full = _index_epoch.folders_to_scan(runs_dir, watermark)
+    folders, full = _index_epoch.runs_folders_to_scan(runs_dir, watermark)
     disk_entries: list[tuple[str, float, int, os.stat_result]] = []
     for folder in folders:
         for pq_file in folder.glob("*.parquet"):
@@ -2254,9 +2235,7 @@ def _index_unified_parquet(conn: duckdb.DuckDBPyConnection, fkey: str) -> None:
     _bulk_insert_steps(conn, [fkey])
     _bulk_insert_measurements(conn, [fkey])
     _bulk_insert_instrument_rows(conn, fkey)
-    io_error = _index_io_and_refs(conn, fkey)
-    if io_error:
-        warnings.warn(f"io/refs indexing partial for {fkey}: {io_error}", stacklevel=2)
+    _index_io_and_refs(conn, fkey)
 
 
 def _handle_ingest_failure(
@@ -2291,7 +2270,19 @@ def _handle_ingest_failure(
         logger.debug("Ingest of %s failed (try %d), will retry: %s", path_str, attempt + 1, exc)
         retries.schedule(path_str, attempt + 1, IN_MOMENT_GAPS[attempt])
         return IngestOutcome.RETRY_LATER
-    _record_failure(conn, path_str, stat, failure, exc, attempts=attempts)
+    try:
+        _record_failure(conn, path_str, stat, failure, exc, attempts=attempts)
+    except duckdb.Error as write_exc:
+        # The ledger write failed too (disk full, locked index). The cause is temporary, so
+        # try again on the same schedule; once that is used up, give up WITHOUT raising so
+        # the caller still settles the run. Nothing is recorded, so the next sweep tries it.
+        if retries is not None and attempt < len(IN_MOMENT_GAPS):
+            logger.debug(
+                "Recording %s failed (try %d), will retry: %s", path_str, attempt + 1, write_exc
+            )
+            retries.schedule(path_str, attempt + 1, IN_MOMENT_GAPS[attempt])
+            return IngestOutcome.RETRY_LATER
+        logger.warning("Could not record the refusal of %s: %s", path_str, write_exc)
     return IngestOutcome.REFUSED
 
 

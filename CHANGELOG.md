@@ -40,6 +40,22 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Fixed
 
+- A lock conflict on a derived index file (for example `testerkit data index list` open while
+  a data process starts) is no longer treated as a damaged index: it waits briefly, then reports
+  the lock error. The index file is never deleted for that reason.
+- A run file that could not be recorded as refused (disk full) no longer leaves the run stuck
+  and the runs process from idling out; the write is retried on the same schedule.
+- `testerkit data prune` now also removes the open-dialog entries of pruned event sessions, and
+  works in a data folder whose path contains an apostrophe.
+- A failed index statement while adding a run is reported with its real cause instead of
+  "Current transaction is aborted".
+- `testerkit data prune` could delete files that a stored run still refers to; it now keeps
+  them. Links held inside a run's outputs were not being found, and runs in
+  `runs/runs/<date>` were not read, so `data promote` also carried data that only skipped
+  starter runs reference.
+- In 0.7.0, runs recorded by pytest could be missing from Results after the runs index was
+  rebuilt. The run files were never affected; this version lists them again. The runs scan now
+  reads both `runs/<date>` and `runs/runs/<date>`.
 - Ppk and trend count every reading: two identical readings of one measurement in a step are no
   longer merged into one in the measurements views, stored or live.
 - A full runs-index rebuild is about 4x faster (10,000 runs: 123 s to 30 s). Each run file's footer

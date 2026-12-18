@@ -9,6 +9,7 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 from testerkit.data._events_prune import prune_events_index
+from testerkit.data._index_epoch import runs_scan_roots
 from testerkit.data.channels.models import SEGMENT_STEM_RE
 
 _DURATION_RE = re.compile(r"^(\d+)d$")
@@ -266,15 +267,13 @@ def _referenced_file_keys(data_dir: Path) -> set[str]:
     retention reads the runs directly. It's a periodic maintenance op, off the
     hot path, so the O(runs) parquet scan is fine.
     """
-    runs_root = data_dir / "runs" / "runs"
-    if not runs_root.is_dir():
-        return set()
     from testerkit.data.backends.parquet import extract_refs
 
     keys: set[str] = set()
-    for pq_file in runs_root.glob("*/*.parquet"):
-        _, files = extract_refs(pq_file)
-        keys |= files
+    for root in runs_scan_roots(data_dir / "runs"):
+        for pq_file in root.glob("*/*.parquet"):
+            _, files = extract_refs(pq_file)
+            keys |= files
     return keys
 
 

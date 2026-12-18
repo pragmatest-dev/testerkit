@@ -19,6 +19,7 @@ import json
 import logging
 import os
 import re
+import time
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -164,6 +165,21 @@ def folders_to_scan(
     return out, False
 
 
+def runs_scan_roots(runs_dir: Path) -> list[Path]:
+    """The two folders that hold run date folders: ``<runs_dir>`` (runs saved by
+    ``TesterKitClient``) and ``<runs_dir>/runs`` (runs the daemon writes for pytest)."""
+    return [runs_dir, runs_dir / "runs"]
+
+
+def runs_folders_to_scan(runs_dir: Path, watermark: str | None) -> tuple[list[Path], bool]:
+    """``folders_to_scan`` over both run roots; the scan is full when the watermark is unset."""
+    folders: list[Path] = []
+    for root in runs_scan_roots(runs_dir):
+        if root.is_dir():
+            folders.extend(folders_to_scan(root, watermark)[0])
+    return folders, watermark is None
+
+
 def ledger_rows(
     conn: duckdb.DuckDBPyConnection,
     ledger_table: str,
@@ -251,6 +267,33 @@ def reset_index(
     return conn
 
 
+LOCK_RETRY_SECONDS = 30.0
+LOCK_RETRY_STEP = 0.25
+
+
+def _is_lock_conflict(exc: duckdb.Error) -> bool:
+    """True when DuckDB refused the open because another process holds the file."""
+    return isinstance(exc, duckdb.IOException) and "lock" in str(exc).lower()
+
+
+def _connect_waiting_for_lock(
+    index_path: Path, config: dict[str, Any]
+) -> duckdb.DuckDBPyConnection:
+    """Open the index, waiting (bounded) while another process holds its lock.
+
+    A lock conflict says nothing about the file's health, so it is never a reason to discard
+    the index: wait and retry, then raise the lock error itself.
+    """
+    deadline = time.monotonic() + LOCK_RETRY_SECONDS
+    while True:
+        try:
+            return duckdb.connect(str(index_path), config=config)
+        except duckdb.Error as exc:
+            if not _is_lock_conflict(exc) or time.monotonic() >= deadline:
+                raise
+            time.sleep(LOCK_RETRY_STEP)
+
+
 def open_index(
     index_path: Path,
     *,
@@ -300,9 +343,11 @@ def open_index(
     config = {**daemon_duckdb_config(), **(extra_config or {})}
     conn: duckdb.DuckDBPyConnection | None = None
     try:
-        conn = duckdb.connect(str(index_path), config=config)
+        conn = _connect_waiting_for_lock(index_path, config)
         ensure_schema(conn)
     except duckdb.Error as exc:
+        if _is_lock_conflict(exc):
+            raise  # still locked after the wait: the file is fine, so it is never discarded
         # Path 1 — unreadable file. Self-heal only when BOTH conditions hold;
         # each other case re-raises for a distinct reason:
         if is_fresh:

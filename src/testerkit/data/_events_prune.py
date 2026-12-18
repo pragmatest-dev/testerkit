@@ -34,6 +34,7 @@ from pyarrow import flight
 from testerkit.data import _index_epoch
 from testerkit.data._daemon_lifecycle import _pid_alive, daemon_duckdb_config
 from testerkit.data._flight_query import _get_pooled_client, call_options
+from testerkit.data._sql_helpers import sql_escape as _sql_escape
 from testerkit.data.duckdb_manager import DuckDBDaemonManager
 
 PRUNE_ACTION = "prune_sessions"
@@ -67,9 +68,9 @@ def delete_sessions(
     """Delete the index rows of *session_ids*; returns the ``events`` rows removed.
 
     Removes the ``events`` rows, the sessions' ``sealed_sessions`` / ``open_sessions`` /
-    ``unmaterialized_runs`` entries (an ``open_sessions`` row left behind would have the
-    reaper write a fresh ``session.ended`` for a session whose events are gone), and the
-    ``_ingested`` ledger rows of the removed files *paths*.
+    ``unmaterialized_runs`` / ``open_dialogs`` entries (an ``open_sessions`` row left behind
+    would have the reaper write a fresh ``session.ended`` for a session whose events are
+    gone), and the ``_ingested`` ledger rows of the removed files *paths*.
     """
     ids = sorted(set(session_ids))
     removed = 0
@@ -86,6 +87,7 @@ def delete_sessions(
         removed += len(row)
         conn.execute(f"DELETE FROM sealed_sessions WHERE session_id IN ({marks})", part)
         conn.execute(f"DELETE FROM open_sessions WHERE session_id IN ({marks})", part)
+        conn.execute(f"DELETE FROM open_dialogs WHERE session_id IN ({marks})", part)
     for part in _chunks(sorted(set(paths))):
         marks = ",".join("?" * len(part))
         conn.execute(f"DELETE FROM _ingested WHERE path IN ({marks})", part)
@@ -117,7 +119,7 @@ def compact_index(index_path: Path) -> None:
         from testerkit.data._duckdb_daemon import _INDEX_CONFIG  # noqa: PLC0415 - circular
 
         version = _INDEX_CONFIG["storage_compatibility_version"]
-        conn.execute(f"ATTACH '{fresh}' AS fresh (STORAGE_VERSION '{version}')")
+        conn.execute(f"ATTACH '{_sql_escape(str(fresh))}' AS fresh (STORAGE_VERSION '{version}')")
         conn.execute(f'COPY FROM DATABASE "{row[0]}" TO fresh')
         conn.execute("DETACH fresh")
     except Exception:
