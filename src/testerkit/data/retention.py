@@ -7,6 +7,7 @@ import io
 import json
 import re
 import shutil
+import warnings
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -459,15 +460,26 @@ def _why_kept(run_file: Path, *, client_root: bool, state: _UploadState) -> str 
     return KEPT_WAITING
 
 
+def _why_kept_without_uploads(run_file: Path) -> str | None:
+    """Why a bench that never uploads keeps *run_file*: only when it is damaged. Reads the
+    file's footer, nothing more."""
+    try:
+        pq.ParquetFile(run_file).metadata
+    except (OSError, pa.ArrowException):
+        return KEPT_DAMAGED
+    return None
+
+
 def _prune_runs(
     data_dir: Path, cutoff: date, *, dry_run: bool, notes: PruneNotes | None = None
 ) -> list[Path]:
     """Prune run files in date folders older than *cutoff*, from both run roots
     (``runs/<date>`` saved by the Python client and ``runs/runs/<date>`` written for pytest).
 
-    A bench that never uploads prunes by age. A bench that uploads keeps a run unless it is
-    known to have reached the server (see :func:`_upload_state`); what it keeps is listed by
-    reason in ``notes``. Removed runs also leave the runs index. Returns the run files removed.
+    A bench that never uploads prunes by age, keeping a damaged file. A bench that uploads
+    keeps a run unless it is known to have reached the server (see :func:`_upload_state`);
+    what it keeps is listed by reason in ``notes``. Removed runs also leave the runs index.
+    Returns the run files removed.
     """
     runs_dir = data_dir / "runs"
     if not _is_project_owned(runs_dir):
@@ -478,36 +490,48 @@ def _prune_runs(
         )
     state = _upload_state(data_dir)
     removed: list[Path] = []
-    for root in runs_scan_roots(runs_dir):
-        if not root.is_dir():
-            continue
-        for folder in sorted(root.iterdir()):
-            if not folder.is_dir():
+    failed = False
+    try:
+        for root in runs_scan_roots(runs_dir):
+            if not root.is_dir():
                 continue
+            for folder in sorted(root.iterdir()):
+                if not folder.is_dir():
+                    continue
+                try:
+                    if date.fromisoformat(folder.name) >= cutoff:
+                        continue
+                except ValueError:
+                    continue  # not a date folder (the daemon's own "runs" folder, for one)
+                for run_file in sorted(folder.glob("*.parquet")):
+                    if run_file.name.endswith(".tmp.parquet"):
+                        continue
+                    reason = (
+                        _why_kept_without_uploads(run_file)
+                        if state is None
+                        else _why_kept(run_file, client_root=root == runs_dir, state=state)
+                    )
+                    if reason is not None:
+                        if notes is not None:
+                            notes.kept_runs.setdefault(reason, []).append(run_file)
+                        continue
+                    if not dry_run:
+                        run_file.unlink(missing_ok=True)
+                    removed.append(run_file)
+                if not dry_run and folder.is_dir() and not any(folder.iterdir()):
+                    folder.rmdir()
+    except BaseException:
+        failed = True
+        raise
+    finally:
+        # Tell the index about what was removed even when a later deletion failed.
+        if not dry_run:
             try:
-                if date.fromisoformat(folder.name) >= cutoff:
-                    continue
-            except ValueError:
-                continue  # not a date folder (the daemon's own "runs" folder, for one)
-            for run_file in sorted(folder.glob("*.parquet")):
-                if run_file.name.endswith(".tmp.parquet"):
-                    continue
-                reason = (
-                    None
-                    if state is None
-                    else _why_kept(run_file, client_root=root == runs_dir, state=state)
-                )
-                if reason is not None:
-                    if notes is not None:
-                        notes.kept_runs.setdefault(reason, []).append(run_file)
-                    continue
-                removed.append(run_file)
-                if not dry_run:
-                    run_file.unlink(missing_ok=True)
-            if not dry_run and folder.is_dir() and not any(folder.iterdir()):
-                folder.rmdir()
-    if not dry_run:
-        prune_runs_index(runs_dir, removed)
+                prune_runs_index(runs_dir, removed)
+            except Exception as exc:
+                if not failed:
+                    raise
+                warnings.warn(f"Runs index not updated after the failed prune: {exc}", stacklevel=2)
     return removed
 
 
@@ -567,15 +591,31 @@ def prune_all(
             result["runs"] = _prune_runs(data_dir, cutoff, dry_run=dry_run, notes=notes)
         elif subdir == "events":
             event_files: list[Path] = []
-            result["events"] = prune_date_dirs(
-                data_dir / subdir,
-                cutoff,
-                dry_run=dry_run,
-                skip_unforwarded=True,
-                removed_files=event_files,
-            )
-            if not dry_run and event_files:
-                prune_events_index(data_dir / subdir, event_files)
+            failed = False
+            try:
+                result["events"] = prune_date_dirs(
+                    data_dir / subdir,
+                    cutoff,
+                    dry_run=dry_run,
+                    skip_unforwarded=True,
+                    removed_files=event_files,
+                )
+            except BaseException:
+                failed = True
+                raise
+            finally:
+                # Tell the index even when a later deletion failed; sessions with a file
+                # left at rest keep their rows.
+                if not dry_run:
+                    try:
+                        prune_events_index(data_dir / subdir, event_files)
+                    except Exception as exc:
+                        if not failed:
+                            raise
+                        warnings.warn(
+                            f"Events index not updated after the failed prune: {exc}",
+                            stacklevel=2,
+                        )
         else:
             result[subdir] = prune_date_dirs(data_dir / subdir, cutoff, dry_run=dry_run)
     return result

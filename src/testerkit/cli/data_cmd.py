@@ -163,7 +163,8 @@ def data_prune(
     drops those sessions from the event index and rebuilds the index file.
 
     Runs are pruned from both run folders and leave the runs index. A bench that never
-    uploads prunes runs by age. A bench that uploads keeps every run older than the cutoff
+    uploads prunes runs by age and keeps any run file that cannot
+    be read. A bench that uploads keeps every run older than the cutoff
     unless it is known to have reached the server, and prints what it kept and why. If any
     run file cannot be read, files pruning deletes nothing and names that run, because the
     files it uses are unknown.

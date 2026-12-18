@@ -42,11 +42,20 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
   uploads prunes by age. A bench that uploads keeps a run older than the cutoff unless it is known
   to have reached the server, prints how many it kept and why, and never deletes runs waiting to
   upload, runs the server set aside, runs saved through the Python client, or damaged run files.
+  A bench that never uploads prunes by age but keeps damaged run files too.
   Runs are pruned last, so a `--type all` prune keeps the files and channel data of runs that are
   still stored.
 
 ### Fixed
 
+- `testerkit data prune` now tells the events and runs indexes what it removed even when a later
+  deletion fails, and every prune also drops index rows for files that are no longer on disk, so a
+  prune that was killed is repaired by the next one. Sessions that still have an event file keep
+  their rows; nothing is dropped when the store folder is missing or unreadable.
+- A client that needs a data daemon while `data prune` rebuilds a large events index now waits
+  for the rebuild (saying so once, up to 30 minutes) instead of failing after 10 seconds.
+- `testerkit data prune --store runs` on a bench that never uploads no longer deletes damaged run
+  files; they are kept and listed as "damaged, cannot be read".
 - A second copy of a run in the same batch is no longer refused before the first copy has been
   stored: if the first fails, the second is stored. A copy refused as a duplicate is tried again
   when the stored copy's file is removed, and the message no longer says trying again will not

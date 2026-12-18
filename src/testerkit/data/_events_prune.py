@@ -32,7 +32,7 @@ import pyarrow as pa
 from pyarrow import flight
 
 from testerkit.data import _index_epoch
-from testerkit.data._daemon_lifecycle import _pid_alive, daemon_duckdb_config
+from testerkit.data._daemon_lifecycle import _pid_alive, daemon_duckdb_config, maintenance_marker
 from testerkit.data._flight_query import _get_pooled_client, call_options
 from testerkit.data._sql_helpers import sql_escape as _sql_escape
 from testerkit.data.duckdb_manager import DuckDBDaemonManager
@@ -94,11 +94,43 @@ def delete_sessions(
     return removed
 
 
+def stale_sessions(conn: duckdb.DuckDBPyConnection, events_dir: Path) -> tuple[set[str], list[str]]:
+    """``(session ids, ledger paths)`` the index still lists that have no event file left.
+
+    A path in the ``_ingested`` ledger that is no longer on disk belongs to a session to drop
+    only when that session has no event file at rest anywhere (any date dir, ``_replicated``
+    included). Nothing is reported when *events_dir* is missing or cannot be listed: an
+    unreachable folder is not an empty one. Only index rows are ever dropped, never files.
+    """
+    try:
+        remaining = _remaining_session_ids(events_dir)
+        listed = [str(r[0]) for r in conn.execute("SELECT path FROM _ingested").fetchall()]
+    except OSError:
+        return set(), []
+    if not events_dir.is_dir():
+        return set(), []
+    ids: set[str] = set()
+    paths: list[str] = []
+    for path in listed:
+        sid = session_id_of(Path(path))
+        if sid is None or sid in remaining or os.path.exists(path):
+            continue
+        ids.add(sid)
+        paths.append(path)
+    return ids, paths
+
+
 def run_prune_action(conn: duckdb.DuckDBPyConnection, body: bytes) -> bytes:
-    """The daemon's ``prune_sessions`` action: delete the rows named in the JSON *body*."""
+    """The daemon's ``prune_sessions`` action: delete the rows named in the JSON *body*, and,
+    when it names an ``events_dir``, the rows of sessions whose files are gone from it."""
     request = json.loads(body)
-    removed = delete_sessions(conn, request["session_ids"], request["paths"])
-    return json.dumps({"events_removed": removed}).encode()
+    ids, paths = set(request["session_ids"]), list(request["paths"])
+    if request.get("events_dir"):
+        stale_ids, stale_paths = stale_sessions(conn, Path(request["events_dir"]))
+        ids |= stale_ids
+        paths += stale_paths
+    removed = delete_sessions(conn, ids, paths)
+    return json.dumps({"events_removed": removed, "sessions": len(ids)}).encode()
 
 
 def compact_index(index_path: Path) -> None:
@@ -136,51 +168,77 @@ def _remaining_session_ids(events_dir: Path) -> set[str]:
     return _session_ids(events_dir.glob("*/*.arrow"))
 
 
-def _ask_daemon_to_delete(mgr: DuckDBDaemonManager, ids: set[str], paths: list[str]) -> None:
-    """Have a running daemon delete the rows now; a refusal or no daemon is not an error here
-    (the offline pass under the lock deletes them again, idempotently)."""
+def _ask_daemon_to_delete(
+    mgr: DuckDBDaemonManager,
+    ids: set[str],
+    paths: list[str],
+    events_dir: Path | None = None,
+) -> int | None:
+    """Have a running daemon delete the rows now (and, given *events_dir*, those of sessions
+    whose files are gone). Returns how many sessions it dropped, or ``None`` when there is no
+    daemon or it did not apply them; that is not an error here (the offline pass under the
+    lock deletes them again, idempotently)."""
     state = mgr.read_state()
     pid, location = state.get("pid"), state.get("location")
     if not pid or not location or not _pid_alive(pid):
-        return
-    body = json.dumps({"session_ids": sorted(ids), "paths": paths}).encode()
+        return None
+    request: dict[str, object] = {"session_ids": sorted(ids), "paths": paths}
+    if events_dir is not None:
+        request["events_dir"] = str(events_dir)
+    body = json.dumps(request).encode()
     try:
         client = _get_pooled_client(location)
-        list(
+        replies = list(
             client.do_action(
                 flight.Action(PRUNE_ACTION, pa.py_buffer(body)), options=call_options(30.0)
             )
         )
-    except (flight.FlightError, OSError, pa.ArrowException) as exc:
+        return int(json.loads(replies[0].body.to_pybytes())["sessions"]) if replies else 0
+    except (flight.FlightError, OSError, pa.ArrowException, ValueError, KeyError) as exc:
         warnings.warn(
             f"Events daemon did not apply the prune ({exc}); applying it offline.", stacklevel=2
         )
+        return None
 
 
 def prune_events_index(events_dir: Path, removed_files: list[Path]) -> None:
-    """Drop the index rows of the sessions whose event files prune just removed, then rebuild
-    the index file. See the module docstring for the daemon / no-daemon paths."""
+    """Drop the index rows of the sessions whose event files prune removed, and of any earlier
+    prune that never reached the index (sessions the index lists whose files are gone), then
+    rebuild the index file. See the module docstring for the daemon / no-daemon paths."""
     # Lazy: the daemon module imports this one (to register the action).
     from testerkit.data._duckdb_daemon import _projection_fingerprint
 
     events_dir = events_dir.resolve()
-    ids = _session_ids(removed_files) - _remaining_session_ids(events_dir)
-    if not ids:
+    if not events_dir.is_dir():
         return
+    ids = _session_ids(removed_files) - _remaining_session_ids(events_dir)
     paths = [str(Path(p).resolve()) for p in removed_files]
     index_path = events_dir / _index_epoch.index_file_name(_projection_fingerprint())
     mgr = DuckDBDaemonManager(events_dir)
-    _ask_daemon_to_delete(mgr, ids, paths)
+    dropped_by_daemon = _ask_daemon_to_delete(mgr, ids, paths, events_dir)
+    if dropped_by_daemon == 0 and not ids:
+        return
+    compact = bool(ids) or bool(dropped_by_daemon)
 
     def rebuild() -> None:
         if not index_path.exists():
             return
-        conn = duckdb.connect(str(index_path), config=daemon_duckdb_config())
+        scan = duckdb.connect(str(index_path), read_only=True, config=daemon_duckdb_config())
         try:
-            delete_sessions(conn, ids, paths)
-            conn.execute("CHECKPOINT")
+            stale_ids, stale_paths = stale_sessions(scan, events_dir)
         finally:
-            conn.close()
+            scan.close()
+        drop_ids, drop_paths = ids | stale_ids, paths + stale_paths
+        if not drop_ids and not compact:
+            return
+        if drop_ids:
+            conn = duckdb.connect(str(index_path), config=daemon_duckdb_config())
+            try:
+                delete_sessions(conn, drop_ids, drop_paths)
+                conn.execute("CHECKPOINT")
+            finally:
+                conn.close()
         compact_index(index_path)
 
-    mgr.force_restart(while_stopped=rebuild)
+    with maintenance_marker(events_dir, "testerkit data prune rebuilding the events index"):
+        mgr.force_restart(while_stopped=rebuild)

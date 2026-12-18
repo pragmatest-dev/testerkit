@@ -18,8 +18,9 @@ import pytest
 from click.testing import CliRunner
 
 from testerkit.cli import main
-from testerkit.data import _index_epoch
+from testerkit.data import _index_epoch, retention
 from testerkit.data import _runs_duckdb_daemon as daemon
+from testerkit.data._runs_prune import stale_run_paths
 from testerkit.data.backends.parquet import RunFileUnreadable, extract_refs
 from testerkit.data.retention import (
     KEPT_CLIENT,
@@ -288,3 +289,87 @@ def test_the_daemon_action_deletes_the_named_runs_from_its_index(data: Path) -> 
     rows = conn.execute("SELECT file_path FROM runs_materialized").fetchall()
     assert rows == [(str(other.resolve()),)]
     conn.close()
+
+
+def _index_runs(data: Path) -> Path:
+    runs_dir = (data / "runs").resolve()
+    index_path = runs_dir / _index_epoch.index_file_name(daemon._projection_fingerprint())
+    conn, _fresh = daemon._open_index(index_path)
+    daemon._create_inflight_tables(conn)
+    daemon._create_views(conn)
+    daemon._ingest_parquet_files(conn, runs_dir, threading.Lock(), None)
+    conn.close()
+    return index_path
+
+
+def _listed(index_path: Path) -> int:
+    check = duckdb.connect(str(index_path), read_only=True)
+    try:
+        row = check.execute("SELECT count(*) FROM runs_materialized").fetchone()
+        assert row is not None
+        return int(row[0])
+    finally:
+        check.close()
+
+
+def test_a_prune_drops_index_rows_for_runs_an_earlier_killed_prune_deleted(data: Path) -> None:
+    killed, kept = _daemon_run(data), _client_run(data, datetime.now(UTC))
+    index_path = _index_runs(data)
+    assert _listed(index_path) == 2
+    killed.unlink()  # the earlier prune deleted the file, then died before the index step
+
+    result, _ = _prune(data)  # this prune finds nothing to delete
+
+    assert result["runs"] == [] and kept.exists()
+    assert _listed(index_path) == 1
+
+
+def test_a_missing_runs_folder_drops_no_index_rows(data: Path) -> None:
+    _daemon_run(data)
+    index_path = _index_runs(data)
+    conn = duckdb.connect(str(index_path))
+    try:
+        assert stale_run_paths(conn, data / "elsewhere") == []
+        assert len(stale_run_paths(conn, (data / "runs").resolve())) == 0
+    finally:
+        conn.close()
+
+
+def test_a_failed_deletion_still_tells_the_index_what_was_removed(
+    data: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = _daemon_run(data, datetime.now(UTC) - timedelta(days=90))
+    second = _daemon_run(data, datetime.now(UTC) - timedelta(days=80))
+    calls: list[list[Path]] = []
+    monkeypatch.setattr(retention, "prune_runs_index", lambda d, files: calls.append(list(files)))
+    real_unlink = Path.unlink
+
+    def flaky(self: Path, missing_ok: bool = False) -> None:
+        if self == second:
+            raise PermissionError("file in use")
+        real_unlink(self, missing_ok=missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", flaky)
+
+    with pytest.raises(PermissionError, match="file in use"):
+        _prune(data)
+
+    assert not first.exists() and second.exists()
+    assert calls == [[first]]
+
+
+def test_a_bench_that_never_uploads_keeps_a_damaged_run_and_reads_only_its_footer(
+    data: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    damaged, good = _daemon_run(data), _client_run(data)
+    damaged.write_bytes(b"not a parquet file")
+
+    def no_body_reads(*args: object, **kwargs: object) -> None:
+        raise AssertionError("a run file was read beyond its footer")
+
+    monkeypatch.setattr(retention.pq, "read_table", no_body_reads)
+    result, notes = _prune(data)
+
+    assert damaged.exists() and not good.exists()
+    assert result["runs"] == [good]
+    assert notes.kept_runs == {KEPT_DAMAGED: [damaged]}

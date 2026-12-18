@@ -21,6 +21,7 @@ import pytest
 from pyarrow import flight
 
 from testerkit.data import _events_prune, retention
+from testerkit.data._daemon_lifecycle import read_maintenance
 from testerkit.data._duckdb_daemon import _open_index, _projection_fingerprint
 from testerkit.data._duckdb_flight_server import DuckDBFlightServer
 from testerkit.data._events_prune import (
@@ -177,7 +178,7 @@ def test_pruned_sessions_vanish_from_every_reader(served) -> None:
     client = flight.connect(location)
     body = json.dumps({"session_ids": [GONE], "paths": []}).encode()
     result = list(client.do_action(flight.Action(PRUNE_ACTION, pa.py_buffer(body))))
-    assert json.loads(result[0].body.to_pybytes()) == {"events_removed": 6}
+    assert json.loads(result[0].body.to_pybytes()) == {"events_removed": 6, "sessions": 1}
     client.close()
 
     by_session = _query(location, f"SELECT * FROM events WHERE session_id = '{GONE}'")
@@ -295,6 +296,30 @@ def test_ask_daemon_deletes_through_the_action(served, tmp_path: Path) -> None:
 
 
 class TestPruneAllUsesTheSamePinnedSet:
+    def test_a_failed_deletion_still_reports_what_was_removed(
+        self, project_dir: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        calls: list[list[Path]] = []
+        monkeypatch.setattr(retention, "prune_events_index", lambda d, files: calls.append(files))
+        monkeypatch.setattr(retention, "_date_dir_is_forwarded", lambda *_: True)
+        events = project_dir / "events"
+        first = _events_file(events, date.today() - timedelta(days=91), GONE)
+        second = _events_file(events, date.today() - timedelta(days=90), SPAN)
+        real_rmtree = retention.shutil.rmtree
+
+        def flaky(path: Path) -> None:
+            if Path(path).name == second.parent.name:
+                raise PermissionError("file in use")
+            real_rmtree(path)
+
+        monkeypatch.setattr(retention.shutil, "rmtree", flaky)
+
+        with pytest.raises(PermissionError, match="file in use"):
+            retention.prune_all(project_dir, "30d", data_types=("events",))
+
+        assert not first.exists() and second.exists()
+        assert len(calls) == 1 and first in calls[0]
+
     @pytest.fixture()
     def project_dir(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         (tmp_path / "testerkit.yaml").write_text(f"name: test\ndata_dir: {tmp_path / 'data'}\n")
@@ -313,7 +338,7 @@ class TestPruneAllUsesTheSamePinnedSet:
         retention.prune_all(project_dir, "30d", data_types=("events",))
 
         assert pinned.exists()
-        assert calls == []
+        assert calls == [[]]  # nothing removed, but the index is still reconciled
 
     def test_pruned_files_are_handed_to_the_index_and_dry_run_is_not(
         self, project_dir: Path, monkeypatch: pytest.MonkeyPatch
@@ -331,6 +356,77 @@ class TestPruneAllUsesTheSamePinnedSet:
 
         assert calls == [[gone]]
         assert not gone.exists()
+
+
+def test_a_prune_drops_rows_for_files_an_earlier_killed_prune_removed(
+    index, tmp_path: Path
+) -> None:
+    conn, path = index
+    old, recent = date.today() - timedelta(days=90), date.today() - timedelta(days=2)
+    gone_file = tmp_path / old.isoformat() / f"{GONE}-1.arrow"  # deleted, index never told
+    span_gone = tmp_path / old.isoformat() / f"{SPAN}-1.arrow"
+    span_kept = _events_file(tmp_path, recent, SPAN, pid=2)
+    replicated = tmp_path / "_replicated" / f"{KEPT}-1.arrow"
+    replicated.parent.mkdir()
+    replicated.write_bytes(b"")
+    for f in (gone_file, span_gone, span_kept, replicated):
+        _ledger(conn, f)
+    for sid in (GONE, SPAN, KEPT):
+        _put(conn, sid, 3)
+    conn.close()
+
+    prune_events_index(tmp_path, [])  # this prune removed nothing itself
+
+    after = duckdb.connect(str(path), read_only=True)
+    try:
+        ids = {r[0] for r in after.execute("SELECT DISTINCT session_id FROM events").fetchall()}
+        assert ids == {SPAN, KEPT}  # a session with any file at rest, _replicated too, stays
+        ledger = {r[0] for r in after.execute("SELECT path FROM _ingested").fetchall()}
+        assert str(gone_file) not in ledger and str(span_kept) in ledger
+    finally:
+        after.close()
+    assert span_kept.exists() and replicated.exists()  # only index rows are ever removed
+
+
+def test_a_missing_store_folder_drops_nothing(index, tmp_path: Path) -> None:
+    conn, _ = index
+    _put(conn, GONE, 3)
+    _ledger(conn, tmp_path / "2020-01-01" / f"{GONE}-1.arrow")
+    assert _events_prune.stale_sessions(conn, tmp_path / "not-there") == (set(), [])
+    assert _events_prune.stale_sessions(conn, tmp_path)[0] == {GONE}  # present folder: dropped
+
+
+def test_the_daemon_action_also_drops_rows_for_files_gone_from_the_folder(
+    index, tmp_path: Path
+) -> None:
+    conn, _ = index
+    _put(conn, GONE, 3)
+    _ledger(conn, tmp_path / "2020-01-01" / f"{GONE}-1.arrow")
+    body = json.dumps({"session_ids": [], "paths": [], "events_dir": str(tmp_path)}).encode()
+    reply = json.loads(run_prune_action(conn, body))
+    assert reply["sessions"] == 1
+    assert _count(conn, "SELECT count(*) FROM events WHERE session_id = ?", GONE) == 0
+
+
+def test_the_rebuild_leaves_a_marker_clients_can_wait_on(index, tmp_path: Path) -> None:
+    conn, path = index
+    _put(conn, GONE, 3)
+    _ledger(conn, tmp_path / "2020-01-01" / f"{GONE}-1.arrow")
+    conn.close()
+    seen: list[dict | None] = []
+    real = _events_prune.compact_index
+
+    def spy(p: Path) -> None:
+        seen.append(read_maintenance(tmp_path))
+        real(p)
+
+    _events_prune.compact_index = spy
+    try:
+        prune_events_index(tmp_path, [])
+    finally:
+        _events_prune.compact_index = real
+    assert seen and seen[0] is not None and seen[0]["pid"] == os.getpid()
+    assert read_maintenance(tmp_path) is None  # removed afterwards
 
 
 def test_compact_works_in_a_folder_with_an_apostrophe(tmp_path: Path) -> None:

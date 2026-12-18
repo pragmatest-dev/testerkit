@@ -12,6 +12,7 @@ the index drops the rows of the files that were removed.
 from __future__ import annotations
 
 import json
+import os
 import warnings
 from pathlib import Path
 
@@ -27,14 +28,29 @@ from testerkit.data.runs_duckdb_manager import RunsDuckDBManager
 RUNS_PRUNE_ACTION = "prune_runs"
 
 
-def _ask_daemon_to_delete(mgr: RunsDuckDBManager, paths: list[str]) -> bool:
-    """Have a running daemon delete the rows now; ``False`` when there is none or it did not
-    apply them (the offline pass then deletes them, idempotently)."""
+def stale_run_paths(conn: duckdb.DuckDBPyConnection, runs_dir: Path) -> list[str]:
+    """Files the index lists under *runs_dir* that are no longer on disk (an earlier prune
+    that was killed before it reached the index). Nothing is reported when *runs_dir* is
+    missing or cannot be listed: an unreachable folder is not an empty one. Only index rows
+    are ever dropped, never files."""
+    if not runs_dir.is_dir() or not os.access(runs_dir, os.R_OK | os.X_OK):
+        return []
+    root = str(runs_dir)
+    listed = conn.execute(
+        "SELECT path FROM _ingested WHERE starts_with(path, ?)", [root + os.sep]
+    ).fetchall()
+    return [str(r[0]) for r in listed if not os.path.exists(r[0])]
+
+
+def _ask_daemon_to_delete(mgr: RunsDuckDBManager, paths: list[str], runs_dir: Path) -> bool:
+    """Have a running daemon delete the rows now (those named, and those of files gone from
+    *runs_dir*); ``False`` when there is none or it did not apply them (the offline pass then
+    deletes them, idempotently)."""
     state = mgr.read_state()
     pid, location = state.get("pid"), state.get("location")
     if not pid or not location or not _pid_alive(pid):
         return False
-    body = json.dumps({"paths": paths}).encode()
+    body = json.dumps({"paths": paths, "runs_dir": str(runs_dir)}).encode()
     try:
         client = _get_pooled_client(location)
         list(
@@ -51,17 +67,16 @@ def _ask_daemon_to_delete(mgr: RunsDuckDBManager, paths: list[str]) -> bool:
 
 
 def prune_runs_index(runs_dir: Path, removed_files: list[Path]) -> None:
-    """Drop the index rows of the run files prune just removed. *runs_dir* is
+    """Drop the index rows of the run files prune removed, and of any the index lists that are
+    no longer on disk (so a prune that was killed is repaired by the next one). *runs_dir* is
     ``<data>/runs``, the folder holding the runs index."""
     # Lazy: the daemon module imports this one (to register the action).
     from testerkit.data._runs_duckdb_daemon import _delete_file_rows, _projection_fingerprint
 
-    if not removed_files:
-        return
     runs_dir = runs_dir.resolve()
     paths = [str(Path(p).resolve()) for p in removed_files]
     mgr = RunsDuckDBManager(runs_dir)
-    if _ask_daemon_to_delete(mgr, paths):
+    if _ask_daemon_to_delete(mgr, paths, runs_dir):
         return
     index_path = runs_dir / _index_epoch.index_file_name(_projection_fingerprint())
 
@@ -70,7 +85,7 @@ def prune_runs_index(runs_dir: Path, removed_files: list[Path]) -> None:
             return
         conn = duckdb.connect(str(index_path), config=daemon_duckdb_config())
         try:
-            for path in paths:
+            for path in [*paths, *stale_run_paths(conn, runs_dir)]:
                 _delete_file_rows(conn, path)
             conn.execute("CHECKPOINT")
         finally:

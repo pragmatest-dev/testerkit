@@ -85,7 +85,7 @@ from testerkit.data._run_refusals import (
     next_auto_retry,
     read_file_identity,
 )
-from testerkit.data._runs_prune import RUNS_PRUNE_ACTION
+from testerkit.data._runs_prune import RUNS_PRUNE_ACTION, stale_run_paths
 from testerkit.data._schema_keys import (
     STEPS_KEY,
     VECTORS_KEY,
@@ -1295,8 +1295,11 @@ def _run_prune_action(
 ) -> bytes:
     """The daemon's ``prune_runs`` action: delete the index rows of the run files named in the
     JSON *body*, serialized with ingest under the write lock."""
-    paths = json.loads(body)["paths"]
+    request = json.loads(body)
+    paths = list(request["paths"])
     with write_lock:
+        if request.get("runs_dir"):
+            paths += stale_run_paths(conn, Path(request["runs_dir"]))
         for path in paths:
             _delete_file_rows(conn, path)
     return json.dumps({"runs_removed": len(paths)}).encode()
