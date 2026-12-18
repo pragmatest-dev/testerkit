@@ -44,13 +44,8 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 - A refused or timed-out instrument reservation is recorded as an errored step, "resource unavailable", and the run no longer reads as passed (before, the step left no record).
 - Two roles that name one resource share one reservation, on the instrument server and the file-lock path, instead of one role blocking the other.
-- A test that uses `pins`, `routes` or `fixture_manager` no longer needs its instruments taken by name to connect them: the roles of all its connections, and the switches they route through, are connected and checked before step 1.
-- A reservation that fails once and is then rerun no longer loses the teardown of a class, module or session fixture the rerun sets up.
-- A late request for another role name of an instrument the test already holds is no longer refused.
-- A site connects only the instruments its own site uses, not those of the other sites, before step 1.
+- A test that uses `pins`, `routes` or `fixture_manager` no longer needs its instruments taken by name to connect them: the roles of all its connections, and the switches they route through, are connected and checked before step 1 (each site connects only its own).
 - A failed reservation of any kind, on the first test or a later one, is one errored step, "resource unavailable", with no second error; the test sets up no other fixture.
-- A route on channel `1` no longer waits for another process's reservation of channel `10` (channels were compared by prefix).
-- A sequence step that re-points a role on a shared instrument no longer fails at setup in a multi-site run.
 - Two roles that name one served switch no longer refuse each other's whole-switch use or routes within one session.
 - A shared instrument no longer errors every test after the first at setup: a driver
   attribute that does not exist now reaches the caller as `AttributeError`, as on a local
