@@ -121,8 +121,9 @@ the system's own error text. A "Not added" run whose cause was
 temporary is tried again automatically when the runs data process
 starts: first after 5 minutes, then at doubling gaps up to one day, for
 up to 7 days; after that it stays listed. Damaged files, files in an
-older or newer format, and a run id already stored from another file
-(remove one copy) are never retried automatically.
+older or newer format are never retried automatically. A run id already
+stored from another file (remove one copy) is tried again once the stored
+copy is gone.
 
 `testerkit runs` prints the same lines after the table; with `--json`
 they go to stderr so stdout stays valid JSON:

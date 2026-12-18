@@ -176,7 +176,7 @@ def test_a_second_file_with_a_stored_run_id_is_refused_and_not_counted_twice(
     assert outcome is IngestOutcome.REFUSED
     assert row is not None
     assert (row["status"], row["reason"]) == ("quarantined", "not_stored")
-    assert first.name in str(row["error"]) and "will not help" in str(row["error"])
+    assert first.name in str(row["error"]) and "will not help" not in str(row["error"])
     assert "remove one copy" in str(row["error"]) and "rename" not in str(row["error"])
     assert row["next_retry_at"] is None
     assert _count(conn, "measurements_materialized") == measurements
@@ -641,3 +641,77 @@ def test_batched_ledger_write_matches_the_per_file_write(tmp_path: Path) -> None
     )
     query = f"SELECT {columns} FROM _ingested ORDER BY path"
     assert batched.execute(query).fetchall() == per_file.execute(query).fetchall()
+
+
+# ── Duplicates get their turn (M7) ───────────────────────────────────────────
+
+
+def _entries(*paths: Path) -> list[tuple[str, float, int, os.stat_result]]:
+    return [(str(p), p.stat().st_mtime, p.stat().st_size, p.stat()) for p in paths]
+
+
+def test_a_second_copy_in_a_batch_is_stored_when_the_first_copy_fails(
+    conn: duckdb.DuckDBPyConnection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    src = _run_file(tmp_path)
+    a, b = tmp_path / "a_copy.parquet", tmp_path / "b_copy.parquet"
+    shutil.copy(src, a)
+    shutil.copy(src, b)
+    src.unlink()
+    real = daemon._bulk_insert_runs
+
+    def fail_for_a(
+        c: duckdb.DuckDBPyConnection, paths: list[str], staged: str | None = None
+    ) -> None:
+        if str(a) in paths:
+            raise duckdb.IOException("IO Error: the first copy is damaged")
+        real(c, paths, staged=staged)
+
+    monkeypatch.setattr(daemon, "_bulk_insert_runs", fail_for_a)
+
+    daemon._ingest_file_batch(conn, _entries(a, b), collect_run_ids=False)
+
+    assert conn.execute("SELECT file_path FROM runs_materialized").fetchall() == [(str(b),)]
+    assert (_ledger(conn, b) or {}).get("status") == "ok"
+    assert (_ledger(conn, a) or {}).get("status") == "quarantined"
+
+
+def test_a_second_copy_in_a_batch_is_refused_once_the_first_is_stored(
+    conn: duckdb.DuckDBPyConnection, tmp_path: Path
+) -> None:
+    src = _run_file(tmp_path)
+    a, b = tmp_path / "a_copy.parquet", tmp_path / "b_copy.parquet"
+    shutil.copy(src, a)
+    shutil.copy(src, b)
+    src.unlink()
+
+    ids = daemon._ingest_file_batch(conn, _entries(a, b), collect_run_ids=True)
+
+    assert conn.execute("SELECT file_path FROM runs_materialized").fetchall() == [(str(a),)]
+    row = _ledger(conn, b)
+    assert row is not None and row["reason"] == "not_stored"
+    assert "will not help" not in str(row["error"])
+    assert len(ids) == 1
+
+
+def test_a_copy_refused_as_a_duplicate_is_tried_again_when_the_stored_file_goes(
+    conn: duckdb.DuckDBPyConnection, tmp_path: Path
+) -> None:
+    src = _run_file(tmp_path)
+    folder = tmp_path / "runs" / "2026-05-31"
+    folder.mkdir(parents=True)
+    a, b = folder / "a_copy.parquet", folder / "b_copy.parquet"
+    shutil.copy(src, a)
+    shutil.copy(src, b)
+    src.unlink()
+    lock = threading.Lock()
+    daemon._ingest_parquet_files(conn, tmp_path / "runs", lock)
+    assert (_ledger(conn, a) or {}).get("status") == "ok"
+    assert (_ledger(conn, b) or {}).get("reason") == "not_stored"
+
+    a.unlink()
+    with pytest.warns(UserWarning, match="gone from disk"):
+        daemon._ingest_parquet_files(conn, tmp_path / "runs", lock)
+
+    assert conn.execute("SELECT file_path FROM runs_materialized").fetchall() == [(str(b),)]
+    assert (_ledger(conn, b) or {}).get("status") == "ok"
