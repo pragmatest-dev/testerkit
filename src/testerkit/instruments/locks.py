@@ -14,6 +14,7 @@ from __future__ import annotations
 import os
 import re
 import threading
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID
@@ -85,6 +86,11 @@ class ReservationError(Exception):
     library refused the acquisition (a deadlock inside one process)."""
 
 
+def _turn_path(key: str) -> Path:
+    """The turn lock of *key*: whoever waits for the key holds it, so nobody overtakes."""
+    return _lock_dir() / f"{_sanitize_resource(key)}.turn.lock"
+
+
 _registry: dict[tuple[str, int, UUID], tuple[int, BaseFileLock]] = {}
 _lock_to_key: dict[int, tuple[str, int, UUID]] = {}
 _registry_lock = threading.Lock()
@@ -145,8 +151,15 @@ def acquire_resource(key: str, meta: ResourceMeta, timeout: float = 0) -> BaseFi
 
     lock_path = _lock_dir() / f"{_sanitize_resource(key)}.lock"
     lock = FileLock(lock_path)
+    turn = FileLock(_turn_path(key))
+    deadline = time.monotonic() + timeout
     try:
-        lock.acquire(timeout=timeout)
+        turn.acquire(timeout=timeout)
+        try:
+            left = timeout if timeout < 0 else max(deadline - time.monotonic(), 0)
+            lock.acquire(timeout=left)
+        finally:
+            turn.release()
     except Timeout:
         holder = lock_holder(key)
         raise ResourceInUse(key, holder) from None
@@ -187,6 +200,7 @@ class ServedKeys:
     def __init__(self) -> None:
         self._held: dict[str, BaseFileLock] = {}
         self._mutex = threading.Lock()
+        self._turns: dict[str, BaseFileLock] = {}  # keys a client of this server waits for
 
     def take(self, key: str, meta: ResourceMeta, timeout: float = 0) -> None:
         """Take *key* for the client *meta* names; a key the server already holds is kept.
@@ -205,6 +219,25 @@ class ServedKeys:
         _write_holder(key, meta)
         with self._mutex:
             self._held[key] = lock
+
+    def take_in_turn(self, key: str, meta: ResourceMeta) -> None:
+        """One attempt at *key*, in turn. Refused, the turn is kept: no other process can take
+        the key before this server does, until :meth:`give_up_turn`."""
+        if key not in self._turns:
+            turn = FileLock(_turn_path(key), thread_local=False)
+            try:
+                turn.acquire(timeout=0)
+            except Timeout:
+                raise ResourceInUse(key, lock_holder(key)) from None
+            self._turns[key] = turn
+        self.take(key, meta, timeout=0)
+        self.give_up_turn(key)
+
+    def give_up_turn(self, key: str) -> None:
+        """Nobody here waits for *key* any more."""
+        turn = self._turns.pop(key, None)
+        if turn is not None:
+            turn.release()
 
     def holds(self, key: str) -> bool:
         """True when the server holds *key*."""
@@ -226,11 +259,6 @@ class ServedKeys:
         if not keep_holder:
             clear_holder(key)
         lock.release()
-
-    def drop_all(self) -> None:
-        """Free every key the server holds."""
-        for key in sorted(self.keys()):
-            self.drop(key)
 
 
 def release_resource(resource: str, lock: BaseFileLock, *, keep_holder: bool = False) -> None:

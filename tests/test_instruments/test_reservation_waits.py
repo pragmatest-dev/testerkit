@@ -8,6 +8,7 @@ import threading
 import time
 import uuid
 from datetime import UTC, datetime
+from multiprocessing.connection import Client
 
 import pytest
 
@@ -258,10 +259,9 @@ class TestWaitingReserve:
 
     def test_server_wait_of_a_vanished_client_takes_nothing(self, two_role_server):
         holder = RemoteInstrumentProxy(two_role_server.address, "dmm")
-        waiter = RemoteInstrumentProxy(two_role_server.address, "scope")
         holder.reserve(0, holder=_meta("dmm", uuid.uuid4()))
         grants = _record_grants(two_role_server)
-        conn = waiter._conn
+        conn = Client(two_role_server.address, family="AF_INET")
         conn.send(
             (
                 _RESERVE,

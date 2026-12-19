@@ -3,6 +3,7 @@
 import os
 import threading
 import time
+from multiprocessing.connection import Client
 
 import pytest
 
@@ -169,14 +170,13 @@ class TestRemoteInstrumentProxy:
 
     def test_missing_method_on_the_call_path_is_attribute_error(self, server_and_driver):
         server, _ = server_and_driver
-        proxy = RemoteInstrumentProxy(_addr(server), "dmm")
+        conn = Client(_addr(server), family="AF_INET")
         try:
-            conn = object.__getattribute__(proxy, "_conn")
             conn.send(("dmm", "no_such_thing", (), {}))
             status, _ = conn.recv()
             assert status == "attribute_error"
         finally:
-            proxy._disconnect()
+            conn.close()
 
     def test_other_driver_errors_stay_runtime_errors(self, server_and_driver):
         server, driver = server_and_driver

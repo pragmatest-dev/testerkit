@@ -933,6 +933,7 @@ def run_multi_site_session(
         detect_shared_instruments,
         resolve_fixture_sites,
         roles_sharing_resources,
+        roles_to_serve,
     )
     from testerkit.execution.uut_provider import CLIUUTProvider
     from testerkit.pytest_plugin import _mocks_active
@@ -953,7 +954,7 @@ def run_multi_site_session(
     station_instruments = station_config.instruments if station_config else {}
     # Every shared role is served; only those the selected tests take or their steps name are
     # connected and checked before the sites start (Y218 (43)(d), (64)).
-    shared_roles = detect_shared_instruments(sites)
+    shared_roles = roles_to_serve(detect_shared_instruments(sites), station_instruments)
     # Before anything starts: a test that reaches instruments by name at run time cannot reserve
     # what the other sites share.
     # (sites share an instrument when their roles name the same resource, whatever the role

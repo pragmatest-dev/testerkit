@@ -288,7 +288,7 @@ def test_a_stopping_server_opens_routes_still_closed(
     assert site_a.close_route(["101"], _left(), 1.0) is None
     rig.server.stop(force=True)
     assert ("open", ["101"]) in rig.switch.calls
-    assert any("as the instrument server stopped" in r.getMessage() for r in caplog.records)
+    assert any("Opened channel 101" in r.getMessage() for r in caplog.records)
 
 
 def test_a_stopping_server_also_opens_an_orphaned_channel(

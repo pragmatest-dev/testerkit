@@ -127,8 +127,6 @@ class InstrumentPool:
         # Each role's own share of its file lock's refcount: two roles on one resource share
         # one lock, and neither may release the other's share.
         self._lock_counts: dict[str, int] = {}
-        # Reservations of a local role whose resource a served role of this pool already holds.
-        self._shared_counts: dict[str, int] = {}
         self._switch_roles: dict[str, str] = {}  # guarded switch role → resource name
         self._whole_switch_locks: dict[str, tuple[BaseFileLock, int]] = {}
         # Channels reserved on a local switch: (resource, channel) → the keys taken, one per hold.
@@ -277,7 +275,7 @@ class InstrumentPool:
         record = self._records.get(role)
         if record is None:
             return False
-        return role in served_roles() or not (record.mocked or not record.resource_name)
+        return role in self._remote_proxies or not (record.mocked or not record.resource_name)
 
     def reserve_all(
         self,
@@ -360,7 +358,7 @@ class InstrumentPool:
         record = self._records.get(switch_role)
         if record is None or not wanted:
             return
-        if switch_role in served_roles():
+        if switch_role in self._remote_proxies:
             raw = self._remote_proxies.get(switch_role)
             if raw is not None:
                 raw.reserve_channels(wanted, self._holder_meta(switch_role), timeout)
@@ -411,7 +409,7 @@ class InstrumentPool:
         record = self._records.get(switch_role)
         if record is None:
             return
-        if switch_role in served_roles():
+        if switch_role in self._remote_proxies:
             raw = self._remote_proxies.get(switch_role)
             if raw is not None:
                 raw.release_channels(wanted)
@@ -426,12 +424,13 @@ class InstrumentPool:
                     del self._channel_holds[(record.resource_name, channel)]
         self._count_channels(switch_role, wanted, -1)
 
-    def _served_holds(self, resource: str) -> bool:
-        """True when a served role of this pool, reserved now, names *resource*."""
-        return any(
-            count > 0 and other in served_roles() and self._resource_of(other) == resource
-            for other, count in self._reservation_counts.items()
-        )
+    def hand_over(self, role: str, address: tuple[str, int]) -> None:
+        """This process starts serving *role*: give up its own lock files for it, and reserve it
+        from now on through the server like any other client. The driver stays connected here."""
+        while self._reservation_counts.get(role, 0) > 0:
+            self.release_reservation(role)
+        self._switch_roles.pop(role, None)
+        self._remote_proxies[role] = RemoteInstrumentProxy(address, role)
 
     def _holder_meta(self, role: str) -> ResourceMeta:
         return ResourceMeta(
@@ -522,7 +521,7 @@ class InstrumentPool:
             ReservationError: If the instrument server answers with an error or goes
                 away, or the lock library refuses the acquisition.
         """
-        if role in served_roles():
+        if role in self._remote_proxies:
             raw = self._remote_proxies.get(role)
             if raw is not None:
                 t0 = time.monotonic()
@@ -588,17 +587,10 @@ class InstrumentPool:
             acquired_at=datetime.now(UTC),
         )
         t0 = time.monotonic()
-        if self._served_holds(record.resource_name):
-            # The instrument server already holds this resource's lock file for this process
-            # (another role names it): waiting for it would be waiting for itself.
-            self._shared_counts[role] = self._shared_counts.get(role, 0) + 1
-            lock = None
-        else:
-            lock = acquire_resource(record.resource_name, meta, timeout=timeout)
+        lock = acquire_resource(record.resource_name, meta, timeout=timeout)
         waited_ms = (time.monotonic() - t0) * 1000.0
-        if lock is not None:
-            self._locks[role] = lock
-            self._lock_counts[role] = self._lock_counts.get(role, 0) + 1
+        self._locks[role] = lock
+        self._lock_counts[role] = self._lock_counts.get(role, 0) + 1
         if self._event_log is not None:
             self._emit_reservation(
                 InstrumentReserved(
@@ -638,7 +630,7 @@ class InstrumentPool:
         The underlying flock is freed only when all outstanding ``reserve``
         refcounts have been released. A no-op if no reservation is held.
         """
-        if role in served_roles():
+        if role in self._remote_proxies:
             raw = self._remote_proxies.get(role)
             if raw is not None:
                 raw.release_reservation()
@@ -674,20 +666,6 @@ class InstrumentPool:
                 )
             return
 
-        if self._shared_counts.get(role, 0) > 0 and self._lock_counts.get(role, 0) == 0:
-            self._shared_counts[role] -= 1
-            if self._event_log is not None:
-                self._emit_reservation(
-                    InstrumentReleased(
-                        session_id=self._session_id,
-                        run_id=self._run_id,
-                        role=role,
-                        resource_name=record.resource_name,
-                        step_index=step_index,
-                        step_retry=step_retry,
-                    )
-                )
-            return
         lock = self._locks.get(role)
         if lock is None or self._lock_counts.get(role, 0) <= 0:
             return
@@ -809,7 +787,9 @@ class InstrumentPool:
         """Emit InstrumentDisconnected → disconnect → drain all lock refcounts."""
         inst = self._active.pop(role, None)
         record = self._records.pop(role, None)
-        self._remote_proxies.pop(role, None)
+        proxy = self._remote_proxies.pop(role, None)
+        if proxy is not None:
+            proxy.disconnect()
 
         if inst is not None:
             if self._event_log and record:
@@ -825,7 +805,6 @@ class InstrumentPool:
             disconnect(inst, role)
 
         lock = self._locks.pop(role, None)
-        self._shared_counts.pop(role, None)
         held = self._lock_counts.pop(role, 0)
         if lock is not None and record and record.resource_name:
             for _ in range(held):

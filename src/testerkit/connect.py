@@ -190,6 +190,7 @@ class StationConnection:
 
         assert self._pool is not None
 
+        from testerkit.execution.sites import roles_to_serve
         from testerkit.instruments.server import InstrumentServer
 
         inst_configs = self._config.instruments or {}
@@ -203,8 +204,9 @@ class StationConnection:
         resources: dict[str, str] = {}
         concurrent_roles: set[str] = set()
         mocked_roles: set[str] = set()
+        serve_roles = roles_to_serve(serve_roles, inst_configs)
         for role in serve_roles:
-            inst = self.instrument(role)
+            inst = self.instrument(role, reserve=False)
             # Unwrap proxy to get the raw driver for the server
             raw = getattr(inst, "_driver", inst)
             drivers[role] = raw
@@ -222,8 +224,12 @@ class StationConnection:
             resources=resources,
             concurrent_roles=concurrent_roles,
             mocked_roles=mocked_roles,
+            standing_roles=serve_roles - mocked_roles,
         )
         self._instrument_server.start()
+        assert self._instrument_server.address is not None
+        for role in serve_roles:
+            self._pool.hand_over(role, self._instrument_server.address)
         return self._instrument_server.address_str
 
     def stop(self, outcome: str = "passed") -> None:
