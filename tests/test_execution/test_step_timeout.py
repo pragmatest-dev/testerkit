@@ -16,6 +16,7 @@ import pytest
 from testerkit.execution.step_timeout import (
     StepTimeout,
     paused_step_timeout,
+    restart_step_timeout,
     step_timeout,
     stop_step_timeout,
 )
@@ -65,15 +66,71 @@ def test_a_test_that_catches_it_still_ends_in_a_timeout() -> None:
 
 
 @posix_main
-def test_the_clock_goes_on_after_a_catch() -> None:
-    caught = 0
+def test_a_test_is_interrupted_once_so_its_finally_runs_to_the_end() -> None:
+    reached: list[str] = []
     with pytest.raises(StepTimeout), step_timeout(0.1, "a"):
-        while caught < 2:
+        try:
+            time.sleep(5)
+        finally:
+            time.sleep(0.4)  # a ramp-down that outlasts the limit
+            reached.append("off")
+    assert reached == ["off"]
+
+
+@posix_main
+def test_a_test_that_catches_the_timeout_runs_on_and_still_ends_in_it() -> None:
+    finished: list[str] = []
+    with pytest.raises(StepTimeout, match="ran past its limit"), step_timeout(0.1, "a"):
+        try:
+            time.sleep(5)
+        except StepTimeout:
+            time.sleep(0.4)
+            finished.append("done")
+    assert finished == ["done"]
+
+
+def test_a_thread_clock_interrupts_once_too() -> None:
+    reached: list[str] = []
+
+    def run() -> None:
+        try:
+            with step_timeout(0.1, "a"):
+                try:
+                    time.sleep(1)
+                finally:
+                    time.sleep(0.5)
+                    reached.append("off")
+        except StepTimeout:
+            reached.append("timeout")
+
+    worker = threading.Thread(target=run)
+    worker.start()
+    worker.join()
+    assert reached == ["off", "timeout"]
+
+
+@posix_main
+def test_a_prompt_does_not_arm_a_clock_that_already_fired() -> None:
+    with pytest.raises(StepTimeout), step_timeout(0.1, "a"):
+        try:
+            time.sleep(5)
+        except StepTimeout:
+            with paused_step_timeout():
+                pass
+            time.sleep(0.4)  # not interrupted again
+
+
+@posix_main
+def test_a_new_value_starts_a_clock_that_fired_for_the_one_before() -> None:
+    values: list[int] = []
+    with pytest.raises(StepTimeout), step_timeout(0.1, "a"):
+        for value in (1, 2):
+            restart_step_timeout()
             try:
                 time.sleep(5)
             except StepTimeout:
-                caught += 1
-    assert caught == 2
+                values.append(value)
+    assert values == [1, 2]
 
 
 @posix_main
@@ -263,10 +320,7 @@ def test_off_the_main_thread_a_timeout_always_names_the_step_and_its_limit() -> 
 
     def run() -> None:
         for _ in range(300):
-            try:
-                attempt()
-            except StepTimeout:  # a second fire of the repeating clock (owner's call)
-                pass
+            attempt()
 
     worker = threading.Thread(target=run)
     worker.start()

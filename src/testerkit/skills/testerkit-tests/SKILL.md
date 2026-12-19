@@ -106,7 +106,9 @@ sequence unless it says `on_error: continue`; `{output: prompt_step}` in `params
 A prompt waits until answered; `timeout_seconds` inside `prompt:` caps the wait only when you set it.
 `timeout_seconds: N` on a `test:` or `action:` step (or at the top of a sequence or profile) ends
 a step whose body runs longer than N seconds (not its fixtures, instrument wait or prompts): the
-step is ERRORED, with a message naming the step and the limit, and `on_error` decides. A call step
+step is ERRORED, with a message naming the step and the limit, and `on_error` decides. The test is
+interrupted once: its `finally:` blocks run to their end with no second limit, so cleanup that must
+have a limit belongs in a `cleanup:` step with its own `timeout_seconds`. A call step
 and a prompt step refuse it, and `marks: [{timeout: N}]` is refused.
 `pytest --sequence <id> --auto-confirm` runs prompt steps without an operator, using
 each prompt's `auto_answer:` stand-in, and records the run as `test_phase`

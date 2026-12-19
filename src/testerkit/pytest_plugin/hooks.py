@@ -293,6 +293,19 @@ if TYPE_CHECKING:
 # in ``pytest_sessionfinish``.
 _STEP_JUDGMENT_INTENT: set[str] = set()
 
+# The steps whose test body failed an assertion. The step may later record ERRORED over it (a
+# teardown that breaks), and a stop decision still needs to know it also failed.
+_STEP_ASSERT_FAILED: set[str] = set()
+
+
+def _also_failed(step: Any) -> bool:
+    """Whether *step* had a failure of its own, whatever else it came to (a missed limit, a
+    failed assertion): the recorded outcome of a step that failed and then errored is ERRORED."""
+    if str(step.id) in _STEP_ASSERT_FAILED:
+        return True
+    measurements = [*step.measurements, *(m for v in step.vectors for m in v.measurements)]
+    return any(m.outcome == Outcome.FAILED for m in measurements)
+
 
 def mark_step_judgment_intent(step_id: str) -> None:
     """Record that a step has shown verdict intent.
@@ -1972,6 +1985,7 @@ def pytest_sessionfinish(session, exitstatus):  # noqa: ARG001
     set_collected_items([])
     set_active_profile(None)
     _STEP_JUDGMENT_INTENT.clear()
+    _STEP_ASSERT_FAILED.clear()
 
 
 def pytest_load_initial_conftests(early_config, parser, args):
@@ -2947,6 +2961,7 @@ def _stamp_step_from_call_outcome(logger_inst: Any, outcome_obj: Any, item: pyte
             new_outcome = Outcome.SKIPPED
         elif issubclass(exc_type, AssertionError):
             new_outcome = Outcome.FAILED
+            _STEP_ASSERT_FAILED.add(str(step.id))
         elif issubclass(exc_type, PromptCancelledError):
             new_outcome = Outcome.TERMINATED
             logger_inst.record_run_message(exception_message(excinfo[1]))
@@ -4722,6 +4737,9 @@ class _SequenceStepGate:
         self._closed: set[tuple[_Group, tuple[int, ...]]] = set()
         # The steps whose last attempt was an expected failure (``xfail``): not a failure here.
         self._xfailed: set[str] = set()
+        # The steps whose last attempt had an error in a fixture (setup or teardown): such a step
+        # also errored, whatever outcome it recorded.
+        self._phase_errors: set[str] = set()
         # The recorded steps of those: still ERRORED or FAILED as recorded, but a call that ran
         # them does not count as errored or failed for its caller on their account.
         self._expected_failures: list[Any] = []
@@ -4866,6 +4884,10 @@ class _SequenceStepGate:
                 return
 
     def pytest_runtest_logreport(self, report: pytest.TestReport) -> None:
+        if report.when == "setup":
+            self._phase_errors.discard(report.nodeid)  # a new attempt
+        if report.failed and report.when in ("setup", "teardown"):
+            self._phase_errors.add(report.nodeid)
         if report.when == "call":
             if report.skipped and hasattr(report, "wasxfail"):
                 self._xfailed.add(report.nodeid)
@@ -4901,8 +4923,18 @@ class _SequenceStepGate:
             and _SKIP_REASON not in item.stash
         ):
             policy = item.stash[_STEP_POLICY]
-            if (policy.on_fail if failure == "failed" else policy.on_error) == "stop":
-                self._stop(item, failure)
+            # Each key answers for what it covers: a step that failed and then errored (a missed
+            # limit, then a teardown that breaks) stops if either says ``stop``. What is recorded
+            # for the step stays its outcome (errored).
+            facts = [failure]
+            if failure == "errored" and step is not None and _also_failed(step):
+                facts.append("failed")
+            if failure == "failed" and item.nodeid in self._phase_errors:
+                facts.append("errored")
+            for fact in facts:
+                if (policy.on_fail if fact == "failed" else policy.on_error) == "stop":
+                    self._stop(item, fact)
+                    break
         if step is not None and item.nodeid in self._xfailed:
             self._expected_failures.append(step)
         if step is not None:

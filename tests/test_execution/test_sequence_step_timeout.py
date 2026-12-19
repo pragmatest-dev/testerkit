@@ -40,6 +40,13 @@ TESTS = textwrap.dedent(
         except BaseException:
             pass
 
+    def test_ramps_down_slowly(context):
+        try:
+            time.sleep(60)
+        finally:
+            time.sleep(1.5)  # outlasts the limit
+            open("off_reached", "w").write("x")
+
     def test_quick_with_slow_fixture(context, slow_fixture, verify):
         verify("v_rail", 3.3)
 
@@ -144,6 +151,22 @@ def test_a_test_that_catches_the_timeout_still_errors(pytester: pytest.Pytester)
     )
     _, _, rows = run(pytester, want=1)
     assert outcomes(rows) == {"a": "errored"}
+
+
+def test_a_test_is_interrupted_once_so_its_ramp_down_in_a_finally_runs_to_the_end(
+    pytester: pytest.Pytester,
+) -> None:
+    write(
+        pytester,
+        """
+  - {name: a, test: "tests/test_rail.py::test_ramps_down_slowly", timeout_seconds: 1,
+     on_error: continue}
+""",
+    )
+    _, _, rows = run(pytester, want=1)
+    assert outcomes(rows) == {"a": "errored"}
+    assert (pytester.path / "off_reached").exists()
+    assert "ran past its limit" in (rows[0].message or "")
 
 
 def test_the_clock_does_not_count_fixture_setup_or_teardown(pytester: pytest.Pytester) -> None:

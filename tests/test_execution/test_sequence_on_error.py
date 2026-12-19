@@ -68,6 +68,24 @@ TESTS = textwrap.dedent(
     def test_exit(context):
         pytest.exit("the test left")
 
+    @pytest.fixture
+    def breaks_on_teardown():
+        yield
+        raise RuntimeError("the supply would not switch off")
+
+    def test_miss_then_broken_teardown(context, verify, breaks_on_teardown):
+        verify("v_rail", 9.9)
+
+    def test_assert_then_broken_teardown(context, breaks_on_teardown):
+        assert 1 == 2, "not equal"
+
+    def test_miss_then_raise(context, verify):
+        try:
+            verify("v_rail", 9.9)
+        except AssertionError:
+            pass
+        raise RuntimeError("dmm did not answer")
+
     def test_vec(context, verify, vin=5.0):
         if vin == 3:
             raise RuntimeError("bad vin")
@@ -513,3 +531,32 @@ def test_a_step_that_requires_a_call_with_an_expected_failure_runs(
     )
     _, _, rows = run(pytester, want=4)
     assert by_path(rows)["after"] == "passed"
+
+
+@pytest.mark.parametrize(
+    "test",
+    ["test_miss_then_broken_teardown", "test_assert_then_broken_teardown", "test_miss_then_raise"],
+)
+@pytest.mark.parametrize(
+    ("on_fail", "on_error", "stops"),
+    [
+        ("stop", "continue", True),
+        ("continue", "stop", True),
+        ("stop", "stop", True),
+        ("continue", "continue", False),
+    ],
+)
+def test_a_step_that_failed_and_errored_stops_if_either_key_says_stop(
+    pytester: pytest.Pytester, test: str, on_fail: str, on_error: str, stops: bool
+) -> None:
+    write(
+        pytester,
+        f"""
+  - {{name: a, test: "tests/test_rail.py::{test}", on_fail: {on_fail}, on_error: {on_error}}}
+  - {{name: b, test: "tests/test_rail.py::test_ok"}}
+""",
+    )
+    _, run_row, rows = run(pytester, want=2)
+    assert by_path(rows)["a"] in {"failed", "errored"}  # whichever it recorded before
+    assert by_path(rows)["b"] == (None if stops else "passed")
+    assert ("stopped" in (run_row.message or "")) == stops

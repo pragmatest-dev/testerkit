@@ -6,6 +6,13 @@ thread raises the exception in the body's thread, which lands the next time that
 Python code. :class:`StepTimeout` is not an ``Exception``: a driver's broad ``except Exception``
 does not swallow it.
 
+The body is interrupted once. Its own ``finally:`` blocks and ``with`` exits then run to the end,
+with no second limit, so a ramp-down in a ``finally:`` is never cut short; cleanup that must have a
+limit belongs in a ``cleanup:`` step with its own ``timeout_seconds``. A test that catches the
+timeout and carries on runs until it ends and is still ERRORED with the timeout message. A new
+sweep value restarts the clock; a prompt pauses it and resumes it with the time it had left, but
+neither arms it again once it has fired for the value being run.
+
 A Stop or Ctrl-C (SIGINT, SIGTERM) switches the clock off the moment it arrives, so a ``finally:``
 that outlasts the limit while the Stop unwinds is never turned into a timeout.
 
@@ -48,8 +55,12 @@ class _Clock:
         self.name = name
         self.limit = limit
         self.message = _message(name, limit)
-        self._repeat = max(limit, 0.001)
+        # It fired during the body (the step ends in the timeout, whatever the body does next).
         self.fired = False
+        # It fired for the value being run: not armed again until a new value restarts it.
+        self._spent = False
+        # The thread clock posted its exception (it may not have landed yet).
+        self._posted = False
         self.active = False
         self._deadline = 0.0
         self._thread = threading.current_thread()
@@ -104,9 +115,7 @@ class _Clock:
     def _arm(self, seconds: float) -> None:
         self._deadline = time.monotonic() + seconds
         if self._use_signal:
-            # Repeating, so a body that catches the exception is interrupted again (never
-            # faster than a millisecond: a tiny limit must not flood the process with signals).
-            signal.setitimer(signal.ITIMER_REAL, seconds, self._repeat)
+            signal.setitimer(signal.ITIMER_REAL, seconds)
         else:
             self._start_timer(seconds)
 
@@ -135,13 +144,26 @@ class _Clock:
         return max(self._deadline - time.monotonic(), 0.0)
 
     def resume(self, left: float) -> None:
-        if self.active:
+        """Carry on with *left* seconds (a prompt ended); never once it has fired."""
+        if self.active and not self._spent:
             self._arm(left if left > 0 else self.limit)
+
+    def restart(self) -> None:
+        """A new sweep value: a full limit again, even if the one before ran out."""
+        if self.active:
+            self._spent = False
+            self._arm(self.limit)
 
     def stop(self) -> None:
         """End the clock and give back what was there before (an alarm, a handler)."""
         with self._lock:
             self.active = False
+            if self._posted and self._thread.ident is not None:
+                # The thread clock posted its exception but the body ended before it landed:
+                # take it back, so it does not surface after the step (``fired`` still ends the
+                # step in the timeout).
+                ctypes.pythonapi.PyThreadState_SetAsyncExc(ctypes.c_ulong(self._thread.ident), None)
+                self._posted = False
         self._disarm()
         if self._use_signal:
             self._restore_stop_signals()
@@ -162,6 +184,7 @@ class _Clock:
             signal.setitimer(signal.ITIMER_REAL, 0)
             return
         self.fired = True
+        self._spent = True
         raise StepTimeout(self.message)
 
     def _on_timer(self) -> None:
@@ -170,11 +193,11 @@ class _Clock:
             if not self.active or _current is not self or self._thread.ident is None:
                 return
             self.fired = True
+            self._spent = True
+            self._posted = True
             ctypes.pythonapi.PyThreadState_SetAsyncExc(
                 ctypes.c_ulong(self._thread.ident), ctypes.py_object(self._exception)
             )
-        # Raised again if the body caught it, as the signal clock does.
-        self._start_timer(self._repeat)
 
 
 _current: _Clock | None = None
@@ -183,7 +206,8 @@ _current: _Clock | None = None
 class step_timeout:  # noqa: N801  (a context manager used like a function)
     """Run the ``with`` body under a clock of *limit* seconds (``None``: no clock).
 
-    The body raises :class:`StepTimeout` when time runs out. A body that catches it and ends
+    The body raises :class:`StepTimeout` once when time runs out (its ``finally:`` blocks then
+    run to the end, with no second limit). A body that catches it and ends
     normally still ends in :class:`StepTimeout`; one that ends in any other exception (a
     Ctrl-C, an operator Stop) keeps that exception.
     """
@@ -217,7 +241,7 @@ class step_timeout:  # noqa: N801  (a context manager used like a function)
         clock = self._clock
         if clock is None:
             return False
-        # A firing while the clock is being stopped is the same timeout, not a second one.
+        # The one firing may land while the clock is being stopped: finish stopping it.
         while True:
             try:
                 clock.stop()
@@ -237,8 +261,8 @@ class step_timeout:  # noqa: N801  (a context manager used like a function)
 def restart_step_timeout() -> None:
     """Start the running clock over: a self-looping test's next sweep value gets its own."""
     clock = _current
-    if clock is not None and clock.active:
-        clock.resume(clock.limit)
+    if clock is not None:
+        clock.restart()
 
 
 def stop_step_timeout() -> None:
