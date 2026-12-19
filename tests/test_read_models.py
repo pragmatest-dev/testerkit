@@ -745,15 +745,15 @@ def test_fingerprint_changes_when_columns_change(monkeypatch: pytest.MonkeyPatch
 # models are added (a change forks the collection / orphans the tables).
 _PINNED_FINGERPRINTS: dict[str, str] = {
     "runs": "e1fbef649bb5e7a87860936e87534a463c8bd33efc685160bd4b8eeda5cf1aa9",
-    "steps": "1d2f3938cd7093e46dfdc7d667a64af0bc504c232e139bdd22a75a2920fe2bbc",
+    "steps": "2e6333132f9c8fd48c1445e509de608811562b3a6c014a65c63f649a5c8a114d",
     "vectors": "00cf91160fd8b65591abb6807892f5ab5cfdfb8e3dc8e4e42039bf8f086898a0",
-    "measurements": "761d732fcb9cd03fd0084b45ad39d72cc78d1909bc90ecca7798b0936ff19aaf",
+    "measurements": "8bd4a8912b135ef1437e12422e9f72ded196eb3ca5b2bdadc9f082d73b4a7974",
     "inputs": "d0559d3ee7d9b58c764fbfebec0273c9ae8185766673c3178513a3f65788dde1",
     "outputs": "fb03a4d556be5270eb6c355c2b0303159f67be36b22edd6e84180808f55f4ab2",
-    "measurements_slim": "bd8ed5c6ec0524aab90746ffe89e88a2d6a0b729a511318078e8f2909033672a",
+    "measurements_slim": "666910b369ea17ae6aed7991d1600143faae30fde43915e4c7d8a4c5134ddfbb",
     "runs_slim": "247c472e94b9ec6aba78e947bf9618463b0fffc30cfac97deef3fb11c0b5daa9",
-    "steps_slim": "997b659602e37a482fcd9fbbf879579170a7a9e6510487ad7157af16ffb2d289",
-    "steps_catalog": "c0ff06e85f96a54b8d97f3a98e677a5833e343d02a18c234b7e8cf9e43835877",
+    "steps_slim": "91511aca0aa3ad941c56c6748c8105fe46a18fca8e09cd9accdddf445ea57cfd",
+    "steps_catalog": "5ad3715084fadac75d5f2296475d77776c8f1786f143f199f1d74a11763b2544",
     "inputs_catalog": "18ef2d8c5042729e0c205791d71b4aee025eefdab207195de549538b5cfe362a",
     "outputs_catalog": "dc76fc27c65380325c583e0f2acf387201bdab42cb125a91143d9fb942f5f96e",
     "runs_catalog": "90c51e8cf642126320027bb82ab7146ecf6c4d5410b68622ee62ef0e1406ae59",
@@ -781,6 +781,17 @@ _PINNED_FINGERPRINTS: dict[str, str] = {
 # steps_catalog 5538917a..., vectors b726e9b7..., measurements_run_summary f880bb3d...).
 # Each forks its server store (`X__{fp8}`).
 
+# Step section (Y218 (195)): a step's `step_section` (`setup`, `steps` or `cleanup`) joined the
+# steps and measurements projections, so `steps`, `steps_slim`, `steps_catalog`, `measurements`,
+# `measurements_slim`, `measurements_catalog`, `input_sets_catalog`,
+# `measurement_combinations_catalog` and `measurements_run_summary` moved on purpose; the pins
+# above were updated with them (before: steps 1d2f3938..., steps_slim 997b6596..., steps_catalog
+# c0ff06e8..., measurements 761d732f..., measurements_slim bd8ed5c6..., measurements_catalog
+# f4e93916..., input_sets_catalog 338ce895..., measurement_combinations_catalog 799997f8...,
+# measurements_run_summary e6c666ad..., each as printed by `read_model_fingerprint(...)[:12]`).
+# Each forks its server store (`X__{fp8}`); `steps_at_rest` and `measurements_at_rest` (not
+# pinned) move with them.
+
 # L3c-12 (Y175): the at-rest input / output entry struct gained `source_method`, a column of the
 # `inputs` / `outputs` tables, so every model that selects those entries moved on purpose; the
 # pins above and below were updated with it (before: inputs 7bb61e6e..., outputs 2825c677...,
@@ -800,7 +811,7 @@ _PINNED_FINGERPRINTS: dict[str, str] = {
 # fcd721687d49fc08b379ff5cc4a649854634af5510e2a3782c39569db700e1dc. Each forks its Firestore
 # collection (`X__{fp8}`), so the server backfills and flips a pointer.
 _MOVED_FINGERPRINTS: dict[str, str] = {
-    "measurements_catalog": "f4e93916caf4485924175937fa6963afce794179d80172838c79835ea4e25bd6",
+    "measurements_catalog": "b6ff988c1e4500050aa58b8cffd2f39f7d4fd29ac040c609c1f776af665bc9fd",
     "inputs_measurements_catalog": (
         "9a51b6d09606529a881dfa0c241f0f5a9cf59d5f4164bd360d437aefb2c07032"
     ),
@@ -812,11 +823,11 @@ _MOVED_FINGERPRINTS: dict[str, str] = {
 # bf4f9c73...). Each forks its server store (`X__{fp8}`).
 # D28 P1's new models, pinned in full.
 _D28_MODELS: dict[str, str] = {
-    "measurements_run_summary": "e6c666ad7554506e4d4fd9b6f97251507ab6c5a88c7306f4bc489e938571d65e",
+    "measurements_run_summary": "6119564f0a6c7fd4fdf524b79637ae21859d0e18eccc7a5cfb9940399de2c4b3",
     "measurements_day_summary": "532cc3822390eb4d0beb094bef71a64ae36edb8439828724db311577aff76aea",
-    "input_sets_catalog": "338ce8957b55c0cb4d2b38dddf5f3722bbf44338b0a130bab9384936200c788d",
+    "input_sets_catalog": "e3cb216b6f7cb08180aa7c353097ce00626656b023d362efcf4cf6064e5ed36c",
     "measurement_combinations_catalog": (
-        "799997f826144f59dbe96b2ab833d87fb8b1fce79e2acd2ed29947b6868fa528"
+        "1008563710a239e1534e436a53d531bab6ca10c01ef5b8cd6e06d1c060e39e68"
     ),
     # D28 P3a reopen (docs/48 2026-12-12): the station-day catalog behind the day-axis label.
     "station_days_catalog": "1232c644711f1b8184b873eca1722f4533ed67ec212aee0e87667a31758c1387",

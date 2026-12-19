@@ -454,6 +454,7 @@ INFLIGHT_STEPS_SCHEMA = pa.schema(
         ("measurement_count", pa.int32()),
         ("markers", pa.string()),
         ("step_type", pa.string()),
+        ("step_section", pa.string()),
         ("step_target", pa.string()),
         ("uut_serial_number", pa.string()),
         ("station_definition", pa.string()),
@@ -516,6 +517,7 @@ INFLIGHT_MEASUREMENTS_SCHEMA = pa.schema(
         # (full snowflake, 0.3.1); carried so a live measurement matches its
         # finalized row and the ``measurements`` view exposes it on both sides.
         ("step_retry", pa.int64()),
+        ("step_section", pa.string()),
         ("step_outcome", pa.string()),
         ("step_started_at", pa.timestamp("us", tz="UTC")),
         ("step_ended_at", pa.timestamp("us", tz="UTC")),

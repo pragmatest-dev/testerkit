@@ -75,6 +75,7 @@ Events: `MeasurementRecorded`. Its `inputs` carry the full effective condition â
 | `vector_retry` | Vector rows only: 0-based occurrence of that vector in the run | Keeps repeated vectors as separate rows |
 | `step_name` | The function or class name | Display |
 | `step_type` | `test` for a test function, `action` for an `action:` step of a sequence, `prompt` for a prompt step, `sequence` for a test class's container or a call group | Telling a group row from a test's row |
+| `step_section` | `setup`, `steps` or `cleanup`: the list of its [sequence file](sequences.md#setup-steps-and-cleanup) the step sat in. A step of a called sequence has its own list in that sequence; the call group has the list the call sits in. Empty for a plain pytest run | Telling cleanup and setup steps from the sequence's own steps |
 | `step_target` | The pytest node id of the test function or class, without the `[variant]` id (`...::test_load`, not `...::test_load[4]`); a step in a sequence file carries its `test:` value; a call group carries the called sequence's id | What the step runs. Step rows and their vector rows share it |
 | `inputs` (on `StepStarted`) | The class iteration's sweep values, when the step runs in a swept class; for a call group, the call's `params:` | The step's inherited conditions |
 | `message` (on `StepEnded` / `VectorEnded` / `RunEnded`) | A stated reason for how the record ended; column `step_message` / `vector_message` / `run_message` | Why a record was skipped, errored or stopped |
@@ -191,7 +192,7 @@ The container and the run use a retry-aware rollup: test steps that share a `ste
 
 The at-rest per-run parquet contains three `record_type` values: `run`, `step` and `vector`. Querying also exposes a `measurement` record type, expanded from the measurements nested in vector rows and in step rows (a step that measures directly).
 
-- `step` rows cover container, call group and method steps. Filter on `step_type` (`sequence`, `test`, `action` or `prompt`) to separate them.
+- `step` rows cover container, call group and method steps. Filter on `step_type` (`sequence`, `test`, `action` or `prompt`) to separate them, and on `step_section` (`setup`, `steps` or `cleanup`) to select the steps of one list of a sequence.
 - `vector` rows exist only for steps that loop: a swept class's container, a method with its own sweep, or a `vectors`-fixture test. A step that measures directly has no vector rows.
 - The parent of any step is `step_path` without its last `/` segment: no `/` means root level, one `/` means a method directly under a class container, deeper means a nested step.
 

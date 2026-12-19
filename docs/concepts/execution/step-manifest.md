@@ -49,6 +49,7 @@ An entry holds:
 | `step_path` | Hierarchical step identifier, matching the executed step events |
 | `step_index` | Position within the parent sequence, as collected ([Parquet schema](../../reference/data/parquet-schema.md) says how step rows carry it) |
 | `step_type` | `test`, `action` for an `action:` step, `prompt` for a prompt step, or `sequence` for a call step |
+| `step_section` | `setup`, `steps` or `cleanup`: the list of its sequence the step sits in; `NULL` outside a sequence file |
 | `markers` | Names of the step's markers, sorted, de-duplicated and comma-joined (no arguments); `NULL` when the step has none |
 | `sweeps` | The step's own sweep layers as written, outermost first, as `{name: [values]}`. The plan stores the layers, never their product: a 3 x 4 sweep is two short lists, not 12 entries |
 | `outer_sweeps` | The sweep layers of the groups the step runs inside (a sequence's own loop, a call's sweeps, a class-level sweep), outermost first. Each row of their product is one pass |
@@ -96,7 +97,7 @@ There is **one parquet file per run**. Run, step, and vector records share the s
 
 Key step-row columns (full list in [Parquet schema](../../reference/data/parquet-schema.md)):
 
-- `step_name`, `step_path`, `step_index`, `step_type`, `step_target`
+- `step_name`, `step_path`, `step_index`, `step_type`, `step_section`, `step_target`
 - `step_started_at`, `step_ended_at`
 - `step_outcome` (rollup), `vector_outcome` (per vector), `run_outcome` (run-wide)
 - `step_message`, `vector_message`, `run_message`

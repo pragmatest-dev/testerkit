@@ -136,6 +136,7 @@ _FIXED_COLUMNS: frozenset[str] = frozenset(
         "test_phase",
         "step_name",
         "step_path",
+        "step_section",
         "limit_comparator",
         "uut_pin",
         "index",
@@ -169,6 +170,7 @@ _PLOTTABLE_FIXED_COLUMNS: tuple[tuple[str, str], ...] = (
     ("uut_pin", "VARCHAR"),
     ("test_phase", "VARCHAR"),
     ("step_name", "VARCHAR"),
+    ("step_section", "VARCHAR"),
     ("index", "BIGINT"),
 )
 

@@ -690,6 +690,7 @@ class RunScope:
         step_index: int | None = None,
         step_retry: int = 0,
         step_type: str | None = None,
+        step_section: str | None = None,
         step_target: str | None = None,
         class_name: str | None = None,
         markers: str | None = None,
@@ -742,6 +743,7 @@ class RunScope:
             description=description,
             step_path=step_path,
             step_type=step_type,
+            step_section=step_section,
             step_target=step_target,
             markers=markers,
             retry=step_retry,
@@ -879,6 +881,7 @@ class RunScope:
                 inputs={**enc_inputs, **(declared or {})},
                 input_units=enc_units,
                 step_type=step.step_type,
+                step_section=step.step_section,
                 step_target=step.step_target,
             )
         else:
@@ -920,6 +923,7 @@ class RunScope:
                     coerce_dict(ctx.observed_source_methods) if ctx is not None else {}
                 ),
                 step_type=step.step_type,
+                step_section=step.step_section,
                 step_target=step.step_target,
             )
         self._event_log.emit(event)

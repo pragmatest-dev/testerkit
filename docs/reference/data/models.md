@@ -1057,6 +1057,7 @@ A test step containing test vectors.
 | `step_path` | `str` | `''` |
 | `description` | `str \| None` | `None` |
 | `step_type` | `str \| None` | `None` |
+| `step_section` | `str \| None` | `None` |
 | `step_target` | `str \| None` | `None` |
 | `markers` | `str \| None` | `None` |
 | `started_at` | `datetime` | *via* `_utcnow()` |
@@ -1081,6 +1082,7 @@ One planned step: the run's plan holds one entry per step, stored before its swe
 | `step_path` | `str` | `''` |
 | `step_index` | `int` | `0` |
 | `step_type` | `str` | `'test'` |
+| `step_section` | `str \| None` | `None` |
 | `vector_count_planned` | `int` | `1` |
 | `sweeps` | `list[dict[str, Any]]` | `[]` |
 | `outer_sweeps` | `list[dict[str, Any]]` | `[]` |
@@ -2129,6 +2131,7 @@ One row from the ``steps`` table — full denormalized run + step context.
 | `step_retry` | `int \| None` | `None` |
 | `markers` | `str \| None` | `None` |
 | `step_type` | `str \| None` | `None` |
+| `step_section` | `str \| None` | `None` |
 | `step_target` | `str \| None` | `None` |
 | `uut_serial_number` | `str \| None` | `None` |
 | `station_definition` | `str \| None` | `None` |

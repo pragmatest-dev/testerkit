@@ -100,6 +100,8 @@ A sequence file has three lists of steps: `setup:`, `steps:` and `cleanup:`, run
 
 A stop inside a called sequence runs that sequence's cleanup, then the caller's. A swept sequence runs `setup:` and `cleanup:` on every pass.
 
+The run data records which list a step sat in as `step_section` (`setup`, `steps` or `cleanup`) beside `step_type`, so queries, the run page and exports can separate a cleanup step from the steps under test. A step in a called sequence carries its own list in that sequence, and the call step carries the list it sits in. It is empty for a plain pytest run and for a run recorded before the field existed.
+
 `setup:` and `cleanup:` are for what the whole sequence needs, recorded as steps with their own outcomes. A `pytest` fixture is for what one test, class or session needs, and stays valid in a sequence. How-to: [Set up and clean up in a test](../../how-to/execution/writing-tests.md#set-up-and-clean-up), [Set up and clean up in a sequence](../../how-to/execution/sequences.md#set-up-and-clean-up).
 
 ## Roles

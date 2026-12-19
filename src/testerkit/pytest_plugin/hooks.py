@@ -1597,6 +1597,7 @@ def _build_collected_items(
                     step_path=group.path,
                     step_index=step_idx,
                     step_type="sequence",
+                    step_section=group.section,
                     vector_count_planned=len(sweep_layer_rows(group.sweeps)),
                     sweeps=json_safe(group.sweeps),
                     outer_sweeps=json_safe(
@@ -1632,6 +1633,7 @@ def _build_collected_items(
                 step_path=step_path,
                 step_index=step_idx,
                 step_type=item.stash.get(_STEP_KIND, "test"),
+                step_section=_item_section(item),
                 vector_count_planned=len(sweep_layer_rows(own_layers)),
                 sweeps=own_layers,
                 outer_sweeps=outer_layers,
@@ -1639,6 +1641,13 @@ def _build_collected_items(
             )
         )
     return collected
+
+
+def _item_section(item: pytest.Item) -> str | None:
+    """The list of its sequence a step item sits in (``setup``, ``steps`` or ``cleanup``); None
+    for a plain pytest test."""
+    levels = levels_of(item)
+    return levels[-1].section if levels else None
 
 
 def _skipped_without_running(item: pytest.Item) -> str | None:
@@ -2598,6 +2607,7 @@ def _ensure_class_container(logger_inst: Any, item: pytest.Item) -> None:
             # A container nested under another one names it, so the parent stays open.
             class_name=stack[-1]["name"] if stack else container_name,
             step_type="sequence",
+            step_section=group.section if group is not None else None,
             step_target=container_target,
             step_index=getattr(item, "stash", {})
             .get(_GROUP_STEP_INDEX, {})
@@ -2715,6 +2725,7 @@ def _start_item_step(
         func_name,
         class_name=_enclosing_name(item),
         step_type=item.stash.get(_STEP_KIND, "test"),
+        step_section=_item_section(item),
         step_target=_item_row_target(item),
         step_index=step_idx,
         step_retry=step_retry,
@@ -3419,6 +3430,7 @@ class _Group:
         stops: bool = False,
         sweeps: SweepLayers | None = None,
         params: dict[str, Any] | None = None,
+        section: str | None = None,
     ):
         self.kind = kind
         self.name = name
@@ -3428,6 +3440,9 @@ class _Group:
         self.sweeps = sweeps or []
         # The values a call step's ``params:`` pass: the group row's own inputs.
         self.params = params or {}
+        # The list of the calling sequence the group sits in (``setup``, ``steps`` or
+        # ``cleanup``); None for the run's own loop, which wraps every list.
+        self.section = section
         # The reason a ``skip:`` of the call itself gives, once the sequence's choices are known.
         self.skip: str | None = None
 
@@ -4235,6 +4250,7 @@ class SequenceFile(pytest.File):
             == "stop",
             sweeps=sweep_definitions(call.sweeps, {**sequence.params, **values}),
             params={name: effective.params[name] for name in call.params},
+            section=levels[-1].section if levels else None,
         )
         # The call's own ``requires:`` are among the caller's steps and gate everything inside.
         above = f"{parent_path}/" if parent_path else ""
@@ -4253,6 +4269,7 @@ class SequenceFile(pytest.File):
                     f"{path}/{callee.id}",
                     callee.id,
                     sweeps=sweep_definitions(callee.sweeps, row_sequence.params),
+                    section=group.section,
                 )
                 if callee.sweeps
                 else None

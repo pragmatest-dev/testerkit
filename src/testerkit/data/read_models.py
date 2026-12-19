@@ -1537,7 +1537,7 @@ _MEASUREMENT_ROW_COLUMNS = """
             r.project_name, r.operator_id, r.operator_name,
             r.git_commit, r.git_branch, r.git_remote,
             r.python_version, r.testerkit_version, r.env_fingerprint,
-            st.step_name, m.step_index, m.step_path, m.step_retry,
+            st.step_name, m.step_index, m.step_path, m.step_retry, st.step_section,
             CAST(st.outcome AS VARCHAR) AS step_outcome,
             st.started_at AS step_started_at, st.ended_at AS step_ended_at,
             m.vector_index, m.vector_outer_index, m.vector_retry,
@@ -1858,6 +1858,7 @@ class StepRow(BaseModel):
     measurement_count: int | None = None
     markers: str | None = None
     step_type: str | None = None
+    step_section: str | None = None
     step_target: str | None = None
 
 
@@ -1981,6 +1982,7 @@ class MeasurementRow(BaseModel):
     step_path: str | None = None
     step_retry: int | None = None
     step_name: str | None = None
+    step_section: str | None = None
     step_outcome: str | None = None
     step_started_at: datetime | None = None
     step_ended_at: datetime | None = None
@@ -2250,6 +2252,7 @@ class StepAtRestRow(BaseModel):
     measurement_count: int | None = None
     markers: str | None = None
     step_type: str | None = None
+    step_section: str | None = None
     step_target: str | None = None
     run_started_at: datetime | None = None
 
@@ -2298,6 +2301,7 @@ class MeasurementAtRestRow(BaseModel):
     step_path: str | None = None
     step_retry: int | None = None
     step_name: str | None = None
+    step_section: str | None = None
     step_outcome: str | None = None
     step_started_at: datetime | None = None
     step_ended_at: datetime | None = None

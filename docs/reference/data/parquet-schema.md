@@ -44,7 +44,7 @@ Timestamps are UTC and sort naturally. The 8-char `run_id` sits right after the 
 
 **At-rest row types (three):**
 - `run` — one row per run; run-level metadata (start/end timestamps, UUT serial, station, outcome).
-- `step` — one row per step execution, keyed `(step_path, step_retry, vector_outer_index)`; `step_type` and `step_target`, timing, rolled-up outcome, and the step's own `inputs` / `outputs` / `measurements` when it measures directly.
+- `step` — one row per step execution, keyed `(step_path, step_retry, vector_outer_index)`; `step_type`, `step_section` and `step_target`, timing, rolled-up outcome, and the step's own `inputs` / `outputs` / `measurements` when it measures directly.
 - `vector` — a condition point: one row per sweep / in-body-loop iteration, keyed `(step_path, vector_outer_index, vector_index, vector_retry)` (it also carries the enclosing `step_retry`). `vector_outer_index` is NULL for a top-level loop and set only when the loop is nested inside a parent loop. Present only when a step loops. Carries that point's `inputs` / `outputs` lane columns and a nested `measurements` list.
 
 **Measurements are not a row type.** The Query API UNNESTs the nested `measurements` list from **both step and vector rows** into the `measurements` view. Against the parquet file, UNNEST the list yourself (see [Querying examples](#querying-examples)).
@@ -68,6 +68,7 @@ To list steps: `WHERE record_type = 'step'`. To list vectors: `WHERE record_type
 | `step_ended_at` | timestamp[us, UTC] | Step end |
 | `step_target` | string | What the step runs. For a `test` step, the pytest node id (`tests/test_power.py::TestPower::test_efficiency`); for a `sequence` group row, the test class's node id, the id of the sequence a call step calls, or, for a sequence whose own `sweeps` loop its steps, that sequence file's node id. A step in a YAML sequence carries its `test:` value; a `prompt` step carries the prompt message. A swept step's row and its vector rows carry the target without the `[variant]` id (`...::test_efficiency`, not `...::test_efficiency[3.3]`). |
 | `step_type` | string | `test` for a test function; `action` for an `action:` step; `prompt` for a prompt step; `sequence` for a group row (a test class or a call) |
+| `step_section` | string | Which list of its sequence the step sat in: `setup`, `steps` or `cleanup`. A step of a called sequence carries its own list in that sequence; the call's group row carries the list the call sits in. NULL for a plain pytest run, for the group row of a sequence's own looping `sweeps`, and for a run written before the column existed. Rows of steps that never started, were skipped or ran in a sweep carry it too |
 | `step_markers` | string | Names of the markers on the test, sorted and comma-joined; includes class- and module-level markers; `NULL` when there are none and always `NULL` on `sequence` group rows |
 | `step_retry` | int64 | 0-based step retry counter (0 = first execution); a step retry makes a new step row |
 | `vector_index` | int64 | Position in the loop; **NULL on run and step rows**, 0..N on vector rows. For a class-level sweep combined with a method-level sweep it counts across the whole expansion; in a `vectors` fixture loop it restarts for each outer iteration |

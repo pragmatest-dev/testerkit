@@ -244,7 +244,7 @@ class RunStore:
                    CAST(started_at AT TIME ZONE 'UTC' AS VARCHAR) AS started_at,
                    CAST(ended_at AT TIME ZONE 'UTC' AS VARCHAR) AS ended_at,
                    duration_s, measurement_count, step_retry, markers,
-                   step_type, step_target
+                   step_type, step_section, step_target
             FROM steps
             WHERE run_id LIKE '{_sql_escape(prefix)}%'
             ORDER BY step_index, step_retry, vector_index

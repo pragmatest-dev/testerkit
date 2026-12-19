@@ -88,6 +88,7 @@ and never-run steps.
 |---|---|
 | # | Sequence-relative position within the parent step. Sweep variants of the same step share this number, distinguished by Vector. |
 | Step | Sequence-qualified path (e.g. `TestPowerSequence/test_efficiency`). Falls back to the step name when no path is recorded. |
+| Section | `setup`, `steps` or `cleanup`: the list of its sequence the step sat in (a step of a called sequence shows its own list there, the call shows the list it sits in). The column appears only when the run has a setup or cleanup step. |
 | Vector | Which sweep variant. `0` for non-swept steps; otherwise `0..N-1` across the variants of a step. |
 | Outcome | Colored chip showing the step's outcome. Beyond the final-state vocabulary listed for the header chip, step rows can also show `RUNNING` (started, not ended), `WAITING` (planned, not started, run still open), and `NEVER RAN` (planned, never started, run ended). A planned step with a skip reason shows `SKIPPED`, with the reason in Message. |
 | Message | The reason recorded with the row's outcome: a skip reason, an error text, a `fail("why")` text, or why a planned record never started (`not started: <run message>`, or `not started: the run ended before it started` when the run recorded no message; blank while the run is open). Blank when no reason was recorded; a failure judged by limits has none. |

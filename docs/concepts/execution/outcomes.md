@@ -55,6 +55,7 @@ The steps in a sequence's `setup:` and `cleanup:` lists get outcomes like any st
 - A setup step that fails or errors skips the setup steps after it and every step in `steps:`; they are recorded SKIPPED with the reason. The failed setup step's own outcome is what the run shows.
 - Every cleanup step runs after a failure, an `on_fail: stop`, `pytest -x`, an operator stop or Ctrl-C, so a stopped run still records how its cleanup went. The steps in `steps:` that had not started stay not started.
 - A cleanup step cannot say `on_fail: stop` or `requires:`; the file does not load.
+- Each step's record says which list it sat in (`step_section`: `setup`, `steps` or `cleanup`), so cleanup outcomes can be listed or filtered on their own, in the run page, `StepsQuery` and `MeasurementsQuery`.
 
 How-to: [Set up and clean up](../../how-to/execution/sequences.md#set-up-and-clean-up).
 
