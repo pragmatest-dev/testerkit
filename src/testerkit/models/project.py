@@ -87,6 +87,7 @@ class ProfileStep(BaseModel):
     auto_answers: dict[str, Any] = Field(default_factory=dict)
     marks: list[dict[str, Any]] = Field(default_factory=list)
     on_fail: Literal["continue", "stop"] | None = None
+    on_error: Literal["continue", "stop"] | None = None
     # true or "<reason>" skips the step; false un-skips one a lower layer skips (Y218 (60)).
     skip: SkipValue = None
     # A prompt step's dialog, replaced whole; and its CI stand-in answer.
@@ -134,8 +135,9 @@ class ProfileConfig(BaseModel):
     fixture: str | None = None
     mock_instruments: bool | None = None
     auto_confirm: bool | None = None
-    # The run's default for a step with no ``on_fail`` of its own.
+    # The run's default for a step with no ``on_fail`` / ``on_error`` of its own.
     on_fail: Literal["continue", "stop"] | None = None
+    on_error: Literal["continue", "stop"] | None = None
 
     @model_validator(mode="before")
     @classmethod

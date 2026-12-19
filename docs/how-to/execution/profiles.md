@@ -66,6 +66,7 @@ A project with no profile files prints nothing about profiles.
 | `mock_instruments` | `true` or `false`: whether the run mocks instruments. |
 | `auto_confirm`     | `true`: prompts are answered with their configured stand-ins. |
 | `on_fail`          | The run's default for a step with no `on_fail` of its own (sequence runs only). |
+| `on_error`         | The same for `on_error`: what a step does when it errors (sequence runs only). |
 
 Any other key is an error that names the key; a key that used to exist also says where it moved. A profile does
 not extend another one: a setting every scenario shares goes in the sequence.
@@ -91,8 +92,10 @@ A key that names no step of the full sequence is an error at start-up that
 lists the steps it could have meant. A key that names a real step the run
 narrowed away with `-k`, `-m` or a test path is silent.
 
-A profile's `on_fail:` replaces the sequence's default for the run, and a step
-that sets its own `on_fail` keeps it.
+A profile's `on_fail:` and `on_error:` replace the sequence's
+default for the run, and a step that sets its own keeps it. A `steps:` entry can
+set both for one step; an entry for a cleanup step cannot say `on_fail: stop`
+or `on_error: stop`.
 
 ### A profile without a sequence
 

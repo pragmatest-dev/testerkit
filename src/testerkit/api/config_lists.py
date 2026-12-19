@@ -279,17 +279,23 @@ def _step_view(
                     origin=_layer("retry", entry, original),
                 )
             )
-    on_fail = getattr(step, "on_fail", None)
-    if on_fail is not None:
+    for setting in ("on_fail", "on_error"):
+        own = getattr(step, setting, None)
+        if own is not None:
+            value, origin = own, _layer(setting, entry, original)
+        elif getattr(profile, setting, None) is not None:
+            value, origin = getattr(profile, setting), "profile default"
+        elif getattr(owner, setting, None) is not None:
+            value, origin = getattr(owner, setting), "sequence default"
+        else:
+            continue
         settings.append(
-            SettingView(name="on_fail", value=on_fail, origin=_layer("on_fail", entry, original))
+            SettingView(
+                name=setting,
+                value=value,
+                origin=origin,
+            )
         )
-    elif profile.on_fail is not None:
-        settings.append(
-            SettingView(name="on_fail", value=profile.on_fail, origin="profile default")
-        )
-    elif owner.on_fail is not None:
-        settings.append(SettingView(name="on_fail", value=owner.on_fail, origin="sequence default"))
     skipping = skip if skip is not None and skip.skips else None
     knocked_on = effects.knock_on.get(path)
     if skipping is not None:

@@ -378,7 +378,7 @@ The query projection is a **snowflake**: each derived table (`runs`, `steps`, `v
 
 A record keeps any reason that was explicitly stated, on any outcome: a skip reason (`pytest.skip` text, an unmet `requires:`, `not selected (narrowed by ...)`), the text passed to `fail("why")`, the text of an `AssertionError`, error text as `ExcType: message` (no traceback), and a cancelled prompt's text. A step that fails only because a limit was missed has a NULL message; nothing is made up for it.
 
-The run row's `run_message` is set only when the run ends abnormally: operator Stop, Ctrl-C (`KeyboardInterrupt`), a crash outside any step, or an `on_fail` stop. The events carry the same text as `message` on `StepEnded`, `VectorEnded`, and `RunEnded` ([event types](event-types.md)).
+The run row's `run_message` is set only when the run ends abnormally: operator Stop, Ctrl-C (`KeyboardInterrupt`), a crash outside any step, an `on_fail` stop or an `on_error` stop. The events carry the same text as `message` on `StepEnded`, `VectorEnded`, and `RunEnded` ([event types](event-types.md)).
 
 ## Records for work that did not run
 

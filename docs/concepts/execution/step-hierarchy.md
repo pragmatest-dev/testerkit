@@ -24,7 +24,7 @@ One run = one pytest session. It wraps a session_id, run_id, uut_serial_number, 
 
 The run row also carries its own `inputs` and `outputs`, the same shape as on step and vector rows. A value lands there when it is recorded with `context.configure(..., level="run")` or `context.observe(..., level="run")`, and when it is a param of the selected sequence that holds for the whole run. A param the sequence itself loops over is recorded per pass on the vector rows, not on the run row. See [Run-level inputs and outputs](../../reference/data/parquet-schema.md#run-level-inputs-and-outputs).
 
-The run row's `message` (`run_message`) is set only when the run ends abnormally: operator Stop, Ctrl-C (`KeyboardInterrupt`), a crash outside any step, or an `on_fail: stop`. `RunEnded` carries `message`, `inputs` and `outputs`.
+The run row's `message` (`run_message`) is set only when the run ends abnormally: operator Stop, Ctrl-C (`KeyboardInterrupt`), a crash outside any step, or an `on_fail: stop` or `on_error: stop`. `RunEnded` carries `message`, `inputs` and `outputs`.
 
 Events: `RunStarted` at session start, `RunEnded` at session end. The session also emits `SessionStarted` / `SessionEnded`, but those are session-scoped (they can span multiple runs in a multi-site harness).
 

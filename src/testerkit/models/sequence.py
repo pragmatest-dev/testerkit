@@ -271,6 +271,7 @@ class SequenceStep(_StepFields, _TestKey, _Name):
     """One test step of a sequence."""
 
     on_fail: Literal["continue", "stop"] | None = None
+    on_error: Literal["continue", "stop"] | None = None
 
 
 class _ActionKey(BaseModel):
@@ -290,6 +291,7 @@ class ActionStep(_StepFields, _ActionKey, _Name):
         default_factory=dict, exclude=True
     )
     on_fail: Literal["continue", "stop"] | None = None
+    on_error: Literal["continue", "stop"] | None = None
 
     @model_validator(mode="before")
     @classmethod
@@ -333,6 +335,7 @@ class CallStep(_SequenceKey, _Name):
     roles: dict[str, str] = Field(default_factory=dict)
     description: str | None = None
     on_fail: Literal["continue", "stop"] | None = None
+    on_error: Literal["continue", "stop"] | None = None
     # true or "<reason>": the call and every step in it are SKIPPED (Y218 (60)).
     skip: SkipValue = None
 
@@ -367,6 +370,7 @@ class PromptStep(_Name):
     sweeps: list[SequenceSweepEntry] = Field(default_factory=list)
     requires: list[str] = Field(default_factory=list)
     on_fail: Literal["continue", "stop"] | None = None
+    on_error: Literal["continue", "stop"] | None = None
     description: str | None = None
     # ``run``: the answer lands on the run record (Y153).
     level: Literal["run"] | None = None
@@ -543,6 +547,7 @@ class SequenceConfig(BaseModel):
     marks: list[dict[str, Any]] = Field(default_factory=list)
     auto_answers: dict[str, Any] = Field(default_factory=dict)
     on_fail: Literal["continue", "stop"] | None = None
+    on_error: Literal["continue", "stop"] | None = None
     # Steps before and after ``steps:``. Every cleanup step runs, whatever happened before.
     setup: list[Step] = Field(default_factory=list)
     steps: list[Step] = Field(default_factory=list)
@@ -614,15 +619,16 @@ class SequenceConfig(BaseModel):
     def _check_cleanup_steps(self) -> Self:
         """Every cleanup step runs: none can stop the run or wait for another step."""
         for step in self.cleanup:
-            if step.on_fail == "stop":
-                raise ConfigError(
-                    field=f"cleanup.{step.name}.on_fail",
-                    problem=(
-                        f"cleanup step {step.name!r} says `on_fail: stop`; every cleanup step "
-                        "runs, so one cannot stop the others"
-                    ),
-                    fix="remove `on_fail:` from the cleanup step",
-                )
+            for key in ("on_fail", "on_error"):
+                if getattr(step, key) == "stop":
+                    raise ConfigError(
+                        field=f"cleanup.{step.name}.{key}",
+                        problem=(
+                            f"cleanup step {step.name!r} says `{key}: stop`; every cleanup step "
+                            "runs, so one cannot stop the others"
+                        ),
+                        fix=f"remove `{key}:` from the cleanup step",
+                    )
             if step.requires:
                 raise ConfigError(
                     field=f"cleanup.{step.name}.requires",

@@ -37,6 +37,7 @@ SEQUENCE = f"""
 steps:
   - name: meter_a
     test: tests/test_rail.py::test_rail
+    on_error: continue
   - name: meter_b
     test: tests/test_rail.py::test_rail
     roles: {{dmm: dmm_b}}

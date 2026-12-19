@@ -90,7 +90,7 @@ steps:
     requires: [connect_uut]
 ```
 
-A prompt step takes `name`, `prompt`, `params`, `sweeps`, `requires`, `on_fail`, `description`, `level`, `auto_answer` and `skip` (`true` or a reason). See [Sequences](sequences.md#flow-control) for `requires:` and `on_fail:`.
+A prompt step takes `name`, `prompt`, `params`, `sweeps`, `requires`, `on_fail`, `on_error`, `description`, `level`, `auto_answer` and `skip` (`true` or a reason). See [Sequences](sequences.md#flow-control) for `requires:` and `on_fail:`.
 
 The prompt takes `message`, `prompt_type`, `choices`, `timeout_seconds`, `unit` and `limit`. A `choice` prompt must list its `choices`, and `unit` must be a known unit symbol.
 

@@ -272,7 +272,8 @@ class LimitOrigin(BaseModel):
 
 
 class SettingView(BaseModel):
-    """One resolved setting of a step (params, sweeps, retry, marks, on_fail) and its layer."""
+    """One resolved setting of a step (params, sweeps, retry, marks, on_fail, on_error)
+    and its layer."""
 
     name: str
     value: str

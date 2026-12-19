@@ -62,6 +62,7 @@ __all__ = [
     "SkipChoice",
     "SkipLayer",
     "called_sequence",
+    "cascade",
     "check_auto_answer_names",
     "check_calls",
     "is_output_ref",
@@ -104,6 +105,20 @@ _ENTRY_FIELDS = (
     "connections",
 )
 _LAYER_FIELDS = (*_ENTRY_FIELDS, "params", "auto_answers", "marks", "roles")
+
+
+def cascade(key: str, step: Any, profile: Any, sequence: Any, default: Any = None) -> Any:
+    """The setting *key* (``on_fail``, ``on_error``) in force for *step*.
+
+    The one place that says the order: the step's own value (a profile's entry for the step is
+    already laid over it), else the profile's top level, else the sequence's own default, else
+    *default*. A place that does not set it (``None``) falls through to the next.
+    """
+    for source in (step, profile, sequence):
+        value = getattr(source, key, None)
+        if value is not None:
+            return value
+    return default
 
 
 @dataclass

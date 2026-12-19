@@ -276,3 +276,33 @@ def test_sequence_less_profile_lists_keys_only(client: TestClient) -> None:
 
 def test_unknown_is_404(client: TestClient) -> None:
     assert client.get("/api/profiles/nope").status_code == 404
+
+
+def test_on_error_shows_with_the_layer_it_comes_from(project: Path) -> None:
+    (project / "sequences" / "buck.yaml").write_text(
+        "on_error: continue\nsteps:\n"
+        "  - {name: rail, test: tests/test_rail.py::test_rail}\n"
+        "  - {name: other, test: tests/test_rail.py::test_rail, on_error: stop}\n"
+        "  - {name: third, test: tests/test_rail.py::test_rail, on_error: stop}\n"
+    )
+    (project / "profiles" / "tuned.yaml").write_text(
+        "sequence: buck\non_error: stop\nsteps:\n  third: {on_error: continue}\n"
+    )
+    (project / "profiles" / "plain_seq.yaml").write_text("sequence: buck\n")
+
+    detail = profile_detail("tuned")
+
+    assert detail is not None
+    shown = {s.path: {x.name: (x.value, x.origin) for x in s.settings} for s in detail.steps}
+    assert shown["rail"]["on_error"] == ("stop", "profile default")
+    assert shown["other"]["on_error"] == ("stop", "step")
+    assert shown["third"]["on_error"] == ("continue", "profile")
+    bare = profile_detail("plain_seq")
+    assert bare is not None
+    assert {
+        s.path: dict((x.name, x.origin) for x in s.settings)["on_error"] for s in bare.steps
+    } == {
+        "rail": "sequence default",
+        "other": "step",
+        "third": "step",
+    }

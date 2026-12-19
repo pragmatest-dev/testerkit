@@ -26,7 +26,7 @@ from contextvars import Token
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 import pytest
 import yaml
@@ -120,6 +120,7 @@ from testerkit.execution.sequence import (
     SkipChoice,
     action_judges_text,
     called_sequence,
+    cascade,
     check_auto_answer_names,
     check_calls,
     check_declared_params,
@@ -3359,7 +3360,7 @@ _STEP_INSTANCE: pytest.StashKey[tuple[int, ...]] = pytest.StashKey()
 _STEP_REQUIRES: pytest.StashKey[list[str]] = pytest.StashKey()
 _STEP_REQ_SCOPES: pytest.StashKey[dict[str, int]] = pytest.StashKey()
 # What the sequence does when the step fails after its retries: ``continue`` or ``stop``.
-_STEP_ON_FAIL: pytest.StashKey[str] = pytest.StashKey()
+_STEP_POLICY: pytest.StashKey[StepPolicy] = pytest.StashKey()
 # Why the step is skipped without running: set at collection (narrowed away) or at setup
 # (a requirement did not pass).
 _SKIP_REASON: pytest.StashKey[str] = pytest.StashKey()
@@ -3379,8 +3380,9 @@ class _Group:
 
     A ``loop`` is a sequence whose own ``sweeps`` loop its steps (its steps record at the
     top level of the path, Y76); a ``call`` is a call step (its steps record as
-    ``<call path>/<step>``). ``stops`` is a call step whose ``on_fail`` is ``stop``: when the
-    call ends failed, the caller stops too. A swept call is weighed row by row, so it stops at its
+    ``<call path>/<step>``). ``stops_on_fail`` / ``stops_on_error`` are the call step's
+    ``on_fail`` / ``on_error`` being ``stop``: when the call ends failed (errored), the caller
+    stops too. A swept call is weighed row by row, so it stops at its
     first failing row. A ``stop`` inside a call always ends only the call.
     ``sweeps`` is the group's own sweep layers (resolved): each of its iterations is one row
     of their product.
@@ -3392,7 +3394,8 @@ class _Group:
         name: str,
         path: str,
         target: str,
-        stops: bool = False,
+        stops_on_fail: bool = False,
+        stops_on_error: bool = False,
         sweeps: SweepLayers | None = None,
         params: dict[str, Any] | None = None,
     ):
@@ -3400,7 +3403,8 @@ class _Group:
         self.name = name
         self.path = path
         self.target = target
-        self.stops = stops
+        self.stops_on_fail = stops_on_fail
+        self.stops_on_error = stops_on_error
         self.sweeps = sweeps or []
         # The values a call step's ``params:`` pass: the group row's own inputs.
         self.params = params or {}
@@ -3498,10 +3502,22 @@ class SequenceStepItem(pytest.Function):
             super().runtest()
 
 
-def _on_fail_of(levels: tuple[StepLevel, ...], chosen: str) -> str:
-    """What a failing step does to its sequence: a cleanup step never stops anything, whatever
+class StepPolicy(NamedTuple):
+    """What a step does when it fails or errors."""
+
+    on_fail: str = "continue"
+    on_error: str = "stop"
+
+
+def _policy_of(levels: tuple[StepLevel, ...], step: Any, profile: Any, sequence: Any) -> StepPolicy:
+    """A step's ``on_fail`` and ``on_error``, in the order of
+    :func:`~testerkit.execution.sequence.cascade`. A cleanup step never stops anything, whatever
     the sequence, the run or the profile say."""
-    return "continue" if levels[-1].section == "cleanup" else chosen
+    on_fail = cascade("on_fail", step, profile, sequence, "continue")
+    on_error = cascade("on_error", step, profile, sequence, "stop")
+    if levels[-1].section == "cleanup":
+        on_fail = on_error = "continue"
+    return StepPolicy(on_fail, on_error)
 
 
 def _item_name(step_name: str, ident: dict[str, Any]) -> str:
@@ -3867,8 +3883,6 @@ class SequenceFile(pytest.File):
             profile_roles = [dict(profile.roles)] if profile is not None and profile.roles else []
             # What the sequence and the profile say about each step's skip (Y218 (60)).
             skip_by_path = skip_choices(profile_name, profile, sequence, self.path, load_called)
-            # The profile's ``on_fail:`` replaces the sequence's default; a step's own wins.
-            run_on_fail = profile.on_fail if profile is not None else None
             check_declared_roles(
                 sequence,
                 get_registered_instrument_roles(),
@@ -3947,9 +3961,7 @@ class SequenceFile(pytest.File):
                         groups,
                         step.name,
                         [(name, len(groups)) for name in step_requires(step)],
-                        _on_fail_of(
-                            levels, step.on_fail or run_on_fail or sequence.on_fail or "continue"
-                        ),
+                        _policy_of(levels, step, profile, sequence),
                     )
                     planned.levels = levels
                     plan.append(planned)
@@ -4108,7 +4120,7 @@ class SequenceFile(pytest.File):
                     groups=planned.groups,
                     requires=planned.requires,
                     req_scopes=planned.req_scopes,
-                    on_fail=planned.on_fail,
+                    policy=planned.policy,
                     skip_reason=None if selected or config_skip is not None else not_selected,
                     key=planned.key,
                     kind=(
@@ -4192,6 +4204,8 @@ class SequenceFile(pytest.File):
         calls around this one, innermost first.
         """
         callee = info.callee
+        profile = get_active_profile()
+        call_policy = _policy_of(levels, call, profile, sequence)
         effective, call_roles, call_layers = called_sequence(
             sequence, call, callee, values, self.path
         )
@@ -4203,7 +4217,8 @@ class SequenceFile(pytest.File):
             call.name,
             path,
             callee.id,
-            stops=(call.on_fail or _profile_on_fail() or sequence.on_fail or "continue") == "stop",
+            stops_on_fail=call_policy.on_fail == "stop",
+            stops_on_error=call_policy.on_error == "stop",
             sweeps=sweep_definitions(call.sweeps, {**sequence.params, **values}),
             params={name: effective.params[name] for name in call.params},
         )
@@ -4273,10 +4288,7 @@ class SequenceFile(pytest.File):
                             *call_requires,
                             *((f"{path}/{name}", len(groups)) for name in step_requires(child)),
                         ],
-                        _on_fail_of(
-                            inner_levels,
-                            child.on_fail or _profile_on_fail() or callee.on_fail or "continue",
-                        ),
+                        _policy_of(inner_levels, child, profile, callee),
                     )
                     planned.levels = inner_levels
                     out.append(planned)
@@ -4445,7 +4457,7 @@ class _PlannedItem:
     key: str = ""
     requires: list[str] = dataclass_field(default_factory=list)
     req_scopes: dict[str, int] = dataclass_field(default_factory=dict)
-    on_fail: str = "continue"
+    policy: StepPolicy = StepPolicy()
     groups: list[_GroupRef] = dataclass_field(default_factory=list)
     instance: tuple[int, ...] = ()
     outer: dict[str, Any] = dataclass_field(default_factory=dict)
@@ -4466,27 +4478,21 @@ class _Callee:
     steps: list[tuple[Any, Callable[..., Any], Path, Any, _Callee | None]]
 
 
-def _profile_on_fail() -> str | None:
-    """The active profile's ``on_fail:`` (the run's default), or ``None``."""
-    profile = get_active_profile()
-    return profile.on_fail if profile is not None else None
-
-
 def _place(
     planned: _PlannedItem,
     groups: list[_GroupRef],
     key: str,
     requires: list[tuple[str, int]],
-    on_fail: str,
+    policy: StepPolicy,
 ) -> None:
-    """Say where a planned step sits: its groups, name, requirements and ``on_fail``."""
+    """Say where a planned step sits: its groups, name, requirements and policy."""
     planned.groups = groups
     planned.instance = tuple(ref.index for ref in groups)
     planned.outer = {name: value for ref in groups for name, value in ref.row.items()}
     planned.key = key
     planned.requires = [name for name, _ in requires]
     planned.req_scopes = dict(requires)
-    planned.on_fail = on_fail
+    planned.policy = policy
 
 
 def _in_call(
@@ -4529,7 +4535,7 @@ def _stamp_step_item(
     groups: list[_GroupRef],
     requires: list[str],
     req_scopes: dict[str, int] | None = None,
-    on_fail: str = "continue",
+    policy: StepPolicy = StepPolicy(),
     skip_reason: str | None = None,
     key: str | None = None,
     kind: str = "test",
@@ -4544,7 +4550,7 @@ def _stamp_step_item(
     item.stash[_STEP_INSTANCE] = tuple(ref.index for ref in groups)
     item.stash[_STEP_REQ_SCOPES] = req_scopes or {}
     item.stash[_STEP_REQUIRES] = requires
-    item.stash[_STEP_ON_FAIL] = on_fail
+    item.stash[_STEP_POLICY] = policy
     if skip_reason is not None:
         item.stash[_SKIP_REASON] = skip_reason
     item.stash[_STEP_POSITION] = position
@@ -4692,15 +4698,13 @@ class _SequenceStepGate:
         # The steps a `skip:` of the sequence or profile skipped (they record no step as they
         # run), so a step that requires one is skipped by it (Y218 (76)).
         self._config_skipped: set[tuple[str, tuple[int, ...]]] = set()
-        # The step (name, what happened) whose ``on_fail: stop`` ended the run.
+        # The step (name, what happened) whose ``on_fail: stop`` / ``on_error: stop`` ended the run.
         self._stopped: tuple[str, str] | None = None
         # The calls a ``stop`` inside ended: the call and the iteration of the groups around
         # it, with the step (name, iteration) that stopped.
         self.ended: dict[tuple[_Group, tuple[int, ...]], tuple[str, tuple[int, ...]]] = {}
         # The calls whose result was already weighed (call, iteration of the groups around it).
         self._closed: set[tuple[_Group, tuple[int, ...]]] = set()
-        # What the item in the protocol now failed with once its retries ran out.
-        self._current_failure: str | None = None
 
     def _steps_of(self, name: str, scope: tuple[int, ...]) -> list[Any]:
         """The recorded steps a requirement *name* stands for, in the groups' iteration *scope*.
@@ -4790,7 +4794,8 @@ class _SequenceStepGate:
         above: int | None = None,
     ) -> None:
         """A step (or a call, named *key*, standing at depth *above*) failed with
-        ``on_fail: stop``: end the innermost call around it, else the run.
+        ``on_fail: stop`` (*failure* ``failed``) or ``on_error: stop`` (``errored``): end the
+        innermost call around it, else the run.
         """
         key = key or _step_key(item)
         instance = item.stash[_STEP_INSTANCE]
@@ -4800,13 +4805,14 @@ class _SequenceStepGate:
             if group.kind == "call":
                 self.ended[(group, instance[:position])] = (key, instance)
                 self._say_why_call_ended(
-                    position, f"call stopped after `{key}` {failure} (on_fail: stop)"
+                    position, f"call stopped after `{key}` {failure} ({_setting_of(failure)}: stop)"
                 )
                 return
         self._stopped = (key, failure)
 
     def _stop_failed_calls(self, item: SequenceStepItem, nextitem: pytest.Item | None) -> None:
-        """A call step that says ``on_fail: stop`` stops its caller when the call ends failed.
+        """A call step that says ``stop`` stops its caller when the call ends failed (``on_fail``)
+        or errored (``on_error``).
 
         A row of the call is over when a ``stop`` inside ended the call, or when the next step is
         outside that row; a swept call that says ``stop`` stops at its first failing row (Y214).
@@ -4825,7 +4831,9 @@ class _SequenceStepGate:
                 continue
             self._closed.add((group, row))
             result = retry_aware_rollup(self._steps_of(group.path, row))
-            if group.stops and result in (Outcome.FAILED, Outcome.ERRORED):
+            if (result == Outcome.FAILED and group.stops_on_fail) or (
+                result == Outcome.ERRORED and group.stops_on_error
+            ):
                 self._stop(
                     item,
                     "errored" if result == Outcome.ERRORED else "failed",
@@ -4834,33 +4842,25 @@ class _SequenceStepGate:
                 )
                 return
 
-    def pytest_runtest_logreport(self, report: pytest.TestReport) -> None:
-        # A retried attempt reports ``rerun``; only the final attempt can report ``failed``.
-        if report.failed and self._current_failure is None:
-            self._current_failure = "failed" if report.when == "call" else "errored"
-
     @pytest.hookimpl(hookwrapper=True)
     def pytest_runtest_protocol(
         self, item: pytest.Item, nextitem: pytest.Item | None
     ) -> Iterator[None]:
-        self._current_failure = None
         yield
         if not isinstance(item, SequenceStepItem):
             return
-        failure, self._current_failure = self._current_failure, None
+        run_scope = get_current_run_scope()
+        step = _find_step_for_item(run_scope, item) if run_scope is not None else None
+        # What the step came to once its retries ran out: a verdict that missed, or no verdict.
+        failure = _FAILURE_OF.get(step.outcome) if step is not None else None
         if failure is not None and self.cleanup is not None:
             self.cleanup.note_failure(item, failure)
         if _CONFIG_SKIP in item.stash:
             self._config_skipped.add((_step_key(item), item.stash[_STEP_INSTANCE]))
-        if (
-            failure is not None
-            and self._stopped is None
-            and _SKIP_REASON not in item.stash
-            and item.stash[_STEP_ON_FAIL] == "stop"
-        ):
-            self._stop(item, failure)
-        run_scope = get_current_run_scope()
-        step = _find_step_for_item(run_scope, item) if run_scope is not None else None
+        if failure is not None and self._stopped is None and _SKIP_REASON not in item.stash:
+            policy = item.stash[_STEP_POLICY]
+            if (policy.on_fail if failure == "failed" else policy.on_error) == "stop":
+                self._stop(item, failure)
         if step is not None:
             ran = self._ran.setdefault((_step_key(item), item.stash[_STEP_INSTANCE]), [])
             if not any(step is seen for seen in ran):
@@ -4871,14 +4871,25 @@ class _SequenceStepGate:
             name, what = self._stopped
             # Like ``-x``: teardown runs, nothing else starts (not even the stopping step's
             # other vectors), and the manifest records the rest not-started (Y214).
-            item.session.shouldfail = f"step {name!r} {what} and its `on_fail` is `stop`"
+            item.session.shouldfail = (
+                f"step {name!r} {what} and its `{_setting_of(what)}` is `stop`"
+            )
             stopping_scope = get_current_run_scope()
             if stopping_scope is not None:
                 stopping_scope.record_run_message(
-                    f"run stopped after `{name}` {what} (on_fail: stop)"
+                    f"run stopped after `{name}` {what} ({_setting_of(what)}: stop)"
                 )
             if self.cleanup is not None and self.cleanup.active:
                 self._stopped = None  # held there; a call in cleanup can still end itself
+
+
+# What a step's outcome is called in a stop message, and which setting then decides.
+_FAILURE_OF = {Outcome.FAILED: "failed", Outcome.ERRORED: "errored"}
+
+
+def _setting_of(failure: str) -> str:
+    """The setting that decides what a step does when it ``failed`` or ``errored``."""
+    return "on_fail" if failure == "failed" else "on_error"
 
 
 class _SequenceCallEnd:

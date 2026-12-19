@@ -46,15 +46,16 @@ So:
 - Test body exits cleanly **without** verdict intent → **DONE**.
 - Test body raises `AssertionError` → **FAILED**.
 - Test body raises anything else → **ERRORED**.
+- A reading that comes back empty (`verify("vout", None, limit=...)`) → **ERRORED**: there is no value to judge.
 - Test body raises `pytest.skip.Exception` → **SKIPPED**.
 
 ## Setup and cleanup steps
 
 The steps in a sequence's `setup:` and `cleanup:` lists get outcomes like any step, and they count in the run's outcome by the [severity ladder](#the-severity-ladder). A cleanup step that breaks makes the run ERRORED, and one that fails an assertion makes it FAILED.
 
-- A setup step that fails or errors skips the setup steps after it and every step in `steps:`; they are recorded SKIPPED with the reason. The failed setup step's own outcome is what the run shows.
-- Every cleanup step runs after a failure, an `on_fail: stop`, `pytest -x`, an operator stop or Ctrl-C, so a stopped run still records how its cleanup went. The steps in `steps:` that had not started stay not started.
-- A cleanup step cannot say `on_fail: stop` or `requires:`; the file does not load.
+- A setup step that fails skips the setup steps after it and every step in `steps:`; they are recorded SKIPPED with the reason. A setup step that errors stops the run by default (`on_error: stop`): those steps are recorded as not started, with the run's message; with `on_error: continue` on the setup step they are skipped as for a failure. The setup step's own outcome is what the run shows.
+- Every cleanup step runs after a failure, an `on_fail: stop` or `on_error: stop`, `pytest -x`, an operator stop or Ctrl-C, so a stopped run still records how its cleanup went. The steps in `steps:` that had not started stay not started.
+- A cleanup step cannot say `on_fail: stop`, `on_error: stop` or `requires:`; the file does not load.
 
 How-to: [Set up and clean up](../../how-to/execution/sequences.md#set-up-and-clean-up).
 
@@ -134,34 +135,34 @@ A measurement that misses its limit has no message: the measurement and its limi
 
 For a swept step, an exception in one variant puts its message on that variant's vector record (`RuntimeError: supply tripped` on the `vin` = 5.0 vector); the step record has none.
 
-The run record carries a message only when the run ends abnormally: operator Stop, Ctrl-C (`KeyboardInterrupt`), a crash outside any step, an `on_fail: stop` (``run stopped after `<step>` failed (on_fail: stop)``; `errored` in place of `failed` when the step errored), or an instrument reached by name (`instrument("dmm")`, pins, routes) that is not the one its role declares, or that cannot connect (unreachable, bad address, driver error): that step is errored, later steps are not started, and the run message names the role and the error. The step message carries the same text as written, with no `ExcType:` prefix. A run whose steps merely fail or error has none.
+The run record carries a message only when the run ends abnormally: operator Stop, Ctrl-C (`KeyboardInterrupt`), a crash outside any step, an `on_fail: stop` or `on_error: stop` (``run stopped after `<step>` failed (on_fail: stop)``, or ``run stopped after `<step>` errored (on_error: stop)``), or an instrument reached by name (`instrument("dmm")`, pins, routes) that is not the one its role declares, or that cannot connect (unreachable, bad address, driver error): that step is errored, later steps are not started, and the run message names the role and the error. The step message carries the same text as written, with no `ExcType:` prefix. A run whose steps merely fail or error has none.
 
 ## A swept step's outcome
 
 A swept step records one step row and one vector row per variant. The step's outcome is the worst of its variants, by the [severity ladder](#the-severity-ladder): a sweep of `PASSED`, `FAILED`, `PASSED` is `FAILED`; `PASSED`, `ERRORED`, `PASSED` is `ERRORED`. Each variant keeps its own outcome on its vector row. The step row and the vector rows carry the same `step_target`, without the `[vin=5.0]` variant id; the variant is identified by the vector's `inputs`.
 
-## How `on_fail:` changes outcomes
+## How `on_fail:` and `on_error:` change outcomes
 
-`on_fail:` never changes an outcome. It decides what happens to the steps that come next.
+Neither setting changes an outcome. They decide what happens to the steps that come next. `on_fail` acts on a step that ended FAILED (a measurement missed its limit, or a plain `assert` failed); `on_error` acts on a step that ended ERRORED (any other exception, an empty reading, a fixture error).
 
-| Setting | A failing or erroring step... |
+| Setting | A step that failed (`on_fail`) or errored (`on_error`)... |
 |---|---|
-| `continue` (default) | is recorded as it ended; every later step runs. |
-| `stop` | is recorded as it ended (a swept step stops at its first failing variant; the rest are not started); teardown runs; every later step and vector is recorded as not started, with the run's message. The run ends with the worst outcome seen. |
+| `continue` | is recorded as it ended; every later step runs. This is the default for `on_fail`. |
+| `stop` | is recorded as it ended (a swept step stops at its first vector that calls for a stop; the rest are not started); teardown runs; every later step and vector is recorded as not started, with the run's message. The run ends with the worst outcome seen. This is the default for `on_error`. |
 
-A skipped step never triggers `stop`. A call step is a step whose result is the called sequence's result, and each level decides from its own steps:
+A skipped step never triggers `stop`. Retries come first: a step that passes on a retry stops nothing. A call step is a step whose result is the called sequence's result, and each level decides from its own steps:
 
-- Inside the call, only the callee's own steps (and the callee's top-level `on_fail:`) decide. A `stop` ends the call (the call's remaining steps are not started, with the reason that ended it), and the call returns `FAILED`. The caller's top-level `on_fail:` never reaches inside.
-- The call step's own `on_fail:` (`continue` or `stop`) acts on that result like any step's:
+- Inside the call, only the callee's own steps (and the callee's top-level values) decide. A `stop` ends the call (the call's remaining steps are not started, with the reason that ended it), and the call returns `FAILED` or `ERRORED`. The caller's top-level `on_fail:` and `on_error:` never reach inside.
+- The call step follows its result, like any step: a call that ended `FAILED` uses the call step's `on_fail:`, one that ended `ERRORED` uses its `on_error:`.
 
 | Call step | A call that ended `FAILED` or `ERRORED`... |
 |---|---|
-| `continue` (default) | is recorded as it ended; the calling sequence goes on. |
-| `stop` | ends the calling sequence. If that sequence is itself called, it returns `FAILED` to its caller, whose call step decides in turn, up to the run. |
+| `continue` | is recorded as it ended; the calling sequence goes on. `on_error: continue` on a call step contains an error inside the call. |
+| `stop` | ends the calling sequence. If that sequence is itself called, it returns `FAILED` or `ERRORED` to its caller, whose call step decides in turn, up to the run. |
 
-The run's message names the call and how it ended: ``run stopped after `inner_call` failed (on_fail: stop)``, or ``… errored …`` when the call ended `ERRORED`.
+The run's message names the call and how it ended: ``run stopped after `inner_call` failed (on_fail: stop)``, or ``run stopped after `inner_call` errored (on_error: stop)`` when the call ended `ERRORED`.
 
-The call's own row (`inner_call`) rolls up from its steps, so it reads `FAILED` in both cases. Under `continue`, a step that `requires:` the failed call is SKIPPED (`step 'dep' requires 'inner_call', which failed`); under `stop` the calling sequence has ended, so that step is not started, with the message that says why. For the YAML, see [Flow control](../../how-to/execution/sequences.md#flow-control).
+The call's own row (`inner_call`) rolls up from its steps, so it reads `FAILED` or `ERRORED` as its steps ended. Under `continue`, a step that `requires:` the failed call is SKIPPED (`step 'dep' requires 'inner_call', which failed`); under `stop` the calling sequence has ended, so that step is not started, with the message that says why. For the YAML, see [Flow control](../../how-to/execution/sequences.md#flow-control).
 
 ## What each outcome means
 
@@ -228,7 +229,7 @@ ABORTED on a parquet row means the run never closed cleanly — downstream tooli
 The row exists (it was collected, or a step was opened) but no outcome was ever set.
 
 - A pytest test that pytest collected but never ran — earlier failure aborted the session, or `--exitfirst` cut things short.
-- A sequence step, or a vector of a swept step, that never started because an earlier step with `on_fail: stop` failed or the run was stopped. Its record carries a `not started: ...` message; see [work that did not run](#work-that-did-not-run).
+- A sequence step, or a vector of a swept step, that never started because an earlier step with `on_fail: stop` failed (or `on_error: stop` errored) or the run was stopped. Its record carries a `not started: ...` message; see [work that did not run](#work-that-did-not-run).
 - A vector that ran but recorded nothing and didn't raise.
 
 A finalized run whose row has no outcome simply never reached a verdict. The operator UI shows these as "Never Ran" — see [step manifest](step-manifest.md#what-is-derived-from-the-plan).
@@ -282,7 +283,7 @@ A step's outcome rolls up from its measurements and from how the test body ended
 | `PASSED` | Test body exited cleanly AND verdict intent was recorded for this step; or rolls up from a PASSED measurement with nothing worse |
 | `DONE` | Test body exited cleanly with **no** verdict intent (no asserts ran, no measurements with limits) |
 | `SKIPPED` | Test body raised `pytest.skip.Exception` (`pytest.skip(...)`, `@pytest.mark.skip`, `skipif`); setup-phase skip exception (e.g. `skipif` from a fixture); `StepBuilder.skip(...)` explicit call |
-| `None` | Default; the step opened but never ran (e.g. an upstream failure stopped the session, or an earlier sequence step with `on_fail: stop` failed) |
+| `None` | Default; the step opened but never ran (e.g. an upstream failure stopped the session, or an earlier sequence step with `on_fail: stop` failed or `on_error: stop` errored) |
 
 ### Run level
 

@@ -171,7 +171,7 @@ psu output on
 psu output off
 ```
 
-`cleanup:` runs after a failing step, after `on_fail: stop` or `pytest -x`, and after an operator stop or Ctrl-C. A failed `power_on` skips the steps and still runs `power_off`. The fixture patterns above stay valid inside a sequence: use a fixture for what one test or class needs, and `setup:` and `cleanup:` for what the whole sequence needs.
+`cleanup:` runs after a failing step, after `on_fail: stop`, `on_error: stop` or `pytest -x`, and after an operator stop or Ctrl-C. A failed `power_on` skips the steps and still runs `power_off`. The fixture patterns above stay valid inside a sequence: use a fixture for what one test or class needs, and `setup:` and `cleanup:` for what the whole sequence needs.
 
 ## Test classes are sequences
 

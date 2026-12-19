@@ -302,7 +302,7 @@ steps:
             f"""
 {DEFAULTS}
 steps:
-  - {{name: boom, test: "tests/test_rail.py::test_boom"}}
+  - {{name: boom, test: "tests/test_rail.py::test_boom", on_error: continue}}
   - {{name: after, test: "tests/test_rail.py::test_ok", requires: [boom]}}
 """,
         )
@@ -383,7 +383,9 @@ steps:
         assert rows[1].message == "step 'after' requires 'first', which failed"
 
     def test_an_errored_requirement_skips_the_dependent(self, pytester: pytest.Pytester) -> None:
-        rows = self.run_pair(pytester, '{name: first, test: "tests/test_rail.py::test_boom"}')
+        rows = self.run_pair(
+            pytester, '{name: first, test: "tests/test_rail.py::test_boom", on_error: continue}'
+        )
         assert [(r.step_name, r.outcome) for r in rows] == [
             ("first", "errored"),
             ("after", "skipped"),

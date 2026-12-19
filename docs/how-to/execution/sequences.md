@@ -64,7 +64,7 @@ A step with none of `test`, `action`, `prompt` and `sequence`, or with more than
 
 Two steps can name the same `test:` under different `name:` values, for example one per rail of a board. Each records as its own step.
 
-The rest of a test step's keys are optional and use the same vocabulary as the [pytest markers](../../reference/pytest/markers.md): `limits` ([Limits](#limits)), `sweeps` ([Sweeps](#sweeps)), `mocks` and `retry` ([Mocks and retries](#mocks-and-retries)), `prompts`, and `characteristics` and `connections` (the part characteristics a step reads and the instrument-to-UUT connections it routes). The step adds `params` ([Params](#params)), `roles` ([Roles](#roles)), `description`, `requires`, `on_fail`, `auto_answers` and `skip` ([Flow control](#flow-control)); `marks` passes extra pytest marks from other plugins to the step ([escape hatches](../../reference/configuration.md#other-pytest-marks)). A call step takes a smaller set of keys; see [Call another sequence](#call-another-sequence). A mistyped key is a load error that names it.
+The rest of a test step's keys are optional and use the same vocabulary as the [pytest markers](../../reference/pytest/markers.md): `limits` ([Limits](#limits)), `sweeps` ([Sweeps](#sweeps)), `mocks` and `retry` ([Mocks and retries](#mocks-and-retries)), `prompts`, and `characteristics` and `connections` (the part characteristics a step reads and the instrument-to-UUT connections it routes). The step adds `params` ([Params](#params)), `roles` ([Roles](#roles)), `description`, `requires`, `on_fail`, `on_error`, `auto_answers` and `skip` ([Flow control](#flow-control)); `marks` passes extra pytest marks from other plugins to the step ([escape hatches](../../reference/configuration.md#other-pytest-marks)). A call step takes a smaller set of keys; see [Call another sequence](#call-another-sequence). A mistyped key is a load error that names it.
 
 A sequence can carry a `description:` at the top of the file, shown by `testerkit sequence show`. It is not recorded in run data.
 
@@ -347,11 +347,11 @@ With `roles:` at the top, every declared role must be a role of the active stati
     retry: {max_retries: 2, delay: 0.05}
 ```
 
-A step that states `sweeps`, `mocks`, `retry`, `characteristics` or `connections` uses its own value and ignores the test's own marker for that field. A step that does not state the field leaves the test's marker in force. At the top of the file, `mocks`, `retry`, `marks` and `on_fail` ([Flow control](#on_fail-stops-the-run-at-the-first-failure-that-matters)) act as defaults for the steps, and `limits`, `prompts` and `auto_answers` ([Answer prompts without an operator](#answer-prompts-without-an-operator)) merge by name as described in [Limits](#limits) (`sweeps` there loop the whole sequence; `characteristics` and `connections` are step keys only).
+A step that states `sweeps`, `mocks`, `retry`, `characteristics` or `connections` uses its own value and ignores the test's own marker for that field. A step that does not state the field leaves the test's marker in force. At the top of the file, `mocks`, `retry`, `marks`, `on_fail` and `on_error` ([Flow control](#on_fail-and-on_error-stop-the-run)) act as defaults for the steps, and `limits`, `prompts` and `auto_answers` ([Answer prompts without an operator](#answer-prompts-without-an-operator)) merge by name as described in [Limits](#limits) (`sweeps` there loop the whole sequence; `characteristics` and `connections` are step keys only).
 
 ## Flow control
 
-By default every step runs, in file order, whatever the steps before it did. `skip:`, `requires:` and `on_fail:` change that.
+By default every step runs, in file order, whatever the steps before it did. `skip:`, `requires:`, `on_fail:` and `on_error:` change that.
 
 ### `skip:` leaves a step out
 
@@ -387,23 +387,40 @@ steps:
 - `requires:` counts the passes of this run only; it never reads an earlier run.
 - A step inside a [called sequence](#call-another-sequence) can require only the steps of that sequence. To wait for a whole call, require the call step's name: the call must pass in every one of its steps.
 
-### `on_fail:` stops the run at the first failure that matters
+### `on_fail:` and `on_error:` stop the run
 
-`on_fail: continue` is the default. `on_fail: stop` ends the sequence when the step fails or errors. Set it on a step, or at the top of the file for every step; a step's own value wins.
+A step ends in one of two bad ways, and each has its own setting:
+
+| Setting | Acts when the step | Default |
+|---|---|---|
+| `on_fail` | **failed**: a measurement missed its limit, or the test raised `AssertionError` (a plain `assert`) | `continue` |
+| `on_error` | **errored**: no verdict was possible. The test raised any other exception, a fixture raised, a reading came back empty (`verify("vout", None, limit=...)`) | `stop` |
+
+`continue` carries on with the next step. `stop` ends the sequence.
+
+> **Existing sequences now stop on an error.** Before `on_error` existed, a step that errored never stopped the run unless it said `on_fail: stop`, and an empty reading never stopped it at all. Now every step stops the run when it errors. To keep the old behaviour, write `on_error: continue` at the top of the file (or in the profile).
+
+Set either on a step, at the top of the file for every step, or at the top of a [profile](profiles.md); a step's own value wins.
 
 ```yaml
 # sequences/buck.yaml
 on_fail: continue                       # the default; shown for clarity
+on_error: stop                          # the default; shown for clarity
 
 steps:
   - name: rail_within_spec
     test: tests/test_rail.py::test_rail_within_spec
     on_fail: stop                       # nothing after this step starts if it fails
+  - name: soak
+    test: tests/test_rail.py::test_soak
+    on_error: continue                  # a crash here does not end the run
 ```
 
-`stop` acts after the step's retries are used up. It behaves like `pytest -x`: the failing step stops at its first failing vector (a swept step's remaining vectors do not run), its teardown runs, and the run records the steps that had not started as not started, so it still shows the whole sequence. They show as "Never Ran" in the operator UI ([Work that did not run](../../concepts/execution/outcomes.md#work-that-did-not-run)). A call step with its own `sweeps:` ([Call another sequence](#call-another-sequence)) and `on_fail: stop` stops at the first row whose call fails; the run records its remaining rows as not started. pytest exits with a failure and the run's outcome is FAILED or ERRORED. A skipped or expected-failure step does not stop the run.
+`stop` acts after the step's retries are used up. It behaves like `pytest -x`: the step stops at its first vector that calls for a stop (a swept step's remaining vectors do not run), its teardown runs, and the run records the steps that had not started as not started, so it still shows the whole sequence. They show as "Never Ran" in the operator UI ([Work that did not run](../../concepts/execution/outcomes.md#work-that-did-not-run)). A call step with its own `sweeps:` ([Call another sequence](#call-another-sequence)) that says `stop` stops at the first row whose call fails or errors; the run records its remaining rows as not started. pytest exits with a failure and the run's outcome is FAILED or ERRORED. The run's message names the setting: ``run stopped after `rail_within_spec` failed (on_fail: stop)`` or ``run stopped after `soak` errored (on_error: stop)``. A skipped or expected-failure step does not stop the run.
 
-It applies to every kind of step, including prompt steps and call steps. When a step inside a call fails, the stop ends the run unless the call step says `on_fail: continue`; see [Call another sequence](#call-another-sequence). An operator Stop, cancel or timeout at a prompt ends the run whatever `on_fail` says, and a step with `retry:` is not retried after it.
+Both apply to every kind of step, including prompt steps and call steps. A call step follows its result: a failed call uses `on_fail`, an errored call uses `on_error`. When a step inside a call stops, the stop ends the call, and the call step's own settings decide what the calling sequence does; see [Call another sequence](#call-another-sequence). An operator Stop, cancel or timeout at a prompt ends the run whatever these say, and a step with `retry:` is not retried after it.
+
+Plain `pytest` without a sequence is unchanged: a failed or errored test never stops the session unless you pass `-x`.
 
 ### Answer prompts without an operator
 
@@ -439,18 +456,19 @@ The call step can pass values in and loop the called sequence:
     sweeps:
       - {temp: [25, 85]}                # the called sequence runs once per row
     on_fail: continue                   # carry on when this call fails (`stop` ends this sequence)
+    on_error: continue                  # carry on when this call errors (the default, `stop`, ends it)
     roles: {meter: dmm_b}               # the called sequence's `meter` is this sequence's `dmm_b`
 ```
 
 - `params:` and `sweeps:` keys must be params the called sequence declares under its own `params:`; any other name is a load error that lists the called sequence's.
-- A call step carries only `name`, `description`, `on_fail`, `requires`, `skip`, `params`, `sweeps` and `roles`. The called sequence sets its own limits, retries, prompts, mocks and the rest. `limits`, `retry`, `prompts`, `mocks`, `characteristics`, `connections`, `marks` and `auto_answers` on a call step are a load error: ``a call step cannot set `limits:` ``, with the fix to set it in the called sequence or pass a value through its `params:`.
+- A call step carries only `name`, `description`, `on_fail`, `on_error`, `requires`, `skip`, `params`, `sweeps` and `roles`. The called sequence sets its own limits, retries, prompts, mocks and the rest. `limits`, `retry`, `prompts`, `mocks`, `characteristics`, `connections`, `marks` and `auto_answers` on a call step are a load error: ``a call step cannot set `limits:` ``, with the fix to set it in the called sequence or pass a value through its `params:`.
 - The run records the call's `params:` as inputs on the call's group row.
 - Order, lowest first: the test's own code, the called sequence's top-level defaults, the step inside the called sequence. The calling sequence's own top-level `limits`, `mocks` and so on do not flow into the called sequence, and a calling sequence cannot address a step inside the called sequence. To vary the called sequence's limits per call, declare params in the called sequence and use them as [`{param: name}` in its limits](#limits).
 - `roles:` on a call maps the called sequence's role names to the calling sequence's: `roles: {meter: dmm_b}` makes every `meter` in the called sequence the calling sequence's `dmm_b`. When the called sequence declares `roles:`, the call can map only those names; when the calling sequence declares `roles:`, each target must be one of them. Either mismatch is a load error that lists the valid names.
 - Step names need to be unique only within one sequence file. `requires:` inside the called sequence names the called sequence's own steps.
 - A called sequence can have its own `sweeps:` and can call a further sequence. A sequence that calls itself, directly or through others, is a load error that names the chain (`a -> b -> a`).
-- Each level decides from its own steps' results. A step inside the called sequence takes its `on_fail` from, in order: its own `on_fail:`, the [profile](profiles.md)'s top-level `on_fail:`, the called sequence's top-level `on_fail:`, then `continue`. A `stop` inside the called sequence ends the called sequence (every remaining row of its `sweeps:` too), which then reads `FAILED` (`ERRORED` if the stopping step errored). The call step is a step whose result is the called sequence's result, and its own `on_fail:` (`continue` or `stop`, like any step) says what the calling sequence does with a failed call: `stop` ends the calling sequence, `continue` carries on. The call step takes its default like the calling sequence's other steps: the [profile](profiles.md)'s top-level `on_fail:`, then the calling sequence's top-level `on_fail:`, then `continue`.
-- The calling sequence's top-level `on_fail:` applies to its own steps, call steps included, and never reaches inside the called sequence. To stop the whole run when a nested call fails, set `on_fail: stop` on the call step at every level; each failed call then stops the sequence that contains it, up to the run. `propagate` is not a value: `on_fail: propagate` is a load error that names `continue` and `stop`.
+- Each level decides from its own steps' results. A step inside the called sequence takes its `on_fail` and its `on_error` from, in order: its own value, the [profile](profiles.md)'s top-level value, the called sequence's top-level value, then the default (`continue` for `on_fail`, `stop` for `on_error`). A `stop` inside the called sequence ends the called sequence (every remaining row of its `sweeps:` too), which then reads `FAILED` (`ERRORED` if the stopping step errored). The call step is a step whose result is the called sequence's result, and it follows that result: a failed call uses its `on_fail:`, an errored call its `on_error:`. `stop` ends the calling sequence, `continue` carries on, so `on_error: continue` on a call step contains an error inside it. The call step takes its defaults like the calling sequence's other steps: the [profile](profiles.md)'s top-level value, then the calling sequence's top-level value, then the default.
+- The calling sequence's top-level `on_fail:` and `on_error:` apply to its own steps, call steps included, and never reach inside the called sequence. Because `on_error` defaults to `stop` at every level, an error inside nested calls ends the run level by level. To stop the whole run when a nested call fails, set `on_fail: stop` on the call step at every level; each failed call then stops the sequence that contains it, up to the run. `propagate` is not a value: `on_fail: propagate` is a load error that names `continue` and `stop`.
 
 ### Hand a prompt's answer to a step
 
@@ -474,9 +492,9 @@ cleanup:
 
 Setup and cleanup steps are recorded like any step, with an outcome, and count in the run's outcome. One rule covers `cleanup:`: **every cleanup step is attempted, whatever the others did and whether or not its setup step ran.**
 
-- **A failed setup step** skips the setup steps after it and every step in `steps:`. They are recorded as SKIPPED with the reason, and `cleanup:` still runs.
+- **A failed setup step** skips the setup steps after it and every step in `steps:`. They are recorded as SKIPPED with the reason, and `cleanup:` still runs. A setup step that **errors** follows `on_error` like any step: by default (`stop`) the run stops, the steps after it are recorded as not started, and `cleanup:` runs; with `on_error: continue` on the setup step they are skipped as for a failure.
 - **A failing cleanup step** does not stop the next one. Its outcome counts: a cleanup step that breaks makes the run ERRORED.
-- **Every way a run stops** runs `cleanup:` first: `on_fail: stop`, `pytest -x` and `--maxfail`, an operator Stop at a prompt, Ctrl-C and SIGTERM. The steps in `steps:` that had not started are recorded as not started. The run's outcome is TERMINATED after an operator stop or signal, and the steps' own outcomes otherwise.
+- **Every way a run stops** runs `cleanup:` first: `on_fail: stop`, `on_error: stop`, `pytest -x` and `--maxfail`, an operator Stop at a prompt, Ctrl-C and SIGTERM. The steps in `steps:` that had not started are recorded as not started. The run's outcome is TERMINATED after an operator stop or signal, and the steps' own outcomes otherwise.
 - **A second stop** (the same Ctrl-C or SIGTERM again) skips the cleanup steps that are left, and the run is ABORTED. A first stop that comes while `cleanup:` is already running lets it finish. A Ctrl-C followed by a SIGTERM is one stop, because a terminal Ctrl-C reaches a multi-site run as both.
 - **A stop at a prompt in `cleanup:`** ends that prompt; the next cleanup step runs.
 - **A stop before the first step starts** (for instance while the instruments connect) runs no cleanup: nothing has been set up.
@@ -486,7 +504,7 @@ A cleanup step has no key that ties it to a setup step: it runs even when the se
 
 Some things are refused when the file loads, before any step runs:
 
-- `on_fail: stop` on a cleanup step. Every cleanup step runs, so one cannot stop the others.
+- `on_fail: stop` or `on_error: stop` on a cleanup step. Every cleanup step runs, so one cannot stop the others.
 - `requires:` on a cleanup step, and `{output: ...}` in its `params:` (it implies `requires:`).
 - Two steps with one name anywhere in the three lists.
 
@@ -497,7 +515,7 @@ A step in `steps:` may `requires:` a setup step. It cannot require a cleanup ste
 - **A called sequence** has its own `setup:` and `cleanup:`. A stop inside it runs its cleanup, then the caller's. A called sequence that never started runs none.
 - **A swept sequence** runs `setup:` and `cleanup:` on every pass of its `sweeps:`; a call with `sweeps:` runs the callee's on every row.
 - **Running part of a sequence** (`-k`, a node id or a test path) still runs the setup and cleanup steps of the sequences around the steps it selects.
-- **A profile's `steps:`** overrides a setup or cleanup step by its name, like any step. An entry for a cleanup step cannot say `on_fail: stop` or `requires:`.
+- **A profile's `steps:`** overrides a setup or cleanup step by its name, like any step. An entry for a cleanup step cannot say `on_fail: stop`, `on_error: stop` or `requires:`.
 - **An [inline sequence](#run-a-sequence-that-is-not-saved)** may have both lists. The refusals for `marks:` and for Python text in `callable:` cover them too.
 
 `pytest` fixtures keep working in a sequence. Use a fixture for what one test or class needs ([Set up and clean up in a test](writing-tests.md#set-up-and-clean-up)); use `setup:` and `cleanup:` for what the whole sequence needs and the run should record.
@@ -556,7 +574,7 @@ A mistake in the sequence file, or in how it meets the tests, is a load error th
 | `id:` at the top of the file | delete the line; the file name is the id |
 | A step with none or more than one of `test:`, `action:`, `prompt:`, `sequence:` | the step's name |
 | `limits:` on an `action:` step | use `test:` for a step with limits |
-| `on_fail: stop`, `requires:` or `{output: ...}` on a cleanup step | every cleanup step runs: remove the key |
+| `on_fail: stop`, `on_error: stop`, `requires:` or `{output: ...}` on a cleanup step | every cleanup step runs: remove the key |
 | Two steps with one `name:`, also across `setup:`, `steps:` and `cleanup:` | give each a different `name:` |
 | A `test:` that does not resolve | the accepted `path.py::function` and `package.module::function` forms |
 | `marks: [{skip: ...}]` | the `skip:` key |

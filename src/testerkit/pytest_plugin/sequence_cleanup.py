@@ -1,8 +1,9 @@
 """A sequence's cleanup steps run as ordinary items after every way a run stops.
 
-pytest stops a run in two ways: a flag on the session (``-x``, ``on_fail: stop``, an operator
-Stop), which it reads right after an item, and an exception (Ctrl-C, SIGTERM, ``pytest.exit``)
-that leaves the loop. Either one tears down the session's fixtures (the run, the instruments).
+pytest stops a run in two ways: a flag on the session (``-x``, ``on_fail: stop``,
+``on_error: stop``, an operator Stop), which it reads right after an item, and an exception
+(Ctrl-C, SIGTERM, ``pytest.exit``) that leaves the loop. Either one tears down the session's
+fixtures (the run, the instruments).
 
 :class:`SequenceCleanup` holds both back while a sequence has setup or cleanup steps. The flag is
 taken off the session and the exception is caught around the item; pytest's own loop then goes

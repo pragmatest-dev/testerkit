@@ -84,17 +84,20 @@ A profile's `steps:` entries apply to the steps they name, and, for a run with n
 
 ## How steps depend on each other
 
-A sequence runs its steps in file order, in one process (so a run with pytest-xdist workers is a usage error), and by default each step runs whatever happened before. Three keys on a step change that:
+A sequence runs its steps in file order, in one process (so a run with pytest-xdist workers is a usage error), and by default each step runs whatever happened before. Four keys on a step change that:
 
 - `skip:` (`true` or a reason) leaves the step out of every run of the sequence. The run records it as skipped, with the reason and the file that set it. A profile can set `skip: false` to run it again. Call steps and prompt steps take `skip:` too, and a skipped call skips every step in it.
 - `requires:` names the earlier steps that must have passed (or ran with no verdict: `PASSED` or `DONE`) in this run. TesterKit skips a step whose requirement failed, errored, was skipped or never ran, before the step's fixtures set up. Requiring a call step means every step of the call must pass. Selecting one step with `-k`, `-m` or a path also runs what it requires; a required call runs whole (see [A test path selects into calls](#a-test-path-selects-into-calls)).
-- `on_fail: stop`, on a step or at the top of the file, ends the run after that step fails, once its retries are used up. A swept step stops at its first failing vector, and the run records its remaining vectors with no outcome. It records the steps that had not started with no outcome too ("Never Ran"; see [Outcomes](outcomes.md#work-that-did-not-run)). The default is `continue`. An operator Stop at a prompt ends the run whatever `on_fail` says. A call step's `on_fail` is covered [below](#a-call-step-sets-only-what-the-callee-declares).
+- `on_fail: stop`, on a step or at the top of the file, ends the run after that step fails (a missed limit or a failed `assert`), once its retries are used up. A swept step stops at its first failing vector, and the run records its remaining vectors with no outcome. It records the steps that had not started with no outcome too ("Never Ran"; see [Outcomes](outcomes.md#work-that-did-not-run)). The default is `continue`.
+- `on_error: stop` does the same when the step errors: an exception other than a failed `assert` or an empty reading. The default is `stop`, because a step that could not reach a verdict leaves the rest of the run on an unknown footing; `on_error: continue` carries on. Existing sequences stop on an error from the version that added it. See [Outcomes](outcomes.md#how-on_fail-and-on_error-change-outcomes).
+
+An operator Stop at a prompt ends the run whatever these say. A call step's settings are covered [below](#a-call-step-sets-only-what-the-callee-declares).
 
 ## Setup, steps and cleanup
 
 A sequence file has three lists of steps: `setup:`, `steps:` and `cleanup:`, run in that order. They hold the same kinds of step. What differs is what a failure does to the others:
 
-- A failed setup step means the sequence is not in the state its steps assume, so the rest of `setup:` and all of `steps:` are skipped.
+- A failed setup step means the sequence is not in the state its steps assume, so the rest of `setup:` and all of `steps:` are skipped. A setup step that errors stops the run by default (`on_error: stop`), so they are not started; `on_error: continue` on the setup step skips them instead.
 - A cleanup step restores a state, so it never waits for anything. **Every cleanup step is attempted**, whatever the steps before it did, whether or not the setup step that matches it ran, and in every way a run can end: normally, after a failure, after `on_fail: stop` or `-x`, and after an operator stop or Ctrl-C. Only a second stop skips what is left, and the run is then ABORTED because the rig may not be in a known state. `on_fail: stop` and `requires:` on a cleanup step are refused when the file loads, because each would make it conditional.
 - Nothing ties a cleanup step to a setup step. A step that must run only together with its undo belongs in a sequence of its own, called from the caller's `setup:`: the callee's cleanup runs whenever the callee started, and the caller's own `cleanup:` runs after it.
 
@@ -143,18 +146,18 @@ steps:
     on_fail: continue
 ```
 
-A call step carries `name`, `description`, `skip`, `requires`, `params`, `sweeps`, `roles` and `on_fail`. Naming a param the callee does not declare is a load error that lists the ones it does. `limits`, `retry`, `prompts`, `mocks`, `characteristics`, `connections`, `marks` and `auto_answers` on a call step are load errors too (`a call step cannot set limits:`): the callee sets its own. To vary a limit per call, the callee declares a param and uses it as `{param: vmax}` in a limit's `low`, `high`, `nominal` or `characteristic:`, and each call passes a value. A call's `roles: {<callee role>: <caller role>}` moves the callee's instrument by name; the callee's steps keep asking for `dmm`.
+A call step carries `name`, `description`, `skip`, `requires`, `params`, `sweeps`, `roles`, `on_fail` and `on_error`. Naming a param the callee does not declare is a load error that lists the ones it does. `limits`, `retry`, `prompts`, `mocks`, `characteristics`, `connections`, `marks` and `auto_answers` on a call step are load errors too (`a call step cannot set limits:`): the callee sets its own. To vary a limit per call, the callee declares a param and uses it as `{param: vmax}` in a limit's `low`, `high`, `nominal` or `characteristic:`, and each call passes a value. A call's `roles: {<callee role>: <caller role>}` moves the callee's instrument by name; the callee's steps keep asking for `dmm`.
 
 The callee's own top-level values sit between the test's code and the callee's steps; the caller's top-level values do not flow in. The run records a call as a group step (`step_type` `sequence`) with the inner steps nested under it as `<call>/<step>`, and it records the call's `params:` as inputs on that step.
 
-**`on_fail` on a call** acts on the call's result, like any step's. Inside the call, the callee's own steps decide, by their `on_fail:`, the callee's top-level `on_fail:` and the active profile's `on_fail:`: a `stop` ends the call, which returns `FAILED` (or `ERRORED`). The call step then decides what the caller does with it:
+**`on_fail` and `on_error` on a call** act on the call's result, like any step's. Inside the call, the callee's own steps decide, by their own settings, the callee's top-level values and the active profile's: a `stop` ends the call, which returns `FAILED` (or `ERRORED`). The call step then decides what the caller does with it: a `FAILED` call follows `on_fail`, an `ERRORED` call follows `on_error`.
 
 | Call step | A call that ended `FAILED` or `ERRORED`... |
 |---|---|
-| `continue` (the default) | leaves the calling sequence running. |
-| `stop` | ends the calling sequence, which returns `FAILED` (or `ERRORED`) to its own caller; set `stop` at every level to end the run. |
+| `continue` | leaves the calling sequence running. This is the default for `on_fail`; `on_error: continue` on a call step contains an error inside the call. |
+| `stop` | ends the calling sequence, which returns `FAILED` (or `ERRORED`) to its own caller; set `stop` at every level to end the run. This is the default for `on_error`. |
 
-The calling sequence's top-level `on_fail:` (or the active profile's) sets the default of its own steps, call steps included, and does not reach into the callee's own `on_fail:`.
+The calling sequence's top-level `on_fail:` and `on_error:` (or the active profile's) set the default of its own steps, call steps included, and do not reach into the callee's own.
 
 ### A test path selects into calls
 
