@@ -202,12 +202,15 @@ class StationConnection:
         drivers: dict[str, Any] = {}
         resources: dict[str, str] = {}
         concurrent_roles: set[str] = set()
+        mocked_roles: set[str] = set()
         for role in serve_roles:
             inst = self.instrument(role)
             # Unwrap proxy to get the raw driver for the server
             raw = getattr(inst, "_driver", inst)
             drivers[role] = raw
             cfg = inst_configs.get(role)
+            if self._mock or (cfg and cfg.mock):
+                mocked_roles.add(role)
             if cfg:
                 if cfg.resource_name:
                     resources[role] = cfg.resource_name
@@ -218,6 +221,7 @@ class StationConnection:
             drivers,
             resources=resources,
             concurrent_roles=concurrent_roles,
+            mocked_roles=mocked_roles,
         )
         self._instrument_server.start()
         return self._instrument_server.address_str

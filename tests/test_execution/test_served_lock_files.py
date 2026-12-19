@@ -44,6 +44,17 @@ class FakePsu:
     def read(self):
         return 1.0
 
+    def slow(self, seconds):
+        import time
+
+        time.sleep(seconds)
+        return "slow-done"
+
+
+class FakePsuWithReset(FakePsu):
+    def reset_mock_state(self):
+        pass
+
 
 class FakeMux:
     manufacturer = "Acme"
@@ -79,12 +90,12 @@ WHO = os.environ["WHO"] + ("" if SITE == "-" else f":{SITE}")
 HOLD = float(os.environ.get(f"HOLD_{SITE}", os.environ.get("HOLD", "2")))
 
 
-def hold():
+def hold(tag=""):
     with open(LOG, "a") as f:
-        f.write(f"{time.time():.3f} {WHO} start {os.getpid()}\\n")
+        f.write(f"{time.time():.3f} {WHO}{tag} start {os.getpid()}\\n")
     time.sleep(HOLD)
     with open(LOG, "a") as f:
-        f.write(f"{time.time():.3f} {WHO} end {os.getpid()}\\n")
+        f.write(f"{time.time():.3f} {WHO}{tag} end {os.getpid()}\\n")
 """
 
 _PSU_TEST = (
@@ -93,6 +104,55 @@ _PSU_TEST = (
 def test_hold(psu):
     psu.read()
     hold()
+
+
+def test_free():
+    with open(LOG, "a") as f:
+        f.write(f"{time.time():.3f} {WHO} free {os.getpid()}\\n")
+"""
+)
+
+_BOTH_TEST = (
+    _COMMON
+    + """
+import pytest
+
+
+@pytest.mark.skipif(SITE != "0", reason="only the left site has psu_x")
+def test_both(psu, psu_x):
+    psu.read()
+    psu_x.read()
+    hold("+both")
+
+
+def test_one(psu):
+    psu.read()
+    hold()
+"""
+)
+
+_STOP_TEST = (
+    _COMMON
+    + """
+import pytest
+
+
+@pytest.fixture
+def after(psu):
+    yield
+    try:
+        value = psu.read()
+        note = f"teardown read {value}"
+    except BaseException as exc:
+        note = f"teardown failed {type(exc).__name__}"
+    with open(LOG, "a") as f:
+        f.write(f"{time.time():.3f} {WHO} {note.replace(' ', '_')} {os.getpid()}\\n")
+
+
+def test_stopped(psu, after):
+    with open(LOG, "a") as f:
+        f.write(f"{time.time():.3f} {WHO} start {os.getpid()}\\n")
+    psu.slow(4)
 """
 )
 
@@ -122,17 +182,20 @@ def test_hold(context, routes):
 class _Project:
     """A project folder: a station with one psu (and a switch), fixtures, the test files."""
 
-    def __init__(self, path: Path, resource: str) -> None:
+    def __init__(self, path: Path, resource: str, psu_driver: str = "fakedrv.FakePsu") -> None:
         self.path = path
         self.resource = resource
         self.log = path / "hold.log"
         self.processes: list[subprocess.Popen[str]] = []
         (path / "fakedrv.py").write_text(textwrap.dedent(_DRIVERS))
         (path / "test_psu.py").write_text(textwrap.dedent(_PSU_TEST))
+        (path / "test_stop.py").write_text(textwrap.dedent(_STOP_TEST))
+        (path / "test_both.py").write_text(textwrap.dedent(_BOTH_TEST))
         (path / "test_whole.py").write_text(textwrap.dedent(_WHOLE_TEST))
         (path / "test_route.py").write_text(textwrap.dedent(_ROUTE_TEST))
         instruments = {
-            "psu": {"type": "psu", "driver": "fakedrv.FakePsu", "resource_name": resource},
+            "psu": {"type": "psu", "driver": psu_driver, "resource_name": resource},
+            "psu_x": {"type": "psu", "driver": psu_driver, "resource_name": resource},
             "psu_b": {"type": "psu", "driver": "fakedrv.FakePsu", "resource_name": resource},
             "mux": {"type": "switch", "driver": "fakedrv.FakeMux", "resource_name": resource},
             "dmm": {"type": "dmm", "mock": True},
@@ -141,6 +204,21 @@ class _Project:
             yaml.safe_dump({"name": "Shared", "instruments": instruments})
         )
         self.fixture("psu_two", {"connections": _psu_connection("psu"), "sites": _sites()})
+        self.fixture(
+            "psu_extra",
+            {
+                "connections": _psu_connection("psu"),
+                "sites": [
+                    {
+                        "name": "left",
+                        "connections": {
+                            "vx": {**_psu_connection("psu_x")["vout"], "uut_pin": "TP2"}
+                        },
+                    },
+                    {"name": "right"},
+                ],
+            },
+        )
         self.fixture("psu_one", {"connections": _psu_connection("psu")})
         self.fixture(
             "psu_names",
@@ -281,9 +359,9 @@ def _route_connection(channel: str) -> dict:
 
 
 @pytest.fixture
-def project(tmp_path: Path):
+def project(request: pytest.FixtureRequest, tmp_path: Path):
     resource = f"FAKE::{uuid.uuid4().hex}::INSTR"
-    found = _Project(tmp_path, resource)
+    found = _Project(tmp_path, resource, getattr(request, "param", "fakedrv.FakePsu"))
     yield found
     found.kill_all()
 
@@ -392,6 +470,53 @@ class TestSharedInstrument:
         project.finish(launch)
         spans = project.spans()
         assert len(spans) == 2
+        _no_overlap(spans)
+
+
+_DRIVER_CASES = pytest.mark.parametrize(
+    "project",
+    ["fakedrv.FakePsu", "fakedrv.FakePsuWithReset"],
+    ids=["no_reset_mock_state", "with_reset_mock_state"],
+    indirect=True,
+)
+
+
+class TestSetupTouchesOnlyWhatTheTestReserved:
+    @_DRIVER_CASES
+    def test_a_test_with_no_shared_instrument_runs_while_another_site_holds_one(
+        self, project: _Project
+    ) -> None:
+        launch = project.launch("test_psu.py", "psu_two", hold=3)
+        output = project.finish(launch)
+        assert "error" not in output.lower().replace("0 errors", ""), output
+        assert len([line for line in project.lines() if line[2] == "free"]) == 2
+
+
+class TestStoppedSiteStillUsesTheInstrument:
+    def test_a_site_stopped_in_a_shared_call_reads_its_instrument_in_teardown(
+        self, project: _Project
+    ) -> None:
+        launch = project.launch("test_stop.py", "psu_two", hold=0)
+        wait_until(lambda: project.started("launch"), timeout=120, what="a site to be in its call")
+        first, _, _, pid = project.lines()[0]
+        os.kill(int(pid), signal.SIGINT)  # the operator's Stop reaches the site mid-call
+        notes = wait_until(
+            lambda: [line for line in project.lines() if line[2].startswith("teardown")] or None,
+            timeout=90,
+            what="the stopped site's teardown",
+        )
+        assert notes[0][2] == "teardown_read_1.0", notes
+        os.killpg(launch.pid, signal.SIGKILL)
+
+
+class TestOneResourceUnderTwoRoles:
+    def test_a_site_holding_one_role_and_asking_for_the_other_does_not_wait_for_itself(
+        self, project: _Project
+    ) -> None:
+        launch = project.launch("test_both.py", "psu_extra", hold=2)
+        output = project.finish(launch, timeout=120)
+        spans = project.spans()
+        assert len(spans) == 3, output
         _no_overlap(spans)
 
 

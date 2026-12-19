@@ -145,7 +145,7 @@ from testerkit.execution.vectors import Vector
 from testerkit.execution.verify import exception_message
 from testerkit.instruments.loader import check_identical_models_are_pinned
 from testerkit.instruments.locks import ReservationError
-from testerkit.instruments.pool import Held
+from testerkit.instruments.pool import Held, served_roles
 from testerkit.models.names_and_units import (
     find_project_root,
     reset_project_root,
@@ -2196,7 +2196,11 @@ def pytest_runtest_setup(item):
 
     set_current_code_identity(_extract_code_identity(item))
 
-    for inst in get_active_instruments().values():
+    pool = _run_pool(item.config)
+    for role, inst in get_active_instruments().items():
+        # A shared instrument is another site's to use: ask it only while this site holds it.
+        if role in served_roles() and not (pool is not None and pool.holds_resource(role)):
+            continue
         if hasattr(inst, "reset_mock_state"):
             inst.reset_mock_state()
     return (yield)

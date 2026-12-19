@@ -56,6 +56,7 @@ _OPEN_ROUTE = "__open_route__"
 _CONNECT = "__connect__"
 _RESERVE_CHANNELS = "__reserve_channels__"
 _RELEASE_CHANNELS = "__release_channels__"
+_CANCEL = "__cancel__"
 
 _DEAD_CLIENT_TIMEOUT = 15.0
 # A waiting reserve checks every so often whether its client has gone (an operator Stop).
@@ -81,6 +82,15 @@ class SwitchRefusal(BaseModel):
     resource: str
     owners: list[ResourceMeta] = Field(default_factory=list)  # other clients' channels, by channel
     holder: ResourceMeta | None = None  # the client holding the whole switch, when known
+
+
+class RoleHolders(BaseModel):
+    """Who holds a served role right now, and who waits for it."""
+
+    role: str
+    resource: str
+    holder: ResourceMeta | None = None
+    waiting: list[ResourceMeta] = Field(default_factory=list)
 
 
 class ConnectRequest(BaseModel):
@@ -164,6 +174,8 @@ class InstrumentServer:
         connectors: Roles served but not yet connected, each a function that connects
             the role and returns its driver and identity check. A client's first
             ``connect`` message for the role runs it, once.
+        mocked_roles: Roles that are mocks. A mock stands for no real instrument, so it takes
+            no lock file; its leases between this server's clients stay.
 
     A switch role (served concurrently) is protected as a local switch is: per-channel
     route owners, a per-switch command gate, whole-switch use and ``open_all`` refusal, all
@@ -184,6 +196,7 @@ class InstrumentServer:
         resources: dict[str, str] | None = None,
         concurrent_roles: set[str] | None = None,
         connectors: dict[str, Callable[[], tuple[Any, ServedIdentity]]] | None = None,
+        mocked_roles: set[str] | None = None,
     ) -> None:
         # The server's own table: a role connected on demand is added here, and handed back
         # through ``take_lazy_drivers`` for its owner to disconnect.
@@ -211,8 +224,12 @@ class InstrumentServer:
         self._channel_holds: dict[tuple[str, str], tuple[int, int, ResourceMeta]] = {}
         self._orphans: dict[tuple[str, str], tuple[str, ResourceMeta]] = {}
         self._routes_opened = False
-        # The resources whose holds are also lock files; a role with no resource name is not.
-        self._lockable = set(self._resource_map.values())
+        # The resources whose holds are also lock files: a real role that has an address. A mock
+        # or a role with no resource name stands for nothing another process could reach.
+        mocked = set(mocked_roles or set())
+        self._lockable = {
+            resource for role, resource in self._resource_map.items() if role not in mocked
+        }
         self._file_keys = ServedKeys()
         for role in instruments:
             self._register(role)
@@ -223,6 +240,9 @@ class InstrumentServer:
         self._leases: dict[str, tuple[int, _Owner]] = {}
         self._lease_counts: dict[tuple[str, int], int] = {}
         self._conn_owners: dict[int, _Owner] = {}
+        # Who each lease was granted to, and who waits for it, by resource (for ``holders``).
+        self._lease_notes: dict[str, ResourceMeta] = {}
+        self._lease_waiters: dict[str, dict[int, ResourceMeta]] = {}
         self._lease_condition = threading.Condition(threading.Lock())
         self._listener: Listener | None = None
         self._serve_thread: threading.Thread | None = None
@@ -422,6 +442,63 @@ class InstrumentServer:
         holder: ResourceMeta | None = None,
         role: str = "",
     ) -> bool:
+        """Acquire the lease (see :meth:`_wait_for_lease`), listed as waiting while it waits."""
+        try:
+            return self._wait_for_lease(resource_key, conn_id, timeout, abandoned, holder, role)
+        finally:
+            with self._lease_condition:
+                waiting = self._lease_waiters.get(resource_key)
+                if waiting is not None:
+                    waiting.pop(conn_id, None)
+                    if not waiting:
+                        del self._lease_waiters[resource_key]
+
+    def holders(self) -> dict[str, RoleHolders]:
+        """Who holds each served role's resource and who waits for it, by role.
+
+        A served switch shows its whole-switch holder, and no waiting list.
+        """
+        found: dict[str, RoleHolders] = {}
+        with self._route_lock:  # the tables are read apart: no two locks are held together
+            roles = dict(self._role_to_resource)
+            switches = dict(self._switch_resource)
+            wholes = {resource: hold[2] for resource, hold in self._whole_switch.items()}
+        with self._lease_condition:
+            for role, resource in roles.items():
+                found[role] = RoleHolders(
+                    role=role,
+                    resource=resource,
+                    holder=self._lease_notes.get(resource),
+                    waiting=list(self._lease_waiters.get(resource, {}).values()),
+                )
+        for role, resource in switches.items():
+            found[role] = RoleHolders(role=role, resource=resource, holder=wholes.get(resource))
+        return found
+
+    @staticmethod
+    def _held_by_client(held: ResourceMeta | None, client: ResourceMeta | None) -> bool:
+        """True when the lock file's holder is the asking client itself (it holds the same
+        resource under another role, in its own process): it never waits for itself."""
+        return (
+            held is not None
+            and client is not None
+            and (held.pid, held.session_id) == (client.pid, client.session_id)
+        )
+
+    def _lease_freed(self, resource_key: str) -> None:
+        """The lease on *resource_key* ended: forget who had it and free its lock file."""
+        self._lease_notes.pop(resource_key, None)
+        self._file_keys.drop(resource_key)
+
+    def _wait_for_lease(
+        self,
+        resource_key: str,
+        conn_id: int,
+        timeout: float,
+        abandoned: Callable[[], bool] | None,
+        holder: ResourceMeta | None,
+        role: str,
+    ) -> bool:
         """Acquire or increment the refcounted lease for resource_key.
 
         Re-entrant for the same owner (a connection, or the process and session its holder
@@ -444,8 +521,12 @@ class InstrumentServer:
                 file_blocked = False
                 if existing is None:
                     note = self._note(role, holder, resource_key)
-                    if not lockable or self._take_file_key(resource_key, note) is None:
+                    busy = self._take_file_key(resource_key, note) if lockable else None
+                    if busy is None or self._held_by_client(busy.holder, holder):
                         self._grant_lease(resource_key, conn_id, owner, 1)
+                        self._lease_notes[resource_key] = note.model_copy(
+                            update={"acquired_at": datetime.now(UTC)}
+                        )
                         return True
                     file_blocked = True
                 else:
@@ -455,6 +536,9 @@ class InstrumentServer:
                         return True
                 if self._stopping.is_set():
                     return False
+                self._lease_waiters.setdefault(resource_key, {})[conn_id] = self._note(
+                    role, holder, resource_key
+                )
                 wait = _ABANDON_CHECK_SECONDS if abandoned is not None else None
                 if file_blocked:
                     wait = _RETRY_SECONDS
@@ -491,7 +575,7 @@ class InstrumentServer:
                 self._leases[resource_key] = (refcount - 1, holder)
             else:
                 del self._leases[resource_key]
-                self._file_keys.drop(resource_key)
+                self._lease_freed(resource_key)
                 self._lease_condition.notify_all()
 
     def _release_all_leases(self, conn_id: int) -> None:
@@ -513,7 +597,7 @@ class InstrumentServer:
                     self._leases[resource_key] = (refcount - count, holder)
                 else:
                     del self._leases[resource_key]
-                    self._file_keys.drop(resource_key)
+                    self._lease_freed(resource_key)
                     freed = True
             self._conn_owners.pop(conn_id, None)
             if freed:
@@ -849,10 +933,14 @@ class InstrumentServer:
                         refusal = SwitchRefusal(resource=resource, owners=owners)
                     elif whole is not None and not self._same_owner(whole[0], conn_id):
                         refusal = SwitchRefusal(resource=resource, holder=whole[2])
-                    elif whole is None and (
-                        busy := self._take_file_key(
-                            whole_switch_key(resource),
-                            self._note(role, holder, whole_switch_key(resource)),
+                    elif (
+                        whole is None
+                        and resource in self._lockable
+                        and (
+                            busy := self._take_file_key(
+                                whole_switch_key(resource),
+                                self._note(role, holder, whole_switch_key(resource)),
+                            )
                         )
                     ):
                         refusal = SwitchRefusal(resource=resource, holder=busy.holder)
@@ -1118,6 +1206,9 @@ class InstrumentServer:
                 if isinstance(msg, tuple) and msg and msg[0] == _DISCONNECT:
                     break
 
+                if isinstance(msg, tuple) and msg and msg[0] == _CANCEL:
+                    continue  # a cancel gets no reply: it ended the wait it names
+
                 try:
                     reply = self._reply_to(conn_id, msg, abandoned=lambda: _has_input(conn))
                 except Exception as exc:  # a malformed message or a driver error: tell the client
@@ -1349,12 +1440,63 @@ class InstrumentServer:
             raise _MissingAttribute(str(exc)) from exc
 
 
+class _Exchange:
+    """One request and its reply on a client connection, run on a thread of its own.
+
+    The calling thread only waits for it, so an interrupt (the operator's Stop) can never
+    split a message on the wire: the request is sent whole and the reply is read whole, and
+    an interrupted caller finds the reply waiting when it next asks.
+    """
+
+    def __init__(self, conn: Any, message: Any, undo: Callable[[], None] | None = None) -> None:
+        self.reply: Any = None
+        self.error: BaseException | None = None
+        self.sent = threading.Event()
+        self.undo = undo  # gives back what the reply grants, when nobody is left to want it
+        self._thread = threading.Thread(
+            target=self._run, args=(conn, message), name="testerkit-instrument-call", daemon=True
+        )
+        self._thread.start()
+
+    def _run(self, conn: Any, message: Any) -> None:
+        try:
+            conn.send(message)
+            self.sent.set()
+            self.reply = conn.recv()
+        except BaseException as exc:
+            self.error = exc
+        finally:
+            self.sent.set()
+
+    def join(self) -> None:
+        self._thread.join()
+
+
+def _uninterruptibly(work: Callable[[], None]) -> None:
+    """Run *work* to its end even when the caller is interrupted meanwhile, then re-raise the
+    first interrupt."""
+    interrupt: BaseException | None = None
+    thread = threading.Thread(target=work, daemon=True)
+    thread.start()
+    while thread.is_alive():
+        try:
+            thread.join()
+        except BaseException as exc:
+            interrupt = interrupt or exc
+    if interrupt is not None:
+        raise interrupt
+
+
 class RemoteInstrumentProxy:
     """Transparent proxy to an instrument hosted by an InstrumentServer.
 
     Looks exactly like a local driver. Method calls, property reads, and
     property writes are forwarded via RPC. Tests, RoutedProxy, and
     InstrumentProxy all interact with this transparently.
+
+    An interrupt while waiting for a reply (the operator's Stop) leaves the connection, and
+    everything it holds, in place: the reply is read before the next request, a wait for a
+    reservation is cancelled, and a reservation granted before the cancel arrived is given back.
 
     Args:
         address: Server address as ``(host, port)`` tuple.
@@ -1365,13 +1507,58 @@ class RemoteInstrumentProxy:
         object.__setattr__(self, "_address", address)
         object.__setattr__(self, "_role", role)
         object.__setattr__(self, "_conn", Client(address, family="AF_INET"))
+        object.__setattr__(self, "_pending", None)
+
+    def _exchange(
+        self, message: Any, *, undo: Callable[[], None] | None = None, cancellable: bool = False
+    ) -> Any:
+        """Send *message* and return the server's reply.
+
+        Finishes any exchange an interrupt left behind first, so a reply is always read by the
+        request it answers. With *cancellable*, an interrupt tells the server to stop waiting.
+        """
+        self._settle()
+        conn = object.__getattribute__(self, "_conn")
+        exchange = _Exchange(conn, message, undo)
+        object.__setattr__(self, "_pending", exchange)
+        try:
+            exchange.join()
+        except BaseException:
+            if cancellable:
+
+                def cancel() -> None:
+                    exchange.sent.wait()
+                    try:
+                        conn.send((_CANCEL, None))
+                    except (OSError, EOFError):
+                        pass
+
+                _uninterruptibly(cancel)
+            raise
+        object.__setattr__(self, "_pending", None)
+        if exchange.error is not None:
+            raise exchange.error
+        return exchange.reply
+
+    def _settle(self) -> None:
+        """Read the reply an interrupted exchange still owes; give back what it granted."""
+        exchange = object.__getattribute__(self, "_pending")
+        if exchange is None:
+            return
+        exchange.join()
+        object.__setattr__(self, "_pending", None)
+        if (
+            exchange.undo is not None
+            and exchange.error is None
+            and isinstance(exchange.reply, tuple)
+            and exchange.reply[0] == "ok"
+        ):
+            exchange.undo()
 
     def __getattr__(self, name: str) -> Any:
-        conn = object.__getattribute__(self, "_conn")
         role = object.__getattribute__(self, "_role")
 
-        conn.send((role, _GETATTR, name))
-        status, result = conn.recv()
+        status, result = self._exchange((role, _GETATTR, name))
         if status == "attribute_error":
             raise AttributeError(result)
         if status == "error":
@@ -1381,8 +1568,7 @@ class RemoteInstrumentProxy:
         if tag == "callable":
 
             def _remote_call(*args: Any, **kwargs: Any) -> Any:
-                conn.send((role, name, args, kwargs))
-                st, res = conn.recv()
+                st, res = self._exchange((role, name, args, kwargs))
                 if st == "attribute_error":
                     raise AttributeError(res)
                 if st == "error":
@@ -1396,18 +1582,14 @@ class RemoteInstrumentProxy:
         return payload
 
     def __setattr__(self, name: str, value: Any) -> None:
-        conn = object.__getattribute__(self, "_conn")
         role = object.__getattribute__(self, "_role")
-        conn.send((role, _SETATTR, name, value))
-        status, result = conn.recv()
+        status, result = self._exchange((role, _SETATTR, name, value))
         if status == "error":
             raise RuntimeError(result)
 
     def __dir__(self) -> list[str]:
-        conn = object.__getattribute__(self, "_conn")
         role = object.__getattribute__(self, "_role")
-        conn.send((role, _DIR))
-        status, result = conn.recv()
+        status, result = self._exchange((role, _DIR))
         if status == "error":
             return []
         return result
@@ -1437,20 +1619,15 @@ class RemoteInstrumentProxy:
             RouteConflictError: A served switch is owned (in part or whole) by another client.
             RuntimeError: On unexpected server errors.
         """
-        conn = object.__getattribute__(self, "_conn")
         role = object.__getattribute__(self, "_role")
-        try:
-            conn.send((_RESERVE, ReserveRequest(role=role, timeout=timeout, holder=holder)))
-            status, result = conn.recv()
-        except BaseException:
-            # Interrupted while waiting (the operator's Stop): the reply is still owed, so
-            # this connection is no longer in step. Closing it also tells the server to stop
-            # waiting for the lease on its behalf.
-            try:
-                conn.close()
-            except OSError:
-                pass
-            raise
+        # Interrupted while waiting (the operator's Stop): the server is told to stop waiting,
+        # and a lease it granted first is given back, so nothing is left held that nobody
+        # releases. What this connection already holds stays.
+        status, result = self._exchange(
+            (_RESERVE, ReserveRequest(role=role, timeout=timeout, holder=holder)),
+            undo=self.release_reservation,
+            cancellable=True,
+        )
         if status == "resource_in_use":
             raise ResourceInUse(*result)
         if status == "switch_refused":
@@ -1462,10 +1639,8 @@ class RemoteInstrumentProxy:
         """Ask the server to connect this role (the first ask connects it) and return the
         identity check it made then; ``None`` when the role connected before the server
         started or the server checks no identity."""
-        conn = object.__getattribute__(self, "_conn")
         role = object.__getattribute__(self, "_role")
-        conn.send((_CONNECT, ConnectRequest(role=role)))
-        status, result = conn.recv()
+        status, result = self._exchange((_CONNECT, ConnectRequest(role=role)))
         if status == "config_error":
             field, problem, fix = result
             raise ConfigError(field=field, problem=problem, fix=fix)
@@ -1480,15 +1655,13 @@ class RemoteInstrumentProxy:
 
         Returns ``None`` when closed, or why it was refused after waiting *timeout* seconds.
         """
-        conn = object.__getattribute__(self, "_conn")
         role = object.__getattribute__(self, "_role")
-        conn.send(
+        status, result = self._exchange(
             (
                 _CLOSE_ROUTE,
                 CloseRouteRequest(role=role, channels=channels, holder=holder, timeout=timeout),
             )
         )
-        status, result = conn.recv()
         if status == "error":
             raise RuntimeError(result)
         return result if status == "route_conflict" else None
@@ -1503,25 +1676,18 @@ class RemoteInstrumentProxy:
         Raises:
             RouteConflictError: A bounded *timeout* ran out; the text names what blocked it.
         """
-        conn = object.__getattribute__(self, "_conn")
         role = object.__getattribute__(self, "_role")
-        try:
-            conn.send(
-                (
-                    _RESERVE_CHANNELS,
-                    ReserveChannelsRequest(
-                        role=role, channels=channels, holder=holder, timeout=timeout
-                    ),
-                )
-            )
-            status, result = conn.recv()
-        except BaseException:
-            # Interrupted while waiting (the operator's Stop): see :meth:`reserve`.
-            try:
-                conn.close()
-            except OSError:
-                pass
-            raise
+        # Interrupted while waiting (the operator's Stop): see :meth:`reserve`.
+        status, result = self._exchange(
+            (
+                _RESERVE_CHANNELS,
+                ReserveChannelsRequest(
+                    role=role, channels=channels, holder=holder, timeout=timeout
+                ),
+            ),
+            undo=lambda: self.release_channels(channels),
+            cancellable=True,
+        )
         if status == "error":
             raise RuntimeError(result)
         if status == "route_conflict":
@@ -1538,17 +1704,15 @@ class RemoteInstrumentProxy:
 
     def release_channels(self, channels: list[str]) -> None:
         """Give back one reservation of each of *channels* of this served switch."""
-        conn = object.__getattribute__(self, "_conn")
         role = object.__getattribute__(self, "_role")
-        conn.send((_RELEASE_CHANNELS, ReleaseChannelsRequest(role=role, channels=channels)))
-        conn.recv()
+        self._exchange((_RELEASE_CHANNELS, ReleaseChannelsRequest(role=role, channels=channels)))
 
     def open_route(self, channels: list[str], timeout: float) -> None:
         """Open *channels* of this served switch, releasing this client's ownership."""
-        conn = object.__getattribute__(self, "_conn")
         role = object.__getattribute__(self, "_role")
-        conn.send((_OPEN_ROUTE, OpenRouteRequest(role=role, channels=channels, timeout=timeout)))
-        status, result = conn.recv()
+        status, result = self._exchange(
+            (_OPEN_ROUTE, OpenRouteRequest(role=role, channels=channels, timeout=timeout))
+        )
         if status == "error":
             raise RuntimeError(result)
 
@@ -1557,10 +1721,8 @@ class RemoteInstrumentProxy:
 
         A no-op (server-side) if no lease is held by this connection.
         """
-        conn = object.__getattribute__(self, "_conn")
         role = object.__getattribute__(self, "_role")
-        conn.send((_RELEASE, role))
-        _status, _result = conn.recv()
+        self._exchange((_RELEASE, role))
 
     def disconnect(self) -> None:
         """Public lifecycle method: release this proxy's server connection.

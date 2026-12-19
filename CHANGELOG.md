@@ -42,6 +42,10 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Fixed
 
+- A test that takes no shared instrument no longer errors at setup while another site holds one: setup asks a shared instrument only while the site holds it.
+- A site that holds one role of an instrument and asks for another role at the same address no longer waits for itself.
+- The instrument server takes the machine's lock file only for a real role that has a `resource_name`: a mock session's server (`connect(..., mock=True)`) and a role with no address take none.
+- A site stopped (Ctrl-C) while it waits for a shared instrument, or in a call to one, can still use shared instruments in its teardown: the connection stays, what the site holds stays held, and a wait it gave up takes nothing.
 - A multi-site launch and a separate run on the same PC now exclude each other on an instrument or switch the sites share: the process that serves the instrument holds the machine's lock file for whatever a site holds (the instrument, a switch's whole-switch key, reserved and closed channels, command gate), so the other run waits, or fails naming the holding site, and the sites wait for it. The file is freed when the site disconnects or dies, or the run stops or crashes. `ResourceInUse` now names the holding site.
 - A refused or timed-out instrument reservation is recorded as an errored step, "resource unavailable", and the run no longer reads as passed (before, the step left no record).
 - Two roles that name one resource share one reservation, on the instrument server and the file-lock path, instead of one role blocking the other.
