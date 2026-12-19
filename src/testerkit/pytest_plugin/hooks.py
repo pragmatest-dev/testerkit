@@ -1678,9 +1678,13 @@ def _translate_retry_markers(items: list[pytest.Item]) -> None:
             retry_config = RetryConfig.model_validate(dict(marker.kwargs))
         except ValueError as exc:
             raise pytest.UsageError(f"{item.nodeid}: invalid testerkit_retry — {exc}") from exc
-        # Prepended: the closest mark wins, so the file's retry beats a ``flaky`` in code (Y131).
+        # A retry a sequence or profile states goes in front, so it beats a ``flaky`` in code
+        # (Y131). Between code markers the order stays as written.
+        from_file = any(marker is own for own in item.own_markers) and not any(
+            marker is code for code in marks_of(getattr(item, "obj", None))
+        )
         item.add_marker(
-            pytest.mark.flaky(**retry_config_to_flaky_kwargs(retry_config)), append=False
+            pytest.mark.flaky(**retry_config_to_flaky_kwargs(retry_config)), append=not from_file
         )
 
 

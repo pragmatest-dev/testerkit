@@ -174,3 +174,33 @@ def test_profile_limit_with_bad_one_sided_comparator_is_a_config_error(
     assert result.ret != 0
     assert "comparator LT uses only 'high'" in output
     assert "p.yaml" in output
+
+
+_RETRY_CODE = """
+import pytest
+
+@pytest.mark.testerkit_retry(max_retries=3)
+class TestRail:
+    @pytest.mark.flaky(reruns=1)
+    def test_x(self):
+        assert False
+"""
+
+
+def test_between_code_markers_the_closest_retry_stays_the_method_flaky(
+    pytester: pytest.Pytester,
+) -> None:
+    pytester.makeini(_INI)
+    pytester.makepyfile(test_rail=_RETRY_CODE)
+    result = pytester.runpytest_subprocess()
+    assert result.parseoutcomes() == {"failed": 1, "rerun": 1}
+
+
+def test_a_profile_retry_beats_code_retry_and_flaky_in_a_plain_run(
+    pytester: pytest.Pytester,
+) -> None:
+    pytester.makeini(_INI)
+    pytester.makepyfile(test_rail=_RETRY_CODE)
+    _profile(pytester, "steps:\n  TestRail/test_x:\n    retry: {max_retries: 2}\n")
+    result = pytester.runpytest_subprocess("--test-profile=p")
+    assert result.parseoutcomes() == {"failed": 1, "rerun": 2}
