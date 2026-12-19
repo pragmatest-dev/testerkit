@@ -377,8 +377,7 @@ def test_setup_step_fails(bench: Bench) -> None:
 
 def test_setup_steps_fixture_fails(bench: Bench) -> None:
     bench.start(main=seq(A_B, step("pwr", "act_broken")))
-    # An error stops the run (`on_error` defaults to `stop`): the steps are not started.
-    bench.check(1, "errored", pwr="errored", a=None, b=None, off1="passed", off2="passed")
+    bench.check(1, "errored", pwr="errored", a="skipped", b="skipped", off1="passed", off2="passed")
 
 
 def test_main_step_fails_continue(bench: Bench) -> None:

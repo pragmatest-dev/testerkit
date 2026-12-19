@@ -95,8 +95,7 @@ does something and is not meant to judge; same keys as `test:` except `limits:`)
 `prompt:` (asks the operator) or `sequence: <id>` (runs another sequence file as a group).
 `setup:` runs before `steps:` and `cleanup:` after it, and a step name is unique across the
 three. Every cleanup step is attempted, after a failure, `on_fail: stop`, `on_error: stop`, `-x` or an operator
-stop too; a failed setup step skips the rest of setup and `steps:`, an errored one stops the run unless it
-says `on_error: continue`; `on_fail: stop`, `on_error: stop` and
+stop too; a failed or errored setup step skips the rest of setup and `steps:`; `on_fail: stop`, `on_error: stop` and
 `requires:` on a cleanup step are load errors; a second stop skips the rest of cleanup (the
 run is ABORTED). For one test or class, a `yield` fixture is the tool, not these lists.
 `requires: [step, ...]` skips a step whose prerequisite did not pass (only PASSED or

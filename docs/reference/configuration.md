@@ -365,7 +365,7 @@ Top-level keys of a sequence file:
 | `on_error` | `stop` (default) or `continue`: what a step does when it errors (an exception other than a failed `assert`, an empty reading, a timeout). The default for every step inside it; a step's own value wins. |
 | `timeout_seconds` | A positive number of seconds: the time limit of every test and action step inside it. A step's own value wins. None set: no limit. |
 | `marks` | pytest marks for every step; see [Other pytest marks](#other-pytest-marks). |
-| `setup` | Steps that run before `steps:`. A failed setup step skips the setup steps after it and every step in `steps:`; an errored one follows its `on_error` (default `stop`: the steps are not started). `cleanup:` still runs. |
+| `setup` | Steps that run before `steps:`. A failed or errored setup step skips the setup steps after it and every step in `steps:`. `cleanup:` still runs. |
 | `steps` | The ordered list of steps. |
 | `cleanup` | Steps that run after `steps:`. Every cleanup step is attempted, whatever the others did and in every way a run ends (a first stop included). `on_fail: stop`, `on_error: stop`, `requires:` and `{output: ...}` on a cleanup step are load errors. |
 

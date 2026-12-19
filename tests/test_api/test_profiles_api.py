@@ -326,3 +326,32 @@ def test_timeout_seconds_shows_with_the_layer_it_comes_from(project: Path) -> No
     assert shown["rail"]["timeout_seconds"] == ("30", "step")
     assert shown["other"]["timeout_seconds"] == ("10", "profile default")
     assert shown["third"]["timeout_seconds"] == ("5", "profile")
+
+
+def test_settings_that_do_not_apply_to_a_step_are_not_shown(project: Path) -> None:
+    """A prompt or call step has no clock; a cleanup step never stops anything."""
+    (project / "sequences" / "kid.yaml").write_text(
+        "steps:\n  - {name: x, test: tests/test_rail.py::test_rail}\n"
+    )
+    (project / "sequences" / "buck.yaml").write_text(
+        "on_error: stop\non_fail: stop\ntimeout_seconds: 90\nsteps:\n"
+        "  - {name: rail, test: tests/test_rail.py::test_rail}\n"
+        "  - {name: ask, prompt: Connect it}\n"
+        "  - {name: kid, sequence: kid}\n"
+        "cleanup:\n"
+        "  - {name: power_off, test: tests/test_rail.py::test_rail}\n"
+    )
+    (project / "profiles" / "tuned.yaml").write_text(
+        "sequence: buck\non_error: stop\ntimeout_seconds: 10\n"
+    )
+
+    detail = profile_detail("tuned")
+
+    assert detail is not None
+    shown = {s.path: {x.name for x in s.settings} for s in detail.steps}
+    assert {"on_error", "on_fail", "timeout_seconds"} <= shown["rail"]
+    assert "timeout_seconds" not in shown["ask"]
+    assert "timeout_seconds" not in shown["kid"]
+    assert {"on_error", "on_fail"} <= shown["kid"]
+    assert not shown["power_off"] & {"on_error", "on_fail"}
+    assert "timeout_seconds" in shown["power_off"]

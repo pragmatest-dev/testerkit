@@ -17,6 +17,8 @@ pytest_plugins = ["pytester"]
 
 TESTS = textwrap.dedent(
     """
+    import os
+    import signal
     import time
     import pytest
 
@@ -42,12 +44,38 @@ TESTS = textwrap.dedent(
         verify("v_rail", 3.3)
 
     def test_half_a_second_then_misses(context, verify):
-        time.sleep(0.7)
+        time.sleep(0.6)
         verify("v_rail", 9.9)
 
     def test_vec(context, verify, vin=5.0):
-        time.sleep(0.7)
+        time.sleep(0.6)
         verify("v_rail", 3.3)
+
+    def test_vecs(context, verify, vectors):
+        for v in vectors:
+            time.sleep(0.6)
+            verify("v_rail", 3.3)
+
+    def test_vecs_one_hangs(context, verify, vectors):
+        for v in vectors:
+            if v["vin"] == 2:
+                time.sleep(60)
+            verify("v_rail", 3.3)
+
+    def test_stop_in_finally(context):
+        try:
+            os.kill(os.getpid(), signal.SIGINT)
+            time.sleep(5)
+        finally:
+            time.sleep(1.0)
+
+    def test_records_until_it_times_out(context, verify):
+        while True:
+            try:
+                verify("v_rail", 3.3)  # the second one is refused: the path is still walked
+            except Exception:
+                pass
+            context.observe("seen", 1)
 
     def test_interrupted(context):
         raise KeyboardInterrupt
@@ -138,12 +166,12 @@ def test_the_clock_is_one_attempt_so_each_retry_starts_it_again(
         """
   - name: a
     test: tests/test_rail.py::test_half_a_second_then_misses
-    timeout_seconds: 1
+    timeout_seconds: 1.5
     retry: {max_retries: 2}
 """,
     )
     _, _, rows = run(pytester, want=1)
-    # Three attempts of 0.7 s each: over the limit together, inside it one by one.
+    # Three attempts of 0.6 s each: over the limit together, inside it one by one.
     assert outcomes(rows) == {"a": "failed"}
 
 
@@ -155,7 +183,7 @@ def test_the_clock_is_one_sweep_value_so_each_vector_starts_it_again(
         """
   - name: a
     test: tests/test_rail.py::test_vec
-    timeout_seconds: 1
+    timeout_seconds: 1.5
     sweeps:
       - vin: [1, 2, 3]
 """,
@@ -229,3 +257,75 @@ def test_a_stop_in_the_body_is_not_swallowed_by_the_clock(pytester: pytest.Pytes
     assert outcomes(rows)["a"] == "terminated"
     assert outcomes(rows)["b"] is None
     assert run_row.outcome == "terminated"
+
+
+def test_a_stop_while_the_body_unwinds_is_not_replaced_by_the_timeout(
+    pytester: pytest.Pytester,
+) -> None:
+    """The ``finally:`` of a Ctrl-C outlasts the limit: the step is TERMINATED, the run ends."""
+    write(
+        pytester,
+        """
+  - name: a
+    test: tests/test_rail.py::test_stop_in_finally
+    timeout_seconds: 0.5
+    on_error: continue
+  - {name: b, test: "tests/test_rail.py::test_ok"}
+""",
+    )
+    _, run_row, rows = run(pytester, want=2)
+    assert outcomes(rows)["a"] == "terminated"
+    assert outcomes(rows)["b"] is None
+    assert run_row.outcome == "terminated"
+
+
+def test_a_self_looping_vectors_test_gets_the_clock_for_each_value(
+    pytester: pytest.Pytester,
+) -> None:
+    write(
+        pytester,
+        """
+  - name: a
+    test: tests/test_rail.py::test_vecs
+    timeout_seconds: 1.5
+    sweeps:
+      - vin: [1, 2, 3]
+""",
+    )
+    # Three values of 0.6 s: over the limit together, inside it one by one.
+    _, _, rows = run(pytester, want=1)
+    assert outcomes(rows) == {"a": "passed"}
+
+
+def test_a_self_looping_vectors_test_times_out_on_the_value_that_hangs(
+    pytester: pytest.Pytester,
+) -> None:
+    write(
+        pytester,
+        """
+  - name: a
+    test: tests/test_rail.py::test_vecs_one_hangs
+    timeout_seconds: 0.5
+    sweeps:
+      - vin: [1, 2, 3]
+""",
+    )
+    _, _, rows = run(pytester, want=1)
+    assert outcomes(rows) == {"a": "errored"}
+
+
+def test_a_timeout_inside_the_recording_leaves_the_next_steps_whole(
+    pytester: pytest.Pytester,
+) -> None:
+    """Steps that only ``verify`` and ``observe`` until the clock ends them, one after another:
+    each ends ERRORED with its message, no step after them is damaged, nothing hangs."""
+    steps = "".join(
+        f'  - {{name: spin{i}, test: "tests/test_rail.py::test_records_until_it_times_out", '
+        "timeout_seconds: 0.3, on_error: continue}\n"
+        for i in range(6)
+    )
+    write(pytester, steps + '  - {name: after, test: "tests/test_rail.py::test_ok"}\n')
+    result, run_row, rows = run(pytester, want=7)
+    assert "INTERNALERROR" not in result.stdout.str()
+    assert outcomes(rows) == {**{f"spin{i}": "errored" for i in range(6)}, "after": "passed"}
+    assert all("ran past its limit" in (r.message or "") for r in rows if r.step_name != "after")

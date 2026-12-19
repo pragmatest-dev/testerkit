@@ -6,6 +6,7 @@ Unit tests of the clock itself; the sequence runs that use it are in
 
 from __future__ import annotations
 
+import os
 import signal
 import threading
 import time
@@ -18,6 +19,7 @@ from testerkit.execution.step_timeout import (
     step_timeout,
     stop_step_timeout,
 )
+from testerkit.instruments.server import InstrumentServer, RemoteInstrumentProxy
 from testerkit.models.test_config import PromptConfig
 from testerkit.prompts import ask, set_prompt_handler
 
@@ -200,3 +202,109 @@ def test_off_the_main_thread_a_step_inside_its_limit_ends_clean() -> None:
     worker.start()
     worker.join(10)
     assert done == [True]
+
+
+@posix_main
+def test_a_stop_is_never_replaced_by_the_timeout_while_it_unwinds() -> None:
+    """A Ctrl-C ends the clock the moment it arrives: a ``finally:`` that outlasts the limit
+    does not turn it into a timeout."""
+    before = signal.signal(signal.SIGINT, signal.default_int_handler)
+    try:
+        with pytest.raises(KeyboardInterrupt), step_timeout(0.2, "a"):
+            try:
+                os.kill(os.getpid(), signal.SIGINT)
+                time.sleep(5)
+            finally:
+                time.sleep(0.6)
+        assert signal.getsignal(signal.SIGINT) is signal.default_int_handler
+        assert signal.getitimer(signal.ITIMER_REAL) == (0.0, 0.0)
+    finally:
+        signal.signal(signal.SIGINT, before)
+
+
+@posix_main
+def test_a_handler_installed_during_the_step_is_not_overwritten_when_the_clock_ends() -> None:
+    before = signal.signal(signal.SIGINT, signal.default_int_handler)
+    other = lambda *_: None  # noqa: E731
+    try:
+        with step_timeout(5, "a"):
+            signal.signal(signal.SIGINT, other)
+        assert signal.getsignal(signal.SIGINT) is other
+    finally:
+        signal.signal(signal.SIGINT, before)
+
+
+@posix_main
+def test_a_limit_too_small_to_matter_still_ends_the_step_and_leaves_the_process_whole() -> None:
+    for _ in range(20):
+        with pytest.raises(StepTimeout) as caught, step_timeout(1e-9, "a"):
+            time.sleep(0.2)
+        assert "limit of 1e-09 s" in str(caught.value)
+    assert signal.getitimer(signal.ITIMER_REAL) == (0.0, 0.0)
+
+
+def test_off_the_main_thread_a_timeout_always_names_the_step_and_its_limit() -> None:
+    """The body ends right at the limit, many times over: whichever side wins, a timeout that
+    shows up carries its message."""
+    problems: list[str] = []
+
+    def attempt() -> None:
+        try:
+            try:
+                with step_timeout(0.004, "rail/a"):
+                    deadline = time.perf_counter() + 0.004
+                    while time.perf_counter() < deadline:
+                        pass
+            finally:
+                stop_step_timeout()
+        except StepTimeout as exc:
+            if "rail/a" not in str(exc) or "0.004" not in str(exc):
+                problems.append(repr(exc))
+
+    def run() -> None:
+        for _ in range(300):
+            try:
+                attempt()
+            except StepTimeout:  # a second fire of the repeating clock (owner's call)
+                pass
+
+    worker = threading.Thread(target=run)
+    worker.start()
+    worker.join()
+    assert problems == []
+
+
+class _Psu:
+    @property
+    def settled_volts(self) -> float:
+        time.sleep(0.6)
+        return 11.1
+
+    @property
+    def volts(self) -> float:
+        return 3.3
+
+
+@posix_main
+@pytest.mark.xfail(
+    reason=(
+        "a timeout in a call to a served instrument leaves its reply owed on the connection; "
+        "fixed at its root on `served-lock-files`. Unmark after that merge."
+    ),
+    strict=False,
+)
+def test_a_timeout_in_a_served_call_does_not_leave_the_next_call_a_stale_reply() -> None:
+    server = InstrumentServer({"psu": _Psu()})
+    server.start()
+    assert server.address is not None
+    proxy = RemoteInstrumentProxy(server.address, "psu")
+    proxy.reserve()
+    try:
+        with pytest.raises(StepTimeout), step_timeout(0.2, "a"):
+            proxy.settled_volts
+        stop_step_timeout()
+        assert proxy.volts == 3.3
+    finally:
+        stop_step_timeout()
+        proxy.disconnect()
+        server.stop()

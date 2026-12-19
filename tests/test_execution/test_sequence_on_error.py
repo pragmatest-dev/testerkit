@@ -25,6 +25,8 @@ TESTS = textwrap.dedent(
     """
     import pathlib
 
+    import pytest
+
     def test_ok(context, verify):
         verify("v_rail", 3.3)
 
@@ -47,6 +49,24 @@ TESTS = textwrap.dedent(
         if first:
             raise RuntimeError("first time")
         verify("v_rail", 3.3)
+
+    @pytest.mark.xfail(reason="known")
+    def test_xfail_mark(context):
+        raise RuntimeError("known problem")
+
+    @pytest.mark.xfail(reason="known")
+    def test_xfail_missed_limit(context, verify):
+        verify("v_rail", 9.9)
+
+    def test_xfail_call(context):
+        pytest.xfail("known problem")
+
+    @pytest.mark.xfail(strict=True)
+    def test_xpass_strict(context):
+        pass
+
+    def test_exit(context):
+        pytest.exit("the test left")
 
     def test_vec(context, verify, vin=5.0):
         if vin == 3:
@@ -357,4 +377,102 @@ class TestACallStep:
         assert by_path(rows)["kid/x"] == "errored"
         assert by_path(rows)["kid/y"] is None
         # ... and the caller, whose call step says continue, went on.
+        assert by_path(rows)["after"] == "passed"
+
+
+@pytest.mark.parametrize("test", ["test_xfail_mark", "test_xfail_missed_limit", "test_xfail_call"])
+def test_an_expected_failure_does_not_stop_the_run(pytester: pytest.Pytester, test: str) -> None:
+    write(
+        pytester,
+        f"""
+  - {{name: a, test: "tests/test_rail.py::{test}", on_fail: stop}}
+  - {{name: b, test: "tests/test_rail.py::test_ok"}}
+""",
+    )
+    result, run_row, rows = run(pytester, want=2)
+    assert outcomes(rows)["b"] == "passed"
+    assert "on_error" not in (run_row.message or "") and "on_fail" not in (run_row.message or "")
+
+
+def test_a_strict_xpass_is_a_failure(pytester: pytest.Pytester) -> None:
+    write(
+        pytester,
+        """
+  - {name: a, test: "tests/test_rail.py::test_xpass_strict", on_fail: stop}
+  - {name: b, test: "tests/test_rail.py::test_ok"}
+""",
+    )
+    _, run_row, rows = run(pytester, want=2)
+    assert outcomes(rows) == {"a": "failed", "b": None}
+    assert run_row.message == "run stopped after `a` failed (on_fail: stop)"
+
+
+def test_pytest_exit_keeps_its_own_reason(pytester: pytest.Pytester) -> None:
+    write(
+        pytester,
+        """
+  - {name: a, test: "tests/test_rail.py::test_exit"}
+  - {name: b, test: "tests/test_rail.py::test_ok"}
+""",
+    )
+    _, run_row, rows = run(pytester, want=2)
+    assert outcomes(rows)["b"] is None
+    assert "the test left" in (run_row.message or "")
+    assert "on_error" not in (run_row.message or "")
+
+
+def test_a_setup_step_that_errors_skips_what_follows_whatever_on_error_says(
+    pytester: pytest.Pytester,
+) -> None:
+    write_project(
+        pytester,
+        f"""{DEFAULTS}
+setup:
+  - {{name: s, test: "tests/test_rail.py::test_boom", on_error: stop}}
+steps:
+  - {{name: a, test: "tests/test_rail.py::test_ok"}}
+cleanup:
+  - {{name: power_off, test: "tests/test_rail.py::test_ok"}}
+""",
+        test_src=TESTS,
+    )
+    (pytester.path / "conftest.py").write_text(CONFTEST)
+    _, _, rows = run(pytester, want=3)
+    assert outcomes(rows) == {"s": "errored", "a": "skipped", "power_off": "passed"}
+
+
+class TestACallsCleanup:
+    """A call is weighed once, after the called sequence's cleanup, by its final result."""
+
+    def _write(self, pytester: pytest.Pytester, callee: str, call: str = "") -> None:
+        write(
+            pytester,
+            f"  - {{name: kid, sequence: child{call}}}\n"
+            "  - {name: after, test: tests/test_rail.py::test_ok}\n",
+        )
+        (pytester.path / "sequences" / "child.yaml").write_text(DEFAULTS + callee)
+
+    def test_a_stop_inside_then_a_cleanup_error_stops_the_caller_on_error(
+        self, pytester: pytest.Pytester
+    ) -> None:
+        callee = (
+            "steps:\n  - {name: x, test: tests/test_rail.py::test_bad, on_fail: stop}\n"
+            "cleanup:\n  - {name: power_off, test: tests/test_rail.py::test_boom}\n"
+        )
+        self._write(pytester, callee)
+        _, run_row, rows = run(pytester, want=3)
+        assert by_path(rows)["kid/power_off"] == "errored"
+        assert by_path(rows)["after"] is None
+        assert run_row.message == "run stopped after `kid` errored (on_error: stop)"
+
+    def test_a_stop_inside_and_a_clean_cleanup_leaves_the_caller_to_on_fail(
+        self, pytester: pytest.Pytester
+    ) -> None:
+        callee = (
+            "steps:\n  - {name: x, test: tests/test_rail.py::test_bad, on_fail: stop}\n"
+            "cleanup:\n  - {name: power_off, test: tests/test_rail.py::test_ok}\n"
+        )
+        self._write(pytester, callee)
+        _, _, rows = run(pytester, want=3)
+        assert by_path(rows)["kid/power_off"] == "passed"
         assert by_path(rows)["after"] == "passed"

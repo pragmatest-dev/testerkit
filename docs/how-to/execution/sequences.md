@@ -450,6 +450,8 @@ The clock covers the body of one attempt at one sweep value:
 
 TesterKit enforces the limit itself, with no plugin to install. On Linux and macOS in the main thread it interrupts the test wherever it is, including inside `time.sleep()` or a blocking read. Elsewhere (Windows, or pytest running in a thread) it raises the exception in the test's thread, which takes effect the next time that thread runs Python code. In both cases a call stuck inside a vendor library that never returns to Python stops only when it returns, and a test that sets its own `SIGALRM` timer replaces TesterKit's.
 
+A driver that you wrote and that the clock interrupts between sending a command and reading its reply may hand that reply to the *next* call. If your driver keeps one connection open, read or reset it in the driver's `close`/`reset` path, or give the step a limit with room to spare.
+
 ### Answer prompts without an operator
 
 `--auto-confirm` runs prompt steps and prompts a test asks for without a person. It presses Continue on a confirm, and every other prompt uses a stand-in answer that you write in the file: `auto_answer:` on a prompt step, `auto_answers:` on a test step. `auto_answers:` at the top of the file is a default for every step, prompt steps included (the key is the prompt step's name). With the switch on, a prompt step other than a confirm that has no stand-in is a load error before any step runs. See [Answer prompts in CI](operator-prompts.md#answer-prompts-in-ci).
@@ -520,7 +522,7 @@ cleanup:
 
 Setup and cleanup steps are recorded like any step, with an outcome, and count in the run's outcome. One rule covers `cleanup:`: **every cleanup step is attempted, whatever the others did and whether or not its setup step ran.**
 
-- **A failed setup step** skips the setup steps after it and every step in `steps:`. They are recorded as SKIPPED with the reason, and `cleanup:` still runs. A setup step that **errors** follows `on_error` like any step: by default (`stop`) the run stops, the steps after it are recorded as not started, and `cleanup:` runs; with `on_error: continue` on the setup step they are skipped as for a failure.
+- **A failed setup step** skips the setup steps after it and every step in `steps:`. They are recorded as SKIPPED with the reason, and `cleanup:` still runs. A setup step that **errors** does the same, whatever its `on_error` says: the steps after it are skipped and `cleanup:` runs.
 - **A failing cleanup step** does not stop the next one. Its outcome counts: a cleanup step that breaks makes the run ERRORED.
 - **Every way a run stops** runs `cleanup:` first: `on_fail: stop`, `on_error: stop`, `pytest -x` and `--maxfail`, an operator Stop at a prompt, Ctrl-C and SIGTERM. The steps in `steps:` that had not started are recorded as not started. The run's outcome is TERMINATED after an operator stop or signal, and the steps' own outcomes otherwise.
 - **A second stop** (the same Ctrl-C or SIGTERM again) skips the cleanup steps that are left, and the run is ABORTED. A first stop that comes while `cleanup:` is already running lets it finish. A Ctrl-C followed by a SIGTERM is one stop, because a terminal Ctrl-C reaches a multi-site run as both.

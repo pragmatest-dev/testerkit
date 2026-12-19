@@ -54,7 +54,7 @@ So:
 
 The steps in a sequence's `setup:` and `cleanup:` lists get outcomes like any step, and they count in the run's outcome by the [severity ladder](#the-severity-ladder). A cleanup step that breaks makes the run ERRORED, and one that fails an assertion makes it FAILED.
 
-- A setup step that fails skips the setup steps after it and every step in `steps:`; they are recorded SKIPPED with the reason. A setup step that errors stops the run by default (`on_error: stop`): those steps are recorded as not started, with the run's message; with `on_error: continue` on the setup step they are skipped as for a failure. The setup step's own outcome is what the run shows.
+- A setup step that fails or errors skips the setup steps after it and every step in `steps:`; they are recorded SKIPPED with the reason. The setup step's own outcome is what the run shows.
 - Every cleanup step runs after a failure, an `on_fail: stop` or `on_error: stop`, `pytest -x`, an operator stop or Ctrl-C, so a stopped run still records how its cleanup went. The steps in `steps:` that had not started stay not started.
 - A cleanup step cannot say `on_fail: stop`, `on_error: stop` or `requires:`; the file does not load.
 

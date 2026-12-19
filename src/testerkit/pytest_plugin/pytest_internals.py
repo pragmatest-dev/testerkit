@@ -13,6 +13,8 @@ only file to fix.
   re-pointed role, Y156).
 * :func:`skip_marks_apply` — will pytest skip this item for its ``skip`` / ``skipif`` marks?
   pytest decides that in its own setup hook, after the test's reservation has to be decided.
+* :func:`is_strict_xpass` — did an item marked ``xfail(strict=True)`` just pass, which pytest
+  reports as a failure? pytest turns it into one after the call, too late for the step's record.
 * :func:`merge_suspended_finalizers` — keep a rerun's fixture teardowns when pytest-rerunfailures
   sets the failed attempt's aside.
 * :func:`needs_teardown_for`, :func:`teardown_to` — finish the teardown of an item pytest
@@ -36,7 +38,7 @@ from typing import Any
 
 import pytest
 from _pytest.fixtures import FixtureDef
-from _pytest.skipping import evaluate_skip_marks
+from _pytest.skipping import evaluate_skip_marks, xfailed_key
 
 
 def fixture_is_defined(node: pytest.Collector | pytest.Item, name: str) -> bool:
@@ -169,3 +171,9 @@ def load_conftests(config: pytest.Config, directory: Path) -> None:
 def blank_name(node: pytest.Collector) -> None:
     """Set *node*'s name to ``""``; its node id (built from its path) does not change."""
     node.name = ""
+
+
+def is_strict_xpass(item: pytest.Item) -> bool:
+    """Whether *item*, which ran without an exception, was marked ``xfail`` and is strict."""
+    xfailed = item.stash.get(xfailed_key, None)
+    return xfailed is not None and bool(xfailed.strict)

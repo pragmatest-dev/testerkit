@@ -239,6 +239,7 @@ from testerkit.pytest_plugin.pytest_internals import (
     fixture_is_defined,
     fixture_requesters,
     fixture_wanted,
+    is_strict_xpass,
     load_conftests,
     merge_suspended_finalizers,
     override_fixture,
@@ -2787,7 +2788,7 @@ def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
         try:
             outcome_obj = yield
             with _resumed_loop_vector():
-                _stamp_step_from_call_outcome(logger_inst, outcome_obj)
+                _stamp_step_from_call_outcome(logger_inst, outcome_obj, item)
             _warn_if_action_judged(item, logger_inst)
             if outcome_obj.excinfo is None:
                 _audit_traceability(item, logger_inst)
@@ -2901,7 +2902,7 @@ def _warn_if_action_judged(item: pytest.Item, logger_inst: Any) -> None:
         warn_action_once(item.config, key, action_judges_text(key, takes_verify=False))
 
 
-def _stamp_step_from_call_outcome(logger_inst: Any, outcome_obj: Any) -> None:
+def _stamp_step_from_call_outcome(logger_inst: Any, outcome_obj: Any, item: pytest.Item) -> None:
     """Translate the pluggy outcome of pytest's call phase into ``step.outcome``.
 
     Called from inside the ``pytest_runtest_call`` wrapper while the
@@ -2936,6 +2937,10 @@ def _stamp_step_from_call_outcome(logger_inst: Any, outcome_obj: Any) -> None:
     excinfo = outcome_obj.excinfo
     if excinfo is None:
         new_outcome = Outcome.PASSED if str(step.id) in _STEP_JUDGMENT_INTENT else Outcome.DONE
+        if is_strict_xpass(item):
+            # An expected failure that passed, where pytest says it must not: a failure.
+            new_outcome = Outcome.FAILED
+            _keep_message(step, "[XPASS(strict)] the step was marked to fail and passed")
     else:
         exc_type = excinfo[0]
         if issubclass(exc_type, pytest.skip.Exception):
@@ -4715,6 +4720,8 @@ class _SequenceStepGate:
         self.ended: dict[tuple[_Group, tuple[int, ...]], tuple[str, tuple[int, ...]]] = {}
         # The calls whose result was already weighed (call, iteration of the groups around it).
         self._closed: set[tuple[_Group, tuple[int, ...]]] = set()
+        # The steps whose last attempt was an expected failure (``xfail``): not a failure here.
+        self._xfailed: set[str] = set()
 
     def _steps_of(self, name: str, scope: tuple[int, ...]) -> list[Any]:
         """The recorded steps a requirement *name* stands for, in the groups' iteration *scope*.
@@ -4833,11 +4840,12 @@ class _SequenceStepGate:
             group = groups[position].group
             if group.kind != "call":
                 continue
-            scope = instance[:position]
             row = instance[: position + 1]
             if (group, row) in self._closed:
                 continue
-            if (group, scope) not in self.ended and _in_call_row(nextitem, group, position, row):
+            # The call is weighed once, when its row is over: the called sequence's cleanup steps
+            # are part of it, so a stop inside does not weigh it early.
+            if _in_call_row(nextitem, group, position, row):
                 continue
             self._closed.add((group, row))
             result = retry_aware_rollup(self._steps_of(group.path, row))
@@ -4852,13 +4860,22 @@ class _SequenceStepGate:
                 )
                 return
 
+    def pytest_runtest_logreport(self, report: pytest.TestReport) -> None:
+        if report.when == "call":
+            if report.skipped and hasattr(report, "wasxfail"):
+                self._xfailed.add(report.nodeid)
+            else:
+                self._xfailed.discard(report.nodeid)
+
     @pytest.hookimpl(hookwrapper=True)
     def pytest_runtest_protocol(
         self, item: pytest.Item, nextitem: pytest.Item | None
     ) -> Iterator[None]:
-        yield
+        outcome = yield
         if not isinstance(item, SequenceStepItem):
             return
+        # ``pytest.exit`` or a Ctrl-C left the protocol: that ends the run with its own reason.
+        leaving = outcome.excinfo is not None
         run_scope = get_current_run_scope()
         step = _find_step_for_item(run_scope, item) if run_scope is not None else None
         # What the step came to once its retries ran out: a verdict that missed, or no verdict.
@@ -4867,7 +4884,17 @@ class _SequenceStepGate:
             self.cleanup.note_failure(item, failure)
         if _CONFIG_SKIP in item.stash:
             self._config_skipped.add((_step_key(item), item.stash[_STEP_INSTANCE]))
-        if failure is not None and self._stopped is None and _SKIP_REASON not in item.stash:
+        # A setup step that failed or errored skips what follows it (the setup rule), whatever
+        # its ``on_fail`` / ``on_error``; an expected failure is not one.
+        in_setup = any(level.section == "setup" for level in levels_of(item))
+        if (
+            failure is not None
+            and not leaving
+            and not (failure == "errored" and in_setup)
+            and item.nodeid not in self._xfailed
+            and self._stopped is None
+            and _SKIP_REASON not in item.stash
+        ):
             policy = item.stash[_STEP_POLICY]
             if (policy.on_fail if failure == "failed" else policy.on_error) == "stop":
                 self._stop(item, failure)
@@ -4875,7 +4902,7 @@ class _SequenceStepGate:
             ran = self._ran.setdefault((_step_key(item), item.stash[_STEP_INSTANCE]), [])
             if not any(step is seen for seen in ran):
                 ran.append(step)
-        if self._stopped is None:
+        if self._stopped is None and not leaving:
             self._stop_failed_calls(item, nextitem)
         if self._stopped is not None:
             name, what = self._stopped

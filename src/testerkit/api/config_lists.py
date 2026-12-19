@@ -279,7 +279,12 @@ def _step_view(
                     origin=_layer("retry", entry, original),
                 )
             )
+    in_cleanup = original.name in {cleanup.name for cleanup in owner.cleanup}
     for setting in ("on_fail", "on_error", "timeout_seconds"):
+        if setting == "timeout_seconds" and not isinstance(step, CODE_STEPS):
+            continue  # a call or prompt step has no clock
+        if in_cleanup and setting != "timeout_seconds":
+            continue  # a cleanup step never stops anything, whatever is inherited
         own = getattr(step, setting, None)
         if own is not None:
             value, origin = own, _layer(setting, entry, original)

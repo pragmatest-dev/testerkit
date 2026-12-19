@@ -97,7 +97,7 @@ An operator Stop at a prompt ends the run whatever these say. A call step's sett
 
 A sequence file has three lists of steps: `setup:`, `steps:` and `cleanup:`, run in that order. They hold the same kinds of step. What differs is what a failure does to the others:
 
-- A failed setup step means the sequence is not in the state its steps assume, so the rest of `setup:` and all of `steps:` are skipped. A setup step that errors stops the run by default (`on_error: stop`), so they are not started; `on_error: continue` on the setup step skips them instead.
+- A failed setup step means the sequence is not in the state its steps assume, so the rest of `setup:` and all of `steps:` are skipped. The same holds when a setup step errors, whatever its `on_error` says.
 - A cleanup step restores a state, so it never waits for anything. **Every cleanup step is attempted**, whatever the steps before it did, whether or not the setup step that matches it ran, and in every way a run can end: normally, after a failure, after `on_fail: stop` or `-x`, and after an operator stop or Ctrl-C. Only a second stop skips what is left, and the run is then ABORTED because the rig may not be in a known state. `on_fail: stop` and `requires:` on a cleanup step are refused when the file loads, because each would make it conditional.
 - Nothing ties a cleanup step to a setup step. A step that must run only together with its undo belongs in a sequence of its own, called from the caller's `setup:`: the callee's cleanup runs whenever the callee started, and the caller's own `cleanup:` runs after it.
 
