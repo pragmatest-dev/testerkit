@@ -1925,9 +1925,13 @@ def pytest_sessionfinish(session, exitstatus):  # noqa: ARG001
     current logger here would seal the outer run prematurely (mid-suite),
     after which every later step re-triggers a failed materialize.
     """
-    from testerkit.pytest_plugin import close_skipped_run  # circular at module level
+    from testerkit.pytest_plugin import (  # circular at module level
+        close_skipped_run,
+        release_unowned_pool,
+    )
 
     close_skipped_run(session)
+    release_unowned_pool(session)
     run = session.stash.get(_RUN_SCOPE_KEY, None)
     try:
         if run is not None:
@@ -2316,7 +2320,7 @@ def _before_the_step(item: pytest.Item) -> AbstractContextManager[None]:
     """A stop while the step waits for its instruments comes before the step started: the
     sequences around it run no cleanup for it."""
     cleanup = item.config.pluginmanager.get_plugin(CLEANUP_PLUGIN)
-    return cleanup.reserving() if cleanup is not None else nullcontext()
+    return cleanup.reserving(item) if cleanup is not None else nullcontext()
 
 
 def _reserve_all(
@@ -2905,11 +2909,14 @@ def warn_action_once(config: pytest.Config, key: str, text: str) -> None:
     warned = config.stash.setdefault(_ACTION_WARNED, set())
     if key not in warned:
         warned.add(key)
-        # A warning raised as an error (-W error) here would fail pytest's report of a step
-        # that is already recorded: it is only shown.
-        with warnings.catch_warnings():
-            warnings.simplefilter("always")
+        try:
             warnings.warn(text, ConfigWarning, stacklevel=1)
+        except ConfigWarning:
+            # Raised as an error (-W error) here, it would fail pytest's report of a step that
+            # is already recorded: it is only shown.
+            with warnings.catch_warnings():
+                warnings.simplefilter("always")
+                warnings.warn(text, ConfigWarning, stacklevel=1)
 
 
 def _warn_if_action_judged(item: pytest.Item, logger_inst: Any) -> None:
@@ -4713,11 +4720,14 @@ class _SequenceNarrowing:
             self._deselected.clear()
         items[:] = sorted(
             [*(i for i in items if i not in by_path), *restored],
-            key=lambda i: i.stash[_STEP_POSITION],
+            key=lambda i: i.stash.get(_STEP_POSITION, len(everything)),
         )
         # The plan lists the restored and the skipped steps; rebuild it after the early
         # snapshot.
-        set_collected_items(_build_collected_items(items, skipped))
+        # What a conftest added is not a step: the plan has steps only.
+        set_collected_items(
+            _build_collected_items([i for i in items if _STEP_POSITION in i.stash], skipped)
+        )
 
 
 class _SequenceStepGate:
@@ -4857,6 +4867,8 @@ class _SequenceStepGate:
         A row of the call is over when a ``stop`` inside ended the call, or when the next step is
         outside that row; a swept call that says ``stop`` stops at its first failing row (Y214).
         """
+        if nextitem is not None and _STEP_GROUPS not in nextitem.stash:
+            nextitem = None  # the end of the run
         groups = item.stash[_STEP_GROUPS]
         instance = item.stash[_STEP_INSTANCE]
         for position in reversed(range(len(groups))):

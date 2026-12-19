@@ -13,6 +13,9 @@ only file to fix.
   re-pointed role, Y156).
 * :func:`skip_marks_apply` — will pytest skip this item for its ``skip`` / ``skipif`` marks?
   pytest decides that in its own setup hook, after the test's reservation has to be decided.
+* :func:`make_output_tolerant` — keep going when the pipe that reads pytest's output closes
+* :func:`restore_suspended_finalizers` — put back a rerun's set-aside teardowns when a stop
+  ends the run in the wait before it
 * :func:`merge_suspended_finalizers` — keep a rerun's fixture teardowns when pytest-rerunfailures
   sets the failed attempt's aside.
 * :func:`needs_teardown_for`, :func:`teardown_to` — finish the teardown of an item pytest
@@ -114,6 +117,58 @@ def merge_suspended_finalizers(session: pytest.Session) -> None:
         current = stack.get(key)
         if current is not None and current[0] is not old:
             old.extend(finalizer for finalizer in current[0] if finalizer not in old)
+
+
+class _QuietOnBrokenPipe:
+    """A terminal's output file that stops writing when the reader has gone."""
+
+    def __init__(self, file: Any) -> None:
+        self._file = file
+        self._gone = False
+
+    def write(self, text: str) -> int:
+        if self._gone:
+            return len(text)
+        try:
+            return self._file.write(text)
+        except BrokenPipeError:
+            self._gone = True
+            return len(text)
+
+    def flush(self) -> None:
+        if not self._gone:
+            try:
+                self._file.flush()
+            except BrokenPipeError:
+                self._gone = True
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._file, name)
+
+
+def make_output_tolerant(config: pytest.Config) -> None:
+    """Let the run go on when what reads its output (``| tee``) has gone: pytest's terminal
+    writer would raise ``BrokenPipeError`` at its next line and end the loop."""
+    reporter = config.pluginmanager.get_plugin("terminalreporter")
+    writer: Any = getattr(reporter, "_tw", None)
+    file = getattr(writer, "_file", None)
+    if file is not None and not isinstance(file, _QuietOnBrokenPipe):
+        writer._file = _QuietOnBrokenPipe(file)
+
+
+def restore_suspended_finalizers(item: pytest.Item) -> bool:
+    """Put back the teardowns pytest-rerunfailures set aside for *item*'s rerun, when the rerun
+    will not happen (a stop). True when there were some. It leaves what the rerun's own attempt
+    set up in place, so one teardown covers both."""
+    plugin = sys.modules.get("pytest_rerunfailures")
+    held = getattr(plugin, "suspended_finalizers", None)
+    if not getattr(item, "_finalizers_suspended", False) or not isinstance(held, dict) or not held:
+        return False
+    merge_suspended_finalizers(item.session)
+    item._finalizers_suspended = False  # type: ignore[attr-defined]
+    item.session._setupstate.stack.update(held)  # type: ignore[attr-defined]
+    held.clear()
+    return True
 
 
 def needs_teardown_for(session: pytest.Session, item: pytest.Item | None) -> bool:

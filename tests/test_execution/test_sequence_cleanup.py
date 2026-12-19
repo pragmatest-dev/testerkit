@@ -61,6 +61,12 @@ class Dmm:
 
 _CONFTEST = """
 import os, time
+def pytest_runtest_logreport(report):
+    # a rerun's first attempt is over and torn down: let the holder take the instrument
+    if report.outcome == "rerun" and os.path.exists("wait_for_held"):
+        end = time.monotonic() + 10
+        while not os.path.exists("held") and time.monotonic() < end:
+            time.sleep(0.02)
 from pathlib import Path
 import pytest
 from testerkit.prompts import PromptCancelledError, set_prompt_handler
@@ -151,6 +157,10 @@ def act(request, bench, dmm, what="ok", seconds=20.0):
         log(f"end {name}")
     if what == "flaky" and not Path("flaky").exists():
         Path("flaky").touch()
+        assert False, "first attempt"
+    if what == "flaky_mark" and not Path("flaky").exists():
+        Path("flaky").touch()
+        Path(f"at_{name}_{SITE}").touch()
         assert False, "first attempt"
     if what == "slow_read":
         if SITE == "0":
@@ -250,6 +260,7 @@ class Bench:
         new_group: bool = False,
         env: dict[str, str] | None = None,
         cache: bool = False,
+        pipe: bool = False,
         **files: str,
     ) -> None:
         for name, text in files.items():
@@ -272,7 +283,8 @@ class Bench:
                 f"--data-dir={resolve_data_dir()}",
                 *([] if cache else ["-p", "no:cacheprovider"]), "-p", "no:randomly",
             ],
-            stdout=self.out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE if pipe else self.out,
+            stderr=self.out if pipe else subprocess.STDOUT, stdin=subprocess.DEVNULL,
             cwd=self.path, env=env, start_new_session=new_group,
         )  # fmt: skip
 
@@ -1012,3 +1024,154 @@ def test_a_broken_cleanup_with_no_stop_is_errored_and_printed(bench: Bench) -> N
     assert run_outcome == "errored", run_outcome
     assert "cleanup step 'off1' errored" in (bench.run_message() or "")
     assert "cleanup did not finish cleanly" in bench.text()
+
+
+def test_a_stop_while_a_rerun_waits_for_its_instrument_still_runs_cleanup(bench: Bench) -> None:
+    holder = _holder(bench, 8, after="at_pwr_0")
+    (bench.path / "wait_for_held").touch()
+    try:
+        bench.start(
+            main=seq(step("a"), step("pwr", what="flaky_mark", retry="{max_retries: 1}")),
+        )
+        bench.reached("pwr")
+        deadline = time.monotonic() + 30
+        while not (bench.path / "held").exists():
+            assert time.monotonic() < deadline, bench.text()
+            time.sleep(0.02)
+        time.sleep(2.5)  # the retry of pwr waits for the instrument the holder has
+        bench.send(signal.SIGINT)
+        assert bench.finish() == 2, bench.text()
+        log = bench.log()
+        assert "run off1" in log and "run off2" in log, log
+        assert log.count("bench down") == log.count("bench up") == 1, log
+        assert log.count("dmm disconnect") == 1, log
+        assert bench.records()[0][0] == "terminated"
+    finally:
+        holder.terminate()
+        holder.wait()
+
+
+def test_a_stop_while_step_one_waits_disconnects_the_instruments(bench: Bench) -> None:
+    holder = _holder(bench, 25)
+    try:
+        bench.start(main=seq(A_B, ON))
+        bench.reached("loop")
+        time.sleep(1.5)
+        bench.send(signal.SIGINT)
+        bench.finish()
+        assert bench.log().count("dmm disconnect") == 1, bench.log()
+    finally:
+        holder.terminate()
+        holder.wait()
+
+
+def test_the_output_pipe_closing_does_not_cut_cleanup_short(bench: Bench) -> None:
+    bench.start(pipe=True, main=seq(step("a", what="wait"), cleanup=SLOW_OFF))
+    bench.reached("a")
+    assert bench.proc is not None and bench.proc.stdout is not None
+    bench.proc.stdout.close()  # `| tee` went away with the Ctrl-C
+    bench.send(signal.SIGINT)
+    bench.reached("off1")
+    bench.finish()
+    log = bench.log()
+    assert "end off1" in log and "run off2" in log, log
+    assert bench.records()[0][0] == "terminated"
+
+
+def test_a_crash_that_cuts_cleanup_short_reads_aborted(bench: Bench) -> None:
+    with open(bench.path / "conftest.py", "a") as handle:
+        handle.write(
+            "\ndef pytest_runtest_logfinish(nodeid):\n"
+            "    if nodeid.endswith('::off1'):\n        raise RuntimeError('plugin bug')\n"
+        )
+    bench.start(main=seq(step("a")))
+    bench.finish()
+    assert "run off2" not in bench.log(), bench.log()
+    assert bench.records()[0][0] == "aborted"
+
+
+def test_a_cleanup_step_that_passes_on_retry_is_not_named(bench: Bench) -> None:
+    cleanup = step("off1", what="flaky", retry="{max_retries: 1}") + step("off2", "off")
+    bench.start(main=seq(step("a"), cleanup=cleanup))
+    bench.check(0, "passed", a="passed", off1="passed", off2="passed")
+    assert bench.run_message() is None
+    assert "cleanup did not finish cleanly" not in bench.text()
+
+
+def test_a_stop_at_a_prompt_in_cleanup_is_not_a_broken_step(bench: Bench) -> None:
+    ask = "  - {name: ask, prompt: {message: hi, prompt_type: confirm}}\n"
+    bench.start(main=seq(step("a"), cleanup=ask + step("off2", "off")))
+    bench.finish()
+    message = bench.run_message() or ""
+    assert "cleanup step" not in message, message
+    assert "cleanup did not finish cleanly" not in bench.text()
+
+
+def test_a_broken_cleanup_step_of_a_sweep_is_named_once_and_by_its_path(bench: Bench) -> None:
+    child = seq(step("c1"), "", step("off2", "off", what="error"))
+    main = seq(
+        step("a"),
+        cleanup=call("kid", "child") + step("off2", "off", what="error"),
+        head="params: {w: 1}\nsweeps: [{w: [1, 2]}]\n",
+    )
+    bench.start(main=main, child=child)
+    bench.finish()
+    message = bench.run_message() or ""
+    assert message.count("cleanup step 'off2' errored") == 1, message
+    assert message.count("cleanup step 'kid/off2' errored") == 1, message
+
+
+def test_a_stop_after_a_broken_cleanup_step_keeps_the_stop_first(bench: Bench) -> None:
+    cleanup = step("off1", "off", what="error") + step("off2", params="{what: wait, seconds: 2}")
+    bench.start(main=seq(step("a"), cleanup=cleanup))
+    bench.reached("off2")
+    bench.send(signal.SIGINT)
+    bench.finish()
+    assert bench.run_message() == "KeyboardInterrupt; cleanup step 'off1' errored"
+    assert bench.records()[0][0] == "terminated"
+
+
+_BAD_TEARDOWN = """
+import pytest
+from conftest import log
+
+@pytest.fixture
+def bad():
+    yield
+    raise RuntimeError('teardown broke')
+
+def t(bench, dmm, bad):
+    log('run ' + 'last')
+"""
+
+
+def test_the_last_cleanup_step_breaking_in_its_teardown_counts(bench: Bench) -> None:
+    (bench.path / "test_td.py").write_text(_BAD_TEARDOWN)
+    bench.start(
+        main=seq(step("a"), cleanup=step("off1", "off") + "  - {name: last, test: test_td.py::t}\n")
+    )
+    bench.finish()
+    run_outcome, _ = bench.records()[0]
+    assert run_outcome == "errored", run_outcome
+    assert "cleanup step 'last' errored" in (bench.run_message() or "")
+    assert "cleanup did not finish cleanly" in bench.text()
+
+
+def test_an_item_a_conftest_added_does_not_break_narrowing(bench: Bench) -> None:
+    with open(bench.path / "conftest.py", "a") as handle:
+        handle.write(
+            "\nclass Extra(pytest.Item):\n    def runtest(self): pass\n"
+            "def pytest_collection_modifyitems(session, items):\n"
+            "    items.append(Extra.from_parent(session, name='extra'))\n"
+        )
+    bench.start("-k", "a or extra", main=seq(A_B, ON))
+    bench.finish()
+    assert "INTERNALERROR" not in bench.text(), bench.text()
+
+
+def test_the_action_warning_follows_the_users_filters(bench: Bench) -> None:
+    off = "  - {name: off1, action: test_other.py::off}\n"
+    ignore = "ignore::testerkit.config_errors.ConfigWarning"
+    bench.start("-W", ignore, main=seq(step("a"), cleanup=off))
+    bench.finish()
+    assert "judged" not in bench.text(), bench.text()

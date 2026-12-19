@@ -194,6 +194,20 @@ class _Name(BaseModel):
 
     name: str
 
+    @field_validator("name", mode="before")
+    @classmethod
+    def _not_a_yaml_boolean(cls, name: Any) -> Any:
+        if isinstance(name, bool):
+            raise ConfigError(
+                field="name",
+                problem=(
+                    f"a step name was read as the YAML boolean {name}: "
+                    "`on`, `off`, `yes` and `no` are booleans"
+                ),
+                fix='write the name in quotes (`name: "off"`) or choose another name',
+            )
+        return name
+
     @field_validator("name")
     @classmethod
     def _check_name(cls, name: str) -> str:

@@ -112,7 +112,7 @@ sequence:  buck   (default_sequence)
 
 To confirm the run recorded each step under its `name:`, use `testerkit runs` and `testerkit show <run_id>`.
 
-A sequence runs its steps in order in one process, so a run with pytest-xdist workers (`-n 2`) is a usage error. Run with `-n 0`, or run without a sequence.
+A sequence runs its steps in order in one process, so a run with pytest-xdist workers (`-n 2`) is a usage error. Run with `-n 0`, or run without a sequence. Distributing it over other processes (`--tx ... --dist load`) is not refused and splits the steps, setup and cleanup included: do not.
 
 The [operator UI](../../reference/operator-ui/launch.md), the HTTP API and MCP start a sequence the same way:
 
@@ -383,7 +383,7 @@ steps:
 `requires:` lists step names from the same sequence. A step runs only when each step it requires passed in this run (its [outcome](../../concepts/execution/outcomes.md) is PASSED or DONE after retries). When one did not pass, the step is **skipped**, with a reason that names the requirement (`step 'idle_current' requires 'rail_within_spec', which failed`). A requirement that errored, was skipped or did not run also skips the step, so a chain of steps stops at its first failure. The run records the skipped step as SKIPPED, and no fixture of its own sets up, so an autouse fixture that powers the UUT does not run for it. `pytest -rs` shows the reason, and the run stores it as the step's `step_message`.
 
 - A name that is not a step, a step further down the file, and a cycle are each a load error that names the step.
-- Selecting a step with `-k`, `-m`, a node id or a test path also runs everything it requires, and everything those steps require, in file order. `pytest --sequence buck -k idle_current` runs `connect_uut` and `rail_within_spec` first. A required call step runs whole, with every step inside it.
+- Selecting a step with `-k`, `-m` or a test path (`tests/test_rail.py` or `tests/test_rail.py::test_rail`) also runs everything it requires, and everything those steps require, in file order. `pytest --sequence buck -k idle_current` runs `connect_uut` and `rail_within_spec` first. A required call step runs whole, with every step inside it.
 - `requires:` counts the passes of this run only; it never reads an earlier run.
 - A step inside a [called sequence](#call-another-sequence) can require only the steps of that sequence. To wait for a whole call, require the call step's name: the call must pass in every one of its steps.
 
@@ -500,7 +500,7 @@ A step in `steps:` may `requires:` a setup step. It cannot require a cleanup ste
 
 - **A called sequence** has its own `setup:` and `cleanup:`. A stop inside it runs its cleanup, then the caller's. A called sequence that never started runs none.
 - **A swept sequence** runs `setup:` and `cleanup:` on every pass of its `sweeps:`; a call with `sweeps:` runs the callee's on every row.
-- **Running part of a sequence** (`-k`, a node id or a test path) still runs the setup and cleanup steps of the sequences around the steps it selects.
+- **Running part of a sequence** (`-k`, `-m` or a test path) still runs the setup and cleanup steps of the sequences around the steps it selects.
 - **A profile's `steps:`** overrides a setup or cleanup step by its name, like any step. An entry for a cleanup step cannot say `on_fail: stop` or `requires:`.
 - **An [inline sequence](#run-a-sequence-that-is-not-saved)** may have both lists. The refusals for `marks:` and for Python text in `callable:` cover them too.
 

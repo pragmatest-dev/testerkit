@@ -44,6 +44,10 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Fixed
 
+- A Ctrl-C while a step's retry waits for its instrument, or while step 1 waits, no longer skips cleanup after an earlier attempt ran, and always tears the session's fixtures down and disconnects the instruments (with or without `setup:` and `cleanup:`).
+- Closing the pipe that reads pytest's output (`pytest | tee log`, then Ctrl-C) no longer cuts cleanup short. A run whose cleanup is still cut short by an error reads ABORTED.
+- The run's message names each cleanup step that ended errored or failed once, by its path (`kid/off2`), not one that passed on a retry or was stopped at a prompt, and keeps the stop reason first when the stop comes after a broken step. A cleanup step that breaks in its teardown now counts when it is the last one.
+- A step named `off`, `on`, `yes` or `no` in a sequence file says to quote it. The action warning follows a `-W ignore` filter, and `-k` with an item a `conftest.py` hook added no longer fails. Running a sequence over `--tx ... --dist load` is documented as unsupported.
 - `skip:` on a setup or cleanup step, from the sequence file or a profile, now skips it (it ran before).
 - A narrowed run (`-k`, a path, `--deselect`, `--lf`) keeps the setup and cleanup steps around the steps it runs, and `--ff` and `--lf` no longer reorder a sequence's steps out of file order (cleanup ran before setup).
 - A Ctrl-C while the first step waits for an instrument another process holds ends the wait at once and runs no cleanup; a later step waiting runs cleanup as before.

@@ -268,3 +268,44 @@ def test_forget_failed_attempt_clears_rerunfailures_record(pytester: pytest.Pyte
     item._test_failed_statuses = {"call": True}  # type: ignore[attr-defined]
     forget_failed_attempt(item)
     assert item._test_failed_statuses == {}  # type: ignore[attr-defined]
+
+
+def test_make_output_tolerant_wraps_the_terminal_writers_file(pytester: pytest.Pytester) -> None:
+    pytester.makeini(INI)
+    pytester.makeconftest(
+        """
+        from testerkit.pytest_plugin.pytest_internals import make_output_tolerant
+
+        def pytest_runtestloop(session):
+            make_output_tolerant(session.config)
+            reporter = session.config.pluginmanager.get_plugin("terminalreporter")
+            assert type(reporter._tw._file).__name__ == "_QuietOnBrokenPipe"
+        """
+    )
+    pytester.makepyfile("def test_a(): pass\n")
+    pytester.runpytest_inprocess("-p", "no:cacheprovider").assert_outcomes(passed=1)
+
+
+def test_restore_suspended_finalizers_puts_back_what_a_rerun_set_aside(
+    pytester: pytest.Pytester,
+) -> None:
+    pytest.importorskip("pytest_rerunfailures")
+    pytester.makeini(INI)
+    pytester.makeconftest(
+        """
+        import pytest
+        from testerkit.pytest_plugin.pytest_internals import restore_suspended_finalizers
+
+        @pytest.fixture(scope="session")
+        def wide():
+            yield
+
+        @pytest.hookimpl(trylast=True)
+        def pytest_runtest_teardown(item):
+            with open("restored.txt", "a") as handle:
+                handle.write(f"{restore_suspended_finalizers(item)}\\n")
+        """
+    )
+    pytester.makepyfile("def test_a(wide):\n    assert False\n")
+    pytester.runpytest_inprocess("-p", "no:cacheprovider", "--reruns", "1")
+    assert (pytester.path / "restored.txt").read_text().splitlines()[0] == "True"

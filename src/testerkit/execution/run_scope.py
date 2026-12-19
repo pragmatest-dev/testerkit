@@ -548,6 +548,7 @@ class RunScope:
         self._external_run_outcome: Outcome | None = None
         # Why the run ended abnormally (the first stated reason), carried on RunEnded.
         self._run_message: str | None = None
+        self._cleanup_note: str | None = None
         # The run's own recorded values, held while the run is open and emitted on RunEnded.
         self._run_inputs: dict[str, Any] = {}
         self._run_outputs: dict[str, Any] = {}
@@ -600,10 +601,17 @@ class RunScope:
         if message and self._run_message is None:
             self._run_message = message
 
-    def add_to_run_message(self, message: str) -> None:
-        """Add *message* after the reason the run ended abnormally, if there is one (a stop
-        keeps its own reason first); it is the run's message when there is none."""
-        self._run_message = f"{self._run_message}; {message}" if self._run_message else message
+    def set_cleanup_note(self, note: str | None) -> None:
+        """What broke in the run's cleanup steps. It is kept apart from the reason the run
+        ended abnormally and joined after it when the run closes, so a stop that comes after a
+        broken step still has its place first."""
+        self._cleanup_note = note
+
+    @property
+    def run_message(self) -> str | None:
+        """The run's message: why it ended abnormally, then what broke in its cleanup."""
+        parts = [part for part in (self._run_message, self._cleanup_note) if part]
+        return "; ".join(parts) or None
 
     def record_run_input(
         self,
@@ -1442,7 +1450,7 @@ class RunScope:
 
         step_outcome = retry_aware_rollup(self.test_run.steps)
         self.test_run.outcome = escalate_outcome(step_outcome, self._external_run_outcome)
-        self.test_run.message = self._run_message
+        self.test_run.message = self.run_message
         self.test_run.inputs = coerce_dict(self._run_inputs)
         self.test_run.outputs = coerce_dict(self._run_outputs)
 
@@ -1452,7 +1460,7 @@ class RunScope:
                     session_id=self._session_id,
                     run_id=self.test_run.id,
                     outcome=self.test_run.outcome.value if self.test_run.outcome else None,
-                    message=self._run_message,
+                    message=self.run_message,
                     inputs=coerce_dict(self._run_inputs),
                     outputs=coerce_dict(self._run_outputs),
                     input_units=dict(self._run_input_units),

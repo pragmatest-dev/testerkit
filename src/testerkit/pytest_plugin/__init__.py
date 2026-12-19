@@ -430,6 +430,18 @@ def _release_pool(pool: InstrumentPool | None) -> None:
         set_instrument_pool(None)
 
 
+_POOL_OWNED_KEY: pytest.StashKey[bool] = pytest.StashKey()
+
+
+def release_unowned_pool(session: pytest.Session) -> None:
+    """Disconnect the instruments no run fixture took over: a stop that ended the run while the
+    first step waited for its instruments never set the run fixtures up, so nothing else would."""
+    config = session.config
+    if config.stash.get(_POOL_OWNED_KEY, False) or _SKIPPED_RUN_KEY in session.stash:
+        return
+    _release_pool(config.stash.get(RUN_POOL_KEY, None))
+
+
 def open_skipped_run(session: pytest.Session) -> None:
     """Record a run when every selected test is skipped by config (Y218 (75), (80)).
 
@@ -480,6 +492,7 @@ def _run_instruments(request, _run_scope) -> Generator[InstrumentPool | None, No
     Depends on ``_run_scope`` so its teardown runs before ``RunEnded``.
     """
     pool = request.config.stash.get(RUN_POOL_KEY, None)
+    request.config.stash[_POOL_OWNED_KEY] = True
     _bind_pool(pool, _run_scope)
     try:
         yield pool

@@ -25,6 +25,7 @@ from testerkit.models.config_problem import config_error_from_validation
 from testerkit.models.project import ProfileConfig
 from testerkit.models.sequence import ActionStep, SequenceConfig, SequenceStep
 from testerkit.schema_export import SCHEMA_MAP
+from testerkit.store import load_sequence
 
 T = "tests/test_rail.py::test_rail"
 
@@ -144,6 +145,14 @@ class TestAction:
         error = _refused(steps=[{"name": "go", "test": T, "action": T}])
         assert "more than one of (test, action)" in error.problem
         assert "`action:`" in (error.fix or "")
+
+
+def test_a_step_named_like_a_yaml_boolean_says_to_quote_it(tmp_path: Path) -> None:
+    path = tmp_path / "buck.yaml"
+    path.write_text(f"cleanup:\n  - {{name: off, test: {T}}}\n")
+    with pytest.raises(ConfigError) as caught:
+        load_sequence(path)
+    assert "YAML boolean" in caught.value.problem and "quotes" in (caught.value.fix or "")
 
 
 class TestProfileOverrides:
