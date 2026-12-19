@@ -10,6 +10,14 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ## [Unreleased]
 
+### Fixed
+
+- A test whose `subtests` fail is recorded as failed (or errored). Before, a plain `assert` or
+  any other error inside `with subtests.test(...)` failed the test in pytest but its step and
+  run were recorded as `passed` or `done`; only a failing `verify` was recorded correctly. In a
+  `vectors` loop the failure is recorded on the vector that was running. An operator Stop at a
+  prompt inside a subtest now ends the run.
+
 ## [0.7.1] - 2026-12-19
 
 ### Added

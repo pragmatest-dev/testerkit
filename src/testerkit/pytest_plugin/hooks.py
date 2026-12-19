@@ -2679,8 +2679,10 @@ def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
         if inner_inputs:
             outer_vec = TestVector(index=vec_idx if vec_idx is not None else 0, params=dict(inputs))
             logger_inst.begin_outer_vector(outer_vec)
+        item.stash[_BODY_RUNNING] = True
         try:
             outcome_obj = yield
+            item.stash[_BODY_RUNNING] = False
             with _resumed_loop_vector():
                 _stamp_step_from_call_outcome(logger_inst, outcome_obj)
             if outcome_obj.excinfo is None:
@@ -2779,6 +2781,27 @@ def _resumed_loop_vector() -> Iterator[None]:
         yield
 
 
+# True while an item's test body runs (its step is open).
+_BODY_RUNNING: pytest.StashKey[bool] = pytest.StashKey()
+
+
+def _stamp_step_from_subtest(item: pytest.Item, exc: BaseException) -> None:
+    """Record the failure of one ``subtests.test(...)`` block on the step that runs it.
+
+    The block catches its exception and the body goes on, so the end of the body looks like a
+    pass; pytest then fails the test by its count of failed subtests. A subtest that skips or
+    xfails does not fail the test, so it leaves no mark.
+    """
+    logger_inst = get_current_run_scope()
+    if logger_inst is None or isinstance(exc, pytest.skip.Exception | pytest.xfail.Exception):
+        return
+    _stamp_step_from_exception(logger_inst, exc)
+    if isinstance(exc, PromptCancelledError):
+        # The operator stopped the run at a prompt: pytest leaves the body at once (it does
+        # not swallow the exception once the session is to fail).
+        item.session.shouldfail = _prompt_stop_reason(exc)
+
+
 def _stamp_step_from_call_outcome(logger_inst: Any, outcome_obj: Any) -> None:
     """Translate the pluggy outcome of pytest's call phase into ``step.outcome``.
 
@@ -2806,33 +2829,43 @@ def _stamp_step_from_call_outcome(logger_inst: Any, outcome_obj: Any) -> None:
     Uses ``escalate_outcome`` so a measurement-level FAILED that already
     cascaded into the step is not weakened by a later runner-side stamp.
     """
+    from testerkit.execution._state import get_current_step
+
+    step = get_current_step()
+    if step is None:
+        return
+    if outcome_obj.excinfo is not None:
+        _stamp_step_from_exception(logger_inst, outcome_obj.excinfo[1])
+        return
+    judged = str(step.id) in _STEP_JUDGMENT_INTENT
+    _escalate_step_and_run(logger_inst, step, Outcome.PASSED if judged else Outcome.DONE)
+
+
+def _stamp_step_from_exception(logger_inst: Any, exc: BaseException) -> None:
+    """Stamp the open step, and the vector it is running, with what *exc* means for them."""
     from testerkit.execution._state import get_current_step, get_current_vector
 
     step = get_current_step()
     if step is None:
         return
-    excinfo = outcome_obj.excinfo
-    if excinfo is None:
-        new_outcome = Outcome.PASSED if str(step.id) in _STEP_JUDGMENT_INTENT else Outcome.DONE
+    if isinstance(exc, pytest.skip.Exception):
+        new_outcome = Outcome.SKIPPED
+    elif isinstance(exc, AssertionError):
+        new_outcome = Outcome.FAILED
+    elif isinstance(exc, PromptCancelledError):
+        new_outcome = Outcome.TERMINATED
+        logger_inst.record_run_message(exception_message(exc))
     else:
-        exc_type = excinfo[0]
-        if issubclass(exc_type, pytest.skip.Exception):
-            new_outcome = Outcome.SKIPPED
-        elif issubclass(exc_type, AssertionError):
-            new_outcome = Outcome.FAILED
-        elif issubclass(exc_type, PromptCancelledError):
-            new_outcome = Outcome.TERMINATED
-            logger_inst.record_run_message(exception_message(excinfo[1]))
-        else:
-            new_outcome = Outcome.ERRORED
-        _keep_message(step, _stated_reason(excinfo[1]))
-        # The vector the test body was running when it raised fails with it, even one a
-        # passing measurement had already marked passed.
-        vector = get_current_vector()
-        if vector is not None and new_outcome != Outcome.SKIPPED:
-            vector.outcome = escalate_outcome(vector.outcome, new_outcome)
-            if vector.message is None:
-                vector.message = step.message
+        new_outcome = Outcome.ERRORED
+    message = _stated_reason(exc)
+    _keep_message(step, message)
+    # The vector the test body was running when it raised fails with it, even one a
+    # passing measurement had already marked passed.
+    vector = get_current_vector()
+    if vector is not None and new_outcome != Outcome.SKIPPED:
+        vector.outcome = escalate_outcome(vector.outcome, new_outcome)
+        if vector.message is None:
+            vector.message = message
     _escalate_step_and_run(logger_inst, step, new_outcome)
 
 
@@ -2841,9 +2874,9 @@ def pytest_runtest_makereport(item: pytest.Item, call: Any) -> Iterator[None]:
     """Translate setup/teardown phase failures into ``step.outcome``.
 
     The call-phase outcome is already handled inside the
-    ``pytest_runtest_call`` wrapper. This hook covers the two phases the
-    wrapper can't see:
+    ``pytest_runtest_call`` wrapper. This hook covers what the wrapper can't see:
 
+    * a failed ``subtests.test(...)`` block, reported while the test body runs on.
     * ``setup`` failure → the test never ran. The step may not exist;
       the matching collected-item row stays ``planned`` unless we've
       already stamped something. We escalate any open step to ERRORED
@@ -2854,9 +2887,11 @@ def pytest_runtest_makereport(item: pytest.Item, call: Any) -> Iterator[None]:
       the run outcome so a teardown blow-up isn't silently swallowed.
     """
     outcome_obj = yield
-    if call.when == "call":
-        return
     if call.excinfo is None:
+        return
+    if call.when == "call":
+        if item.stash.get(_BODY_RUNNING, False):
+            _stamp_step_from_subtest(item, call.excinfo.value)
         return
     logger_inst = get_current_run_scope()
     if logger_inst is None:

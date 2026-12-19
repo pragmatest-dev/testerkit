@@ -17,6 +17,7 @@ from __future__ import annotations
 import re
 import textwrap
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -770,3 +771,163 @@ def test_private_pytest_allow_list_has_no_stale_entries():
         }
     ]
     assert not stale, f"stale allow-list entries: {stale}"
+
+
+# How many processes the suite's tests start, over every case. It only goes down: a process
+# costs a second or more where a check inside a run that already exists costs almost nothing.
+_PROCESS_STARTS = 638
+_STARTERS = {"runpytest_subprocess", "Popen", "popen", "get_context"}
+
+
+def _starts_process(call) -> bool:
+    """*call* itself starts a process."""
+    import ast
+
+    func = call.func
+    if isinstance(func, ast.Attribute):
+        owner = func.value.id if isinstance(func.value, ast.Name) else ""
+        return func.attr in _STARTERS or (owner == "subprocess" and func.attr != "CompletedProcess")
+    return isinstance(func, ast.Name) and func.id in _STARTERS
+
+
+def _cases(test) -> int:
+    """How many times pytest runs *test*, as far as its ``parametrize`` lists are written out."""
+    import ast
+
+    cases = 1
+    for mark in test.decorator_list:
+        if (
+            isinstance(mark, ast.Call)
+            and isinstance(mark.func, ast.Attribute)
+            and mark.func.attr == "parametrize"
+            and len(mark.args) > 1
+            and isinstance(mark.args[1], ast.List | ast.Tuple)
+        ):
+            cases *= len(mark.args[1].elts)
+    return cases
+
+
+def _absolute(module: str, node) -> str:
+    """The module an ``import from`` in *module* names, with its leading dots resolved."""
+    if not node.level:
+        return node.module or ""
+    return ".".join([*module.split(".")[: -node.level], *filter(None, [node.module])])
+
+
+def _process_starts(sources: dict[str, str]) -> dict[str, int]:
+    """Processes started by each test file in *sources* (module name -> text).
+
+    Counts the calls written in each test, in the helpers it calls and the fixtures it asks
+    for, in its own file or imported from another test file, once per parametrized case.
+    """
+    import ast
+
+    functions: dict[str, dict[str, ast.AST]] = {}
+    imported: dict[str, dict[str, tuple[str, str]]] = {}
+    # Parse only files that start a process or import from a test file; the rest start none.
+    words = re.compile(r"subprocess|[Pp]open|get_context|from (tests)?\.")
+    trees = {module: ast.parse(text) for module, text in sources.items() if words.search(text)}
+    for module, tree in trees.items():
+        functions[module] = {
+            node.name: node
+            for node in ast.walk(tree)
+            if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
+        }
+        imported[module] = {
+            alias.asname or alias.name: (source, alias.name)
+            for node in ast.walk(tree)
+            if isinstance(node, ast.ImportFrom)
+            for source in [_absolute(module, node)]
+            if source in trees
+            for alias in node.names
+        }
+    known: dict[tuple[str, str], int] = {}
+
+    def starts(module: str, name: str) -> int:
+        if name not in functions[module]:
+            if name not in imported[module]:
+                return 0
+            module, name = imported[module][name]
+            return starts(module, name)
+        if (module, name) not in known:
+            known[module, name] = 0  # a helper that calls itself counts once
+            function: Any = functions[module][name]
+            total = sum(starts(module, arg.arg) for arg in function.args.args)
+            for node in ast.walk(function):
+                if not isinstance(node, ast.Call):
+                    continue
+                if _starts_process(node):
+                    total += 1
+                elif isinstance(node.func, ast.Name):
+                    total += starts(module, node.func.id)
+                elif isinstance(node.func, ast.Attribute) and getattr(
+                    node.func.value, "id", None
+                ) in ("self", "cls"):
+                    total += starts(module, node.func.attr)
+            known[module, name] = total
+        return known[module, name]
+
+    return {
+        module: sum(
+            starts(module, node.name) * _cases(node)
+            for node in ast.walk(tree)
+            if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
+            and node.name.startswith("test_")
+        )
+        for module, tree in trees.items()
+    }
+
+
+def test_the_suite_starts_no_more_processes():
+    """Adding tests must not add processes: they are what makes the suite slow."""
+    starts = _process_starts(
+        {
+            ".".join(path.relative_to(_REPO_ROOT).with_suffix("").parts): path.read_text()
+            for path in _TESTS_DIR.rglob("*.py")
+            if "test_e2e" not in path.parts
+        }
+    )
+    total = sum(starts.values())
+    most = "\n".join(
+        f"  {count:4} {module}"
+        for module, count in sorted(starts.items(), key=lambda item: -item[1])[:10]
+    )
+    assert total <= _PROCESS_STARTS, (
+        f"tests start {total} processes; the ceiling is {_PROCESS_STARTS}. Put the new cases in "
+        "a run another test already starts, check them in this process, or remove another "
+        f"process. Do not raise the ceiling. Files that start the most:\n{most}"
+    )
+    assert total == _PROCESS_STARTS, (
+        f"tests now start {total} processes: lower _PROCESS_STARTS to {total} to keep the gain"
+    )
+
+
+def test_the_process_count_follows_helpers_imports_fixtures_and_cases():
+    shared = "import subprocess\ndef run():\n    subprocess.run(['x'])\n"
+    tests = textwrap.dedent(
+        """
+        from tests.shared import run as go
+        import pytest
+
+        def _twice(pytester):
+            go()
+            pytester.runpytest_subprocess()
+
+        @pytest.fixture
+        def server():
+            return subprocess.Popen(["x"])
+
+        @pytest.mark.parametrize("case", [1, 2, 3])
+        def test_cases(case, pytester):
+            _twice(pytester)
+
+        def test_fixture(server): ...
+
+        def test_in_process(pytester):
+            pytester.runpytest()
+        """
+    )
+    assert _process_starts({"tests.shared": shared, "tests.test_x": tests}) == {
+        "tests.shared": 0,
+        "tests.test_x": 7,
+    }
