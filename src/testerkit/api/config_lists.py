@@ -279,7 +279,7 @@ def _step_view(
                     origin=_layer("retry", entry, original),
                 )
             )
-    for setting in ("on_fail", "on_error"):
+    for setting in ("on_fail", "on_error", "timeout_seconds"):
         own = getattr(step, setting, None)
         if own is not None:
             value, origin = own, _layer(setting, entry, original)
@@ -292,7 +292,7 @@ def _step_view(
         settings.append(
             SettingView(
                 name=setting,
-                value=value,
+                value=f"{value:g}" if setting == "timeout_seconds" else value,
                 origin=origin,
             )
         )

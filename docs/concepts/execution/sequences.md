@@ -89,7 +89,7 @@ A sequence runs its steps in file order, in one process (so a run with pytest-xd
 - `skip:` (`true` or a reason) leaves the step out of every run of the sequence. The run records it as skipped, with the reason and the file that set it. A profile can set `skip: false` to run it again. Call steps and prompt steps take `skip:` too, and a skipped call skips every step in it.
 - `requires:` names the earlier steps that must have passed (or ran with no verdict: `PASSED` or `DONE`) in this run. TesterKit skips a step whose requirement failed, errored, was skipped or never ran, before the step's fixtures set up. Requiring a call step means every step of the call must pass. Selecting one step with `-k`, `-m` or a path also runs what it requires; a required call runs whole (see [A test path selects into calls](#a-test-path-selects-into-calls)).
 - `on_fail: stop`, on a step or at the top of the file, ends the run after that step fails (a missed limit or a failed `assert`), once its retries are used up. A swept step stops at its first failing vector, and the run records its remaining vectors with no outcome. It records the steps that had not started with no outcome too ("Never Ran"; see [Outcomes](outcomes.md#work-that-did-not-run)). The default is `continue`.
-- `on_error: stop` does the same when the step errors: an exception other than a failed `assert` or an empty reading. The default is `stop`, because a step that could not reach a verdict leaves the rest of the run on an unknown footing; `on_error: continue` carries on. Existing sequences stop on an error from the version that added it. See [Outcomes](outcomes.md#how-on_fail-and-on_error-change-outcomes).
+- `on_error: stop` does the same when the step errors: an exception other than a failed `assert`, an empty reading, or a [time limit](../../how-to/execution/sequences.md#timeout_seconds-ends-a-step-that-runs-too-long) passed. The default is `stop`, because a step that could not reach a verdict leaves the rest of the run on an unknown footing; `on_error: continue` carries on. Existing sequences stop on an error from the version that added it. See [Outcomes](outcomes.md#how-on_fail-and-on_error-change-outcomes).
 
 An operator Stop at a prompt ends the run whatever these say. A call step's settings are covered [below](#a-call-step-sets-only-what-the-callee-declares).
 
@@ -157,7 +157,7 @@ The callee's own top-level values sit between the test's code and the callee's s
 | `continue` | leaves the calling sequence running. This is the default for `on_fail`; `on_error: continue` on a call step contains an error inside the call. |
 | `stop` | ends the calling sequence, which returns `FAILED` (or `ERRORED`) to its own caller; set `stop` at every level to end the run. This is the default for `on_error`. |
 
-The calling sequence's top-level `on_fail:` and `on_error:` (or the active profile's) set the default of its own steps, call steps included, and do not reach into the callee's own.
+The calling sequence's top-level `on_fail:` and `on_error:` (or the active profile's) set the default of its own steps, call steps included, and do not reach into the callee's own. `timeout_seconds` is not a call step key: it would read as a limit on the whole called sequence, so set it on the steps inside the callee or at its top.
 
 ### A test path selects into calls
 

@@ -19,7 +19,7 @@ _SEQUENCE = """\
 limits:
   v_rail: {low: 3.2, high: 3.4, unit: V}
 marks:
-  - timeout: 600
+  - smoke: null
 steps:
   - name: rail
     description: Rail voltage
@@ -38,7 +38,7 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     (tmp_path / "profiles").mkdir()
     (tmp_path / "profiles" / "prod.yaml").write_text(
         "test_phase: production\nsequence: buck\nsteps:\n  rail:\n    limits:\n"
-        "      v_rail: null\n    marks:\n      - timeout: 60\n"
+        "      v_rail: null\n    marks:\n      - fast: null\n"
     )
     (tmp_path / "profiles" / "ghost.yaml").write_text(
         "sequence: buck\nsteps:\n  ghost: {skip: true}\n"
@@ -238,7 +238,7 @@ def test_an_un_skip_inside_a_skipped_call_shows_why_it_does_not_run(project: Pat
 def test_marks_are_the_effective_marks_each_layer_replacing_whole(client: TestClient) -> None:
     steps = {s["path"]: s for s in client.get("/api/profiles/prod").json()["steps"]}
     # The profile's marks replace the sequence default; the step's own replace it too.
-    assert steps["rail"]["marks"] == ["timeout: 60"]
+    assert steps["rail"]["marks"] == ["fast"]
     assert steps["other"]["marks"] == ["slow"]
 
 
@@ -306,3 +306,23 @@ def test_on_error_shows_with_the_layer_it_comes_from(project: Path) -> None:
         "other": "step",
         "third": "step",
     }
+
+
+def test_timeout_seconds_shows_with_the_layer_it_comes_from(project: Path) -> None:
+    (project / "sequences" / "buck.yaml").write_text(
+        "timeout_seconds: 90\nsteps:\n"
+        "  - {name: rail, test: tests/test_rail.py::test_rail, timeout_seconds: 30}\n"
+        "  - {name: other, test: tests/test_rail.py::test_rail}\n"
+        "  - {name: third, test: tests/test_rail.py::test_rail}\n"
+    )
+    (project / "profiles" / "tuned.yaml").write_text(
+        "sequence: buck\ntimeout_seconds: 10\nsteps:\n  third: {timeout_seconds: 5}\n"
+    )
+
+    detail = profile_detail("tuned")
+
+    assert detail is not None
+    shown = {s.path: {x.name: (x.value, x.origin) for x in s.settings} for s in detail.steps}
+    assert shown["rail"]["timeout_seconds"] == ("30", "step")
+    assert shown["other"]["timeout_seconds"] == ("10", "profile default")
+    assert shown["third"]["timeout_seconds"] == ("5", "profile")

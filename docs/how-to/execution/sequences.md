@@ -64,7 +64,7 @@ A step with none of `test`, `action`, `prompt` and `sequence`, or with more than
 
 Two steps can name the same `test:` under different `name:` values, for example one per rail of a board. Each records as its own step.
 
-The rest of a test step's keys are optional and use the same vocabulary as the [pytest markers](../../reference/pytest/markers.md): `limits` ([Limits](#limits)), `sweeps` ([Sweeps](#sweeps)), `mocks` and `retry` ([Mocks and retries](#mocks-and-retries)), `prompts`, and `characteristics` and `connections` (the part characteristics a step reads and the instrument-to-UUT connections it routes). The step adds `params` ([Params](#params)), `roles` ([Roles](#roles)), `description`, `requires`, `on_fail`, `on_error`, `auto_answers` and `skip` ([Flow control](#flow-control)); `marks` passes extra pytest marks from other plugins to the step ([escape hatches](../../reference/configuration.md#other-pytest-marks)). A call step takes a smaller set of keys; see [Call another sequence](#call-another-sequence). A mistyped key is a load error that names it.
+The rest of a test step's keys are optional and use the same vocabulary as the [pytest markers](../../reference/pytest/markers.md): `limits` ([Limits](#limits)), `sweeps` ([Sweeps](#sweeps)), `mocks` and `retry` ([Mocks and retries](#mocks-and-retries)), `prompts`, and `characteristics` and `connections` (the part characteristics a step reads and the instrument-to-UUT connections it routes). The step adds `params` ([Params](#params)), `roles` ([Roles](#roles)), `description`, `requires`, `on_fail`, `on_error`, `timeout_seconds`, `auto_answers` and `skip` ([Flow control](#flow-control)); `marks` passes extra pytest marks from other plugins to the step ([escape hatches](../../reference/configuration.md#other-pytest-marks)). A call step takes a smaller set of keys; see [Call another sequence](#call-another-sequence). A mistyped key is a load error that names it.
 
 A sequence can carry a `description:` at the top of the file, shown by `testerkit sequence show`. It is not recorded in run data.
 
@@ -347,11 +347,11 @@ With `roles:` at the top, every declared role must be a role of the active stati
     retry: {max_retries: 2, delay: 0.05}
 ```
 
-A step that states `sweeps`, `mocks`, `retry`, `characteristics` or `connections` uses its own value and ignores the test's own marker for that field. A step that does not state the field leaves the test's marker in force. At the top of the file, `mocks`, `retry`, `marks`, `on_fail` and `on_error` ([Flow control](#on_fail-and-on_error-stop-the-run)) act as defaults for the steps, and `limits`, `prompts` and `auto_answers` ([Answer prompts without an operator](#answer-prompts-without-an-operator)) merge by name as described in [Limits](#limits) (`sweeps` there loop the whole sequence; `characteristics` and `connections` are step keys only).
+A step that states `sweeps`, `mocks`, `retry`, `characteristics` or `connections` uses its own value and ignores the test's own marker for that field. A step that does not state the field leaves the test's marker in force. At the top of the file, `mocks`, `retry`, `marks`, `on_fail`, `on_error` and `timeout_seconds` ([Flow control](#on_fail-and-on_error-stop-the-run)) act as defaults for the steps, and `limits`, `prompts` and `auto_answers` ([Answer prompts without an operator](#answer-prompts-without-an-operator)) merge by name as described in [Limits](#limits) (`sweeps` there loop the whole sequence; `characteristics` and `connections` are step keys only).
 
 ## Flow control
 
-By default every step runs, in file order, whatever the steps before it did. `skip:`, `requires:`, `on_fail:` and `on_error:` change that.
+By default every step runs, in file order, whatever the steps before it did. `skip:`, `requires:`, `on_fail:` and `on_error:` change that, and `timeout_seconds:` ends a step that runs too long.
 
 ### `skip:` leaves a step out
 
@@ -394,7 +394,7 @@ A step ends in one of two bad ways, and each has its own setting:
 | Setting | Acts when the step | Default |
 |---|---|---|
 | `on_fail` | **failed**: a measurement missed its limit, or the test raised `AssertionError` (a plain `assert`) | `continue` |
-| `on_error` | **errored**: no verdict was possible. The test raised any other exception, a fixture raised, a reading came back empty (`verify("vout", None, limit=...)`) | `stop` |
+| `on_error` | **errored**: no verdict was possible. The test raised any other exception, a fixture raised, a reading came back empty (`verify("vout", None, limit=...)`), or the step ran out of [time](#timeout_seconds-ends-a-step-that-runs-too-long) | `stop` |
 
 `continue` carries on with the next step. `stop` ends the sequence.
 
@@ -421,6 +421,34 @@ steps:
 Both apply to every kind of step, including prompt steps and call steps. A call step follows its result: a failed call uses `on_fail`, an errored call uses `on_error`. When a step inside a call stops, the stop ends the call, and the call step's own settings decide what the calling sequence does; see [Call another sequence](#call-another-sequence). An operator Stop, cancel or timeout at a prompt ends the run whatever these say, and a step with `retry:` is not retried after it.
 
 Plain `pytest` without a sequence is unchanged: a failed or errored test never stops the session unless you pass `-x`.
+
+### `timeout_seconds:` ends a step that runs too long
+
+```yaml
+# sequences/buck.yaml
+timeout_seconds: 120                    # the default for every test and action step
+
+steps:
+  - name: soak
+    test: tests/test_rail.py::test_soak
+    timeout_seconds: 3600               # this step may run an hour
+  - name: ripple
+    test: tests/test_rail.py::test_ripple
+    on_error: continue                  # carry on when it times out
+```
+
+`timeout_seconds` is a positive number of seconds. Set it on a `test:` or `action:` step, at the top of the file or of a [profile](profiles.md), or in a profile's `steps:` entry. With none set, a step has no limit. A step's own value wins, then the profile's top level, then the sequence's. A call step and a prompt step refuse it: a call would read as a limit on the whole called sequence, so set it on the steps inside the called sequence or at its top, and a prompt has its own `timeout_seconds` inside `prompt:`. `timeout:` and `marks: [{timeout: ...}]` are load errors that name `timeout_seconds`.
+
+Running out of time is an **error**: the step is ERRORED with a message naming the step and the limit (``step 'soak' ran past its limit of 3600 s (`timeout_seconds`)``), and `on_error` decides whether the run goes on. A cleanup step can time out, and the next cleanup step still runs.
+
+The clock covers the body of one attempt at one sweep value:
+
+- It starts when the test body starts. Reserving the step's instruments, fixture setup and fixture teardown are outside it.
+- Each retry and each value of a sweep starts it again.
+- It stops while a prompt waits for a person and resumes with the time it had left.
+- A test that catches the timeout and carries on is stopped again after another full limit and still ends ERRORED. An operator Stop or Ctrl-C ends the step as it always does, and the clock never replaces it.
+
+TesterKit enforces the limit itself, with no plugin to install. On Linux and macOS in the main thread it interrupts the test wherever it is, including inside `time.sleep()` or a blocking read. Elsewhere (Windows, or pytest running in a thread) it raises the exception in the test's thread, which takes effect the next time that thread runs Python code. In both cases a call stuck inside a vendor library that never returns to Python stops only when it returns, and a test that sets its own `SIGALRM` timer replaces TesterKit's.
 
 ### Answer prompts without an operator
 

@@ -282,24 +282,24 @@ def test_retry_rejects_unknown_kwargs(pytester: pytest.Pytester) -> None:
 
 
 def test_step_mark_beats_decorator(pytester: pytest.Pytester) -> None:
-    """A step's ``timeout`` mark is the closest mark; the decorator's loses."""
+    """A step's ``settle`` mark is the closest mark; the decorator's loses."""
     _project(
         pytester,
         """
         import pytest
 
-        @pytest.mark.timeout(5)
+        @pytest.mark.settle(5)
         def test_t(request):
-            assert request.node.get_closest_marker("timeout").args == (60,)
+            assert request.node.get_closest_marker("settle").args == (60,)
         """,
         """
         steps:
           - name: t
             test: test_seq.py::test_t
             marks:
-              - timeout: 60
+              - settle: 60
         """,
-        _INI + "markers =\n    timeout(seconds): per-test timeout\n",
+        _INI + "markers =\n    settle(seconds): settle time\n",
     )
     result = _run(pytester, "--strict-markers")
     result.assert_outcomes(passed=1)

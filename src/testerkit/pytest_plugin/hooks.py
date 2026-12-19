@@ -143,6 +143,7 @@ from testerkit.execution.sequence import (
 )
 from testerkit.execution.site_runner import is_orchestrator_mode, is_worker_mode
 from testerkit.execution.sites import site_label
+from testerkit.execution.step_timeout import step_timeout, stop_step_timeout
 from testerkit.execution.vectors import Vector
 from testerkit.execution.verify import exception_message
 from testerkit.instruments.loader import check_identical_models_are_pinned
@@ -153,7 +154,7 @@ from testerkit.models.names_and_units import (
     reset_project_root,
     set_project_root,
 )
-from testerkit.models.sequence import ActionStep, CallStep, CodeStep, PromptStep
+from testerkit.models.sequence import CODE_STEPS, ActionStep, CallStep, CodeStep, PromptStep
 from testerkit.models.test_config import (
     RetryConfig,
     SweepEntry,
@@ -3498,26 +3499,35 @@ class SequenceStepItem(pytest.Function):
             pytest.skip(reason)
         cleanup = self.config.pluginmanager.get_plugin(CLEANUP_PLUGIN)
         assert isinstance(cleanup, SequenceCleanup)
+        policy = self.stash.get(_STEP_POLICY, None)
+        limit = policy.timeout_seconds if policy is not None else None
         with cleanup.body(self):
-            super().runtest()
+            try:
+                # The clock covers this attempt of the step's body: not the fixtures around it.
+                with step_timeout(limit, _step_key(self)):
+                    super().runtest()
+            finally:
+                stop_step_timeout()
 
 
 class StepPolicy(NamedTuple):
-    """What a step does when it fails or errors."""
+    """What a step does when it fails or errors, and its time limit."""
 
     on_fail: str = "continue"
     on_error: str = "stop"
+    timeout_seconds: float | None = None
 
 
 def _policy_of(levels: tuple[StepLevel, ...], step: Any, profile: Any, sequence: Any) -> StepPolicy:
-    """A step's ``on_fail`` and ``on_error``, in the order of
+    """A step's ``on_fail``, ``on_error`` and ``timeout_seconds``, in the order of
     :func:`~testerkit.execution.sequence.cascade`. A cleanup step never stops anything, whatever
-    the sequence, the run or the profile say."""
+    the sequence, the run or the profile say; only a test or an action step has a time limit."""
     on_fail = cascade("on_fail", step, profile, sequence, "continue")
     on_error = cascade("on_error", step, profile, sequence, "stop")
     if levels[-1].section == "cleanup":
         on_fail = on_error = "continue"
-    return StepPolicy(on_fail, on_error)
+    timeout = cascade("timeout_seconds", step, profile, sequence)
+    return StepPolicy(on_fail, on_error, timeout if isinstance(step, CODE_STEPS) else None)
 
 
 def _item_name(step_name: str, ident: dict[str, Any]) -> str:

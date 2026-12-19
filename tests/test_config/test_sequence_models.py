@@ -150,7 +150,7 @@ class TestStepName:
 
 class TestMarks:
     def test_plugin_marks_pass(self):
-        assert _step(marks=[{"timeout": 600}]).marks == [{"timeout": 600}]
+        assert _step(marks=[{"flaky": 2}]).marks == [{"flaky": 2}]
 
     def test_testerkit_mark_points_to_the_key(self):
         msg = _fail(SequenceStep, STEP | {"marks": [{"testerkit_limits": {}}]})
@@ -324,7 +324,7 @@ class TestFields:
             roles={"dmm": "dmm2"},
             description="text",
             auto_answers={"p": True},
-            marks=[{"timeout": 5}],
+            marks=[{"flaky": 5}],
         )
         assert step.on_fail == "stop"
 

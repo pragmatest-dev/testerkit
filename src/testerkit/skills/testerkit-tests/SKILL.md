@@ -102,9 +102,13 @@ run is ABORTED). For one test or class, a `yield` fixture is the tool, not these
 `requires: [step, ...]` skips a step whose prerequisite did not pass (only PASSED or
 DONE counts as passed); `on_fail: stop` (step or top of file) ends the run after that
 step fails (a missed limit or a failed `assert`), `on_error: stop` (the default) ends it when
-the step errors (any other exception, an empty reading), so a crashing step stops a
+the step errors (any other exception, an empty reading, a timeout), so a crashing step stops a
 sequence unless it says `on_error: continue`; `{output: prompt_step}` in `params:` hands an operator's answer to a test.
-A prompt waits until answered; `timeout_seconds` caps the wait only when you set it.
+A prompt waits until answered; `timeout_seconds` inside `prompt:` caps the wait only when you set it.
+`timeout_seconds: N` on a `test:` or `action:` step (or at the top of a sequence or profile) ends
+a step whose body runs longer than N seconds (not its fixtures, instrument wait or prompts): the
+step is ERRORED, with a message naming the step and the limit, and `on_error` decides. A call step
+and a prompt step refuse it, and `marks: [{timeout: N}]` is refused.
 `pytest --sequence <id> --auto-confirm` runs prompt steps without an operator, using
 each prompt's `auto_answer:` stand-in, and records the run as `test_phase`
 `development`. Pages: `how-to/execution/sequences` (Flow control, Call another

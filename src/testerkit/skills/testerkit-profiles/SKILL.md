@@ -29,7 +29,7 @@ steps:                            # overrides keyed by step path
 ```
 
 Other keys: `params` and `roles` (the sequence's interface; need `sequence`),
-`mock_instruments`, `auto_confirm`, `on_fail` and `on_error`
+`mock_instruments`, `auto_confirm`, `on_fail`, `on_error` and `timeout_seconds`
 (the run's default for a step with none of its own; a step's own value wins). A key that has moved is an error naming its new home; any other unknown key is an error too. A
 profile does not extend another one, select tests (`-k`, `-m` go on the command
 line) or set pytest options (they go in `pytest.ini`): a setting every scenario

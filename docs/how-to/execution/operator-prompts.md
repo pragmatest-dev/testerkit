@@ -92,7 +92,7 @@ steps:
 
 A prompt step takes `name`, `prompt`, `params`, `sweeps`, `requires`, `on_fail`, `on_error`, `description`, `level`, `auto_answer` and `skip` (`true` or a reason). See [Sequences](sequences.md#flow-control) for `requires:` and `on_fail:`.
 
-The prompt takes `message`, `prompt_type`, `choices`, `timeout_seconds`, `unit` and `limit`. A `choice` prompt must list its `choices`, and `unit` must be a known unit symbol.
+The prompt takes `message`, `prompt_type`, `choices`, `timeout_seconds`, `unit` and `limit`. The step itself takes no `timeout_seconds`: the dialog's own is the only limit, and a step's [`timeout_seconds`](sequences.md#timeout_seconds-ends-a-step-that-runs-too-long) clock stops while a prompt waits. A `choice` prompt must list its `choices`, and `unit` must be a known unit symbol.
 
 **Fill the message from params.** A `{name}` in the message fills from the step's own `params:` or sweep values. The filled text is what the operator sees; the run's step row keeps the message as written, and the values are the vector's inputs. A `{name}` that is not a param or sweep key of the step is a load error. Write `{{` and `}}` for literal braces.
 

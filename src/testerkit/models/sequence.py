@@ -7,6 +7,7 @@ limits, params and sweeps, plus sequence-wide defaults. Loaded through
 
 from __future__ import annotations
 
+import math
 import re
 import string
 from typing import Annotated, Any, Literal, Self
@@ -71,6 +72,38 @@ def reject_propagate(data: Any) -> None:
                 "(a stop inside a called sequence ends only that call)"
             ),
         )
+
+
+def reject_timeout_key(data: Any) -> None:
+    """``timeout:`` is not a key anywhere; the step's clock is ``timeout_seconds:``."""
+    if isinstance(data, dict) and "timeout" in data:
+        raise ConfigError(
+            field="timeout",
+            problem="`timeout` is not a key",
+            fix="use `timeout_seconds:` (a positive number of seconds)",
+        )
+
+
+def _check_timeout_seconds(value: Any) -> Any:
+    """``timeout_seconds:`` is a positive number of seconds."""
+    if value is None:
+        return value
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, int | float)
+        or not math.isfinite(value)
+        or value <= 0
+    ):
+        raise ConfigError(
+            field="timeout_seconds",
+            problem=f"`timeout_seconds:` must be a positive number of seconds; got {value!r}",
+            fix="write a number above zero, e.g. `timeout_seconds: 30`",
+        )
+    return value
+
+
+#: A step's time limit in seconds (a positive number).
+TimeoutSeconds = Annotated[float | None, BeforeValidator(_check_timeout_seconds)]
 
 
 def _reject_old_keys(data: Any, replacements: dict[str, str]) -> None:
@@ -150,6 +183,12 @@ def check_marks(marks: Any) -> Any:
             )
         if name == "usefixtures":
             raise ConfigError(field="marks", problem=USEFIXTURES_PROBLEM, fix=USEFIXTURES_FIX)
+        if name == "timeout":
+            raise ConfigError(
+                field="marks",
+                problem="`timeout` cannot go in `marks:`",
+                fix="use `timeout_seconds:` (TesterKit stops the step itself)",
+            )
         if name == "parametrize":
             raise ConfigError(
                 field="marks",
@@ -245,6 +284,7 @@ class _StepFields(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def _check_raw(cls, data: Any) -> Any:
+        reject_timeout_key(data)
         _check_fields(data, old_keys=_STEP_ONLY_OLD_KEYS | _OLD_KEYS, step_level=True)
         return data
 
@@ -272,6 +312,7 @@ class SequenceStep(_StepFields, _TestKey, _Name):
 
     on_fail: Literal["continue", "stop"] | None = None
     on_error: Literal["continue", "stop"] | None = None
+    timeout_seconds: TimeoutSeconds = None
 
 
 class _ActionKey(BaseModel):
@@ -292,6 +333,7 @@ class ActionStep(_StepFields, _ActionKey, _Name):
     )
     on_fail: Literal["continue", "stop"] | None = None
     on_error: Literal["continue", "stop"] | None = None
+    timeout_seconds: TimeoutSeconds = None
 
     @model_validator(mode="before")
     @classmethod
@@ -343,6 +385,19 @@ class CallStep(_SequenceKey, _Name):
     @classmethod
     def _check_raw(cls, data: Any) -> Any:
         reject_propagate(data)
+        reject_timeout_key(data)
+        if isinstance(data, dict) and "timeout_seconds" in data:
+            raise ConfigError(
+                field="timeout_seconds",
+                problem=(
+                    "a call step cannot set `timeout_seconds:`; it would read as a limit on the "
+                    "whole called sequence"
+                ),
+                fix=(
+                    "set `timeout_seconds:` on the steps inside the called sequence, or at "
+                    "the top of it"
+                ),
+            )
         if isinstance(data, dict):
             for key in _CALL_REMOVED_KEYS:
                 if key in data:
@@ -382,6 +437,13 @@ class PromptStep(_Name):
     @model_validator(mode="before")
     @classmethod
     def _check_raw(cls, data: Any) -> Any:
+        reject_timeout_key(data)
+        if isinstance(data, dict) and "timeout_seconds" in data:
+            raise ConfigError(
+                field="timeout_seconds",
+                problem="a prompt step cannot set `timeout_seconds:`; its dialog has its own",
+                fix="set `timeout_seconds:` inside `prompt:`",
+            )
         _check_fields(data, old_keys=_STEP_ONLY_OLD_KEYS | _OLD_KEYS, step_level=True)
         return data
 
@@ -548,6 +610,7 @@ class SequenceConfig(BaseModel):
     auto_answers: dict[str, Any] = Field(default_factory=dict)
     on_fail: Literal["continue", "stop"] | None = None
     on_error: Literal["continue", "stop"] | None = None
+    timeout_seconds: TimeoutSeconds = None
     # Steps before and after ``steps:``. Every cleanup step runs, whatever happened before.
     setup: list[Step] = Field(default_factory=list)
     steps: list[Step] = Field(default_factory=list)
@@ -576,6 +639,7 @@ class SequenceConfig(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def _check_raw(cls, data: Any) -> Any:
+        reject_timeout_key(data)
         _check_fields(data, old_keys=_OLD_KEYS, step_level=False)
         return data
 

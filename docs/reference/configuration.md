@@ -362,7 +362,8 @@ Top-level keys of a sequence file:
 | `retry`, `mocks` | Defaults for every step; a step that states the field replaces the default whole. |
 | `auto_answers` | Stand-in answers for CI, a default for every test step and prompt step; a step's own value wins. A call step cannot set it, and the calling sequence's `auto_answers` do not reach inside the called sequence. A key is a prompt step's name or the name of a prompt a test step asks; a key that names neither is a load error. |
 | `on_fail` | `continue` (default) or `stop`: what a step does when it fails. The default for every step inside it; a step's own value wins. |
-| `on_error` | `stop` (default) or `continue`: what a step does when it errors (an exception other than a failed `assert`, an empty reading). The default for every step inside it; a step's own value wins. |
+| `on_error` | `stop` (default) or `continue`: what a step does when it errors (an exception other than a failed `assert`, an empty reading, a timeout). The default for every step inside it; a step's own value wins. |
+| `timeout_seconds` | A positive number of seconds: the time limit of every test and action step inside it. A step's own value wins. None set: no limit. |
 | `marks` | pytest marks for every step; see [Other pytest marks](#other-pytest-marks). |
 | `setup` | Steps that run before `steps:`. A failed setup step skips the setup steps after it and every step in `steps:`; an errored one follows its `on_error` (default `stop`: the steps are not started). `cleanup:` still runs. |
 | `steps` | The ordered list of steps. |
@@ -379,6 +380,7 @@ Keys of a test step (a step with `test:`):
 | `requires` | Names of earlier steps of this sequence that must have passed (or ended `DONE`, with no verdict), or the step is skipped. A name that is no step, a later step or a cycle is a load error. |
 | `on_fail` | `continue` or `stop`. `stop` ends the run when the step fails after its retries. Unset: the profile's top-level `on_fail`, else the sequence's, else `continue`. |
 | `on_error` | `continue` or `stop`. `stop` ends the run when the step errors after its retries. Unset: the profile's top-level `on_error`, else the sequence's, else `stop`. |
+| `timeout_seconds` | A positive number of seconds. The step ends ERRORED when one attempt at one sweep value of its body runs longer; `on_error` then decides. Unset: the profile's top-level value, else the sequence's, else no limit. See [How-to → `timeout_seconds`](../how-to/execution/sequences.md#timeout_seconds-ends-a-step-that-runs-too-long). |
 | `skip` | `true`, or a reason (`skip: "no load fitted"`): the step is recorded as SKIPPED with the reason `skipped by sequence <id>[: <reason>]`, and no fixture of its own sets up. A profile can override it (`skip: false` runs it). A step that `requires:` a skipped step is skipped too. Call steps and prompt steps take `skip` too; a skipped call skips every step in it. |
 | `auto_answers` | `{prompt name: answer}`: the stand-in answers `--auto-confirm` gives the test's prompts. A value may be `{param: name}`, where `name` is one of the step's own `params:` or sweep keys (pass a sequence param on with `params: {name: {param: name}}`). A name that is no prompt of the step is a load error. |
 | `description` | Free text, shown by `testerkit sequence show`. |
@@ -403,6 +405,7 @@ Keys of a prompt step (a step with `prompt:`):
 | `prompt` | Required. A message string (a confirm prompt) or a [`PromptConfig`](data/models.md#promptconfig): `message`, `prompt_type` (`confirm`, `choice`, `text` or `number`), `choices`, `timeout_seconds`, `unit` and `limit`. A `limit:` judges the answer: a number against `low` / `high`; a text or choice answer with a text `nominal` and `comparator: EQ` (the default) or `NE` (one of `choices`). A confirm prompt takes no `limit:`. |
 | `params`, `sweeps` | Values that fill `{name}` placeholders in the message. A prompt with `sweeps:` asks once per vector. |
 | `requires`, `on_fail`, `on_error`, `description` | As for a test step. |
+| `timeout_seconds` | Not accepted on the step (a load error): the dialog has its own, inside `prompt:`. |
 | `skip` | As for a test step: `true` or a reason; the prompt is not asked and the step is recorded as SKIPPED. |
 | `level` | `run` records the answer on the run instead of the step. |
 | `auto_answer` | The one stand-in answer `--auto-confirm` gives. A number prompt needs a number, a choice prompt one of its `choices`; a value may be `{param: name}`. With the switch on, a prompt step with no stand-in is a load error (a confirm needs none). |
@@ -418,6 +421,7 @@ Keys of a call step (a step with `sequence:`):
 | `params`, `sweeps` | Must name params the callee declares. A call's `params:` are recorded as inputs on the call's group row. |
 | `roles` | `{callee_role: caller_role}`. When the callee lists `roles:`, the key must be one of them; when the calling sequence lists `roles:`, the value must be one of them. |
 | `on_fail`, `on_error` | `continue` or `stop`, like any step. They act on the call's result: a call that ended failed uses `on_fail` (default `continue`), one that ended errored uses `on_error` (default `stop`); `stop` ends the calling sequence. Inside the call only the callee's own steps and its top-level values decide; a `stop` there ends the call, which returns failed or errored. The calling sequence's top-level values are the defaults of its own steps, call steps included, and never reach inside the callee. `propagate` is a load error. |
+| `timeout_seconds` | Not accepted (a load error): it would read as a limit on the whole called sequence. Set it on the steps inside the callee or at its top. |
 
 Any other key (`limits`, `retry`, `prompts`, `mocks`, `characteristics`, `connections`, `marks`, `auto_answers`) is a load error: "a call step cannot set `<key>:`". The called sequence sets its own, and the call passes values through its `params:`. How a call combines its fields with the callee's is in [How-to → Sequences](../how-to/execution/sequences.md#call-another-sequence).
 
@@ -447,26 +451,27 @@ CLI flags compose with these layers rather than overriding them wholesale. For e
 
 ### Other pytest marks
 
-`marks:` on a step or at the top of the sequence attaches pytest marks that have no key of their own, such as `timeout` from `pytest-timeout`. It is a list of single-key mappings; the key is the mark name and the value is its argument.
+`marks:` on a step or at the top of the sequence attaches pytest marks that have no key of their own, such as `flaky` from `pytest-rerunfailures`. It is a list of single-key mappings; the key is the mark name and the value is its argument.
 
 ```yaml
 # sequences/buck.yaml
 marks:
-  - timeout: 600            # every step
+  - flaky: {reruns: 2}      # every step
 
 steps:
   - name: soak
     test: tests/test_rail.py::test_soak
     marks:
-      - timeout: 3600       # replaces the sequence's marks for this step
+      - flaky: {reruns: 5}  # replaces the sequence's marks for this step
 ```
 
-A step that states `marks:` replaces the sequence's `marks:` whole. Four entries are load errors:
+A step that states `marks:` replaces the sequence's `marks:` whole. Five entries are load errors:
 
 | Entry | Error points to |
 |---|---|
 | `testerkit_<name>` (any TesterKit mark) | the real key: `<name>:` |
 | `skip` | `skip:` |
+| `timeout` | `timeout_seconds:` |
 | `parametrize` | `sweeps:` |
 | `usefixtures` | put `@pytest.mark.usefixtures(...)` on the test, or use an autouse fixture in `conftest.py` |
 
@@ -491,6 +496,7 @@ mock_instruments: false                # mocks on or off for this profile
 auto_confirm: false                    # answer prompts with their stand-ins
 on_fail: stop                          # default for a step with no on_fail of its own
 on_error: continue                     # likewise for on_error
+timeout_seconds: 300                   # likewise for a test or action step's time limit
 steps:                                 # overrides keyed by step path
   rail:
     limits:

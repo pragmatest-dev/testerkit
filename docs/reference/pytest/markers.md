@@ -365,10 +365,10 @@ CLI flags (`-k`, `-m`, `--mock-instruments`, etc.) compose with these rules rath
 
 ## Config marks vs inline decorators
 
-A [profile](../../how-to/execution/profiles.md) can attach ecosystem marks (`flaky`, `skip`, `timeout`, ...) under a step's `marks:`, in a sequence or in a profile's `steps:`. For a sequence step, see [Escape hatches](../configuration.md#other-pytest-marks). Those marks are placed ahead of the inline decorators on the test, so for a single-valued mark the config value is the closest mark and wins:
+A [profile](../../how-to/execution/profiles.md) can attach ecosystem marks (`flaky`, `xdist_group`, ...) under a step's `marks:`, in a sequence or in a profile's `steps:`. For a sequence step, see [Escape hatches](../configuration.md#other-pytest-marks). Those marks are placed ahead of the inline decorators on the test, so for a single-valued mark the config value is the closest mark and wins:
 
 ```python
-@pytest.mark.timeout(5)
+@pytest.mark.flaky(reruns=2)
 def test_slow(dmm): ...
 ```
 
@@ -377,10 +377,10 @@ def test_slow(dmm): ...
 steps:
   test_slow:
     marks:
-      - timeout: 60
+      - flaky: {reruns: 5}
 ```
 
-`item.get_closest_marker("timeout").args` is `(60,)`. A `usefixtures` entry in config marks is a load error, because pytest fixes a test's fixtures before config marks apply: put `@pytest.mark.usefixtures(...)` on the test, or use an autouse fixture in conftest.py.
+`item.get_closest_marker("flaky").kwargs` is `{"reruns": 5}`. A `timeout` entry in config marks is a load error that names `timeout_seconds:`: a sequence or profile limits a step's time with that key. A `usefixtures` entry in config marks is a load error, because pytest fixes a test's fixtures before config marks apply: put `@pytest.mark.usefixtures(...)` on the test, or use an autouse fixture in conftest.py.
 
 The `testerkit_*` markers above are not part of the closest-mark rule; their order is the resolution order in [Where markers live](#where-markers-live).
 

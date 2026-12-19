@@ -1,0 +1,231 @@
+"""``timeout_seconds`` on a sequence's steps: running out of time is an error (Y218 (192)).
+
+The clock covers one attempt at one sweep value of a test or action step's body: not the wait
+for instruments, fixture setup or teardown, or a person at a prompt.
+"""
+
+from __future__ import annotations
+
+import textwrap
+
+import pytest
+
+from tests.test_execution.test_sequence_on_fail import CONFTEST, outcomes, run_all_steps
+from tests.test_execution.test_sequence_run import DEFAULTS, write_default_profile, write_project
+
+pytest_plugins = ["pytester"]
+
+TESTS = textwrap.dedent(
+    """
+    import time
+    import pytest
+
+    @pytest.fixture
+    def slow_fixture():
+        time.sleep(1.5)
+        yield
+        time.sleep(1.5)
+
+    def test_ok(context, verify):
+        verify("v_rail", 3.3)
+
+    def test_hangs(context):
+        time.sleep(60)
+
+    def test_hangs_and_catches(context):
+        try:
+            time.sleep(60)
+        except BaseException:
+            pass
+
+    def test_quick_with_slow_fixture(context, slow_fixture, verify):
+        verify("v_rail", 3.3)
+
+    def test_half_a_second_then_misses(context, verify):
+        time.sleep(0.7)
+        verify("v_rail", 9.9)
+
+    def test_vec(context, verify, vin=5.0):
+        time.sleep(0.7)
+        verify("v_rail", 3.3)
+
+    def test_interrupted(context):
+        raise KeyboardInterrupt
+    """
+)
+
+
+def write(pytester: pytest.Pytester, steps: str, *, top: str = "") -> None:
+    write_project(pytester, f"{DEFAULTS}{top}\nsteps:\n{steps}", test_src=TESTS)
+    (pytester.path / "conftest.py").write_text(CONFTEST)
+
+
+def run(pytester: pytest.Pytester, *args: str, want: int):
+    return run_all_steps(pytester, "--sequence", "buck", *args, want=want)
+
+
+def test_a_step_that_runs_out_of_time_is_errored_naming_the_step_and_the_limit(
+    pytester: pytest.Pytester,
+) -> None:
+    write(
+        pytester,
+        """
+  - {name: a, test: "tests/test_rail.py::test_hangs", timeout_seconds: 1}
+  - {name: b, test: "tests/test_rail.py::test_ok"}
+""",
+    )
+    _, run_row, rows = run(pytester, want=2)
+    # An error, so ``on_error`` (default stop) decides: the next step never starts.
+    assert outcomes(rows) == {"a": "errored", "b": None}
+    message = next(r.message for r in rows if r.step_name == "a")
+    assert message is not None and "'a'" in message and "1 s" in message
+    assert "timeout_seconds" in message
+    assert (next(r.duration_s for r in rows if r.step_name == "a") or 0) < 20
+    assert run_row.message == "run stopped after `a` errored (on_error: stop)"
+
+
+def test_on_error_continue_carries_on_after_a_timeout(pytester: pytest.Pytester) -> None:
+    write(
+        pytester,
+        """
+  - {name: a, test: "tests/test_rail.py::test_hangs", timeout_seconds: 1, on_error: continue}
+  - {name: b, test: "tests/test_rail.py::test_ok"}
+""",
+    )
+    _, _, rows = run(pytester, want=2)
+    assert outcomes(rows) == {"a": "errored", "b": "passed"}
+
+
+def test_an_action_step_takes_it_too(pytester: pytest.Pytester) -> None:
+    write(
+        pytester,
+        """
+  - {name: a, action: "tests/test_rail.py::test_hangs", timeout_seconds: 1, on_error: continue}
+""",
+    )
+    _, _, rows = run(pytester, want=1)
+    assert outcomes(rows) == {"a": "errored"}
+
+
+def test_a_test_that_catches_the_timeout_still_errors(pytester: pytest.Pytester) -> None:
+    write(
+        pytester,
+        """
+  - {name: a, test: "tests/test_rail.py::test_hangs_and_catches", timeout_seconds: 1}
+""",
+    )
+    _, _, rows = run(pytester, want=1)
+    assert outcomes(rows) == {"a": "errored"}
+
+
+def test_the_clock_does_not_count_fixture_setup_or_teardown(pytester: pytest.Pytester) -> None:
+    write(
+        pytester,
+        """
+  - {name: a, test: "tests/test_rail.py::test_quick_with_slow_fixture", timeout_seconds: 1}
+""",
+    )
+    result, _, rows = run(pytester, want=1)
+    assert outcomes(rows) == {"a": "passed"}
+    result.assert_outcomes(passed=1)
+
+
+def test_the_clock_is_one_attempt_so_each_retry_starts_it_again(
+    pytester: pytest.Pytester,
+) -> None:
+    write(
+        pytester,
+        """
+  - name: a
+    test: tests/test_rail.py::test_half_a_second_then_misses
+    timeout_seconds: 1
+    retry: {max_retries: 2}
+""",
+    )
+    _, _, rows = run(pytester, want=1)
+    # Three attempts of 0.7 s each: over the limit together, inside it one by one.
+    assert outcomes(rows) == {"a": "failed"}
+
+
+def test_the_clock_is_one_sweep_value_so_each_vector_starts_it_again(
+    pytester: pytest.Pytester,
+) -> None:
+    write(
+        pytester,
+        """
+  - name: a
+    test: tests/test_rail.py::test_vec
+    timeout_seconds: 1
+    sweeps:
+      - vin: [1, 2, 3]
+""",
+    )
+    result, _, rows = run(pytester, want=1)
+    assert outcomes(rows) == {"a": "passed"}
+    result.assert_outcomes(passed=3)
+
+
+def test_a_cleanup_step_can_time_out_and_the_next_one_still_runs(
+    pytester: pytest.Pytester,
+) -> None:
+    write_project(
+        pytester,
+        f"""{DEFAULTS}
+steps:
+  - {{name: a, test: "tests/test_rail.py::test_ok"}}
+cleanup:
+  - {{name: off1, test: "tests/test_rail.py::test_hangs", timeout_seconds: 1}}
+  - {{name: off2, test: "tests/test_rail.py::test_ok"}}
+""",
+        test_src=TESTS,
+    )
+    _, _, rows = run(pytester, want=3)
+    assert outcomes(rows) == {"a": "passed", "off1": "errored", "off2": "passed"}
+
+
+def test_the_sequence_default_applies_and_a_step_overrides_it(pytester: pytest.Pytester) -> None:
+    write(
+        pytester,
+        """
+  - {name: a, test: "tests/test_rail.py::test_vec", on_error: continue}
+  - {name: b, test: "tests/test_rail.py::test_vec", timeout_seconds: 30}
+""",
+        top="\ntimeout_seconds: 0.3",
+    )
+    _, _, rows = run(pytester, want=2)
+    assert outcomes(rows) == {"a": "errored", "b": "passed"}
+
+
+def test_a_profile_default_replaces_the_sequence_default_and_a_profile_entry_the_step(
+    pytester: pytest.Pytester,
+) -> None:
+    write(
+        pytester,
+        """
+  - {name: a, test: "tests/test_rail.py::test_vec", on_error: continue}
+  - {name: b, test: "tests/test_rail.py::test_vec", timeout_seconds: 0.3, on_error: continue}
+  - {name: c, test: "tests/test_rail.py::test_vec", timeout_seconds: 0.3, on_error: continue}
+""",
+        top="\ntimeout_seconds: 0.3",
+    )
+    write_default_profile(
+        pytester, "sequence: buck\ntimeout_seconds: 30\nsteps:\n  c: {timeout_seconds: 30}\n"
+    )
+    _, _, rows = run(pytester, want=3)
+    # a: the profile's 30 replaces the sequence's 0.3; b: its own 0.3 beats the profile's;
+    # c: the profile's entry replaces its own.
+    assert outcomes(rows) == {"a": "passed", "b": "errored", "c": "passed"}
+
+
+def test_a_stop_in_the_body_is_not_swallowed_by_the_clock(pytester: pytest.Pytester) -> None:
+    write(
+        pytester,
+        """
+  - {name: a, test: "tests/test_rail.py::test_interrupted", timeout_seconds: 30}
+  - {name: b, test: "tests/test_rail.py::test_ok"}
+""",
+    )
+    _, run_row, rows = run(pytester, want=2)
+    assert outcomes(rows)["a"] == "terminated"
+    assert outcomes(rows)["b"] is None
+    assert run_row.outcome == "terminated"

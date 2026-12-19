@@ -46,6 +46,7 @@ So:
 - Test body exits cleanly **without** verdict intent → **DONE**.
 - Test body raises `AssertionError` → **FAILED**.
 - Test body raises anything else → **ERRORED**.
+- Test body runs past its `timeout_seconds` → **ERRORED**, with a message naming the step and the limit.
 - A reading that comes back empty (`verify("vout", None, limit=...)`) → **ERRORED**: there is no value to judge.
 - Test body raises `pytest.skip.Exception` → **SKIPPED**.
 
@@ -143,7 +144,7 @@ A swept step records one step row and one vector row per variant. The step's out
 
 ## How `on_fail:` and `on_error:` change outcomes
 
-Neither setting changes an outcome. They decide what happens to the steps that come next. `on_fail` acts on a step that ended FAILED (a measurement missed its limit, or a plain `assert` failed); `on_error` acts on a step that ended ERRORED (any other exception, an empty reading, a fixture error).
+Neither setting changes an outcome. They decide what happens to the steps that come next. `on_fail` acts on a step that ended FAILED (a measurement missed its limit, or a plain `assert` failed); `on_error` acts on a step that ended ERRORED (any other exception, an empty reading, a fixture error, a timeout).
 
 | Setting | A step that failed (`on_fail`) or errored (`on_error`)... |
 |---|---|

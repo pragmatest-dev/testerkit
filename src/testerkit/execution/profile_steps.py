@@ -74,7 +74,7 @@ _TEST_FIELDS = frozenset(
     {
         "limits", "params", "sweeps", "mocks", "retry", "prompts", "characteristics",
         "connections", "requires", "roles", "description", "auto_answers", "marks",
-        "on_fail", "on_error", "skip",
+        "on_fail", "on_error", "timeout_seconds", "skip",
     }
 )  # fmt: skip
 # An action states no limits of its own.
@@ -501,7 +501,7 @@ def check_discovered_steps(name: str, profile: ProfileConfig) -> None:
                 key,
                 f"`steps.{key}` names a discovered test, which has no `{field}:`",
                 f"allowed here: {', '.join(sorted(_DISCOVERED_FIELDS))}; "
-                "`params`, `requires`, `roles`, `on_fail`, `on_error` and "
+                "`params`, `requires`, `roles`, `on_fail`, `on_error`, `timeout_seconds` and "
                 "prompt steps need a sequence",
                 field=f"steps.{key}.{field}",
             )
