@@ -42,6 +42,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Fixed
 
+- `retry:` in a sequence or profile now beats `@pytest.mark.flaky` in the test's code (before, the code's mark won).
 - `testerkit profile show --json` (and the HTTP and MCP profile views) no longer fails on a valid profile that removes a limit, or answers a prompt, only the test's code defines.
 - A param, sweep or role a profile writes for a call step that the called sequence does not declare is now the same load error the call step gives (before, the run and `testerkit validate` passed it).
 - A step that mocks an instrument method (`mocks:` or `testerkit_mocks`) no longer leaves the method empty for the steps after it: a stand-in gets back the `mock_config` value it held before the step, also after a retry or a sweep.

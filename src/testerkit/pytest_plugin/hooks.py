@@ -1678,7 +1678,10 @@ def _translate_retry_markers(items: list[pytest.Item]) -> None:
             retry_config = RetryConfig.model_validate(dict(marker.kwargs))
         except ValueError as exc:
             raise pytest.UsageError(f"{item.nodeid}: invalid testerkit_retry — {exc}") from exc
-        item.add_marker(pytest.mark.flaky(**retry_config_to_flaky_kwargs(retry_config)))
+        # Prepended: the closest mark wins, so the file's retry beats a ``flaky`` in code (Y131).
+        item.add_marker(
+            pytest.mark.flaky(**retry_config_to_flaky_kwargs(retry_config)), append=False
+        )
 
 
 def _warn_method_mocks_in_non_dev_phase(items: list[pytest.Item], config: pytest.Config) -> None:
