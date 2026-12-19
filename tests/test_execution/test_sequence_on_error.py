@@ -476,3 +476,40 @@ class TestACallsCleanup:
         _, _, rows = run(pytester, want=3)
         assert by_path(rows)["kid/power_off"] == "passed"
         assert by_path(rows)["after"] == "passed"
+
+
+@pytest.mark.parametrize("test", ["test_xfail_mark", "test_xfail_missed_limit", "test_xfail_call"])
+def test_an_expected_failure_in_a_call_does_not_stop_the_caller(
+    pytester: pytest.Pytester, test: str
+) -> None:
+    write(
+        pytester,
+        "  - {name: kid, sequence: child, on_fail: stop, on_error: stop}\n"
+        "  - {name: after, test: tests/test_rail.py::test_ok}\n",
+    )
+    (pytester.path / "sequences" / "child.yaml").write_text(
+        DEFAULTS + f'steps:\n  - {{name: x, test: "tests/test_rail.py::{test}"}}\n'
+    )
+    _, run_row, rows = run(pytester, want=3)
+    # The step keeps what it recorded; the caller does not stop for it.
+    assert by_path(rows)["kid/x"] in {"errored", "failed"}
+    assert "stopped" not in (run_row.message or "")
+    assert by_path(rows)["after"] == "passed"
+
+
+def test_a_step_that_requires_a_call_with_an_expected_failure_runs(
+    pytester: pytest.Pytester,
+) -> None:
+    write(
+        pytester,
+        "  - {name: kid, sequence: child}\n"
+        "  - {name: after, test: tests/test_rail.py::test_ok, requires: [kid]}\n",
+    )
+    (pytester.path / "sequences" / "child.yaml").write_text(
+        DEFAULTS
+        + "steps:\n"
+        + '  - {name: x, test: "tests/test_rail.py::test_xfail_mark"}\n'
+        + '  - {name: y, test: "tests/test_rail.py::test_ok"}\n'
+    )
+    _, _, rows = run(pytester, want=4)
+    assert by_path(rows)["after"] == "passed"

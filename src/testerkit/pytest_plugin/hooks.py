@@ -4722,11 +4722,15 @@ class _SequenceStepGate:
         self._closed: set[tuple[_Group, tuple[int, ...]]] = set()
         # The steps whose last attempt was an expected failure (``xfail``): not a failure here.
         self._xfailed: set[str] = set()
+        # The recorded steps of those: still ERRORED or FAILED as recorded, but a call that ran
+        # them does not count as errored or failed for its caller on their account.
+        self._expected_failures: list[Any] = []
 
     def _steps_of(self, name: str, scope: tuple[int, ...]) -> list[Any]:
         """The recorded steps a requirement *name* stands for, in the groups' iteration *scope*.
 
-        A step; or a call, which stands for every step it ran, in every row of its sweeps.
+        A step; or a call, which stands for every step it ran, in every row of its sweeps,
+        except the ones that failed as expected (``xfail``).
         """
         exact = self._ran.get((name, scope), [])
         under = [
@@ -4734,6 +4738,7 @@ class _SequenceStepGate:
             for (key, instance), steps in self._ran.items()
             if key.startswith(f"{name}/") and instance[: len(scope)] == scope
             for step in steps
+            if not any(step is expected for expected in self._expected_failures)
         ]
         return [*exact, *under]
 
@@ -4898,6 +4903,8 @@ class _SequenceStepGate:
             policy = item.stash[_STEP_POLICY]
             if (policy.on_fail if failure == "failed" else policy.on_error) == "stop":
                 self._stop(item, failure)
+        if step is not None and item.nodeid in self._xfailed:
+            self._expected_failures.append(step)
         if step is not None:
             ran = self._ran.setdefault((_step_key(item), item.stash[_STEP_INSTANCE]), [])
             if not any(step is seen for seen in ran):
