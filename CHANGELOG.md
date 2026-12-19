@@ -49,6 +49,18 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Fixed
 
+- Sequences run on pytest 9.1 and 9.2. pytest now collects the test files a sequence's steps
+  name, and each step runs under the module (and class) pytest collected, so fixtures in a
+  `conftest.py` of any folder, in the module and in the class reach the step the way they do in
+  a plain run. Before, a step whose fixture came from a subfolder `conftest.py` stopped on
+  pytest 9.1 and later with "argument ... is not a fixture and gets no value", and on 9.2 a swept
+  step printed an extra line per vector and the progress percentage did not advance. Step names
+  and ids (`sequences/x.yaml::step[k=v]`), run order, `-k` and recorded data are unchanged. A
+  step's `roles:` re-point uses pytest's `register_fixture` on 9.1 and later.
+- A prompt at the terminal no longer drives pytest's private capture manager: it puts the
+  process's own stdin, stdout and stderr back for its duration. A test file that fails to
+  import is reported under its own path in a sequence run (before, under the sequence file).
+
 - TesterKit can be imported with `filelock` 4.5 and newer. A fresh install of 0.7.0 picks that
   version up and fails on `import testerkit`, the `testerkit` command and `pytest`, because it used
   a private `filelock` module that no longer exists.

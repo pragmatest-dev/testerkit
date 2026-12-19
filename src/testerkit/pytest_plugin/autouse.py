@@ -45,6 +45,7 @@ from testerkit.pytest_plugin.helpers import (
     item_vector_params,
     resolve_answers,
     safe_get_session_fixture,
+    state_node,
 )
 from testerkit.pytest_plugin.markers import (
     extract_characteristic_marker_ids,
@@ -172,7 +173,7 @@ def _testerkit_push_params(request: pytest.FixtureRequest) -> Iterator[None]:
     # stamp TestVector.params without going through the harness.
     set_active_vector_params(dict(ctx.params))
 
-    parent = request.node.parent
+    parent = state_node(request.node)
     if parent is not None:
         prev_map = parent.stash.setdefault(_PREV_STASH_KEY, {})
         key = request.node.originalname

@@ -1,20 +1,13 @@
-"""Pins the pytest internals TesterKit uses (``pytest_plugin/pytest_internals.py``).
+"""Pins the one pytest internal TesterKit reads (``pytest_plugin/pytest_internals.py``).
 
-If a pytest upgrade changes one of them, these fail and that module is the one place to fix.
+If a pytest upgrade changes it, these fail and that module is the one place to fix.
 """
 
 from __future__ import annotations
 
-import textwrap
-
 import pytest
 
-from testerkit.pytest_plugin.pytest_internals import (
-    blank_name,
-    fixture_is_defined,
-    fixture_requesters,
-    fixture_wanted,
-)
+from testerkit.pytest_plugin.pytest_internals import fixture_is_defined, wider_requesters
 
 pytest_plugins = ["pytester"]
 
@@ -40,47 +33,6 @@ def test_fixture_is_defined_sees_conftest_and_builtin_fixtures(pytester: pytest.
     assert not fixture_is_defined(item, "no_such_fixture")
 
 
-def test_load_conftests_imports_the_chain_down_to_a_folder(pytester: pytest.Pytester) -> None:
-    pytester.makeini(INI)
-    pytester.makepyfile(
-        **{
-            "deep/conftest": "MARK = 'deep'\n",
-            "deep/inner/conftest": "MARK = 'inner'\n",
-        }
-    )
-    pytester.makeconftest(
-        textwrap.dedent(
-            """
-            from pathlib import Path
-
-            from testerkit.pytest_plugin.pytest_internals import load_conftests
-
-            def pytest_sessionstart(session):
-                load_conftests(session.config, Path("deep/inner").resolve())
-                marks = sorted(
-                    p.MARK for p in session.config.pluginmanager.get_plugins()
-                    if hasattr(p, "MARK")
-                )
-                print("LOADED", marks)
-            """
-        )
-    )
-    result = pytester.runpytest_subprocess("-s", "--collect-only", "-p", "no:testerkit")
-    assert "LOADED ['deep', 'inner']" in "\n".join(result.outlines)
-
-
-def test_blank_name_keeps_the_node_id(pytester: pytest.Pytester) -> None:
-    pytester.makeini(INI)
-    item = pytester.getitem("def test_x(): pass", "test_x")
-    module = item.parent
-    assert isinstance(module, pytest.Module)
-    before = module.nodeid
-    blank_name(module)
-    assert module.name == ""
-    assert module.nodeid == before
-    assert "test_x" in item.keywords
-
-
 FIXTURES = """
 import pytest
 
@@ -98,49 +50,14 @@ def rig(who):
 """
 
 
-def test_fixture_wanted_follows_the_closure(pytester: pytest.Pytester) -> None:
-    pytester.makeini(INI)
-    pytester.makeconftest(FIXTURES)
-    item = pytester.getitem("def test_x(helper): pass", "test_x")
-    assert fixture_wanted(item, "who")
-    assert fixture_wanted(item, "helper")
-    assert not fixture_wanted(item, "rig")
-
-
-def test_fixture_requesters_lists_the_wider_scoped_fixtures(pytester: pytest.Pytester) -> None:
+def test_wider_requesters_lists_the_fixtures_that_outlive_a_test(
+    pytester: pytest.Pytester,
+) -> None:
     pytester.makeini(INI)
     pytester.makeconftest(FIXTURES)
     item = pytester.getitem("def test_x(helper, rig): pass", "test_x")
-    assert fixture_requesters(item, "who") == ["rig"]
-
-
-def test_override_fixture_changes_one_item_only(pytester: pytest.Pytester) -> None:
-    pytester.makeini(INI)
-    pytester.makeconftest(
-        FIXTURES
-        + textwrap.dedent(
-            """
-            from testerkit.pytest_plugin.pytest_internals import override_fixture
-
-            def pytest_collection_modifyitems(items):
-                for item in items:
-                    if item.name == "test_over":
-                        override_fixture(item, "who", lambda: "item")
-            """
-        )
-    )
-    pytester.makepyfile(
-        """
-        def test_over(who, helper):
-            assert who == "item"
-            assert helper == "item"
-
-        def test_other(who, helper):
-            assert who == "session"
-            assert helper == "session"
-        """
-    )
-    pytester.runpytest("-p", "no:testerkit").assert_outcomes(passed=2)
+    assert isinstance(item, pytest.Function)
+    assert wider_requesters(item, "who") == ["rig"]
 
 
 def test_session_opens_before_identity_is_resolved(monkeypatch: pytest.MonkeyPatch) -> None:

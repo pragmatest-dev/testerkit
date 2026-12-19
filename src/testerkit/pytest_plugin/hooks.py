@@ -17,11 +17,13 @@ import importlib
 import importlib.util
 import inspect
 import os
+import sys
 import textwrap
+import threading
 import warnings
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping
-from contextlib import AbstractContextManager, contextmanager
+from contextlib import AbstractContextManager, contextmanager, suppress
 from contextvars import Token
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
@@ -228,14 +230,7 @@ from testerkit.pytest_plugin.markers import (
     enforce_no_inline_stacking,
     mock_entries,
 )
-from testerkit.pytest_plugin.pytest_internals import (
-    blank_name,
-    fixture_is_defined,
-    fixture_requesters,
-    fixture_wanted,
-    load_conftests,
-    override_fixture,
-)
+from testerkit.pytest_plugin.pytest_internals import fixture_is_defined, wider_requesters
 from testerkit.pytest_plugin.retry import retry_config_to_flaky_kwargs
 from testerkit.pytest_plugin.run_instruments import RunRoles, connect_before_step_one, item_roles
 from testerkit.pytest_plugin.step_code import code_layers, entries_from_marks, marks_of
@@ -389,25 +384,82 @@ _PROJECT_ROOT_TOKEN = pytest.StashKey[Token[Path | None]]()
 
 _AGENT_ANSWERS_TOKEN = pytest.StashKey[Token[Callable[[], bool] | None]]()
 _TERMINAL_SCOPE_KEY = pytest.StashKey[Callable[[], AbstractContextManager[None]]]()
+_TERMINAL_KEY = pytest.StashKey["_Terminal"]()
 
 
-def _terminal_scope_for(config: pytest.Config) -> Callable[[], AbstractContextManager[None]]:
-    """Around a prompt at the terminal: hand the terminal back from pytest's output capture
-    (the way pytest's own ``pdb`` does), so the question shows and the keyboard is read."""
+class _Terminal:
+    """The process's stdin, stdout and stderr as they were before pytest redirected them."""
+
+    def __init__(self) -> None:
+        self.descriptors = tuple(_duplicate(descriptor) for descriptor in range(3))
+        self.streams = (sys.stdin, sys.stdout, sys.stderr)
+        self._lock = threading.Lock()
+        self._users = 0
+        self._captured_descriptors: tuple[int | None, ...] = ()
+        self._captured_streams: tuple[Any, Any, Any] = self.streams
+
+    def close(self) -> None:
+        for descriptor in self.descriptors:
+            if descriptor is not None:
+                os.close(descriptor)
+        self.descriptors = (None, None, None)
 
     @contextmanager
-    def scope() -> Iterator[None]:
-        capture: Any = config.pluginmanager.getplugin("capturemanager")
-        if capture is None:
-            yield
-            return
-        capture.suspend(in_=True)
+    def scope(self) -> Iterator[None]:
+        """Around a prompt at the terminal: put the kept stdin, stdout and stderr back in
+        place of pytest's output capture, so the question shows and the keyboard is read;
+        capture continues after. Nested and concurrent uses share one hand-over."""
+        with self._lock:
+            self._users += 1
+            if self._users == 1:
+                self._hand_over()
         try:
             yield
         finally:
-            capture.resume()
+            with self._lock:
+                self._users -= 1
+                if self._users == 0:
+                    self._take_back()
 
-    return scope
+    def _hand_over(self) -> None:
+        _flush(sys.stdout, sys.stderr)
+        self._captured_streams = (sys.stdin, sys.stdout, sys.stderr)
+        self._captured_descriptors = tuple(
+            None if kept is None else _duplicate(descriptor)
+            for descriptor, kept in enumerate(self.descriptors)
+        )
+        for descriptor, kept in enumerate(self.descriptors):
+            if kept is not None and self._captured_descriptors[descriptor] is not None:
+                os.dup2(kept, descriptor)
+        sys.stdin, sys.stdout, sys.stderr = self.streams
+
+    def _take_back(self) -> None:
+        _flush(sys.stdout, sys.stderr)
+        sys.stdin, sys.stdout, sys.stderr = self._captured_streams
+        for descriptor, captured in enumerate(self._captured_descriptors):
+            if captured is not None:
+                os.dup2(captured, descriptor)
+                os.close(captured)
+        self._captured_descriptors = ()
+
+
+def _duplicate(descriptor: int) -> int | None:
+    try:
+        return os.dup(descriptor)
+    except OSError:  # the stream is closed
+        return None
+
+
+def _flush(*streams: Any) -> None:
+    for stream in streams:
+        with suppress(AttributeError, OSError, ValueError):
+            stream.flush()
+
+
+# A plugin gets its options before pytest starts capturing output, so that is where the
+# terminal is kept; the run that configures next takes it (an in-process pytest run inside a
+# test keeps what the outer run's capture gave it).
+_kept_terminals: list[_Terminal] = []
 
 
 def pytest_unconfigure(config):
@@ -416,6 +468,10 @@ def pytest_unconfigure(config):
     if previous_terminal_scope is not None:
         set_terminal_scope(previous_terminal_scope)
         del config.stash[_TERMINAL_SCOPE_KEY]
+    terminal = config.stash.get(_TERMINAL_KEY, None)
+    if terminal is not None:
+        terminal.close()
+        del config.stash[_TERMINAL_KEY]
     agent_token = config.stash.get(_AGENT_ANSWERS_TOKEN, None)
     if agent_token is not None:
         reset_agent_answers_allowed(agent_token)
@@ -454,7 +510,10 @@ def pytest_configure(config):
     config.stash[_AGENT_ANSWERS_TOKEN] = set_agent_answers_allowed(
         lambda: _agent_answers_allowed(config)
     )
-    config.stash[_TERMINAL_SCOPE_KEY] = set_terminal_scope(_terminal_scope_for(config))
+    if _kept_terminals:
+        # Without one (the plugin was loaded after capture began) prompts stay as they are.
+        terminal = config.stash[_TERMINAL_KEY] = _kept_terminals.pop()
+        config.stash[_TERMINAL_SCOPE_KEY] = set_terminal_scope(terminal.scope)
     if config.getoption("--part"):
         raise pytest.UsageError("--part is now --uut-part-number (the run column name)")
     if config.getoption("auto_confirm", default=False):
@@ -2014,6 +2073,7 @@ def pytest_addoption(parser):
     """Add TesterKit command-line options."""
     with _config_errors_as_usage():
         project = load_project_defaults()
+    _kept_terminals.append(_Terminal())
     group = parser.getgroup("testerkit")
     group.addoption("--uut-serial", default="UUT001", help="UUT serial number")
     group.addoption(
@@ -3281,18 +3341,31 @@ class SequenceStepItem(pytest.Function):
 
     Two steps that run the same test are two items, so they record as two steps.
 
-    A step whose test sits in a file is a child of that file's module node (so the module's
-    and its conftests' fixtures reach it), but its node id stays ``sequences/x.yaml::step``:
-    ``sequence_file`` is the sequence's own node.
+    A step whose test sits in a file hangs under that file's module (or class) node, the one
+    pytest collected, so the module's, the class's and its folders' fixtures reach it. Between
+    the two sits a :class:`_StepNode`, which makes the node id ``sequences/x.yaml::step``.
     """
 
-    sequence_file: pytest.File | None = None
+    def __init__(
+        self,
+        *,
+        step_name: str,
+        headline: str,
+        home: pytest.Collector | None = None,
+        **kwargs: Any,
+    ) -> None:
+        super().__init__(**kwargs)
+        # The step's name without its vector, for TesterKit's own readers. pytest is not
+        # handed it: pytest 9.2 builds the node id from it and would leave the vector out.
+        self.originalname = step_name
+        #: The module or class node of the step's test; ``None`` for a step with no test file.
+        self.home = home
+        self.headline = headline
 
-    @property
-    def nodeid(self) -> str:
-        if self.sequence_file is None:
-            return super().nodeid
-        return f"{self.sequence_file.nodeid}::{self.name}"
+    def reportinfo(self) -> tuple[os.PathLike[str] | str, int | None, str]:
+        """The test's file and line, under the step's own name (the failure headline)."""
+        path, line, _ = super().reportinfo()
+        return path, line, self.headline
 
     def runtest(self) -> None:
         """Skip, with the reason, a step that was decided not to run; otherwise run the test."""
@@ -3318,88 +3391,49 @@ def _not_selected_step(reason: str) -> Callable[[], None]:
     return step
 
 
-class _FixtureModule(pytest.Module):
-    """A test file's module node that collects no tests: it only registers the file's fixtures.
+class _StepNode(pytest.File):
+    """The parent of one step item, placed under the module or class node of the step's test.
 
-    The sequence's steps are its children, so pytest matches the module's own fixtures to them.
-    Its name is empty so ``-k`` matches a step by its own name only, as for a sequence step
-    without a module.
+    It is a file node for the sequence file, so the item's node id is
+    ``sequences/x.yaml::step`` while the item sits under its test's module, class and folders,
+    whose fixtures pytest matches to it. Its name is empty, so ``-k`` matches a step by its
+    own name only.
     """
 
-    def istestfunction(self, obj: object, name: str) -> bool:
-        return False
+    item: pytest.Item | None = None
 
-    def istestclass(self, obj: object, name: str) -> bool:
-        return False
-
-
-class _FixtureClass(pytest.Class):
-    """A test class's node that collects no tests: it registers the class's fixtures and setup
-    methods, and a class-method step is its child (so the class's markers reach the step)."""
-
-    def istestfunction(self, obj: object, name: str) -> bool:
-        return False
-
-    def istestclass(self, obj: object, name: str) -> bool:
-        return False
+    def collect(self) -> list[pytest.Item]:
+        return [] if self.item is None else [self.item]
 
 
-def _step_module(
-    sequence_file: pytest.File, file: Path, nodes: dict[Any, pytest.Collector]
-) -> pytest.Module:
-    """The module node of *file*, under its real directory chain from the project root.
+# The attribute of a :class:`_RoleFixtures` class that stands for its step.
+_STEP_ATTRIBUTE = "testerkit_step"
 
-    pytest matches a fixture to a test when the fixture's defining node (the module, or the
-    directory of its ``conftest.py``) is among the test's parents, so the chain makes
-    ``tests/conftest.py`` reach a step the same as it reaches a test in that folder.
+
+class _RoleFixtures(pytest.Class):
+    """One step's re-pointed role fixtures, as a class node above its step node.
+
+    Used with pytest before 9.1, which has no ``pytest.register_fixture``: a fixture defined
+    in a class overrides the fixture of the same name for the tests under that class. The
+    node is named after the step's item, so ``-k`` matches nothing more than the step does.
     """
-    existing = nodes.get(file)
-    if existing is not None:
-        assert isinstance(existing, pytest.Module)
-        return existing
-    session = sequence_file.session
-    parent: pytest.Collector = session
-    directory = sequence_file.config.rootpath
-    try:
-        parts = file.parent.relative_to(directory).parts
-    except ValueError:
-        # Outside the project root there is no chain to build: only the module's own fixtures.
-        parts = ()
-        parent = sequence_file
-    # Every conftest.py from the project down to the file's folder, whatever the folders are called.
-    load_conftests(sequence_file.config, file.parent)
-    for part in parts:
-        directory = directory / part
-        node = nodes.get(directory)
-        if node is None:
-            node = pytest.Dir.from_parent(parent, path=directory)
-            blank_name(node)  # the node id (from the path) is unchanged; ``-k`` sees no name
-            nodes[directory] = node
-        parent = node
-    module = _FixtureModule.from_parent(parent, path=file)
-    blank_name(module)
-    # Registers the module's fixtures (and its setup_module / setup_function hooks); it
-    # collects no tests, so nothing else happens.
-    list(module.collect())
-    _hoist_testerkit_marks(module)
-    nodes[file] = module
-    return module
+
+    # Builds the step node (with its item) under this node, once pytest has collected the
+    # class and so registered its fixtures.
+    build: Callable[[pytest.Collector], _StepNode]
 
 
-def _step_class(
-    module: pytest.Module, name: str, nodes: dict[Any, pytest.Collector]
-) -> pytest.Class:
-    """The class node of test class *name* in *module*: registers its fixtures and setup methods."""
-    key = (module.path, name)
-    existing = nodes.get(key)
-    if existing is not None:
-        assert isinstance(existing, pytest.Class)
-        return existing
-    node = _FixtureClass.from_parent(module, name=name)
-    list(node.collect())
-    _hoist_testerkit_marks(node)
-    nodes[key] = node
-    return node
+# Since pytest 9.1: ``pytest.register_fixture``, which registers a fixture for the tests
+# under one node.
+_REGISTER_FIXTURE: Callable[..., None] | None = getattr(pytest, "register_fixture", None)
+
+# The files (and their classes) the selected sequence's steps name, the module and class
+# nodes pytest collected for them, and the node ids of those whose collection failed.
+_STEP_FILES: pytest.StashKey[dict[Path, set[str]]] = pytest.StashKey()
+_STEP_HOMES: pytest.StashKey[dict[Any, pytest.Collector]] = pytest.StashKey()
+_STEP_HOME_ERRORS: pytest.StashKey[set[str]] = pytest.StashKey()
+# The name a folder or module node had before it was emptied.
+_REAL_NAME: pytest.StashKey[str] = pytest.StashKey()
 
 
 def _step_file(target: str, config: pytest.Config) -> Path:
@@ -3415,30 +3449,92 @@ def _step_file(target: str, config: pytest.Config) -> Path:
     return Path(spec.origin).resolve()
 
 
+def _sequence_test_refs(sequence_path: Path) -> list[str]:
+    """Every ``test:`` reference of the sequence and of the sequences it calls, in step order.
+
+    Empty when a file does not load: collecting the sequence file reports that error.
+    """
+    refs: list[str] = []
+    seen: set[Path] = set()
+
+    def walk(path: Path) -> None:
+        if path in seen:
+            return
+        seen.add(path)
+        sequence = load_strict(load_sequence, path)
+        for step in sequence.steps:
+            if isinstance(step, CallStep):
+                walk(load_called(step, path)[1])
+            elif not isinstance(step, PromptStep):
+                refs.append(step.test)
+
+    try:
+        walk(sequence_path)
+    except Exception:  # noqa: BLE001 - the sequence file's own collection raises it again
+        return []
+    return refs
+
+
+def _sequence_step_files(config: pytest.Config, sequence_path: Path) -> dict[Path, set[str]]:
+    """The test files the sequence's steps name, in first-use order, each with the classes
+    whose methods are steps."""
+    files: dict[Path, set[str]] = {}
+    for ref in _sequence_test_refs(sequence_path):
+        target, _, rest = ref.partition("::")
+        try:
+            file = _step_file(target, config)
+        except (LookupError, ImportError, ValueError):
+            continue  # the step's own resolution reports it
+        classes = files.setdefault(file, set())
+        names = rest.split("::") if rest else []
+        if len(names) == 2:
+            classes.add(names[0])
+    return files
+
+
+def _empty_name(node: pytest.Collector) -> None:
+    """Take a folder or module node's name away, so ``-k`` does not match a step by it."""
+    node.stash.setdefault(_REAL_NAME, node.name)
+    node.name = ""
+
+
+def _step_home(
+    config: pytest.Config, file: Path, class_name: str | None = None
+) -> pytest.Collector:
+    """The module node pytest collected for *file*, or the node of its class *class_name*."""
+    homes = config.stash[_STEP_HOMES]
+    home = homes.get(file if class_name is None else (file, class_name))
+    if home is None and class_name is not None and file in homes:
+        raise LookupError(f"{file.name} has no class {class_name!r}")
+    if home is None:
+        raise LookupError(f"pytest did not collect {file} (is it a .py file, and not ignored?)")
+    if _NODE_MARKS not in home.stash:
+        # Reading the object imports the module, which puts its markers on the node.
+        home.obj  # type: ignore[attr-defined]  # noqa: B018
+        _hoist_testerkit_marks(home)
+    return home
+
+
 def _resolve_step_test(
-    sequence_file: pytest.File,
-    config: pytest.Config,
-    ref: str,
-    nodes: dict[Any, pytest.Collector],
+    config: pytest.Config, ref: str
 ) -> tuple[Callable[..., Any], Path, pytest.Collector]:
     """Resolve ``path/to/file.py::name``, ``path/to/file.py::Class::method`` or the dotted form.
 
     Returns the function, its file and the node its step items hang under: the file's module
-    node, or the class's node for a method. A method comes back bound to a throwaway instance
-    so its signature is the one pytest sees (each step item gets an instance of its own).
+    node, or the class's node for a method, as pytest collected them. A method comes back
+    bound to a throwaway instance so its signature is the one pytest sees (each step item
+    gets an instance of its own).
     """
     target, _, rest = ref.partition("::")
     names = rest.split("::") if rest else []
     file = _step_file(target, config)
-    # Importing through a pytest Module keeps assertion rewriting and conftest handling.
-    home: pytest.Collector = _step_module(sequence_file, file, nodes)
+    home = _step_home(config, file)
     owner: Any = home.obj  # type: ignore[attr-defined]
     if len(names) == 2:
-        home = _step_class(home, names[0], nodes)  # type: ignore[arg-type]
-        cls = getattr(owner, names[0], None)
-        if not isinstance(cls, type):
+        if not isinstance(getattr(owner, names[0], None), type):
             raise LookupError(f"{target} has no class {names[0]!r}")
-        owner = cls()
+        home = _step_home(config, file, names[0])
+        owner = home.obj()  # type: ignore[attr-defined]
         names = names[1:]
     if len(names) != 1:
         raise LookupError(f"{target} has no test named {rest!r}")
@@ -3530,18 +3626,29 @@ def _role_filler(target: str) -> Callable[..., Any]:
     return fill
 
 
-def _repoint_roles(item: pytest.Item, planned: _PlannedItem, file: Path) -> list[str]:
-    """Re-point the step's roles for *item* alone; the station roles it hands to the step.
+def _role_method(target: str) -> Callable[..., Any]:
+    """:func:`_role_filler` as a method, for a fixture defined in a class."""
 
-    The role fixtures are session-scoped; the item gets a function-scoped replacement for each
+    def fill(self: object, request: pytest.FixtureRequest) -> Any:
+        return RunRoles(request.config).get(target)
+
+    return fill
+
+
+def _repointed_roles(
+    item: pytest.Function, planned: _PlannedItem, file: Path
+) -> list[tuple[str, str]]:
+    """The roles to re-point for the step of *item* alone: ``(role, target)`` pairs.
+
+    The role fixtures are session-scoped; the step gets a function-scoped replacement for each
     re-pointed role, so the test and every fixture of the step that requests the role see the
     target's instrument. A session-scoped fixture of the step that requests the role cannot
     follow, so it is a load error.
     """
-    filled: list[str] = []
+    repointed: list[tuple[str, str]] = []
     for test_role, target in planned.roles.items():
         field = f"steps.{planned.step.name}.roles.{test_role}"
-        wanted = fixture_wanted(item, test_role)
+        wanted = test_role in item.fixturenames
         if not wanted and not _test_uses_role(planned.func, planned.arguments, test_role):
             if test_role not in planned.step.roles:
                 continue  # a call's mapping that this step has no use for
@@ -3555,7 +3662,7 @@ def _repoint_roles(item: pytest.Item, planned: _PlannedItem, file: Path) -> list
                 ),
             )
         if wanted:
-            requesters = fixture_requesters(item, test_role)
+            requesters = wider_requesters(item, test_role)
             if requesters:
                 raise ConfigError(
                     file=file,
@@ -3568,24 +3675,29 @@ def _repoint_roles(item: pytest.Item, planned: _PlannedItem, file: Path) -> list
                         f"make `{requesters[0]}` function-scoped, or do not re-point `{test_role}`"
                     ),
                 )
-            override_fixture(item, test_role, _role_filler(target))
-            filled.append(target)
-    return filled
+            repointed.append((test_role, target))
+    return repointed
 
 
 def _step_callable(
-    home: pytest.Collector, func: Callable[..., Any], params: dict[str, Any]
+    home: pytest.Collector,
+    func: Callable[..., Any],
+    params: dict[str, Any],
+    under_class: bool = False,
 ) -> Callable[..., Any]:
     """The callable of one step item: *func* with its params applied.
 
     A class method gets an instance of its own per item (as pytest gives each test one) and
-    keeps a leading ``self`` in its signature, which pytest strips for a method.
+    keeps a leading ``self`` in its signature, which pytest strips for a method. A function
+    whose item sits under a class node (*under_class*) gets the leading ``self`` too.
     """
-    if not isinstance(home, pytest.Class):
+    instance = None
+    if isinstance(home, pytest.Class):
+        instance = home.obj()
+        func = getattr(instance, func.__name__)
+    elif not under_class:
         return _with_params_applied(func, params)
-    instance = home.obj()
-    method = getattr(instance, func.__name__)
-    applied = _with_params_applied(method, params)
+    applied = _with_params_applied(func, params)
     signature = inspect.signature(applied)
     self_parameter = inspect.Parameter("self", inspect.Parameter.POSITIONAL_OR_KEYWORD)
 
@@ -3593,10 +3705,11 @@ def _step_callable(
     def step(*args: Any, **kwargs: Any) -> Any:
         return applied(*args, **kwargs)
 
+    attributes = {} if instance is None else {"__self__": instance}
     return _with_signature(
         step,
         signature.replace(parameters=[self_parameter, *signature.parameters.values()]),
-        __self__=instance,
+        **attributes,
     )
 
 
@@ -3621,7 +3734,19 @@ def _test_uses_role(
 def pytest_pycollect_makeitem(
     collector: pytest.Module | pytest.Class, name: str, obj: object
 ) -> Any:
-    """Apply ``@pytest.mark.testerkit_params(...)`` to a collected test function."""
+    """Apply ``@pytest.mark.testerkit_params(...)`` to a collected test function.
+
+    In a sequence run the files pytest collects are the files of the steps' tests: nothing in
+    them is a test of its own, and a class whose methods are steps is collected as a class,
+    so pytest registers its fixtures and setup methods.
+    """
+    if isinstance(collector, _RoleFixtures):
+        return [collector.build(collector)] if name == _STEP_ATTRIBUTE else []
+    classes = _step_file_classes(collector)
+    if classes is not None:
+        if isinstance(collector, pytest.Module) and name in classes and isinstance(obj, type):
+            return pytest.Class.from_parent(collector, name=name)
+        return []
     if not callable(obj) or getattr(obj, "testerkit_params_applied", False):
         return None
     params = _marker_params(obj)
@@ -3650,8 +3775,15 @@ def pytest_pycollect_makeitem(
 class SequenceFile(pytest.File):
     """A ``sequences/<id>.yaml`` file collected as one item per step, in file order."""
 
-    def collect(self) -> Iterator[pytest.Item]:
+    # The names of the nodes from the session down to this file, joined: what pytest shows
+    # before the name of a step that has no test file.
+    headline_prefix: str = ""
+
+    def collect(self) -> Iterator[pytest.Item | pytest.Collector]:
         config = self.config
+        failed = config.stash.get(_STEP_HOME_ERRORS, set())
+        if any(home.nodeid in failed for home in config.stash.get(_STEP_HOMES, {}).values()):
+            return  # pytest reported the test file that did not import; no step can be made
         plan: list[_PlannedItem] = []
         try:
             sequence = load_strict(load_sequence, self.path)
@@ -3683,16 +3815,15 @@ class SequenceFile(pytest.File):
                 name: value for name, value in sequence.params.items() if name not in looped
             }
             tests: list[tuple[Any, Callable[..., Any], Path, pytest.Collector]] = []
-            nodes: dict[Path, pytest.Collector] = {}
             callees: dict[str, _Callee] = {}
             for step in sequence.steps:
                 if isinstance(step, CallStep):
-                    callees[step.name] = self._load_callee(step, self.path, "", nodes, profile)
+                    callees[step.name] = self._load_callee(step, self.path, "", profile)
                     tests.append((step, _prompt_step_body, self.path, self))
                 elif isinstance(step, PromptStep):
                     tests.append((step, _prompt_step_body, self.path, self))
                 else:
-                    tests.append((step, *self._resolve_test(step, "", nodes)))
+                    tests.append((step, *self._resolve_test(step, "")))
             # The sequence's own sweeps loop the whole sequence, outermost: one pass per row.
             passes = sequence_passes(sequence, self.path)
             loop = (
@@ -3820,58 +3951,8 @@ class SequenceFile(pytest.File):
                 if copies[base] > 1:
                     name = f"{base[:-1]}-{seen[base]}]"
                     seen[base] += 1
-                if selected and isinstance(step, PromptStep):
-                    item = SequenceStepItem.from_parent(
-                        self,
-                        name=name,
-                        originalname=step.name,
-                        callobj=_prompt_step_callable(planned, {**planned.params, **row}),
-                    )
-                    item.sequence_file = self
-                    item.stash[STEP_PARAMS] = planned.params
-                    item.stash[STEP_ROLES_KEY] = {}
-                    item.stash[STEP_ROLE_ARGS_KEY] = []
-                    item.stash[_STEP_PROMPT] = step
-                elif selected:
-                    item = SequenceStepItem.from_parent(
-                        planned.home,
-                        name=name,
-                        originalname=step.name,
-                        callobj=_step_callable(
-                            planned.home, func, {**_bound_answers(planned), **row}
-                        ),
-                    )
-                    item.sequence_file = self
-                    item.stash[STEP_PARAMS] = _bound_answers(planned)
-                    item.stash[STEP_ROLES_KEY] = planned.roles
-                    try:
-                        item.stash[STEP_ROLE_ARGS_KEY] = _repoint_roles(item, planned, self.path)
-                    except ConfigError as exc:
-                        raise pytest.UsageError(str(exc)) from exc
-                    _enforce_no_inline_stacking(item)
-                    if planned.key in unskipped:
-                        _drop_code_skip(item)
-                    # The module's and class's own TesterKit markers sit under the function's.
-                    inherited = _inherited_marks(planned.home)
-                    item.own_markers.extend(reversed(inherited))
-                    item.stash[STEP_INHERITED_MARKS] = inherited
-                    _apply_step_config(item, planned.effective, planned.stated)
-                else:
-                    item = SequenceStepItem.from_parent(
-                        self,
-                        name=name,
-                        originalname=step.name,
-                        callobj=_not_selected_step(
-                            not_selected if config_skip is None else config_skip.text
-                        ),
-                    )
-                    item.sequence_file = self
-                    if config_skip is not None:
-                        # Runs through pytest as skipped, naming the file that said so.
-                        item.add_marker(pytest.mark.skip(reason=config_skip.text))
-                        item.stash[_CONFIG_SKIP] = config_skip.text
-                _stamp_step_item(
-                    item,
+                stamp = functools.partial(
+                    _stamp_step_item,
                     position=position,
                     test=step.prompt.message if isinstance(step, PromptStep) else step.test,
                     outer=planned.outer,
@@ -3886,14 +3967,122 @@ class SequenceFile(pytest.File):
                     sweeps=planned.layers,
                 )
                 position += 1
+                headline = f"{self.headline_prefix}.{name}"
+                if selected and isinstance(step, PromptStep):
+                    item = SequenceStepItem.from_parent(
+                        self,
+                        name=name,
+                        step_name=step.name,
+                        headline=headline,
+                        callobj=_prompt_step_callable(planned, {**planned.params, **row}),
+                    )
+                    item.stash[STEP_PARAMS] = planned.params
+                    item.stash[STEP_ROLES_KEY] = {}
+                    item.stash[STEP_ROLE_ARGS_KEY] = []
+                    item.stash[_STEP_PROMPT] = step
+                elif selected:
+                    yield self._test_step(planned, name, row, stamp, planned.key in unskipped)
+                    continue
+                else:
+                    item = SequenceStepItem.from_parent(
+                        self,
+                        name=name,
+                        step_name=step.name,
+                        headline=headline,
+                        callobj=_not_selected_step(
+                            not_selected if config_skip is None else config_skip.text
+                        ),
+                    )
+                    if config_skip is not None:
+                        # Runs through pytest as skipped, naming the file that said so.
+                        item.add_marker(pytest.mark.skip(reason=config_skip.text))
+                        item.stash[_CONFIG_SKIP] = config_skip.text
+                stamp(item)
                 yield item
 
+    def _test_step(
+        self,
+        planned: _PlannedItem,
+        name: str,
+        row: dict[str, Any],
+        stamp: Callable[[SequenceStepItem], None],
+        unskip: bool,
+    ) -> pytest.Collector:
+        """The collector of one test step's item: pytest collects it and gets the item.
+
+        The item hangs under the test's own module or class node through a
+        :class:`_StepNode`. A step that re-points roles gets a fixture of its own for each:
+        registered on its step node (pytest 9.1 and later), or defined in a class node above
+        it (:class:`_RoleFixtures`).
+        """
+        home = planned.home
+        params = {**_bound_answers(planned), **row}
+        headline = f"{home.name}.{name}" if isinstance(home, pytest.Class) else name
+
+        def step_node(parent: pytest.Collector) -> _StepNode:
+            return _StepNode.from_parent(parent, path=self.path, name="")
+
+        def item_under(parent: pytest.Collector, under_class: bool = False) -> SequenceStepItem:
+            return SequenceStepItem.from_parent(
+                parent,
+                name=name,
+                step_name=planned.step.name,
+                headline=headline,
+                home=home,
+                callobj=_step_callable(home, planned.func, params, under_class),
+            )
+
+        def finish(node: _StepNode, item: SequenceStepItem) -> _StepNode:
+            item.stash[STEP_PARAMS] = _bound_answers(planned)
+            item.stash[STEP_ROLES_KEY] = planned.roles
+            item.stash[STEP_ROLE_ARGS_KEY] = [target for _, target in repointed]
+            _enforce_no_inline_stacking(item)
+            if unskip:
+                _drop_code_skip(item)
+            # The module's and class's own TesterKit markers sit under the function's.
+            inherited = _inherited_marks(home)
+            item.own_markers.extend(reversed(inherited))
+            item.stash[STEP_INHERITED_MARKS] = inherited
+            _apply_step_config(item, planned.effective, planned.stated)
+            stamp(item)
+            node.item = item
+            return node
+
+        node = step_node(home)
+        item = item_under(node)
+        try:
+            repointed = _repointed_roles(item, planned, self.path)
+        except ConfigError as exc:
+            raise pytest.UsageError(str(exc)) from exc
+        if not repointed:
+            return finish(node, item)
+        if _REGISTER_FIXTURE is not None:
+            # A fixture registered on the node reaches the items made under it afterwards.
+            node = step_node(home)
+            for role, target in repointed:
+                _REGISTER_FIXTURE(name=role, func=_role_filler(target), node=node, scope="function")
+            return finish(node, item_under(node))
+        holder = _RoleFixtures.from_parent(home, name=name)
+        body: dict[str, Any] = {
+            f"role_{role}": pytest.fixture(name=role)(_role_method(target))
+            for role, target in repointed
+        }
+        body[_STEP_ATTRIBUTE] = None
+        holder.obj = type("RoleFixtures", (), body)
+
+        def build(parent: pytest.Collector) -> _StepNode:
+            under = step_node(parent)
+            return finish(under, item_under(under, under_class=True))
+
+        holder.build = build
+        return holder
+
     def _resolve_test(
-        self, step: SequenceStep, where: str, nodes: dict[Path, pytest.Collector]
+        self, step: SequenceStep, where: str
     ) -> tuple[Callable[..., Any], Path, pytest.Collector]:
         """A test step's function, file and the node its items hang under."""
         try:
-            return _resolve_step_test(self, self.config, step.test, nodes)
+            return _resolve_step_test(self.config, step.test)
         except (LookupError, ImportError) as exc:
             raise ConfigError(
                 file=self.path,
@@ -3907,7 +4096,6 @@ class SequenceFile(pytest.File):
         call: CallStep,
         file: Path,
         where: str,
-        nodes: dict[Path, pytest.Collector],
         profile: Any = None,
     ) -> _Callee:
         """A call step's callee, checked, with its steps resolved (calls inside it too).
@@ -3929,12 +4117,12 @@ class SequenceFile(pytest.File):
         steps: list[tuple[Any, Callable[..., Any], Path, Any, _Callee | None]] = []
         for child in callee.steps:
             if isinstance(child, CallStep):
-                nested = self._load_callee(child, callee_path, inner, nodes, profile)
+                nested = self._load_callee(child, callee_path, inner, profile)
                 steps.append((child, _prompt_step_body, callee_path, self, nested))
             elif isinstance(child, PromptStep):
                 steps.append((child, _prompt_step_body, callee_path, self, None))
             else:
-                steps.append((child, *self._resolve_test(child, inner, nodes), None))
+                steps.append((child, *self._resolve_test(child, inner), None))
         return _Callee(callee, callee_path, steps)
 
     def _plan_call(
@@ -4332,8 +4520,66 @@ def pytest_collect_file(file_path: Path, parent: pytest.Collector) -> SequenceFi
     """Collect the selected sequence's file as a :class:`SequenceFile`."""
     choice = select_sequence(parent.config)
     if choice is not None and file_path.resolve() == choice[0].resolve():
-        return SequenceFile.from_parent(parent, path=file_path)
+        node = SequenceFile.from_parent(parent, path=file_path)
+        # A folder above the sequence file that also holds a step's test file has an empty
+        # name by now; a step with no test file is still shown and matched under its name.
+        names = [n.stash.get(_REAL_NAME, n.name) for n in node.listchain()]
+        node.headline_prefix = ".".join(names)
+        node.extra_keyword_matches.update(n for n in names if n)
+        return node
     return None
+
+
+def _step_file_classes(collector: pytest.Collector) -> set[str] | None:
+    """The classes of *collector*'s file whose methods are steps; ``None`` when the file is
+    not one the selected sequence's steps name."""
+    files = collector.config.stash.get(_STEP_FILES, None)
+    if not files:
+        return None
+    classes = files.get(collector.path)
+    return classes if classes is not None else files.get(collector.path.resolve())
+
+
+class _SequenceCollection:
+    """Has pytest collect the files of the sequence's steps, then the sequence file.
+
+    pytest builds each test file's folder, module and class nodes itself, so the fixtures of
+    every ``conftest.py`` on the way, of the module and of the class reach a step the way
+    they reach a test of that file in a plain run. The sequence file comes last and makes
+    the step items under those nodes.
+    """
+
+    def __init__(self, path: Path) -> None:
+        self._path = path
+        # The node ids of the collectors whose collection failed.
+        self._failed: set[str] = set()
+
+    def pytest_collection(self, session: pytest.Session) -> bool:
+        config = session.config
+        files = _sequence_step_files(config, self._path)
+        config.stash[_STEP_FILES] = files
+        config.stash[_STEP_HOMES] = {}
+        config.stash[_STEP_HOME_ERRORS] = self._failed
+        session.perform_collect([*(str(file) for file in files), str(self._path)])
+        return True
+
+    def pytest_collectstart(self, collector: pytest.Collector) -> None:
+        if isinstance(collector, _RoleFixtures) or _step_file_classes(collector) is None:
+            return
+        homes = collector.config.stash[_STEP_HOMES]
+        file = collector.path.resolve()
+        if isinstance(collector, pytest.Module):
+            homes[file] = collector
+            # ``-k`` matches a step by its own name, not by its test's file or folders.
+            for node in collector.listchain():
+                if isinstance(node, pytest.Directory | pytest.Module):
+                    _empty_name(node)
+        elif isinstance(collector, pytest.Class):
+            homes[(file, collector.name)] = collector
+
+    def pytest_collectreport(self, report: pytest.CollectReport) -> None:
+        if report.failed:
+            self._failed.add(report.nodeid)
 
 
 class _SequenceNarrowing:
@@ -4637,7 +4883,7 @@ def _install_sequence(config: pytest.Config, path: Path, why: str) -> None:
     for given in command_line_test_paths(config):
         if not (Path(config.invocation_params.dir) / given.partition("::")[0]).exists():
             raise pytest.UsageError(f"file or directory not found: {given}")
-    config.args = [str(path)]
+    config.pluginmanager.register(_SequenceCollection(path), "testerkit-sequence-collection")
     config.pluginmanager.register(_SequenceNarrowing(), "testerkit-sequence-narrowing")
     gate = _SequenceStepGate()
     config.pluginmanager.register(gate, "testerkit-sequence-gate")
