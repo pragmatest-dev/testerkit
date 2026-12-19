@@ -9,6 +9,9 @@ serials and a unique session id (never a temp data dir).
 from __future__ import annotations
 
 import os
+import pty
+import select
+import shutil
 import signal
 import subprocess
 import sys
@@ -278,3 +281,51 @@ class TestSecondStopEnds:
         code = run.finish(timeout=30)
         assert time.monotonic() - second < 20, run.text
         assert code == 2, run.text
+
+
+@pytest.mark.skipif(shutil.which("uv") is None, reason="uv is not installed")
+@pytest.mark.parametrize("wrapper", [[], ["uv", "run"]], ids=["plain", "uv_run"])
+def test_one_ctrl_typed_in_a_terminal_counts_once(project: Project, wrapper: list[str]) -> None:
+    """The character a terminal turns into Ctrl-C, typed once, with and without `uv run`."""
+    project.write("test_body.py", _SLOW_TEARDOWN.format(seconds=8))
+    launch = wrapper or [sys.executable, "-m"]
+    command = [
+        *launch, "pytest", str(project.path / "test_body.py"), "-v",
+        f"--fixture={project.path / 'fixture.yaml'}",
+        f"--station={project.path / 'station.yaml'}",
+        f"--uut-serials=SN-{project.tag}-0,SN-{project.tag}-1",
+        f"--data-dir={resolve_data_dir()}",
+        "-p", "no:cacheprovider", "-p", "no:randomly",
+    ]  # fmt: skip
+    pid, master = pty.fork()
+    if pid == 0:  # the child, on the terminal's slave side
+        os.chdir(project.path)
+        os.execvpe(command[0], command, {**os.environ, "PYTHONPATH": str(project.path)})
+    code = None
+    try:
+        deadline = time.monotonic() + 120
+        while not all((project.path / f"ready_{i}.txt").exists() for i in (0, 1)):
+            assert time.monotonic() < deadline, "the sites never got to their test"
+            select.select([master], [], [], 0.1)
+            try:
+                os.read(master, 65536) if select.select([master], [], [], 0)[0] else None
+            except OSError:
+                break
+        os.write(master, b"\x03")
+        end = time.monotonic() + 60
+        while code is None and time.monotonic() < end:
+            if select.select([master], [], [], 0.2)[0]:
+                try:
+                    os.read(master, 65536)
+                except OSError:
+                    pass
+            done, status = os.waitpid(pid, os.WNOHANG)
+            code = os.waitstatus_to_exitcode(status) if done else None
+    finally:
+        if code is None:
+            os.killpg(pid, signal.SIGKILL)
+            os.waitpid(pid, 0)
+        os.close(master)
+    assert code == 2
+    assert (project.path / "cleaned_0.txt").exists()
+    assert (project.path / "cleaned_1.txt").exists()
