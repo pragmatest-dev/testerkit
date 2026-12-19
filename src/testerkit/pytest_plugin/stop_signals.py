@@ -1,47 +1,146 @@
 """What Ctrl-C, SIGTERM and Ctrl-\\ (SIGQUIT) do in a pytest process.
 
 Stopping and ending a run are two actions. Ctrl-C and SIGTERM stop the run and always let its
-cleanup finish: a press while a test body runs raises ``KeyboardInterrupt`` (until pytest has
-taken the stop), a press during a teardown lets that teardown finish and then stops the run,
-and a press once pytest is cleaning up only prints what is going on. SIGQUIT ends the run now:
-instruments are disconnected (each on a thread of its own), the run is recorded ``ABORTED``
-and the process exits without the rest of its cleanup.
+cleanup finish. SIGQUIT ends the run now: instruments are disconnected (each on a thread of its
+own), the run is recorded ``ABORTED`` and the process exits without the rest of its cleanup.
 
-A multi-site run's sites get a stop from the terminal and, forwarded, from their orchestrator;
-the second signal of one press is ignored (a site tells by the signal's kind).
+One thread acts, the signal handlers only report. A handler decides nothing that needs a lock,
+does no I/O and waits for nothing: it reads the phase, raises ``KeyboardInterrupt`` when the
+table below says so, and posts what came in to the acting thread (a queue and one byte on a
+socket). The acting thread owns everything else: ending the run, the status lines, the
+disconnects. A signal that reaches a thread that is not the main one also wakes it, through the
+wake-up descriptor, even while the main thread is blocked in a call. If the acting thread never
+started or has died, a press raises ``KeyboardInterrupt`` as it does in plain pytest.
+
+What the first Ctrl-C or SIGTERM does depends on the phase (``_RULES``; the one place):
+
+========  ===============================================  ==========  ========================
+phase     where                                            first press  later presses
+========  ===============================================  ==========  ========================
+start     session start, collection, waiting for another   raise       report
+          run or a calibration gate
+between   between two tests                                raise       report
+setup     fixture setup, waiting for a reservation         raise       report
+call      the test body: steps, between two steps, prompts raise       report; the run stops
+                                                                       when the test has ended
+teardown  fixture teardown of a test                       defer: the  report
+                                                           teardown
+                                                           finishes,
+                                                           then the run
+                                                           stops
+finish    the session's fixtures are torn down             report      report
+closing   RunEnded, closing the stores                     report      report
+cleanup   an orchestrator after its sites ended (shared    report      report
+          instruments disconnect)
+========  ===============================================  ==========  ========================
+
+"Raise" is the first press only: a running test is interrupted once. Later presses only report,
+and a test that swallowed the stop does not keep the run going: no next test starts, and the
+run stops when that test (its teardown included) has ended. An orchestrator waiting for its
+sites is not in a phase: its site runner forwards every press to the sites and reports.
+SIGQUIT is the same in every phase: the run ends now. Whoever is closing the session when it
+arrives keeps closing it (``ending``); the acting thread only disconnects the instruments.
 """
 
 from __future__ import annotations
 
 import os
+import queue
 import signal
 import socket
 import sys
 import threading
 import time
+import weakref
 from collections.abc import Callable
-from typing import Any
+from typing import Any, Protocol
 
 import pytest
 
 # Windows has no SIGQUIT: there a stop ends the sites without cleanup and there is no Ctrl-\.
 SIGQUIT: int | None = getattr(signal, "SIGQUIT", None)
 
+
+class StopGate(Protocol):
+    """What a sequence with setup and cleanup steps tells the stop handlers. While it is
+    ``active`` the sequence, not the phase table, decides what a press does: it holds the stop
+    until its cleanup steps have run, so ``StopSignals`` never ends the loop itself.
+
+    ``take_interrupt`` and ``stop_arrived`` run in the signal handler, on the main thread: they
+    must only read and set flags. Nothing that takes a lock or needs a ContextVar belongs in
+    them; record the stop (the run's outcome, its message) where the sequence next runs.
+    """
+
+    active: bool
+
+    def take_interrupt(self) -> bool:
+        """Whether the code running now may be interrupted (a first press raises there)."""
+        ...
+
+    def stop_arrived(self) -> None:
+        """A stop came; the cleanup steps run once the code running now ends."""
+        ...
+
+    def running_cleanup_step(self) -> str | None:
+        """The name of the cleanup step running now, if one is (for the status line)."""
+        ...
+
+
 # The session's stop-signal handlers, given back when the session closes.
 STOP_SIGNALS_KEY: pytest.StashKey[StopSignals] = pytest.StashKey()
 
-_live: StopSignals | None = None
+# What the first Ctrl-C or SIGTERM does in each phase: raise, defer or report (see the module
+# docstring). A phase not named here reports.
+_RULES: dict[str, str] = {
+    "start": "raise",
+    "between": "raise",
+    "setup": "raise",
+    "call": "raise",
+    "teardown": "defer",
+}
+
+# The sessions that hold handlers now (weakly: a finished session is not kept alive), oldest first.
+_live: list[weakref.ReferenceType[StopSignals]] = []
+
+
+# The signals this module handles, and the forking thread's mask while it forks.
+_FORK_SIGNALS = {
+    signal.SIGINT,
+    signal.SIGTERM,
+    *([SIGQUIT] if SIGQUIT is not None else []),
+}
+_masks: list[set[int]] = []
+
+
+def _before_fork() -> None:
+    """Hold the signals back while a fork is under way. A signal that reached the child before
+    it had put the default behaviour back (a parent that ends its helper right after starting
+    it) would be dropped; held back, it is delivered once the child has them back."""
+    if _live and hasattr(signal, "pthread_sigmask"):
+        _masks.append(signal.pthread_sigmask(signal.SIG_BLOCK, _FORK_SIGNALS))
+
+
+def _after_fork_in_parent() -> None:
+    if _masks:
+        signal.pthread_sigmask(signal.SIG_SETMASK, _masks.pop())
 
 
 def _disown_in_child() -> None:
     """A forked child (``multiprocessing``'s default on Linux) runs on its own: it gets the
-    signals' default behaviour back and must never wake its parent's watcher."""
-    if _live is not None:
-        _live.disown()
+    signals' default behaviour back and must never wake its parent's acting thread."""
+    for ref in reversed(list(_live)):
+        stops = ref()
+        if stops is not None:
+            stops.disown()
+    _after_fork_in_parent()
 
 
 if hasattr(os, "register_at_fork"):
-    os.register_at_fork(after_in_child=_disown_in_child)
+    os.register_at_fork(
+        before=_before_fork,
+        after_in_parent=_after_fork_in_parent,
+        after_in_child=_disown_in_child,
+    )
 
 
 def _exit_quietly(signum: int, frame: Any) -> None:  # noqa: ARG001
@@ -70,160 +169,272 @@ class StopSignals:
         self._grace = grace
         self._worker = worker
         self._pid = os.getpid()
-        self._seen: set[int] = set()
+        self._phase = "start"
+        self._doing = "the start of the session"
         self._stopped = False  # a stop was asked for
-        self._acted = False  # pytest has taken it (KeyboardInterrupt reached its hook)
-        self._pending = False  # a stop arrived during a teardown; it ends that teardown
-        self._kind: str | None = None  # setup / call / teardown / finish
-        self._doing = "cleanup"
+        self._raised = False  # a press has raised KeyboardInterrupt (once per run)
+        self._taken = False  # pytest has the stop (KeyboardInterrupt reached its hook)
         self._skipping = False
+        self._released = False
+        self.gate: StopGate | None = None  # a sequence with cleanup steps decides, while active
         self._extra: list[Callable[[], dict[str, Callable[[], None]]]] = []
         # Whoever closes the session holds this; the other leaves it alone.
         self.ending = threading.Lock()
         self._previous: dict[int, Any] = {}
-        self._wakeup: tuple[socket.socket, socket.socket] | None = None
+        self._inbox: queue.SimpleQueue[tuple[int, str, str, str]] = queue.SimpleQueue()
+        self._wire: tuple[socket.socket, socket.socket] | None = None
+        self._owns_wakeup = False
+        self._actor: threading.Thread | None = None
+        # The newest status line waits here for the writer thread (older ones are stale).
+        self._mail: tuple[str, threading.Event] | None = None
+        self._mail_lock = threading.Lock()
+        self._mail_ready = threading.Event()
+        self._writer: threading.Thread | None = None
 
     # -- what the run is doing -------------------------------------------------------------
 
-    def _enter(self, kind: str, doing: str) -> None:
-        self._kind, self._doing = kind, doing
+    def enter(self, phase: str, doing: str) -> None:
+        """The run is now in *phase* (``_RULES``); *doing* is what a status line says it is at."""
+        self._phase, self._doing = phase, doing
+
+    def _stop_if_asked(self) -> None:
+        """A stop was asked for and pytest has not taken it (the test swallowed it, or it came
+        in a teardown): take it now, here, between two units of work."""
+        if self._stopped and not self._taken and not self._gated():
+            self._raised = self._taken = True
+            raise KeyboardInterrupt
+
+    @pytest.hookimpl(wrapper=True, tryfirst=True)
+    def pytest_collection(self, session: pytest.Session) -> Any:
+        self.enter("start", "collecting the tests")
+        try:
+            return (yield)
+        finally:
+            self.enter("between", "between two tests")
+
+    @pytest.hookimpl(wrapper=True, tryfirst=True)
+    def pytest_runtestloop(self, session: pytest.Session) -> Any:
+        result = yield
+        self._stop_if_asked()
+        return result
 
     @pytest.hookimpl(wrapper=True, tryfirst=True)
     def pytest_runtest_protocol(self, item: pytest.Item, nextitem: pytest.Item | None) -> Any:
-        if self._stopped:  # a test swallowed the stop: no next test starts
-            raise KeyboardInterrupt
-        return (yield)
+        self._stop_if_asked()  # no next test starts after a stop
+        try:
+            return (yield)
+        finally:
+            self.enter("between", "between two tests")
 
     @pytest.hookimpl(wrapper=True, tryfirst=True)
     def pytest_runtest_setup(self, item: pytest.Item) -> Any:
-        self._enter("setup", f"setup of {item.nodeid}")
-        try:
-            return (yield)
-        finally:
-            self._kind = None
+        self.enter("setup", f"setup of {item.nodeid}")
+        return (yield)
 
     @pytest.hookimpl(wrapper=True, tryfirst=True)
     def pytest_runtest_call(self, item: pytest.Item) -> Any:
-        self._enter("call", f"the test {item.nodeid}")
-        try:
-            return (yield)
-        finally:
-            self._kind = None
+        self.enter("call", f"the test {item.nodeid}")
+        result = yield
+        self._stop_if_asked()  # the test swallowed the stop: the run stops now it has ended
+        return result
 
     @pytest.hookimpl(wrapper=True, tryfirst=True)
     def pytest_runtest_teardown(self, item: pytest.Item, nextitem: pytest.Item | None) -> Any:
-        self._enter("teardown", f"teardown of {item.nodeid}")
-        try:
-            result = yield
-        finally:
-            self._kind = None
-        if self._pending:  # a stop came meanwhile: the teardown finished, now the run stops
-            self._pending = False
-            raise KeyboardInterrupt
+        self.enter("teardown", f"teardown of {item.nodeid}")
+        result = yield
+        self._stop_if_asked()  # a stop that came meanwhile ends the run now the teardown is over
         return result
 
     @pytest.hookimpl(wrapper=True, tryfirst=True)
     def pytest_sessionfinish(self, session: pytest.Session, exitstatus: int) -> Any:
-        self._enter("finish", "the fixtures' teardown")
+        self.enter("finish", "the fixtures' teardown")
         return (yield)
 
     def pytest_keyboard_interrupt(self, excinfo: Any) -> None:  # noqa: ARG002
-        self._stopped = self._acted = True
+        self._stopped = self._raised = self._taken = True
 
     def acted(self) -> None:
         """A stop was taken by someone who ends the run (the orchestrator's site runner)."""
-        self._stopped = self._acted = True
+        self._stopped = self._raised = self._taken = True
 
     def add_disconnects(self, provider: Callable[[], dict[str, Callable[[], None]]]) -> None:
         """Also disconnect what *provider* names when the run is ended (shared instruments)."""
         self._extra.append(provider)
 
-    # -- Ctrl-C and SIGTERM ----------------------------------------------------------------
+    # -- the handlers: report, never work ------------------------------------------------------
+
+    def _gated(self) -> bool:
+        return self.gate is not None and self.gate.active
+
+    def _alive(self) -> bool:
+        return self._actor is not None and self._actor.is_alive()
+
+    def _decide(self) -> str:
+        """What a Ctrl-C or SIGTERM does now: ``raise``, ``defer`` or ``report`` (the table in
+        the module docstring). The one place that says whether a press may raise in the main
+        thread."""
+        if not self._alive():
+            return "raise"  # nobody to report to: plain pytest's behaviour
+        gate = self.gate if self._gated() else None
+        if gate is not None:
+            # The sequence knows what runs now (the phase can lag behind it), and it, not this
+            # module, ends the loop: a stop is held until its cleanup steps have run.
+            action = "raise" if gate.take_interrupt() else "hold"
+        else:
+            action = _RULES.get(self._phase, "report")
+        if action == "defer" and self._stopped:
+            return "report"  # the stop is already waiting for this teardown to end
+        # OWNER DECISION PENDING (second-review finding 2): a running test is interrupted
+        # once. Delete this condition to raise on every press while a test body runs.
+        if action == "raise" and self._raised:
+            return "report"
+        return action
 
     def stop(self, signum: int, frame: Any) -> None:  # noqa: ARG002
-        first = not self._stopped
-        # A site gets a press from the terminal and, forwarded, from its orchestrator; the
-        # other kind of signal right after the first is the same press.
-        same_press = self._worker and not first and signum not in self._seen
-        self._seen.add(signum)
+        """The SIGINT and SIGTERM handler."""
+        if self._released or os.getpid() != self._pid:
+            raise KeyboardInterrupt
+        action = self._decide()
         self._stopped = True
-        if same_press:
-            return
-        if not self._acted and self._kind not in ("teardown", "finish"):
-            raise KeyboardInterrupt  # a test body (or setup) swallowing it is raised in again
-        if self._worker:
-            return  # the orchestrator prints the status of every site
-        if self._acted or self._kind == "finish":
-            self._tell(
-                f"Cleanup is still running ({self._doing}); stopping again does not skip it. "
-                "Ctrl-\\ ends the run now and skips the rest of cleanup."
-            )
-        else:
-            self._pending = True
-            self._tell(
-                f"Stop noted: the run stops once this teardown ({self._doing}) has finished. "
-                "Ctrl-\\ ends the run now and skips the rest of cleanup."
-            )
+        if action == "raise":
+            self._raised = True
+        if self.gate is not None and self._gated():
+            self.gate.stop_arrived()
+        self._post(signum, action)
+        if action == "raise":
+            raise KeyboardInterrupt
 
-    # -- Ctrl-\ ----------------------------------------------------------------------------
+    def skip_cleanup(self, signum: int | None = None, frame: Any = None) -> None:  # noqa: ARG002
+        """The SIGQUIT handler: wake the acting thread (start it again if it has died)."""
+        if self._released or os.getpid() != self._pid:
+            return
+        if not self._alive():
+            self._start_actor()
+        self._post(SIGQUIT or 0, "quit")
+
+    def _post(self, signum: int, action: str) -> None:
+        self._inbox.put((signum, action, self._phase, self._doing))
+        self._poke()
+
+    def _poke(self) -> None:
+        wire = self._wire
+        if wire is not None:
+            try:
+                wire[1].send(b"\0")
+            except OSError:  # a full or closed socket: the acting thread has a wake-up pending
+                pass
+
+    # -- the acting thread -------------------------------------------------------------------
 
     def install(self) -> None:
-        """Take the handlers (where nobody has their own) and, where possible, the wake-up
-        descriptor, so Ctrl-\\ acts at once whichever thread the signal reaches.
+        """Take the handlers (where nobody has their own), start the acting thread and, where
+        nobody holds it, take the wake-up descriptor.
 
         Python runs handlers on the main thread only, and a signal that reaches another thread
         does not wake a main thread blocked in a call (``time.sleep``, a socket read), so a
         handler alone waits for the call to end. Python writes every signal it receives to the
-        wake-up descriptor, from the receiving thread; a thread of its own reads that and acts.
-        The handler stays as well, for when somebody else owns the descriptor.
+        wake-up descriptor, from the receiving thread; the acting thread reads that, so Ctrl-\\
+        acts at once whichever thread the signal reaches.
         """
-        global _live  # noqa: PLW0603
         handlers: list[tuple[int, Any]] = [(signal.SIGINT, self.stop), (signal.SIGTERM, self.stop)]
         if SIGQUIT is not None:
             handlers.append((SIGQUIT, self.skip_cleanup))
+        _live[:] = [ref for ref in _live if ref() is not None]
+        _live.append(weakref.ref(self))
+        self._start_actor()
         for signum, handler in handlers:
             previous = signal.getsignal(signum)
-            # An ignored SIGQUIT is what a background job inherits, not a choice.
-            ours = (signal.SIG_DFL, signal.default_int_handler)
-            if previous in ours or (signum == SIGQUIT and previous == signal.SIG_IGN):
-                self._previous[signum] = previous
+            if _is_default(previous, signum):
+                self._previous[signum] = signal.SIG_DFL if _is_stale(previous) else previous
                 signal.signal(signum, handler)
         self._session.config.pluginmanager.register(self, "testerkit-stop-signals")
-        _live = self
-        if SIGQUIT is None:
-            return
-        quit_signal: int = SIGQUIT
-        reader, writer = socket.socketpair()
-        writer.setblocking(False)
-        # An event loop (asyncio, NiceGUI) uses the descriptor while it runs. Take it only
-        # when nobody holds it.
-        taken = signal.set_wakeup_fd(writer.fileno(), warn_on_full_buffer=False)
-        if taken != -1:
-            signal.set_wakeup_fd(taken)
-            reader.close()
-            writer.close()
-            return
 
-        def watch() -> None:
-            while True:
+    def _start_actor(self) -> None:
+        if self._wire is None:
+            reader, writer = socket.socketpair()
+            writer.setblocking(False)
+            self._wire = (reader, writer)
+            # An event loop (asyncio, NiceGUI) uses the descriptor while it runs. Take it only
+            # when nobody holds it.
+            if SIGQUIT is not None:
+                taken = signal.set_wakeup_fd(writer.fileno(), warn_on_full_buffer=False)
+                if taken != -1:
+                    signal.set_wakeup_fd(taken)
+                else:
+                    self._owns_wakeup = True
+        reader = self._wire[0]
+        thread = threading.Thread(
+            target=self._act, args=(reader,), name="testerkit-stop-signals", daemon=True
+        )
+        try:
+            thread.start()
+        except RuntimeError:  # no thread: Ctrl-C raises, as in plain pytest
+            return
+        self._actor = thread
+
+    def _act(self, reader: socket.socket) -> None:
+        """Read what came in and act on it, one thing at a time."""
+        while True:
+            try:
                 data = reader.recv(64)
-                if not data:
-                    reader.close()
-                    return
-                # Act only while our handler is the one installed: the orchestrator of a
-                # multi-site run, or user code, may have taken SIGQUIT over.
-                if quit_signal in data and signal.getsignal(quit_signal) == self.skip_cleanup:
-                    self.skip_cleanup(quit_signal, None)
+            except OSError:
+                break
+            if not data:
+                break
+            try:
+                # SIGQUIT written by Python's own handler, from whichever thread it reached.
+                # Act on it only while our handler is the one installed: an orchestrator
+                # waiting for its sites, or user code, may have taken SIGQUIT over.
+                if (
+                    SIGQUIT is not None
+                    and SIGQUIT in data
+                    and signal.getsignal(SIGQUIT) == self.skip_cleanup
+                ):
+                    self._end_now()
+                self._drain()
+            except Exception:  # noqa: BLE001, S110 - a failed report never stops the actor
+                pass
+        reader.close()
 
-        self._wakeup = (reader, writer)
-        threading.Thread(target=watch, name="testerkit-skip-cleanup", daemon=True).start()
+    def _drain(self) -> None:
+        while True:
+            try:
+                _, action, phase, doing = self._inbox.get_nowait()
+            except queue.Empty:
+                return
+            if action == "quit":
+                self._end_now()
+            elif action != "raise" and not self._worker:  # the orchestrator prints every site's
+                self._say(
+                    self._gate_status() if self._gated() else self._status(phase, action, doing)
+                )
 
-    def skip_cleanup(self, signum: int, frame: Any) -> None:  # noqa: ARG002
+    def _gate_status(self) -> str:
+        step = self.gate.running_cleanup_step() if self.gate is not None else None
+        doing = (
+            f"cleanup is finishing; now running step {step!r}"
+            if step is not None
+            else "the cleanup steps run once this step ends"
+        )
+        return f"Stop noted: {doing}. Stopping again does not skip it.{_skip_hint()}"
+
+    @staticmethod
+    def _status(phase: str, action: str, doing: str) -> str:
+        hint = _skip_hint()
+        if action == "defer":
+            return f"Stop noted: the run stops once this teardown ({doing}) has finished.{hint}"
+        if phase in ("setup", "call"):
+            return f"Stop noted: {doing} is still running; the run stops once it has ended.{hint}"
+        if phase in ("start", "between"):
+            return f"Stop noted: the run is stopping.{hint}"
+        return f"Cleanup is still running ({doing}); stopping again does not skip it.{hint}"
+
+    def _end_now(self) -> None:
         """End the run now: disconnect the instruments, record ``ABORTED``, exit 2.
 
-        Runs on the watcher thread or in the handler, so it waits for nothing the main thread
-        may hold without a bound: a timer exits the process after the grace period whatever has
-        not finished. The instruments come first, each on a thread of its own, so one blocked
+        Runs on the acting thread only, so it waits for nothing the main thread may hold
+        without a bound: a timer exits the process after the grace period whatever has not
+        finished. The instruments come first, each on a thread of its own, so one blocked
         driver does not hold up the rest; printing comes last and never blocks the exit.
         """
         if os.getpid() != self._pid or self._skipping:
@@ -240,8 +451,8 @@ class StopSignals:
             self._end_run()
         except BaseException:  # noqa: BLE001, S110 - the process ends either way
             pass
-        printer = self._tell("Ending the run now: the rest of cleanup was skipped.")
-        printer.join(0.3)
+        printed = self._say("Ending the run now: the rest of cleanup was skipped.")
+        printed.wait(0.3)
         os._exit(2)
 
     def _disconnect_all(self) -> None:
@@ -261,11 +472,33 @@ class StopSignals:
         for thread in threads:
             thread.join(max(deadline - time.monotonic(), 0.0))
 
-    def _tell(self, text: str) -> threading.Thread:
-        """Print *text* from a thread of its own: a paused terminal must never hold up a stop."""
-        thread = threading.Thread(target=self._write, args=(text,), daemon=True)
-        thread.start()
-        return thread
+    # -- output: one writer thread, newest line wins -------------------------------------------
+
+    def _say(self, text: str) -> threading.Event:
+        """Hand *text* to the writer thread; the event is set once it was written or replaced.
+        A paused terminal blocks the writer and nothing else."""
+        done = threading.Event()
+        with self._mail_lock:
+            if self._mail is not None:
+                self._mail[1].set()  # replaced before it was written
+            self._mail = (text, done)
+        self._mail_ready.set()
+        if self._writer is None or not self._writer.is_alive():
+            self._writer = threading.Thread(
+                target=self._write_mail, name="testerkit-stop-output", daemon=True
+            )
+            self._writer.start()
+        return done
+
+    def _write_mail(self) -> None:
+        while not self._released:
+            self._mail_ready.wait()
+            self._mail_ready.clear()
+            with self._mail_lock:
+                mail, self._mail = self._mail, None
+            if mail is not None:
+                self._write(mail[0])
+                mail[1].set()
 
     def _write(self, text: str) -> None:
         """The controlling terminal, else the real stderr past pytest's capture."""
@@ -291,36 +524,67 @@ class StopSignals:
         """In a forked child: default handlers, and no write to the parent's descriptor."""
         self._pid = -1
         self._restore()
-        if self._wakeup is not None:
-            signal.set_wakeup_fd(-1)
-            for end in self._wakeup:
+        if self._wire is not None:
+            if self._owns_wakeup:
+                signal.set_wakeup_fd(-1)
+            for end in self._wire:
                 end.close()
-            self._wakeup = None
+            self._wire = None
+            self._owns_wakeup = False
 
     def release(self) -> None:
         """Give back the handlers and the wake-up descriptor this session took, so a session
         that ends in a process that goes on (an in-process pytester run) leaves nothing."""
-        global _live  # noqa: PLW0603
-        if _live is self:
-            _live = None
+        self._released = True
+        _live[:] = [ref for ref in _live if ref() not in (None, self)]
         self._session.config.pluginmanager.unregister(self)
         self._restore()
-        if self._wakeup is not None:
-            _, writer = self._wakeup
-            current = signal.set_wakeup_fd(-1)
-            if current != writer.fileno():  # somebody else took it since: put it back
-                signal.set_wakeup_fd(current)
-            writer.close()  # the watcher reads the end and closes its side
-            self._wakeup = None
+        if self._wire is not None:
+            _, writer = self._wire
+            if self._owns_wakeup:
+                current = signal.set_wakeup_fd(-1)
+                if current != writer.fileno():  # somebody else took it since: put it back
+                    signal.set_wakeup_fd(current)
+            writer.close()  # the acting thread reads the end and closes its side
+            self._wire = None
+            self._owns_wakeup = False
+        self._mail_ready.set()  # the writer thread ends
 
     def _restore(self) -> None:
         for signum, previous in self._previous.items():
             if signal.getsignal(signum) in (self.stop, self.skip_cleanup):
                 # The run is recorded by now: a later Ctrl-\ ends the process quietly (the
                 # default action is a core dump).
-                quiet = signum == SIGQUIT and previous in (signal.SIG_DFL, signal.SIG_IGN)
+                quiet = signum == SIGQUIT and previous in (
+                    signal.SIG_DFL,
+                    signal.SIG_IGN,
+                    _exit_quietly,
+                )
                 signal.signal(signum, _exit_quietly if quiet and self._pid != -1 else previous)
         self._previous.clear()
+
+
+def _skip_hint() -> str:
+    """How to end the run now; nothing where there is no Ctrl-\\ (Windows)."""
+    if SIGQUIT is None:
+        return ""
+    return " Ctrl-\\ ends the run now and skips the rest of cleanup."
+
+
+def _is_stale(handler: Any) -> bool:
+    """A handler of a session that has been released: it must never be called or restored."""
+    owner = getattr(handler, "__self__", None)
+    return isinstance(owner, StopSignals) and owner._released
+
+
+def _is_default(previous: Any, signum: int) -> bool:
+    """Nobody has their own handler: the default, one of ours left behind, or (for SIGQUIT)
+    the ignore a background job inherits."""
+    if previous in (signal.SIG_DFL, signal.default_int_handler, _exit_quietly):
+        return True
+    if signum == SIGQUIT and previous == signal.SIG_IGN:
+        return True
+    return _is_stale(previous)
 
 
 def _quietly(fn: Callable[[], None]) -> None:

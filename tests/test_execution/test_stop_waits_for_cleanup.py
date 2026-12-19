@@ -9,6 +9,7 @@ serials and a unique session id (never a temp data dir).
 
 from __future__ import annotations
 
+import contextlib
 import os
 import pty
 import select
@@ -313,6 +314,7 @@ def _launch(
     *extra: str,
     single: bool = False,
     quit_ignored: bool = False,
+    launcher: tuple[str, ...] = ("-m", "pytest"),
 ) -> Launched:
     project.write("test_body.py", body)
     session_id = str(uuid4())
@@ -320,7 +322,7 @@ def _launch(
     python_path = os.pathsep.join([str(project.path), os.environ.get("PYTHONPATH", "")])
     proc = subprocess.Popen(
         [
-            sys.executable, "-m", "pytest", str(project.path / "test_body.py"), "-v",
+            sys.executable, *launcher, str(project.path / "test_body.py"), "-v",
             f"--fixture={project.path / 'fixture.yaml'}",
             f"--station={project.path / 'station.yaml'}",
             f"--uut-serial=SN-{project.tag}-0" if single
@@ -685,7 +687,7 @@ def test_next():
     Path("next_started.txt").write_text("x")
 """
 
-# The test catches the first stop and goes on, and a second wait needs a second one.
+# The test catches the first stop and goes on.
 _SWALLOWS_STOP = """
 import time
 from pathlib import Path
@@ -698,12 +700,18 @@ def test_a():
     except KeyboardInterrupt:
         Path("swallowed.txt").write_text("x")
     Path("second_wait.txt").write_text("x")
-    time.sleep(120)
+    time.sleep(4)
+    Path("second_done.txt").write_text("x")
 
 
 def test_next():
     Path("next_started.txt").write_text("x")
 """
+_SWALLOWED_ENDING = (
+    '    Path("second_wait.txt").write_text("x")\n'
+    "    time.sleep(4)\n"
+    '    Path("second_done.txt").write_text("x")\n'
+)
 
 # Cleanup that forks a helper and ends it, as `multiprocessing` does on Linux.
 _FORKS_A_HELPER = """
@@ -782,25 +790,38 @@ class TestStopDuringTeardown:
 
 
 class TestAStopTheTestSwallows:
-    def test_the_run_still_stops_and_a_later_press_raises_again(self, project: Project) -> None:
+    # RULE PENDING THE OWNER'S ANSWER (second-review finding 2): a running test is interrupted
+    # once; later presses only report and the run stops when the test has ended. This is the
+    # class that changes with the answer (with StopSignals._decide).
+    def test_a_later_press_does_not_interrupt_the_test_again_and_the_run_stops_after_it(
+        self, project: Project
+    ) -> None:
         run = _single(project, _SWALLOWS_STOP)
         run.wait_for("ready.txt")
         run.stop(signal.SIGINT)
         run.wait_for("swallowed.txt", "second_wait.txt")
-        assert run.proc.poll() is None, run.text  # the test went on
-        run.stop(signal.SIGINT)  # a test body is running: this one raises again
+        run.stop(signal.SIGINT)  # a test body is running: this one only reports
+        assert run.finish(timeout=30) == 2, run.text
+        assert (project.path / "second_done.txt").exists(), run.text
+        assert not (project.path / "next_started.txt").exists(), run.text
+        assert set(run.outcomes().values()) == {"terminated"}, run.text
+
+    def test_a_test_that_swallows_the_only_stop_starts_no_next_test(self, project: Project) -> None:
+        run = _single(project, _SWALLOWS_STOP.replace(_SWALLOWED_ENDING, ""))
+        run.wait_for("ready.txt")
+        run.stop(signal.SIGINT)
         assert run.finish(timeout=30) == 2, run.text
         assert not (project.path / "next_started.txt").exists(), run.text
 
-    def test_a_test_that_swallows_the_only_stop_starts_no_next_test(self, project: Project) -> None:
-        body = _SWALLOWS_STOP.replace(
-            '    Path("second_wait.txt").write_text("x")\n    time.sleep(120)\n', ""
-        )
+    def test_a_swallowed_stop_in_the_last_test_still_ends_the_run_terminated(
+        self, project: Project
+    ) -> None:
+        body = _SWALLOWS_STOP.replace(_SWALLOWED_ENDING, "").split("def test_next")[0]
         run = _single(project, body)
         run.wait_for("ready.txt")
         run.stop(signal.SIGINT)
-        run.finish(timeout=30)
-        assert not (project.path / "next_started.txt").exists(), run.text
+        assert run.finish(timeout=30) == 2, run.text
+        assert set(run.outcomes().values()) == {"terminated"}, run.text
 
 
 class TestForkedChildren:
@@ -881,68 +902,285 @@ class TestQuitInheritedAsIgnored:
         _assert_aborted(run)
 
 
-def _stop_signals(**kwargs: Any) -> Any:
-    """A StopSignals on a stand-in session (nothing of pytest is started)."""
+@pytest.fixture
+def make_stops():
+    """Build StopSignals on a stand-in session (nothing of pytest is started); all released."""
     from testerkit.pytest_plugin.stop_signals import StopSignals  # absent before this change
 
-    plugins = SimpleNamespace(
-        register=lambda *a, **k: None, unregister=lambda *a, **k: None, get_plugin=lambda *a: None
-    )
-    session = SimpleNamespace(config=SimpleNamespace(pluginmanager=plugins))
-    defaults: dict[str, Any] = {
-        "end_run": lambda: None,
-        "targets": dict,
-        "grace": 30.0,
-        "worker": False,
-    }
-    stops = StopSignals(session, **{**defaults, **kwargs})  # type: ignore[arg-type]
-    stops._write = lambda text: None  # type: ignore[method-assign]  # print nothing
-    return stops
+    made: list[Any] = []
+
+    def make(*, started: bool = True, **kwargs: Any) -> Any:
+        plugins = SimpleNamespace(
+            register=lambda *a, **k: None,
+            unregister=lambda *a, **k: None,
+            get_plugin=lambda *a: None,
+        )
+        session = SimpleNamespace(config=SimpleNamespace(pluginmanager=plugins))
+        defaults: dict[str, Any] = {
+            "end_run": lambda: None,
+            "targets": dict,
+            "grace": 30.0,
+            "worker": False,
+        }
+        stops = StopSignals(session, **{**defaults, **kwargs})  # type: ignore[arg-type]
+        stops._write = lambda text: None  # type: ignore[method-assign]  # print nothing
+        if started:
+            stops._start_actor()  # the acting thread, without taking any signal handler
+        made.append(stops)
+        return stops
+
+    yield make
+    for stops in made:
+        stops.release()
 
 
-class TestStopSignalRules:
-    """The rules of one press, without a process: what a stop does in each phase."""
+@contextlib.contextmanager
+def _fresh_signals():
+    """The process's own signal handlers and wake-up descriptor are put aside (this very run
+    holds them) and given back afterwards."""
+    wanted = (signal.SIGINT, signal.SIGTERM, signal.SIGQUIT)
+    saved = {s: signal.getsignal(s) for s in wanted}
+    fd = signal.set_wakeup_fd(-1)
+    for s in wanted:
+        signal.signal(s, signal.SIG_DFL)
+    try:
+        yield
+    finally:
+        for s, handler in saved.items():
+            signal.signal(s, handler)
+        signal.set_wakeup_fd(fd)
 
-    def test_a_press_in_a_test_body_raises_and_a_later_one_raises_again(self) -> None:
-        stops = _stop_signals()
-        stops._kind = "call"
-        for _ in range(2):  # a test that swallowed the first is interrupted by the second
+
+def _drive(generator: Any) -> None:
+    """Run a hook wrapper to its yield and let it finish."""
+    next(generator)
+    try:
+        generator.send(None)
+    except StopIteration:
+        pass
+
+
+_PHASES = [
+    ("start", "raise"),
+    ("between", "raise"),
+    ("setup", "raise"),
+    ("call", "raise"),
+    ("teardown", "defer"),
+    ("finish", "report"),
+    ("closing", "report"),
+    ("cleanup", "report"),
+]
+
+
+class TestTheDecisionTable:
+    """One row per phase: what the first press does, and what every later press does."""
+
+    @pytest.mark.parametrize("sig", [signal.SIGINT, signal.SIGTERM])
+    @pytest.mark.parametrize(("phase", "first"), _PHASES)
+    def test_the_first_press_in_each_phase(self, make_stops, phase: str, first: str, sig) -> None:
+        stops = make_stops()
+        stops.enter(phase, "x")
+        if first == "raise":
             with pytest.raises(KeyboardInterrupt):
-                stops.stop(signal.SIGINT, None)
-
-    def test_a_press_in_a_teardown_waits_for_it_and_no_next_test_starts(self) -> None:
-        stops = _stop_signals()
-        stops._kind = "teardown"
-        stops.stop(signal.SIGINT, None)  # does not raise
-        assert stops._pending
-        with pytest.raises(KeyboardInterrupt):
-            list(stops.pytest_runtest_protocol(SimpleNamespace(), None))  # type: ignore[arg-type]
-
-    def test_a_press_once_pytest_took_the_stop_never_raises(self) -> None:
-        stops = _stop_signals()
-        stops.acted()
-        for kind in ("call", "teardown", "finish", None):
-            stops._kind = kind
+                stops.stop(sig, None)
+        else:
+            stops.stop(sig, None)  # nothing is raised in the main thread
+        assert stops._stopped
+        for _ in range(3):  # later presses only report
             stops.stop(signal.SIGINT, None)
             stops.stop(signal.SIGTERM, None)
 
-    def test_a_site_takes_the_forwarded_signal_of_one_press_as_the_same_press(self) -> None:
-        stops = _stop_signals(worker=True)
-        stops._kind = "call"
-        with pytest.raises(KeyboardInterrupt):
-            stops.stop(signal.SIGINT, None)  # the terminal's
-        stops.stop(signal.SIGTERM, None)  # the orchestrator's forward of that press: nothing
-        with pytest.raises(KeyboardInterrupt):
-            stops.stop(signal.SIGINT, None)  # a second press
+    @pytest.mark.parametrize(("phase", "first"), _PHASES)
+    def test_without_an_acting_thread_every_press_raises_as_in_plain_pytest(
+        self, make_stops, phase: str, first: str
+    ) -> None:
+        stops = make_stops(started=False)
+        stops.enter(phase, "x")
+        for _ in range(2):
+            with pytest.raises(KeyboardInterrupt):
+                stops.stop(signal.SIGINT, None)
 
-    def test_handlers_and_descriptor_are_given_back_and_a_late_quit_ends_quietly(self) -> None:
-        wanted = (signal.SIGINT, signal.SIGTERM, signal.SIGQUIT)
-        saved = {s: signal.getsignal(s) for s in wanted}  # this process's own session holds them
-        fd = signal.set_wakeup_fd(-1)
-        for s in wanted:
-            signal.signal(s, signal.SIG_DFL)
-        stops = _stop_signals()
-        try:
+    def test_a_press_in_a_teardown_ends_the_run_once_that_teardown_has_finished(
+        self, make_stops
+    ) -> None:
+        stops = make_stops()
+        item = SimpleNamespace(nodeid="t")
+        generator = stops.pytest_runtest_teardown(item, None)
+        next(generator)  # the teardown begins
+        stops.stop(signal.SIGINT, None)  # does not raise
+        with pytest.raises(KeyboardInterrupt):
+            generator.send(None)  # it finished; now the run stops
+
+    def test_a_test_that_swallowed_the_stop_lets_no_next_test_start(self, make_stops) -> None:
+        stops = make_stops()
+        stops.enter("call", "x")
+        with pytest.raises(KeyboardInterrupt):
+            stops.stop(signal.SIGINT, None)  # the test body swallows this one
+        with pytest.raises(KeyboardInterrupt):
+            next(stops.pytest_runtest_protocol(SimpleNamespace(), None))
+
+    def test_a_press_once_pytest_took_the_stop_never_raises(self, make_stops) -> None:
+        stops = make_stops()
+        stops.acted()
+        for phase, _ in _PHASES:
+            stops.enter(phase, "x")
+            stops.stop(signal.SIGINT, None)
+            stops.stop(signal.SIGTERM, None)
+
+    @pytest.mark.parametrize(
+        ("phase", "action", "says"),
+        [
+            ("call", "report", "is still running; the run stops once it has ended"),
+            ("between", "report", "the run is stopping"),
+            ("teardown", "defer", "the run stops once this teardown"),
+            ("closing", "report", "Cleanup is still running"),
+        ],
+    )
+    def test_the_status_line_says_what_is_really_running(
+        self, phase: str, action: str, says: str
+    ) -> None:
+        from testerkit.pytest_plugin.stop_signals import StopSignals
+
+        assert says in StopSignals._status(phase, action, "the thing")
+        assert "Ctrl-\\" in StopSignals._status(phase, action, "the thing")
+
+    def test_only_the_orchestrator_prints_the_status_of_a_run_with_sites(self, make_stops) -> None:
+        printed: dict[str, list[str]] = {"site": [], "orchestrator": []}
+        for name, worker in (("site", True), ("orchestrator", False)):
+            stops = make_stops(worker=worker)
+            stops._write = printed[name].append  # type: ignore[method-assign]
+            stops.enter("teardown", "teardown of t")
+            stops.stop(signal.SIGTERM, None)
+            stops.stop(signal.SIGINT, None)  # another signal of a press is simply another press
+        deadline = time.monotonic() + 5
+        while not printed["orchestrator"] and time.monotonic() < deadline:
+            time.sleep(0.02)
+        time.sleep(0.2)
+        assert printed["orchestrator"], printed
+        assert printed["site"] == [], printed  # the site printed nothing
+
+
+class TestASequenceDecidesThroughTheGate:
+    """While a sequence with cleanup steps runs it, not the phase, decides what a press does."""
+
+    class _Gate:
+        def __init__(self, interruptible: bool) -> None:
+            self.active = True
+            self.interruptible = interruptible
+            self.arrived = 0
+            self.step: str | None = None
+
+        def take_interrupt(self) -> bool:
+            return self.interruptible
+
+        def stop_arrived(self) -> None:
+            self.arrived += 1
+
+        def running_cleanup_step(self) -> str | None:
+            return self.step
+
+    def test_a_press_the_gate_allows_raises_whatever_the_phase_says(self, make_stops) -> None:
+        stops = make_stops()
+        stops.gate = self._Gate(interruptible=True)
+        stops.enter("finish", "x")  # the phase lags: it says nothing can be interrupted
+        with pytest.raises(KeyboardInterrupt):
+            stops.stop(signal.SIGINT, None)
+        assert stops.gate.arrived == 1
+
+    def test_a_press_the_gate_holds_never_raises_whatever_the_phase_says(self, make_stops) -> None:
+        stops = make_stops()
+        stops.gate = self._Gate(interruptible=False)
+        stops.enter("setup", "x")  # the phase lags: the test body is already running
+        stops.stop(signal.SIGINT, None)
+        stops.stop(signal.SIGTERM, None)
+        assert stops.gate.arrived == 2
+
+    def test_the_loop_is_left_to_the_sequence_until_it_is_done(self, make_stops) -> None:
+        stops = make_stops()
+        stops.gate = self._Gate(interruptible=False)
+        stops.stop(signal.SIGINT, None)
+        list(_drive_protocol(stops))  # no next test is refused: the sequence's cleanup steps run
+        stops.gate.active = False
+        with pytest.raises(KeyboardInterrupt):
+            list(_drive_protocol(stops))
+
+    def test_the_status_line_names_the_cleanup_step_running(self, make_stops) -> None:
+        printed: list[str] = []
+        stops = make_stops()
+        stops._write = printed.append  # type: ignore[method-assign]
+        stops.gate = self._Gate(interruptible=False)
+        stops.gate.step = "power_off"
+        stops.stop(signal.SIGINT, None)
+        deadline = time.monotonic() + 5
+        while not printed and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert "'power_off'" in printed[0], printed
+
+
+def _drive_protocol(stops: Any) -> Any:
+    generator = stops.pytest_runtest_protocol(SimpleNamespace(), None)
+    next(generator)
+    yield
+
+
+class TestNoSigquitNoHint:
+    def test_the_status_never_mentions_ctrl_backslash_where_sigquit_does_not_exist(
+        self, monkeypatch
+    ) -> None:
+        from testerkit.pytest_plugin import stop_signals
+
+        monkeypatch.setattr(stop_signals, "SIGQUIT", None)
+        for phase, action in (("call", "report"), ("teardown", "defer"), ("closing", "report")):
+            assert "Ctrl-" not in stop_signals.StopSignals._status(phase, action, "x")
+
+
+class TestHandlersOnlyReport:
+    def test_the_quit_handler_returns_at_once_and_the_acting_thread_does_the_work(
+        self, make_stops, monkeypatch
+    ) -> None:
+        exits: list[int] = []
+        monkeypatch.setattr(os, "_exit", exits.append)
+        lock = threading.Lock()  # what the main thread holds while it writes an event
+        done: list[str] = []
+
+        def disconnect() -> None:
+            with lock:  # the driver's first act is to emit an event
+                done.append("a")
+
+        stops = make_stops(
+            targets=lambda: {"a": disconnect}, end_run=lambda: done.append("r"), grace=20.0
+        )
+        started = time.monotonic()
+        with lock:
+            stops.skip_cleanup(signal.SIGQUIT, None)  # the handler, as the signal runs it
+            returned = time.monotonic() - started
+            time.sleep(0.3)  # the main thread still holds the lock
+        deadline = time.monotonic() + 10
+        while not exits and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert returned < 0.2, "the handler did work itself"
+        assert done == ["a", "r"], done  # disconnected once the lock was free, then recorded
+        assert exits == [2]
+
+    def test_a_dead_acting_thread_is_started_again_by_the_quit_handler(
+        self, make_stops, monkeypatch
+    ) -> None:
+        exits: list[int] = []
+        monkeypatch.setattr(os, "_exit", exits.append)
+        stops = make_stops(started=False)
+        stops.skip_cleanup(signal.SIGQUIT, None)
+        deadline = time.monotonic() + 10
+        while not exits and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert exits == [2]
+
+
+class TestSessionsDoNotDisturbEachOther:
+    def test_handlers_and_descriptor_are_given_back_and_a_late_quit_ends_quietly(
+        self, make_stops
+    ) -> None:
+        with _fresh_signals():
+            stops = make_stops(started=False)
             stops.install()
             assert signal.getsignal(signal.SIGQUIT) == stops.skip_cleanup
             ours = signal.set_wakeup_fd(-1)
@@ -954,17 +1192,67 @@ class TestStopSignalRules:
             # the run is recorded by now: Ctrl-\\ must not dump core
             assert signal.getsignal(signal.SIGQUIT) not in (signal.SIG_DFL, signal.SIG_IGN)
             assert signal.set_wakeup_fd(-1) == -1  # nobody holds the descriptor any more
-        finally:
-            for s, handler in saved.items():
-                signal.signal(s, handler)
-            signal.set_wakeup_fd(fd)
 
-    def test_a_forked_child_gets_the_default_signals_back(self) -> None:
-        saved = signal.getsignal(signal.SIGTERM)
-        signal.signal(signal.SIGTERM, signal.SIG_DFL)
-        stops = _stop_signals()
-        try:
+    def test_a_second_session_in_one_process_is_protected_too(self, make_stops) -> None:
+        with _fresh_signals():
+            first = make_stops(started=False)
+            first.install()
+            first.release()  # Ctrl-\\ now ends the process quietly
+            second = make_stops(started=False)
+            second.install()
+            assert signal.getsignal(signal.SIGQUIT) == second.skip_cleanup
+            assert signal.getsignal(signal.SIGINT) == second.stop
+            second.release()
+
+    def test_a_released_sessions_handler_is_replaced_never_called_or_restored(
+        self, make_stops
+    ) -> None:
+        with _fresh_signals():
+            old = make_stops(started=False)
+            old.release()
+            signal.signal(signal.SIGINT, old.stop)  # left behind by the finished session
+            new = make_stops(started=False)
+            new.install()
+            assert signal.getsignal(signal.SIGINT) == new.stop
+            new.release()
+            assert signal.getsignal(signal.SIGINT) == signal.SIG_DFL  # not old.stop
+
+    def test_a_finished_session_is_not_kept_alive(self) -> None:
+        import gc
+        import weakref
+
+        from testerkit.pytest_plugin import stop_signals
+
+        plugins = SimpleNamespace(register=lambda *a: None, unregister=lambda *a: None)
+        session = SimpleNamespace(config=SimpleNamespace(pluginmanager=plugins))
+        with _fresh_signals():
+            stops = stop_signals.StopSignals(
+                session,  # type: ignore[arg-type]
+                end_run=lambda: None,
+                targets=dict,
+                grace=5.0,
+                worker=False,
+            )
             stops.install()
+            actor = stops._actor
+            stops.release()
+            assert actor is not None
+            actor.join(5)  # the acting thread ends with the session
+        ref = weakref.ref(stops)
+        del stops, actor
+        gc.collect()
+        assert ref() is None
+        assert all(r() is not None for r in stop_signals._live)  # nothing dead is listed
+
+    def test_a_forked_child_gets_the_default_signals_back_whatever_ran_before(
+        self, make_stops
+    ) -> None:
+        with _fresh_signals():
+            outer = make_stops(started=False)
+            outer.install()
+            inner = make_stops(started=False)  # an in-process pytester run inside the first
+            inner.install()  # takes nothing: the outer's handlers are in place
+            inner.release()
             read, write = os.pipe()
             pid = os.fork()
             if pid == 0:  # the child
@@ -972,10 +1260,8 @@ class TestStopSignalRules:
                 os._exit(0)
             os.waitpid(pid, 0)
             seen = os.read(read, 100).decode()
+            outer.release()
             assert "SIG_DFL" in seen, seen
-        finally:
-            stops.release()
-            signal.signal(signal.SIGTERM, saved)
 
 
 class TestEndingTheRunNow:
@@ -984,10 +1270,10 @@ class TestEndingTheRunNow:
         self.exits: list[int] = []
         monkeypatch.setattr(os, "_exit", self.exits.append)
 
-    def test_every_instrument_is_disconnected_though_one_driver_blocks(self) -> None:
+    def test_every_instrument_is_disconnected_though_one_driver_blocks(self, make_stops) -> None:
         gate = threading.Event()
         done: list[str] = []
-        stops = _stop_signals(
+        stops = make_stops(
             grace=1.0,
             targets=lambda: {
                 "a": gate.wait,
@@ -996,43 +1282,41 @@ class TestEndingTheRunNow:
             },
             end_run=lambda: done.append("recorded"),
         )
-        stops.skip_cleanup(signal.SIGINT, None)
+        stops._end_now()
         gate.set()
         assert sorted(done) == ["b", "c", "recorded"]
         assert done[-1] == "recorded"  # recorded after the disconnects
         assert self.exits[0] == 2
 
-    def test_a_blocked_terminal_does_not_stop_the_instruments_or_the_exit(
-        self, monkeypatch
-    ) -> None:
+    def test_a_blocked_terminal_does_not_stop_the_instruments_or_the_exit(self, make_stops) -> None:
         gate = threading.Event()
         done: list[str] = []
-        stops = _stop_signals(
+        stops = make_stops(
             targets=lambda: {"a": lambda: done.append("a")}, end_run=lambda: done.append("r")
         )
-        monkeypatch.setattr(stops, "_write", lambda text: gate.wait())  # a paused terminal
+        stops._write = lambda text: gate.wait()  # type: ignore[method-assign]  # paused terminal
         started = time.monotonic()
-        stops.skip_cleanup(signal.SIGINT, None)
+        stops._end_now()
         gate.set()
         assert done == ["a", "r"]
         assert self.exits and time.monotonic() - started < 5
 
-    def test_the_session_is_left_to_the_thread_that_is_closing_it(self) -> None:
+    def test_the_session_is_left_to_the_thread_that_is_closing_it(self, make_stops) -> None:
         recorded: list[str] = []
-        stops = _stop_signals(
+        stops = make_stops(
             end_run=lambda: recorded.append("r"),
             targets=lambda: {"a": lambda: recorded.append("a")},
         )
         stops.ending.acquire()  # the main thread is closing the session
-        stops.skip_cleanup(signal.SIGINT, None)
+        stops._end_now()
         assert recorded == ["a"]  # the instrument went; the log was not touched
         assert self.exits == []
 
-    def test_a_forked_child_does_nothing(self) -> None:
+    def test_a_forked_child_does_nothing(self, make_stops) -> None:
         recorded: list[str] = []
-        stops = _stop_signals(end_run=lambda: recorded.append("r"))
+        stops = make_stops(end_run=lambda: recorded.append("r"))
         stops._pid = -1
-        stops.skip_cleanup(signal.SIGINT, None)
+        stops._end_now()
         assert recorded == [] and self.exits == []
 
 
@@ -1067,6 +1351,197 @@ class TestTheOrchestratorForwardsBeforeItPrints:
         with pytest.raises(KeyboardInterrupt):
             runner.run([sys.executable, "-c", script], on_status=blocked)
         assert seen and seen[0] < 10, "the site was not told while the status print was blocked"
+
+
+_BUSY = """
+from pathlib import Path
+
+import pytest
+
+
+@pytest.mark.parametrize("i", range(3000))
+def test_a(i, dmm_left, measure):
+    if i == 5:
+        Path("ready.txt").write_text("x")
+    measure("v", float(i))
+"""
+
+
+class TestManyQuitsAtRandomMoments:
+    def test_every_quit_in_a_busy_run_disconnects_the_instrument(self, tmp_path: Path) -> None:
+        """The handler runs on the main thread, often while it writes an event; it must only
+        wake the thread that acts (before this, about one quit in twelve left the instrument
+        connected until the timer ended the process)."""
+        import random
+        from concurrent.futures import ThreadPoolExecutor
+
+        def one(i: int) -> str | None:
+            found = Project(tmp_path / f"busy{i}", uuid4().hex[:8])
+            found.path.mkdir()
+            found.station({"dmm_left": found.resource("LLL")})
+            found.write("fakedrv.py", _DRIVERS + _MARK_DISCONNECT)
+            found.write("fixture.yaml", _SINGLE_FIXTURE)
+            run = _launch(found, _BUSY, single=True)
+            try:
+                run.wait_for("ready.txt")
+                time.sleep(random.uniform(0, 2))
+                run.stop(signal.SIGQUIT)
+                code = run.finish(timeout=40)
+            except BaseException as exc:  # noqa: BLE001 - reported with the others
+                return f"run {i}: {exc}"[:400]
+            marker = found.path / f"disc_LLL-{found.tag}.txt"
+            if code != 2 or not marker.exists():
+                return f"run {i}: exit {code}, disconnected={marker.exists()}\n{run.text[-600:]}"
+            return None
+
+        with ThreadPoolExecutor(4) as pool:
+            failures = [f for f in pool.map(one, range(24)) if f]
+        assert not failures, "\n".join(failures)
+
+
+_USES_SHARED_QUICKLY = """
+import os
+from pathlib import Path
+
+SIDE = os.environ.get("_TESTERKIT_SITE_INDEX", "x")
+
+
+def test_x(dmm):
+    Path(f"ready_{SIDE}.txt").write_text("x")
+"""
+
+
+class TestOrchestratorCleanup:
+    def test_one_ctrl_c_while_shared_instruments_disconnect_lets_it_finish(
+        self, project: Project
+    ) -> None:
+        project.write("fakedrv.py", _DRIVERS + _SLOW_SHARED_DISCONNECT)
+        run = _launch(project, _USES_SHARED_QUICKLY)  # the sites end by themselves
+        run.wait_for("disconnecting.txt")
+        run.stop(signal.SIGINT)  # the first press, during the orchestrator's own cleanup
+        run.finish(timeout=30)
+        assert (project.path / "disconnected.txt").exists(), run.text
+
+
+class TestEveryStopIsForwarded:
+    def test_a_second_and_third_stop_reach_the_sites_too(self, tmp_path) -> None:
+        seen = tmp_path / "terms.txt"
+        script = f"""import os, signal, time
+seen = {str(seen)!r}
+n = [0]
+def h(*a):
+    n[0] += 1
+    open(seen, 'a').write('x')
+    if n[0] == 3:
+        os._exit(0)
+signal.signal(signal.SIGTERM, h)
+print('up', flush=True)
+time.sleep(60)
+"""
+        for delay in (1.5, 2.0, 2.5):
+            threading.Timer(delay, os.kill, args=(os.getpid(), signal.SIGTERM)).start()
+        runner = SiteRunner([ResolvedSite(site_index=0)], {0: UUT(serial="A")})
+        with pytest.raises(KeyboardInterrupt):
+            runner.run([sys.executable, "-c", script], on_status=lambda text: None)
+        assert seen.read_text() == "xxx"
+
+
+class TestPausedOutput:
+    def test_ctrl_backslash_ends_the_wait_though_the_output_is_blocked(self, tmp_path) -> None:
+        script = (
+            "import time\n"
+            "for i in range(100000):\n"
+            "    print('line', i, flush=True)\n"
+            "    time.sleep(0.01)\n"
+        )
+        gate = threading.Event()
+
+        def blocked(site_index: int, line: str) -> None:
+            gate.wait()  # a paused terminal
+
+        threading.Timer(1.5, os.kill, args=(os.getpid(), signal.SIGQUIT)).start()
+        threading.Timer(25, gate.set).start()  # lets the test end either way
+        runner = SiteRunner(
+            [ResolvedSite(site_index=0)], {0: UUT(serial="A")}, child_grace_seconds=3
+        )
+        started = time.monotonic()
+        try:
+            with pytest.raises(KeyboardInterrupt):
+                runner.run([sys.executable, "-c", script], on_output=blocked)
+            took = time.monotonic() - started
+        finally:
+            gate.set()
+        assert took < 15, f"the wait went on for {took:.0f} s with the sites gone"
+
+
+# The first session ends; the second must still end on Ctrl-\\ with its instrument disconnected.
+_TWO_SESSIONS = """
+import os, signal, time
+from pathlib import Path
+
+
+def test_a(dmm_left):
+    first = Path("first_done.txt")
+    if not first.exists():
+        first.write_text("x")
+        return
+    for old in Path(".").glob("disc_*.txt"):
+        old.unlink()  # the first session's own disconnect
+    Path("second_ready.txt").write_text("x")
+    os.kill(os.getpid(), signal.SIGQUIT)
+    time.sleep(30)
+"""
+
+_INNER_THEN_STOP = """
+import multiprocessing, time
+from pathlib import Path
+
+import pytest
+
+
+def _helper():
+    time.sleep(120)
+
+
+@pytest.fixture
+def helper():
+    yield
+    process = multiprocessing.get_context("fork").Process(target=_helper)
+    process.start()
+    process.terminate()
+    process.join()
+    Path("helper_joined.txt").write_text("x")
+
+
+def test_outer(helper):
+    import pytest as inner
+
+    Path("inner_test.py").write_text("def test_i():\\n    pass\\n")
+    inner.main(["inner_test.py", "-q", "-p", "no:cacheprovider", "--data-dir=__DATA__"])
+    Path("inner_done.txt").write_text("x")
+    time.sleep(120)
+"""
+
+
+class TestSeveralSessionsInOneProcess:
+    def test_a_second_pytest_main_still_ends_on_ctrl_backslash(self, per_site: Project) -> None:
+        per_site.write("fixture.yaml", _SINGLE_FIXTURE)
+        code = "import sys, pytest; a = sys.argv[1:]; pytest.main(a); sys.exit(pytest.main(a))"
+        run = _launch(per_site, _TWO_SESSIONS, single=True, launcher=("-c", code))
+        assert run.finish(timeout=60) == 2, run.text
+        assert (per_site.path / "second_ready.txt").exists(), run.text
+        marker = per_site.path / f"disc_LLL-{per_site.tag}.txt"
+        assert marker.exists(), run.text  # the second session disconnected before it ended
+
+    def test_an_in_process_pytester_run_leaves_the_outer_session_protected(
+        self, project: Project
+    ) -> None:
+        body = _INNER_THEN_STOP.replace("__DATA__", str(resolve_data_dir()))
+        run = _single(project, body)
+        run.wait_for("inner_done.txt")
+        run.stop(signal.SIGINT)
+        assert run.finish(timeout=30) == 2, run.text
+        assert (project.path / "helper_joined.txt").exists(), run.text
 
 
 @pytest.mark.skipif(shutil.which("uv") is None, reason="uv is not installed")

@@ -1967,8 +1967,10 @@ def pytest_sessionfinish(session, exitstatus):  # noqa: ARG001
 def _close_session(session: pytest.Session) -> None:
     """Finalize the run, close the producer session and clear the session-scoped ContextVars."""
     signals = session.stash.get(STOP_SIGNALS_KEY, None)
-    if signals is not None and not signals.ending.acquire(blocking=False):
-        threading.Event().wait()  # Ctrl-\\ is ending the run; it ends the process
+    if signals is not None:
+        signals.enter("closing", "closing the run")
+        if not signals.ending.acquire(blocking=False):
+            threading.Event().wait()  # Ctrl-\\ is ending the run; it ends the process
     try:
         _end_session(session)
     finally:
