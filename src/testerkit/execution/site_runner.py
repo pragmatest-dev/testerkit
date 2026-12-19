@@ -20,6 +20,7 @@ import codecs
 import io
 import logging
 import os
+import select
 import signal
 import subprocess
 import threading
@@ -120,16 +121,32 @@ def _leases_held(server: InstrumentServer) -> dict[str, int]:
         }
 
 
-def _pieces(pipe: IO[str]) -> Iterator[str]:
+def _pieces(pipe: IO[str], proc: subprocess.Popen | None = None) -> Iterator[str]:
     """The text a worker writes, in whatever pieces arrive (a line is not waited for), with
-    newlines read as a text stream reads them."""
+    newlines read as a text stream reads them.
+
+    It ends when the pipe closes, or, on POSIX, when *proc* has exited and nothing more is
+    waiting in the pipe: a process the worker left running that still holds the pipe open does
+    not keep the run waiting, and what the worker wrote before it exited is still read.
+    """
     stream = cast(TextIOWrapper, pipe)  # a Popen text pipe
     decoder = io.IncrementalNewlineDecoder(
         codecs.getincrementaldecoder(stream.encoding or "utf-8")(errors="replace"),
         translate=True,
     )
     raw = cast(BufferedReader, stream.buffer)
-    while data := raw.read1(65536):
+    exited = False
+    while True:
+        if proc is not None and os.name == "posix":
+            ready, _, _ = select.select([raw], [], [], 0 if exited else 0.1)
+            if not ready:
+                if exited:
+                    break
+                exited = proc.poll() is not None  # one more look at the pipe once it has
+                continue
+        data = raw.read1(65536)
+        if not data:
+            break
         if text := decoder.decode(data):
             yield text
     if text := decoder.decode(b"", final=True):
@@ -253,7 +270,7 @@ class SiteRunner:
         results: dict[int, SiteResult],
         on_status: Callable[[str], None] | None,
     ) -> None:
-        """Wait until every site's monitor thread is done, with no time limit.
+        """Wait until every site has ended and its output is read, with no time limit.
 
         The main thread polls, so a stop is noticed within a tenth of a second whichever thread
         the signal arrived on. The first stop asks every site at once and says what each is
@@ -271,7 +288,7 @@ class SiteRunner:
                 if handled == 2:
                     self._end_sites()
             if handled:
-                status = self._status(results)
+                status = self._status(results, ended=handled >= 2)
                 if status != shown:
                     shown = status
                     say(status)
@@ -293,9 +310,14 @@ class SiteRunner:
                 except (ProcessLookupError, OSError):
                     pass
 
-    def _status(self, results: dict[int, SiteResult]) -> str:
-        """What each site is doing, who holds each shared instrument, and how to end the wait."""
-        lines = ["Waiting for cleanup to finish on every site:"]
+    def _status(self, results: dict[int, SiteResult], *, ended: bool = False) -> str:
+        """What each site is doing, who holds each shared instrument, and (until a second stop
+        has been given, or while a site is still running) how to end the wait."""
+        lines = [
+            "Ending the sites after the second stop:"
+            if ended
+            else "Waiting for cleanup to finish on every site:"
+        ]
         names = {s.site_index: site_label(s.site_name, s.site_index) for s in self._sites}
         for site_index, result in results.items():
             proc = self._processes.get(site_index)
@@ -312,7 +334,9 @@ class SiteRunner:
             for resource, pid in sorted(self._held_instruments().items()):
                 if pid in pids:
                     lines.append(f"  instrument {resource} is held by site {names[pids[pid]]}")
-        lines.append("Stop again to end the sites now; instruments may be left on.")
+        running = any(p.poll() is None for p in self._processes.values())
+        if running and not ended:
+            lines.append("Stop again to end the sites now; instruments may be left on.")
         return "\n".join(lines)
 
     @property
@@ -401,6 +425,8 @@ class SiteRunner:
         try:
             # Spawn one subprocess per site
             for site in self._sites:
+                if self._stops:
+                    break  # stopped while starting: the sites not yet started stay so
                 uut = self._uuts[site.site_index]
                 site_env = _build_site_env(site.site_index, uut, site, base_env)
 
@@ -503,7 +529,7 @@ class SiteRunner:
         if proc.stdout is not None:
             try:
                 buffer = ""
-                for piece in _pieces(proc.stdout):
+                for piece in _pieces(proc.stdout, proc):
                     if on_chars is not None:
                         on_chars(result.site_index, piece)
                     *lines, buffer = (buffer + piece).split("\n")

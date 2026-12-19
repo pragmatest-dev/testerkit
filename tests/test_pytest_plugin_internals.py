@@ -186,7 +186,7 @@ def test_session_opens_before_identity_is_resolved(monkeypatch: pytest.MonkeyPat
     calls: list[str] = []
     config = SimpleNamespace(getoption=lambda name, default=None: False)
     session = SimpleNamespace(config=config)
-    monkeypatch.setattr(hooks, "_install_termination_handler", lambda: None)
+    monkeypatch.setattr(hooks, "_install_termination_handler", lambda _config=None: None)
     monkeypatch.setattr(hooks, "clear_answers", lambda: None)
     monkeypatch.setattr(hooks, "_resolve_and_install_site", lambda c: None)
     monkeypatch.setattr(hooks, "_check_station_wiring", lambda c: None)

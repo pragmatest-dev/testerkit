@@ -18,12 +18,17 @@ import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
 
 from testerkit.analysis.runs_query import RunsQuery
 from testerkit.data.data_dir import resolve_data_dir
+from testerkit.data.models import UUT
+from testerkit.execution import site_runner
+from testerkit.execution.site_runner import SiteRunner
+from testerkit.execution.sites import ResolvedSite
 from tests.test_execution.test_reserve_before_setup import _DRIVERS, Project
 
 HOLD = """
@@ -66,6 +71,84 @@ def slow_cleanup():
 
 def test_waits_for_stop(slow_cleanup):
     Path(f"ready_{{SIDE}}.txt").write_text("x")
+    time.sleep(120)
+"""
+
+# The first test runs a tool that dies of the same Ctrl-C; the second must never start.
+_TOOL_THEN_NEXT = """
+import os, subprocess, sys, time
+from pathlib import Path
+
+SIDE = os.environ.get("_TESTERKIT_SITE_INDEX", "x")
+
+
+def test_tool():
+    Path(f"ready_{SIDE}.txt").write_text("x")
+    subprocess.run([sys.executable, "-c", "import time; time.sleep(120)"], check=True)
+
+
+def test_next():
+    Path(f"next_started_{SIDE}.txt").write_text("x")
+"""
+
+# The test leaves a process that holds the run's output open and is in its own session, so a
+# stop of the run does not reach it. It is run with -s, which lets the process share the pipe.
+_LEAVES_PIPE_HOLDER = """
+import os, subprocess, time
+from pathlib import Path
+
+SIDE = os.environ.get("_TESTERKIT_SITE_INDEX", "x")
+
+
+def test_leaves_a_process():
+    holder = subprocess.Popen(["sleep", "300"], start_new_session=True)
+    Path(f"holder_{SIDE}.pid").write_text(str(holder.pid))
+    Path(f"ready_{SIDE}.txt").write_text("x")
+    time.sleep(120)
+"""
+
+# Each site has its own instrument; its disconnect leaves a file.
+_PER_SITE_FIXTURE = """
+connections:
+  vout:
+    instrument_role: dmm_left
+    instrument_channel: "1"
+    uut_pin: TP1
+sites:
+  - name: left
+  - name: right
+    connections:
+      vout:
+        instrument_role: dmm_right
+"""
+_MARK_DISCONNECT = """
+
+def _disconnect(self):
+    with open("disc_" + self.resource.split("::")[0] + ".txt", "w") as handle:
+        handle.write("x")
+
+
+Instrument.disconnect = _disconnect
+"""
+_ENDED_BY_SECOND_STOP = """
+import os, time
+from pathlib import Path
+
+import pytest
+
+SIDE = os.environ.get("_TESTERKIT_SITE_INDEX", "x")
+
+
+@pytest.fixture
+def slow_cleanup():
+    yield
+    time.sleep(60)
+    Path(f"cleaned_{SIDE}.txt").write_text("done")
+
+
+def test_waits_for_stop(slow_cleanup, request):
+    request.getfixturevalue("dmm_left" if SIDE == "0" else "dmm_right")
+    Path(f"ready_{SIDE}.txt").write_text("x")
     time.sleep(120)
 """
 
@@ -167,7 +250,7 @@ def project(tmp_path: Path) -> Project:
     return found
 
 
-def _launch(project: Project, body: str) -> Launched:
+def _launch(project: Project, body: str, *extra: str) -> Launched:
     project.write("test_body.py", body)
     session_id = str(uuid4())
     out = open(project.path / "out.txt", "w")  # noqa: SIM115
@@ -179,7 +262,7 @@ def _launch(project: Project, body: str) -> Launched:
             f"--station={project.path / 'station.yaml'}",
             f"--uut-serials=SN-{project.tag}-0,SN-{project.tag}-1",
             f"--data-dir={resolve_data_dir()}",
-            "-p", "no:cacheprovider", "-p", "no:randomly",
+            "-p", "no:cacheprovider", "-p", "no:randomly", *extra,
         ],
         stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, cwd=project.path,
         env={**os.environ, "PYTHONPATH": python_path, "_TESTERKIT_SESSION_ID": session_id},
@@ -196,6 +279,37 @@ def _slow(project: Project, seconds: int = 8) -> Launched:
 def _assert_terminated(run: Launched) -> None:
     assert set(run.outcomes().values()) == {"terminated"}, run.text
     assert len(run.outcomes()) == 2, run.text
+
+
+def _assert_ended_and_nothing_left(run: Launched, *, killed: bool = False) -> None:
+    """Both sites' runs are recorded as ended, and no process of the run is left. A site that
+    was killed wrote no end: its run is open until the runs daemon's orphan sweep closes it as
+    aborted, and is never recorded as terminated."""
+    outcomes = run.outcomes()
+    assert len(outcomes) == 2, run.text
+    allowed = {"None", "aborted"} if killed else {"terminated", "aborted"}
+    assert set(outcomes.values()) <= allowed, (outcomes, run.text)
+    marker = str(run.project.path)
+    deadline = time.monotonic() + 10
+    while True:
+        left = [
+            pid
+            for pid in filter(str.isdigit, os.listdir("/proc"))
+            if int(pid) != os.getpid() and _command_line(pid).count(marker)
+        ]
+        if not left or time.monotonic() > deadline:
+            break
+        time.sleep(0.2)
+    assert not left, f"processes left running: {left}\n{run.text}"
+
+
+def _command_line(pid: str) -> str:
+    try:
+        return (
+            Path(f"/proc/{pid}/cmdline").read_bytes().replace(b"\0", b" ").decode(errors="replace")
+        )
+    except OSError:
+        return ""
 
 
 class TestFirstStopWaits:
@@ -254,7 +368,10 @@ class TestSecondStopEnds:
     def test_a_second_stop_during_teardown_ends_the_run_promptly(
         self, project: Project, how: str
     ) -> None:
-        run = _slow(project, seconds=60)
+        project.station({"dmm_left": project.resource("LLL"), "dmm_right": project.resource("RRR")})
+        project.write("fakedrv.py", _DRIVERS + _MARK_DISCONNECT)
+        project.write("fixture.yaml", _PER_SITE_FIXTURE)
+        run = _launch(project, _ENDED_BY_SECOND_STOP)
         run.wait_for("ready_0.txt", "ready_1.txt")
         sig = signal.SIGTERM if how == "sigterm" else signal.SIGINT
         run.stop(sig, group=how == "ctrl_c")
@@ -267,6 +384,12 @@ class TestSecondStopEnds:
         assert code == 2, run.text
         assert not (project.path / "cleaned_0.txt").exists()
         assert not (project.path / "cleaned_1.txt").exists()
+        # Within the grace each site disconnected its instrument.
+        for resource in ("LLL", "RRR"):
+            assert (project.path / f"disc_{resource}-{project.tag}.txt").exists(), run.text
+        _assert_ended_and_nothing_left(run)
+        # After the second stop the status no longer offers one.
+        assert "Stop again" not in run.text.split("Ending the sites", 1)[1], run.text
 
     def test_a_site_that_ignores_the_first_stop_is_waited_for_then_ended_by_the_second(
         self, project: Project
@@ -281,6 +404,93 @@ class TestSecondStopEnds:
         code = run.finish(timeout=30)
         assert time.monotonic() - second < 20, run.text
         assert code == 2, run.text
+        _assert_ended_and_nothing_left(run, killed=True)
+        assert "Stop again" not in run.text.split("Ending the sites", 1)[1], run.text
+
+
+class TestStopsThatMustNotBeLost:
+    def test_a_process_holding_the_output_does_not_keep_a_finished_run_waiting(
+        self, project: Project
+    ) -> None:
+        run = _launch(project, _LEAVES_PIPE_HOLDER, "-s")
+        run.wait_for("ready_0.txt", "ready_1.txt")
+        holders = [int((project.path / f"holder_{i}.pid").read_text()) for i in (0, 1)]
+        try:
+            run.stop(signal.SIGTERM)
+            code = run.finish(timeout=40)
+            assert code == 2, run.text
+        finally:
+            for pid in holders:
+                try:
+                    os.kill(pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+
+    def test_the_output_a_site_wrote_before_it_ended_is_still_shown(self) -> None:
+        runner = SiteRunner([ResolvedSite(site_index=0)], {0: UUT(serial="A")})
+        # a child of the site keeps the pipe open after the site is gone
+        script = (
+            "import subprocess, sys;"
+            "holder = subprocess.Popen(['sleep','30'], start_new_session=True);"
+            "print(holder.pid, flush=True);"
+            "print('last words', flush=True)"
+        )
+        started = time.monotonic()
+        results = runner.run([sys.executable, "-c", script])
+        holder = int(results[0].output_lines[0])
+        try:
+            assert time.monotonic() - started < 20
+            assert results[0].output_lines[1:] == ["last words"]
+        finally:
+            os.kill(holder, signal.SIGKILL)
+
+    def test_one_ctrl_c_stops_a_tool_the_test_runs_and_starts_no_further_test(
+        self, project: Project
+    ) -> None:
+        run = _launch(project, _TOOL_THEN_NEXT)
+        run.wait_for("ready_0.txt", "ready_1.txt")
+        time.sleep(1)
+        run.stop(signal.SIGINT, group=True)
+        code = run.finish()
+        assert code == 2, run.text
+        assert not (project.path / "next_started_0.txt").exists(), run.text
+        assert not (project.path / "next_started_1.txt").exists(), run.text
+        assert set(run.outcomes().values()) == {"terminated"}, run.text
+
+    def test_a_stop_while_the_sites_start_starts_no_more(self, monkeypatch) -> None:
+        started: list[object] = []
+        real_popen = subprocess.Popen
+        sites = [ResolvedSite(site_index=i) for i in range(3)]
+        runner = SiteRunner(sites, {i: UUT(serial=f"S{i}") for i in range(3)})
+
+        def popen(*args, **kwargs):
+            proc = real_popen(*args, **kwargs)
+            started.append(proc)
+            if len(started) == 1:
+                os.kill(os.getpid(), signal.SIGTERM)  # the stop comes as the first one starts
+            return proc
+
+        monkeypatch.setattr(site_runner.subprocess, "Popen", popen)
+        with pytest.raises(KeyboardInterrupt):
+            runner.run([sys.executable, "-c", "import time; time.sleep(30)"])
+        assert len(started) == 1
+
+
+class TestSiteStopCounting:
+    """A site counts the stops it has had: one stop however many signals carry it."""
+
+    def test_ctrl_c_and_the_forwarded_sigterm_are_one_stop_and_two_presses_are_two(self) -> None:
+        from testerkit.pytest_plugin.hooks import _SiteStops  # absent before this change
+
+        stops = _SiteStops(SimpleNamespace(stash={}))  # type: ignore[arg-type]
+        with pytest.raises(KeyboardInterrupt):
+            stops(signal.SIGINT, None)
+        stops(signal.SIGTERM, None)  # the orchestrator's forward of the same press
+        assert stops.stops == 1
+        with pytest.raises(KeyboardInterrupt):
+            stops(signal.SIGINT, None)  # the second press
+        stops(signal.SIGTERM, None)
+        assert stops.stops == 2
 
 
 @pytest.mark.skipif(shutil.which("uv") is None, reason="uv is not installed")

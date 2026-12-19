@@ -163,13 +163,15 @@ When the switch is a shared instrument, TesterKit keeps these records itself and
 
 ## Stopping a Multi-Site Run
 
-Stop a run with Ctrl-C or by sending SIGTERM to it. The first stop reaches every site at once, and the run waits, with no time limit, until each site has finished its cleanup: fixture teardowns run, instruments go to a safe state and the results are saved. A site that is waiting for an instrument another site holds still gets it for its own teardown, once the holder has finished.
+Stop a run with Ctrl-C or by sending SIGTERM to it. The first stop reaches every site at once, and the run waits, with no time limit, until each site has finished its cleanup: fixture teardowns run, instruments go to a safe state and the results are saved.
 
-While it waits, the run prints what each site is doing (the test it is in, or `finished`), which site holds each shared instrument, and that stopping again ends the sites now. It prints again whenever something changes.
+While it waits, the run prints what each site is doing (the line it is writing, which names the test when the run shows test names, as `pytest -v` does, or `finished`), which site holds each shared instrument, and that stopping again ends the sites now. It prints again whenever something changes.
 
-A second stop ends the sites: each is asked to stop again, given `multi_site.child_grace_seconds` (default 5) to disconnect, and then killed. Instruments can be left on, and a killed site's run is closed later as `aborted`. Use it when a cleanup hangs; in CI, a hung cleanup stays until the job's own timeout ends the job.
+A second stop ends the sites: each is asked to stop again and disconnects its instruments at once, skipping the rest of its teardown, and a site still running after `multi_site.child_grace_seconds` (default 5) is killed. Instruments can be left on. Use it when a cleanup hangs; in CI, a hung cleanup stays until the job's own timeout ends the job.
 
 One Ctrl-C counts as one stop, even though the terminal delivers it to the run and to every site. Two presses count as two. The exit code and the run outcomes are those of any stopped run: exit code 2, `TERMINATED` for each site.
+
+On Windows a stop ends the sites at once, without their cleanup.
 
 ## Debugging Failures
 

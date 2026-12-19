@@ -293,7 +293,38 @@ def mark_step_judgment_intent(step_id: str) -> None:
     _STEP_JUDGMENT_INTENT.add(step_id)
 
 
-def _install_termination_handler() -> None:
+class _SiteStops:
+    """The stops a site of a multi-site run has had, counted so that one stop is one stop
+    however many signals carry it.
+
+    A terminal's Ctrl-C reaches a site as SIGINT and again as the SIGTERM its orchestrator
+    forwards; the orchestrator sends one SIGTERM per stop it counted. A signal that has come
+    more often than the stops so far is a new stop. The first stop raises ``KeyboardInterrupt``
+    (the cleanup chain below). The second ends the site: its instruments are disconnected at
+    once, and ``KeyboardInterrupt`` cuts the rest of the teardown short.
+    """
+
+    def __init__(self, config: pytest.Config) -> None:
+        self._config = config
+        self._seen: dict[int, int] = {}
+        self.stops = 0
+
+    def __call__(self, signum: int, frame: Any) -> None:  # noqa: ARG002
+        self._seen[signum] = self._seen.get(signum, 0) + 1
+        if self._seen[signum] <= self.stops:
+            return  # the same stop, arrived by another signal
+        self.stops = self._seen[signum]
+        if self.stops == 2:
+            from testerkit.pytest_plugin import _release_pool  # circular at module level
+
+            try:
+                _release_pool(self._config.stash.get(RUN_POOL_KEY, None))
+            except Exception:  # noqa: BLE001 - the site is ending; a failed disconnect is not news
+                pass
+        raise KeyboardInterrupt
+
+
+def _install_termination_handler(config: pytest.Config | None = None) -> None:
     """Convert SIGTERM into KeyboardInterrupt so pytest's existing
     keyboard-interrupt path runs full fixture teardown.
 
@@ -328,13 +359,17 @@ def _install_termination_handler() -> None:
     # Lazy: the plugin modules import each other with the site runner (a cycle at module level).
     from testerkit.execution.site_runner import is_worker_mode
 
-    if is_worker_mode() and signal.getsignal(signal.SIGINT) is signal.default_int_handler:
-        # A site takes its stop from the orchestrator's SIGTERM only. A terminal's Ctrl-C also
-        # reaches the site directly; counting it too would stop the site twice for one press.
-        try:
-            signal.signal(signal.SIGINT, lambda signum, frame: None)
-        except ValueError:
-            pass
+    if is_worker_mode() and config is not None:
+        # A site of a multi-site run counts its own stops (see _SiteStops): Ctrl-C and the
+        # orchestrator's SIGTERM both reach it.
+        stops = _SiteStops(config)
+        for signum in (signal.SIGINT, signal.SIGTERM):
+            if signal.getsignal(signum) in (signal.SIG_DFL, signal.default_int_handler):
+                try:
+                    signal.signal(signum, stops)
+                except ValueError:
+                    pass
+        return
 
     existing = signal.getsignal(signal.SIGTERM)
     # SIG_DFL is "default action" (terminate); SIG_IGN is ignore.
@@ -784,7 +819,7 @@ def _open_session_for_pytest(session) -> None:
 
 def pytest_sessionstart(session):
     """Open the producer session + wire prompt routing + validate UUT serial."""
-    _install_termination_handler()
+    _install_termination_handler(session.config)
     clear_answers()
 
     config = session.config
