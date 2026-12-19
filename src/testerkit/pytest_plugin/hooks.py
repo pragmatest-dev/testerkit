@@ -238,8 +238,10 @@ from testerkit.pytest_plugin.pytest_internals import (
     fixture_wanted,
     load_conftests,
     merge_suspended_finalizers,
+    needs_teardown_for,
     override_fixture,
     skip_marks_apply,
+    teardown_to,
 )
 from testerkit.pytest_plugin.reservation import (
     RESERVATION_FAILED_FIXTURE,
@@ -4764,16 +4766,33 @@ class _SequenceCallEnd:
     """Does not start the steps of a call that a ``stop`` inside has ended.
 
     Their manifest rows stay not-started; the sequence goes on with the step after the call.
+
+    pytest tears an item down only as far as the item that follows it, and that one is passed
+    over: what the last item that ran left set up (another file's fixtures) is torn down here,
+    before the next item that runs sets up.
     """
 
     def __init__(self, gate: _SequenceStepGate) -> None:
         self._gate = gate
+        self._previous: pytest.Item | None = None
 
     @pytest.hookimpl(tryfirst=True)
     def pytest_runtest_protocol(
         self, item: pytest.Item, nextitem: pytest.Item | None
     ) -> bool | None:
-        return True if self._gate.in_ended_call(item) else None
+        if self._gate.in_ended_call(item):
+            return True
+        previous, self._previous = self._previous, item
+        if previous is not None and needs_teardown_for(item.session, item):
+            call = pytest.CallInfo.from_call(
+                lambda: teardown_to(item.session, item),
+                when="teardown",
+                reraise=(pytest.exit.Exception, KeyboardInterrupt),
+            )
+            if call.excinfo is not None:
+                report = pytest.TestReport.from_item_and_call(previous, call)
+                previous.ihook.pytest_runtest_logreport(report=report)
+        return None
 
 
 class _SequenceStepTeardown:

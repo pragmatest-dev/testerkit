@@ -1,6 +1,6 @@
 """The pytest internals the sequence collector leans on, in one place.
 
-pytest has no public API for five things a sequence file needs, so each use is one
+pytest has no public API for six things a sequence file needs, so each use is one
 small function here, and ``tests/test_pytest_plugin_internals.py`` pins every one of them
 against the installed pytest. Nothing else in TesterKit reaches into pytest's private
 attributes; when a pytest upgrade changes one of these, that test fails and this is the
@@ -15,6 +15,9 @@ only file to fix.
   pytest decides that in its own setup hook, after the test's reservation has to be decided.
 * :func:`merge_suspended_finalizers` — keep a rerun's fixture teardowns when pytest-rerunfailures
   sets the failed attempt's aside.
+* :func:`needs_teardown_for`, :func:`teardown_to` — finish the teardown of an item pytest
+  did not tear down for the item that runs next (it was told another item came next, and that
+  one was passed over).
 * :func:`load_conftests` — import every ``conftest.py`` from the project down to a folder,
   so a step's test file sees the same fixtures it sees when pytest runs it directly.
 * :func:`blank_name` — give a directory, module or class node an empty name, so ``-k``
@@ -108,6 +111,18 @@ def merge_suspended_finalizers(session: pytest.Session) -> None:
         current = stack.get(key)
         if current is not None and current[0] is not old:
             old.extend(finalizer for finalizer in current[0] if finalizer not in old)
+
+
+def needs_teardown_for(session: pytest.Session, item: pytest.Item | None) -> bool:
+    """True when something is set up that *item* (None: the end of the run) is not under."""
+    stack = list(session._setupstate.stack)  # type: ignore[attr-defined]
+    return stack != (item.listchain() if item is not None else [])[: len(stack)]
+
+
+def teardown_to(session: pytest.Session, item: pytest.Item | None) -> None:
+    """Tear down everything that is set up and that *item* (None: the end of the run) is not
+    under."""
+    session._setupstate.teardown_exact(item)  # type: ignore[attr-defined]
 
 
 def load_conftests(config: pytest.Config, directory: Path) -> None:

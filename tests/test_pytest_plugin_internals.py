@@ -15,7 +15,9 @@ from testerkit.pytest_plugin.pytest_internals import (
     fixture_is_defined,
     fixture_requesters,
     fixture_wanted,
+    needs_teardown_for,
     skip_marks_apply,
+    teardown_to,
 )
 
 pytest_plugins = ["pytester"]
@@ -214,3 +216,20 @@ def test_merge_suspended_finalizers_adds_what_the_attempt_registered(
     session = SimpleNamespace(_setupstate=SimpleNamespace(stack={"node": (new, None)}))
     merge_suspended_finalizers(session)  # type: ignore[arg-type]
     assert old == [own, fixture]
+
+
+def test_teardown_to_tears_down_what_the_next_item_is_not_under(pytester: pytest.Pytester) -> None:
+    pytester.makeini(INI)
+    first, second = pytester.getitems(
+        "def test_a(): pass\ndef test_b(): pass\n",
+    )
+    session = first.session
+    session._setupstate.setup(first)  # type: ignore[attr-defined]
+    assert needs_teardown_for(session, second)  # the first test's own node is not under the second
+    assert needs_teardown_for(session, None)
+    teardown_to(session, second)
+    assert list(session._setupstate.stack) == second.listchain()[: len(first.listchain()) - 1]  # type: ignore[attr-defined]
+    assert not needs_teardown_for(session, second)
+    teardown_to(session, None)
+    assert not session._setupstate.stack  # type: ignore[attr-defined]
+    assert not needs_teardown_for(session, None)

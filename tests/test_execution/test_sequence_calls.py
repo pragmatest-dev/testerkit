@@ -377,6 +377,22 @@ class TestStopInsideACall:
         }
         assert run.outcome == "failed"
 
+    def test_a_step_of_another_file_runs_after_the_ended_call(
+        self, pytester: pytest.Pytester
+    ) -> None:
+        write(
+            pytester,
+            "limits: {v_rail: {low: 3.2, high: 3.4, unit: V}}\n"
+            "steps:\n  - {name: temp_points, sequence: temp_points}\n"
+            "  - {name: after, test: tests/test_other.py::test_ok}\n",
+            STOPPING,
+        )
+        (pytester.path / "tests" / "test_other.py").write_text(TESTS)
+        result, run, rows, _ = run_all(pytester, "--sequence", "buck", want=4)
+        assert "not torn down properly" not in result.stdout.str()
+        assert outcomes(rows)["after"] == "passed"
+        assert run.outcome == "failed"
+
     def test_continue_ends_only_the_call(self, pytester: pytest.Pytester) -> None:
         write(
             pytester,
