@@ -182,6 +182,16 @@ def act(request, bench, dmm, what="ok", seconds=20.0):
             time.sleep(3)
         log(f"end {name}")
 
+def slowfin(request, bench, seconds=20.0):
+    name = request.node.originalname
+    log("run " + name)
+    try:
+        wait(name, seconds)
+    finally:
+        log("finally start " + name)
+        time.sleep(1.5)
+        log("finally end " + name)
+
 def quiet(request, bench):
     log("run " + request.node.originalname)
 
@@ -1314,3 +1324,58 @@ def test_ctrl_backslash_while_a_rerun_waits_for_its_instrument(bench: Bench) -> 
     finally:
         holder.terminate()
         holder.wait()
+
+
+# --- a test is interrupted once; its finally finishes; then the run stops ---
+
+
+def _slow_finally(section: str) -> tuple[str, str]:
+    """A sequence whose *section* step has a slow ``finally:``; the step to press during."""
+    fin = step("fin", "slowfin")
+    short = step("fin", "slowfin", params="{seconds: 2}")
+    if section == "setup":
+        return seq(A_B, fin), "fin"
+    if section == "main":
+        return seq(fin + step("b"), ON), "fin"
+    return seq(step("a"), cleanup=short + step("off1", "off") + step("off2", "off")), "fin"
+
+
+@SECTIONS
+def test_several_presses_interrupt_once_and_the_finally_finishes(
+    bench: Bench, section: str
+) -> None:
+    main, waiting = _slow_finally(section)
+    bench.start(main=main)
+    bench.reached(waiting)
+    for _ in range(4):
+        bench.send(signal.SIGINT)
+        time.sleep(0.2)
+    assert bench.finish() == 2, bench.text()
+    run_outcome, _ = bench.records()[0]
+    log = bench.log()
+    assert run_outcome == "terminated", (run_outcome, log)
+    assert "finally end fin" in log, log  # the interrupted test's own finally finished
+    assert "run b" not in log and "run a" not in log or section == "cleanup", log
+    assert "run off1" in log and "run off2" in log, log
+    assert log.count("bench up") == log.count("bench down"), log
+
+
+@SECTIONS
+def test_two_sites_several_presses_interrupt_once_and_the_finally_finishes(
+    bench: Bench, section: str
+) -> None:
+    main, waiting = _slow_finally(section)
+    bench.start(sites=2, new_group=True, main=main)
+    bench.reached(waiting, 0)
+    bench.reached(waiting, 1)
+    for _ in range(4):
+        bench.send(signal.SIGINT, group=True)
+        time.sleep(0.2)
+    assert bench.finish() == 2, bench.text()
+    records = bench.records(2)
+    for site in (0, 1):
+        outcome, _ = records[site]
+        log = bench.log(site)
+        assert outcome == "terminated", (site, outcome, log)
+        assert "finally end fin" in log, (site, log)
+        assert "run off1" in log and "run off2" in log, (site, " | ".join(log))

@@ -188,13 +188,9 @@ class SequenceCleanup:
         return self._interruptible and self._stop is None
 
     def stop_arrived(self) -> None:
-        """A stop came: cleanup steps run once the step running now ends. The run may close in
-        a teardown running now, so it learns of the stop here."""
+        """A stop came (in the signal handler: a flag and nothing else). The run learns of it
+        where the sequence next runs: before the next step and after the loop."""
         self._pending = True
-        scope = get_current_run_scope()
-        if scope is not None:
-            scope.record_external_outcome(Outcome.TERMINATED)
-            scope.record_run_message("KeyboardInterrupt")
 
     def running_cleanup_step(self) -> str | None:
         running = self._previous

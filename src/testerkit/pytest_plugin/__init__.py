@@ -415,16 +415,16 @@ def _release_pool(pool: InstrumentPool | None) -> None:
         set_instrument_pool(None)
 
 
-_POOL_OWNED_KEY: pytest.StashKey[bool] = pytest.StashKey()
+def release_run_pool(session: pytest.Session) -> None:
+    """Disconnect the run's instruments, once, at session finish.
 
-
-def release_unowned_pool(session: pytest.Session) -> None:
-    """Disconnect the instruments no run fixture took over: a stop that ended the run while the
-    first step waited for its instruments never set the run fixtures up, so nothing else would."""
-    config = session.config
-    if config.stash.get(_POOL_OWNED_KEY, False) or _SKIPPED_RUN_KEY in session.stash:
+    After the last step's teardown, so its reservation is given back (and recorded) while the
+    instruments are still connected, and before the run ends. Also covers a stop that ended the
+    run while the first step waited for its instruments, when no run fixture was ever set up.
+    """
+    if _SKIPPED_RUN_KEY in session.stash:  # ``close_skipped_run`` released them
         return
-    _release_pool(config.stash.get(RUN_POOL_KEY, None))
+    _release_pool(session.config.stash.get(RUN_POOL_KEY, None))
 
 
 def open_skipped_run(session: pytest.Session) -> None:
@@ -474,17 +474,12 @@ def close_skipped_run(session: pytest.Session) -> None:
 
 @pytest.fixture(scope="session", autouse=True)
 def _run_instruments(request, _run_scope) -> Generator[InstrumentPool | None, None, None]:
-    """The instruments connected before step 1, bound to the run and disconnected at its end.
-
-    Depends on ``_run_scope`` so its teardown runs before ``RunEnded``.
+    """The instruments connected before step 1, bound to the run; they are disconnected when the
+    session finishes, before the run ends.
     """
     pool = request.config.stash.get(RUN_POOL_KEY, None)
-    request.config.stash[_POOL_OWNED_KEY] = True
     _bind_pool(pool, _run_scope)
-    try:
-        yield pool
-    finally:
-        _release_pool(pool)
+    yield pool  # disconnected at session finish, see ``release_run_pool``
 
 
 def _emit_instrument_events(

@@ -22,8 +22,10 @@ import io
 import logging
 import os
 import select
+import shutil
 import signal
 import subprocess
+import tempfile
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -201,7 +203,7 @@ class SiteRunner:
         shared_identity: dict[str, ServedIdentity] | None = None,
         child_grace_seconds: float = 5.0,
         held_instruments: Callable[[], dict[str, int]] | None = None,
-        on_stop: Callable[[], None] | None = None,
+        after_wait: Callable[[], None] | None = None,
     ) -> None:
         if not sites:
             raise ValueError("At least one site is required")
@@ -222,9 +224,9 @@ class SiteRunner:
         # Which process holds each shared instrument now (resource -> pid), for the status
         # printed while waiting for cleanup.
         self._held_instruments = held_instruments
-        # Told once, when the first stop is seen: the orchestrator's own stop handlers must
-        # count it, or the next press would interrupt the disconnecting of shared instruments.
-        self._on_stop = on_stop
+        # Called when the wait is over, before the orchestrator's own stop handlers come back:
+        # a press after that must not interrupt what the orchestrator still has to clean up.
+        self._after_wait = after_wait
         # Stops the orchestrator has received during :meth:`run` (the signal handler only counts).
         self._stops = 0
         self._quits = 0
@@ -235,6 +237,7 @@ class SiteRunner:
         # ``finally`` cleanup path to kill survivors past the grace
         # budget. Empty outside of a ``run()`` call.
         self._processes: dict[int, subprocess.Popen] = {}
+        self._status_dir = ""
 
     def _propagate_termination(self) -> None:
         """Forward SIGTERM to every live child.
@@ -245,8 +248,8 @@ class SiteRunner:
         ``Terminated``) *before* the orchestrator's existing
         ``finally`` block falls through to ``proc.kill()``.
 
-        Idempotent — already-exited children are skipped, and a second
-        call after the first SIGTERM has been delivered is a no-op.
+        Already-exited children are skipped. Every press is forwarded; a site takes a repeat as
+        a further press, which only reports.
         Errors raised by ``proc.terminate`` (e.g. process gone between
         ``poll`` and the syscall) are swallowed; the goal is best-effort
         propagation, not a strict delivery guarantee.
@@ -295,9 +298,10 @@ class SiteRunner:
         """Wait until every site has ended and its output is read, with no time limit.
 
         The main thread polls, so a stop is noticed within a tenth of a second whichever thread
-        the signal arrived on. The first Ctrl-C or SIGTERM asks every site to stop and the run
-        waits for their cleanup; each later one only prints what the sites are doing, so
-        pressing again never skips cleanup. SIGQUIT asks every site to end now, allows the
+        the signal arrived on. Every Ctrl-C or SIGTERM is forwarded to the sites, which stop (the
+        first) or only report (a repeat); the run waits for their cleanup and each press prints
+        what the sites are doing, so pressing again never skips cleanup. SIGQUIT asks every site
+        to end now, allows the
         grace period for disconnecting, then kills.
         """
         write = on_status or (lambda text: print(text, flush=True))
@@ -310,20 +314,19 @@ class SiteRunner:
         shown = ""
         while any(t.is_alive() for t in threads):
             time.sleep(0.1)
-            if (self._quits or self._stops) and self._on_stop is not None:
-                self._on_stop()
-                self._on_stop = None
             if self._quits and not quit_done and _SIGQUIT is not None:
                 quit_done = True
                 self._forward(_SIGQUIT)  # before anything is printed
                 say("Ending the sites now: the rest of their cleanup is skipped.")
                 self._end_sites()
                 continue
+            if quit_done and not any(p.poll() is None for p in self._processes.values()):
+                break  # every site is gone; output threads blocked on a paused terminal stay so
             if self._stops > pressed:
-                if pressed == 0:
-                    self._propagate_termination()
+                self._propagate_termination()  # every press is forwarded; a repeat is harmless
                 pressed = self._stops
                 shown = ""  # a press prints the status again, changed or not
+                continue  # the sites take the signal; the next look sees what they run
             if pressed:
                 status = self._status(results)
                 if status != shown:
@@ -354,6 +357,14 @@ class SiteRunner:
                 except (ProcessLookupError, OSError):
                     pass
 
+    def _site_running(self, site_index: int) -> str:
+        """What the site says it is running (its test or step by name), or nothing yet."""
+        try:
+            with open(os.path.join(self._status_dir, f"site_{site_index}.txt")) as handle:
+                return handle.read().strip()[:120]
+        except OSError:
+            return ""
+
     def _status(self, results: dict[int, SiteResult]) -> str:
         """What each site is doing, who holds each shared instrument, and how to end the run."""
         lines = ["Waiting for cleanup to finish on every site:"]
@@ -364,9 +375,15 @@ class SiteRunner:
                 doing = "finished"
             else:
                 doing = (
-                    result.partial_line
-                    or next((line for line in reversed(result.output_lines) if line.strip()), "")
-                ).strip()[:120] or "starting"
+                    self._site_running(site_index)
+                    or (
+                        result.partial_line
+                        or next(
+                            (line for line in reversed(result.output_lines) if line.strip()), ""
+                        )
+                    ).strip()[:120]
+                    or "starting"
+                )
             lines.append(f"  site {names[site_index]}: {doing}")
         if self._held_instruments is not None:
             pids = {proc.pid: site_index for site_index, proc in self._processes.items()}
@@ -375,8 +392,13 @@ class SiteRunner:
                     lines.append(f"  instrument {resource} is held by site {names[pids[pid]]}")
         if any(p.poll() is None for p in self._processes.values()):
             lines.append(
-                "Stopping again does not skip cleanup. Ctrl-\\ ends the sites now and skips "
-                "the rest of it; instruments may be left on."
+                "Stopping again does not skip cleanup."
+                + (
+                    " Ctrl-\\ ends the sites now and skips the rest of it;"
+                    " instruments may be left on."
+                    if _SIGQUIT is not None
+                    else ""
+                )
             )
         return "\n".join(lines)
 
@@ -420,9 +442,13 @@ class SiteRunner:
         self._stops = 0
         self._quits = 0
         with self._counting_stops():
-            results = self._run_sites(
-                cmd, env, on_output, on_chars, no_keyboard, event_store, on_status
-            )
+            try:
+                results = self._run_sites(
+                    cmd, env, on_output, on_chars, no_keyboard, event_store, on_status
+                )
+            finally:
+                if self._after_wait is not None:
+                    self._after_wait()
         if self._stops or self._quits:
             raise KeyboardInterrupt  # the sites are done; pytest ends the run as it does for Ctrl-C
         return results
@@ -459,6 +485,12 @@ class SiteRunner:
                 {r: i for r, i in self._shared_identity.items() if r in self._shared_roles}
             ).decode()
 
+        # Lazy: importing the plugin package imports this module (a cycle at module level).
+        from testerkit.pytest_plugin.stop_signals import STATUS_FILE_ENV
+
+        # Each site writes what it is doing here (its test or step by name), for the status lines.
+        self._status_dir = tempfile.mkdtemp(prefix="testerkit-sites-")
+
         # Get event log for emitting site lifecycle events
         event_log = None
         if event_store is not None:
@@ -471,6 +503,9 @@ class SiteRunner:
                     break  # stopped while starting: the sites not yet started stay so
                 uut = self._uuts[site.site_index]
                 site_env = _build_site_env(site.site_index, uut, site, base_env)
+                site_env[STATUS_FILE_ENV] = os.path.join(
+                    self._status_dir, f"site_{site.site_index}.txt"
+                )
 
                 result = SiteResult(site_index=site.site_index, outcome="errored")
                 results[site.site_index] = result
@@ -556,6 +591,7 @@ class SiteRunner:
                     except subprocess.TimeoutExpired:
                         proc.kill()
             self._processes = {}
+            shutil.rmtree(self._status_dir, ignore_errors=True)
 
         return results
 
@@ -1069,7 +1105,11 @@ def _run_subprocess_mode(
             shared_identity=identities if server else None,
             child_grace_seconds=child_grace_seconds,
             held_instruments=(lambda: _leases_held(server)) if server else None,
-            on_stop=signals.acted if signals else None,
+            after_wait=(
+                functools.partial(signals.enter, "cleanup", "disconnecting the shared instruments")
+                if signals
+                else None
+            ),
         )
         child_cmd = _build_child_cmd(session.config)
         # Expose the runner via ContextVar so

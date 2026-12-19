@@ -115,6 +115,7 @@ class _ChannelWriter(BufferedIPCWriter):
         so small blocks coalesce into segment-sized files instead of one each."""
         with self._lock:
             if self._closed:
+                self._warn_dropped(batch.num_rows)
                 return batch
             self._pending_batches.append(batch)
             self._pending_rows += batch.num_rows

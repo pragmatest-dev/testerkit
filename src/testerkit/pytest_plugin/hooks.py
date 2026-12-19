@@ -1977,8 +1977,10 @@ def pytest_sessionfinish(session, exitstatus):  # noqa: ARG001
 def _close_session(session: pytest.Session) -> None:
     """Finalize the run, close the producer session and clear the session-scoped ContextVars."""
     signals = session.stash.get(STOP_SIGNALS_KEY, None)
-    if signals is not None and not signals.ending.acquire(blocking=False):
-        threading.Event().wait()  # Ctrl-\\ is ending the run; it ends the process
+    if signals is not None:
+        signals.enter("closing", "closing the run")
+        if not signals.ending.acquire(blocking=False):
+            threading.Event().wait()  # Ctrl-\\ is ending the run; it ends the process
     try:
         _end_session(session)
     finally:
@@ -1989,11 +1991,11 @@ def _close_session(session: pytest.Session) -> None:
 def _end_session(session: pytest.Session) -> None:
     from testerkit.pytest_plugin import (  # circular at module level
         close_skipped_run,
-        release_unowned_pool,
+        release_run_pool,
     )
 
     close_skipped_run(session)
-    release_unowned_pool(session)
+    release_run_pool(session)
     run = session.stash.get(_RUN_SCOPE_KEY, None)
     try:
         if run is not None:
