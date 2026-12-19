@@ -14,6 +14,7 @@ from __future__ import annotations
 import itertools
 import logging
 import os
+import pickle
 import select
 import socket
 import threading
@@ -23,6 +24,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from multiprocessing.connection import Client, Listener
+from multiprocessing.reduction import ForkingPickler
 from typing import Any, Literal
 from uuid import UUID
 
@@ -84,6 +86,7 @@ class SwitchRefusal(BaseModel):
     """Why open_all or whole-switch use of a served switch was refused."""
 
     resource: str
+    gate: bool = False  # the command gate is held by another process
     owners: list[ResourceMeta] = Field(default_factory=list)  # other clients' channels, by channel
     holder: ResourceMeta | None = None  # the client holding the whole switch, when known
 
@@ -276,6 +279,12 @@ class InstrumentServer:
             resource
             for role, resource in self._resource_map.items()
             if role in (standing_roles or ()) and resource in self._lockable
+        }
+        # A route takes no key of the address itself: a standing switch is kept as a whole too.
+        self._standing |= {
+            whole_switch_key(self._resource_map[role])
+            for role in self._concurrent_roles
+            if self._resource_map.get(role) in self._standing
         }
         for role in instruments:
             self._register(role)
@@ -986,13 +995,8 @@ class InstrumentServer:
                     if self._stopping.is_set() or (abandoned is not None and abandoned()):
                         return SwitchRefusal(resource=resource)
                     continue
-            elif not self._take_switch_gate(
-                resource, timeout if timeout > 0 else 30.0, role, holder
-            ):
-                raise RouteConflictError(
-                    f"switch {resource} (role '{role}'): the command gate is held by another "
-                    f"process. Waited {timeout if timeout > 0 else 30.0:g} s."
-                )
+            elif not self._take_switch_gate(resource, timeout, role, holder):
+                return SwitchRefusal(resource=resource, gate=True)
             refusal: SwitchRefusal | None
             try:
                 with self._route_lock:
@@ -1047,7 +1051,8 @@ class InstrumentServer:
                 return
             if whole.give_back(conn_id):
                 del self._whole_switch[resource]
-                self._file_keys.drop(whole_switch_key(resource))
+                if whole_switch_key(resource) not in self._standing:
+                    self._file_keys.drop(whole_switch_key(resource))
 
     def _other_owners(self, resource: str, conn_id: int) -> list[ResourceMeta]:
         """Holder details of channels other clients own on *resource*, by channel (lock held)."""
@@ -1225,7 +1230,8 @@ class InstrumentServer:
                     del whole.shares[conn_id]  # only this connection's share goes
                     if not whole.shares:
                         del self._whole_switch[resource]
-                        self._file_keys.drop(whole_switch_key(resource))
+                        if whole_switch_key(resource) not in self._standing:
+                            self._file_keys.drop(whole_switch_key(resource))
             for key, hold in list(self._channel_holds.items()):
                 if conn_id in hold.shares:
                     del hold.shares[conn_id]
@@ -1538,11 +1544,16 @@ class InstrumentServer:
             raise _MissingAttribute(str(exc)) from exc
 
 
+# What a client gives back is sent even when its caller was interrupted: it must not be lost.
+_GIVE_BACK = (_RELEASE, _RELEASE_CHANNELS, _OPEN_ROUTE)
+
+
 class _Request:
     """One message and its reply; the reply belongs to the request, never to the connection."""
 
-    def __init__(self, message: Any, cancellable: bool) -> None:
+    def __init__(self, message: bytes, cancellable: bool, gives_back: bool) -> None:
         self.message = message
+        self.gives_back = gives_back  # sent even when the caller was interrupted
         self.cancellable = cancellable
         self.reply: Any = None
         self.error: BaseException | None = None
@@ -1622,16 +1633,16 @@ class _Wire:
                     conn.send((_CANCEL, None))
                 if not busy and inbox:
                     last = inbox.popleft()
-                    if last.abandoned:
+                    if last.abandoned and not last.gives_back:
                         last = None
                         continue
-                    conn.send(last.message)
-                    busy = True
+                    busy = True  # first: whatever happens now, the caller gets an answer
+                    conn.send_bytes(last.message)
                 ready = select.select(busy_set if busy else idle_set, [], [])[0]
                 if woken in ready:
                     woken.recv(4096)
                 if busy and conn in ready and last is not None:
-                    last.reply = conn.recv()
+                    last.reply = conn.recv_bytes()
                     busy = False
                     last.finish()
         except BaseException as exc:
@@ -1674,7 +1685,11 @@ class RemoteInstrumentProxy:
     def _exchange(self, message: Any, *, cancellable: bool = False) -> Any:
         """Send *message* and return the server's reply. With *cancellable*, an interrupt ends
         the server's wait, and gives back a reservation granted first."""
-        return object.__getattribute__(self, "_wire").ask(_Request(message, cancellable))
+        # Packed and unpacked here, by the caller: data that cannot be is the caller's error and
+        # leaves the connection, and what it holds, alone.
+        packed = bytes(ForkingPickler.dumps(message))
+        request = _Request(packed, cancellable, message[0] in _GIVE_BACK)
+        return pickle.loads(object.__getattribute__(self, "_wire").ask(request))
 
     def __getattr__(self, name: str) -> Any:
         role = object.__getattribute__(self, "_role")
@@ -1893,6 +1908,11 @@ def _has_input(conn: Any) -> bool:
 
 def _switch_refused_error(role: str, refusal: SwitchRefusal) -> RouteConflictError:
     """The error for open_all or whole-switch use of a served switch the server refused."""
+    if refusal.gate:
+        return RouteConflictError(
+            f"switch {refusal.resource} (role '{role}'): the command gate is held by another "
+            "process."
+        )
     if refusal.owners:
         return RouteConflictError(open_all_refused_message(refusal.resource, role, refusal.owners))
     return RouteConflictError(

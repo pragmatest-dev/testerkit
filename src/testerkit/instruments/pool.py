@@ -424,13 +424,23 @@ class InstrumentPool:
                     del self._channel_holds[(record.resource_name, channel)]
         self._count_channels(switch_role, wanted, -1)
 
+    def release_role(self, role: str) -> int:
+        """Give back every reservation this pool holds of *role*; how many there were."""
+        count = 0
+        while self._reservation_counts.get(role, 0) > 0:
+            self.release_reservation(role)
+            count += 1
+        return count
+
     def hand_over(self, role: str, address: tuple[str, int]) -> None:
         """This process starts serving *role*: give up its own lock files for it, and reserve it
         from now on through the server like any other client. The driver stays connected here."""
         while self._reservation_counts.get(role, 0) > 0:
             self.release_reservation(role)
         self._switch_roles.pop(role, None)
-        self._remote_proxies[role] = RemoteInstrumentProxy(address, role)
+        proxy = RemoteInstrumentProxy(address, role)
+        proxy.connect(self._holder_meta(role))  # the server knows this client, as it does a site
+        self._remote_proxies[role] = proxy
 
     def _holder_meta(self, role: str) -> ResourceMeta:
         return ResourceMeta(
