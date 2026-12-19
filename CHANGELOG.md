@@ -28,7 +28,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 - **Breaking:** the `sync` fixture and `station.sync()` are removed, with the cross-site sync coordinator; a test that used them must drop the `sync` argument. `SyncArrived` and `SyncRelease` stay readable in older event logs but nothing emits them.
 - The `development` demotion reasons are decided once with the stamped phase; the session header prints those same reasons instead of checking git a second time. With mock instruments or auto-confirm on, the dirty-tree reason is now listed too when the tree is dirty.
 - The development phase alone no longer allows an agent's answer to a prompt; the run takes agent answers only with mock instruments.
-- An agent-started launch (MCP `testerkit_run`, or HTTP with `started_by: "agent"`) with real instruments is refused if auto-confirm is on from the request, `TESTERKIT_AUTO_CONFIRM`, pytest `addopts` / `PYTEST_ADDOPTS`, or the profile.
+- An agent-started launch (MCP `testerkit_run`, or HTTP with `started_by: "agent"`) with real instruments is refused if auto-confirm is on from the request, `TESTERKIT_AUTO_CONFIRM`, pytest `addopts` / `PYTEST_ADDOPTS`, or the profile. The launch refuses what it can see (the request, `TESTERKIT_AUTO_CONFIRM`, `PYTEST_ADDOPTS`, a profile the request or `PYTEST_ADDOPTS` names); the run applies the same rule to the settings pytest resolved, `addopts` in `pytest.ini` / `pyproject.toml` included, before anything connects or is reserved, and the launch result shows its reason. A multi-site launch is refused once, before any site starts. Runs a person starts are unchanged.
 - `test_path` refuses a target that starts with `-` (it would be read as a pytest option).
 - `sequence_id` joins the measurement summary key, in the scope group right after `test_phase`
   (scope = `uut_part_number`, `station_hostname`, `test_phase`, `sequence_id`). Runs of different sequences at the same step path now fall in separate
@@ -54,6 +54,207 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 - A shared instrument no longer errors every test after the first at setup: a driver
   attribute that does not exist now reaches the caller as `AttributeError`, as on a local
   driver, so `hasattr(instrument, "reset_mock_state")` is `False` instead of raising.
+
+## [0.7.1] - 2026-12-19
+
+### Added
+
+- The runs index fingerprint now also covers the SQL that computes index values and a
+  `DERIVATION_VERSION`, so a change to how a value is computed builds a new index from the run
+  files; a golden-corpus test fails if rows change without the fingerprint changing. Every new
+  runs index also records a `derivation_fingerprint` (a hash of just those value-deciding parts) in
+  its `_index_meta`, so a later release can tell whether an old index holds the values a new build
+  would compute.
+- Refused runs are visible and recoverable. The Results page banner names four reasons (older
+  format, newer format, damaged, not added) with a plain sentence and next step each, a **Show
+  runs** link expands a table (serial, project, hostname, started, reason), and **Try adding
+  again** re-reads the refused files. `testerkit runs --refused` lists them with the real cause
+  and `testerkit runs add-again` tries them again; the same two actions are
+  `GET /api/runs/refused`, `POST /api/runs/refused/try-adding-again` and the `refused` and
+  `try_adding_again` actions of `testerkit_runs`. Trying again only re-reads files; it never
+  deletes one.
+- The events index is smaller: new indexes store the event payload zstd-compressed in DuckDB's
+  newer storage format, keep only the primary key (the 12 secondary indexes are gone), and answer
+  open questions from a small table kept up at write time. Event reads return the same results;
+  existing benches build one fresh events index on the next start (6.9 to 1.28 GiB on a 5M-event
+  corpus).
+
+- `testerkit data prune` now removes the pruned sessions from the event index too (their events
+  and open/ended records), keeping sessions whose events are not yet uploaded, then rebuilds the
+  index file so the disk space is returned. The events data process restarts for the rebuild.
+
+- `testerkit data prune --store runs` (and `all`) now prunes runs in both run folders
+  (`runs/runs/<date>` and `runs/<date>`) and removes the pruned runs from the runs index; before,
+  it could not reach the runs pytest records and left pruned runs listed. A bench that never
+  uploads prunes by age. A bench that uploads deletes a run older than the cutoff only when the
+  uploader's list of sent runs holds its id and content hash (no date folder is assumed finished),
+  prints how many it kept and why, and never deletes runs not on the list, runs the server set aside,
+  runs saved through the Python client, or damaged run files.
+  A bench that never uploads prunes by age but keeps damaged run files too.
+  Runs are pruned last, so a `--store all` prune keeps the files and channel data of runs that are
+  still stored.
+
+### Fixed
+
+- Sequences run on pytest 9.1 and 9.2. pytest now collects the test files a sequence's steps
+  name, and each step runs under the module (and class) pytest collected, so fixtures in a
+  `conftest.py` of any folder, in the module and in the class reach the step the way they do in
+  a plain run. Before, a step whose fixture came from a subfolder `conftest.py` stopped on
+  pytest 9.1 and later with "argument ... is not a fixture and gets no value", and on 9.2 a swept
+  step printed an extra line per vector and the progress percentage did not advance. Step names
+  and ids (`sequences/x.yaml::step[k=v]`), run order, `-k` and recorded data are unchanged. A
+  step's `roles:` re-point uses pytest's `register_fixture` on 9.1 and later.
+- A prompt at the terminal no longer drives pytest's private capture manager: it puts the
+  process's own stdin, stdout and stderr back for its duration. A test file that fails to
+  import is reported under its own path in a sequence run (before, under the sequence file).
+
+- TesterKit no longer depends on most of pytest's private parts, so a pytest release is less
+  likely to break it. Where pytest offers no public way, a run now stops with the one line to add
+  to `pyproject.toml`, or pytest reports the mistake later, instead of crashing. `testerkit init`
+  writes that line (`enable_assertion_pass_hook = true`) into new projects.
+- With two questions open at one terminal, an answer typed to the second could be thrown away
+  until it timed out, when the first was answered elsewhere just as the second appeared. On
+  Python 3.11 and 3.12 a second question could also take up to 13 s to appear.
+- When the instrument server stops just as a site finishes, it opens every switch route still
+  closed before it returns. Before, it could return while a route was still being opened.
+- The MCP server starts with FastMCP 4. Before, `testerkit mcp serve` failed on import.
+- TesterKit can be imported with `filelock` 4.5 and newer. A fresh install of 0.7.0 picks that
+  version up and fails on `import testerkit`, the `testerkit` command and `pytest`, because it used
+  a private `filelock` module that no longer exists.
+- A TDMS stream's "file ended" event has its file size again with newer npTDMS versions, which
+  hold writes back until the file is closed.
+- When `testerkit data prune` removes the stored copy of a run, a good second copy of that run
+  (refused as a duplicate) is now added at once, whether or not a runs data process is running.
+- A damaged derived index is no longer taken for a lock conflict because its folder name
+  contains "lock" (for example `clock`): only DuckDB's own lock messages, Linux and Windows,
+  count, with the path ignored.
+- The catch-up scan finds deleted run files on Windows (stored paths use a backslash there).
+  Not run on Windows.
+- Files pruning no longer reads a leftover `*.tmp.parquet` file.
+- `testerkit data promote` and `data import` copy to a temporary name and rename it into place,
+  so a stopped copy never leaves a half-written file under its final name. A file already in the
+  destination counts as "already there" only when its size and hash match; otherwise it is left
+  alone, reported, and promote no longer suggests deleting the project folder.
+- Re-running `data promote` after it failed partway (for example while dropping the indexes) now
+  finishes: it re-indexes and removes `data_dir` from `testerkit.yaml` instead of stopping at
+  "Nothing to promote".
+- `data promote` names the leftover project folder instead of printing an `rm -rf` command, and
+  quotes the folder in its `data import` hint. It says the project switched to the global store
+  only when it removed `data_dir`, and mentions starter runs only when there were some.
+- `testerkit data prune --store runs` treats a bench as uploading as soon as any uploader file
+  exists (the cursor of any store, the watermarks or the set-aside log), so runs waiting for a
+  first upload that has not finished are no longer deleted by age.
+- The forwarder keeps a run's or file's entry in its sent lists until that date folder is gone from
+  the bench (before, until it was older than its scan window), and saves the lists once per pass,
+  also when a pass fails part-way. `testerkit data import` and `testerkit data promote` make the
+  destination's next forward pass check every date folder of all four stores, also when a forward
+  pass is running during the copy, and send only what its lists do not hold. `data import` no
+  longer copies the source bench's upload records. After changing servers, run
+  `testerkit forward --once --no-cursor` and let it finish before pruning.
+- `testerkit data prune --store channels` (and `all`) no longer deletes channel data that stored
+  runs use: it reads the channel links from the run files in both run folders instead of asking
+  the runs index, which is empty while it builds and has no row for a run it refused, and it
+  matches channel names with spaces or other quoted characters. Like files pruning, it deletes
+  nothing and names the file when a run file cannot be read. Files and channels pruning share one
+  read of the run files.
+- `testerkit data prune` now tells the events and runs indexes what it removed even when a later
+  deletion fails, and every prune also drops index rows for files that are no longer on disk, so a
+  prune that was killed is repaired by the next one. Sessions that still have an event file keep
+  their rows; nothing is dropped when the store folder is missing or unreadable.
+- A client that needs a data daemon while `data prune` rebuilds a large events index now waits
+  for the rebuild (saying so once, up to 30 minutes) instead of failing after 10 seconds.
+- `testerkit data prune --store runs` on a bench that never uploads no longer deletes damaged run
+  files; they are kept and listed as "damaged, cannot be read".
+- A second copy of a run in the same batch is no longer refused before the first copy has been
+  stored: if the first fails, the second is stored. A copy refused as a duplicate is tried again
+  when the stored copy's file is removed, and the message no longer says trying again will not
+  help.
+- A lock conflict on a derived index file (for example `testerkit data index list` open while
+  a data process starts) is no longer treated as a damaged index: it waits briefly, then reports
+  the lock error. The index file is never deleted for that reason.
+- A run file that could not be recorded as refused (disk full) no longer leaves the run stuck
+  and the runs process from idling out; the write is retried on the same schedule.
+- `testerkit data prune` now also removes the open-dialog entries of pruned event sessions, and
+  works in a data folder whose path contains an apostrophe.
+- A failed index statement while adding a run is reported with its real cause instead of
+  "Current transaction is aborted".
+- `testerkit data prune` could delete files that a stored run still refers to; it now keeps
+  them. Links held inside a run's outputs were not being found, and runs in
+  `runs/runs/<date>` were not read, so `data promote` also carried data that only skipped
+  starter runs reference. If any run file cannot be read, files pruning now deletes nothing and
+  names that run, because the files it uses are unknown.
+- In 0.7.0, runs recorded by pytest could be missing from Results after the runs index was
+  rebuilt. The run files were never affected; this version lists them again. The runs scan now
+  reads both `runs/<date>` and `runs/runs/<date>`.
+- Ppk and trend count every reading: two identical readings of one measurement in a step are no
+  longer merged into one in the measurements views, stored or live.
+- A full runs-index rebuild is about 4x faster (10,000 runs: 123 s to 30 s). Each run file's footer
+  is read once per batch, the batch is read into memory once for all tables, ingest records are
+  written in one statement per batch, and batches are 500 files. The index it builds is identical.
+- DuckDB is now 2.0.1 (`duckdb>=2.0.1`), which fixes silent event-index row loss after a crash
+  (DuckDB #26106). The indexes rebuild once on first start. An older TesterKit cannot open
+  indexes written by this version and builds its own. The fingerprints of the measurements_run_summary,
+  measurements_day_summary and input_sets_catalog read models change (results identical).
+- A run file the index cannot add is now recorded with its real cause and which run it is,
+  instead of every such file reading "Current transaction is aborted". A file written by a newer
+  TesterKit is listed (as "newer format") rather than left uncounted, and no longer risks being
+  stored half-way. A run that fails to store right after a test is recorded at once, not at the
+  next daemon start. Deleting a refused run file clears it from the notice.
+- A run file whose run id is already stored from a different file is refused as "not added"
+  (naming the file that holds it) instead of silently merging into that run and double-counting
+  its measurements. Benches already hit get correct counts when this release rebuilds the runs
+  index on first start.
+- A run file that is briefly unreadable (in use, access denied, network or cloud-sync error) is
+  retried about ten times over a minute before it is listed as "not added" with the system error,
+  and a "not added" run whose cause was temporary is tried again when the runs data process
+  starts (first after 5 minutes, then doubling to a 1-day cap, for up to 15 tries).
+- A run file whose rows are damaged is listed as "damaged", not "not added", and a failure
+  writing the index itself (disk full) is no longer blamed on the run file. A run whose file is
+  briefly unreadable stays visible as live until it is added. `testerkit data index build` prints
+  the same one-sentence-per-reason notice as `testerkit runs`. `testerkit runs --refused` rejects
+  `--limit`, `--since` and `--until`, and `testerkit runs --data-dir X add-again` uses X.
+- The runs index now records a refused run's identity (run id, start time, serial, project,
+  station) at refusal, so this release rebuilds the runs index once.
+- **Breaking:** `testerkit data index build --rebuild` now requires `--store
+  runs|events|channels|files|all` to say which current index to discard; without it the command
+  lists the choices with the number of files each would rebuild from.
+- **Breaking:** `testerkit data prune` now requires `--store` (`channels`, `files`, `events`,
+  `runs`, repeatable, or `all`); it used to default to channels, files and events, and its option
+  was called `--type`.
+- `testerkit data index list`, `build`, `rm` and `prune`, the older-index hint after `testerkit
+  setup`, and `testerkit data reindex` now cover all four indexes (runs, events, channels, files),
+  with output labelled by store. Same rules for each: explicit command only, the current version
+  is never removed, `prune` keeps anything seen in the last 30 days, and nothing is removed
+  automatically.
+- One `--store runs|events|channels|files|all` option (repeatable) on `data reindex`, `data index
+  list`, `data index build`, `data index prune` and `data prune`. Left out, a command acts on all
+  four stores, except `data prune` and `data index build --rebuild`, where it is required. Plain
+  `testerkit data index build` now builds all four indexes (it did runs and events and ignored
+  `--store`). `data import`, `data promote` and `data index rm` take no `--store`.
+- **Breaking:** `testerkit data promote` carries all of the project's data in all four stores
+  (runs, events, channels, files); `--with-events` is removed because events are always carried.
+  It still skips starter runs and the channel, file and event data only they reference, and it now
+  also carries data no run references and the runs saved through the Python client (`runs/<date>`),
+  which it used to leave out. A run this version cannot read (an older or newer data format, or a
+  damaged file) stays in the project folder with the data only it uses; promote prints how many
+  and why, a damaged file no longer stops it, and it no longer suggests deleting the folder while
+  any remain. Its closing message names the folder and says that once a TesterKit version can read
+  those runs, `testerkit data import <folder>` brings them in along with the starter runs. The
+  global store's indexes rebuild after the copy, as after `data import`. Promote runs once: its
+  help no longer says it can be re-run, because `data_dir` is gone from `testerkit.yaml` after the
+  first run.
+
+- `/uuts` pages its rows (newest-tested first, 50 a page, like Results) instead of loading
+  every UUT ever seen, so it opens fast on a long history.
+- `/explore` opens faster on a long history: its Phase list now comes from the runs (the
+  same list as the Results filter) instead of grouping every measurement ever recorded
+  (about 650 ms → 100 ms at 100,000 runs).
+- Metrics and every live-overlay read no longer scan the whole history to hide a run that is both
+  in flight and already stored, so those reads stay flat as runs accumulate. A run's rows now
+  also land in one transaction on the single-file and fallback ingest paths.
+- A run that was stored but never announced as materialized (the runs daemon was killed in
+  between) is now announced when it is re-dispatched, so it stops being replayed and having
+  its parquet rewritten every time the daemon attaches.
 
 ## [0.7.0] - 2026-12-11
 
@@ -1513,7 +1714,8 @@ Initial public release on PyPI as `testerkit`.
   transports (`s3`, `gcs`, `azure`, `sftp`), and integrations (`pymeasure`,
   `ni`, `lxi`, `grafana`, `pdf`, `sbom`)
 
-[Unreleased]: https://github.com/pragmatest-dev/testerkit/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/pragmatest-dev/testerkit/compare/v0.7.1...HEAD
+[0.7.1]: https://github.com/pragmatest-dev/testerkit/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/pragmatest-dev/testerkit/compare/v0.6.0...v0.7.0
 [0.5.1]: https://github.com/pragmatest-dev/testerkit/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/pragmatest-dev/testerkit/compare/v0.4.0...v0.5.0

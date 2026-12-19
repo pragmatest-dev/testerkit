@@ -303,13 +303,17 @@ class RunStore:
         """Return _ref/ sidecar dir path for a parquet file."""
         return file_path.parent / (file_path.stem + "_ref")
 
-    def notify_new_run(self, parquet_path: Path) -> None:
-        """Notify the daemon of a new unified per-run parquet via do_put."""
+    def notify_new_run(self, parquet_path: Path, *, single_attempt: bool = False) -> None:
+        """Notify the daemon of a new unified per-run parquet via do_put.
+
+        ``single_attempt`` gives a briefly unreadable file one try and an answer at once,
+        instead of the daemon's retries over about a minute; used to try a refused run again.
+        """
         paths = [str(parquet_path)]
         try:
             client = self._flight.get_client()
             descriptor = flight.FlightDescriptor.for_command(b"runs\0runs")
-            table = pa.table({"file_path": paths})
+            table = pa.table({"file_path": paths, "single_attempt": [single_attempt] * len(paths)})
             batches = table.to_batches()
             writer, reader = client.do_put(descriptor, table.schema, options=call_options())
             for batch in batches:

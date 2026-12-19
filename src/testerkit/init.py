@@ -150,6 +150,7 @@ def init_project(
 testpaths = ["tests"]
 python_files = ["test_*.py"]
 python_functions = ["test_*"]
+enable_assertion_pass_hook = true
 filterwarnings = ["ignore::pytest.PytestReturnNotNoneWarning"]
 """
         elif starter:
@@ -159,6 +160,7 @@ filterwarnings = ["ignore::pytest.PytestReturnNotNoneWarning"]
 testpaths = ["tests"]
 python_files = ["test_*.py"]
 python_functions = ["test_*"]
+enable_assertion_pass_hook = true
 addopts = "{addopts}"
 filterwarnings = ["ignore::pytest.PytestReturnNotNoneWarning"]
 '''
@@ -167,6 +169,7 @@ filterwarnings = ["ignore::pytest.PytestReturnNotNoneWarning"]
 testpaths = ["tests"]
 python_files = ["test_*.py"]
 python_functions = ["test_*"]
+enable_assertion_pass_hook = true
 filterwarnings = ["ignore::pytest.PytestReturnNotNoneWarning"]
 """
         pyproject_content = f'''[project]
@@ -282,14 +285,14 @@ Run with --mock-instruments for hardware-free testing:
         proj_data: dict[str, Any] = {"name": project_name}
         if tier == "bringup":
             # First runs stay in ``<project>/data/``; ``testerkit data
-            # promote`` moves them to the global store later.
+            # promote`` copies them to the global store later.
             proj_data.update({"data_dir": "data", "mock_instruments": True})
         elif starter:
             # Starter projects write to a project-local ``data/`` dir so
             # learning runs (mock instruments, example_part, etc.) don't
             # pollute the global platformdirs store users will share across
             # projects on this machine. When the user is ready, ``testerkit
-            # data promote`` migrates non-starter runs into the global
+            # data promote`` copies non-starter runs into the global
             # store and removes this override.
             proj_data.update(
                 {
@@ -371,7 +374,7 @@ uv.lock
             "sequences/": "Test sequences: which tests run, with their limits and sweeps (YAML)",
             "profiles/": "Run settings per scenario: phase, fixture, step overrides (YAML)",
             "tests/": "Test code (Python)",
-            "data/": "Local test output, kept here (gitignored). `testerkit data promote` moves it.",  # noqa: E501
+            "data/": "Local test output, kept here (gitignored). `testerkit data promote` copies it to the global store.",  # noqa: E501
             "reports/": "Generated HTML / PDF / CSV / JSON reports (gitignored)",
         }
         created_folders = {f"{d}/" for d in subdirs}

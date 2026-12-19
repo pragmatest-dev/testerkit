@@ -81,9 +81,9 @@ def test_data_promote_refuses_a_0_1_run_file(
     result = CliRunner().invoke(main, ["data", "promote", "--dry-run"])
 
     assert result.exit_code == 0, result.output
-    assert "old.parquet: refused" in result.output
+    assert "old.parquet: left behind — older format" in result.output
     assert "unsupported schema version" in result.output
-    assert "1 run(s) refused" in result.output
+    assert "1 run(s) left behind" in result.output
     assert "new.parquet" not in result.output
 
 

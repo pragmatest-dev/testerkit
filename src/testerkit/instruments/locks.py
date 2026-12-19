@@ -19,8 +19,7 @@ from pathlib import Path
 from uuid import UUID
 
 import platformdirs
-from filelock import FileLock, Timeout
-from filelock._api import BaseFileLock
+from filelock import BaseFileLock, FileLock, Timeout
 from pydantic import AliasChoices, BaseModel, Field
 
 

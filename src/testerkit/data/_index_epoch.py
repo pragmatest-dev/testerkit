@@ -19,9 +19,10 @@ import json
 import logging
 import os
 import re
+import time
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
-from pathlib import Path
+from pathlib import Path, PurePath, PureWindowsPath
 from typing import Any
 
 import duckdb
@@ -57,6 +58,7 @@ def stamp_index_meta(
     testerkit_version: str,
     schema_version: str,
     fingerprint: str,
+    extra: dict[str, str] | None = None,
 ) -> None:
     """Write this build's provenance into ``_index_meta`` and mark it complete.
 
@@ -70,7 +72,9 @@ def stamp_index_meta(
 
     Provenance is taken as explicit arguments (never computed here) so this
     stays store-agnostic — each store's daemon supplies its own
-    ``(testerkit_version, schema_version, fingerprint)`` triple.
+    ``(testerkit_version, schema_version, fingerprint)`` triple. *extra* holds
+    any further provenance pairs a store records (the runs index's
+    ``derivation_fingerprint``).
     """
     conn.execute("CREATE TABLE IF NOT EXISTS _index_meta (key VARCHAR PRIMARY KEY, value VARCHAR)")
     conn.execute(
@@ -79,6 +83,12 @@ def stamp_index_meta(
         "ON CONFLICT (key) DO UPDATE SET value = excluded.value",
         [testerkit_version, schema_version, fingerprint],
     )
+    for key, value in (extra or {}).items():
+        conn.execute(
+            "INSERT INTO _index_meta (key, value) VALUES (?, ?) "
+            "ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+            [key, value],
+        )
     conn.execute(
         "INSERT INTO _index_meta (key, value) VALUES ('built_at', ?) "
         "ON CONFLICT (key) DO UPDATE SET value = excluded.value",
@@ -164,6 +174,21 @@ def folders_to_scan(
     return out, False
 
 
+def runs_scan_roots(runs_dir: Path) -> list[Path]:
+    """The two folders that hold run date folders: ``<runs_dir>`` (runs saved by
+    ``TesterKitClient``) and ``<runs_dir>/runs`` (runs the daemon writes for pytest)."""
+    return [runs_dir, runs_dir / "runs"]
+
+
+def runs_folders_to_scan(runs_dir: Path, watermark: str | None) -> tuple[list[Path], bool]:
+    """``folders_to_scan`` over both run roots; the scan is full when the watermark is unset."""
+    folders: list[Path] = []
+    for root in runs_scan_roots(runs_dir):
+        if root.is_dir():
+            folders.extend(folders_to_scan(root, watermark)[0])
+    return folders, watermark is None
+
+
 def ledger_rows(
     conn: duckdb.DuckDBPyConnection,
     ledger_table: str,
@@ -236,6 +261,7 @@ def reset_index(
     index_path: Path,
     *,
     ensure_schema: Callable[[duckdb.DuckDBPyConnection], None],
+    extra_config: dict[str, Any] | None = None,
 ) -> duckdb.DuckDBPyConnection:
     """Discard the on-disk index and reopen it empty with the current schema.
 
@@ -243,9 +269,62 @@ def reset_index(
     so this stays store-agnostic.
     """
     discard_index(index_path)
-    conn = duckdb.connect(str(index_path), config=daemon_duckdb_config())
+    conn = duckdb.connect(
+        str(index_path), config={**daemon_duckdb_config(), **(extra_config or {})}
+    )
     ensure_schema(conn)
     return conn
+
+
+LOCK_RETRY_SECONDS = 30.0
+LOCK_RETRY_STEP = 0.25
+
+
+# What DuckDB says when another process holds the file: "Could not set lock on file ...:
+# Conflicting lock is held in ..." (Linux, macOS), "... being used by another process" (Windows).
+_LOCK_CONFLICT_PHRASES = (
+    "could not set lock on file",
+    "conflicting lock is held",
+    "being used by another process",
+)
+_QUOTED = re.compile(r"\"[^\"]*\"|'[^']*'")
+
+
+def _is_lock_conflict(exc: duckdb.Error) -> bool:
+    """True when DuckDB refused the open because another process holds the file.
+
+    Matches the lock messages themselves, with any quoted path removed first: a folder named
+    ``clock`` or ``unlocked`` must not make a damaged index look locked.
+    """
+    if not isinstance(exc, duckdb.IOException):
+        return False
+    message = _QUOTED.sub("", str(exc)).lower()
+    return any(phrase in message for phrase in _LOCK_CONFLICT_PHRASES)
+
+
+def folder_prefix(folder: PurePath) -> str:
+    """*folder* as the start of the paths stored under it: the folder, then its separator
+    (a backslash for a Windows path, a slash otherwise)."""
+    sep = "\\" if isinstance(folder, PureWindowsPath) else "/"
+    return str(folder).rstrip("/\\") + sep
+
+
+def _connect_waiting_for_lock(
+    index_path: Path, config: dict[str, Any]
+) -> duckdb.DuckDBPyConnection:
+    """Open the index, waiting (bounded) while another process holds its lock.
+
+    A lock conflict says nothing about the file's health, so it is never a reason to discard
+    the index: wait and retry, then raise the lock error itself.
+    """
+    deadline = time.monotonic() + LOCK_RETRY_SECONDS
+    while True:
+        try:
+            return duckdb.connect(str(index_path), config=config)
+        except duckdb.Error as exc:
+            if not _is_lock_conflict(exc) or time.monotonic() >= deadline:
+                raise
+            time.sleep(LOCK_RETRY_STEP)
 
 
 def open_index(
@@ -254,6 +333,7 @@ def open_index(
     ensure_schema: Callable[[duckdb.DuckDBPyConnection], None],
     stamp_meta: Callable[[duckdb.DuckDBPyConnection], None],
     index_file_is_the_cause: Callable[[Path], bool],
+    extra_config: dict[str, Any] | None = None,
 ) -> tuple[duckdb.DuckDBPyConnection, bool]:
     """Open the content-addressed derived index at *index_path* (named
     ``_index.<fp>.duckdb`` by the caller, see :func:`index_file_name`) and
@@ -293,11 +373,14 @@ def open_index(
     triple) is owned by the caller, keeping this function store-agnostic.
     """
     is_fresh = not index_path.exists()
+    config = {**daemon_duckdb_config(), **(extra_config or {})}
     conn: duckdb.DuckDBPyConnection | None = None
     try:
-        conn = duckdb.connect(str(index_path), config=daemon_duckdb_config())
+        conn = _connect_waiting_for_lock(index_path, config)
         ensure_schema(conn)
     except duckdb.Error as exc:
+        if _is_lock_conflict(exc):
+            raise  # still locked after the wait: the file is fine, so it is never discarded
         # Path 1 — unreadable file. Self-heal only when BOTH conditions hold;
         # each other case re-raises for a distinct reason:
         if is_fresh:
@@ -316,7 +399,7 @@ def open_index(
                 conn.close()
             except duckdb.Error:
                 pass
-        conn = reset_index(index_path, ensure_schema=ensure_schema)
+        conn = reset_index(index_path, ensure_schema=ensure_schema, extra_config=extra_config)
         stamp_meta(conn)
         return conn, True
 
@@ -335,7 +418,7 @@ def open_index(
             conn.close()
         except duckdb.Error:
             pass
-        conn = reset_index(index_path, ensure_schema=ensure_schema)
+        conn = reset_index(index_path, ensure_schema=ensure_schema, extra_config=extra_config)
     stamp_meta(conn)
     return conn, True
 

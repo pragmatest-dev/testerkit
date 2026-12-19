@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import os
 import time
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from urllib.parse import quote
 
 import pytest
 
-from testerkit.data.retention import parse_duration, prune_all, prune_date_dirs
+from testerkit.data import retention
+from testerkit.data.retention import PruneNotes, parse_duration, prune_all, prune_date_dirs
+from tests.test_data.real_run import write_run
 
 
 class TestParseDuration:
@@ -94,6 +97,14 @@ class TestPruneAll:
         p.write_bytes(b"seg")
         return p
 
+    def _run_linking(
+        self, data: Path, name: str, session8: str, *, client_folder: bool = False
+    ) -> Path:
+        """A stored run (real writer) with a link to channel *name* in session *session8*."""
+        link = f"channel://{quote(name)}?session={session8}0000aaaa"
+        root = data if client_folder else data / "runs"
+        return write_run(root, {"o": link}, started=datetime.now(UTC) - timedelta(days=60))
+
     def test_prunes_unreferenced_channels_and_event_dirs(self, project_dir: Path):
         old = (date.today() - timedelta(days=60)).isoformat()
         # No runs/ dir → nothing is referenced → the old segment ages out.
@@ -118,10 +129,7 @@ class TestPruneAll:
         gone = self._seg(ch, old, "scope.ch2", "bbbbbbbb")  # unreferenced → pruned
 
         # A run references (scope.ch1, aaaaaaaa): it's evidence, must be kept.
-        monkeypatch.setattr(
-            "testerkit.data.retention._referenced_pairs",
-            lambda *_a: {("scope.ch1", "aaaaaaaa")},
-        )
+        self._run_linking(project_dir, "scope.ch1", "aaaaaaaa")
         result = prune_all(project_dir, "30d", data_types=("channels",))
 
         assert kept.exists()  # pinned — no copy, the channel:// ref stays valid
@@ -138,14 +146,67 @@ class TestPruneAll:
         ch = project_dir / "channels"
         wired = self._seg(ch, old, "v_sense~0123abcd", "aaaaaaaa")  # name referenced → pinned
         other = self._seg(ch, old, "v_other~0123abcd", "aaaaaaaa")  # name not referenced → pruned
-        monkeypatch.setattr(
-            "testerkit.data.retention._referenced_pairs",
-            lambda *_a: {("v_sense", "aaaaaaaa")},
-        )
+        self._run_linking(project_dir, "v_sense", "aaaaaaaa")
         result = prune_all(project_dir, "30d", data_types=("channels",))
         assert wired.exists()
         assert not other.exists()
         assert other in result["channels"] and wired not in result["channels"]
+
+    def test_a_channel_name_with_a_space_stays_pinned_by_a_run_in_either_folder(
+        self, project_dir: Path
+    ):
+        old = (date.today() - timedelta(days=60)).isoformat()
+        ch = project_dir / "channels"
+        daemon_run = self._seg(ch, old, "rail voltage", "aaaaaaaa")
+        client_run = self._seg(ch, old, "temp (C)", "bbbbbbbb")
+        orphan = self._seg(ch, old, "rail voltage", "cccccccc")
+        self._run_linking(project_dir, "rail voltage", "aaaaaaaa")
+        self._run_linking(project_dir, "temp (C)", "bbbbbbbb", client_folder=True)
+
+        prune_all(project_dir, "30d", data_types=("channels",))
+
+        assert daemon_run.exists() and client_run.exists() and not orphan.exists()
+
+    def test_channels_pruning_reads_the_run_files_not_the_index(
+        self, project_dir: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        """No runs index exists (a fresh upgrade): the links still pin their segments."""
+        old = (date.today() - timedelta(days=60)).isoformat()
+        kept = self._seg(project_dir / "channels", old, "scope.ch1", "aaaaaaaa")
+        self._run_linking(project_dir, "scope.ch1", "aaaaaaaa")
+        monkeypatch.setattr(
+            "testerkit.data.run_store.RunStore",
+            lambda *a, **k: pytest.fail("the runs index must not be asked"),
+        )
+        prune_all(project_dir, "30d", data_types=("channels",))
+        assert kept.exists()
+
+    def test_an_unreadable_run_stops_channels_pruning_and_is_named(self, project_dir: Path):
+        old = (date.today() - timedelta(days=60)).isoformat()
+        seg = self._seg(project_dir / "channels", old, "scope.ch1", "aaaaaaaa")
+        damaged = self._run_linking(project_dir, "scope.ch1", "aaaaaaaa")
+        damaged.write_bytes(b"not a parquet file")
+        notes = PruneNotes()
+
+        result = prune_all(project_dir, "30d", data_types=("channels",), notes=notes)
+
+        assert seg.exists() and result["channels"] == []
+        assert notes.unreadable_runs == [damaged]
+
+    def test_channels_and_files_pruning_read_the_run_files_once(
+        self, project_dir: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        self._run_linking(project_dir, "scope.ch1", "aaaaaaaa")
+        old = (date.today() - timedelta(days=60)).isoformat()
+        self._seg(project_dir / "channels", old, "scope.ch2", "bbbbbbbb")
+        blob = project_dir / "files" / old / "s1" / "x.bin"
+        blob.parent.mkdir(parents=True)
+        blob.write_bytes(b"x")
+        reads: list[Path] = []
+        real = retention.extract_refs
+        monkeypatch.setattr(retention, "extract_refs", lambda p: (reads.append(p), real(p))[1])
+        prune_all(project_dir, "30d", data_types=("channels", "files"))
+        assert len(reads) == 1
 
     def test_recent_channels_untouched(self, project_dir: Path):
         recent = (date.today() - timedelta(days=5)).isoformat()
@@ -174,20 +235,14 @@ class TestFilesRefAware:
         monkeypatch.chdir(tmp_path)
         return tmp_path / "data"
 
-    def test_pins_referenced_prunes_orphan(self, project_dir: Path) -> None:
-        import pyarrow as pa
-        import pyarrow.parquet as pq
-
+    @pytest.mark.parametrize("root", ["runs", "."], ids=["daemon-layout", "client-layout"])
+    def test_pins_referenced_prunes_orphan(self, project_dir: Path, root: str) -> None:
         old = (date.today() - timedelta(days=60)).isoformat()
         sid = "abcdef1234567890"
 
-        # A run parquet referencing files/{old}/{sid}/kept.bin.
-        runs = project_dir / "runs" / "runs" / old
-        runs.mkdir(parents=True)
-        pq.write_table(
-            pa.table({"out_x": [f"file://{old}/{sid}/kept.bin"]}),
-            runs / "120000_UUT.parquet",
-        )
+        # A real-writer run referencing files/{old}/{sid}/kept.bin from its nested outputs:
+        # root "runs" writes <data>/runs/runs/<date>, root "." writes <data>/runs/<date>.
+        write_run(project_dir / root, {"capture": f"file://{old}/{sid}/kept.bin"})
 
         fdir = project_dir / "files" / old / sid
         fdir.mkdir(parents=True)

@@ -22,7 +22,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 from uuid import UUID, uuid4
 
-from filelock._api import BaseFileLock
+from filelock import BaseFileLock
 
 from testerkit.config_errors import ConfigError
 from testerkit.execution._state import (

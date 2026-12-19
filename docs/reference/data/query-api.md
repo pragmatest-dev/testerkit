@@ -80,6 +80,12 @@ Return distinct values for each filterable run column.
 
 Count the run files the index refused, by reason.
 
+### `RunsQuery.refused_runs`
+
+`refused_runs() → list[RefusedRun]`
+
+The runs the index refused, newest first, each with who it is and the real cause.
+
 ### `RunsQuery.count_by_outcome`
 
 `count_by_outcome() → dict[str, int]`

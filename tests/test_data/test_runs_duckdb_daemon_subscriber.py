@@ -33,8 +33,12 @@ from uuid import UUID, uuid4
 import pytest
 
 from testerkit.analysis.runs_query import RunRow, RunsQuery
+from testerkit.data.backends._event_accumulator import EventAccumulator
+from testerkit.data.backends.parquet import materialize_run_to_parquet
+from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.event_store import EventStore
-from testerkit.data.events import RunEnded, RunStarted, SessionStarted
+from testerkit.data.events import RunEnded, RunStarted, SessionStarted, StepEnded, StepStarted
+from testerkit.data.run_store import RunStore
 
 _LANDING_TIMEOUT_S = 10.0
 
@@ -431,3 +435,86 @@ def test_real_completion_supersedes_synthetic_abort():
     superseded = _wait_for_run(str(run_id), predicate=lambda r: r.outcome == "passed")
     assert superseded is not None, "real completion must supersede the synthetic abort"
     assert superseded.outcome == "passed"
+
+
+def test_already_materialized_run_without_event_is_announced_once():
+    """A run whose index rows exist but whose ``run.materialized`` was never
+    emitted (crash between COMMIT and emit) must be announced on re-dispatch,
+    so it leaves the events daemon's unmaterialized set instead of being
+    replayed and its parquet rewritten on every attach."""
+    store = EventStore()
+    with RunsQuery():
+        pass
+
+    session_id, run_id = uuid4(), uuid4()
+    started = datetime.now(UTC)
+    events = [
+        StepStarted(
+            session_id=session_id,
+            run_id=run_id,
+            step_name="test_x",
+            step_index=0,
+            step_path="test_x",
+            occurred_at=started,
+        ),
+        StepEnded(
+            session_id=session_id,
+            run_id=run_id,
+            step_name="test_x",
+            step_index=0,
+            step_path="test_x",
+            outcome="passed",
+            occurred_at=started,
+        ),
+        RunEnded(
+            session_id=session_id,
+            run_id=run_id,
+            occurred_at=started,
+            outcome="aborted",
+            derived=True,  # synthetic terminal: not the supersede path
+        ),
+    ]
+    run_started = RunStarted(
+        session_id=session_id,
+        run_id=run_id,
+        occurred_at=started,
+        station_definition="bench-01",
+        uut_serial_number="SN-ALREADY-001",
+        pid=os.getpid(),
+    )
+
+    # Seed: parquet written and indexed, but no run.materialized event.
+    acc = EventAccumulator()
+    for evt in (run_started, *events):
+        acc.on_event(evt)
+    runs_dir = resolve_data_dir() / "runs"
+    parquet = materialize_run_to_parquet(acc, runs_dir, outcome="aborted")
+    assert parquet is not None
+    with RunStore() as run_store:
+        run_store.notify_new_run(parquet)
+
+    announced: list[dict] = []
+    unsubscribe = store.on_event(announced.append, event_type="run.materialized", run_id=run_id)
+    _emit_session(store, session_id)
+    store.emit(run_started)
+    for evt in events:
+        store.emit(evt)
+    store.flush()
+
+    deadline = time.monotonic() + _LANDING_TIMEOUT_S
+    while not announced and time.monotonic() < deadline:
+        time.sleep(0.1)
+    time.sleep(1.5)  # a duplicate announcement would land here
+    unsubscribe()
+    assert len(announced) == 1, f"expected exactly one run.materialized, got {len(announced)}"
+    mtime = parquet.stat().st_mtime_ns
+
+    # Second attach: the run is no longer in the replay set, so nothing is
+    # replayed and the parquet is not rewritten.
+    replayed: list[dict] = []
+    unsubscribe = store.on_event(replayed.append, run_id=run_id, replay="unmaterialized_runs")
+    time.sleep(2.0)
+    unsubscribe()
+    store.close()
+    assert [e for e in replayed if e.get("run_id") == str(run_id)] == []
+    assert parquet.stat().st_mtime_ns == mtime

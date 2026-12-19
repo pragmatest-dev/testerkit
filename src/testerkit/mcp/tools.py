@@ -1898,7 +1898,7 @@ def steps_tool(
 
 
 def runs_tool(
-    action: Literal["list", "get"] = "list",
+    action: Literal["list", "get", "refused", "try_adding_again"] = "list",
     run_id: str | None = None,
     limit: int = 50,
     project: str | None = None,
@@ -1907,12 +1907,24 @@ def runs_tool(
 
     Args:
         action: ``list`` returns the most recent runs; ``get`` returns
-            one run by ``run_id``.
+            one run by ``run_id``; ``refused`` returns the runs the index could not
+            show, with the reason each was refused (what ``GET /runs/refused``
+            returns); ``try_adding_again`` re-reads every refused run file once and
+            returns what happened to each (what ``POST /runs/refused/try-adding-again``
+            returns; never deletes a file).
         run_id: Required when ``action='get'`` — full UUID or 8-char prefix.
         limit: Cap on rows returned by ``list`` (default 50).
         project: Project root path.
     """
     from testerkit.analysis.runs_query import RunsQuery
+    from testerkit.data.refused_runs import refused_runs_report, try_adding_refused_runs_again
+
+    if action == "refused":
+        return refused_runs_report(data_dir=_resolve_data_dir(project)).model_dump(mode="json")
+    if action == "try_adding_again":
+        return try_adding_refused_runs_again(data_dir=_resolve_data_dir(project)).model_dump(
+            mode="json"
+        )
 
     q = RunsQuery(_data_dir=_resolve_data_dir(project))
     try:

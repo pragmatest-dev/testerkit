@@ -849,6 +849,10 @@ class InstrumentServer:
             for key, hold in list(self._channel_holds.items()):
                 if hold[0] == conn_id:
                     del self._channel_holds[key]
+            if self._stopping.is_set() and not self._routes_opened:
+                # The stop itself opens every route, before it returns: taking them here would
+                # let the process end while this thread is still opening them.
+                return
             owned: dict[str, list[tuple[str, ResourceMeta]]] = {}
             for (resource, channel), (owner, holder) in list(self._channel_owners.items()):
                 if owner == conn_id:

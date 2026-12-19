@@ -627,6 +627,9 @@ class _TdmsSink(_BaseSink):
         if self._writer is not None:
             self._writer.__exit__(None, None, None)
             self._writer = None
+            # nptdms may hold writes back until the file is closed: count what landed now.
+            if self._path.exists():
+                self._track_bytes(self._path.stat().st_size - self._byte_offset, payload=None)
         self._closed = True
         if self._finalizer is not None:
             self._finalizer()

@@ -9,7 +9,8 @@ serial number the operator (or automation) supplies when starting a run.
 ## List — `/uuts`
 
 A table with one row per distinct UUT serial observed in run history.
-Rows are ordered by most-recent run first.
+Rows are ordered by most-recent run first and paged 50 to a page (10, 25, 50, 100 or all),
+like the Results page.
 
 | Column | What it shows |
 |---|---|

@@ -15,6 +15,7 @@ genuinely good reason (rare).
 from __future__ import annotations
 
 import re
+import textwrap
 from pathlib import Path
 
 import pytest
@@ -498,6 +499,7 @@ _FILE_ACCESS_ALLOWED: dict[str, str] = {
     "data/channels/index.py": "channels index builder",
     "data/files/catalog.py": "files catalog builder",
     "data/_index_epoch.py": "scan-watermark folder lookup for the builders",
+    "data/_run_refusals.py": "runs index builder: one refused file, by path, for its identity",
     "data/_ipc_writer.py": "reads one WAL segment by path",
     # One known file, named by the caller or the index; never a listing.
     "data/backends/parquet.py": "reads one run file by path",
@@ -514,6 +516,7 @@ _FILE_ACCESS_ALLOWED: dict[str, str] = {
     # Explicit operator commands: run when asked, never on a query or ingest path.
     "cli/data_cmd.py": "operator commands (promote, migrate, status, rebuild)",
     "data/retention.py": "operator-run retention (off by default)",
+    "data/_events_prune.py": "after a prune, lists the event files still at rest",
     "benchmark/runner.py": "benchmark storage footprint",
     # Not data folders: configuration, documentation, skills, dashboards, locks.
     "store.py": "YAML configuration folders",
@@ -596,5 +599,179 @@ def test_file_access_allow_list_has_no_stale_entries():
         rel
         for rel in _FILE_ACCESS_ALLOWED
         if not (src / rel).exists() or not _file_access_calls(ast.parse((src / rel).read_text()))
+    ]
+    assert not stale, f"stale allow-list entries: {stale}"
+
+
+# Private pytest use that is still in ``src/``, kept by an owner decision (Y218 (196)):
+# pytest has no documented way to do what it does, and each has a fallback for when the name
+# is gone. ``(file, name)``; a name is a private attribute or an imported private module.
+# Nothing joins this without the owner's decision.
+_PYTEST_PRIVATE_ALLOWED = {
+    ("pytest_plugin/pytest_internals.py", "_fixturemanager"): (
+        "whether a fixture is defined for a node, and a fixture's scope and arguments, "
+        "while collecting (the early errors of Y21 and Y156)"
+    ),
+    ("pytest_plugin/pytest_internals.py", "_setupstate"): (
+        "keep the teardown of a fixture a rerun set up, when pytest-rerunfailures set the "
+        "failed attempt's aside (the reservation a test takes before its fixtures set up, "
+        "Y218 (200)); safe to lose: the merge then does nothing and that teardown can be missed"
+    ),
+    ("pytest_plugin/hooks.py", "_pytest.assertion"): (
+        "recompile test files pytest cached before the assertion-pass hook was on"
+    ),
+    ("pytest_plugin/hooks.py", "_inicache"): (
+        "turn `enable_assertion_pass_hook` on without a line in the project: pytest reads "
+        "the setting while it imports this plugin, before the plugin can declare anything"
+    ),
+}
+
+_PYTEST_PACKAGES = ("_pytest", "pluggy")
+_NAME_CALLS = {"getattr", "setattr", "hasattr", "delattr"}
+
+
+def _is_private(name: str) -> bool:
+    return name.startswith("_") and not (name.startswith("__") and name.endswith("__"))
+
+
+def _names_bound(tree) -> set[str]:
+    """Every name a module defines or assigns: functions, classes, variables, attributes."""
+    import ast
+
+    bound: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            bound.add(node.name)
+        elif isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Store):
+            bound.add(node.attr)
+        elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+            bound.add(node.id)
+    return bound
+
+
+def _pytest_private_names() -> set[str]:
+    """Every private name the installed pytest and pluggy define."""
+    import ast
+    import importlib
+
+    names: set[str] = set()
+    for package in _PYTEST_PACKAGES:
+        module_file = importlib.import_module(package).__file__
+        assert module_file is not None
+        for path in Path(module_file).parent.rglob("*.py"):
+            names |= {
+                name for name in _names_bound(ast.parse(path.read_text())) if _is_private(name)
+            }
+    return names
+
+
+def _pytest_private_uses(tree, private_names: set[str]) -> list[tuple[int, str]]:
+    """``(line, name)`` for every private pytest module imported and every private pytest
+    name read or set on an object other than the module's own."""
+    import ast
+
+    own = _names_bound(tree)
+    found: list[tuple[int, str]] = []
+    for node in ast.walk(tree):
+        line = getattr(node, "lineno", 0)
+        if isinstance(node, ast.Import):
+            modules = [alias.name for alias in node.names]
+        elif isinstance(node, ast.ImportFrom):
+            modules = [node.module or ""]
+            if node.module in ("pytest", "pluggy"):
+                found += [(line, a.name) for a in node.names if _is_private(a.name)]
+        else:
+            modules = []
+        for module in modules:
+            parts = module.split(".")
+            if parts[0] in ("pytest", "pluggy", "_pytest") and any(map(_is_private, parts)):
+                found.append((line, ".".join(parts[:2])))
+        name = None
+        if isinstance(node, ast.Attribute):
+            name = node.attr
+        elif (
+            isinstance(node, ast.Call)
+            and getattr(node.func, "id", None) in _NAME_CALLS
+            and len(node.args) >= 2
+            and isinstance(node.args[1], ast.Constant)
+            and isinstance(node.args[1].value, str)
+        ):
+            name = node.args[1].value
+        if name in private_names and name not in own:
+            found.append((line, name))
+    return found
+
+
+def test_src_uses_no_private_pytest_names():
+    """``src/`` imports no private pytest module and touches no private pytest attribute.
+
+    pytest changes its private parts in any release (9.1 changed how fixtures are matched
+    to nodes, 9.2 how a node's id is built), so TesterKit may rely only on what pytest's
+    reference and how-to pages document. A private name is one that the installed pytest
+    or pluggy defines with a leading underscore; a module's own names do not count.
+    """
+    import ast
+
+    src = _REPO_ROOT / "src" / "testerkit"
+    private_names = _pytest_private_names()
+    offenders: list[str] = []
+    for path in sorted(src.rglob("*.py")):
+        rel = path.relative_to(src).as_posix()
+        for line, name in _pytest_private_uses(ast.parse(path.read_text()), private_names):
+            if (rel, name) not in _PYTEST_PRIVATE_ALLOWED:
+                offenders.append(f"src/testerkit/{rel}:{line}  {name}")
+    if offenders:
+        pytest.fail(
+            "These lines use a private part of pytest, which any pytest release may change. "
+            "Use a hook or object from pytest's reference pages (if the name is this "
+            "module's own and only shares a private pytest name, rename it):\n  "
+            + "\n  ".join(offenders)
+        )
+
+
+def test_the_private_pytest_check_flags_each_kind_of_use():
+    import ast
+
+    source = textwrap.dedent(
+        """
+        import _pytest.fixtures
+        from _pytest import nodes
+        from pytest import _version
+        from _pytest.assertion import rewrite
+
+        class Mine:
+            def __init__(self):
+                self._own = 1
+
+        def use(config, item, mine):
+            config._inicache["x"] = True
+            getattr(item, "_fixtureinfo")
+            return mine._own, item.name
+        """
+    )
+    found = _pytest_private_uses(ast.parse(source), {"_inicache", "_fixtureinfo", "_own"})
+    assert sorted(name for _, name in found) == [
+        "_fixtureinfo",
+        "_inicache",
+        "_pytest",
+        "_pytest.assertion",
+        "_pytest.fixtures",
+        "_version",
+    ]
+
+
+def test_private_pytest_allow_list_has_no_stale_entries():
+    import ast
+
+    src = _REPO_ROOT / "src" / "testerkit"
+    private_names = _pytest_private_names()
+    stale = [
+        (rel, name)
+        for rel, name in _PYTEST_PRIVATE_ALLOWED
+        if not (src / rel).exists()
+        or name
+        not in {
+            n for _, n in _pytest_private_uses(ast.parse((src / rel).read_text()), private_names)
+        }
     ]
     assert not stale, f"stale allow-list entries: {stale}"

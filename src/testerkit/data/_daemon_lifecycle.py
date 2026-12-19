@@ -14,6 +14,7 @@ Subclasses set class-level file names and override ``_spawn_cmd()``.
 from __future__ import annotations
 
 import atexit
+import contextlib
 import json
 import logging
 import os
@@ -24,10 +25,11 @@ import sys
 import time
 import warnings
 import zlib
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
-from filelock import FileLock
+from filelock import FileLock, Timeout
 
 logger = logging.getLogger(__name__)
 
@@ -196,6 +198,62 @@ def _version_tuple(v: str) -> tuple[int, ...]:
     return tuple(parts)
 
 
+# How long ``acquire`` waits for the daemon lock before it looks for a maintenance marker.
+_LOCK_TIMEOUT = 10.0
+
+# While a live process has left a maintenance marker (``data prune`` rebuilding an index
+# under the lock), ``acquire`` keeps waiting this long (seconds) before it gives up.
+_MAINTENANCE_NAME = "_maintenance.json"
+_MAINTENANCE_WAIT = 1800.0
+
+
+class MaintenanceTimeout(Timeout):
+    """The daemon lock stayed held by a maintenance job (a live process) past the wait bound."""
+
+    def __init__(self, lock_file: str, what: str, pid: int, waited: float) -> None:
+        super().__init__(lock_file)
+        self.what, self.pid, self.waited = what, pid, waited
+
+    def __reduce__(self) -> tuple[Any, ...]:
+        return self.__class__, (self._lock_file, self.what, self.pid, self.waited)
+
+    def __str__(self) -> str:
+        return (
+            f"Gave up after {self.waited:.0f}s waiting for {self.what} (process {self.pid}) "
+            f"to release '{self._lock_file}'. Wait for it to finish, or stop that process."
+        )
+
+
+@contextlib.contextmanager
+def maintenance_marker(daemon_dir: Path, what: str) -> Iterator[None]:
+    """Mark *daemon_dir* as under maintenance (this pid, start time, *what*) so clients
+    that need its daemon wait instead of timing out. Removed on exit."""
+    marker = daemon_dir / _MAINTENANCE_NAME
+    write_state_atomic(marker, {"pid": os.getpid(), "started": time.time(), "what": what})
+    try:
+        yield
+    finally:
+        marker.unlink(missing_ok=True)
+
+
+def read_maintenance(daemon_dir: Path) -> dict[str, Any] | None:
+    """The live maintenance marker in *daemon_dir*, or ``None``. A marker whose process is
+    dead (or that cannot be read) is removed."""
+    marker = daemon_dir / _MAINTENANCE_NAME
+    try:
+        data = json.loads(marker.read_text())
+        pid = int(data["pid"])
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError, KeyError, TypeError):
+        marker.unlink(missing_ok=True)
+        return None
+    if not _pid_alive(pid):
+        marker.unlink(missing_ok=True)
+        return None
+    return data
+
+
 def write_state_atomic(state: Path, data: dict[str, Any]) -> None:
     """Write the daemon state file so a reader never sees it truncated.
 
@@ -245,13 +303,48 @@ class DaemonManager:
 
     # -- Client-side API -----------------------------------------------------
 
+    @contextlib.contextmanager
+    def _hold_lock(self) -> Iterator[None]:
+        """Hold the daemon lock. After ``_LOCK_TIMEOUT`` without it, a lock held beside a live
+        maintenance marker is waited for (said once) up to ``_MAINTENANCE_WAIT``; with no
+        live marker the timeout surfaces as it always did."""
+        path = self._dir / self._lock_name
+        lock = FileLock(path, timeout=_LOCK_TIMEOUT)
+        try:
+            lock.acquire()
+        except Timeout:
+            marker = read_maintenance(self._dir)
+            if marker is None:
+                raise
+            what, pid = str(marker.get("what", "maintenance")), int(marker["pid"])
+            warnings.warn(
+                f"Waiting for {what} (process {pid}, started "
+                f"{time.strftime('%H:%M:%S', time.localtime(float(marker.get('started', 0))))}) "
+                f"to finish before starting the daemon in {self._dir}.",
+                stacklevel=3,
+            )
+            began = time.monotonic()
+            while True:
+                try:
+                    lock.acquire(timeout=min(_LOCK_TIMEOUT, 5.0))
+                    break
+                except Timeout:
+                    waited = time.monotonic() - began
+                    if read_maintenance(self._dir) is None:
+                        raise
+                    if waited >= _MAINTENANCE_WAIT:
+                        raise MaintenanceTimeout(str(path), what, pid, waited) from None
+        try:
+            yield
+        finally:
+            lock.release()
+
     def acquire(self) -> None:
         """Acquire a reference to the daemon, starting it if needed."""
         self._dir.mkdir(parents=True, exist_ok=True)
-        lock = FileLock(self._dir / self._lock_name, timeout=10)
         state = self._dir / self._state_name
 
-        with lock:
+        with self._hold_lock():
             if state.exists():
                 try:
                     data = json.loads(state.read_text())
@@ -319,8 +412,11 @@ class DaemonManager:
         except (OSError, PermissionError):
             pass
 
-    def force_restart(self) -> None:
-        """Kill a running daemon unconditionally so it rebuilds on next access."""
+    def force_restart(self, *, while_stopped: Callable[[], None] | None = None) -> None:
+        """Kill a running daemon unconditionally so it rebuilds on next access.
+
+        ``while_stopped`` runs after the daemon is gone and before the lock is released,
+        so no new daemon can start (or open the index) while it works."""
         lock = FileLock(self._dir / self._lock_name, timeout=10)
         state = self._dir / self._state_name
 
@@ -336,6 +432,8 @@ class DaemonManager:
                 state.unlink(missing_ok=True)
             (self._dir / self._ready_name).unlink(missing_ok=True)
             (self._dir / self._pid_name).unlink(missing_ok=True)
+            if while_stopped is not None:
+                while_stopped()
 
     # -- Subclass hooks ------------------------------------------------------
 
@@ -435,10 +533,13 @@ class DaemonManager:
         *,
         idle_timeout: float = _IDLE_TIMEOUT,
         poll_interval: float = _POLL_INTERVAL,
+        busy: Callable[[], bool] | None = None,
     ) -> None:
         """Block until refs drop to zero and idle timeout expires.
 
-        Called from daemon processes to know when to shut down.
+        Called from daemon processes to know when to shut down. ``busy`` reports work the
+        daemon still has queued (nothing holds a ref for it); while it returns true the
+        daemon is not idle, so it does not shut down and drop that work.
         """
         state = self._dir / self._state_name
         lock = FileLock(self._dir / self._lock_name, timeout=10)
@@ -463,7 +564,7 @@ class DaemonManager:
                 except (json.JSONDecodeError, OSError):
                     break
 
-            if not refs:
+            if not refs and not (busy is not None and busy()):
                 if idle_since is None:
                     idle_since = time.monotonic()
                 elif time.monotonic() - idle_since >= idle_timeout:

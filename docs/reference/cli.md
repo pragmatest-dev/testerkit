@@ -114,32 +114,35 @@ Merge another ``data_dir`` into this one; the store daemons rebuild from the fil
 
 #### `testerkit data index` (group)
 
-Runs-index (DuckDB) epoch lifecycle tooling.
+Derived-index (DuckDB) epoch lifecycle tooling, for runs, events, channels and files.
 
 ##### `testerkit data index build`
 
-Eagerly build/warm the CURRENT runs-index epoch (blocks until warm).
+Eagerly build the CURRENT index epoch of every store (or those named by --store).
 
 | Argument / option | Type | Description |
 |---|---|---|
+| `--store` | `{runs, events, channels, files, all}` | Indexes to build (required with --rebuild): runs, events, channels, files or all (repeatable). Default: all four. |
 | `--data-dir` | `text` | Results directory |
-| `--rebuild` | `flag` | Discard the current epoch first, so it rebuilds fresh from parquet. |
-| `--background` | `flag` | Start the daemon and return immediately; don't block until warm. |
+| `--rebuild` | `flag` | Discard the current epoch of each --store first, so it rebuilds fresh from the files. |
+| `--background` | `flag` | Start the daemons and return immediately; don't block until the runs index is warm. |
 
 ##### `testerkit data index list`
 
-List every runs-index epoch by fingerprint, versions, rows, size, last seen.
+List every index epoch (all four stores unless --store names some): fingerprint, versions, rows, size, last seen.
 
 | Argument / option | Type | Description |
 |---|---|---|
+| `--store` | `{runs, events, channels, files, all}` | Stores to list: runs, events, channels, files or all (repeatable). Default: all four. |
 | `--data-dir` | `text` | Results directory |
 
 ##### `testerkit data index prune`
 
-Remove stale runs-index epochs by last-access (never the current epoch).
+Remove stale index epochs by last-access (never the current epoch), in all four stores unless --store names some.
 
 | Argument / option | Type | Description |
 |---|---|---|
+| `--store` | `{runs, events, channels, files, all}` | Stores whose stale epochs to prune: runs, events, channels, files or all (repeatable). Default: all four. |
 | `--data-dir` | `text` | Results directory |
 | `--keep-last` | `integer` | Always keep at least this many most-recently-seen epochs.  *(default: `3`)* |
 | `--older-than` | `text` | Never remove an epoch last seen more recently than this (e.g. 30d).  *(default: `30d`)* |
@@ -147,7 +150,7 @@ Remove stale runs-index epochs by last-access (never the current epoch).
 
 ##### `testerkit data index rm`
 
-Delete one runs-index epoch file by fingerprint prefix.
+Delete one index epoch file (any of the four stores) by fingerprint prefix.
 
 | Argument / option | Type | Description |
 |---|---|---|
@@ -157,13 +160,12 @@ Delete one runs-index epoch file by fingerprint prefix.
 
 #### `testerkit data promote`
 
-Move a starter project's local runs + their referenced data to the global store.
+Copy a starter project's local data (runs, events, channels, files) to the global store.
 
 | Argument / option | Type | Description |
 |---|---|---|
 | `--include-starter` | `flag` | Also promote runs that match starter sentinels (example_part / starter / SMOKE001 / etc.). Default skips these as throwaway learning runs. |
 | `--dry-run` | `flag` | Show what would be promoted; write nothing. |
-| `--with-events` | `flag` | Also carry each run's session event timeline (audit-grade archive). |
 
 #### `testerkit data prune`
 
@@ -172,17 +174,18 @@ Delete date-partitioned data older than the specified period.
 | Argument / option | Type | Description |
 |---|---|---|
 | `--older-than` | `text` | Retention period (e.g. 30d, 90d) |
-| `--type` | `text` | Data types to prune (e.g. channels, files, events) |
+| `--store` | `{runs, events, channels, files, all}` | Data to prune: runs, events, channels, files or all (repeatable). |
 | `--data-dir` | `text` | Results directory |
 | `--dry-run` | `flag` | Show what would be deleted |
 | `--ext` | `text` | Only prune files with these extensions (tiered retention, e.g. --ext tdms). Files only. |
 
 #### `testerkit data reindex`
 
-Kill index daemons and rebuild on next access.
+Kill the index daemons and rebuild on next access (all four unless --store names some).
 
 | Argument / option | Type | Description |
 |---|---|---|
+| `--store` | `{runs, events, channels, files, all}` | Indexes to rebuild: runs, events, channels, files or all (repeatable). Default: all four. |
 | `--data-dir` | `text` | Results directory |
 
 ### `testerkit dialogs` (group)
@@ -608,9 +611,9 @@ Show a profile as written (authoring syntax).
 | `NAME` | `text` |  |
 | `--json` | `flag` | Output as JSON |
 
-### `testerkit runs`
+### `testerkit runs` (group)
 
-List recent test runs.
+List recent test runs; the add-again command tries refused runs again.
 
 | Argument / option | Type | Description |
 |---|---|---|
@@ -619,7 +622,16 @@ List recent test runs.
 | `--since` | `text` | Show runs started at or after this time.  Accepts a relative duration (e.g. '7d', '4h', '30m') or an absolute ISO date/datetime (e.g. '2024-01-01', '2024-01-01T08:00:00', '2024-01-01T08:00:00+05:00').  Bare values are interpreted as local time unless --utc is set. |
 | `--until` | `text` | Show runs started at or before this time.  Same format as --since. |
 | `--utc` | `flag` | Display timestamps in UTC (trailing Z) and interpret bare --since/--until values as UTC.  Also enabled by setting TESTERKIT_UTC=1 in the environment. |
+| `--refused` | `flag` | List the runs the index could not show (older or newer format, damaged, not added) with the reason each was refused. Cannot be combined with --limit, --since or --until. |
 | `--json` | `flag` | Output as JSON |
+
+#### `testerkit runs add-again`
+
+Try the refused runs again: one attempt at each refused run file, then a line per run.
+
+| Argument / option | Type | Description |
+|---|---|---|
+| `--data-dir` | `text` | Results directory |
 
 ### `testerkit sbom`
 
