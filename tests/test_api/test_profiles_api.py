@@ -279,7 +279,11 @@ def test_unknown_is_404(client: TestClient) -> None:
 
 
 _CODE_TESTS = """\
+import pathlib
+
 import pytest
+
+pathlib.Path(__file__).with_name("imported").write_text("yes")
 
 
 @pytest.mark.testerkit_limits(v_code={"low": 1, "high": 2, "unit": "V"})
@@ -309,6 +313,7 @@ def test_a_profile_removing_a_limit_only_the_code_defines_shows(
     assert step["limits"] == [{"name": "v_code", "origin": "removed by profile", "value": None}]
     cli = CliRunner().invoke(main, ["profile", "show", "coded", "--json"])
     assert cli.exit_code == 0, cli.output
+    assert not (project / "tests" / "imported").exists()  # looking never runs the test's code
 
 
 def test_a_profile_answering_a_prompt_only_the_code_defines_shows(
@@ -321,3 +326,4 @@ def test_a_profile_answering_a_prompt_only_the_code_defines_shows(
     assert response.status_code == 200, response.text
     cli = CliRunner().invoke(main, ["profile", "show", "coded", "--json"])
     assert cli.exit_code == 0, cli.output
+    assert not (project / "tests" / "imported").exists()  # looking never runs the test's code

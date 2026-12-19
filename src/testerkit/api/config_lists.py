@@ -46,8 +46,7 @@ from testerkit.execution.sequence import CodeLayers, SkipChoice, effective_step,
 from testerkit.models.asset import Asset, kind_of_asset
 from testerkit.models.project import ProfileConfig, ProfileEntry, ProfileStep
 from testerkit.models.sequence import CallStep, SequenceConfig, SequenceStep, Step
-from testerkit.models.test_config import MeasurementLimitConfig
-from testerkit.pytest_plugin.step_code import code_layers, import_step_test
+from testerkit.models.test_config import MeasurementLimitConfig, PromptConfig
 from testerkit.store import (
     scan_assets,
     scan_catalog_entries,
@@ -204,6 +203,43 @@ def _layer(field: str, entry: ProfileStep | None, step: Step) -> SettingLayer:
     return "sequence default"
 
 
+def _assume_code(
+    owner: SequenceConfig, step: SequenceStep
+) -> tuple[SequenceConfig, SequenceStep, CodeLayers]:
+    """*owner* and *step* with what only the test's code can answer stood in for.
+
+    The view never runs the test's code. A ``name: null`` that removes a limit, prompt or param
+    no file defines is taken to remove one the code defines; an ``auto_answers`` entry for a
+    prompt no file defines is left to the run, which loads the code and checks it.
+    """
+    code = CodeLayers()
+    for layer in (owner, step):
+        for name, limit in layer.limits.items():
+            if limit is None:
+                code.limits[name] = MeasurementLimitConfig(low=0)
+        for name, prompt in layer.prompts.items():
+            if prompt is None:
+                code.prompts[name] = PromptConfig(message="")
+    for name, value in step.params.items():
+        if value is None:
+            code.params[name] = None
+    known = {
+        name
+        for layer in (owner, step)
+        for name, prompt in layer.prompts.items()
+        if prompt is not None
+    }
+
+    def answers(layer: SequenceConfig | SequenceStep) -> dict[str, Any]:
+        return {k: v for k, v in layer.auto_answers.items() if v is not None and k in known}
+
+    return (
+        owner.model_copy(update={"auto_answers": answers(owner)}),
+        step.model_copy(update={"auto_answers": answers(step)}),
+        code,
+    )
+
+
 def _step_view(
     path: str,
     original: Step,
@@ -213,7 +249,6 @@ def _step_view(
     profile: ProfileConfig,
     skip: SkipChoice | None,
     effects: SkipEffects,
-    code: CodeLayers,
 ) -> ProfileStepView:
     """One step as the run leaves it: the profile's entry laid over *original* (-> *step*).
 
@@ -224,7 +259,8 @@ def _step_view(
     marks: list[str] = []
     settings: list[SettingView] = []
     if isinstance(step, SequenceStep) and isinstance(original, SequenceStep):
-        effective = effective_step(owner, step, code)
+        assumed_owner, assumed_step, code = _assume_code(owner, step)
+        effective = effective_step(assumed_owner, assumed_step, code)
         for name in sorted({*effective.entry.limits, *effective.removed_limits}):
             limit = effective.entry.limits.get(name)
             limit_origin: LimitLayer
@@ -326,17 +362,6 @@ def _step_view(
     )
 
 
-def _code_of(step: Step, root: Path) -> CodeLayers:
-    """What the step's test carries in its own markers; none for a test that does not resolve."""
-    if not isinstance(step, SequenceStep):
-        return CodeLayers()
-    try:
-        _, marks = import_step_test(step.test, root)
-    except LookupError:
-        return CodeLayers()
-    return code_layers(marks, step.test)
-
-
 def _views(
     sequence: SequenceConfig,
     file: Path,
@@ -345,7 +370,6 @@ def _views(
     profile: ProfileConfig,
     skips: dict[str, SkipChoice],
     effects: SkipEffects,
-    root: Path,
 ) -> list[ProfileStepView]:
     """Every step of *sequence* (calls expanded) as *profile* leaves it."""
     applied = apply_profile_steps(sequence, profile, prefix, name)
@@ -362,14 +386,11 @@ def _views(
                 profile,
                 skips.get(path),
                 effects,
-                _code_of(step, root),
             )
         )
         if isinstance(step, CallStep):
             callee, callee_file = load_called(step, file)
-            views.extend(
-                _views(callee, callee_file, f"{path}/", name, profile, skips, effects, root)
-            )
+            views.extend(_views(callee, callee_file, f"{path}/", name, profile, skips, effects))
     return views
 
 
@@ -412,7 +433,7 @@ def profile_detail(profile_id: str, project_root: Path | None = None) -> Profile
     sequence, file = checked
     skips = skip_choices(found.id, config, sequence, file, load_called)
     effects = skip_effects(found.id, config, sequence, file, load_called, skips)
-    steps = _views(sequence, file, "", found.id, config, skips, effects, project_root or Path.cwd())
+    steps = _views(sequence, file, "", found.id, config, skips, effects)
     return ProfileDetail(
         id=found.id,
         config=config,
