@@ -65,8 +65,12 @@ from typing import Any, Literal, TypeVar
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
 from fastmcp.server.middleware import Middleware, MiddlewareContext
-from fastmcp.tools.tool import ToolResult
 from mcp.types import CallToolResult
+
+try:
+    from fastmcp.tools.tool import ToolResult
+except ImportError:  # FastMCP 4 has it only here; FastMCP 2 has it only in the submodule
+    from fastmcp.tools import ToolResult  # type: ignore[attr-defined, no-redef]
 
 from testerkit.api.models import DialogRespondRequest
 from testerkit.config_errors import ConfigError
@@ -98,7 +102,7 @@ from testerkit.models.config_problem import is_problem, problem
 from testerkit.schema_export import SCHEMA_MAP
 
 
-class _ToolError(ToolResult):
+class _ToolError(ToolResult):  # type: ignore[misc]
     """A tool result the client sees as an error; the problem object is its structured content."""
 
     def to_mcp_result(self) -> CallToolResult:  # type: ignore[override]

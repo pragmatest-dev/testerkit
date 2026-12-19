@@ -234,6 +234,8 @@ class TestInitProject:
         assert "resource_name" not in station["instruments"]["psu"]
         pyproject = (project / "pyproject.toml").read_text()
         assert 'addopts = "-v --mock-instruments"' in pyproject
+        # Lets TesterKit see that an assert passed without pytest's private settings cache.
+        assert "enable_assertion_pass_hook = true" in pyproject
         assert "--station" not in pyproject
         assert "--uut-serial" not in pyproject
 

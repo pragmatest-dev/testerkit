@@ -2035,7 +2035,18 @@ def pytest_load_initial_conftests(early_config, parser, args):
     rewriter's bytecode hash so toggling the flag busts the cache.
     """
     _ = parser
-    early_config._inicache["enable_assertion_pass_hook"] = True
+    # pytest has no public way to do this (Y218 (196)). If a release drops this private name,
+    # a project can still set the option itself; without it results would be recorded wrong.
+    with suppress(AttributeError, TypeError):
+        early_config._inicache["enable_assertion_pass_hook"] = True
+    if not early_config.getini("enable_assertion_pass_hook"):
+        raise pytest.UsageError(
+            "this version of pytest does not let TesterKit turn on `enable_assertion_pass_hook`, "
+            "which tells TesterKit that an assert passed. Fix: add "
+            "`enable_assertion_pass_hook = true` under [tool.pytest.ini_options] in "
+            "pyproject.toml (or under [pytest] in pytest.ini), then delete the project's "
+            "__pycache__ folders once"
+        )
     _enable_hook_in_rewriter_cache_key()
 
 

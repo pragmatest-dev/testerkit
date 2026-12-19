@@ -61,6 +61,13 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
   process's own stdin, stdout and stderr back for its duration. A test file that fails to
   import is reported under its own path in a sequence run (before, under the sequence file).
 
+- TesterKit no longer depends on most of pytest's private parts, so a pytest release is less
+  likely to break it. Where pytest offers no public way, a run now stops with the one line to add
+  to `pyproject.toml`, or pytest reports the mistake later, instead of crashing. `testerkit init`
+  writes that line (`enable_assertion_pass_hook = true`) into new projects.
+- When the instrument server stops just as a site finishes, it opens every switch route still
+  closed before it returns. Before, it could return while a route was still being opened.
+- The MCP server starts with FastMCP 4. Before, `testerkit mcp serve` failed on import.
 - TesterKit can be imported with `filelock` 4.5 and newer. A fresh install of 0.7.0 picks that
   version up and fails on `import testerkit`, the `testerkit` command and `pytest`, because it used
   a private `filelock` module that no longer exists.

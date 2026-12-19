@@ -603,9 +603,10 @@ def test_file_access_allow_list_has_no_stale_entries():
     assert not stale, f"stale allow-list entries: {stale}"
 
 
-# Private pytest use that is still in ``src/``, each waiting on an owner decision: pytest has
-# no documented way to do what it does. ``(file, name)``; a name is a private attribute or an
-# imported private module. Nothing joins this without the owner's decision.
+# Private pytest use that is still in ``src/``, kept by an owner decision (Y218 (196)):
+# pytest has no documented way to do what it does, and each has a fallback for when the name
+# is gone. ``(file, name)``; a name is a private attribute or an imported private module.
+# Nothing joins this without the owner's decision.
 _PYTEST_PRIVATE_ALLOWED = {
     ("pytest_plugin/pytest_internals.py", "_fixturemanager"): (
         "whether a fixture is defined for a node, and a fixture's scope and arguments, "

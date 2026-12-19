@@ -1,12 +1,13 @@
-"""Pins the one pytest internal TesterKit reads (``pytest_plugin/pytest_internals.py``).
-
-If a pytest upgrade changes it, these fail and that module is the one place to fix.
-"""
+"""Pins the pytest internals TesterKit uses, and what happens when a release drops one."""
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+from typing import Any
+
 import pytest
 
+from testerkit.pytest_plugin.hooks import pytest_load_initial_conftests
 from testerkit.pytest_plugin.pytest_internals import fixture_is_defined, wider_requesters
 
 pytest_plugins = ["pytester"]
@@ -60,10 +61,25 @@ def test_wider_requesters_lists_the_fixtures_that_outlive_a_test(
     assert wider_requesters(item, "who") == ["rig"]
 
 
+def test_without_the_fixture_lookup_the_early_checks_pass_everything() -> None:
+    """pytest then reports a missing fixture itself, when the step starts."""
+    node: Any = SimpleNamespace(session=SimpleNamespace(), fixturenames=["helper", "rig"])
+    assert fixture_is_defined(node, "no_such_fixture")
+    assert wider_requesters(node, "who") == []
+
+
+def test_without_the_settings_cache_a_project_that_sets_the_option_runs() -> None:
+    pytest_load_initial_conftests(SimpleNamespace(getini=lambda name: True), None, [])
+
+
+def test_without_the_settings_cache_the_run_stops_and_names_the_line_to_add() -> None:
+    """Never a run whose passing asserts are recorded as ``done``."""
+    with pytest.raises(pytest.UsageError, match="enable_assertion_pass_hook = true"):
+        pytest_load_initial_conftests(SimpleNamespace(getini=lambda name: False), None, [])
+
+
 def test_session_opens_before_identity_is_resolved(monkeypatch: pytest.MonkeyPatch) -> None:
     """The session is open before the first identity prompt can be dispatched."""
-    from types import SimpleNamespace
-
     from testerkit.pytest_plugin import hooks
 
     calls: list[str] = []

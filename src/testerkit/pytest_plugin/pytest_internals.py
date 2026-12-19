@@ -10,9 +10,12 @@ need that, so both read ``session._fixturemanager.getfixturedefs`` here and nowh
   the step re-points (Y156).
 
 The only other private pytest use turns the assertion-pass hook on and tags the cache of
-rewritten test files (``pytest_load_initial_conftests`` in ``hooks.py``). All three wait on
-an owner decision; ``tests/test_conventions.py`` lists them and fails on any
-other private pytest name in ``src/``.
+rewritten test files (``pytest_load_initial_conftests`` in ``hooks.py``).
+``tests/test_conventions.py`` lists all three and fails on any other
+private pytest name in ``src/``.
+
+Each is safe to lose (Y218 (196)). Without this one, both checks pass everything, and pytest
+itself reports the mistake when the step starts, after earlier steps have run.
 """
 
 from __future__ import annotations
@@ -22,15 +25,22 @@ from typing import Any
 import pytest
 
 
-def _definitions(node: pytest.Collector | pytest.Item, name: str) -> tuple[Any, ...]:
-    """The definitions of fixture *name* visible to *node* (conftest, module, class, plugin)."""
-    manager = node.session._fixturemanager  # type: ignore[attr-defined]
-    return tuple(manager.getfixturedefs(name, node) or ())
+def _definitions(node: pytest.Collector | pytest.Item, name: str) -> tuple[Any, ...] | None:
+    """The definitions of fixture *name* visible to *node* (conftest, module, class, plugin).
+
+    ``None`` when this pytest cannot be asked.
+    """
+    try:
+        manager = node.session._fixturemanager  # type: ignore[attr-defined]
+        return tuple(manager.getfixturedefs(name, node) or ())
+    except (AttributeError, TypeError):
+        return None
 
 
 def fixture_is_defined(node: pytest.Collector | pytest.Item, name: str) -> bool:
-    """True when a fixture called *name* is visible to *node*."""
-    return bool(_definitions(node, name))
+    """True when a fixture called *name* is visible to *node*, or when pytest cannot be asked."""
+    definitions = _definitions(node, name)
+    return definitions is None or bool(definitions)
 
 
 def wider_requesters(item: pytest.Function, name: str) -> list[str]:
@@ -41,6 +51,6 @@ def wider_requesters(item: pytest.Function, name: str) -> list[str]:
         if other != name
         and any(
             name in definition.argnames and definition.scope != "function"
-            for definition in _definitions(item, other)
+            for definition in _definitions(item, other) or ()
         )
     ]

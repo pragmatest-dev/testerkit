@@ -150,6 +150,7 @@ def init_project(
 testpaths = ["tests"]
 python_files = ["test_*.py"]
 python_functions = ["test_*"]
+enable_assertion_pass_hook = true
 filterwarnings = ["ignore::pytest.PytestReturnNotNoneWarning"]
 """
         elif starter:
@@ -159,6 +160,7 @@ filterwarnings = ["ignore::pytest.PytestReturnNotNoneWarning"]
 testpaths = ["tests"]
 python_files = ["test_*.py"]
 python_functions = ["test_*"]
+enable_assertion_pass_hook = true
 addopts = "{addopts}"
 filterwarnings = ["ignore::pytest.PytestReturnNotNoneWarning"]
 '''
@@ -167,6 +169,7 @@ filterwarnings = ["ignore::pytest.PytestReturnNotNoneWarning"]
 testpaths = ["tests"]
 python_files = ["test_*.py"]
 python_functions = ["test_*"]
+enable_assertion_pass_hook = true
 filterwarnings = ["ignore::pytest.PytestReturnNotNoneWarning"]
 """
         pyproject_content = f'''[project]
