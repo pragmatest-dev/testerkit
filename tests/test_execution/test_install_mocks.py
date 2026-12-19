@@ -65,3 +65,38 @@ def test_real_driver_gets_its_own_method_back() -> None:
     _step(dmm, 7)
     assert dmm.read() == 1.5
     assert "read" not in vars(dmm)
+
+
+class _Asked:
+    """A driver with its own ``__getattr__``, as one that forwards to its instrument has."""
+
+    def __init__(self) -> None:
+        self.asked: list[str] = []
+
+    def read(self) -> float:
+        return 1.5
+
+    def __getattr__(self, name: str) -> Any:
+        self.asked.append(name)
+        raise AttributeError(name)
+
+
+def test_a_real_driver_with_getattr_is_not_asked_for_anything_extra() -> None:
+    driver = _Asked()
+    _step(driver, 7)
+    assert driver.asked == []
+    assert driver.read() == 1.5
+
+
+def test_a_real_driver_behind_the_proxy_is_not_asked_for_anything_extra() -> None:
+    class _Observer:
+        def on_call(self, *a: object) -> None: ...
+        def on_getattr(self, name: str, attr: object) -> object:
+            return attr
+
+        def on_setattr(self, name: str, value: object) -> None: ...
+
+    driver = _Asked()
+    dmm = InstrumentProxy(driver, "dmm", cast(Any, _Observer()))
+    _step(dmm, 7)
+    assert "mock_values" not in driver.asked
