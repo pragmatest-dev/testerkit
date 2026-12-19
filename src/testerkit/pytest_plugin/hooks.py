@@ -17,7 +17,11 @@ import importlib
 import importlib.util
 import inspect
 import os
+import signal
+import socket
+import sys
 import textwrap
+import threading
 import warnings
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping
@@ -293,38 +297,160 @@ def mark_step_judgment_intent(step_id: str) -> None:
     _STEP_JUDGMENT_INTENT.add(step_id)
 
 
-class _SiteStops:
-    """The stops a site of a multi-site run has had, counted so that one stop is one stop
-    however many signals carry it.
+# What the run is tearing down, for the line a further Ctrl-C prints.
+_TEARING_DOWN: pytest.StashKey[str] = pytest.StashKey()
+# The session's stop-signal handlers, given back when the session closes.
+_STOP_SIGNALS_KEY: pytest.StashKey[_StopSignals] = pytest.StashKey()
 
-    A terminal's Ctrl-C reaches a site as SIGINT and again as the SIGTERM its orchestrator
-    forwards; the orchestrator sends one SIGTERM per stop it counted. A signal that has come
-    more often than the stops so far is a new stop. The first stop raises ``KeyboardInterrupt``
-    (the cleanup chain below). The second ends the site: its instruments are disconnected at
-    once, and ``KeyboardInterrupt`` cuts the rest of the teardown short.
+
+class _StopSignals:
+    """What Ctrl-C, SIGTERM and Ctrl-\\ (SIGQUIT) do in a pytest process.
+
+    Ctrl-C and SIGTERM stop the run, however often they come: the first raises
+    ``KeyboardInterrupt`` (pytest's cleanup chain) and every later one only says what the
+    cleanup is doing and how to end it, so a user who presses again because things look frozen
+    cannot cut cleanup short. SIGQUIT is the other action: it ends the run now. The instruments
+    are disconnected, the run is recorded ``ABORTED`` and the process exits without the rest of
+    its cleanup. A site of a multi-site run gets the same signal from the terminal or from its
+    orchestrator, which prints the status for all sites.
     """
 
-    def __init__(self, config: pytest.Config) -> None:
-        self._config = config
-        self._seen: dict[int, int] = {}
-        self.stops = 0
+    def __init__(self, session: pytest.Session) -> None:
+        self._session = session
+        self._stopped = False
+        self._skipping = False
+        self._previous: dict[int, Any] = {}
+        self._wakeup: tuple[socket.socket, socket.socket] | None = None
 
-    def __call__(self, signum: int, frame: Any) -> None:  # noqa: ARG002
-        self._seen[signum] = self._seen.get(signum, 0) + 1
-        if self._seen[signum] <= self.stops:
-            return  # the same stop, arrived by another signal
-        self.stops = self._seen[signum]
-        if self.stops == 2:
+    def stop(self, signum: int, frame: Any) -> None:  # noqa: ARG002
+        if not self._stopped:
+            self._stopped = True
+            raise KeyboardInterrupt
+        # Lazy: the plugin modules import each other with the site runner.
+        from testerkit.execution.site_runner import is_worker_mode
+
+        if not is_worker_mode():  # a site's orchestrator prints the status for every site
+            doing = self._session.stash.get(_TEARING_DOWN, "cleanup")
+            self._say(
+                f"Cleanup is still running ({doing}); stopping again does not skip it. "
+                "Ctrl-\\ ends the run now and skips the rest of cleanup."
+            )
+
+    def watch_for_skip(self) -> None:
+        """Make SIGQUIT end the run at once, whichever thread the signal reaches.
+
+        Python runs handlers only on the main thread, and a signal that reaches another thread
+        does not wake a main thread blocked in a call (``time.sleep``, a socket read), so a
+        handler alone waits for the call to end. Python writes every signal it receives to a
+        wake-up descriptor, from the thread that received it; a thread of its own reads that
+        and acts. The handler stays as well, for when somebody else owns the descriptor.
+        """
+        import socket
+
+        for signum, handler in (
+            (signal.SIGINT, self.stop),
+            (signal.SIGTERM, self.stop),
+            (signal.SIGQUIT, self.skip_cleanup),
+        ):
+            previous = signal.getsignal(signum)
+            if previous in (signal.SIG_DFL, signal.default_int_handler):
+                self._previous[signum] = previous
+                signal.signal(signum, handler)
+        reader, writer = socket.socketpair()
+        writer.setblocking(False)
+        # An event loop (asyncio, NiceGUI) uses the descriptor while it runs. Take it only
+        # when nobody holds it; otherwise SIGQUIT is acted on by the handler alone, which
+        # waits for a blocked main thread.
+        taken = signal.set_wakeup_fd(writer.fileno(), warn_on_full_buffer=False)
+        if taken != -1:
+            signal.set_wakeup_fd(taken)
+            reader.close()
+            writer.close()
+            return
+
+        def wait() -> None:
+            while True:
+                data = reader.recv(64)
+                if not data:
+                    reader.close()
+                    return
+                # Act only while our handler is still the one installed: the orchestrator of a
+                # multi-site run, or user code, may have taken SIGQUIT over.
+                if signal.SIGQUIT in data and signal.getsignal(signal.SIGQUIT) == self.skip_cleanup:
+                    self.skip_cleanup(signal.SIGQUIT, None)
+
+        self._wakeup = (reader, writer)
+        threading.Thread(target=wait, name="testerkit-skip-cleanup", daemon=True).start()
+
+    def release(self) -> None:
+        """Give back the handlers and the wake-up descriptor this session took, so a session
+        that ends in a process that goes on (an in-process pytester run) leaves nothing."""
+        for signum, previous in self._previous.items():
+            if signal.getsignal(signum) in (self.stop, self.skip_cleanup):
+                signal.signal(signum, previous)
+        self._previous.clear()
+        if self._wakeup is not None:
+            _, writer = self._wakeup
+            current = signal.set_wakeup_fd(-1)
+            if current != writer.fileno():  # somebody else took it since: put it back
+                signal.set_wakeup_fd(current)
+            writer.close()  # the watcher reads the end and closes its side
+            self._wakeup = None
+
+    def skip_cleanup(self, signum: int, frame: Any) -> None:  # noqa: ARG002
+        """End the run now: disconnect the instruments, record ``ABORTED``, exit 2.
+
+        Runs on the watcher thread or in the handler, so it must not wait for anything the
+        main thread may hold: a timer exits the process after the grace period whatever has
+        not finished, and the instruments come first.
+        """
+        if self._skipping:
+            return
+        self._skipping = True
+        session = self._session
+        grace = session.config.stash[PROJECT_KEY].multi_site.child_grace_seconds
+        timer = threading.Timer(grace, os._exit, args=(2,))
+        timer.daemon = True
+        timer.start()
+        try:
+            self._say("Ending the run now: the rest of cleanup is skipped.")
             from testerkit.pytest_plugin import _release_pool  # circular at module level
 
-            try:
-                _release_pool(self._config.stash.get(RUN_POOL_KEY, None))
-            except Exception:  # noqa: BLE001 - the site is ending; a failed disconnect is not news
-                pass
-        raise KeyboardInterrupt
+            _release_pool(session.config.stash.get(RUN_POOL_KEY, None))
+            run = session.stash.get(_RUN_SCOPE_KEY, None)
+            if run is not None:
+                run.record_external_outcome(Outcome.ABORTED)
+                run.record_run_message("the run was ended and its cleanup skipped (SIGQUIT)")
+                run.finalize()
+            scope = session.stash.get(SESSION_SCOPE_KEY, None)
+            if scope is not None:
+                scope.emit_ended()
+                scope.close_for_exit()
+        except BaseException:  # noqa: BLE001 - the process ends either way
+            pass
+        finally:
+            os._exit(2)
+
+    def _say(self, text: str) -> None:
+        """Print to the terminal: the controlling one, else the real stderr, past capture."""
+        try:
+            with open("/dev/tty", "w") as tty:
+                tty.write(text + "\n")
+            return
+        except OSError:
+            pass
+        capture = self._session.config.pluginmanager.get_plugin("capturemanager")
+        try:
+            if capture is not None:
+                with capture.global_and_fixture_disabled():
+                    print(text, file=sys.stderr, flush=True)
+            else:
+                print(text, file=sys.stderr, flush=True)
+        except Exception:  # noqa: BLE001 - never let a message stop the skip
+            pass
 
 
-def _install_termination_handler(config: pytest.Config | None = None) -> None:
+def _install_termination_handler(session: pytest.Session | None = None) -> None:
     """Convert SIGTERM into KeyboardInterrupt so pytest's existing
     keyboard-interrupt path runs full fixture teardown.
 
@@ -354,21 +480,9 @@ def _install_termination_handler(config: pytest.Config | None = None) -> None:
     We install only when no user handler is already registered, so
     operator scripts that wrap pytest don't get stomped on.
     """
-    import signal
-
-    # Lazy: the plugin modules import each other with the site runner (a cycle at module level).
-    from testerkit.execution.site_runner import is_worker_mode
-
-    if is_worker_mode() and config is not None:
-        # A site of a multi-site run counts its own stops (see _SiteStops): Ctrl-C and the
-        # orchestrator's SIGTERM both reach it.
-        stops = _SiteStops(config)
-        for signum in (signal.SIGINT, signal.SIGTERM):
-            if signal.getsignal(signum) in (signal.SIG_DFL, signal.default_int_handler):
-                try:
-                    signal.signal(signum, stops)
-                except ValueError:
-                    pass
+    if session is not None and threading.current_thread() is threading.main_thread():
+        signals = session.stash[_STOP_SIGNALS_KEY] = _StopSignals(session)
+        signals.watch_for_skip()
         return
 
     existing = signal.getsignal(signal.SIGTERM)
@@ -819,7 +933,7 @@ def _open_session_for_pytest(session) -> None:
 
 def pytest_sessionstart(session):
     """Open the producer session + wire prompt routing + validate UUT serial."""
-    _install_termination_handler(session.config)
+    _install_termination_handler(session)
     clear_answers()
 
     config = session.config
@@ -1948,18 +2062,37 @@ def _apply_cascade_to_items(items: list[pytest.Item]) -> None:
                 item.stash[_CONFIG_SKIP] = config_skip.text
 
 
+@pytest.hookimpl(wrapper=True, trylast=True)
 def pytest_sessionfinish(session, exitstatus):  # noqa: ARG001
-    """Close the producer session + clean up session-scoped ContextVars.
+    """Close the producer session once pytest has torn down every fixture.
 
-    On a KeyboardInterrupt, pytest fires this hook BEFORE the session-scoped
-    run fixture's teardown, so finalize THIS session's run here (emit RunEnded)
-    while the event log is still open. ``finalize()`` is idempotent — the run
-    fixture's later teardown is then a no-op. We finalize the run from the
-    stash, NOT ``get_current_run_scope()``: a nested in-process pytester run
-    restores the ContextVar to the OUTER run on teardown, so finalizing the
-    current logger here would seal the outer run prematurely (mid-suite),
-    after which every later step re-triggers a failed materialize.
+    A run that ends by itself has no teardown left here (the last item tore down everything).
+    A run that was interrupted or stopped early (``-x``, ``--maxfail``, Ctrl-C) still has its
+    fixtures to tear down, and pytest does that in its own ``pytest_sessionfinish``; this one
+    wraps it, so the run ends (RunEnded) and the stores close after the teardowns, which can
+    still emit events, disconnect instruments and record measurements. The run is finalised
+    from the stash, NOT ``get_current_run_scope()``: a nested in-process pytester run restores
+    the ContextVar to the OUTER run on teardown, so finalizing the current logger here would
+    seal the outer run prematurely (mid-suite).
     """
+    session.stash[_TEARING_DOWN] = "the session's fixtures"
+    try:
+        return (yield)
+    finally:
+        _close_session(session)
+
+
+def _close_session(session: pytest.Session) -> None:
+    """Finalize the run, close the producer session and clear the session-scoped ContextVars."""
+    try:
+        _end_session(session)
+    finally:
+        signals = session.stash.get(_STOP_SIGNALS_KEY, None)
+        if signals is not None:
+            signals.release()
+
+
+def _end_session(session: pytest.Session) -> None:
     from testerkit.pytest_plugin import close_skipped_run  # circular at module level
 
     close_skipped_run(session)
@@ -2255,6 +2388,7 @@ def pytest_runtest_teardown(item, nextitem):
         # A rerun after a failed reservation sets up wider fixtures the failed attempt did not;
         # their teardown must survive the plugin's restore of the failed attempt's.
         merge_suspended_finalizers(item.session)
+    item.session.stash[_TEARING_DOWN] = item.nodeid
     try:
         return (yield)
     finally:
@@ -3042,7 +3176,7 @@ def pytest_keyboard_interrupt(excinfo: Any) -> None:
     teardowns — instruments get safe-stated, the parquet gets
     finalized via the logger fixture's teardown. TestStand
     semantics: Terminated = stopped with cleanup; Aborted is reserved
-    for the no-cleanup case.
+    for the no-cleanup case (Ctrl-\\, which :class:`_StopSignals` handles).
 
     In orchestrator mode (the active :class:`SiteRunner` is exposed
     via ContextVar) the orchestrator forwards SIGTERM to every live
@@ -3063,6 +3197,9 @@ def pytest_keyboard_interrupt(excinfo: Any) -> None:
 
     runner = get_active_site_runner()
     if runner is not None:
+        if runner.quit_requested and logger_inst is not None:
+            # Ctrl-\\ ended the sites without their cleanup, so the run is aborted.
+            logger_inst.record_external_outcome(Outcome.ABORTED)
         runner._propagate_termination()
 
 

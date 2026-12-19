@@ -163,15 +163,15 @@ When the switch is a shared instrument, TesterKit keeps these records itself and
 
 ## Stopping a Multi-Site Run
 
-Stop a run with Ctrl-C or by sending SIGTERM to it. The first stop reaches every site at once, and the run waits, with no time limit, until each site has finished its cleanup: fixture teardowns run, instruments go to a safe state and the results are saved.
+Stopping a run and ending it without its cleanup are two different actions.
 
-While it waits, the run prints what each site is doing (the line it is writing, which names the test when the run shows test names, as `pytest -v` does, or `finished`), which site holds each shared instrument, and that stopping again ends the sites now. It prints again whenever something changes.
+**Stop (Ctrl-C or SIGTERM).** The first stop reaches every site at once, and the run waits, with no time limit, until each site has finished its cleanup: fixture teardowns run, instruments go to a safe state and the results are saved. Pressing Ctrl-C again does not skip any of it. Each further press prints what each site is doing (the line it is writing, which names the test when the run shows test names, as `pytest -v` does, or `finished`), which site holds each shared instrument, and how to end the run now. The exit code is 2 and each site's run is `TERMINATED`. A cleanup that hangs stays until you end the run, and in CI until the job's own timeout does.
 
-A second stop ends the sites: each is asked to stop again and disconnects its instruments at once, skipping the rest of its teardown, and a site still running after `multi_site.child_grace_seconds` (default 5) is killed. Instruments can be left on. Use it when a cleanup hangs; in CI, a hung cleanup stays until the job's own timeout ends the job.
+**End now (`Ctrl-\` or SIGQUIT).** `Ctrl-\` ends the run at once: each site disconnects its instruments, its run is recorded `ABORTED`, and the rest of its cleanup is skipped. A site still running after `multi_site.child_grace_seconds` (default 5) is killed. Instruments can be left on, so use it when a cleanup hangs and the rig is yours to inspect. The same signal sent with `kill -QUIT <pid>` to the run's process, for a run without a terminal, ends the sites too. The same holds for a run with one site.
 
-One Ctrl-C counts as one stop, even though the terminal delivers it to the run and to every site. Two presses count as two. The exit code and the run outcomes are those of any stopped run: exit code 2, `TERMINATED` for each site.
+A press counts for nothing: there is no limit on stops and no time window, and a Ctrl-C that the terminal delivers to the run and to every site is one stop.
 
-On Windows a stop ends the sites at once, without their cleanup.
+On Windows a stop ends the sites at once, without their cleanup, and there is no `Ctrl-\`.
 
 ## Debugging Failures
 

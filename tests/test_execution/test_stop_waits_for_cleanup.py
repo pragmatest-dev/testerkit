@@ -1,7 +1,8 @@
 """Stopping a multi-site run waits for every site's cleanup.
 
 Real orchestrator and site processes. The first stop (Ctrl-C, SIGTERM) reaches every site at
-once and the run waits without a limit; a second stop ends the sites. Each scenario is a
+once and the run waits without a limit, however often it is pressed again. Ctrl-\\ (SIGQUIT) is
+the other action: it ends the run now, without the rest of its cleanup. Each scenario is a
 project in a temp dir with a fake driver; runs go to the project data dir under unique
 serials and a unique session id (never a temp data dir).
 """
@@ -130,7 +131,7 @@ def _disconnect(self):
 
 Instrument.disconnect = _disconnect
 """
-_ENDED_BY_SECOND_STOP = """
+_ENDED_BY_QUIT = """
 import os, time
 from pathlib import Path
 
@@ -152,6 +153,38 @@ def test_waits_for_stop(slow_cleanup, request):
     time.sleep(120)
 """
 
+_SINGLE_FIXTURE = """
+connections:
+  vout:
+    instrument_role: dmm_left
+    instrument_channel: "1"
+    uut_pin: TP1
+"""
+_BLOCKS = {
+    "sleep": "time.sleep(120)",
+    "socket": "a, b = socket.socketpair(); a.recv(10)",
+    "subprocess": "subprocess.run("
+    "[sys.executable, '-c', 'import time; time.sleep(120)'], check=True)",
+}
+_SINGLE_RUN = """
+import socket, subprocess, sys, time
+from pathlib import Path
+
+import pytest
+
+
+@pytest.fixture
+def slow_cleanup():
+    yield
+    time.sleep(60)
+    Path("cleaned.txt").write_text("done")
+
+
+def test_blocked(slow_cleanup, dmm_left):
+    Path("ready.txt").write_text("x")
+    {block}
+"""
+
 # The body shuts the stop signal out, as a site that ignores the first stop would.
 _IGNORES_STOP = """
 import os, signal, time
@@ -160,7 +193,8 @@ from pathlib import Path
 SIDE = os.environ.get("_TESTERKIT_SITE_INDEX", "x")
 
 
-def test_ignores_stop():
+def test_ignores_stop(request):
+    request.getfixturevalue("dmm_left" if SIDE == "0" else "dmm_right")
     signal.signal(signal.SIGTERM, signal.SIG_IGN)
     Path(f"ready_{SIDE}.txt").write_text("x")
     time.sleep(120)
@@ -199,6 +233,7 @@ class Launched:
     project: Project
     session_id: str
     started: float
+    sites: int = 2
 
     @property
     def text(self) -> str:
@@ -235,7 +270,7 @@ class Launched:
         try:
             while True:
                 runs = query.list_for_session(self.session_id, include_incomplete=True)
-                if len(runs) >= 2 or time.monotonic() > deadline:
+                if len(runs) >= self.sites or time.monotonic() > deadline:
                     return {str(r.uut_serial_number): str(r.outcome) for r in runs}
                 time.sleep(0.2)
         finally:
@@ -250,7 +285,7 @@ def project(tmp_path: Path) -> Project:
     return found
 
 
-def _launch(project: Project, body: str, *extra: str) -> Launched:
+def _launch(project: Project, body: str, *extra: str, single: bool = False) -> Launched:
     project.write("test_body.py", body)
     session_id = str(uuid4())
     out = open(project.path / "out.txt", "w")  # noqa: SIM115
@@ -260,7 +295,8 @@ def _launch(project: Project, body: str, *extra: str) -> Launched:
             sys.executable, "-m", "pytest", str(project.path / "test_body.py"), "-v",
             f"--fixture={project.path / 'fixture.yaml'}",
             f"--station={project.path / 'station.yaml'}",
-            f"--uut-serials=SN-{project.tag}-0,SN-{project.tag}-1",
+            f"--uut-serial=SN-{project.tag}-0" if single
+            else f"--uut-serials=SN-{project.tag}-0,SN-{project.tag}-1",
             f"--data-dir={resolve_data_dir()}",
             "-p", "no:cacheprovider", "-p", "no:randomly", *extra,
         ],
@@ -269,7 +305,7 @@ def _launch(project: Project, body: str, *extra: str) -> Launched:
         start_new_session=True,  # its own process group, so a group signal reaches only this run
     )  # fmt: skip
     out.close()  # the run has its own handle
-    return Launched(proc, project, session_id, time.monotonic())
+    return Launched(proc, project, session_id, time.monotonic(), 1 if single else 2)
 
 
 def _slow(project: Project, seconds: int = 8) -> Launched:
@@ -281,14 +317,12 @@ def _assert_terminated(run: Launched) -> None:
     assert len(run.outcomes()) == 2, run.text
 
 
-def _assert_ended_and_nothing_left(run: Launched, *, killed: bool = False) -> None:
-    """Both sites' runs are recorded as ended, and no process of the run is left. A site that
-    was killed wrote no end: its run is open until the runs daemon's orphan sweep closes it as
-    aborted, and is never recorded as terminated."""
-    outcomes = run.outcomes()
-    assert len(outcomes) == 2, run.text
-    allowed = {"None", "aborted"} if killed else {"terminated", "aborted"}
-    assert set(outcomes.values()) <= allowed, (outcomes, run.text)
+def _assert_aborted(run: Launched) -> None:
+    """Every run ended as aborted, every instrument was disconnected, nothing is left."""
+    assert set(run.outcomes().values()) == {"aborted"}, run.text
+    assert len(run.outcomes()) == run.sites, run.text
+    for resource in ("LLL", "RRR")[: run.sites]:
+        assert (run.project.path / f"disc_{resource}-{run.project.tag}.txt").exists(), run.text
     marker = str(run.project.path)
     deadline = time.monotonic() + 10
     while True:
@@ -329,16 +363,14 @@ class TestFirstStopWaits:
         assert code == 2, run.text
         _assert_terminated(run)
 
-    def test_it_says_what_each_site_is_doing_and_that_a_second_stop_ends_it(
-        self, project: Project
-    ) -> None:
+    def test_it_says_what_each_site_is_doing_and_how_to_end_the_run(self, project: Project) -> None:
         run = _slow(project, seconds=6)
         run.wait_for("ready_0.txt", "ready_1.txt")
         run.stop(signal.SIGTERM)
         run.finish()
         text = run.text
         assert text.count("Waiting for cleanup") >= 1, text
-        assert "stop again" in text.lower(), text
+        assert "Ctrl-\\" in text, text
         assert "test_waits_for_stop" in text.split("Waiting for cleanup", 1)[1], text
 
     @pytest.mark.xfail(
@@ -363,49 +395,159 @@ class TestFirstStopWaits:
         assert code == 2, run.text
 
 
-class TestSecondStopEnds:
+class TestFurtherStopsOnlyReportStatus:
     @pytest.mark.parametrize("how", ["sigterm", "ctrl_c"])
-    def test_a_second_stop_during_teardown_ends_the_run_promptly(
+    def test_pressing_stop_again_and_again_never_skips_cleanup(
         self, project: Project, how: str
     ) -> None:
+        run = _slow(project, seconds=8)
+        run.wait_for("ready_0.txt", "ready_1.txt")
+        sig = signal.SIGTERM if how == "sigterm" else signal.SIGINT
+        for _ in range(10):  # the run looks frozen: the operator keeps pressing
+            run.stop(sig, group=how == "ctrl_c")
+            time.sleep(0.15)
+        code = run.finish()
+        assert code == 2, run.text
+        assert (project.path / "cleaned_0.txt").exists(), run.text
+        assert (project.path / "cleaned_1.txt").exists(), run.text
+        _assert_terminated(run)
+        assert run.text.count("Waiting for cleanup") >= 2, run.text  # each press said it again
+
+
+class TestQuitEndsTheRun:
+    """Ctrl-\\ ends the run now: instruments disconnected, run aborted, cleanup skipped."""
+
+    @pytest.fixture
+    def per_site(self, project: Project) -> Project:
         project.station({"dmm_left": project.resource("LLL"), "dmm_right": project.resource("RRR")})
         project.write("fakedrv.py", _DRIVERS + _MARK_DISCONNECT)
         project.write("fixture.yaml", _PER_SITE_FIXTURE)
-        run = _launch(project, _ENDED_BY_SECOND_STOP)
-        run.wait_for("ready_0.txt", "ready_1.txt")
-        sig = signal.SIGTERM if how == "sigterm" else signal.SIGINT
-        run.stop(sig, group=how == "ctrl_c")
-        time.sleep(3)  # in teardown now; the run is still waiting
-        assert run.proc.poll() is None, run.text
-        second = time.monotonic()
-        run.stop(sig, group=how == "ctrl_c")
-        code = run.finish(timeout=30)
-        assert time.monotonic() - second < 20, run.text
-        assert code == 2, run.text
-        assert not (project.path / "cleaned_0.txt").exists()
-        assert not (project.path / "cleaned_1.txt").exists()
-        # Within the grace each site disconnected its instrument.
-        for resource in ("LLL", "RRR"):
-            assert (project.path / f"disc_{resource}-{project.tag}.txt").exists(), run.text
-        _assert_ended_and_nothing_left(run)
-        # After the second stop the status no longer offers one.
-        assert "Stop again" not in run.text.split("Ending the sites", 1)[1], run.text
+        return project
 
-    def test_a_site_that_ignores_the_first_stop_is_waited_for_then_ended_by_the_second(
-        self, project: Project
+    @pytest.mark.parametrize("when", ["in_the_step", "in_teardown", "after_ctrl_c"])
+    def test_every_site_ends_aborted_within_the_grace(self, per_site: Project, when: str) -> None:
+        run = _launch(per_site, _ENDED_BY_QUIT)
+        run.wait_for("ready_0.txt", "ready_1.txt")
+        if when != "in_the_step":
+            run.stop(signal.SIGINT, group=True)  # the step ends and the 60 s teardown starts
+            time.sleep(3)
+            assert run.proc.poll() is None, run.text
+        started = time.monotonic()
+        run.stop(signal.SIGQUIT, group=True)  # what Ctrl-\\ in the terminal does
+        code = run.finish(timeout=30)
+        assert time.monotonic() - started < 20, run.text
+        assert code == 2, run.text
+        assert not (per_site.path / "cleaned_0.txt").exists(), run.text
+        assert not (per_site.path / "cleaned_1.txt").exists(), run.text
+        _assert_aborted(run)
+
+    def test_a_quit_sent_only_to_the_orchestrator_reaches_the_sites(
+        self, per_site: Project
     ) -> None:
-        run = _launch(project, _IGNORES_STOP)
+        run = _launch(per_site, _ENDED_BY_QUIT)
+        run.wait_for("ready_0.txt", "ready_1.txt")
+        run.stop(signal.SIGQUIT)  # `kill -QUIT`: no terminal, one process
+        assert run.finish(timeout=30) == 2, run.text
+        _assert_aborted(run)
+
+    def test_a_site_that_ignores_stop_still_ends_on_quit(self, per_site: Project) -> None:
+        run = _launch(per_site, _IGNORES_STOP)
         run.wait_for("ready_0.txt", "ready_1.txt")
         run.stop(signal.SIGTERM)
-        time.sleep(8)  # longer than the old 5 s grace: still waiting
-        assert run.proc.poll() is None, run.text
-        second = time.monotonic()
-        run.stop(signal.SIGTERM)
-        code = run.finish(timeout=30)
-        assert time.monotonic() - second < 20, run.text
-        assert code == 2, run.text
-        _assert_ended_and_nothing_left(run, killed=True)
-        assert "Stop again" not in run.text.split("Ending the sites", 1)[1], run.text
+        time.sleep(3)
+        assert run.proc.poll() is None, run.text  # still waiting for the sites
+        run.stop(signal.SIGQUIT, group=True)
+        assert run.finish(timeout=30) == 2, run.text
+        _assert_aborted(run)
+
+    @pytest.mark.parametrize("block", ["sleep", "socket", "subprocess"])
+    @pytest.mark.parametrize("first_stop", [False, True], ids=["alone", "after_ctrl_c"])
+    def test_a_plain_run_ends_whatever_its_test_is_blocked_in(
+        self, per_site: Project, block: str, first_stop: bool
+    ) -> None:
+        per_site.write("fixture.yaml", _SINGLE_FIXTURE)
+        run = _launch(per_site, _SINGLE_RUN.format(block=_BLOCKS[block]), single=True)
+        run.wait_for("ready.txt")
+        if first_stop:
+            run.stop(signal.SIGINT)
+            time.sleep(2)
+            assert run.proc.poll() is None, run.text
+        run.stop(signal.SIGQUIT)  # no terminal, a signal to the one process
+        assert run.finish(timeout=30) == 2, run.text
+        assert "Ending the run now" in run.text, run.text  # said on the real stderr
+        assert not (per_site.path / "cleaned.txt").exists(), run.text
+        _assert_aborted(run)
+
+
+_ORDER_CONFTEST = """
+from pathlib import Path
+
+from testerkit.execution.run_scope import RunScope
+
+_finalize = RunScope.finalize
+
+
+def _logged(self):
+    if not self._finalized:
+        Path("order.txt").open("a").write("RunEnded\\n")
+    return _finalize(self)
+
+
+RunScope.finalize = _logged
+"""
+_ORDER_BODY = """
+from pathlib import Path
+
+import pytest
+
+
+@pytest.fixture(scope="session")
+def late():
+    yield
+    Path("order.txt").open("a").write("session fixture torn down\\n")
+
+
+def test_a(late):
+    {act}
+"""
+
+
+class TestStopSignalsAreGivenBack:
+    def test_a_session_that_ends_in_a_live_process_leaves_its_handlers_and_descriptor(self) -> None:
+        from testerkit.pytest_plugin.hooks import _StopSignals
+
+        wanted = (signal.SIGINT, signal.SIGTERM, signal.SIGQUIT)
+        saved = {s: signal.getsignal(s) for s in wanted}  # this process's own session holds them
+        fd = signal.set_wakeup_fd(-1)
+        for s in wanted:
+            signal.signal(s, signal.SIG_DFL)
+        signals = _StopSignals(SimpleNamespace())  # type: ignore[arg-type]
+        try:
+            signals.watch_for_skip()
+            assert signal.getsignal(signal.SIGQUIT) == signals.skip_cleanup
+            ours = signal.set_wakeup_fd(-1)
+            assert ours != -1  # the descriptor was taken
+            signal.set_wakeup_fd(ours)  # put it back for release to find
+            signals.release()
+            assert {s: signal.getsignal(s) for s in wanted} == dict.fromkeys(wanted, signal.SIG_DFL)
+            assert signal.set_wakeup_fd(-1) == -1  # nobody holds the descriptor any more
+        finally:
+            for s, handler in saved.items():
+                signal.signal(s, handler)
+            signal.set_wakeup_fd(fd)
+
+
+class TestRunEndsAfterTeardown:
+    @pytest.mark.parametrize(
+        "act", ["pass", "raise KeyboardInterrupt"], ids=["ends", "interrupted"]
+    )
+    def test_the_run_ends_after_every_fixture_teardown(self, project: Project, act: str) -> None:
+        project.write("fixture.yaml", _FIXTURE.split("sites:")[0])  # one site
+        project.write("conftest.py", _ORDER_CONFTEST)
+        run = _launch(project, _ORDER_BODY.format(act=act), single=True)
+        run.finish()
+        lines = (project.path / "order.txt").read_text().splitlines()
+        assert lines == ["session fixture torn down", "RunEnded"], run.text
 
 
 class TestStopsThatMustNotBeLost:
@@ -474,23 +616,6 @@ class TestStopsThatMustNotBeLost:
         with pytest.raises(KeyboardInterrupt):
             runner.run([sys.executable, "-c", "import time; time.sleep(30)"])
         assert len(started) == 1
-
-
-class TestSiteStopCounting:
-    """A site counts the stops it has had: one stop however many signals carry it."""
-
-    def test_ctrl_c_and_the_forwarded_sigterm_are_one_stop_and_two_presses_are_two(self) -> None:
-        from testerkit.pytest_plugin.hooks import _SiteStops  # absent before this change
-
-        stops = _SiteStops(SimpleNamespace(stash={}))  # type: ignore[arg-type]
-        with pytest.raises(KeyboardInterrupt):
-            stops(signal.SIGINT, None)
-        stops(signal.SIGTERM, None)  # the orchestrator's forward of the same press
-        assert stops.stops == 1
-        with pytest.raises(KeyboardInterrupt):
-            stops(signal.SIGINT, None)  # the second press
-        stops(signal.SIGTERM, None)
-        assert stops.stops == 2
 
 
 @pytest.mark.skipif(shutil.which("uv") is None, reason="uv is not installed")

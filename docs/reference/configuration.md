@@ -45,7 +45,7 @@ phases:                           # optional — what a run of each phase requir
     require: [unit_serial_recorded, verify_limit_configured]
 
 multi_site:                       # optional — multi-UUT orchestrator knobs
-  child_grace_seconds: 5.0        # after a second stop: seconds a site has to disconnect before it is killed
+  child_grace_seconds: 5.0        # after Ctrl-\\: seconds a site has to disconnect before it is killed
 
 dimensions:                       # optional — the condition names the project uses, for typo warnings (see Names and units)
   supply_ripple: {description: Ripple at the supply pin}

@@ -112,6 +112,9 @@ def _leases_held(server: InstrumentServer) -> dict[str, int]:
 
     Read from the server's lease table, which has no public reader; the server file is not
     touched for this.
+
+    TODO(merge): the `served-lock-files` branch adds a public `holders()` on the server; use
+    that and drop the private reads here once it is merged.
     """
     with server._lease_condition:  # noqa: SLF001
         return {
@@ -215,6 +218,7 @@ class SiteRunner:
         self._held_instruments = held_instruments
         # Stops the orchestrator has received during :meth:`run` (the signal handler only counts).
         self._stops = 0
+        self._quits = 0
         # Live child processes, keyed by site_index. Populated as each child
         # is spawned in :meth:`run`; consulted by
         # :meth:`_propagate_termination` (called from
@@ -246,18 +250,27 @@ class SiteRunner:
                 except (ProcessLookupError, OSError):
                     pass
 
+    @property
+    def quit_requested(self) -> bool:
+        """True when Ctrl-\\ (SIGQUIT) ended the sites without their cleanup."""
+        return self._quits > 0
+
     @contextmanager
     def _counting_stops(self) -> Iterator[None]:
-        """Count Ctrl-C and SIGTERM instead of raising: the main thread keeps waiting for the
-        sites, and the run reads the count. A no-op outside the main thread."""
+        """Note Ctrl-C, SIGTERM and Ctrl-\\ (SIGQUIT) instead of raising: the main thread keeps
+        waiting for the sites, and the run reads the counts. A no-op outside the main thread."""
         if threading.current_thread() is not threading.main_thread():
             yield
             return
 
-        def count(signum: int, frame: Any) -> None:  # noqa: ARG001
-            self._stops += 1
+        def note(signum: int, frame: Any) -> None:  # noqa: ARG001
+            if signum == signal.SIGQUIT:
+                self._quits += 1
+            else:
+                self._stops += 1
 
-        saved = {sig: signal.signal(sig, count) for sig in (signal.SIGINT, signal.SIGTERM)}
+        signums = (signal.SIGINT, signal.SIGTERM, signal.SIGQUIT)
+        saved = {sig: signal.signal(sig, note) for sig in signums}
         try:
             yield
         finally:
@@ -273,30 +286,45 @@ class SiteRunner:
         """Wait until every site has ended and its output is read, with no time limit.
 
         The main thread polls, so a stop is noticed within a tenth of a second whichever thread
-        the signal arrived on. The first stop asks every site at once and says what each is
-        doing (again whenever that changes); the second asks again, allows the grace period
-        for disconnecting, then kills.
+        the signal arrived on. The first Ctrl-C or SIGTERM asks every site to stop and the run
+        waits for their cleanup; each later one only prints what the sites are doing, so
+        pressing again never skips cleanup. SIGQUIT asks every site to end now, allows the
+        grace period for disconnecting, then kills.
         """
         say = on_status or (lambda text: print(text, flush=True))
-        handled = 0
+        pressed = 0
+        quit_done = False
         shown = ""
         while any(t.is_alive() for t in threads):
             time.sleep(0.1)
-            while handled < self._stops:
-                handled += 1
-                self._propagate_termination()
-                if handled == 2:
-                    self._end_sites()
-            if handled:
-                status = self._status(results, ended=handled >= 2)
+            if self._quits and not quit_done:
+                quit_done = True
+                say("Ending the sites now: the rest of their cleanup is skipped.")
+                self._forward(signal.SIGQUIT)
+                self._end_sites()
+                continue
+            if self._stops > pressed:
+                if pressed == 0:
+                    self._propagate_termination()
+                pressed = self._stops
+                shown = ""  # a press prints the status again, changed or not
+            if pressed:
+                status = self._status(results)
                 if status != shown:
                     shown = status
                     say(status)
 
+    def _forward(self, signum: int) -> None:
+        for site_index, proc in self._processes.items():
+            if proc.poll() is None:
+                try:
+                    proc.send_signal(signum)
+                except (ProcessLookupError, OSError):
+                    pass
+
     def _end_sites(self) -> None:
-        """After a second stop: the sites were asked again; kill those still running once the
-        grace period for disconnecting has passed. Stops that arrive meanwhile count for nothing
-        more."""
+        """After SIGQUIT: kill the sites still running once the grace period for disconnecting
+        has passed."""
         deadline = time.monotonic() + self._child_grace_seconds
         while time.monotonic() < deadline and any(
             p.poll() is None for p in self._processes.values()
@@ -304,20 +332,15 @@ class SiteRunner:
             time.sleep(0.05)
         for site_index, proc in self._processes.items():
             if proc.poll() is None:
-                logger.warning("Killing site %d after the second stop", site_index)
+                logger.warning("Killing site %d after the grace period", site_index)
                 try:
                     proc.kill()
                 except (ProcessLookupError, OSError):
                     pass
 
-    def _status(self, results: dict[int, SiteResult], *, ended: bool = False) -> str:
-        """What each site is doing, who holds each shared instrument, and (until a second stop
-        has been given, or while a site is still running) how to end the wait."""
-        lines = [
-            "Ending the sites after the second stop:"
-            if ended
-            else "Waiting for cleanup to finish on every site:"
-        ]
+    def _status(self, results: dict[int, SiteResult]) -> str:
+        """What each site is doing, who holds each shared instrument, and how to end the run."""
+        lines = ["Waiting for cleanup to finish on every site:"]
         names = {s.site_index: site_label(s.site_name, s.site_index) for s in self._sites}
         for site_index, result in results.items():
             proc = self._processes.get(site_index)
@@ -334,9 +357,11 @@ class SiteRunner:
             for resource, pid in sorted(self._held_instruments().items()):
                 if pid in pids:
                     lines.append(f"  instrument {resource} is held by site {names[pids[pid]]}")
-        running = any(p.poll() is None for p in self._processes.values())
-        if running and not ended:
-            lines.append("Stop again to end the sites now; instruments may be left on.")
+        if any(p.poll() is None for p in self._processes.values()):
+            lines.append(
+                "Stopping again does not skip cleanup. Ctrl-\\ ends the sites now and skips "
+                "the rest of it; instruments may be left on."
+            )
         return "\n".join(lines)
 
     @property
@@ -377,11 +402,12 @@ class SiteRunner:
             Dict mapping site_index -> SiteResult.
         """
         self._stops = 0
+        self._quits = 0
         with self._counting_stops():
             results = self._run_sites(
                 cmd, env, on_output, on_chars, no_keyboard, event_store, on_status
             )
-        if self._stops:
+        if self._stops or self._quits:
             raise KeyboardInterrupt  # the sites are done; pytest ends the run as it does for Ctrl-C
         return results
 
@@ -425,7 +451,7 @@ class SiteRunner:
         try:
             # Spawn one subprocess per site
             for site in self._sites:
-                if self._stops:
+                if self._stops or self._quits:
                     break  # stopped while starting: the sites not yet started stay so
                 uut = self._uuts[site.site_index]
                 site_env = _build_site_env(site.site_index, uut, site, base_env)
@@ -474,7 +500,7 @@ class SiteRunner:
                 threads.append(t)
 
             self._wait_for_sites(threads, results, on_status)
-            if self._stops:
+            if self._stops or self._quits:
                 return results  # stopped: no site lifecycle events, as before
 
             # Emit SiteCompleted events after all workers finish

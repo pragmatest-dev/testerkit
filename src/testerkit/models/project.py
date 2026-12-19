@@ -181,8 +181,8 @@ class MultiSiteConfig(BaseModel):
 
     model_config = {"extra": "forbid"}
 
-    # After a second stop: seconds each site has to disconnect before it is killed. The
-    # first stop waits for cleanup without a limit.
+    # After Ctrl-\ (SIGQUIT): seconds each site has to disconnect before it is killed. A stop
+    # (Ctrl-C, SIGTERM) waits for cleanup without a limit.
     child_grace_seconds: float = 5.0
 
 
