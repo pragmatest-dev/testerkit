@@ -194,7 +194,7 @@ Exceptions do not produce ERRORED measurements — they produce a step-level ERR
 
 ### `TERMINATED` — operator stopped cleanly
 
-The operator stopped the run (Ctrl-C or SIGTERM), or pressed Stop or Cancel on an operator prompt, or let a prompt's `timeout_seconds` run out. At a prompt, the step that asked is TERMINATED, its teardown runs, and nothing else starts. Cleanup ran to completion — fixture teardowns finished, instruments went to a safe state, and results were saved.
+The operator stopped the run (Ctrl-C or SIGTERM), or pressed Stop or Cancel on an operator prompt, or let a prompt's `timeout_seconds` run out. At a prompt, the step that asked is TERMINATED, its teardown runs, and nothing else starts. Cleanup ran to completion — fixture teardowns finished, instruments went to a safe state, and results were saved. A multi-site run waits for every site's cleanup before it ends; a second stop ends the sites without it, see [Stopping a multi-site run](../../how-to/execution/multi-uut-testing.md#stopping-a-multi-site-run).
 
 The rig **is** in a known state. The run was stopped on purpose, with cleanup. Downstream tooling and operator runbooks can read TERMINATED as "intentional stop; rig safe."
 

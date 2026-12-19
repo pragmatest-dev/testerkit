@@ -325,6 +325,17 @@ def _install_termination_handler() -> None:
     """
     import signal
 
+    # Lazy: the plugin modules import each other with the site runner (a cycle at module level).
+    from testerkit.execution.site_runner import is_worker_mode
+
+    if is_worker_mode() and signal.getsignal(signal.SIGINT) is signal.default_int_handler:
+        # A site takes its stop from the orchestrator's SIGTERM only. A terminal's Ctrl-C also
+        # reaches the site directly; counting it too would stop the site twice for one press.
+        try:
+            signal.signal(signal.SIGINT, lambda signum, frame: None)
+        except ValueError:
+            pass
+
     existing = signal.getsignal(signal.SIGTERM)
     # SIG_DFL is "default action" (terminate); SIG_IGN is ignore.
     # Anything else is a user-installed handler we shouldn't touch.

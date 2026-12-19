@@ -20,9 +20,12 @@ import codecs
 import io
 import logging
 import os
+import signal
 import subprocess
 import threading
+import time
 from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from io import BufferedReader, TextIOWrapper
@@ -35,7 +38,7 @@ from testerkit.data.models import UUT, Outcome, summarize_site_outcomes
 from testerkit.execution._state import get_current_run_scope
 from testerkit.execution.phase_policy import enforce_calibration, requirement_in_force
 from testerkit.execution.site_console import SiteConsole
-from testerkit.execution.sites import ResolvedSite
+from testerkit.execution.sites import ResolvedSite, site_label
 from testerkit.instruments.lifecycle import (
     IdentityMismatch,
     check_identity,
@@ -103,6 +106,20 @@ def _build_site_env(
     return env
 
 
+def _leases_held(server: InstrumentServer) -> dict[str, int]:
+    """The process that holds each shared instrument's lease now (resource -> pid).
+
+    Read from the server's lease table, which has no public reader; the server file is not
+    touched for this.
+    """
+    with server._lease_condition:  # noqa: SLF001
+        return {
+            resource: owner[0]
+            for resource, (_count, owner) in server._leases.items()  # noqa: SLF001
+            if isinstance(owner, tuple)
+        }
+
+
 def _pieces(pipe: IO[str]) -> Iterator[str]:
     """The text a worker writes, in whatever pieces arrive (a line is not waited for), with
     newlines read as a text stream reads them."""
@@ -127,6 +144,8 @@ class SiteResult:
     outcome: str  # "passed", "failed", "errored"
     returncode: int | None = None
     output_lines: list[str] = field(default_factory=list, repr=False)
+    #: The line the site is writing now (pytest prints a test's name before its result).
+    partial_line: str = field(default="", repr=False)
 
 
 class SiteRunner:
@@ -156,6 +175,7 @@ class SiteRunner:
         shared_roles: set[str] | None = None,
         shared_identity: dict[str, ServedIdentity] | None = None,
         child_grace_seconds: float = 5.0,
+        held_instruments: Callable[[], dict[str, int]] | None = None,
     ) -> None:
         if not sites:
             raise ValueError("At least one site is required")
@@ -173,6 +193,11 @@ class SiteRunner:
         self._shared_roles = shared_roles or set()
         self._shared_identity = shared_identity or {}
         self._child_grace_seconds = child_grace_seconds
+        # Which process holds each shared instrument now (resource -> pid), for the status
+        # printed while waiting for cleanup.
+        self._held_instruments = held_instruments
+        # Stops the orchestrator has received during :meth:`run` (the signal handler only counts).
+        self._stops = 0
         # Live child processes, keyed by site_index. Populated as each child
         # is spawned in :meth:`run`; consulted by
         # :meth:`_propagate_termination` (called from
@@ -204,11 +229,97 @@ class SiteRunner:
                 except (ProcessLookupError, OSError):
                     pass
 
+    @contextmanager
+    def _counting_stops(self) -> Iterator[None]:
+        """Count Ctrl-C and SIGTERM instead of raising: the main thread keeps waiting for the
+        sites, and the run reads the count. A no-op outside the main thread."""
+        if threading.current_thread() is not threading.main_thread():
+            yield
+            return
+
+        def count(signum: int, frame: Any) -> None:  # noqa: ARG001
+            self._stops += 1
+
+        saved = {sig: signal.signal(sig, count) for sig in (signal.SIGINT, signal.SIGTERM)}
+        try:
+            yield
+        finally:
+            for sig, handler in saved.items():
+                signal.signal(sig, handler if handler is not None else signal.SIG_DFL)
+
+    def _wait_for_sites(
+        self,
+        threads: list[threading.Thread],
+        results: dict[int, SiteResult],
+        on_status: Callable[[str], None] | None,
+    ) -> None:
+        """Wait until every site's monitor thread is done, with no time limit.
+
+        The main thread polls, so a stop is noticed within a tenth of a second whichever thread
+        the signal arrived on. The first stop asks every site at once and says what each is
+        doing (again whenever that changes); the second asks again, allows the grace period
+        for disconnecting, then kills.
+        """
+        say = on_status or (lambda text: print(text, flush=True))
+        handled = 0
+        shown = ""
+        while any(t.is_alive() for t in threads):
+            time.sleep(0.1)
+            while handled < self._stops:
+                handled += 1
+                self._propagate_termination()
+                if handled == 2:
+                    self._end_sites()
+            if handled:
+                status = self._status(results)
+                if status != shown:
+                    shown = status
+                    say(status)
+
+    def _end_sites(self) -> None:
+        """After a second stop: the sites were asked again; kill those still running once the
+        grace period for disconnecting has passed. Stops that arrive meanwhile count for nothing
+        more."""
+        deadline = time.monotonic() + self._child_grace_seconds
+        while time.monotonic() < deadline and any(
+            p.poll() is None for p in self._processes.values()
+        ):
+            time.sleep(0.05)
+        for site_index, proc in self._processes.items():
+            if proc.poll() is None:
+                logger.warning("Killing site %d after the second stop", site_index)
+                try:
+                    proc.kill()
+                except (ProcessLookupError, OSError):
+                    pass
+
+    def _status(self, results: dict[int, SiteResult]) -> str:
+        """What each site is doing, who holds each shared instrument, and how to end the wait."""
+        lines = ["Waiting for cleanup to finish on every site:"]
+        names = {s.site_index: site_label(s.site_name, s.site_index) for s in self._sites}
+        for site_index, result in results.items():
+            proc = self._processes.get(site_index)
+            if proc is None or proc.poll() is not None:
+                doing = "finished"
+            else:
+                doing = (
+                    result.partial_line
+                    or next((line for line in reversed(result.output_lines) if line.strip()), "")
+                ).strip()[:120] or "starting"
+            lines.append(f"  site {names[site_index]}: {doing}")
+        if self._held_instruments is not None:
+            pids = {proc.pid: site_index for site_index, proc in self._processes.items()}
+            for resource, pid in sorted(self._held_instruments().items()):
+                if pid in pids:
+                    lines.append(f"  instrument {resource} is held by site {names[pids[pid]]}")
+        lines.append("Stop again to end the sites now; instruments may be left on.")
+        return "\n".join(lines)
+
     @property
     def session_id(self) -> UUID:
         return self._session_id
 
-    def run(  # noqa: PLR0912
+    def run(
         self,
         cmd: list[str],
         *,
@@ -217,8 +328,13 @@ class SiteRunner:
         on_chars: Callable[[int, str], None] | None = None,
         no_keyboard: bool = False,
         event_store: EventStore | None = None,
+        on_status: Callable[[str], None] | None = None,
     ) -> dict[int, SiteResult]:
         """Spawn one subprocess per site.
+
+        A stop (Ctrl-C or SIGTERM) reaches every site at once and the run then waits, without
+        a time limit, for each to finish its cleanup; a second stop asks again and, after the
+        grace period, kills what is left. The run then raises ``KeyboardInterrupt``.
 
         Args:
             cmd: Command to run in each site (e.g., ["pytest", "tests/", "-v"]).
@@ -230,10 +346,31 @@ class SiteRunner:
             no_keyboard: Give the workers no stdin (the parent owns the terminal).
             event_store: EventStore that receives the site lifecycle events.
                 If None, no site lifecycle events are emitted.
+            on_status: Receives the text that says what each site is doing while the run waits
+                for cleanup. If None, it is printed.
 
         Returns:
             Dict mapping site_index -> SiteResult.
         """
+        self._stops = 0
+        with self._counting_stops():
+            results = self._run_sites(
+                cmd, env, on_output, on_chars, no_keyboard, event_store, on_status
+            )
+        if self._stops:
+            raise KeyboardInterrupt  # the sites are done; pytest ends the run as it does for Ctrl-C
+        return results
+
+    def _run_sites(  # noqa: PLR0912, PLR0913
+        self,
+        cmd: list[str],
+        env: dict[str, str] | None,
+        on_output: Callable[[int, str], None] | None,
+        on_chars: Callable[[int, str], None] | None,
+        no_keyboard: bool,
+        event_store: EventStore | None,
+        on_status: Callable[[str], None] | None,
+    ) -> dict[int, SiteResult]:
         results: dict[int, SiteResult] = {}
         self._processes = {}
         threads: list[threading.Thread] = []
@@ -310,9 +447,9 @@ class SiteRunner:
                 t.start()
                 threads.append(t)
 
-            # Wait for all monitor threads to finish
-            for t in threads:
-                t.join()
+            self._wait_for_sites(threads, results, on_status)
+            if self._stops:
+                return results  # stopped: no site lifecycle events, as before
 
             # Emit SiteCompleted events after all workers finish
             if event_log is not None:
@@ -370,6 +507,7 @@ class SiteRunner:
                     if on_chars is not None:
                         on_chars(result.site_index, piece)
                     *lines, buffer = (buffer + piece).split("\n")
+                    result.partial_line = buffer
                     for line in lines:
                         result.output_lines.append(line)
                         if on_output is not None:
@@ -847,6 +985,7 @@ def _run_subprocess_mode(
             shared_roles=served_roles if server else None,
             shared_identity=identities if server else None,
             child_grace_seconds=child_grace_seconds,
+            held_instruments=(lambda: _leases_held(server)) if server else None,
         )
         child_cmd = _build_child_cmd(session.config)
         # Expose the runner via ContextVar so
@@ -871,6 +1010,7 @@ def _run_subprocess_mode(
                         on_chars=console.on_chars,
                         no_keyboard=console.owns_keyboard,
                         event_store=scope.event_store,
+                        on_status=console.say,
                     )
                     console.finish(
                         {i: r.outcome for i, r in results.items()},
