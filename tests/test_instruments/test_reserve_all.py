@@ -306,9 +306,10 @@ def _holder(session: UUID, pid: int | None = None) -> ResourceMeta:
 
 @pytest.fixture
 def served() -> Iterator[InstrumentServer]:
+    unique = uuid4().hex  # a served resource holds the machine's lock file
     server = InstrumentServer(
         {"mux_a": _Switch(), "mux_b": _Switch(), "dmm": object()},
-        resources={"mux_a": "M1", "mux_b": "M1", "dmm": "AAA::1"},
+        resources={"mux_a": f"M1-{unique}", "mux_b": f"M1-{unique}", "dmm": f"AAA-{unique}"},
         concurrent_roles={"mux_a", "mux_b"},
     )
     server.start()

@@ -29,7 +29,9 @@ from testerkit.instruments.server import (
 )
 from testerkit.models.instrument import InstrumentRecord
 
-RES = "TCPIP::10.9.9.9::INSTR"
+# Unique per process: a served resource now holds the machine's lock file, which a test in
+# another worker must not meet.
+RES = f"TCPIP::{uuid.uuid4().hex}::INSTR"
 
 
 class FakeDriver:

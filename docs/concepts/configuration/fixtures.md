@@ -391,7 +391,7 @@ Closing a relay can connect a supply to a load, so a closed route is owned:
 - **After a crash**, the dead process's closed channels stay recorded as orphaned. The next route that wants such a channel opens it before closing, and a new session whose selected tests take that switch opens every orphaned channel on it before step 1.
 - **A failed open leaves the channels orphaned.** If opening a route fails, its channels are recorded as orphaned and the next user of the switch opens them first.
 - **The routed instrument is reserved** for the test too, so no other test uses it while the route is closed.
-- **A switch shared across sites is protected by the process that serves it.** The same rules apply. A departed site's channels are opened at once and logged, a failed open is retried at the next route on the switch, and a stopping run opens everything still closed.
+- **A switch shared across sites is protected by the process that serves it.** The same rules apply, and the serving process holds the same file locks for its sites, so a separate run on the same PC and the sites exclude each other. A departed site's channels are opened at once and logged, a failed open is retried at the next route on the switch, and a stopping run opens everything still closed.
 - **A mocked switch, or one with no `resource_name`, is not protected.**
 
 Three limits:

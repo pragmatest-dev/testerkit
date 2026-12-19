@@ -68,9 +68,10 @@ class ResourceInUse(Exception):
         self.key = key
         self.holder = holder
         if holder:
+            site = f"site={holder.site!r}, " if holder.site else ""
             msg = (
                 f"Resource {key!r} in use by PID {holder.pid} "
-                f"(station_definition={holder.station_definition!r}, role={holder.role!r}, "
+                f"(station_definition={holder.station_definition!r}, {site}role={holder.role!r}, "
                 f"since {holder.acquired_at.isoformat()})"
             )
         else:
@@ -152,18 +153,84 @@ def acquire_resource(key: str, meta: ResourceMeta, timeout: float = 0) -> BaseFi
     except RuntimeError as exc:
         raise ReservationError(f"cannot lock {key!r}: {exc}") from exc
 
-    try:
-        # The note says since when the holder has the resource, not since it began waiting.
-        granted = meta.model_copy(update={"key": key, "acquired_at": datetime.now(UTC)})
-        _holder_path(key).write_text(granted.model_dump_json())
-    except OSError:
-        pass
+    _write_holder(key, meta)
 
     with _registry_lock:
         _registry[holder_key] = (1, lock)
         _lock_to_key[id(lock)] = holder_key
 
     return lock
+
+
+def _write_holder(key: str, meta: ResourceMeta) -> None:
+    """Write the holder note of *key*: since when the holder has it, not since it began waiting."""
+    try:
+        granted = meta.model_copy(update={"key": key, "acquired_at": datetime.now(UTC)})
+        _holder_path(key).write_text(granted.model_dump_json())
+    except OSError:
+        pass
+
+
+class ServedKeys:
+    """The lock files an instrument server holds for its clients.
+
+    A client of a served instrument never takes a lock file itself: the server takes the
+    machine's lock file for it, so a separate process that uses the same resource through
+    lock files waits for the client, and the server waits for that process. Each key is held by
+    the server, not by one thread (a grant and its release run on different handler threads),
+    and not through the per-process registry (every site shares one session id, and the server
+    has already decided who holds what). The holder note names the client, not the server.
+    A key is freed by :meth:`drop`, by :meth:`drop_all` when the server stops, or by the
+    operating system when the server's process dies.
+    """
+
+    def __init__(self) -> None:
+        self._held: dict[str, BaseFileLock] = {}
+        self._mutex = threading.Lock()
+
+    def take(self, key: str, meta: ResourceMeta, timeout: float = 0) -> None:
+        """Take *key* for the client *meta* names; a key the server already holds is kept.
+
+        Raises:
+            ResourceInUse: Another process holds the key and *timeout* ran out.
+        """
+        with self._mutex:
+            if key in self._held:
+                return
+        lock = FileLock(_lock_dir() / f"{_sanitize_resource(key)}.lock", thread_local=False)
+        try:
+            lock.acquire(timeout=timeout)
+        except Timeout:
+            raise ResourceInUse(key, lock_holder(key)) from None
+        _write_holder(key, meta)
+        with self._mutex:
+            self._held[key] = lock
+
+    def holds(self, key: str) -> bool:
+        """True when the server holds *key*."""
+        with self._mutex:
+            return key in self._held
+
+    def keys(self) -> set[str]:
+        """Every key the server holds."""
+        with self._mutex:
+            return set(self._held)
+
+    def drop(self, key: str, *, keep_holder: bool = False) -> None:
+        """Free *key* and erase its holder note; ``keep_holder`` keeps the note (see
+        :func:`release_resource`). A key the server does not hold is left alone."""
+        with self._mutex:
+            lock = self._held.pop(key, None)
+        if lock is None:
+            return
+        if not keep_holder:
+            clear_holder(key)
+        lock.release()
+
+    def drop_all(self) -> None:
+        """Free every key the server holds."""
+        for key in sorted(self.keys()):
+            self.drop(key)
 
 
 def release_resource(resource: str, lock: BaseFileLock, *, keep_holder: bool = False) -> None:

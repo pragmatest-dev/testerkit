@@ -330,7 +330,9 @@ def test_one_site_finishing_does_not_disconnect_the_instrument_another_site_uses
     assert "site[0]: PASS" in text and "site[1]: PASS" in text
 
 
-def test_sites_route_through_a_served_switch_without_file_keys(pytester: pytest.Pytester) -> None:
+def test_sites_route_through_a_served_switch_holding_its_channel_files(
+    pytester: pytest.Pytester,
+) -> None:
     resource = f"FAKE::{uuid.uuid4().hex}::INSTR"
     fixture = textwrap.dedent(
         """
@@ -362,7 +364,7 @@ def test_sites_route_through_a_served_switch_without_file_keys(pytester: pytest.
         def test_x(context, routes):
             for _ in context.connections:
                 with routes.for_pin("TP1"):
-                    assert owned_keys("{resource}#ch#") == []
+                    assert len(owned_keys("{resource}#ch#")) >= 1
                     Path(f"closed_{{os.getpid()}}.txt").write_text("x")
         """,
         fixture=fixture,

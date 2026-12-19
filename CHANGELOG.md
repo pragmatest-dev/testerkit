@@ -42,6 +42,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Fixed
 
+- A multi-site launch and a separate run on the same PC now exclude each other on an instrument or switch the sites share: the process that serves the instrument holds the machine's lock file for whatever a site holds (the instrument, a switch's whole-switch key, reserved and closed channels, command gate), so the other run waits, or fails naming the holding site, and the sites wait for it. The file is freed when the site disconnects or dies, or the run stops or crashes. `ResourceInUse` now names the holding site.
 - A refused or timed-out instrument reservation is recorded as an errored step, "resource unavailable", and the run no longer reads as passed (before, the step left no record).
 - Two roles that name one resource share one reservation, on the instrument server and the file-lock path, instead of one role blocking the other.
 - A test that uses `pins`, `routes` or `fixture_manager` no longer needs its instruments taken by name to connect them: the roles of all its connections, and the switches they route through, are connected and checked before step 1 (each site connects only its own).

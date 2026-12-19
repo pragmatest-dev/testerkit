@@ -13,21 +13,33 @@ from __future__ import annotations
 
 import itertools
 import logging
+import os
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from datetime import UTC, datetime
 from multiprocessing.connection import Client, Listener
 from typing import Any, Literal
+from uuid import UUID
 
 from pydantic import BaseModel, Field
 
 from testerkit.config_errors import ConfigError
-from testerkit.instruments.locks import ResourceInUse, ResourceMeta, describe_holder
+from testerkit.instruments.locks import (
+    ResourceInUse,
+    ResourceMeta,
+    ServedKeys,
+    describe_holder,
+    lock_holder,
+    owned_keys,
+)
 from testerkit.instruments.switch import (
     RouteConflictError,
     channel_key,
+    gate_key,
     open_all_refused_message,
+    reserve_key,
+    whole_switch_key,
 )
 from testerkit.models.instrument import ServedIdentity
 
@@ -157,6 +169,13 @@ class InstrumentServer:
     route owners, a per-switch command gate, whole-switch use and ``open_all`` refusal, all
     kept in memory. A client that disconnects with routes closed has them opened at once; a
     stopping server opens routes still closed.
+
+    Whatever a client holds on a resource that has a ``resources`` entry, the server also holds
+    as the machine's lock file under the same key a process that uses the resource through
+    lock files takes (the resource, a switch's gate, whole-switch key, reserved and closed
+    channels), so the two kinds of process exclude each other. The files are freed when the
+    client's last share goes, when the client disconnects, when the server stops, or when the
+    server's process dies.
     """
 
     def __init__(
@@ -192,6 +211,9 @@ class InstrumentServer:
         self._channel_holds: dict[tuple[str, str], tuple[int, int, ResourceMeta]] = {}
         self._orphans: dict[tuple[str, str], tuple[str, ResourceMeta]] = {}
         self._routes_opened = False
+        # The resources whose holds are also lock files; a role with no resource name is not.
+        self._lockable = set(self._resource_map.values())
+        self._file_keys = ServedKeys()
         for role in instruments:
             self._register(role)
         self._meta_lock = threading.Lock()
@@ -325,6 +347,7 @@ class InstrumentServer:
                 pass
             self._listener = None
         self._open_remaining_routes()
+        self._file_keys.drop_all()
         logger.info("InstrumentServer stopped")
 
     def _accept_loop(self) -> None:
@@ -362,12 +385,42 @@ class InstrumentServer:
         with self._lease_condition:
             return self._conn_owners.get(first, first) == self._conn_owners.get(second, second)
 
+    def _note(
+        self, role: str, holder: ResourceMeta | None, key: str, channel: str = ""
+    ) -> ResourceMeta:
+        """The holder note of a lock file the server takes for a client: the client's own
+        details (site, role, pid) when it gave them, else the server's."""
+        note = holder or ResourceMeta(
+            pid=os.getpid(),
+            session_id=UUID(int=0),
+            station_definition="",
+            role=role,
+            acquired_at=datetime.now(UTC),
+        )
+        return note.model_copy(update={"key": key, "channel": channel or note.channel})
+
+    def _others_holding(self, prefix: str) -> list[ResourceMeta]:
+        """Holder details of the lock files under *prefix* a process other than this server
+        holds right now."""
+        mine = self._file_keys.keys()
+        return [meta for meta in owned_keys(prefix) if meta.key not in mine]
+
+    def _take_file_key(self, key: str, note: ResourceMeta) -> ResourceInUse | None:
+        """Take lock file *key* without waiting; the refusal when another process holds it."""
+        try:
+            self._file_keys.take(key, note, timeout=0)
+        except ResourceInUse as exc:
+            return exc
+        return None
+
     def _acquire_lease(
         self,
         resource_key: str,
         conn_id: int,
         timeout: float,
         abandoned: Callable[[], bool] | None = None,
+        holder: ResourceMeta | None = None,
+        role: str = "",
     ) -> bool:
         """Acquire or increment the refcounted lease for resource_key.
 
@@ -377,20 +430,34 @@ class InstrumentServer:
         different holder to release. Returns ``False`` immediately when
         ``timeout >= 0`` and the deadline has passed, or when *abandoned* says the
         waiting client is gone (checked every quarter second).
+
+        A resource with a lock file is granted only while no other process holds that file;
+        the server holds it for the lease's whole life. A waiter checks the file again every
+        few hundredths of a second, since a process that lets go cannot wake it.
         """
         deadline = None if timeout < 0 else time.monotonic() + timeout
+        lockable = resource_key in self._lockable
         with self._lease_condition:
             owner = self._conn_owners.get(conn_id, conn_id)
             while True:
                 existing = self._leases.get(resource_key)
+                file_blocked = False
                 if existing is None:
-                    self._grant_lease(resource_key, conn_id, owner, 1)
-                    return True
-                refcount, holder = existing
-                if holder == owner:
-                    self._grant_lease(resource_key, conn_id, owner, refcount + 1)
-                    return True
+                    note = self._note(role, holder, resource_key)
+                    if not lockable or self._take_file_key(resource_key, note) is None:
+                        self._grant_lease(resource_key, conn_id, owner, 1)
+                        return True
+                    file_blocked = True
+                else:
+                    refcount, lease_holder = existing
+                    if lease_holder == owner:
+                        self._grant_lease(resource_key, conn_id, owner, refcount + 1)
+                        return True
+                if self._stopping.is_set():
+                    return False
                 wait = _ABANDON_CHECK_SECONDS if abandoned is not None else None
+                if file_blocked:
+                    wait = _RETRY_SECONDS
                 if deadline is not None:
                     remaining = deadline - time.monotonic()
                     if remaining <= 0:
@@ -424,6 +491,7 @@ class InstrumentServer:
                 self._leases[resource_key] = (refcount - 1, holder)
             else:
                 del self._leases[resource_key]
+                self._file_keys.drop(resource_key)
                 self._lease_condition.notify_all()
 
     def _release_all_leases(self, conn_id: int) -> None:
@@ -445,6 +513,7 @@ class InstrumentServer:
                     self._leases[resource_key] = (refcount - count, holder)
                 else:
                     del self._leases[resource_key]
+                    self._file_keys.drop(resource_key)
                     freed = True
             self._conn_owners.pop(conn_id, None)
             if freed:
@@ -471,6 +540,7 @@ class InstrumentServer:
         """
         found = self._driver_for(resource, role)
         if found is None:
+            self._drop_channel_keys(resource, [channel], keep_holder=True)
             return
         role, driver = found
         closed_by = "still closed by" if stopping else "left closed by"
@@ -479,6 +549,7 @@ class InstrumentServer:
         try:
             driver.open_channels([channel])
         except Exception as exc:
+            self._drop_channel_keys(resource, [channel], keep_holder=True)
             with self._route_lock:
                 self._orphans[(resource, channel)] = (role, holder)
             logger.warning(
@@ -496,6 +567,7 @@ class InstrumentServer:
                 else " It stays orphaned; the next route on this switch tries again.",
             )
             return
+        self._drop_channel_keys(resource, [channel])
         with self._route_lock:
             self._orphans.pop((resource, channel), None)
         logger.warning(
@@ -509,12 +581,42 @@ class InstrumentServer:
             why,
         )
 
-    def _take_switch_gate(self, resource: str, timeout: float) -> bool:
-        """Take the per-switch command gate; ``False`` when it was not free in *timeout*."""
-        return self._switch_gates[resource].acquire(timeout=max(timeout, 0.0))
+    def _take_switch_gate(
+        self, resource: str, timeout: float, role: str = "", holder: ResourceMeta | None = None
+    ) -> bool:
+        """Take the per-switch command gate; ``False`` when it was not free in *timeout*.
+
+        A switch with a lock file also takes the gate's file, so a process that commands the
+        switch through lock files waits for the server's clients and the other way round.
+        """
+        start = time.monotonic()
+        wait = max(timeout, 0.0)
+        if not self._switch_gates[resource].acquire(timeout=wait):
+            return False
+        if resource in self._lockable:
+            try:
+                self._file_keys.take(
+                    gate_key(resource),
+                    self._note(role, holder, gate_key(resource)),
+                    timeout=max(wait - (time.monotonic() - start), 0.0),
+                )
+            except ResourceInUse:
+                self._switch_gates[resource].release()
+                return False
+        return True
 
     def _release_switch_gate(self, resource: str) -> None:
+        if resource in self._lockable:
+            self._file_keys.drop(gate_key(resource))
         self._switch_gates[resource].release()
+
+    def _drop_channel_keys(
+        self, resource: str, channels: Iterable[str], *, keep_holder: bool = False
+    ) -> None:
+        """Free the closed-channel lock files of *channels*; ``keep_holder`` leaves the note
+        of a relay that may still be closed, so the next process to use the switch opens it."""
+        for channel in channels:
+            self._file_keys.drop(channel_key(resource, channel), keep_holder=keep_holder)
 
     def _retry_orphans(self, resource: str) -> None:
         """Try again to open each orphaned channel of *resource* (call under the gate)."""
@@ -577,10 +679,11 @@ class InstrumentServer:
         self._owner_of(conn_id, holder)
         while True:
             if not self._take_switch_gate(
-                resource, max(deadline - time.monotonic(), _RETRY_SECONDS)
+                resource, max(deadline - time.monotonic(), _RETRY_SECONDS), role, holder
             ):
                 return RouteRefusal(kind="gate", resource=resource)
             refusal: RouteRefusal | None = None
+            taken: list[str] = []
             try:
                 self._retry_orphans(resource)
                 with self._route_lock:
@@ -604,6 +707,8 @@ class InstrumentServer:
                                 holder=holder_of,
                             )
                             break
+                    if refusal is None and resource in self._lockable:
+                        refusal = self._take_route_files(resource, wanted, role, holder, taken)
                     if refusal is None:
                         for channel in wanted:
                             self._channel_owners[(resource, channel)] = (
@@ -620,31 +725,79 @@ class InstrumentServer:
                     try:
                         driver.close_channels(channels)
                     except BaseException:
-                        # A half-closed relay must stay findable: record it orphaned.
+                        # A half-closed relay must stay findable: record it orphaned, and
+                        # keep the note of its lock file for whoever uses the switch next.
                         self._orphan_channels(resource, role, wanted, conn_id, holder)
+                        self._drop_channel_keys(resource, wanted, keep_holder=True)
                         raise
                     return None
+                self._drop_channel_keys(resource, taken)
             finally:
                 self._release_switch_gate(resource)
             if time.monotonic() >= deadline:
                 return refusal
             time.sleep(_RETRY_SECONDS)
 
+    def _take_route_files(
+        self,
+        resource: str,
+        wanted: list[str],
+        role: str,
+        holder: ResourceMeta,
+        taken: list[str],
+    ) -> RouteRefusal | None:
+        """The lock files of a route a client closes (call under the gate).
+
+        Refused while another process has the whole switch or has reserved or closed one of the
+        channels; a channel the client already has closed keeps its file. Files taken before a
+        refusal are listed in *taken*, for the caller to free.
+        """
+        whole = whole_switch_key(resource)
+        for meta in self._others_holding(whole):
+            if meta.key == whole:
+                return RouteRefusal(kind="whole", resource=resource, holder=meta)
+        for channel in wanted:
+            reserved = reserve_key(resource, channel)
+            for meta in self._others_holding(reserved):
+                if meta.key == reserved:
+                    return RouteRefusal(
+                        kind="channel", resource=resource, channel=channel, holder=meta
+                    )
+        for channel in wanted:
+            key = channel_key(resource, channel)
+            if self._file_keys.holds(key):
+                continue
+            exc = self._take_file_key(key, self._note(role, holder, key, channel))
+            if exc is not None:
+                return RouteRefusal(
+                    kind="channel", resource=resource, channel=channel, holder=exc.holder
+                )
+            taken.append(channel)
+        return None
+
     def _open_route(self, conn_id: int, role: str, channels: list[str], timeout: float) -> None:
         """Open a route's channels for a client under the gate, then drop its ownership."""
         resource = self._switch_resource[role]
         driver = self._instruments[role]
-        gated = self._take_switch_gate(resource, timeout)
+        gated = self._take_switch_gate(resource, timeout, role)
         if not gated:
             # Opening a relay is the safe direction: never skip it for a busy gate.
             logger.warning("Opening channels %s without the command gate of %s", channels, resource)
         try:
             if gated:
                 self._retry_orphans(resource)
+            with self._route_lock:
+                mine = [
+                    channel
+                    for channel in channels
+                    if (owner := self._channel_owners.get((resource, channel))) is not None
+                    and self._same_owner(owner[0], conn_id)
+                ]
             try:
                 driver.open_channels(channels)
             except BaseException:
                 self._orphan_channels(resource, role, sorted(channels), conn_id, None)
+                self._drop_channel_keys(resource, mine, keep_holder=True)
                 raise
             with self._route_lock:
                 for channel in channels:
@@ -652,6 +805,7 @@ class InstrumentServer:
                     if owner is not None and self._same_owner(owner[0], conn_id):
                         del self._channel_owners[(resource, channel)]
                     self._orphans.pop((resource, channel), None)
+            self._drop_channel_keys(resource, mine)
         finally:
             if gated:
                 self._release_switch_gate(resource)
@@ -672,7 +826,7 @@ class InstrumentServer:
         resource = self._switch_resource[role]
         waiting = timeout < 0
         while True:
-            if not self._take_switch_gate(resource, timeout if timeout > 0 else 30.0):
+            if not self._take_switch_gate(resource, timeout if timeout > 0 else 30.0, role, holder):
                 raise RouteConflictError(
                     f"switch {resource} (role '{role}'): the command gate is held by another "
                     f"process. Waited {timeout if timeout > 0 else 30.0:g} s."
@@ -681,11 +835,27 @@ class InstrumentServer:
             try:
                 with self._route_lock:
                     owners = self._other_claims(resource, conn_id)
+                    if resource in self._lockable:
+                        owners = sorted(
+                            [
+                                *owners,
+                                *self._others_holding(f"{resource}#ch#"),
+                                *self._others_holding(f"{resource}#res#"),
+                            ],
+                            key=lambda meta: meta.channel,
+                        )
                     whole = self._whole_switch.get(resource)
                     if owners:
                         refusal = SwitchRefusal(resource=resource, owners=owners)
                     elif whole is not None and not self._same_owner(whole[0], conn_id):
                         refusal = SwitchRefusal(resource=resource, holder=whole[2])
+                    elif whole is None and (
+                        busy := self._take_file_key(
+                            whole_switch_key(resource),
+                            self._note(role, holder, whole_switch_key(resource)),
+                        )
+                    ):
+                        refusal = SwitchRefusal(resource=resource, holder=busy.holder)
                     else:
                         count = whole[1] if whole is not None else 0
                         # Since when the client holds the switch, not since it began waiting.
@@ -714,6 +884,7 @@ class InstrumentServer:
                 self._whole_switch[resource] = (conn_id, whole[1] - 1, whole[2])
             else:
                 del self._whole_switch[resource]
+                self._file_keys.drop(whole_switch_key(resource))
 
     def _other_owners(self, resource: str, conn_id: int) -> list[ResourceMeta]:
         """Holder details of channels other clients own on *resource*, by channel (lock held)."""
@@ -756,51 +927,84 @@ class InstrumentServer:
         deadline = None if timeout < 0 else time.monotonic() + timeout
         while True:
             refusal: RouteRefusal | None = None
-            with self._route_lock:
-                whole = self._whole_switch.get(resource)
-                if whole is not None and not self._same_owner(whole[0], conn_id):
-                    refusal = RouteRefusal(kind="whole", resource=resource, holder=whole[2])
-                else:
-                    for channel in wanted:
-                        owner = self._channel_owners.get((resource, channel))
-                        hold = self._channel_holds.get((resource, channel))
-                        if owner is not None and not self._same_owner(owner[0], conn_id):
-                            other = owner[1]
-                        elif hold is not None and not self._same_owner(hold[0], conn_id):
-                            other = hold[2]
-                        else:
-                            continue
-                        refusal = RouteRefusal(
-                            kind="channel", resource=resource, channel=channel, holder=other
-                        )
-                        break
-                if refusal is None:
-                    for channel in wanted:
-                        key = (resource, channel)
-                        existing = self._channel_holds.get(key)
-                        count = existing[1] if existing is not None else 0
-                        who = (
-                            existing[2]
-                            if existing is not None
-                            else holder.model_copy(
-                                update={
-                                    "acquired_at": datetime.now(UTC),
-                                    "channel": channel,
-                                    "key": channel_key(resource, channel),
-                                }
-                            )
-                        )
-                        self._channel_holds[key] = (
-                            existing[0] if existing is not None else conn_id,
-                            count + 1,
-                            who,
-                        )
-                    return None
+            # Under the command gate, as a whole-switch take is, so no whole-switch hold or
+            # reservation slips in between the check and the take.
+            if not self._take_switch_gate(resource, _ABANDON_CHECK_SECONDS, role, holder):
+                refusal = RouteRefusal(kind="gate", resource=resource)
+            else:
+                try:
+                    refusal = self._try_reserve_channels(conn_id, resource, role, wanted, holder)
+                    if refusal is None:
+                        return None
+                finally:
+                    self._release_switch_gate(resource)
             if (deadline is not None and time.monotonic() >= deadline) or (
                 abandoned is not None and abandoned()
             ):
                 return refusal
             time.sleep(_RETRY_SECONDS)
+
+    def _try_reserve_channels(
+        self, conn_id: int, resource: str, role: str, wanted: list[str], holder: ResourceMeta
+    ) -> RouteRefusal | None:
+        """One attempt to reserve *wanted*, all or none (call under the command gate)."""
+        taken: list[str] = []
+        with self._route_lock:
+            whole = self._whole_switch.get(resource)
+            if whole is not None and not self._same_owner(whole[0], conn_id):
+                return RouteRefusal(kind="whole", resource=resource, holder=whole[2])
+            for channel in wanted:
+                owner = self._channel_owners.get((resource, channel))
+                hold = self._channel_holds.get((resource, channel))
+                if owner is not None and not self._same_owner(owner[0], conn_id):
+                    other = owner[1]
+                elif hold is not None and not self._same_owner(hold[0], conn_id):
+                    other = hold[2]
+                else:
+                    continue
+                return RouteRefusal(
+                    kind="channel", resource=resource, channel=channel, holder=other
+                )
+            if resource in self._lockable:
+                # As a process using lock files does: the whole switch and reserved channels
+                # block; a channel another process has closed does not (its route waits).
+                whole_key = whole_switch_key(resource)
+                for meta in self._others_holding(whole_key):
+                    if meta.key == whole_key:
+                        return RouteRefusal(kind="whole", resource=resource, holder=meta)
+                for channel in wanted:
+                    key = reserve_key(resource, channel)
+                    if self._file_keys.holds(key):
+                        continue
+                    busy = self._take_file_key(key, self._note(role, holder, key, channel))
+                    if busy is not None:
+                        for done in taken:
+                            self._file_keys.drop(reserve_key(resource, done))
+                        return RouteRefusal(
+                            kind="channel", resource=resource, channel=channel, holder=busy.holder
+                        )
+                    taken.append(channel)
+            for channel in wanted:
+                key = (resource, channel)
+                existing = self._channel_holds.get(key)
+                count = existing[1] if existing is not None else 0
+                who = (
+                    existing[2]
+                    if existing is not None
+                    else holder.model_copy(
+                        update={
+                            "acquired_at": datetime.now(UTC),
+                            "channel": channel,
+                            "key": channel_key(resource, channel),
+                        }
+                    )
+                )
+                self._channel_holds[key] = (
+                    existing[0] if existing is not None else conn_id,
+                    count + 1,
+                    who,
+                )
+        return None
 
     def _release_channels(self, conn_id: int, role: str, channels: list[str]) -> None:
         """Give back one reservation of each of *channels* for a client."""
@@ -814,11 +1018,12 @@ class InstrumentServer:
                     self._channel_holds[(resource, channel)] = (hold[0], hold[1] - 1, hold[2])
                 else:
                     del self._channel_holds[(resource, channel)]
+                    self._file_keys.drop(reserve_key(resource, channel))
 
     def _open_all(self, conn_id: int, role: str) -> SwitchRefusal | None:
         """``open_all`` on a served switch: refused while another client owns a channel."""
         resource = self._switch_resource[role]
-        if not self._take_switch_gate(resource, 30.0):
+        if not self._take_switch_gate(resource, 30.0, role):
             raise RouteConflictError(
                 f"switch {resource} (role '{role}'): the command gate is held by another "
                 "process. Waited 30 s."
@@ -826,16 +1031,23 @@ class InstrumentServer:
         try:
             with self._route_lock:
                 owners = self._other_owners(resource, conn_id)
+                if resource in self._lockable:
+                    owners = sorted(
+                        [*owners, *self._others_holding(f"{resource}#ch#")],
+                        key=lambda meta: meta.channel,
+                    )
             if owners:
                 return SwitchRefusal(resource=resource, owners=owners)
             self._instruments[role].open_all()
             with self._route_lock:
-                for key in [
+                mine = [
                     k
                     for k, (owner, _) in self._channel_owners.items()
                     if k[0] == resource and self._same_owner(owner, conn_id)
-                ]:
+                ]
+                for key in mine:
                     del self._channel_owners[key]
+            self._drop_channel_keys(resource, [channel for _, channel in mine])
             return None
         finally:
             self._release_switch_gate(resource)
@@ -846,9 +1058,11 @@ class InstrumentServer:
             for resource, whole in list(self._whole_switch.items()):
                 if whole[0] == conn_id:
                     del self._whole_switch[resource]
+                    self._file_keys.drop(whole_switch_key(resource))
             for key, hold in list(self._channel_holds.items()):
                 if hold[0] == conn_id:
                     del self._channel_holds[key]
+                    self._file_keys.drop(reserve_key(*key))
             owned: dict[str, list[tuple[str, ResourceMeta]]] = {}
             for (resource, channel), (owner, holder) in list(self._channel_owners.items()):
                 if owner == conn_id:
@@ -877,8 +1091,9 @@ class InstrumentServer:
     ) -> None:
         """Open *held* channels of *resource* under its gate (without it when it stays busy)."""
         if resource not in self._switch_gates:
+            self._drop_channel_keys(resource, [channel for channel, _ in held], keep_holder=True)
             return
-        gated = self._take_switch_gate(resource, _DEAD_CLIENT_TIMEOUT)
+        gated = self._take_switch_gate(resource, _DEAD_CLIENT_TIMEOUT, held[0][1].role, held[0][1])
         if not gated:
             logger.warning("Opening channels of %s without its command gate", resource)
         try:
@@ -1000,9 +1215,17 @@ class InstrumentServer:
             # A lease granted to a client whose reply then fails to send is released with the
             # rest of its leases when the client goes.
             self._owner_of(conn_id, reserve.holder)
-            if self._acquire_lease(resource_key, conn_id, reserve.timeout, abandoned):
+            if self._acquire_lease(
+                resource_key,
+                conn_id,
+                reserve.timeout,
+                abandoned,
+                holder=reserve.holder,
+                role=reserve.role,
+            ):
                 return ("ok", None)
-            return ("resource_in_use", resource_key)
+            held_by = lock_holder(resource_key) if resource_key in self._lockable else None
+            return ("resource_in_use", (resource_key, held_by))
 
         if tag == _RELEASE:
             role = msg[1]
@@ -1229,7 +1452,7 @@ class RemoteInstrumentProxy:
                 pass
             raise
         if status == "resource_in_use":
-            raise ResourceInUse(result)
+            raise ResourceInUse(*result)
         if status == "switch_refused":
             raise _switch_refused_error(role, result)
         if status == "error":
@@ -1302,13 +1525,13 @@ class RemoteInstrumentProxy:
         if status == "error":
             raise RuntimeError(result)
         if status == "route_conflict":
-            what = (
-                f"switch {result.resource} is in use as a whole by "
-                f"{'another process' if result.holder is None else describe_holder(result.holder)}"
-                if result.kind == "whole"
-                else f"channel {result.channel} on switch {result.resource} is held by "
-                f"{'another process' if result.holder is None else describe_holder(result.holder)}"
-            )
+            owner = "another process" if result.holder is None else describe_holder(result.holder)
+            if result.kind == "whole":
+                what = f"switch {result.resource} is in use as a whole by {owner}"
+            elif result.kind == "gate":
+                what = f"the command gate of switch {result.resource} is held by another process"
+            else:
+                what = f"channel {result.channel} on switch {result.resource} is held by {owner}"
             raise RouteConflictError(
                 f"cannot reserve switch {result.resource} (role '{role}'): {what}"
             )
