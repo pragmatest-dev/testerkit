@@ -16,8 +16,6 @@ is then ABORTED: the rig may not be in a known state.
 
 from __future__ import annotations
 
-import signal
-import threading
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -39,6 +37,7 @@ from testerkit.pytest_plugin.pytest_internals import (
     take_stop_request,
     teardown_to,
 )
+from testerkit.pytest_plugin.stop_signals import STOP_SIGNALS_KEY
 
 #: The name the plugin is registered under.
 CLEANUP_PLUGIN = "testerkit-sequence-cleanup"
@@ -46,25 +45,6 @@ CLEANUP_PLUGIN = "testerkit-sequence-cleanup"
 # The fixtures that open the run and connect its instruments: never interrupted half way,
 # because a cleanup step would open a second run.
 _RUN_FIXTURES = ("_run_scope", "_run_instruments")
-
-
-class _EndOfRun(pytest.Item):
-    """An item after the last step: pytest keeps what the last step is under set up through its
-    teardown, and this one runs nothing."""
-
-    def runtest(self) -> None:
-        pass
-
-
-class _PassOver:
-    """Plays the end-of-run item through pytest's protocol without running it."""
-
-    def __init__(self, item: pytest.Item) -> None:
-        self._item = item
-
-    @pytest.hookimpl(tryfirst=True)
-    def pytest_runtest_protocol(self, item: pytest.Item) -> bool | None:
-        return True if item is self._item else None
 
 
 @dataclass(frozen=True)
@@ -120,15 +100,11 @@ class SequenceCleanup:
         will_skip: Callable[[pytest.Item], bool],
         on_interrupt: Callable[[pytest.Item | None, Any], None],
         release: Callable[[pytest.Item], None],
-        stop_handlers: Iterable[Callable[..., Any]],
     ) -> None:
         self._ended = ended
         self._will_skip = will_skip
         self._on_interrupt = on_interrupt
         self._release = release
-        # The handlers a first signal replaces: pytest's own and TesterKit's SIGTERM one. A
-        # handler of the user's own stays.
-        self._stop_handlers = (signal.default_int_handler, *stop_handlers)
         # False for a run with no setup or cleanup step: nothing here acts then.
         self.active = False
         # How the run ends once cleanup is done: ("fail" | "stop", reason) or ("raise", exc).
@@ -149,7 +125,7 @@ class SequenceCleanup:
         # The cleanup steps that errored or failed, by name.
         self._broken: dict[str, str] = {}
         self._config: pytest.Config | None = None
-        self._end: pytest.Item | None = None
+        self._taken: Callable[[], None] | None = None
 
     # --- which steps run ---
 
@@ -162,8 +138,6 @@ class SequenceCleanup:
         )
 
     def passes_over(self, item: pytest.Item) -> bool:
-        if item is self._end:
-            return False
         return self._ended(item) or (self._stop is not None and not self.exempt(item))
 
     def setup_reason(self, item: pytest.Item) -> str | None:
@@ -191,6 +165,8 @@ class SequenceCleanup:
     def _interrupted(self, item: pytest.Item | None, exc: BaseException) -> None:
         if self._stop is None or self._stop[0] != "raise":
             self._stop = ("raise", exc)
+            if self._taken is not None:
+                self._taken()  # later presses do not raise: cleanup runs
             self._on_interrupt(item, exc)
 
     def _cleanup_unfinished(self) -> bool:
@@ -204,35 +180,27 @@ class SequenceCleanup:
             for i in self._items
         )
 
-    def _on_signal(self, signum: int, _frame: Any) -> None:
-        """Ctrl-C and SIGTERM stop the run and never skip cleanup, however often they come."""
-        scope = get_current_run_scope()
-        if self._interruptible:
-            self._interruptible = False
-            raise KeyboardInterrupt
+    # --- what the stop handlers ask (see ``stop_signals.StopGate``) ---
+
+    def take_interrupt(self) -> bool:
+        """Whether the code running now may be interrupted: a setup or body of a step that is
+        not cleanup, with no stop taken yet."""
+        return self._interruptible and self._stop is None
+
+    def stop_arrived(self) -> None:
+        """A stop came: cleanup steps run once the step running now ends. The run may close in
+        a teardown running now, so it learns of the stop here."""
         self._pending = True
-        self._say_stop_received()
-        # The run may close in the teardown running now, so it learns of the stop here.
+        scope = get_current_run_scope()
         if scope is not None:
             scope.record_external_outcome(Outcome.TERMINATED)
             scope.record_run_message("KeyboardInterrupt")
 
-    def _say_stop_received(self) -> None:
-        """Say, at every stop received while code that cannot be interrupted runs, what the
-        run is doing."""
-        reporter = (
-            self._config.pluginmanager.get_plugin("terminalreporter") if self._config else None
-        )
-        if reporter is None:
-            return
+    def running_cleanup_step(self) -> str | None:
         running = self._previous
-        in_cleanup = running is not None and any(x.section == "cleanup" for x in levels_of(running))
-        if in_cleanup and running is not None:
-            name = getattr(running, "originalname", None) or running.name
-            what = f"cleanup is finishing; now running step {name!r}. Stopping does not skip it"
-        else:
-            what = "the cleanup steps run once this step ends"
-        reporter.write_line(f"Stop received: {what}.", yellow=True)
+        if running is None or not any(x.section == "cleanup" for x in levels_of(running)):
+            return None
+        return getattr(running, "originalname", None) or running.name
 
     @contextmanager
     def _may_interrupt(self, item: pytest.Item) -> Iterator[None]:
@@ -248,17 +216,6 @@ class SequenceCleanup:
             yield
         finally:
             self._interruptible = False
-
-    def _install_handlers(self) -> dict[int, Any]:
-        """Take over SIGINT and SIGTERM where they raise ``KeyboardInterrupt``; the old
-        handlers by signal. Nothing is taken over off the main thread."""
-        before: dict[int, Any] = {}
-        if threading.current_thread() is not threading.main_thread():
-            return before
-        for signum in (signal.SIGINT, signal.SIGTERM):
-            if signal.getsignal(signum) in self._stop_handlers:
-                before[signum] = signal.signal(signum, self._on_signal)
-        return before
 
     # --- teardown pytest did not do ---
 
@@ -333,14 +290,11 @@ class SequenceCleanup:
             result = yield
             self.catch_up(None)
             return result
-        before = self._install_handlers()
         make_output_tolerant(session.config)
-        # The last step that runs gets a next item, so pytest keeps the session's fixtures (the
-        # run) set up through its teardown: a cleanup step that breaks there still counts.
-        end = _EndOfRun.from_parent(session, name="end-of-run")
-        session.items.append(end)
-        session.config.pluginmanager.register(_PassOver(end), "testerkit-end-of-run")
-        self._end = end
+        signals = session.stash.get(STOP_SIGNALS_KEY, None)
+        if signals is not None:
+            signals.gate = self
+        self._taken = signals.acted if signals is not None else None
         try:
             result = yield
             self.catch_up(None)
@@ -351,11 +305,8 @@ class SequenceCleanup:
                 self._ended_unfinished()
             raise
         finally:
-            for signum, handler in before.items():
-                signal.signal(signum, handler)
-            session.config.pluginmanager.unregister(name="testerkit-end-of-run")
-            if end in session.items:
-                session.items.remove(end)
+            if signals is not None:
+                signals.gate = None
         if self._stop is None:
             return result
         how, what = self._stop
@@ -376,8 +327,6 @@ class SequenceCleanup:
 
     @pytest.hookimpl(wrapper=True, tryfirst=True)
     def pytest_runtest_protocol(self, item: pytest.Item, nextitem: pytest.Item | None) -> Any:
-        if item is self._end:
-            return (yield)
         if not self.active:
             if not self.passes_over(item):
                 self.catch_up(item)

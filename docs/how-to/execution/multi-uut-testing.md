@@ -161,6 +161,18 @@ When connections on more than one site carry a [`route`](../../concepts/configur
 
 When the switch is a shared instrument, TesterKit keeps these records itself and takes no lock files; otherwise the keys are file locks on one PC, and two PCs on the same matrix do not see each other. A `close_channels` call you make on the switch yourself is not checked. Details: [What protects a switch](../../concepts/configuration/fixtures.md#what-protects-a-switch).
 
+## Stopping a Multi-Site Run
+
+Stopping a run and ending it without its cleanup are two different actions.
+
+**Stop (Ctrl-C or SIGTERM).** The first stop reaches every site at once, and the run waits, with no time limit, until each site has finished its cleanup: fixture teardowns run, instruments go to a safe state and the results are saved. Pressing Ctrl-C again does not skip any of it, and a Ctrl-C that arrives while a teardown is running lets that teardown finish before the run stops. Each further press prints what each site is doing (the line it is writing, which names the test when the run shows test names, as `pytest -v` does, or `finished`), which site holds each shared instrument, and how to end the run now. The exit code is 2 and each site's run is `TERMINATED`. A cleanup that hangs stays until you end the run, and in CI until the job's own timeout does.
+
+**End now (`Ctrl-\` or SIGQUIT).** `Ctrl-\` ends the run at once: each site disconnects its instruments, its run is recorded `ABORTED`, and the rest of its cleanup is skipped. A site still running after `multi_site.child_grace_seconds` (default 5) is killed. Instruments can be left on, so use it when a cleanup hangs and the rig is yours to inspect. The same signal sent with `kill -QUIT <pid>` to the run's process, for a run without a terminal, ends the sites too. The same holds for a run with one site.
+
+A press counts for nothing: there is no limit on stops and no time window, and a Ctrl-C that the terminal delivers to the run and to every site is one stop.
+
+On Windows a stop ends the sites at once, without their cleanup, and there is no `Ctrl-\`.
+
 ## Debugging Failures
 
 ### Environment Variables
@@ -197,7 +209,7 @@ In a terminal the orchestrator shows one live row per site instead (the site's n
 
 **Shared instrument is the bottleneck:** Sites queue for a shared instrument — check the Execution Timeline to see whether sites are waiting on instrument access.
 
-**Orphaned site processes:** On normal teardown or Ctrl-C, TesterKit terminates every site subprocess automatically. A hard kill (e.g. `kill -9` on the parent) bypasses this cleanup and can leave orphaned site processes behind.
+**Orphaned site processes:** On normal teardown or after a stop, TesterKit ends every site subprocess automatically (see [Stopping a multi-site run](#stopping-a-multi-site-run)). A hard kill (e.g. `kill -9` on the parent) bypasses this cleanup and can leave orphaned site processes behind.
 
 
 ## See also

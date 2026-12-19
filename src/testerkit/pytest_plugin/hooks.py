@@ -17,7 +17,9 @@ import importlib
 import importlib.util
 import inspect
 import os
+import signal
 import textwrap
+import threading
 import warnings
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping
@@ -63,6 +65,7 @@ from testerkit.execution._state import (
     set_active_profile,
     set_collected_items,
     set_current_code_identity,
+    set_current_run_scope,
     set_current_site_index,
     set_current_site_name,
     set_current_step_aliases,
@@ -261,6 +264,7 @@ from testerkit.pytest_plugin.sequence_cleanup import (
     with_support,
 )
 from testerkit.pytest_plugin.step_code import code_layers, entries_from_marks, marks_of
+from testerkit.pytest_plugin.stop_signals import STOP_SIGNALS_KEY, StopSignals
 from testerkit.pytest_plugin.sweeps import (
     parametrize_call_rows,
     parametrize_calls_for_entry,
@@ -302,12 +306,34 @@ def mark_step_judgment_intent(step_id: str) -> None:
     _STEP_JUDGMENT_INTENT.add(step_id)
 
 
-def _term_to_interrupt(signum: int, frame: Any) -> None:  # noqa: ARG001
-    """SIGTERM as TesterKit handles it: the same ``KeyboardInterrupt`` a Ctrl-C raises."""
-    raise KeyboardInterrupt
+def _abort_session(session: pytest.Session) -> None:
+    """Ctrl-\\: record the run ``ABORTED`` and close the session (RunEnded, SessionEnded)."""
+    run = session.stash.get(_RUN_SCOPE_KEY, None)
+    if run is not None:
+        run.record_external_outcome(Outcome.ABORTED)
+        run.record_run_message("the run was ended and its cleanup skipped (SIGQUIT)")
+        run.finalize()
+    scope = session.stash.get(SESSION_SCOPE_KEY, None)
+    if scope is not None:
+        scope.emit_ended()
+        scope.close_for_exit()
 
 
-def _install_termination_handler() -> None:
+def _disconnect_targets(session: pytest.Session) -> dict[str, Callable[[], None]]:
+    """What Ctrl-\\ disconnects, one entry per instrument: the run's pool roles, the unit's
+    driver and the fixture's driver."""
+    config = session.config
+    targets: dict[str, Callable[[], None]] = {}
+    pool = config.stash.get(RUN_POOL_KEY, None)
+    if pool is not None:
+        for role in list(pool.active):
+            targets[f"instrument {role}"] = functools.partial(pool.disconnect, role)
+    for key, name in ((UNIT_DRIVER_KEY, "unit"), (FIXTURE_DRIVER_KEY, "fixture")):
+        targets[name] = functools.partial(_disconnect_driver, config, key)
+    return targets
+
+
+def _install_termination_handler(session: pytest.Session | None = None) -> None:
     """Convert SIGTERM into KeyboardInterrupt so pytest's existing
     keyboard-interrupt path runs full fixture teardown.
 
@@ -337,13 +363,27 @@ def _install_termination_handler() -> None:
     We install only when no user handler is already registered, so
     operator scripts that wrap pytest don't get stomped on.
     """
-    import signal
+    if session is not None and threading.current_thread() is threading.main_thread():
+        from testerkit.execution.site_runner import is_worker_mode  # cycle at module level
+
+        signals = session.stash[STOP_SIGNALS_KEY] = StopSignals(
+            session,
+            end_run=functools.partial(_abort_session, session),
+            targets=functools.partial(_disconnect_targets, session),
+            grace=session.config.stash[PROJECT_KEY].multi_site.child_grace_seconds,
+            worker=is_worker_mode(),
+        )
+        signals.install()
+        return
 
     existing = signal.getsignal(signal.SIGTERM)
     # SIG_DFL is "default action" (terminate); SIG_IGN is ignore.
     # Anything else is a user-installed handler we shouldn't touch.
     if existing not in (signal.SIG_DFL, signal.SIG_IGN, None):
         return
+
+    def _term_to_interrupt(signum, frame):  # noqa: ARG001
+        raise KeyboardInterrupt
 
     try:
         signal.signal(signal.SIGTERM, _term_to_interrupt)
@@ -784,7 +824,7 @@ def _open_session_for_pytest(session) -> None:
 
 def pytest_sessionstart(session):
     """Open the producer session + wire prompt routing + validate UUT serial."""
-    _install_termination_handler()
+    _install_termination_handler(session)
     clear_answers()
 
     config = session.config
@@ -937,15 +977,17 @@ def _connect_unit(config: pytest.Config) -> ReportedIdentity:
 
 
 def _disconnect_unit(config: pytest.Config) -> None:
-    """Disconnect the unit's driver, once."""
-    driver = config.stash.get(UNIT_DRIVER_KEY, None)
+    """Disconnect the unit's driver and, if the pool has not taken it over, the fixture's."""
+    _disconnect_driver(config, UNIT_DRIVER_KEY)
+    _disconnect_driver(config, FIXTURE_DRIVER_KEY)
+
+
+def _disconnect_driver(config: pytest.Config, key: pytest.StashKey[Any]) -> None:
+    """Disconnect the driver held under *key*, once."""
+    driver = config.stash.get(key, None)
     if driver is not None:
-        del config.stash[UNIT_DRIVER_KEY]
+        del config.stash[key]
         disconnect_unit_driver(driver)
-    fixture_driver = config.stash.get(FIXTURE_DRIVER_KEY, None)
-    if fixture_driver is not None:  # the pool has not taken it over
-        del config.stash[FIXTURE_DRIVER_KEY]
-        disconnect_unit_driver(fixture_driver)
 
 
 def _resolve_fixture_serial(config: pytest.Config, required: RequirementInForce | None) -> None:
@@ -1913,18 +1955,38 @@ def _apply_cascade_to_items(items: list[pytest.Item]) -> None:
                 item.stash[_CONFIG_SKIP] = config_skip.text
 
 
+@pytest.hookimpl(wrapper=True, trylast=True)
 def pytest_sessionfinish(session, exitstatus):  # noqa: ARG001
-    """Close the producer session + clean up session-scoped ContextVars.
+    """Close the producer session once pytest has torn down every fixture.
 
-    On a KeyboardInterrupt, pytest fires this hook BEFORE the session-scoped
-    run fixture's teardown, so finalize THIS session's run here (emit RunEnded)
-    while the event log is still open. ``finalize()`` is idempotent — the run
-    fixture's later teardown is then a no-op. We finalize the run from the
-    stash, NOT ``get_current_run_scope()``: a nested in-process pytester run
-    restores the ContextVar to the OUTER run on teardown, so finalizing the
-    current logger here would seal the outer run prematurely (mid-suite),
-    after which every later step re-triggers a failed materialize.
+    A run that ends by itself has no teardown left here (the last item tore down everything).
+    A run that was interrupted or stopped early (``-x``, ``--maxfail``, Ctrl-C) still has its
+    fixtures to tear down, and pytest does that in its own ``pytest_sessionfinish``; this one
+    wraps it, so the run ends (RunEnded) and the stores close after the teardowns, which can
+    still emit events, disconnect instruments and record measurements. The run is finalised
+    from the stash, NOT ``get_current_run_scope()``: a nested in-process pytester run restores
+    the ContextVar to the OUTER run on teardown, so finalizing the current logger here would
+    seal the outer run prematurely (mid-suite).
     """
+    try:
+        return (yield)
+    finally:
+        _close_session(session)
+
+
+def _close_session(session: pytest.Session) -> None:
+    """Finalize the run, close the producer session and clear the session-scoped ContextVars."""
+    signals = session.stash.get(STOP_SIGNALS_KEY, None)
+    if signals is not None and not signals.ending.acquire(blocking=False):
+        threading.Event().wait()  # Ctrl-\\ is ending the run; it ends the process
+    try:
+        _end_session(session)
+    finally:
+        if signals is not None:
+            signals.release()
+
+
+def _end_session(session: pytest.Session) -> None:
     from testerkit.pytest_plugin import (  # circular at module level
         close_skipped_run,
         release_unowned_pool,
@@ -1939,6 +2001,7 @@ def pytest_sessionfinish(session, exitstatus):  # noqa: ARG001
             # then finalize the run (RunEnded) before the stores close below.
             _close_open_class_container(run)
             run.finalize()
+            set_current_run_scope(None)
     finally:
         # The unit's driver was connected at session start; it goes away with the session.
         _disconnect_unit(session.config)
@@ -3064,7 +3127,7 @@ def pytest_keyboard_interrupt(excinfo: Any) -> None:
     teardowns — instruments get safe-stated, the parquet gets
     finalized via the logger fixture's teardown. TestStand
     semantics: Terminated = stopped with cleanup; Aborted is reserved
-    for the no-cleanup case.
+    for the no-cleanup case (Ctrl-\\: see ``stop_signals.StopSignals``).
 
     In orchestrator mode (the active :class:`SiteRunner` is exposed
     via ContextVar) the orchestrator forwards SIGTERM to every live
@@ -3085,6 +3148,9 @@ def pytest_keyboard_interrupt(excinfo: Any) -> None:
 
     runner = get_active_site_runner()
     if runner is not None:
+        if runner.quit_requested and logger_inst is not None:
+            # Ctrl-\\ ended the sites without their cleanup, so the run is aborted.
+            logger_inst.record_external_outcome(Outcome.ABORTED)
         runner._propagate_termination()
 
 
@@ -4867,8 +4933,6 @@ class _SequenceStepGate:
         A row of the call is over when a ``stop`` inside ended the call, or when the next step is
         outside that row; a swept call that says ``stop`` stops at its first failing row (Y214).
         """
-        if nextitem is not None and _STEP_GROUPS not in nextitem.stash:
-            nextitem = None  # the end of the run
         groups = item.stash[_STEP_GROUPS]
         instance = item.stash[_STEP_INSTANCE]
         for position in reversed(range(len(groups))):
@@ -5005,7 +5069,6 @@ def _install_sequence(config: pytest.Config, path: Path, why: str) -> None:
         will_skip=_skipped_before_setup,
         on_interrupt=_record_interrupt,
         release=_release_after_teardown,
-        stop_handlers=(_term_to_interrupt,),
     )
     gate.cleanup = cleanup
     config.pluginmanager.register(_SequenceCallEnd(cleanup), "testerkit-sequence-call-end")

@@ -1227,6 +1227,11 @@ class RemoteInstrumentProxy:
                 conn.close()
             except OSError:
                 pass
+            # The proxy must stay usable: the steps that clean up after the stop reserve and
+            # use this instrument through it.
+            object.__setattr__(
+                self, "_conn", Client(object.__getattribute__(self, "_address"), family="AF_INET")
+            )
             raise
         if status == "resource_in_use":
             raise ResourceInUse(result)

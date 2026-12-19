@@ -181,11 +181,8 @@ class MultiSiteConfig(BaseModel):
 
     model_config = {"extra": "forbid"}
 
-    # Per-child grace budget after SIGTERM before the orchestrator
-    # escalates to SIGKILL. Covers each child's full cleanup chain
-    # (``pytest_keyboard_interrupt`` → fixture teardowns →
-    # parquet flush). Bump for shops with slow instrument disconnects
-    # (e.g. PyVISA timeouts on legacy GPIB hardware).
+    # After Ctrl-\ (SIGQUIT): seconds each site has to disconnect before it is killed. A stop
+    # (Ctrl-C, SIGTERM) waits for cleanup without a limit.
     child_grace_seconds: float = 5.0
 
 

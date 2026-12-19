@@ -17,12 +17,17 @@ Usage:
 from __future__ import annotations
 
 import codecs
+import functools
 import io
 import logging
 import os
+import select
+import signal
 import subprocess
 import threading
+import time
 from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from io import BufferedReader, TextIOWrapper
@@ -35,7 +40,7 @@ from testerkit.data.models import UUT, Outcome, summarize_site_outcomes
 from testerkit.execution._state import get_current_run_scope
 from testerkit.execution.phase_policy import enforce_calibration, requirement_in_force
 from testerkit.execution.site_console import SiteConsole
-from testerkit.execution.sites import ResolvedSite
+from testerkit.execution.sites import ResolvedSite, site_label
 from testerkit.instruments.lifecycle import (
     IdentityMismatch,
     check_identity,
@@ -103,16 +108,49 @@ def _build_site_env(
     return env
 
 
-def _pieces(pipe: IO[str]) -> Iterator[str]:
+def _leases_held(server: InstrumentServer) -> dict[str, int]:
+    """The process that holds each shared instrument's lease now (resource -> pid).
+
+    Read from the server's lease table, which has no public reader; the server file is not
+    touched for this.
+
+    TODO(merge): the `served-lock-files` branch adds a public `holders()` on the server; use
+    that and drop the private reads here once it is merged.
+    """
+    with server._lease_condition:  # noqa: SLF001
+        return {
+            resource: owner[0]
+            for resource, (_count, owner) in server._leases.items()  # noqa: SLF001
+            if isinstance(owner, tuple)
+        }
+
+
+def _pieces(pipe: IO[str], proc: subprocess.Popen | None = None) -> Iterator[str]:
     """The text a worker writes, in whatever pieces arrive (a line is not waited for), with
-    newlines read as a text stream reads them."""
+    newlines read as a text stream reads them.
+
+    It ends when the pipe closes, or, on POSIX, when *proc* has exited and nothing more is
+    waiting in the pipe: a process the worker left running that still holds the pipe open does
+    not keep the run waiting, and what the worker wrote before it exited is still read.
+    """
     stream = cast(TextIOWrapper, pipe)  # a Popen text pipe
     decoder = io.IncrementalNewlineDecoder(
         codecs.getincrementaldecoder(stream.encoding or "utf-8")(errors="replace"),
         translate=True,
     )
     raw = cast(BufferedReader, stream.buffer)
-    while data := raw.read1(65536):
+    exited = False
+    while True:
+        if proc is not None and os.name == "posix":
+            ready, _, _ = select.select([raw], [], [], 0 if exited else 0.1)
+            if not ready:
+                if exited:
+                    break
+                exited = proc.poll() is not None  # one more look at the pipe once it has
+                continue
+        data = raw.read1(65536)
+        if not data:
+            break
         if text := decoder.decode(data):
             yield text
     if text := decoder.decode(b"", final=True):
@@ -127,6 +165,12 @@ class SiteResult:
     outcome: str  # "passed", "failed", "errored"
     returncode: int | None = None
     output_lines: list[str] = field(default_factory=list, repr=False)
+    #: The line the site is writing now (pytest prints a test's name before its result).
+    partial_line: str = field(default="", repr=False)
+
+
+# Windows has no SIGQUIT: there a stop ends the sites without cleanup and there is no Ctrl-\\.
+_SIGQUIT: int | None = getattr(signal, "SIGQUIT", None)
 
 
 class SiteRunner:
@@ -156,6 +200,8 @@ class SiteRunner:
         shared_roles: set[str] | None = None,
         shared_identity: dict[str, ServedIdentity] | None = None,
         child_grace_seconds: float = 5.0,
+        held_instruments: Callable[[], dict[str, int]] | None = None,
+        on_stop: Callable[[], None] | None = None,
     ) -> None:
         if not sites:
             raise ValueError("At least one site is required")
@@ -173,6 +219,15 @@ class SiteRunner:
         self._shared_roles = shared_roles or set()
         self._shared_identity = shared_identity or {}
         self._child_grace_seconds = child_grace_seconds
+        # Which process holds each shared instrument now (resource -> pid), for the status
+        # printed while waiting for cleanup.
+        self._held_instruments = held_instruments
+        # Told once, when the first stop is seen: the orchestrator's own stop handlers must
+        # count it, or the next press would interrupt the disconnecting of shared instruments.
+        self._on_stop = on_stop
+        # Stops the orchestrator has received during :meth:`run` (the signal handler only counts).
+        self._stops = 0
+        self._quits = 0
         # Live child processes, keyed by site_index. Populated as each child
         # is spawned in :meth:`run`; consulted by
         # :meth:`_propagate_termination` (called from
@@ -205,10 +260,131 @@ class SiteRunner:
                     pass
 
     @property
+    def quit_requested(self) -> bool:
+        """True when Ctrl-\\ (SIGQUIT) ended the sites without their cleanup."""
+        return self._quits > 0
+
+    @contextmanager
+    def _counting_stops(self) -> Iterator[None]:
+        """Note Ctrl-C, SIGTERM and Ctrl-\\ (SIGQUIT) instead of raising: the main thread keeps
+        waiting for the sites, and the run reads the counts. A no-op outside the main thread."""
+        if threading.current_thread() is not threading.main_thread():
+            yield
+            return
+
+        def note(signum: int, frame: Any) -> None:  # noqa: ARG001
+            if signum == _SIGQUIT:
+                self._quits += 1
+            else:
+                self._stops += 1
+
+        signums = (signal.SIGINT, signal.SIGTERM, *([_SIGQUIT] if _SIGQUIT is not None else []))
+        saved = {sig: signal.signal(sig, note) for sig in signums}
+        try:
+            yield
+        finally:
+            for sig, handler in saved.items():
+                signal.signal(sig, handler if handler is not None else signal.SIG_DFL)
+
+    def _wait_for_sites(
+        self,
+        threads: list[threading.Thread],
+        results: dict[int, SiteResult],
+        on_status: Callable[[str], None] | None,
+    ) -> None:
+        """Wait until every site has ended and its output is read, with no time limit.
+
+        The main thread polls, so a stop is noticed within a tenth of a second whichever thread
+        the signal arrived on. The first Ctrl-C or SIGTERM asks every site to stop and the run
+        waits for their cleanup; each later one only prints what the sites are doing, so
+        pressing again never skips cleanup. SIGQUIT asks every site to end now, allows the
+        grace period for disconnecting, then kills.
+        """
+        write = on_status or (lambda text: print(text, flush=True))
+
+        def say(text: str) -> None:  # from a thread: a blocked terminal must not stop the wait
+            threading.Thread(target=write, args=(text,), daemon=True).start()
+
+        pressed = 0
+        quit_done = False
+        shown = ""
+        while any(t.is_alive() for t in threads):
+            time.sleep(0.1)
+            if (self._quits or self._stops) and self._on_stop is not None:
+                self._on_stop()
+                self._on_stop = None
+            if self._quits and not quit_done and _SIGQUIT is not None:
+                quit_done = True
+                self._forward(_SIGQUIT)  # before anything is printed
+                say("Ending the sites now: the rest of their cleanup is skipped.")
+                self._end_sites()
+                continue
+            if self._stops > pressed:
+                if pressed == 0:
+                    self._propagate_termination()
+                pressed = self._stops
+                shown = ""  # a press prints the status again, changed or not
+            if pressed:
+                status = self._status(results)
+                if status != shown:
+                    shown = status
+                    say(status)
+
+    def _forward(self, signum: int) -> None:
+        for site_index, proc in self._processes.items():
+            if proc.poll() is None:
+                try:
+                    proc.send_signal(signum)
+                except (ProcessLookupError, OSError):
+                    pass
+
+    def _end_sites(self) -> None:
+        """After SIGQUIT: kill the sites still running once the grace period for disconnecting
+        has passed."""
+        deadline = time.monotonic() + self._child_grace_seconds
+        while time.monotonic() < deadline and any(
+            p.poll() is None for p in self._processes.values()
+        ):
+            time.sleep(0.05)
+        for site_index, proc in self._processes.items():
+            if proc.poll() is None:
+                logger.warning("Killing site %d after the grace period", site_index)
+                try:
+                    proc.kill()
+                except (ProcessLookupError, OSError):
+                    pass
+
+    def _status(self, results: dict[int, SiteResult]) -> str:
+        """What each site is doing, who holds each shared instrument, and how to end the run."""
+        lines = ["Waiting for cleanup to finish on every site:"]
+        names = {s.site_index: site_label(s.site_name, s.site_index) for s in self._sites}
+        for site_index, result in results.items():
+            proc = self._processes.get(site_index)
+            if proc is None or proc.poll() is not None:
+                doing = "finished"
+            else:
+                doing = (
+                    result.partial_line
+                    or next((line for line in reversed(result.output_lines) if line.strip()), "")
+                ).strip()[:120] or "starting"
+            lines.append(f"  site {names[site_index]}: {doing}")
+        if self._held_instruments is not None:
+            pids = {proc.pid: site_index for site_index, proc in self._processes.items()}
+            for resource, pid in sorted(self._held_instruments().items()):
+                if pid in pids:
+                    lines.append(f"  instrument {resource} is held by site {names[pids[pid]]}")
+        if any(p.poll() is None for p in self._processes.values()):
+            lines.append(
+                "Stopping again does not skip cleanup. Ctrl-\\ ends the sites now and skips "
+                "the rest of it; instruments may be left on."
+            )
+        return "\n".join(lines)
+
+    @property
     def session_id(self) -> UUID:
         return self._session_id
 
-    def run(  # noqa: PLR0912
+    def run(
         self,
         cmd: list[str],
         *,
@@ -217,8 +393,13 @@ class SiteRunner:
         on_chars: Callable[[int, str], None] | None = None,
         no_keyboard: bool = False,
         event_store: EventStore | None = None,
+        on_status: Callable[[str], None] | None = None,
     ) -> dict[int, SiteResult]:
         """Spawn one subprocess per site.
+
+        A stop (Ctrl-C or SIGTERM) reaches every site at once and the run then waits, without
+        a time limit, for each to finish its cleanup; a second stop asks again and, after the
+        grace period, kills what is left. The run then raises ``KeyboardInterrupt``.
 
         Args:
             cmd: Command to run in each site (e.g., ["pytest", "tests/", "-v"]).
@@ -230,10 +411,32 @@ class SiteRunner:
             no_keyboard: Give the workers no stdin (the parent owns the terminal).
             event_store: EventStore that receives the site lifecycle events.
                 If None, no site lifecycle events are emitted.
+            on_status: Receives the text that says what each site is doing while the run waits
+                for cleanup. If None, it is printed.
 
         Returns:
             Dict mapping site_index -> SiteResult.
         """
+        self._stops = 0
+        self._quits = 0
+        with self._counting_stops():
+            results = self._run_sites(
+                cmd, env, on_output, on_chars, no_keyboard, event_store, on_status
+            )
+        if self._stops or self._quits:
+            raise KeyboardInterrupt  # the sites are done; pytest ends the run as it does for Ctrl-C
+        return results
+
+    def _run_sites(  # noqa: PLR0912, PLR0913
+        self,
+        cmd: list[str],
+        env: dict[str, str] | None,
+        on_output: Callable[[int, str], None] | None,
+        on_chars: Callable[[int, str], None] | None,
+        no_keyboard: bool,
+        event_store: EventStore | None,
+        on_status: Callable[[str], None] | None,
+    ) -> dict[int, SiteResult]:
         results: dict[int, SiteResult] = {}
         self._processes = {}
         threads: list[threading.Thread] = []
@@ -264,6 +467,8 @@ class SiteRunner:
         try:
             # Spawn one subprocess per site
             for site in self._sites:
+                if self._stops or self._quits:
+                    break  # stopped while starting: the sites not yet started stay so
                 uut = self._uuts[site.site_index]
                 site_env = _build_site_env(site.site_index, uut, site, base_env)
 
@@ -310,9 +515,9 @@ class SiteRunner:
                 t.start()
                 threads.append(t)
 
-            # Wait for all monitor threads to finish
-            for t in threads:
-                t.join()
+            self._wait_for_sites(threads, results, on_status)
+            if self._stops or self._quits:
+                return results  # stopped: no site lifecycle events, as before
 
             # Emit SiteCompleted events after all workers finish
             if event_log is not None:
@@ -366,10 +571,11 @@ class SiteRunner:
         if proc.stdout is not None:
             try:
                 buffer = ""
-                for piece in _pieces(proc.stdout):
+                for piece in _pieces(proc.stdout, proc):
                     if on_chars is not None:
                         on_chars(result.site_index, piece)
                     *lines, buffer = (buffer + piece).split("\n")
+                    result.partial_line = buffer
                     for line in lines:
                         result.output_lines.append(line)
                         if on_output is not None:
@@ -839,6 +1045,21 @@ def _run_subprocess_mode(
 
         from testerkit.execution._state import set_active_site_runner
 
+        # Lazy: importing the plugin package imports this module (a cycle at module level).
+        from testerkit.pytest_plugin.stop_signals import STOP_SIGNALS_KEY
+
+        signals = session.stash.get(STOP_SIGNALS_KEY, None)
+        if signals is not None:
+            # Ctrl-\\ while it connects or disconnects shared instruments ends them too.
+            signals.add_disconnects(
+                lambda: {
+                    f"shared instrument {role}": functools.partial(disconnect, driver, role)
+                    for role, driver in {
+                        **shared_drivers,
+                        **(server.take_lazy_drivers(wait=0.0) if server else {}),
+                    }.items()
+                }
+            )
         runner = SiteRunner(
             sites,
             uuts,
@@ -847,6 +1068,8 @@ def _run_subprocess_mode(
             shared_roles=served_roles if server else None,
             shared_identity=identities if server else None,
             child_grace_seconds=child_grace_seconds,
+            held_instruments=(lambda: _leases_held(server)) if server else None,
+            on_stop=signals.acted if signals else None,
         )
         child_cmd = _build_child_cmd(session.config)
         # Expose the runner via ContextVar so
@@ -871,6 +1094,7 @@ def _run_subprocess_mode(
                         on_chars=console.on_chars,
                         no_keyboard=console.owns_keyboard,
                         event_store=scope.event_store,
+                        on_status=console.say,
                     )
                     console.finish(
                         {i: r.outcome for i, r in results.items()},

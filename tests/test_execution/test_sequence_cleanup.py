@@ -12,6 +12,7 @@ import subprocess
 import sys
 import textwrap
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -155,6 +156,12 @@ def act(request, bench, dmm, what="ok", seconds=20.0):
     if what == "wait":
         wait(name, seconds)
         log(f"end {name}")
+    if what == "swallow":
+        try:
+            wait(name, seconds)
+        except KeyboardInterrupt:
+            log(f"swallowed {name}")
+            time.sleep(0.5)
     if what == "flaky" and not Path("flaky").exists():
         Path("flaky").touch()
         assert False, "first attempt"
@@ -942,7 +949,7 @@ def test_the_first_ctrl_c_in_cleanup_says_what_it_did(bench: Bench) -> None:
     bench.send(signal.SIGINT)
     bench.finish()
     text = bench.text()
-    assert "Stop received: cleanup is finishing; now running step 'off1'" in text, text
+    assert "Stop noted: cleanup is finishing; now running step 'off1'" in text, text
 
 
 _SWALLOW = """
@@ -965,11 +972,10 @@ def test_a_ctrl_c_the_test_swallowed_does_not_cost_the_cleanup(bench: Bench) -> 
     bench.start(main=seq("  - {name: e, test: test_sw.py::eat}\n" + step("b", what="wait")))
     bench.reached("eat")
     bench.send(signal.SIGINT)
-    bench.reached("b")
-    bench.send(signal.SIGINT)
     assert bench.finish() == 2, bench.text()
     log = bench.log()
     assert "ate" in log and "run off1" in log and "run off2" in log, log
+    assert "run b" not in log, log  # a swallowed stop never starts another step
     run_outcome, _ = bench.records()[0]
     assert run_outcome == "terminated", run_outcome
 
@@ -1175,3 +1181,136 @@ def test_the_action_warning_follows_the_users_filters(bench: Bench) -> None:
     bench.start("-W", ignore, main=seq(step("a"), cleanup=off))
     bench.finish()
     assert "judged" not in bench.text(), bench.text()
+
+
+# --- the stop handlers and the sequence's cleanup together ---
+
+
+def _until(done: Callable[[], bool]) -> None:
+    deadline = time.monotonic() + 30
+    while not done():
+        assert time.monotonic() < deadline
+        time.sleep(0.05)
+
+
+SECTIONS = pytest.mark.parametrize("section", ["setup", "main", "cleanup"])
+
+
+def _waiting_in(section: str, cleanup: str = OFF) -> tuple[str, str]:
+    """A sequence that waits in a *section* step: its main text and the step to wait in."""
+    if section == "setup":
+        return seq(A_B, step("pwr", what="wait"), cleanup), "pwr"
+    if section == "main":
+        return seq(step("a", what="wait") + step("b"), ON, cleanup), "a"
+    return seq(
+        step("a"), cleanup=step("off1", params="{what: wait, seconds: 20}") + step("off2", "off")
+    ), "off1"
+
+
+@SECTIONS
+def test_ctrl_backslash_ends_the_run_without_the_rest_of_cleanup(
+    bench: Bench, section: str
+) -> None:
+    main, waiting = _waiting_in(section)
+    bench.start(main=main)
+    bench.reached(waiting)
+    bench.send(signal.SIGQUIT)
+    assert bench.finish() == 2, bench.text()
+    run_outcome, rows = bench.records()[0]
+    log = bench.log()
+    assert run_outcome == "aborted", (run_outcome, rows)
+    assert "run off2" not in log and "end off1" not in log, log
+    assert log.count("dmm disconnect") == 1, log
+    assert dict(rows).get("off2") is None, rows
+    assert "INTERNALERROR" not in bench.text()
+
+
+@SECTIONS
+def test_ctrl_c_pressed_many_times_skips_no_cleanup(bench: Bench, section: str) -> None:
+    main, waiting = _waiting_in(section)
+    if section == "cleanup":
+        main = seq(step("a"), cleanup=SLOW_OFF)
+        waiting = "off1"
+    else:  # cleanup that lasts, so the later presses reach a running process
+        main, waiting = _waiting_in(section, SLOW_OFF)
+    bench.start(main=main)
+    bench.reached(waiting)
+    for _ in range(4):
+        bench.send(signal.SIGINT)
+        time.sleep(0.15)
+    assert bench.finish() == 2, bench.text()
+    run_outcome, rows = bench.records()[0]
+    log = bench.log()
+    assert run_outcome == "terminated", (run_outcome, rows)
+    assert "run off1" in log and "run off2" in log, log
+    assert log.count("bench up") == log.count("bench down"), log
+
+
+def test_ctrl_c_pressed_in_bursts_between_steps_skips_no_cleanup(bench: Bench) -> None:
+    quick = "".join(step(f"s{i}", "quiet") for i in range(8))
+    bench.start(main=seq(step("a", what="wait") + quick, cleanup=SLOW_OFF))
+    bench.reached("a")
+    bench.send(signal.SIGINT)
+    bench.reached("off1")
+    for _ in range(10):
+        bench.send(signal.SIGINT)
+        time.sleep(0.02)
+    assert bench.finish() == 2, bench.text()
+    log = bench.log()
+    assert "end off1" in log and "run off2" in log, log
+    assert not [line for line in log if line.startswith("run s")], log
+
+
+def test_two_sites_ctrl_c_many_times_clean_up_both(bench: Bench) -> None:
+    bench.start(
+        sites=2, new_group=True, main=seq(step("a", what="wait") + step("b"), cleanup=SLOW_OFF)
+    )
+    bench.reached("a", 0)
+    bench.reached("a", 1)
+    for _ in range(4):
+        bench.send(signal.SIGINT, group=True)
+        time.sleep(0.2)
+    assert bench.finish() == 2, bench.text()
+    records = bench.records(2)
+    for site in (0, 1):
+        outcome, rows = records[site]
+        log = bench.log(site)
+        assert outcome == "terminated", (site, outcome, log)
+        assert "run off1" in log and "run off2" in log, (site, " | ".join(log), rows)
+
+
+def test_two_sites_ctrl_backslash_ends_both_without_cleanup(bench: Bench) -> None:
+    bench.start(
+        sites=2, new_group=True, main=seq(step("a", what="wait") + step("b"), cleanup=SLOW_OFF)
+    )
+    bench.reached("a", 0)
+    bench.reached("a", 1)
+    bench.send(signal.SIGQUIT, group=True)
+    assert bench.finish() == 2, bench.text()
+    records = bench.records(2)
+    for site in (0, 1):
+        outcome, _ = records[site]
+        log = bench.log(site)
+        assert outcome == "aborted", (site, outcome, log)
+        assert "run off2" not in log, (site, " | ".join(log))
+
+
+def test_ctrl_backslash_while_a_rerun_waits_for_its_instrument(bench: Bench) -> None:
+    holder = _holder(bench, 8, after="at_pwr_0")
+    (bench.path / "wait_for_held").touch()
+    try:
+        bench.start(main=seq(step("a"), step("pwr", what="flaky_mark", retry="{max_retries: 1}")))
+        bench.reached("pwr")
+        deadline = time.monotonic() + 30
+        while not (bench.path / "held").exists():
+            assert time.monotonic() < deadline, bench.text()
+            time.sleep(0.02)
+        time.sleep(2.5)
+        bench.send(signal.SIGQUIT)
+        assert bench.finish() == 2, bench.text()
+        run_outcome, _ = bench.records()[0]
+        assert run_outcome == "aborted"
+        assert "run off1" not in bench.log() and bench.log().count("dmm disconnect") == 1
+    finally:
+        holder.terminate()
+        holder.wait()
