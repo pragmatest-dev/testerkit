@@ -174,7 +174,11 @@ def check_profile_steps(
     """
     if not profile.steps:
         return
-    steps = {path: step for path, step, _, _ in _walk(sequence, file, "", load_called)}
+    walked = {
+        path: (step, owner, owner_file)
+        for path, step, owner, owner_file in _walk(sequence, file, "", load_called)
+    }
+    steps = {path: step for path, (step, _, _) in walked.items()}
     for key, entry in profile.steps.items():
         step = steps.get(key)
         if step is None:
@@ -204,6 +208,11 @@ def check_profile_steps(
                 f"allowed here: {', '.join(sorted(allowed))}",
                 field=f"steps.{key}.{field}",
             )
+        if isinstance(step, CallStep):
+            # The call step the entry makes is held to what the file's own call step is.
+            _, owner, owner_file = walked[key]
+            made = override_step(step, entry, name, key)
+            check_calls(owner.model_copy(update={"steps": [made]}), owner_file)
 
 
 class KnockOn(NamedTuple):

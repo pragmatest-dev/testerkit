@@ -6,11 +6,15 @@ import textwrap
 import uuid
 
 import pytest
+import yaml
 from click.testing import CliRunner
 
 from testerkit.analysis.runs_query import RunsQuery
 from testerkit.analysis.steps_query import StepsQuery
 from testerkit.cli.validate import validate
+from testerkit.config_errors import ConfigError
+from testerkit.execution.profile_steps import check_profile
+from testerkit.models.project import ProfileConfig
 from tests.test_execution.test_sequence_run import (
     DEFAULTS,
     TEST_RAIL,
@@ -1026,3 +1030,44 @@ def test_two_profile_files_with_one_name_are_an_error(pytester: pytest.Pytester)
     result = pytester.runpytest_subprocess("--test-profile=prod")
     assert result.ret != 0
     assert "prod" in _output(result)
+
+
+def _declared_call_project(root, profile_text: str):
+    """A project whose sequence ``outer`` calls ``inner`` (which declares only ``a``)."""
+    (root / "sequences").mkdir()
+    (root / "sequences" / "inner.yaml").write_text(
+        "params: {a: 1}\nsteps:\n  - {name: s, test: tests/test_rail.py::test_rail}\n"
+    )
+    (root / "sequences" / "outer.yaml").write_text("steps:\n  - {name: go, sequence: inner}\n")
+    return ProfileConfig.model_validate(yaml.safe_load(profile_text))
+
+
+def test_a_profile_param_the_called_sequence_does_not_declare_is_a_load_error(tmp_path) -> None:
+    profile = _declared_call_project(
+        tmp_path, "sequence: outer\nsteps:\n  go: {params: {typo: 5}}\n"
+    )
+    with pytest.raises(ConfigError) as caught:
+        check_profile("p", profile, tmp_path)
+    assert "typo" in caught.value.problem
+    assert "does not declare" in caught.value.problem
+
+
+def test_a_profile_sweep_the_called_sequence_does_not_declare_is_a_load_error(tmp_path) -> None:
+    profile = _declared_call_project(
+        tmp_path, "sequence: outer\nsteps:\n  go: {sweeps: [{typo: [1, 2]}]}\n"
+    )
+    with pytest.raises(ConfigError, match="does not declare"):
+        check_profile("p", profile, tmp_path)
+
+
+def test_a_profile_param_of_the_wrong_type_is_a_load_error(tmp_path) -> None:
+    profile = _declared_call_project(
+        tmp_path, "sequence: outer\nsteps:\n  go: {params: {a: not_a_number}}\n"
+    )
+    with pytest.raises(ConfigError):
+        check_profile("p", profile, tmp_path)
+
+
+def test_a_profile_param_the_called_sequence_declares_passes(tmp_path) -> None:
+    profile = _declared_call_project(tmp_path, "sequence: outer\nsteps:\n  go: {params: {a: 7}}\n")
+    assert check_profile("p", profile, tmp_path) is not None
