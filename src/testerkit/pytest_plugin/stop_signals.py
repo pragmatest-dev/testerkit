@@ -86,6 +86,9 @@ class StopGate(Protocol):
         ...
 
 
+# Where a site (a worker) writes what it is doing, for the orchestrator's status lines.
+STATUS_FILE_ENV = "_TESTERKIT_STATUS_FILE"
+
 # The session's stop-signal handlers, given back when the session closes.
 STOP_SIGNALS_KEY: pytest.StashKey[StopSignals] = pytest.StashKey()
 
@@ -169,13 +172,15 @@ class StopSignals:
         self._grace = grace
         self._worker = worker
         self._pid = os.getpid()
+        self._item = ""  # the test the run is at (or last was), by name
         self._phase = "start"
         self._doing = "the start of the session"
         self._stopped = False  # a stop was asked for
-        self._raised = False  # a press has raised KeyboardInterrupt (once per run)
+        self._raised = False  # the running test was interrupted (once per test)
         self._taken = False  # pytest has the stop (KeyboardInterrupt reached its hook)
         self._skipping = False
         self._released = False
+        self._status_file = os.environ.get(STATUS_FILE_ENV) if worker else None
         self.gate: StopGate | None = None  # a sequence with cleanup steps decides, while active
         self._extra: list[Callable[[], dict[str, Callable[[], None]]]] = []
         # Whoever closes the session holds this; the other leaves it alone.
@@ -196,6 +201,28 @@ class StopSignals:
     def enter(self, phase: str, doing: str) -> None:
         """The run is now in *phase* (``_RULES``); *doing* is what a status line says it is at."""
         self._phase, self._doing = phase, doing
+        if self._status_file is not None:
+            self._publish(doing)
+
+    @property
+    def running(self) -> str:
+        """What runs now, by name (a test, a step, a teardown): the one place status lines and
+        a live line read it from. A site also keeps it in a file for its orchestrator."""
+        return self._doing
+
+    def note_interrupted(self) -> None:
+        """The running test was interrupted already (its timeout fired): a Ctrl-C does not
+        raise in it again; the run stops once that test has ended."""
+        self._raised = True
+
+    def _publish(self, doing: str) -> None:
+        try:
+            temp = f"{self._status_file}.tmp"
+            with open(temp, "w") as handle:
+                handle.write(doing)
+            os.replace(temp, self._status_file)  # type: ignore[arg-type]
+        except OSError:  # a status line is never worth a failed run
+            pass
 
     def _stop_if_asked(self) -> None:
         """A stop was asked for and pytest has not taken it (the test swallowed it, or it came
@@ -221,10 +248,12 @@ class StopSignals:
     @pytest.hookimpl(wrapper=True, tryfirst=True)
     def pytest_runtest_protocol(self, item: pytest.Item, nextitem: pytest.Item | None) -> Any:
         self._stop_if_asked()  # no next test starts after a stop
+        self._raised = False  # each test can be interrupted once
+        self._item = item.nodeid
         try:
             return (yield)
         finally:
-            self.enter("between", "between two tests")
+            self.enter("between", f"between two tests (after {item.nodeid})")
 
     @pytest.hookimpl(wrapper=True, tryfirst=True)
     def pytest_runtest_setup(self, item: pytest.Item) -> Any:
@@ -247,7 +276,8 @@ class StopSignals:
 
     @pytest.hookimpl(wrapper=True, tryfirst=True)
     def pytest_sessionfinish(self, session: pytest.Session, exitstatus: int) -> Any:
-        self.enter("finish", "the fixtures' teardown")
+        after = f" (after {self._item})" if self._item else ""
+        self.enter("finish", f"the fixtures' teardown{after}")
         return (yield)
 
     def pytest_keyboard_interrupt(self, excinfo: Any) -> None:  # noqa: ARG002
@@ -284,8 +314,8 @@ class StopSignals:
             action = _RULES.get(self._phase, "report")
         if action == "defer" and self._stopped:
             return "report"  # the stop is already waiting for this teardown to end
-        # OWNER DECISION PENDING (second-review finding 2): a running test is interrupted
-        # once. Delete this condition to raise on every press while a test body runs.
+        # A running test is interrupted once, by its timeout or by Ctrl-C (``note_interrupted``):
+        # its own ``finally`` finishes, then the run stops.
         if action == "raise" and self._raised:
             return "report"
         return action
@@ -404,7 +434,7 @@ class StopSignals:
                 return
             if action == "quit":
                 self._end_now()
-            elif action != "raise" and not self._worker:  # the orchestrator prints every site's
+            elif not self._worker:  # the orchestrator prints every site's
                 self._say(
                     self._gate_status() if self._gated() else self._status(phase, action, doing)
                 )
@@ -421,6 +451,8 @@ class StopSignals:
     @staticmethod
     def _status(phase: str, action: str, doing: str) -> str:
         hint = _skip_hint()
+        if action == "raise":
+            return f"Stopping: {doing} is interrupted, then its cleanup runs.{hint}"
         if action == "defer":
             return f"Stop noted: the run stops once this teardown ({doing}) has finished.{hint}"
         if phase in ("setup", "call"):

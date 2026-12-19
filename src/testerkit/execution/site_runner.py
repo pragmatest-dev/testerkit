@@ -22,8 +22,10 @@ import io
 import logging
 import os
 import select
+import shutil
 import signal
 import subprocess
+import tempfile
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -235,6 +237,7 @@ class SiteRunner:
         # ``finally`` cleanup path to kill survivors past the grace
         # budget. Empty outside of a ``run()`` call.
         self._processes: dict[int, subprocess.Popen] = {}
+        self._status_dir = ""
 
     def _propagate_termination(self) -> None:
         """Forward SIGTERM to every live child.
@@ -323,6 +326,7 @@ class SiteRunner:
                 self._propagate_termination()  # every press is forwarded; a repeat is harmless
                 pressed = self._stops
                 shown = ""  # a press prints the status again, changed or not
+                continue  # the sites take the signal; the next look sees what they run
             if pressed:
                 status = self._status(results)
                 if status != shown:
@@ -353,6 +357,14 @@ class SiteRunner:
                 except (ProcessLookupError, OSError):
                     pass
 
+    def _site_running(self, site_index: int) -> str:
+        """What the site says it is running (its test or step by name), or nothing yet."""
+        try:
+            with open(os.path.join(self._status_dir, f"site_{site_index}.txt")) as handle:
+                return handle.read().strip()[:120]
+        except OSError:
+            return ""
+
     def _status(self, results: dict[int, SiteResult]) -> str:
         """What each site is doing, who holds each shared instrument, and how to end the run."""
         lines = ["Waiting for cleanup to finish on every site:"]
@@ -363,9 +375,15 @@ class SiteRunner:
                 doing = "finished"
             else:
                 doing = (
-                    result.partial_line
-                    or next((line for line in reversed(result.output_lines) if line.strip()), "")
-                ).strip()[:120] or "starting"
+                    self._site_running(site_index)
+                    or (
+                        result.partial_line
+                        or next(
+                            (line for line in reversed(result.output_lines) if line.strip()), ""
+                        )
+                    ).strip()[:120]
+                    or "starting"
+                )
             lines.append(f"  site {names[site_index]}: {doing}")
         if self._held_instruments is not None:
             pids = {proc.pid: site_index for site_index, proc in self._processes.items()}
@@ -467,6 +485,12 @@ class SiteRunner:
                 {r: i for r, i in self._shared_identity.items() if r in self._shared_roles}
             ).decode()
 
+        # Lazy: importing the plugin package imports this module (a cycle at module level).
+        from testerkit.pytest_plugin.stop_signals import STATUS_FILE_ENV
+
+        # Each site writes what it is doing here (its test or step by name), for the status lines.
+        self._status_dir = tempfile.mkdtemp(prefix="testerkit-sites-")
+
         # Get event log for emitting site lifecycle events
         event_log = None
         if event_store is not None:
@@ -479,6 +503,9 @@ class SiteRunner:
                     break  # stopped while starting: the sites not yet started stay so
                 uut = self._uuts[site.site_index]
                 site_env = _build_site_env(site.site_index, uut, site, base_env)
+                site_env[STATUS_FILE_ENV] = os.path.join(
+                    self._status_dir, f"site_{site.site_index}.txt"
+                )
 
                 result = SiteResult(site_index=site.site_index, outcome="errored")
                 results[site.site_index] = result
@@ -564,6 +591,7 @@ class SiteRunner:
                     except subprocess.TimeoutExpired:
                         proc.kill()
             self._processes = {}
+            shutil.rmtree(self._status_dir, ignore_errors=True)
 
         return results
 

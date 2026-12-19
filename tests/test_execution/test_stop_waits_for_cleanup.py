@@ -315,6 +315,7 @@ def _launch(
     single: bool = False,
     quit_ignored: bool = False,
     launcher: tuple[str, ...] = ("-m", "pytest"),
+    verbose: bool = True,
 ) -> Launched:
     project.write("test_body.py", body)
     session_id = str(uuid4())
@@ -322,7 +323,8 @@ def _launch(
     python_path = os.pathsep.join([str(project.path), os.environ.get("PYTHONPATH", "")])
     proc = subprocess.Popen(
         [
-            sys.executable, *launcher, str(project.path / "test_body.py"), "-v",
+            sys.executable, *launcher, str(project.path / "test_body.py"),
+            "-v" if verbose else "-q",
             f"--fixture={project.path / 'fixture.yaml'}",
             f"--station={project.path / 'station.yaml'}",
             f"--uut-serial=SN-{project.tag}-0" if single
@@ -404,6 +406,15 @@ class TestFirstStopWaits:
         assert text.count("Waiting for cleanup") >= 1, text
         assert "Ctrl-\\" in text, text
         assert "test_waits_for_stop" in text.split("Waiting for cleanup", 1)[1], text
+
+    def test_it_names_each_sites_test_without_verbose_output(self, project: Project) -> None:
+        run = _launch(project, _SLOW_TEARDOWN.format(seconds=6), verbose=False)
+        run.wait_for("ready_0.txt", "ready_1.txt")
+        run.stop(signal.SIGTERM)
+        run.finish()
+        lines = run.text.split("Waiting for cleanup", 1)[1].splitlines()
+        named = [x for x in lines if "site " in x and "test_body.py::test_waits_for_stop" in x]
+        assert len(named) >= 2, run.text  # one line per site, naming its test
 
     @pytest.mark.xfail(
         reason="RemoteInstrumentProxy (instruments/server.py) leaves the reply to an "
@@ -790,9 +801,8 @@ class TestStopDuringTeardown:
 
 
 class TestAStopTheTestSwallows:
-    # RULE PENDING THE OWNER'S ANSWER (second-review finding 2): a running test is interrupted
-    # once; later presses only report and the run stops when the test has ended. This is the
-    # class that changes with the answer (with StopSignals._decide).
+    # The owner's rule (2026-12-19): a running test is interrupted once, by its timeout or by
+    # Ctrl-C; its own `finally:` finishes, then the run stops.
     def test_a_later_press_does_not_interrupt_the_test_again_and_the_run_stops_after_it(
         self, project: Project
     ) -> None:
@@ -805,6 +815,16 @@ class TestAStopTheTestSwallows:
         assert (project.path / "second_done.txt").exists(), run.text
         assert not (project.path / "next_started.txt").exists(), run.text
         assert set(run.outcomes().values()) == {"terminated"}, run.text
+
+    def test_the_first_press_says_what_is_running_and_how_to_end_the_run(
+        self, project: Project
+    ) -> None:
+        run = _single(project, _SWALLOWS_STOP)
+        run.wait_for("ready.txt")
+        run.stop(signal.SIGINT)
+        assert run.finish(timeout=30) == 2, run.text
+        assert "Stopping: the test test_body.py::test_a is interrupted" in run.text, run.text
+        assert "Ctrl-\\ ends the run now" in run.text, run.text
 
     def test_a_test_that_swallows_the_only_stop_starts_no_next_test(self, project: Project) -> None:
         run = _single(project, _SWALLOWS_STOP.replace(_SWALLOWED_ENDING, ""))
@@ -1017,7 +1037,7 @@ class TestTheDecisionTable:
         with pytest.raises(KeyboardInterrupt):
             stops.stop(signal.SIGINT, None)  # the test body swallows this one
         with pytest.raises(KeyboardInterrupt):
-            next(stops.pytest_runtest_protocol(SimpleNamespace(), None))
+            next(stops.pytest_runtest_protocol(SimpleNamespace(nodeid="t"), None))
 
     def test_a_press_once_pytest_took_the_stop_never_raises(self, make_stops) -> None:
         stops = make_stops()
@@ -1058,6 +1078,58 @@ class TestTheDecisionTable:
         time.sleep(0.2)
         assert printed["orchestrator"], printed
         assert printed["site"] == [], printed  # the site printed nothing
+
+
+class TestAnInterruptedTestIsInterruptedOnce:
+    def test_a_test_its_timeout_interrupted_is_not_interrupted_again_by_ctrl_c(
+        self, make_stops
+    ) -> None:
+        stops = make_stops()
+        next(stops.pytest_runtest_protocol(SimpleNamespace(nodeid="t"), None))
+        stops.enter("call", "x")
+        stops.note_interrupted()  # the step's timeout interrupted it
+        stops.stop(signal.SIGINT, None)  # does not raise in the test
+        generator = stops.pytest_runtest_call(SimpleNamespace(nodeid="t"))
+        next(generator)
+        with pytest.raises(KeyboardInterrupt):
+            generator.send(None)  # the run stops once that test has ended
+
+    def test_the_next_test_can_be_interrupted_again(self, make_stops) -> None:
+        stops = make_stops()
+        stops.note_interrupted()
+        next(stops.pytest_runtest_protocol(SimpleNamespace(nodeid="t"), None))  # a new test starts
+        stops.enter("call", "x")
+        with pytest.raises(KeyboardInterrupt):
+            stops.stop(signal.SIGINT, None)
+
+    def test_what_runs_now_is_readable_from_one_place(self, make_stops) -> None:
+        stops = make_stops()
+        stops.enter("call", "the test test_x.py::test_a")
+        assert stops.running == "the test test_x.py::test_a"
+
+    def test_a_site_tells_its_orchestrator_what_it_runs(
+        self, make_stops, tmp_path, monkeypatch
+    ) -> None:
+        from testerkit.pytest_plugin.stop_signals import STATUS_FILE_ENV
+
+        monkeypatch.setenv(STATUS_FILE_ENV, str(tmp_path / "site_0.txt"))
+        stops = make_stops(worker=True)
+        stops.enter("call", "the test test_x.py::test_a")
+        assert (tmp_path / "site_0.txt").read_text() == "the test test_x.py::test_a"
+
+    def test_the_first_press_is_reported_with_the_name_of_what_is_interrupted(
+        self, make_stops
+    ) -> None:
+        printed: list[str] = []
+        stops = make_stops()
+        stops._write = printed.append  # type: ignore[method-assign]
+        stops.enter("call", "the test test_x.py::test_a")
+        with pytest.raises(KeyboardInterrupt):
+            stops.stop(signal.SIGINT, None)
+        deadline = time.monotonic() + 5
+        while not printed and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert "the test test_x.py::test_a" in printed[0], printed
 
 
 class TestASequenceDecidesThroughTheGate:
@@ -1118,7 +1190,7 @@ class TestASequenceDecidesThroughTheGate:
 
 
 def _drive_protocol(stops: Any) -> Any:
-    generator = stops.pytest_runtest_protocol(SimpleNamespace(), None)
+    generator = stops.pytest_runtest_protocol(SimpleNamespace(nodeid="t"), None)
     next(generator)
     yield
 
@@ -1350,6 +1422,9 @@ class TestTheOrchestratorForwardsBeforeItPrints:
         )
         with pytest.raises(KeyboardInterrupt):
             runner.run([sys.executable, "-c", script], on_status=blocked)
+        deadline = time.monotonic() + 5
+        while not seen and time.monotonic() < deadline:
+            time.sleep(0.05)  # the watcher polls; the run may end first
         assert seen and seen[0] < 10, "the site was not told while the status print was blocked"
 
 
