@@ -17,6 +17,7 @@ Usage:
 from __future__ import annotations
 
 import codecs
+import functools
 import io
 import logging
 import os
@@ -168,6 +169,10 @@ class SiteResult:
     partial_line: str = field(default="", repr=False)
 
 
+# Windows has no SIGQUIT: there a stop ends the sites without cleanup and there is no Ctrl-\\.
+_SIGQUIT: int | None = getattr(signal, "SIGQUIT", None)
+
+
 class SiteRunner:
     """Runs a command for each UUT site in parallel subprocesses.
 
@@ -196,6 +201,7 @@ class SiteRunner:
         shared_identity: dict[str, ServedIdentity] | None = None,
         child_grace_seconds: float = 5.0,
         held_instruments: Callable[[], dict[str, int]] | None = None,
+        on_stop: Callable[[], None] | None = None,
     ) -> None:
         if not sites:
             raise ValueError("At least one site is required")
@@ -216,6 +222,9 @@ class SiteRunner:
         # Which process holds each shared instrument now (resource -> pid), for the status
         # printed while waiting for cleanup.
         self._held_instruments = held_instruments
+        # Told once, when the first stop is seen: the orchestrator's own stop handlers must
+        # count it, or the next press would interrupt the disconnecting of shared instruments.
+        self._on_stop = on_stop
         # Stops the orchestrator has received during :meth:`run` (the signal handler only counts).
         self._stops = 0
         self._quits = 0
@@ -264,12 +273,12 @@ class SiteRunner:
             return
 
         def note(signum: int, frame: Any) -> None:  # noqa: ARG001
-            if signum == signal.SIGQUIT:
+            if signum == _SIGQUIT:
                 self._quits += 1
             else:
                 self._stops += 1
 
-        signums = (signal.SIGINT, signal.SIGTERM, signal.SIGQUIT)
+        signums = (signal.SIGINT, signal.SIGTERM, *([_SIGQUIT] if _SIGQUIT is not None else []))
         saved = {sig: signal.signal(sig, note) for sig in signums}
         try:
             yield
@@ -291,16 +300,23 @@ class SiteRunner:
         pressing again never skips cleanup. SIGQUIT asks every site to end now, allows the
         grace period for disconnecting, then kills.
         """
-        say = on_status or (lambda text: print(text, flush=True))
+        write = on_status or (lambda text: print(text, flush=True))
+
+        def say(text: str) -> None:  # from a thread: a blocked terminal must not stop the wait
+            threading.Thread(target=write, args=(text,), daemon=True).start()
+
         pressed = 0
         quit_done = False
         shown = ""
         while any(t.is_alive() for t in threads):
             time.sleep(0.1)
-            if self._quits and not quit_done:
+            if (self._quits or self._stops) and self._on_stop is not None:
+                self._on_stop()
+                self._on_stop = None
+            if self._quits and not quit_done and _SIGQUIT is not None:
                 quit_done = True
+                self._forward(_SIGQUIT)  # before anything is printed
                 say("Ending the sites now: the rest of their cleanup is skipped.")
-                self._forward(signal.SIGQUIT)
                 self._end_sites()
                 continue
             if self._stops > pressed:
@@ -1029,6 +1045,21 @@ def _run_subprocess_mode(
 
         from testerkit.execution._state import set_active_site_runner
 
+        # Lazy: importing the plugin package imports this module (a cycle at module level).
+        from testerkit.pytest_plugin.stop_signals import STOP_SIGNALS_KEY
+
+        signals = session.stash.get(STOP_SIGNALS_KEY, None)
+        if signals is not None:
+            # Ctrl-\\ while it connects or disconnects shared instruments ends them too.
+            signals.add_disconnects(
+                lambda: {
+                    f"shared instrument {role}": functools.partial(disconnect, driver, role)
+                    for role, driver in {
+                        **shared_drivers,
+                        **(server.take_lazy_drivers(wait=0.0) if server else {}),
+                    }.items()
+                }
+            )
         runner = SiteRunner(
             sites,
             uuts,
@@ -1038,6 +1069,7 @@ def _run_subprocess_mode(
             shared_identity=identities if server else None,
             child_grace_seconds=child_grace_seconds,
             held_instruments=(lambda: _leases_held(server)) if server else None,
+            on_stop=signals.acted if signals else None,
         )
         child_cmd = _build_child_cmd(session.config)
         # Expose the runner via ContextVar so

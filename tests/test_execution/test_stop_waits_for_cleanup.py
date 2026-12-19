@@ -16,15 +16,18 @@ import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 from uuid import uuid4
 
 import pytest
 
 from testerkit.analysis.runs_query import RunsQuery
+from testerkit.data._ipc_writer import read_ipc_batches
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.models import UUT
 from testerkit.execution import site_runner
@@ -66,6 +69,7 @@ SIDE = os.environ.get("_TESTERKIT_SITE_INDEX", "x")
 @pytest.fixture
 def slow_cleanup():
     yield
+    Path(f"teardown_{{SIDE}}.txt").write_text("begun")
     time.sleep({seconds})
     Path(f"cleaned_{{SIDE}}.txt").write_text("done")
 
@@ -84,8 +88,11 @@ SIDE = os.environ.get("_TESTERKIT_SITE_INDEX", "x")
 
 
 def test_tool():
+    tool = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
+    Path(f"tool_{SIDE}.pid").write_text(f"{os.getpid()} {tool.pid}")
     Path(f"ready_{SIDE}.txt").write_text("x")
-    subprocess.run([sys.executable, "-c", "import time; time.sleep(120)"], check=True)
+    if tool.wait():  # what subprocess.run(check=True) raises
+        raise subprocess.CalledProcessError(tool.returncode, "tool")
 
 
 def test_next():
@@ -143,6 +150,7 @@ SIDE = os.environ.get("_TESTERKIT_SITE_INDEX", "x")
 @pytest.fixture
 def slow_cleanup():
     yield
+    Path(f"teardown_{SIDE}.txt").write_text("begun")
     time.sleep(60)
     Path(f"cleaned_{SIDE}.txt").write_text("done")
 
@@ -176,6 +184,7 @@ import pytest
 @pytest.fixture
 def slow_cleanup():
     yield
+    Path("teardown.txt").write_text("begun")
     time.sleep(60)
     Path("cleaned.txt").write_text("done")
 
@@ -285,7 +294,26 @@ def project(tmp_path: Path) -> Project:
     return found
 
 
-def _launch(project: Project, body: str, *extra: str, single: bool = False) -> Launched:
+def _ignore_quit() -> None:
+    signal.signal(signal.SIGQUIT, signal.SIG_IGN)
+
+
+@pytest.fixture
+def per_site(project: Project) -> Project:
+    """Each site has an instrument of its own, whose disconnect leaves a file."""
+    project.station({"dmm_left": project.resource("LLL"), "dmm_right": project.resource("RRR")})
+    project.write("fakedrv.py", _DRIVERS + _MARK_DISCONNECT)
+    project.write("fixture.yaml", _PER_SITE_FIXTURE)
+    return project
+
+
+def _launch(
+    project: Project,
+    body: str,
+    *extra: str,
+    single: bool = False,
+    quit_ignored: bool = False,
+) -> Launched:
     project.write("test_body.py", body)
     session_id = str(uuid4())
     out = open(project.path / "out.txt", "w")  # noqa: SIM115
@@ -303,6 +331,8 @@ def _launch(project: Project, body: str, *extra: str, single: bool = False) -> L
         stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, cwd=project.path,
         env={**os.environ, "PYTHONPATH": python_path, "_TESTERKIT_SESSION_ID": session_id},
         start_new_session=True,  # its own process group, so a group signal reaches only this run
+        # a background job of a script inherits SIGQUIT as ignored
+        preexec_fn=_ignore_quit if quit_ignored else None,
     )  # fmt: skip
     out.close()  # the run has its own handle
     return Launched(proc, project, session_id, time.monotonic(), 1 if single else 2)
@@ -417,20 +447,13 @@ class TestFurtherStopsOnlyReportStatus:
 class TestQuitEndsTheRun:
     """Ctrl-\\ ends the run now: instruments disconnected, run aborted, cleanup skipped."""
 
-    @pytest.fixture
-    def per_site(self, project: Project) -> Project:
-        project.station({"dmm_left": project.resource("LLL"), "dmm_right": project.resource("RRR")})
-        project.write("fakedrv.py", _DRIVERS + _MARK_DISCONNECT)
-        project.write("fixture.yaml", _PER_SITE_FIXTURE)
-        return project
-
     @pytest.mark.parametrize("when", ["in_the_step", "in_teardown", "after_ctrl_c"])
     def test_every_site_ends_aborted_within_the_grace(self, per_site: Project, when: str) -> None:
         run = _launch(per_site, _ENDED_BY_QUIT)
         run.wait_for("ready_0.txt", "ready_1.txt")
         if when != "in_the_step":
             run.stop(signal.SIGINT, group=True)  # the step ends and the 60 s teardown starts
-            time.sleep(3)
+            run.wait_for("teardown_0.txt", "teardown_1.txt")
             assert run.proc.poll() is None, run.text
         started = time.monotonic()
         run.stop(signal.SIGQUIT, group=True)  # what Ctrl-\\ in the terminal does
@@ -454,7 +477,7 @@ class TestQuitEndsTheRun:
         run = _launch(per_site, _IGNORES_STOP)
         run.wait_for("ready_0.txt", "ready_1.txt")
         run.stop(signal.SIGTERM)
-        time.sleep(3)
+        time.sleep(3)  # the sites ignore it: nothing else to wait for
         assert run.proc.poll() is None, run.text  # still waiting for the sites
         run.stop(signal.SIGQUIT, group=True)
         assert run.finish(timeout=30) == 2, run.text
@@ -470,7 +493,7 @@ class TestQuitEndsTheRun:
         run.wait_for("ready.txt")
         if first_stop:
             run.stop(signal.SIGINT)
-            time.sleep(2)
+            run.wait_for("teardown.txt")
             assert run.proc.poll() is None, run.text
         run.stop(signal.SIGQUIT)  # no terminal, a signal to the one process
         assert run.finish(timeout=30) == 2, run.text
@@ -512,31 +535,6 @@ def test_a(late):
 """
 
 
-class TestStopSignalsAreGivenBack:
-    def test_a_session_that_ends_in_a_live_process_leaves_its_handlers_and_descriptor(self) -> None:
-        from testerkit.pytest_plugin.hooks import _StopSignals
-
-        wanted = (signal.SIGINT, signal.SIGTERM, signal.SIGQUIT)
-        saved = {s: signal.getsignal(s) for s in wanted}  # this process's own session holds them
-        fd = signal.set_wakeup_fd(-1)
-        for s in wanted:
-            signal.signal(s, signal.SIG_DFL)
-        signals = _StopSignals(SimpleNamespace())  # type: ignore[arg-type]
-        try:
-            signals.watch_for_skip()
-            assert signal.getsignal(signal.SIGQUIT) == signals.skip_cleanup
-            ours = signal.set_wakeup_fd(-1)
-            assert ours != -1  # the descriptor was taken
-            signal.set_wakeup_fd(ours)  # put it back for release to find
-            signals.release()
-            assert {s: signal.getsignal(s) for s in wanted} == dict.fromkeys(wanted, signal.SIG_DFL)
-            assert signal.set_wakeup_fd(-1) == -1  # nobody holds the descriptor any more
-        finally:
-            for s, handler in saved.items():
-                signal.signal(s, handler)
-            signal.set_wakeup_fd(fd)
-
-
 class TestRunEndsAfterTeardown:
     @pytest.mark.parametrize(
         "act", ["pass", "raise KeyboardInterrupt"], ids=["ends", "interrupted"]
@@ -548,6 +546,48 @@ class TestRunEndsAfterTeardown:
         run.finish()
         lines = (project.path / "order.txt").read_text().splitlines()
         assert lines == ["session fixture torn down", "RunEnded"], run.text
+
+
+_SLOW_SHARED_DISCONNECT = """
+
+def _disconnect(self):
+    import time
+
+    open("disconnecting.txt", "w").write("x")
+    time.sleep(3)
+    open("disconnected.txt", "w").write("x")
+
+
+Instrument.disconnect = _disconnect
+"""
+_USES_SHARED = """
+import os, time
+from pathlib import Path
+
+SIDE = os.environ.get("_TESTERKIT_SITE_INDEX", "x")
+
+
+def test_x(dmm):
+    Path(f"ready_{SIDE}.txt").write_text("x")
+    time.sleep(120)
+"""
+
+
+class TestOrchestratorStopCounts:
+    def test_a_press_while_shared_instruments_disconnect_does_not_interrupt_it(
+        self, project: Project
+    ) -> None:
+        project.write("fakedrv.py", _DRIVERS + _SLOW_SHARED_DISCONNECT)
+        run = _launch(project, _USES_SHARED)
+        deadline = time.monotonic() + 90
+        while not any((project.path / f"ready_{i}.txt").exists() for i in (0, 1)):
+            assert time.monotonic() < deadline, run.text  # one site holds the instrument
+            time.sleep(0.05)
+        run.stop(signal.SIGTERM)  # the sites end; the orchestrator then disconnects
+        run.wait_for("disconnecting.txt")
+        run.stop(signal.SIGINT)  # the user keeps pressing
+        assert run.finish(timeout=30) == 2, run.text
+        assert (project.path / "disconnected.txt").exists(), run.text
 
 
 class TestStopsThatMustNotBeLost:
@@ -591,10 +631,12 @@ class TestStopsThatMustNotBeLost:
     ) -> None:
         run = _launch(project, _TOOL_THEN_NEXT)
         run.wait_for("ready_0.txt", "ready_1.txt")
-        time.sleep(1)
-        run.stop(signal.SIGINT, group=True)
-        code = run.finish()
-        assert code == 2, run.text
+        # The terminal's Ctrl-C reaches the sites and their tool; the orchestrator never sees
+        # it, so no stop is forwarded later: the site itself must stop the run.
+        for side in (0, 1):
+            for pid in (project.path / f"tool_{side}.pid").read_text().split():
+                os.kill(int(pid), signal.SIGINT)
+        run.finish()
         assert not (project.path / "next_started_0.txt").exists(), run.text
         assert not (project.path / "next_started_1.txt").exists(), run.text
         assert set(run.outcomes().values()) == {"terminated"}, run.text
@@ -616,6 +658,415 @@ class TestStopsThatMustNotBeLost:
         with pytest.raises(KeyboardInterrupt):
             runner.run([sys.executable, "-c", "import time; time.sleep(30)"])
         assert len(started) == 1
+
+
+# -- bodies for the single-run stop scenarios ---------------------------------------------------
+
+_TEARDOWN_THEN_NEXT = """
+import time
+from pathlib import Path
+
+import pytest
+
+
+@pytest.fixture
+def cleanup():
+    yield
+    Path("teardown_begun.txt").write_text("x")
+    time.sleep(3)
+    Path("teardown_done.txt").write_text("x")
+
+
+def test_a(cleanup):
+    pass
+
+
+def test_next():
+    Path("next_started.txt").write_text("x")
+"""
+
+# The test catches the first stop and goes on, and a second wait needs a second one.
+_SWALLOWS_STOP = """
+import time
+from pathlib import Path
+
+
+def test_a():
+    Path("ready.txt").write_text("x")
+    try:
+        time.sleep(120)
+    except KeyboardInterrupt:
+        Path("swallowed.txt").write_text("x")
+    Path("second_wait.txt").write_text("x")
+    time.sleep(120)
+
+
+def test_next():
+    Path("next_started.txt").write_text("x")
+"""
+
+# Cleanup that forks a helper and ends it, as `multiprocessing` does on Linux.
+_FORKS_A_HELPER = """
+import multiprocessing, time
+from pathlib import Path
+
+import pytest
+
+
+def _helper():
+    time.sleep(120)
+
+
+@pytest.fixture
+def helper():
+    yield
+    process = multiprocessing.get_context("fork").Process(target=_helper)
+    process.start()
+    Path("helper_started.txt").write_text("x")
+    process.terminate()
+    process.join()
+    Path("helper_joined.txt").write_text("x")
+
+
+def test_a(helper):
+    Path("ready.txt").write_text("x")
+    time.sleep(120)
+"""
+
+_PLAIN_RUN = """
+from pathlib import Path
+
+
+def test_a():
+    Path("ran.txt").write_text("x")
+"""
+
+# The run lingers after closing its log, so a Ctrl-\\ can arrive while the run closes.
+_SLOW_LOG_CLOSE = """
+import time
+from pathlib import Path
+
+from testerkit.data.event_log import EventLog
+
+_close = EventLog.close
+
+
+def _slow_close(self):
+    _close(self)
+    Path("log_path.txt").write_text(str(self.path))
+    Path("closing.txt").write_text("x")  # the log is closed; the run is not over yet
+    time.sleep(3)
+
+
+EventLog.close = _slow_close
+"""
+
+
+def _single(project: Project, body: str, *extra: str) -> Launched:
+    project.write("fixture.yaml", _FIXTURE.split("sites:")[0])  # one site
+    return _launch(project, body, *extra, single=True)
+
+
+class TestStopDuringTeardown:
+    def test_a_stop_during_a_normal_teardown_lets_it_finish_then_stops_the_run(
+        self, project: Project
+    ) -> None:
+        run = _single(project, _TEARDOWN_THEN_NEXT)
+        run.wait_for("teardown_begun.txt")  # the teardown is under way, not just awaited
+        run.stop(signal.SIGINT)
+        assert run.finish() == 2, run.text
+        assert (project.path / "teardown_done.txt").exists(), run.text
+        assert not (project.path / "next_started.txt").exists(), run.text
+        assert set(run.outcomes().values()) == {"terminated"}, run.text
+        assert "teardown of" in run.text, run.text  # what the status line said was running
+
+
+class TestAStopTheTestSwallows:
+    def test_the_run_still_stops_and_a_later_press_raises_again(self, project: Project) -> None:
+        run = _single(project, _SWALLOWS_STOP)
+        run.wait_for("ready.txt")
+        run.stop(signal.SIGINT)
+        run.wait_for("swallowed.txt", "second_wait.txt")
+        assert run.proc.poll() is None, run.text  # the test went on
+        run.stop(signal.SIGINT)  # a test body is running: this one raises again
+        assert run.finish(timeout=30) == 2, run.text
+        assert not (project.path / "next_started.txt").exists(), run.text
+
+    def test_a_test_that_swallows_the_only_stop_starts_no_next_test(self, project: Project) -> None:
+        body = _SWALLOWS_STOP.replace(
+            '    Path("second_wait.txt").write_text("x")\n    time.sleep(120)\n', ""
+        )
+        run = _single(project, body)
+        run.wait_for("ready.txt")
+        run.stop(signal.SIGINT)
+        run.finish(timeout=30)
+        assert not (project.path / "next_started.txt").exists(), run.text
+
+
+class TestForkedChildren:
+    def test_a_helper_forked_in_cleanup_after_a_stop_can_be_terminated(
+        self, project: Project
+    ) -> None:
+        run = _single(project, _FORKS_A_HELPER)
+        run.wait_for("ready.txt")
+        run.stop(signal.SIGINT)
+        assert run.finish(timeout=30) == 2, run.text
+        assert (project.path / "helper_joined.txt").exists(), run.text
+
+
+def test_the_site_runner_imports_on_its_own() -> None:
+    """Library code can import it before the pytest plugin (no import cycle)."""
+    done = subprocess.run(
+        [sys.executable, "-c", "import testerkit.execution.site_runner"],
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert done.returncode == 0, done.stderr
+
+
+class TestWithoutSigquit:
+    """Windows has no SIGQUIT: pytest must still start (the attribute is removed here)."""
+
+    @staticmethod
+    def _run_without(project: Project, *args: str) -> subprocess.CompletedProcess[str]:
+        code = (
+            "import signal, sys; del signal.SIGQUIT; import pytest; "
+            "sys.exit(pytest.main(sys.argv[1:]))"
+        )
+        python_path = os.pathsep.join([str(project.path), os.environ.get("PYTHONPATH", "")])
+        return subprocess.run(
+            [sys.executable, "-c", code, str(project.path / "test_body.py"),
+             f"--fixture={project.path / 'fixture.yaml'}",
+             f"--station={project.path / 'station.yaml'}",
+             f"--data-dir={resolve_data_dir()}", "-p", "no:cacheprovider", *args],
+            cwd=project.path, capture_output=True, text=True, timeout=120,
+            env={**os.environ, "PYTHONPATH": python_path},
+        )  # fmt: skip
+
+    def test_a_plain_run_passes(self, project: Project) -> None:
+        project.write("fixture.yaml", _FIXTURE.split("sites:")[0])
+        project.write("test_body.py", _PLAIN_RUN)
+        done = self._run_without(project, f"--uut-serial=SN-{project.tag}-0")
+        assert done.returncode == 0, done.stdout + done.stderr
+
+    def test_a_multi_site_run_passes(self, project: Project) -> None:
+        project.write("test_body.py", _PLAIN_RUN)
+        done = self._run_without(project, f"--uut-serials=SN-{project.tag}-0,SN-{project.tag}-1")
+        assert done.returncode == 0, done.stdout + done.stderr
+
+
+class TestQuitWhileTheRunCloses:
+    def test_the_event_log_keeps_its_events(self, project: Project) -> None:
+        project.write("conftest.py", _SLOW_LOG_CLOSE)
+        run = _single(project, _PLAIN_RUN)
+        run.wait_for("closing.txt")  # the main thread is closing the log
+        run.stop(signal.SIGQUIT)
+        run.finish(timeout=30)
+        log = read_ipc_batches(Path((project.path / "log_path.txt").read_text()))
+        assert log is not None, run.text  # the closed log was not opened again and emptied
+        kinds = set(log.column("event_type").to_pylist())
+        assert {"run.started", "run.ended"} <= kinds, (kinds, run.text)
+
+
+class TestQuitInheritedAsIgnored:
+    def test_kill_quit_still_ends_a_run_started_in_the_background(self, per_site: Project) -> None:
+        per_site.write("fixture.yaml", _SINGLE_FIXTURE)
+        run = _launch(
+            per_site, _SINGLE_RUN.format(block=_BLOCKS["sleep"]), single=True, quit_ignored=True
+        )
+        run.wait_for("ready.txt")
+        run.stop(signal.SIGQUIT)
+        assert run.finish(timeout=30) == 2, run.text
+        _assert_aborted(run)
+
+
+def _stop_signals(**kwargs: Any) -> Any:
+    """A StopSignals on a stand-in session (nothing of pytest is started)."""
+    from testerkit.pytest_plugin.stop_signals import StopSignals  # absent before this change
+
+    plugins = SimpleNamespace(
+        register=lambda *a, **k: None, unregister=lambda *a, **k: None, get_plugin=lambda *a: None
+    )
+    session = SimpleNamespace(config=SimpleNamespace(pluginmanager=plugins))
+    defaults: dict[str, Any] = {
+        "end_run": lambda: None,
+        "targets": dict,
+        "grace": 30.0,
+        "worker": False,
+    }
+    stops = StopSignals(session, **{**defaults, **kwargs})  # type: ignore[arg-type]
+    stops._write = lambda text: None  # type: ignore[method-assign]  # print nothing
+    return stops
+
+
+class TestStopSignalRules:
+    """The rules of one press, without a process: what a stop does in each phase."""
+
+    def test_a_press_in_a_test_body_raises_and_a_later_one_raises_again(self) -> None:
+        stops = _stop_signals()
+        stops._kind = "call"
+        for _ in range(2):  # a test that swallowed the first is interrupted by the second
+            with pytest.raises(KeyboardInterrupt):
+                stops.stop(signal.SIGINT, None)
+
+    def test_a_press_in_a_teardown_waits_for_it_and_no_next_test_starts(self) -> None:
+        stops = _stop_signals()
+        stops._kind = "teardown"
+        stops.stop(signal.SIGINT, None)  # does not raise
+        assert stops._pending
+        with pytest.raises(KeyboardInterrupt):
+            list(stops.pytest_runtest_protocol(SimpleNamespace(), None))  # type: ignore[arg-type]
+
+    def test_a_press_once_pytest_took_the_stop_never_raises(self) -> None:
+        stops = _stop_signals()
+        stops.acted()
+        for kind in ("call", "teardown", "finish", None):
+            stops._kind = kind
+            stops.stop(signal.SIGINT, None)
+            stops.stop(signal.SIGTERM, None)
+
+    def test_a_site_takes_the_forwarded_signal_of_one_press_as_the_same_press(self) -> None:
+        stops = _stop_signals(worker=True)
+        stops._kind = "call"
+        with pytest.raises(KeyboardInterrupt):
+            stops.stop(signal.SIGINT, None)  # the terminal's
+        stops.stop(signal.SIGTERM, None)  # the orchestrator's forward of that press: nothing
+        with pytest.raises(KeyboardInterrupt):
+            stops.stop(signal.SIGINT, None)  # a second press
+
+    def test_handlers_and_descriptor_are_given_back_and_a_late_quit_ends_quietly(self) -> None:
+        wanted = (signal.SIGINT, signal.SIGTERM, signal.SIGQUIT)
+        saved = {s: signal.getsignal(s) for s in wanted}  # this process's own session holds them
+        fd = signal.set_wakeup_fd(-1)
+        for s in wanted:
+            signal.signal(s, signal.SIG_DFL)
+        stops = _stop_signals()
+        try:
+            stops.install()
+            assert signal.getsignal(signal.SIGQUIT) == stops.skip_cleanup
+            ours = signal.set_wakeup_fd(-1)
+            assert ours != -1  # the descriptor was taken
+            signal.set_wakeup_fd(ours)
+            stops.release()
+            assert signal.getsignal(signal.SIGINT) == signal.SIG_DFL
+            assert signal.getsignal(signal.SIGTERM) == signal.SIG_DFL
+            # the run is recorded by now: Ctrl-\\ must not dump core
+            assert signal.getsignal(signal.SIGQUIT) not in (signal.SIG_DFL, signal.SIG_IGN)
+            assert signal.set_wakeup_fd(-1) == -1  # nobody holds the descriptor any more
+        finally:
+            for s, handler in saved.items():
+                signal.signal(s, handler)
+            signal.set_wakeup_fd(fd)
+
+    def test_a_forked_child_gets_the_default_signals_back(self) -> None:
+        saved = signal.getsignal(signal.SIGTERM)
+        signal.signal(signal.SIGTERM, signal.SIG_DFL)
+        stops = _stop_signals()
+        try:
+            stops.install()
+            read, write = os.pipe()
+            pid = os.fork()
+            if pid == 0:  # the child
+                os.write(write, repr(signal.getsignal(signal.SIGTERM)).encode())
+                os._exit(0)
+            os.waitpid(pid, 0)
+            seen = os.read(read, 100).decode()
+            assert "SIG_DFL" in seen, seen
+        finally:
+            stops.release()
+            signal.signal(signal.SIGTERM, saved)
+
+
+class TestEndingTheRunNow:
+    @pytest.fixture(autouse=True)
+    def _no_real_exit(self, monkeypatch):
+        self.exits: list[int] = []
+        monkeypatch.setattr(os, "_exit", self.exits.append)
+
+    def test_every_instrument_is_disconnected_though_one_driver_blocks(self) -> None:
+        gate = threading.Event()
+        done: list[str] = []
+        stops = _stop_signals(
+            grace=1.0,
+            targets=lambda: {
+                "a": gate.wait,
+                "b": lambda: done.append("b"),
+                "c": lambda: done.append("c"),
+            },
+            end_run=lambda: done.append("recorded"),
+        )
+        stops.skip_cleanup(signal.SIGINT, None)
+        gate.set()
+        assert sorted(done) == ["b", "c", "recorded"]
+        assert done[-1] == "recorded"  # recorded after the disconnects
+        assert self.exits[0] == 2
+
+    def test_a_blocked_terminal_does_not_stop_the_instruments_or_the_exit(
+        self, monkeypatch
+    ) -> None:
+        gate = threading.Event()
+        done: list[str] = []
+        stops = _stop_signals(
+            targets=lambda: {"a": lambda: done.append("a")}, end_run=lambda: done.append("r")
+        )
+        monkeypatch.setattr(stops, "_write", lambda text: gate.wait())  # a paused terminal
+        started = time.monotonic()
+        stops.skip_cleanup(signal.SIGINT, None)
+        gate.set()
+        assert done == ["a", "r"]
+        assert self.exits and time.monotonic() - started < 5
+
+    def test_the_session_is_left_to_the_thread_that_is_closing_it(self) -> None:
+        recorded: list[str] = []
+        stops = _stop_signals(
+            end_run=lambda: recorded.append("r"),
+            targets=lambda: {"a": lambda: recorded.append("a")},
+        )
+        stops.ending.acquire()  # the main thread is closing the session
+        stops.skip_cleanup(signal.SIGINT, None)
+        assert recorded == ["a"]  # the instrument went; the log was not touched
+        assert self.exits == []
+
+    def test_a_forked_child_does_nothing(self) -> None:
+        recorded: list[str] = []
+        stops = _stop_signals(end_run=lambda: recorded.append("r"))
+        stops._pid = -1
+        stops.skip_cleanup(signal.SIGINT, None)
+        assert recorded == [] and self.exits == []
+
+
+class TestTheOrchestratorForwardsBeforeItPrints:
+    def test_a_blocked_status_does_not_hold_back_the_signal_to_the_sites(self, tmp_path) -> None:
+        marker = tmp_path / "site_got_quit.txt"
+        script = (
+            "import os, signal, time;"
+            "signal.signal(signal.SIGQUIT, "
+            f"lambda *a: (open({str(marker)!r}, 'w').write('x'), os._exit(0)));"
+            "print('up', flush=True); time.sleep(60)"
+        )
+        gate = threading.Event()
+
+        def blocked(text: str) -> None:
+            gate.wait()
+
+        seen: list[float] = []
+        started = time.monotonic()
+
+        def watch() -> None:
+            while not marker.exists() and time.monotonic() - started < 15:
+                time.sleep(0.05)
+            seen.append(time.monotonic() - started)
+            gate.set()
+
+        threading.Thread(target=watch, daemon=True).start()
+        threading.Timer(1.5, os.kill, args=(os.getpid(), signal.SIGQUIT)).start()
+        runner = SiteRunner(
+            [ResolvedSite(site_index=0)], {0: UUT(serial="A")}, child_grace_seconds=3
+        )
+        with pytest.raises(KeyboardInterrupt):
+            runner.run([sys.executable, "-c", script], on_status=blocked)
+        assert seen and seen[0] < 10, "the site was not told while the status print was blocked"
 
 
 @pytest.mark.skipif(shutil.which("uv") is None, reason="uv is not installed")

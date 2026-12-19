@@ -29,6 +29,7 @@ class BufferedIPCWriter:
 
     __slots__ = (
         "_buffer",
+        "_closed",
         "_flush_interval",
         "_flush_threshold",
         "_lock",
@@ -55,6 +56,7 @@ class BufferedIPCWriter:
         self._row_count: int = 0
         self._lock = threading.Lock()
         self._timer: threading.Timer | None = None
+        self._closed = False
 
     @property
     def path(self) -> Path:
@@ -75,6 +77,9 @@ class BufferedIPCWriter:
             return list(self._buffer)
 
     def _ensure_writer(self) -> ipc.RecordBatchStreamWriter:
+        if self._closed:
+            # Opening the file again with "wb" would empty everything written so far.
+            raise ValueError(f"the writer for {self._path} is closed")
         if self._writer is None:
             p = self.path  # Use property — subclasses may override (e.g. segments)
             p.parent.mkdir(parents=True, exist_ok=True)
@@ -100,8 +105,13 @@ class BufferedIPCWriter:
             self._flush_unlocked()
 
     def append(self, row: dict[str, object]) -> pa.RecordBatch | None:
-        """Buffer a row. Returns the flushed batch if threshold was hit."""
+        """Buffer a row. Returns the flushed batch if threshold was hit.
+
+        A closed writer takes nothing: its file is complete.
+        """
         with self._lock:
+            if self._closed:
+                return None
             self._buffer.append(row)
             if len(self._buffer) >= self._flush_threshold:
                 self._cancel_timer()
@@ -140,6 +150,8 @@ class BufferedIPCWriter:
         normal flush so segment rotation / push hooks still run.
         """
         with self._lock:
+            if self._closed:
+                return batch
             self._cancel_timer()
             self._flush_unlocked()
             writer = self._ensure_writer()
@@ -156,6 +168,7 @@ class BufferedIPCWriter:
         with self._lock:
             self._cancel_timer()
             self._flush_unlocked()
+            self._closed = True
         if self._writer is not None:
             try:
                 self._writer.close()
