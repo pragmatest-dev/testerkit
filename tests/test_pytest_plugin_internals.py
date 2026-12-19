@@ -15,8 +15,11 @@ from testerkit.pytest_plugin.pytest_internals import (
     fixture_is_defined,
     fixture_requesters,
     fixture_wanted,
+    forget_failed_attempt,
+    is_set_up,
     needs_teardown_for,
     skip_marks_apply,
+    take_stop_request,
     teardown_to,
 )
 
@@ -233,3 +236,35 @@ def test_teardown_to_tears_down_what_the_next_item_is_not_under(pytester: pytest
     teardown_to(session, None)
     assert not session._setupstate.stack  # type: ignore[attr-defined]
     assert not needs_teardown_for(session, None)
+
+
+def test_take_stop_request_takes_the_flags_off_the_session(pytester: pytest.Pytester) -> None:
+    pytester.makeini(INI)
+    (item,) = pytester.getitems("def test_a(): pass\n")
+    session = item.session
+    assert take_stop_request(session) is None
+    session.shouldstop = "enough"
+    assert take_stop_request(session) == ("stop", "enough")
+    assert not session.shouldstop
+    session.shouldfail = "1 failure"
+    assert take_stop_request(session) == ("fail", "1 failure")
+    assert not session.shouldfail
+
+
+def test_is_set_up_follows_pytests_setup_state(pytester: pytest.Pytester) -> None:
+    pytester.makeini(INI)
+    (item,) = pytester.getitems("def test_a(): pass\n")
+    session = item.session
+    assert not is_set_up(item)
+    session._setupstate.setup(item)  # type: ignore[attr-defined]
+    assert is_set_up(item)
+    session._setupstate.teardown_exact(None)  # type: ignore[attr-defined]
+    assert not is_set_up(item)
+
+
+def test_forget_failed_attempt_clears_rerunfailures_record(pytester: pytest.Pytester) -> None:
+    pytester.makeini(INI)
+    (item,) = pytester.getitems("def test_a(): pass\n")
+    item._test_failed_statuses = {"call": True}  # type: ignore[attr-defined]
+    forget_failed_attempt(item)
+    assert item._test_failed_statuses == {}  # type: ignore[attr-defined]

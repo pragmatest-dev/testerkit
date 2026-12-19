@@ -96,8 +96,8 @@ does something and is not meant to judge; same keys as `test:` except `limits:`)
 `setup:` runs before `steps:` and `cleanup:` after it, and a step name is unique across the
 three. Every cleanup step is attempted, after a failure, `on_fail: stop`, `-x` or an operator
 stop too; a failed setup step skips the rest of setup and `steps:`; `on_fail: stop` and
-`requires:` on a cleanup step are load errors; a second stop skips the rest of cleanup (the
-run is ABORTED). For one test or class, a `yield` fixture is the tool, not these lists.
+`requires:` on a cleanup step are load errors; Ctrl-C and SIGTERM never skip
+cleanup, however often they come. For one test or class, a `yield` fixture is the tool, not these lists.
 `requires: [step, ...]` skips a step whose prerequisite did not pass (only PASSED or
 DONE counts as passed); `on_fail: stop` (step or top of file) ends the run after that
 step fails; `{output: prompt_step}` in `params:` hands an operator's answer to a test.

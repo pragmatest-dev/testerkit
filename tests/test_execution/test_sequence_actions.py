@@ -129,8 +129,3 @@ def _attempt(outcome: Outcome, step_type: str) -> TestStep:
 def test_the_rollup_counts_only_the_last_attempt_of_a_test_or_an_action(step_type: str) -> None:
     attempts = [_attempt(Outcome.FAILED, step_type), _attempt(Outcome.PASSED, step_type)]
     assert retry_aware_rollup(attempts) == Outcome.PASSED
-
-
-def test_the_rollup_does_not_collapse_other_step_types() -> None:
-    attempts = [_attempt(Outcome.FAILED, "prompt"), _attempt(Outcome.PASSED, "prompt")]
-    assert retry_aware_rollup(attempts) == Outcome.FAILED

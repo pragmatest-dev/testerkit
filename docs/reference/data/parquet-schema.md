@@ -400,7 +400,7 @@ Where the run ended with no stated message, the text is `not started: the run en
 | `failed` | One or more limits exceeded |
 | `skipped` | Test was skipped (`pytest.skip`, marker, or session-level skip) |
 | `errored` | Test errored before pass/fail could be decided |
-| `terminated` | Operator stopped the run and cleanup ran (keyboard interrupt, signal) |
+| `terminated` | Someone stopped the run (keyboard interrupt, signal, operator Stop) and cleanup was attempted; it does not say cleanup worked |
 | `aborted` | Run stopped without cleanup, so the rig may not be in a safe state |
 | `done` | Value recorded, no judgment made (a `measure` call with no limit). Also a container outcome |
 

@@ -11,7 +11,7 @@ Outcomes are ordered by severity. When a parent has multiple children, the paren
 | Severity | Value | One-liner |
 |---:|---|---|
 | 7 | `ABORTED` | Process died before cleanup; rig state is unknown. |
-| 6 | `TERMINATED` | Operator stopped the run; cleanup ran; rig is safe. |
+| 6 | `TERMINATED` | Someone stopped the run; cleanup was attempted. It says nothing about whether cleanup worked. |
 | 5 | `ERRORED` | Code blew up (not an assertion). |
 | 4 | `FAILED` | A verdict ran and was violated. |
 | 3 | `PASSED` | A verdict ran and was satisfied. |
@@ -204,11 +204,11 @@ Exceptions do not produce ERRORED measurements — they produce a step-level ERR
 
 - **Run-level**: rolls up from any ERRORED step or measurement.
 
-### `TERMINATED` — operator stopped cleanly
+### `TERMINATED` — someone stopped the run
 
-The operator stopped the run (Ctrl-C or SIGTERM), or pressed Stop or Cancel on an operator prompt, or let a prompt's `timeout_seconds` run out. At a prompt, the step that asked is TERMINATED, its teardown runs, and nothing else starts. Cleanup ran to completion — fixture teardowns finished, instruments went to a safe state, and results were saved.
+The operator stopped the run (Ctrl-C or SIGTERM), or pressed Stop or Cancel on an operator prompt, or let a prompt's `timeout_seconds` run out. At a prompt, the step that asked is TERMINATED, its teardown runs, and nothing else starts. Cleanup was attempted: fixture teardowns ran and results were saved. A teardown that raised does not change the outcome.
 
-In a sequence with a `cleanup:` list, every cleanup step ran (a first stop that arrives during cleanup lets it finish). The rig **is** in a known state. The run was stopped on purpose, with cleanup. Downstream tooling and operator runbooks can read TERMINATED as "intentional stop; rig safe."
+In a sequence with a `cleanup:` list, every cleanup step was attempted (a first stop that arrives during cleanup lets it finish). TERMINATED records that a person ended the run; it does not say the rig is safe. A cleanup step that errored or failed does not change it: TERMINATED outranks ERRORED and FAILED, so the run stays TERMINATED, the run's message names each cleanup step that broke after the reason for the stop (`KeyboardInterrupt; cleanup step 'power_off' errored`), and the end of the run prints them. Read whether cleanup worked from the cleanup steps' own outcomes, not from the run's. A run nobody stopped whose cleanup breaks is ERRORED, with the same message and printout.
 
 ### `ABORTED` — process died before cleanup
 
@@ -219,7 +219,7 @@ The runs daemon was asked to write a run that never saw a `RunEnded` event. The 
 
 The rig state is **unknown**. When a run is killed before it finalizes, TesterKit records the unfinished run as ABORTED automatically — so a process that dies mid-run is never silently lost. A non-pytest runner can also mark a run ABORTED through the results API; see the [client reference](../../reference/runtime/client.md).
 
-A **second stop** also ends a run ABORTED: a second Ctrl-C or SIGTERM while the first stop is still running a sequence's `cleanup:` skips the cleanup steps that are left, so the rig may not be safe. A second stop that arrives after the last cleanup step has finished skips nothing and leaves the run TERMINATED.
+Ctrl-C and SIGTERM never skip a sequence's `cleanup:`, however often they come: each further one prints which cleanup step is running. A run whose cleanup was cut short is ABORTED, because the rig may not be safe.
 
 ABORTED on a parquet row means the run never closed cleanly — downstream tooling and operator runbooks should treat the rig as "physically inspect required."
 

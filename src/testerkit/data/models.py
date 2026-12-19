@@ -66,8 +66,10 @@ class Outcome(StrEnum):
       measurements that explicitly aren't being judged. Test engineers
       reject ``PASSED`` for un-judged actions ("don't call my setup a
       pass") — this is the answer.
-    * ``TERMINATED`` — operator stopped the run and cleanup ran (safe
-      states reached, fixtures torn down, parquet finalized). The
+    * ``TERMINATED`` — someone stopped the run and cleanup was
+      attempted (fixtures torn down, parquet finalized); it does not say
+      cleanup worked: a cleanup step that broke is named in the run's
+      message, and the run stays ``TERMINATED``. The
       "expected, mid-flight, but graceful" stop. TestStand calls this
       Terminated; we follow that convention so test engineers
       crossing over from TestStand/WATS recognize the semantics.
@@ -144,9 +146,9 @@ def escalate_outcome(
 
     * ``ABORTED`` preempts everything — when cleanup didn't run, the
       operator needs to know the rig isn't in a known state.
-    * ``TERMINATED`` beats ``ERRORED`` — operator-initiated stop with
-      cleanup is "louder" than a test-code blow-up because the run
-      didn't complete normally.
+    * ``TERMINATED`` beats ``ERRORED`` — a person ending the run is "louder"
+      than a test-code blow-up, and a broken cleanup must not hide that
+      the run did not end because of it.
     * ``ERRORED`` beats ``FAILED`` — an unexpected blow-up is worse than
       a judged-bad value.
     * ``PASSED`` beats ``DONE`` — an actual verdict outranks a recorded-

@@ -9,8 +9,9 @@ taken off the session and the exception is caught around the item; pytest's own 
 on, every item that is not a cleanup step of a sequence that had started is passed over, and when
 the loop is done the run ends the way it would have ended: the same flag or exception is put back.
 
-A cleanup step runs whatever happened before it. Only a second stop skips what is left of the
-cleanup, and the run is then ABORTED: the rig may not be in a known state.
+A cleanup step runs whatever happened before it. Ctrl-C and SIGTERM never skip it, however
+often they come; ending the run early is a separate action (:meth:`SequenceCleanup.end_early`),
+and the run is then ABORTED: the rig may not be in a known state.
 """
 
 from __future__ import annotations
@@ -119,12 +120,14 @@ class SequenceCleanup:
         self._previous: pytest.Item | None = None
         self._in_teardown = False
         self._setup_reported = False
-        # Signals: how many of each came, whether one may interrupt the code running now, and
-        # whether one arrived while it could not.
-        self._signals: dict[int, int] = {}
+        # Whether a stop may interrupt the code running now, and whether one arrived while it
+        # could not.
         self._interruptible = False
         self._pending = False
         self._give_up = False
+        # The cleanup steps that errored or failed, by name.
+        self._broken: dict[str, str] = {}
+        self._config: pytest.Config | None = None
 
     # --- which steps run ---
 
@@ -178,23 +181,43 @@ class SequenceCleanup:
         )
 
     def _on_signal(self, signum: int, _frame: Any) -> None:
-        # Counted per signal: a Ctrl-C in a terminal reaches a site twice, as SIGINT and as the
-        # SIGTERM its orchestrator forwards. That is one stop, not a second one.
-        self._signals[signum] = self._signals.get(signum, 0) + 1
+        """Ctrl-C and SIGTERM stop the run and never skip cleanup, however often they come."""
         scope = get_current_run_scope()
-        if self._signals[signum] > 1:
-            self._give_up = True
-            if scope is not None and self._cleanup_unfinished():
-                scope.record_external_outcome(Outcome.ABORTED)
-            raise KeyboardInterrupt
         if self._interruptible:
             self._interruptible = False
             raise KeyboardInterrupt
         self._pending = True
+        self._say_stop_received()
         # The run may close in the teardown running now, so it learns of the stop here.
         if scope is not None:
             scope.record_external_outcome(Outcome.TERMINATED)
             scope.record_run_message("KeyboardInterrupt")
+
+    def end_early(self) -> None:
+        """Skip the cleanup steps that are left and end the run now, ABORTED if any was
+        skipped. The one place a run ends before its cleanup has finished."""
+        self._give_up = True
+        scope = get_current_run_scope()
+        if scope is not None and self._cleanup_unfinished():
+            scope.record_external_outcome(Outcome.ABORTED)
+        raise KeyboardInterrupt
+
+    def _say_stop_received(self) -> None:
+        """Say, at every stop received while code that cannot be interrupted runs, what the
+        run is doing."""
+        reporter = (
+            self._config.pluginmanager.get_plugin("terminalreporter") if self._config else None
+        )
+        if reporter is None:
+            return
+        running = self._previous
+        in_cleanup = running is not None and any(x.section == "cleanup" for x in levels_of(running))
+        if in_cleanup and running is not None:
+            name = getattr(running, "originalname", None) or running.name
+            what = f"cleanup is finishing; now running step {name!r}. Stopping does not skip it"
+        else:
+            what = "the cleanup steps run once this step ends"
+        reporter.write_line(f"Stop received: {what}.", yellow=True)
 
     @contextmanager
     def _may_interrupt(self, item: pytest.Item) -> Iterator[None]:
@@ -274,6 +297,7 @@ class SequenceCleanup:
     @pytest.hookimpl(wrapper=True, tryfirst=True)
     def pytest_runtestloop(self, session: pytest.Session) -> Any:
         self._items = list(session.items)
+        self._config = session.config
         self.active = any(x.section != "steps" for i in self._items for x in levels_of(i))
         # The orchestrator of several sites runs no step itself; each site's process does this.
         if (
@@ -344,6 +368,16 @@ class SequenceCleanup:
             return (yield)
 
     @contextmanager
+    def reserving(self) -> Iterator[None]:
+        """Around a step's wait for its instruments, which comes before the step starts: a stop
+        in it leaves the sequences of the step as they were before the step."""
+        try:
+            yield
+        except KeyboardInterrupt:
+            self._started = set(self._started_before_item)
+            raise
+
+    @contextmanager
     def body(self, item: pytest.Item) -> Iterator[None]:
         """Around the step's own code: the recording before and after it is not interrupted."""
         if not self.active:
@@ -375,12 +409,45 @@ class SequenceCleanup:
     # pytest reads the session's flags between an item's call and its teardown (and tears
     # everything down when one is set), so they are taken off as soon as a phase is reported.
     @pytest.hookimpl(wrapper=True, tryfirst=True)
-    def pytest_runtest_makereport(self, item: pytest.Item) -> Any:
+    def pytest_runtest_makereport(self, item: pytest.Item, call: pytest.CallInfo[Any]) -> Any:
         report = yield
         self._setup_reported = True
         if self.active:
             self._take_flags(item.session)
+            self._note_broken_cleanup(item, call)
         return report
+
+    def _note_broken_cleanup(self, item: pytest.Item, call: pytest.CallInfo[Any]) -> None:
+        """A cleanup step that errored or failed is named in the run's message, after the
+        reason a stop gave: whether cleanup worked is not what the run's outcome says."""
+        if call.excinfo is None or not any(x.section == "cleanup" for x in levels_of(item)):
+            return
+        if issubclass(call.excinfo.type, pytest.skip.Exception | KeyboardInterrupt):
+            return
+        name = getattr(item, "originalname", None) or item.name
+        what = (
+            "failed"
+            if call.when == "call" and issubclass(call.excinfo.type, AssertionError)
+            else "errored"
+        )
+        if self._broken.get(name) == "errored":
+            return
+        self._broken[name] = what
+        scope = get_current_run_scope()
+        if scope is not None:
+            scope.add_to_run_message(f"cleanup step {name!r} {what}")
+
+    def pytest_terminal_summary(self, terminalreporter: Any) -> None:
+        """Say plainly at the end of the run which cleanup steps broke."""
+        if not self._broken:
+            return
+        terminalreporter.write_sep("=", "cleanup did not finish cleanly", red=True, bold=True)
+        for name, what in self._broken.items():
+            terminalreporter.write_line(f"cleanup step {name!r} {what}", red=True)
+        terminalreporter.write_line(
+            "The rig may not be in a safe state: check what these steps were to switch off.",
+            red=True,
+        )
 
     @pytest.hookimpl(wrapper=True, tryfirst=True)
     def pytest_runtest_logreport(self) -> Any:

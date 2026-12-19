@@ -600,6 +600,11 @@ class RunScope:
         if message and self._run_message is None:
             self._run_message = message
 
+    def add_to_run_message(self, message: str) -> None:
+        """Add *message* after the reason the run ended abnormally, if there is one (a stop
+        keeps its own reason first); it is the run's message when there is none."""
+        self._run_message = f"{self._run_message}; {message}" if self._run_message else message
+
     def record_run_input(
         self,
         name: str,

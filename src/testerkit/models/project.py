@@ -54,7 +54,7 @@ def _check_step_fields(data: Any, step: str) -> None:
     """A ``steps:`` entry never names, retargets or adds a step."""
     if not isinstance(data, dict):
         return
-    for key in ("name", "test", "sequence"):
+    for key in ("name", "test", "action", "sequence"):
         if key in data:
             raise ConfigError(
                 field=f"steps.{step}.{key}",

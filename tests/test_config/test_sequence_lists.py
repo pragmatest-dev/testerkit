@@ -160,6 +160,10 @@ class TestProfileOverrides:
     def test_a_profile_overrides_a_setup_and_a_cleanup_step_by_name(self) -> None:
         self._check(on={"params": {"v": 1}}, off={"skip": True}, go={"params": {"v": 2}})
 
+    def test_action_on_a_profile_entry_is_refused_like_test(self) -> None:
+        with pytest.raises(ValidationError, match="cannot change a step's `action:`"):
+            self._check(go={"action": T})
+
     def test_on_fail_stop_on_a_cleanup_entry_is_refused(self) -> None:
         with pytest.raises(ConfigError, match="cannot say `on_fail: stop`"):
             self._check(off={"on_fail": "stop"})

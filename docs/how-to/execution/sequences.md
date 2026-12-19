@@ -477,10 +477,14 @@ Setup and cleanup steps are recorded like any step, with an outcome, and count i
 - **A failed setup step** skips the setup steps after it and every step in `steps:`. They are recorded as SKIPPED with the reason, and `cleanup:` still runs.
 - **A failing cleanup step** does not stop the next one. Its outcome counts: a cleanup step that breaks makes the run ERRORED.
 - **Every way a run stops** runs `cleanup:` first: `on_fail: stop`, `pytest -x` and `--maxfail`, an operator Stop at a prompt, Ctrl-C and SIGTERM. The steps in `steps:` that had not started are recorded as not started. The run's outcome is TERMINATED after an operator stop or signal, and the steps' own outcomes otherwise.
-- **A second stop** (the same Ctrl-C or SIGTERM again) skips the cleanup steps that are left, and the run is ABORTED. A first stop that comes while `cleanup:` is already running lets it finish. A Ctrl-C followed by a SIGTERM is one stop, because a terminal Ctrl-C reaches a multi-site run as both.
+- **A run that pytest abandons or the system kills** runs no cleanup: an exception raised by a plugin or `conftest.py` hook ends the run with an internal error, and a killed process cannot run anything.
+- **Ctrl-C and SIGTERM never skip `cleanup:`**, however often they come. One that arrives while `cleanup:` runs does not interrupt the step that is running; it prints which step is running. A run whose cleanup was cut short is ABORTED.
 - **A stop at a prompt in `cleanup:`** ends that prompt; the next cleanup step runs.
+- **A cleanup step that breaks** is named in the run's message (`KeyboardInterrupt; cleanup step 'power_off' errored`) and printed at the end of the run, also for a run nobody stopped. A stopped run stays TERMINATED even then, so read whether cleanup worked from the cleanup steps' own outcomes.
 - **A stop before the first step starts** (for instance while the instruments connect) runs no cleanup: nothing has been set up.
 - **Every instrument the run uses, cleanup included, is connected before the first step and stays connected until `cleanup:` ends**, so a cleanup step can switch an output off after a failure.
+
+`skip:` works on a setup or a cleanup step as on any step, from the file or from a profile. A skipped setup step is not a failure: the steps after it run.
 
 A cleanup step has no key that ties it to a setup step: it runs even when the setup step that matches it never ran. To run steps only together, put the pair in a sequence of its own and call it ([Call another sequence](#call-another-sequence)).
 

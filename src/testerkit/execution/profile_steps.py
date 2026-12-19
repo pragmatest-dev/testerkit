@@ -156,7 +156,7 @@ def skip_choices(
     def visit(
         owner: SequenceConfig, owner_file: Path, prefix: str, inherited: SkipChoice | None
     ) -> None:
-        for step in owner.steps:
+        for step in owner.all_steps:
             path = f"{prefix}{step.name}"
             own = step_skip(path, step, owner.id, profile, name)
             effective = inherited if inherited is not None else own
@@ -313,7 +313,7 @@ def skip_effects(
     ) -> list[str]:
         applied = apply_profile_steps(owner, profile, prefix, name) if profile else owner
         beneath: list[str] = []
-        for original, step in zip(owner.steps, applied.steps, strict=True):
+        for original, step in zip(owner.all_steps, applied.all_steps, strict=True):
             path = f"{prefix}{step.name}"
             if path in dead:
                 own = step_skip(path, original, owner.id, profile, name)

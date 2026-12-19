@@ -21,7 +21,7 @@ import textwrap
 import warnings
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping
-from contextlib import AbstractContextManager, contextmanager
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from contextvars import Token
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
@@ -317,8 +317,8 @@ def _install_termination_handler() -> None:
        Python eval-loop tick.
     2. Pytest's runner catches it and fires our
        :func:`pytest_keyboard_interrupt` hook → step + run stamped
-       ``TERMINATED`` (cleanup-ran semantic).
-    3. Fixture teardowns run (instruments → safe state, channel /
+       ``TERMINATED`` (cleanup-attempted semantic).
+    3. Fixture teardowns run (instruments disconnect, channel /
        event store close, parquet finalize).
     4. Process exits cleanly.
 
@@ -2300,22 +2300,8 @@ def _reserve_before_setup(item: pytest.Item) -> None:
     step_idx, _vec_idx, _inputs = _step_vector_for_item(item)
     step_retry = getattr(item, "execution_count", 1) - 1
     try:
-        class_take = _pending_class_take(logger_inst, item)
-        if class_take:
-            item.stash[_CLASS_HOLD] = pool.reserve_all(
-                class_take.roles,
-                class_take.switches,
-                class_take.channels,
-                step_retry=step_retry,
-            )
-        if take:
-            item.stash[_ITEM_HOLD] = pool.reserve_all(
-                take.roles,
-                take.switches,
-                take.channels,
-                step_index=step_idx,
-                step_retry=step_retry,
-            )
+        with _before_the_step(item):
+            _reserve_all(pool, item, take, logger_inst, step_idx, step_retry)
     except Exception as exc:
         failure = ReservationError(f"resource unavailable: {exc or type(exc).__name__}")
         failure.__cause__ = exc
@@ -2324,6 +2310,40 @@ def _reserve_before_setup(item: pytest.Item) -> None:
         _keep_fixtures(item, lambda name: name == RESERVATION_FAILED_FIXTURE)
         return
     guard_role_requests(item, pool)
+
+
+def _before_the_step(item: pytest.Item) -> AbstractContextManager[None]:
+    """A stop while the step waits for its instruments comes before the step started: the
+    sequences around it run no cleanup for it."""
+    cleanup = item.config.pluginmanager.get_plugin(CLEANUP_PLUGIN)
+    return cleanup.reserving() if cleanup is not None else nullcontext()
+
+
+def _reserve_all(
+    pool: Any,
+    item: pytest.Item,
+    take: Any,
+    logger_inst: Any,
+    step_idx: int | None,
+    step_retry: int,
+) -> None:
+    """Take the reservations of the item and, when its class is about to open, of the class."""
+    class_take = _pending_class_take(logger_inst, item)
+    if class_take:
+        item.stash[_CLASS_HOLD] = pool.reserve_all(
+            class_take.roles,
+            class_take.switches,
+            class_take.channels,
+            step_retry=step_retry,
+        )
+    if take:
+        item.stash[_ITEM_HOLD] = pool.reserve_all(
+            take.roles,
+            take.switches,
+            take.channels,
+            step_index=step_idx,
+            step_retry=step_retry,
+        )
 
 
 def _release_after_teardown(item: pytest.Item) -> None:
@@ -2885,7 +2905,11 @@ def warn_action_once(config: pytest.Config, key: str, text: str) -> None:
     warned = config.stash.setdefault(_ACTION_WARNED, set())
     if key not in warned:
         warned.add(key)
-        warnings.warn(text, ConfigWarning, stacklevel=1)
+        # A warning raised as an error (-W error) here would fail pytest's report of a step
+        # that is already recorded: it is only shown.
+        with warnings.catch_warnings():
+            warnings.simplefilter("always")
+            warnings.warn(text, ConfigWarning, stacklevel=1)
 
 
 def _warn_if_action_judged(item: pytest.Item, logger_inst: Any) -> None:
@@ -4122,6 +4146,8 @@ class SequenceFile(pytest.File):
                 )
                 item.stash[STEP_LEVELS] = planned.levels
                 position += 1
+                # Every step as collected, before a plugin such as --lf filters them away.
+                config.stash.setdefault(_ALL_STEP_ITEMS, []).append(item)
                 yield item
 
     def _resolve_test(
@@ -4203,7 +4229,10 @@ class SequenceFile(pytest.File):
             call.name,
             path,
             callee.id,
-            stops=(call.on_fail or _profile_on_fail() or sequence.on_fail or "continue") == "stop",
+            stops=_on_fail_of(
+                levels, call.on_fail or _profile_on_fail() or sequence.on_fail or "continue"
+            )
+            == "stop",
             sweeps=sweep_definitions(call.sweeps, {**sequence.params, **values}),
             params={name: effective.params[name] for name in call.params},
         )
@@ -4589,6 +4618,9 @@ def pytest_collect_file(file_path: Path, parent: pytest.Collector) -> SequenceFi
     return None
 
 
+_ALL_STEP_ITEMS: pytest.StashKey[list[pytest.Item]] = pytest.StashKey()
+
+
 class _SequenceNarrowing:
     """Keeps steps that were narrowed away in the plan (Y137, Y138, Y149).
 
@@ -4605,11 +4637,25 @@ class _SequenceNarrowing:
     def pytest_deselected(self, items: list[pytest.Item]) -> None:
         self._deselected.extend(i for i in items if isinstance(i, SequenceStepItem))
 
-    @pytest.hookimpl(trylast=True)
-    def pytest_collection_modifyitems(
-        self, config: pytest.Config, items: list[pytest.Item]
-    ) -> None:
-        # Steps a test path narrowed away are collected as skipped steps; they leave the run.
+    @pytest.hookimpl(wrapper=True, tryfirst=True)
+    def pytest_collection_modifyitems(self, config: pytest.Config, items: list[pytest.Item]) -> Any:
+        # After every other plugin: --lf and --ff narrow and reorder the items in a wrapper
+        # of their own, which runs after the plain implementations.
+        result = yield
+        self._narrow(config, items)
+        return result
+
+    def _narrow(self, config: pytest.Config, items: list[pytest.Item]) -> None:
+        # A plugin that reorders items (--ff) leaves the file's order; a plugin that filters
+        # them without a deselection (--lf) leaves steps out: they are narrowed away.
+        if items and all(isinstance(i, SequenceStepItem) for i in items):
+            items.sort(key=lambda i: i.stash[_STEP_POSITION])
+        present = {id(i) for i in items} | {id(i) for i in self._deselected}
+        self._deselected.extend(
+            i
+            for i in config.stash.get(_ALL_STEP_ITEMS, [])
+            if isinstance(i, SequenceStepItem) and id(i) not in present
+        )
         by_path = [i for i in items if isinstance(i, SequenceStepItem) and _SKIP_REASON in i.stash]
         if not self._deselected and not by_path:
             return
