@@ -67,7 +67,7 @@ To list steps: `WHERE record_type = 'step'`. To list vectors: `WHERE record_type
 | `step_started_at` | timestamp[us, UTC] | Step start (NULL for unrun planned steps) |
 | `step_ended_at` | timestamp[us, UTC] | Step end |
 | `step_target` | string | What the step runs. For a `test` step, the pytest node id (`tests/test_power.py::TestPower::test_efficiency`); for a `sequence` group row, the test class's node id, the id of the sequence a call step calls, or, for a sequence whose own `sweeps` loop its steps, that sequence file's node id. A step in a YAML sequence carries its `test:` value; a `prompt` step carries the prompt message. A swept step's row and its vector rows carry the target without the `[variant]` id (`...::test_efficiency`, not `...::test_efficiency[3.3]`). |
-| `step_type` | string | `test` for a test function; `prompt` for a prompt step; `sequence` for a group row (a test class or a call) |
+| `step_type` | string | `test` for a test function; `action` for an `action:` step; `prompt` for a prompt step; `sequence` for a group row (a test class or a call) |
 | `step_markers` | string | Names of the markers on the test, sorted and comma-joined; includes class- and module-level markers; `NULL` when there are none and always `NULL` on `sequence` group rows |
 | `step_retry` | int64 | 0-based step retry counter (0 = first execution); a step retry makes a new step row |
 | `vector_index` | int64 | Position in the loop; **NULL on run and step rows**, 0..N on vector rows. For a class-level sweep combined with a method-level sweep it counts across the whole expansion; in a `vectors` fixture loop it restarts for each outer iteration |

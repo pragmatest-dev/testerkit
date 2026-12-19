@@ -272,7 +272,7 @@ See [tutorial/06-specifications.md](../tutorial/06-specifications.md) for the wo
 
 ## Sequence — `sequences/<id>.yaml`
 
-An ordered list of steps, plus defaults for every step. A step is a test with its own limits, params and sweeps, a prompt that asks the operator, or a call of another sequence. The file name is the id; an `id:` key is a load error. The top level and each kind of step (`test:`, `prompt:`, `sequence:`) are validated separately; all reject unknown keys. For writing and running one, see [How-to → Sequences](../how-to/execution/sequences.md); for how the layers combine, see [Concepts → Sequences](../concepts/execution/sequences.md).
+Three ordered lists of steps (`setup:`, `steps:` and `cleanup:`), plus defaults for every step. A step is a test with its own limits, params and sweeps, an action (code that does something and is not meant to judge), a prompt that asks the operator, or a call of another sequence. The file name is the id; an `id:` key is a load error. The top level and each kind of step (`test:`, `action:`, `prompt:`, `sequence:`) are validated separately; all reject unknown keys. For writing and running one, see [How-to → Sequences](../how-to/execution/sequences.md); for how the layers combine, see [Concepts → Sequences](../concepts/execution/sequences.md).
 
 ```yaml
 # sequences/buck.yaml
@@ -292,6 +292,10 @@ limits:                               # dict[measurement_name, limit | null]
 retry: {max_retries: 1, delay: 0.5}   # retry settings
 prompts: {}                           # dict[name, PromptConfig | null]
 mocks: []                             # list of mock entries
+
+setup:                                # optional; runs before steps:
+  - name: power_on
+    action: tests/test_bench.py::power_on   # an action: code that does something, no limits:
 
 steps:
   - name: connect_uut
@@ -320,9 +324,13 @@ steps:
     roles: {psu: psu_aux}                 # this step's `psu` is the station's `psu_aux`
     requires: [connect_uut]               # skipped unless connect_uut passed
     on_fail: stop                         # nothing after this step starts if it fails
+
+cleanup:                              # optional; every step runs, whatever happened before
+  - name: power_off
+    action: tests/test_bench.py::power_off
 ```
 
-The other two kinds of step, in one file:
+The other kinds of step, in one file:
 
 ```yaml
 # sequences/buck.yaml
@@ -355,7 +363,11 @@ Top-level keys of a sequence file:
 | `auto_answers` | Stand-in answers for CI, a default for every test step and prompt step; a step's own value wins. A call step cannot set it, and the calling sequence's `auto_answers` do not reach inside the called sequence. A key is a prompt step's name or the name of a prompt a test step asks; a key that names neither is a load error. |
 | `on_fail` | `continue` (default) or `stop`; the default for every step inside it. A step's own value wins. |
 | `marks` | pytest marks for every step; see [Other pytest marks](#other-pytest-marks). |
+| `setup` | Steps that run before `steps:`. A failed setup step skips the setup steps after it and every step in `steps:`; `cleanup:` still runs. |
 | `steps` | The ordered list of steps. |
+| `cleanup` | Steps that run after `steps:`. Every cleanup step is attempted, whatever the others did and in every way a run ends (a first stop included). `on_fail: stop`, `requires:` and `{output: ...}` on a cleanup step are load errors. |
+
+A step name is unique across `setup`, `steps` and `cleanup`. A call, a sweep, `-k` and a profile's `steps:` treat the three lists as one ordered list; a step in `steps:` may `requires:` a setup step, and none may require a cleanup step. See [How-to → Set up and clean up](../how-to/execution/sequences.md#set-up-and-clean-up).
 
 Keys of a test step (a step with `test:`):
 
@@ -378,6 +390,8 @@ Keys of a test step (a step with `test:`):
 | `connections` | A list of fixture-connection names, or a mapping of instrument to channels. |
 | `roles` | `{role_the_test_uses: station_role}`. The target must be a role of the active station. |
 | `marks` | pytest marks for the step; see [Other pytest marks](#other-pytest-marks). |
+
+Keys of an action step (a step with `action:`): the same as a test step, with `action` in place of `test` and no `limits`. `limits:` on an action is a load error; the action inherits the sequence's `limits`. It records `step_type` `action`. See [How-to → `action:`](../how-to/execution/sequences.md#action-is-a-step-that-does-not-judge).
 
 Keys of a prompt step (a step with `prompt:`):
 

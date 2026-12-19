@@ -50,16 +50,17 @@ def test_idle_current(verify, psu):
     verify("i_idle", psu.measure_current())
 ```
 
-A step has a `name` and exactly one of `test`, `prompt` or `sequence`, which say what it does:
+A step has a `name` and exactly one of `test`, `action`, `prompt` or `sequence`, which say what it does:
 
 | Key | Meaning |
 |---|---|
 | `name` | The step's name: letters, digits and underscores, starting with a letter or underscore. Unique within the sequence. It is the step's name in the run data and in `-k`. |
 | `test` | A test step. The test it runs: `path/to/file.py::function` or `path/to/file.py::TestClass::method` for a test file in your project, or `package.module::function` for a test in an installed package. |
+| `action` | An action step: it takes a function the way `test:` does but is not meant to judge. See [`action:`](#action-is-a-step-that-does-not-judge). |
 | `prompt` | A prompt step: it asks the operator. It also takes `level: run` (the answer lands on the run record) and `auto_answer:` (the stand-in for CI). See [Operator prompts](operator-prompts.md#ask-in-a-sequence-prompt-steps). |
 | `sequence` | A call step: it runs another sequence file as a group. See [Call another sequence](#call-another-sequence). |
 
-A step with none of `test`, `prompt` and `sequence`, or with more than one, is a load error that names the step.
+A step with none of `test`, `action`, `prompt` and `sequence`, or with more than one, is a load error that names the step.
 
 Two steps can name the same `test:` under different `name:` values, for example one per rail of a board. Each records as its own step.
 
@@ -455,6 +456,66 @@ The call step can pass values in and loop the called sequence:
 
 A test step takes an earlier prompt step's answer as a param with `{output: step_name}`, as a whole value of its `params:`; it implies `requires:` on that step, so the step is skipped when the prompt did not answer. See [Hand an answer to a test](operator-prompts.md#hand-an-answer-to-a-test).
 
+## Set up and clean up
+
+A sequence has three lists of steps: `setup:` runs first, `steps:` next, `cleanup:` last. Each holds steps of any kind (`test:`, `action:`, `sequence:`, `prompt:`), and a step name is unique across the three.
+
+```yaml
+# sequences/buck.yaml
+setup:
+  - {name: power_on, action: tests/test_bench.py::power_on}
+
+steps:
+  - {name: rail, test: tests/test_rail.py::test_rail}
+
+cleanup:
+  - {name: power_off, action: tests/test_bench.py::power_off}
+```
+
+Setup and cleanup steps are recorded like any step, with an outcome, and count in the run's outcome. One rule covers `cleanup:`: **every cleanup step is attempted, whatever the others did and whether or not its setup step ran.**
+
+- **A failed setup step** skips the setup steps after it and every step in `steps:`. They are recorded as SKIPPED with the reason, and `cleanup:` still runs.
+- **A failing cleanup step** does not stop the next one. Its outcome counts: a cleanup step that breaks makes the run ERRORED.
+- **Every way a run stops** runs `cleanup:` first: `on_fail: stop`, `pytest -x` and `--maxfail`, an operator Stop at a prompt, Ctrl-C and SIGTERM. The steps in `steps:` that had not started are recorded as not started. The run's outcome is TERMINATED after an operator stop or signal, and the steps' own outcomes otherwise.
+- **A second stop** (the same Ctrl-C or SIGTERM again) skips the cleanup steps that are left, and the run is ABORTED. A first stop that comes while `cleanup:` is already running lets it finish. A Ctrl-C followed by a SIGTERM is one stop, because a terminal Ctrl-C reaches a multi-site run as both.
+- **A stop at a prompt in `cleanup:`** ends that prompt; the next cleanup step runs.
+- **A stop before the first step starts** (for instance while the instruments connect) runs no cleanup: nothing has been set up.
+- **Every instrument the run uses, cleanup included, is connected before the first step and stays connected until `cleanup:` ends**, so a cleanup step can switch an output off after a failure.
+
+A cleanup step has no key that ties it to a setup step: it runs even when the setup step that matches it never ran. To run steps only together, put the pair in a sequence of its own and call it ([Call another sequence](#call-another-sequence)).
+
+Some things are refused when the file loads, before any step runs:
+
+- `on_fail: stop` on a cleanup step. Every cleanup step runs, so one cannot stop the others.
+- `requires:` on a cleanup step, and `{output: ...}` in its `params:` (it implies `requires:`).
+- Two steps with one name anywhere in the three lists.
+
+A step in `steps:` may `requires:` a setup step. It cannot require a cleanup step, which comes later.
+
+### Setup and cleanup in calls, sweeps and narrowed runs
+
+- **A called sequence** has its own `setup:` and `cleanup:`. A stop inside it runs its cleanup, then the caller's. A called sequence that never started runs none.
+- **A swept sequence** runs `setup:` and `cleanup:` on every pass of its `sweeps:`; a call with `sweeps:` runs the callee's on every row.
+- **Running part of a sequence** (`-k`, a node id or a test path) still runs the setup and cleanup steps of the sequences around the steps it selects.
+- **A profile's `steps:`** overrides a setup or cleanup step by its name, like any step. An entry for a cleanup step cannot say `on_fail: stop` or `requires:`.
+- **An [inline sequence](#run-a-sequence-that-is-not-saved)** may have both lists. The refusals for `marks:` and for Python text in `callable:` cover them too.
+
+`pytest` fixtures keep working in a sequence. Use a fixture for what one test or class needs ([Set up and clean up in a test](writing-tests.md#set-up-and-clean-up)); use `setup:` and `cleanup:` for what the whole sequence needs and the run should record.
+
+### `action:` is a step that does not judge
+
+```yaml
+# sequences/buck.yaml
+setup:
+  - {name: power_on, action: tests/test_bench.py::power_on, params: {volts: 5.0}}
+```
+
+`action:` takes a function the way `test:` does. It is for code that does something (powers the UUT, closes a relay, waits for a temperature) and is not meant to judge. It is allowed in `setup:`, `steps:` and `cleanup:`.
+
+An action runs exactly like a test step and takes the same keys, except `limits:`. Retries, sweeps, mocks, roles, `skip:` and a profile's `steps:` entries work the same. It inherits the sequence's `limits:`. Its row has `step_type` `action`. Its outcome is DONE when nothing was judged, as for any step.
+
+If the code judges anyway (it takes `verify`, or a plain `assert` runs), the verdict counts: the step is PASSED or FAILED, and a warning says to use `test:`. When the function takes `verify`, the warning comes at `testerkit validate` and at the start of the run; otherwise it comes when the code judges. Each step warns once. `limits:` on an action is a load error that says to use `test:`.
+
 ## Run a sequence that is not saved
 
 `POST /api/runs` and the MCP `testerkit_run` tool take an `inline_sequence`: the body of a sequence file without an id, validated against the sequence schema and run in place of a saved sequence. It cannot be combined with `sequence` or `no_sequence`, or with a profile that names a `sequence:`. Nothing is written to `sequences/`; the run records the body as an `inline` section of its config manifest and runs as `sequence_id` `inline`. The project needs no station, part or fixture files. A call step is refused (a call resolves its sequence beside the calling file, and an inline sequence has none): write the called steps into the inline body. `marks:` (at the top level or on any step) is refused with a 422: marks are not accepted in inline bodies for now, so use a sequence file. A `callable:` limit may name a function (`my_limits.vout`); Python text in it is refused with a 422, because a launch can name code that is already on the machine but cannot contain code. A `mocks:` entry in the body is allowed, and the run is stamped `development` when a production-class phase was requested (reason `inline mocks` in the manifest's phase reasons). See [MCP integration](../overview/mcp-integration.md#testerkit_run).
@@ -493,8 +554,10 @@ A mistake in the sequence file, or in how it meets the tests, is a load error th
 |---|---|
 | `aliases:`, `runner:`, `gate:`, `confirm:` or `expect:` on a step, or `id:` on a step | the key to write instead: `name:`, `roles:`, `marks:`, a `prompt:` step, or a prompt's `limit:` |
 | `id:` at the top of the file | delete the line; the file name is the id |
-| A step with none or more than one of `test:`, `prompt:`, `sequence:` | the step's name |
-| Two steps with one `name:` | give each a different `name:` |
+| A step with none or more than one of `test:`, `action:`, `prompt:`, `sequence:` | the step's name |
+| `limits:` on an `action:` step | use `test:` for a step with limits |
+| `on_fail: stop`, `requires:` or `{output: ...}` on a cleanup step | every cleanup step runs: remove the key |
+| Two steps with one `name:`, also across `setup:`, `steps:` and `cleanup:` | give each a different `name:` |
 | A `test:` that does not resolve | the accepted `path.py::function` and `package.module::function` forms |
 | `marks: [{skip: ...}]` | the `skip:` key |
 | `{param: x}` with no declared `x` | the declared names |

@@ -1,6 +1,6 @@
 """The pytest internals the sequence collector leans on, in one place.
 
-pytest has no public API for six things a sequence file needs, so each use is one
+pytest has no public API for a handful of things a sequence file needs, so each use is one
 small function here, and ``tests/test_pytest_plugin_internals.py`` pins every one of them
 against the installed pytest. Nothing else in TesterKit reaches into pytest's private
 attributes; when a pytest upgrade changes one of these, that test fails and this is the
@@ -18,6 +18,9 @@ only file to fix.
 * :func:`needs_teardown_for`, :func:`teardown_to` — finish the teardown of an item pytest
   did not tear down for the item that runs next (it was told another item came next, and that
   one was passed over).
+* :func:`take_stop_request`, :func:`is_set_up`, :func:`forget_failed_attempt` — hold a stop
+  back until the cleanup steps have run: take pytest's stop flag off the session, ask whether an
+  item is set up, and clear what pytest-rerunfailures remembers of an interrupted attempt.
 * :func:`load_conftests` — import every ``conftest.py`` from the project down to a folder,
   so a step's test file sees the same fixtures it sees when pytest runs it directly.
 * :func:`blank_name` — give a directory, module or class node an empty name, so ``-k``
@@ -123,6 +126,34 @@ def teardown_to(session: pytest.Session, item: pytest.Item | None) -> None:
     """Tear down everything that is set up and that *item* (None: the end of the run) is not
     under."""
     session._setupstate.teardown_exact(item)  # type: ignore[attr-defined]
+
+
+def take_stop_request(session: pytest.Session) -> tuple[str, str] | None:
+    """Take pytest's "stop after this item" flag off the session: ("fail" | "stop", reason).
+
+    The public setters refuse to unset a flag, and pytest tears down every fixture as soon as
+    one is set.
+    """
+    found: tuple[str, str] | None = None
+    if session.shouldstop:
+        found = ("stop", str(session.shouldstop))
+        session._shouldstop = False  # type: ignore[attr-defined]
+    if session.shouldfail:
+        found = ("fail", str(session.shouldfail))
+        session._shouldfail = False  # type: ignore[attr-defined]
+    return found
+
+
+def is_set_up(item: pytest.Item) -> bool:
+    """True when pytest began to set up *item* and has not torn it down."""
+    return item in item.session._setupstate.stack  # type: ignore[attr-defined]
+
+
+def forget_failed_attempt(item: pytest.Item) -> None:
+    """An interrupted attempt is the last one: pytest-rerunfailures must not set the session's
+    teardown aside for another because an earlier attempt failed."""
+    if hasattr(item, "_test_failed_statuses"):
+        item._test_failed_statuses = {}  # type: ignore[attr-defined]
 
 
 def load_conftests(config: pytest.Config, directory: Path) -> None:

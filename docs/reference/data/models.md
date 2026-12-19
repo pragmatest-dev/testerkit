@@ -1343,7 +1343,9 @@ A sequence given in the launch: the ``sequences/<id>.yaml`` schema, with no id (
 | `marks` | `list[dict[str, Any]]` | `[]` |
 | `auto_answers` | `dict[str, Any]` | `{}` |
 | `on_fail` | `Literal['continue', 'stop'] \| None` | `None` |
-| `steps` | `list[SequenceStep \| CallStep \| PromptStep]` | `[]` |
+| `setup` | `list[SequenceStep \| ActionStep \| CallStep \| PromptStep]` | `[]` |
+| `steps` | `list[SequenceStep \| ActionStep \| CallStep \| PromptStep]` | `[]` |
+| `cleanup` | `list[SequenceStep \| ActionStep \| CallStep \| PromptStep]` | `[]` |
 
 #### `LaunchRequest`
 
@@ -1565,7 +1567,9 @@ Request body for saving an entity via the unified save endpoint.
 | `marks` | `list[dict[str, Any]]` | `[]` |
 | `auto_answers` | `dict[str, Any]` | `{}` |
 | `on_fail` | `Literal['continue', 'stop'] \| None` | `None` |
-| `steps` | `list[SequenceStep \| CallStep \| PromptStep]` | `[]` |
+| `setup` | `list[SequenceStep \| ActionStep \| CallStep \| PromptStep]` | `[]` |
+| `steps` | `list[SequenceStep \| ActionStep \| CallStep \| PromptStep]` | `[]` |
+| `cleanup` | `list[SequenceStep \| ActionStep \| CallStep \| PromptStep]` | `[]` |
 
 #### `FixtureResponse`
 
@@ -1706,7 +1710,7 @@ One step of a profile's sequence as the profile leaves it.
 | Field | Type | Default |
 |---|---|---|
 | `path` | `str` | *required* |
-| `kind` | `Literal['test', 'call', 'prompt']` | *required* |
+| `kind` | `Literal['test', 'action', 'call', 'prompt']` | *required* |
 | `target` | `str` | *required* |
 | `description` | `str \| None` | `None` |
 | `skipped` | `bool` | *required* |

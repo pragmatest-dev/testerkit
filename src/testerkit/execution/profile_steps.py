@@ -37,7 +37,14 @@ from testerkit.execution.sequence import (
     unmet_requirement,
 )
 from testerkit.models.project import ProfileConfig, ProfileStep
-from testerkit.models.sequence import CallStep, PromptStep, SequenceConfig, Step
+from testerkit.models.sequence import (
+    CLEANUP_REQUIRES_FIX,
+    ActionStep,
+    CallStep,
+    PromptStep,
+    SequenceConfig,
+    Step,
+)
 from testerkit.models.test_config import MeasurementLimitConfig, TestEntry
 from testerkit.store import find_sequence_file, load_sequence, load_strict, scan_sequences
 
@@ -70,6 +77,8 @@ _TEST_FIELDS = frozenset(
         "on_fail", "skip",
     }
 )  # fmt: skip
+# An action states no limits of its own.
+_ACTION_FIELDS = _TEST_FIELDS - {"limits"}
 _CALL_FIELDS = frozenset(
     {"params", "sweeps", "requires", "roles", "description", "on_fail", "skip"}
 )
@@ -90,6 +99,8 @@ def _kind(step: Step) -> tuple[str, frozenset[str]]:
         return "a call step", _CALL_FIELDS
     if isinstance(step, PromptStep):
         return "a prompt step", _PROMPT_FIELDS
+    if isinstance(step, ActionStep):
+        return "an action step", _ACTION_FIELDS
     return "a test step", _TEST_FIELDS
 
 
@@ -103,7 +114,7 @@ def _walk(
     sequence: SequenceConfig, file: Path, prefix: str, load_called: Callable[..., Any]
 ) -> Iterable[tuple[str, Step, SequenceConfig, Path]]:
     """Every step path of *sequence* (calls expanded) with its step and owning sequence."""
-    for step in sequence.steps:
+    for step in sequence.all_steps:
         path = f"{prefix}{step.name}"
         yield path, step, sequence, file
         if isinstance(step, CallStep):
@@ -174,7 +185,10 @@ def check_profile_steps(
     """
     if not profile.steps:
         return
-    steps = {path: step for path, step, _, _ in _walk(sequence, file, "", load_called)}
+    walked = {
+        path: (step, owner) for path, step, owner, _ in _walk(sequence, file, "", load_called)
+    }
+    steps = {path: step for path, (step, _) in walked.items()}
     for key, entry in profile.steps.items():
         step = steps.get(key)
         if step is None:
@@ -204,6 +218,31 @@ def check_profile_steps(
                 f"allowed here: {', '.join(sorted(allowed))}",
                 field=f"steps.{key}.{field}",
             )
+        owner = walked[key][1]
+        if owner.section_of(step.name) == "cleanup":
+            _check_cleanup_entry(name, key, entry)
+
+
+def _check_cleanup_entry(profile: str, key: str, entry: ProfileStep) -> None:
+    """A profile cannot make a cleanup step stop the run or wait for another step."""
+    if entry.on_fail == "stop":
+        raise _error(
+            profile,
+            key,
+            f"`steps.{key}` is a cleanup step, and every cleanup step runs: "
+            "it cannot say `on_fail: stop`",
+            "remove `on_fail:` from the entry",
+            field=f"steps.{key}.on_fail",
+        )
+    if entry.requires:
+        raise _error(
+            profile,
+            key,
+            f"`steps.{key}` is a cleanup step, and every cleanup step runs: it cannot "
+            "`requires:` another step",
+            CLEANUP_REQUIRES_FIX,
+            field=f"steps.{key}.requires",
+        )
 
 
 class KnockOn(NamedTuple):
@@ -352,12 +391,14 @@ def apply_profile_steps(
     """*sequence* with the profile's entries laid over its steps; *prefix* is the call path."""
     if not profile.steps:
         return sequence
-    steps: list[Step] = []
-    for step in sequence.steps:
-        key = f"{prefix}{step.name}"
-        entry = profile.steps.get(key)
-        steps.append(override_step(step, entry, name, key) if entry is not None else step)
-    return sequence.model_copy(update={"steps": steps})
+    lists: dict[str, list[Step]] = {}
+    for phase in ("setup", "steps", "cleanup"):
+        steps = lists[phase] = []
+        for step in getattr(sequence, phase):
+            key = f"{prefix}{step.name}"
+            entry = profile.steps.get(key)
+            steps.append(override_step(step, entry, name, key) if entry is not None else step)
+    return sequence.model_copy(update=lists)
 
 
 def apply_profile_interface(

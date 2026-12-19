@@ -189,6 +189,10 @@ def _vector_identity(step: TestStep) -> int | None:
     return step.vectors[0].index if step.vectors else None
 
 
+# The step types that run the code of a test: an ``action`` records and retries like a ``test``.
+_CODE_STEP_TYPES = ("test", "action")
+
+
 def retry_aware_rollup(steps: Iterable[TestStep]) -> Outcome | None:
     """Roll up step outcomes for a parent container (class step / run).
 
@@ -200,7 +204,7 @@ def retry_aware_rollup(steps: Iterable[TestStep]) -> Outcome | None:
     disposition is the disposition). After per-group reduction the
     final attempts are escalated via the severity ladder.
 
-    Steps whose ``step_type`` is not ``"test"`` (container steps, autouse-wrapped
+    Steps whose ``step_type`` is not ``"test"`` or ``"action"`` (container steps, autouse-wrapped
     cleanup) are not collapsed — each gets its own group keyed by
     object identity. Steps with ``outcome is None`` are skipped (they
     haven't recorded a verdict yet).
@@ -213,7 +217,7 @@ def retry_aware_rollup(steps: Iterable[TestStep]) -> Outcome | None:
             continue
         key: Any = (
             (step.step_path, step.step_target, _vector_identity(step))
-            if step.step_type == "test"
+            if step.step_type in _CODE_STEP_TYPES
             else id(step)
         )
         groups.setdefault(key, []).append(step)
@@ -348,8 +352,8 @@ class TestStep(BaseModel):
     step_path: str = ""
     description: str | None = None
 
-    # What the step runs: ``step_type`` is "test" or "sequence"; ``step_target``
-    # is the pytest node id (populated from pytest.Item when available).
+    # What the step runs: ``step_type`` is "test", "action", "prompt" or "sequence";
+    # ``step_target`` is the pytest node id (populated from pytest.Item when available).
     step_type: str | None = None
     step_target: str | None = None
     markers: str | None = None

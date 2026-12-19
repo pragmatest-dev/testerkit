@@ -4,17 +4,18 @@ A hardware test run is an ordered list of checks. TesterKit has one idea for tha
 
 For the recipe, see [How-to → Sequences](../../how-to/execution/sequences.md).
 
-A sequence's id is its file name under `sequences/` (`sequences/buck.yaml` is `buck`). `pytest --sequence buck` runs it, and `default_sequence` in `testerkit.yaml` picks the one a plain `pytest` runs. See [How-to → Run it](../../how-to/execution/sequences.md#run-it). A step's `name:` must be unique within its sequence file: `requires:`, `{output: <prompt step>}`, `-k` matching and the `<call>/<step>` record path all refer to a step by name.
+A sequence's id is its file name under `sequences/` (`sequences/buck.yaml` is `buck`). `pytest --sequence buck` runs it, and `default_sequence` in `testerkit.yaml` picks the one a plain `pytest` runs. See [How-to → Run it](../../how-to/execution/sequences.md#run-it). A step's `name:` must be unique within its sequence file, across `setup:`, `steps:` and `cleanup:`: `requires:`, `{output: <prompt step>}`, `-k` matching and the `<call>/<step>` record path all refer to a step by name.
 
-## A step is one of three things
+## A step is one of four things
 
 | Step kind | What it does | Where it is written |
 |---|---|---|
 | **test** | Runs one pytest test function and records its measurements | A `steps:` entry with `test:` in a sequence file |
+| **action** | Runs one pytest function that does something and is not meant to judge; otherwise a test step | A step with `action:` in `setup:`, `steps:` or `cleanup:` |
 | **sequence** | Groups steps; a looped sequence records one vector per pass | A `steps:` entry with `sequence:` that calls another sequence file, the sequence file itself when it has `sweeps:`, or a test class |
 | **prompt** | Asks the operator something and records the answer | A `steps:` entry with `prompt:` in a sequence file |
 
-A step has exactly one of `test:`, `prompt:` and `sequence:`. The run data records a step's kind as `step_type` (`test`, `prompt` or `sequence`), so a step recorded from a YAML sequence and one recorded from a bare pytest class read the same way. See [Step hierarchy](step-hierarchy.md).
+A step has exactly one of `test:`, `action:`, `prompt:` and `sequence:`. The run data records a step's kind as `step_type` (`test`, `action`, `prompt` or `sequence`), so a step recorded from a YAML sequence and one recorded from a bare pytest class read the same way. See [Step hierarchy](step-hierarchy.md).
 
 A step is an **instance**: the same test can appear twice in a sequence, once per rail, each with its own limits and params. Each instance records as its own step.
 
@@ -89,6 +90,18 @@ A sequence runs its steps in file order, in one process (so a run with pytest-xd
 - `requires:` names the earlier steps that must have passed (or ran with no verdict: `PASSED` or `DONE`) in this run. TesterKit skips a step whose requirement failed, errored, was skipped or never ran, before the step's fixtures set up. Requiring a call step means every step of the call must pass. Selecting one step with `-k`, `-m` or a path also runs what it requires; a required call runs whole (see [A test path selects into calls](#a-test-path-selects-into-calls)).
 - `on_fail: stop`, on a step or at the top of the file, ends the run after that step fails, once its retries are used up. A swept step stops at its first failing vector, and the run records its remaining vectors with no outcome. It records the steps that had not started with no outcome too ("Never Ran"; see [Outcomes](outcomes.md#work-that-did-not-run)). The default is `continue`. An operator Stop at a prompt ends the run whatever `on_fail` says. A call step's `on_fail` is covered [below](#a-call-step-sets-only-what-the-callee-declares).
 
+## Setup, steps and cleanup
+
+A sequence file has three lists of steps: `setup:`, `steps:` and `cleanup:`, run in that order. They hold the same kinds of step. What differs is what a failure does to the others:
+
+- A failed setup step means the sequence is not in the state its steps assume, so the rest of `setup:` and all of `steps:` are skipped.
+- A cleanup step restores a state, so it never waits for anything. **Every cleanup step is attempted**, whatever the steps before it did, whether or not the setup step that matches it ran, and in every way a run can end: normally, after a failure, after `on_fail: stop` or `-x`, and after an operator stop or Ctrl-C. Only a second stop skips what is left, and the run is then ABORTED because the rig may not be in a known state. `on_fail: stop` and `requires:` on a cleanup step are refused when the file loads, because each would make it conditional.
+- Nothing ties a cleanup step to a setup step. A step that must run only together with its undo belongs in a sequence of its own, called from the caller's `setup:`: the callee's cleanup runs whenever the callee started, and the caller's own `cleanup:` runs after it.
+
+A stop inside a called sequence runs that sequence's cleanup, then the caller's. A swept sequence runs `setup:` and `cleanup:` on every pass.
+
+`setup:` and `cleanup:` are for what the whole sequence needs, recorded as steps with their own outcomes. A `pytest` fixture is for what one test, class or session needs, and stays valid in a sequence. How-to: [Set up and clean up in a test](../../how-to/execution/writing-tests.md#set-up-and-clean-up), [Set up and clean up in a sequence](../../how-to/execution/sequences.md#set-up-and-clean-up).
+
 ## Roles
 
 A role is a station instrument name (`dmm`; see [Stations](../configuration/stations.md)). A step's `roles: {dmm: meter_b}` points every request for `dmm` in that step at the station's `meter_b`. That covers a test argument, [`instrument("dmm")`](../../reference/pytest/fixtures.md#instrument--function) and the function-scoped fixtures the test uses. A fixture that outlives one test (an instrument fixture set up once for the whole session, package, module or class) and requests a re-pointed role is a load error: pytest sets it up once, so it cannot follow one step. A sequence's `roles: [..]` declares the roles it works with. Each must be a role of the station, and when a sequence declares `roles:`, a step's or call's targets must be among them, or the load fails and lists the valid names. How-to: [Roles](../../how-to/execution/sequences.md#roles).
@@ -160,6 +173,7 @@ A step runs under the same outcome rules as any pytest test. See [Outcomes](outc
 - Every run records the id of the sequence it ran (`sequence_id`); a bare run has none. The run row's inputs hold the sequence's own params that apply to the whole run; a param the sequence loops over is recorded per pass on the vector rows instead.
 - A step that `-k`, `-m` or a test path left out, or whose `requires:` was not met, is recorded as **skipped**, so a narrowed run still shows the whole sequence. The record's message gives the reason (`not selected (narrowed by ...)` for a narrowed-away step; the requirement and how it ended for an unmet `requires:`). See [Outcomes](outcomes.md#the-message-on-a-record).
 - A prompt step records `step_type` `prompt`, its message, as written in the file, as `step_target` (the record's label for what the step ran), and the operator's answer as an output; with a `limit:` it passes or fails, without one it is DONE. A call records `step_type` `sequence` with the called sequence's id as `step_target`. A swept test step's step row and its vector rows carry the same `step_target`, without the per-vector `[variant]` suffix pytest adds to the test name.
+- An action records `step_type` `action` and is otherwise recorded exactly as a test step is.
 - Steps that `on_fail: stop` kept from starting have no outcome and show as "Never Ran".
 
 ## Classes are sequences written in code

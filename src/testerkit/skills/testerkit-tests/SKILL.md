@@ -90,8 +90,14 @@ A sequence lists the tests a run executes as steps; each step carries its own
 `limits`, `sweeps`, `params`, `mocks`, `retry`, `prompts`. The tests stay plain
 pytest functions. Depth: `testerkit docs show how-to/execution/sequences`.
 
-**Flow in a sequence** (all YAML, no test code): a step is `test:`, `prompt:` (asks
-the operator) or `sequence: <id>` (runs another sequence file as a group).
+**Flow in a sequence** (all YAML, no test code): a step is `test:`, `action:` (code that
+does something and is not meant to judge; same keys as `test:` except `limits:`),
+`prompt:` (asks the operator) or `sequence: <id>` (runs another sequence file as a group).
+`setup:` runs before `steps:` and `cleanup:` after it, and a step name is unique across the
+three. Every cleanup step is attempted, after a failure, `on_fail: stop`, `-x` or an operator
+stop too; a failed setup step skips the rest of setup and `steps:`; `on_fail: stop` and
+`requires:` on a cleanup step are load errors; a second stop skips the rest of cleanup (the
+run is ABORTED). For one test or class, a `yield` fixture is the tool, not these lists.
 `requires: [step, ...]` skips a step whose prerequisite did not pass (only PASSED or
 DONE counts as passed); `on_fail: stop` (step or top of file) ends the run after that
 step fails; `{output: prompt_step}` in `params:` hands an operator's answer to a test.

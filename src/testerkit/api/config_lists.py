@@ -45,7 +45,14 @@ from testerkit.execution.profile_steps import (
 from testerkit.execution.sequence import SkipChoice, effective_step, load_called
 from testerkit.models.asset import Asset, kind_of_asset
 from testerkit.models.project import ProfileConfig, ProfileEntry, ProfileStep
-from testerkit.models.sequence import CallStep, SequenceConfig, SequenceStep, Step
+from testerkit.models.sequence import (
+    CODE_STEPS,
+    ActionStep,
+    CallStep,
+    SequenceConfig,
+    SequenceStep,
+    Step,
+)
 from testerkit.models.test_config import MeasurementLimitConfig
 from testerkit.store import (
     scan_assets,
@@ -73,7 +80,7 @@ def list_sequences_response(project_root: Path | None = None) -> SequencesListRe
                 id=s.id,
                 interface=sequence_interface(s),
                 description=s.description,
-                step_count=len(s.steps),
+                step_count=len(s.all_steps),
             )
             for s in sorted(scan.items, key=lambda s: s.id)
         ],
@@ -221,7 +228,7 @@ def _step_view(
     limits: list[LimitOrigin] = []
     marks: list[str] = []
     settings: list[SettingView] = []
-    if isinstance(step, SequenceStep) and isinstance(original, SequenceStep):
+    if isinstance(step, CODE_STEPS) and isinstance(original, CODE_STEPS):
         effective = effective_step(owner, step)
         for name in sorted({*effective.entry.limits, *effective.removed_limits}):
             limit = effective.entry.limits.get(name)
@@ -298,7 +305,9 @@ def _step_view(
     elif knocked_on is not None:
         settings.append(SettingView(name="skip", value=knocked_on.why, origin=knocked_on.origin))
     kind = (
-        "test"
+        "action"
+        if isinstance(step, ActionStep)
+        else "test"
         if isinstance(step, SequenceStep)
         else "call"
         if isinstance(step, CallStep)
@@ -306,7 +315,7 @@ def _step_view(
     )
     target = (
         step.test
-        if isinstance(step, SequenceStep)
+        if isinstance(step, CODE_STEPS)
         else f"sequence {step.sequence}"
         if isinstance(step, CallStep)
         else "prompt"
@@ -336,7 +345,7 @@ def _views(
     """Every step of *sequence* (calls expanded) as *profile* leaves it."""
     applied = apply_profile_steps(sequence, profile, prefix, name)
     views: list[ProfileStepView] = []
-    for original, step in zip(sequence.steps, applied.steps, strict=True):
+    for original, step in zip(sequence.all_steps, applied.all_steps, strict=True):
         path = f"{prefix}{step.name}"
         views.append(
             _step_view(
