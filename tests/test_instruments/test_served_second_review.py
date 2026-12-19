@@ -37,6 +37,7 @@ from testerkit.instruments.server import InstrumentServer, RemoteInstrumentProxy
 from testerkit.instruments.switch import (
     RouteConflictError,
     gate_key,
+    take_channels,
     take_whole_switch,
 )
 from testerkit.models.instrument import InstrumentRecord
@@ -294,30 +295,57 @@ def test_s4_a_release_interrupted_behind_a_stuck_call_still_frees_the_instrument
 # -- S5: a whole-switch take with a busy gate --
 
 
-def test_s5_a_served_whole_switch_take_with_no_wait_refuses_at_once_on_a_busy_gate(
+def _hold_gate_briefly(resource: str, seconds: float) -> threading.Thread:
+    """Another process in one short command: the gate is held, then let go."""
+    taken = threading.Event()
+
+    def hold() -> None:
+        gate = acquire_resource(gate_key(resource), _meta("sep"), timeout=0)
+        taken.set()
+        time.sleep(seconds)
+        release_resource(gate_key(resource), gate)
+
+    thread = threading.Thread(target=hold)
+    thread.start()
+    assert taken.wait(10)
+    return thread
+
+
+def test_s5_a_served_whole_switch_take_with_no_wait_waits_for_a_busy_gate(
     served: Callable[..., InstrumentServer],
 ) -> None:
+    """Depends on the gate being held for 0.5 s while the take starts at once."""
     resource = f"S5::{uuid4().hex}"
     server = served({"sw": (_Mux(), resource)}, concurrent_roles={"sw"})
     proxy = RemoteInstrumentProxy(_addr(server), "sw")
-    gate = acquire_resource(gate_key(resource), _meta("sep"), timeout=0)
-    try:
-        ended, error = _within(5, lambda: proxy.reserve(0, holder=_meta()))
-    finally:
-        release_resource(gate_key(resource), gate)
-    assert ended, "waited for the gate"
-    assert isinstance(error, RouteConflictError), error
+    thread = _hold_gate_briefly(resource, 0.5)
+    ended, error = _within(10, lambda: proxy.reserve(0, holder=_meta()))
+    thread.join()
+    assert ended and error is None, error  # a busy gate is not a taken switch
 
 
-def test_s5_a_local_whole_switch_take_with_no_wait_refuses_at_once_on_a_busy_gate() -> None:
+def test_s5_a_local_whole_switch_take_with_no_wait_waits_for_a_busy_gate() -> None:
+    """Depends on the gate being held for 0.5 s while the take starts at once."""
     resource = f"S5L::{uuid4().hex}"
-    gate = acquire_resource(gate_key(resource), _meta("sep"), timeout=0)
-    try:
-        ended, error = _within(5, lambda: take_whole_switch(resource, "sw", timeout=0))
-    finally:
-        release_resource(gate_key(resource), gate)
-    assert ended, "waited for the gate"
-    assert isinstance(error, RouteConflictError), error
+    thread = _hold_gate_briefly(resource, 0.5)
+    result: list[Any] = []
+    ended, error = _within(10, lambda: result.append(take_whole_switch(resource, "sw", timeout=0)))
+    thread.join()
+    assert ended and error is None, error
+    release_resource(switch_module.whole_switch_key(resource), result[0])
+
+
+def test_s5_a_local_channel_take_with_no_wait_is_not_refused_for_a_busy_gate() -> None:
+    """Depends on the gate being held for 0.5 s while the take starts at once."""
+    resource = f"S5C::{uuid4().hex}"
+    thread = _hold_gate_briefly(resource, 0.5)
+    result: list[Any] = []
+    ended, error = _within(
+        10,
+        lambda: result.append(take_channels(resource, "sw", ["2"], session_id=uuid4(), timeout=0)),
+    )
+    thread.join()
+    assert ended and error is None, error
 
 
 def test_s5_a_waiting_local_take_keeps_waiting_for_a_busy_gate(

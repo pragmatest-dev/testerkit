@@ -43,6 +43,7 @@ from testerkit.instruments.locks import (
     ReservationError,
     ResourceMeta,
     acquire_resource,
+    disown,
     release_resource,
 )
 from testerkit.instruments.observer import DriverObserver, InstrumentEventBuilder
@@ -412,8 +413,10 @@ class InstrumentPool:
         if switch_role in self._remote_proxies:
             raw = self._remote_proxies.get(switch_role)
             if raw is not None:
+                self._count_channels(
+                    switch_role, wanted, -1
+                )  # first: an interrupted release is sent
                 raw.release_channels(wanted)
-                self._count_channels(switch_role, wanted, -1)
             return
         for channel in reversed(wanted):
             holds = self._channel_holds.get((record.resource_name, channel))
@@ -424,13 +427,28 @@ class InstrumentPool:
                     del self._channel_holds[(record.resource_name, channel)]
         self._count_channels(switch_role, wanted, -1)
 
-    def release_role(self, role: str) -> int:
-        """Give back every reservation this pool holds of *role*; how many there were."""
-        count = 0
-        while self._reservation_counts.get(role, 0) > 0:
-            self.release_reservation(role)
-            count += 1
-        return count
+    def own_locks(self, roles: Iterable[str]) -> dict[str, BaseFileLock]:
+        """The lock files this pool holds for *roles*, by key: addresses and whole switches."""
+        found: dict[str, BaseFileLock] = {}
+        for role in roles:
+            if role in self._locks:
+                found[self._resource_of(role)] = self._locks[role]
+            if role in self._whole_switch_locks:
+                found[whole_switch_key(self._switch_roles[role])] = self._whole_switch_locks[role][
+                    0
+                ]
+        return found
+
+    def lend_locks(self, roles: Iterable[str]) -> None:
+        """An instrument server holds these roles' lock files from now on: this pool no longer
+        does, and counts no reservation of them (it reserves through the server instead)."""
+        roles = list(roles)
+        for lock in self.own_locks(roles).values():
+            disown(lock)
+        for role in roles:
+            for table in (self._locks, self._lock_counts, self._whole_switch_locks):
+                table.pop(role, None)
+            self._reservation_counts.pop(role, None)
 
     def hand_over(self, role: str, address: tuple[str, int]) -> None:
         """This process starts serving *role*: give up its own lock files for it, and reserve it
@@ -622,11 +640,11 @@ class InstrumentPool:
         step_retry: int | None = None,
     ) -> None:
         """Release one reservation of *role*, leaving the driver attached."""
+        if self._reservation_counts.get(role, 0) > 0:
+            self._reservation_counts[role] -= 1  # first: an interrupted release is still sent
         if role in self._whole_switch_locks:
             self._release_whole_switch(role)
         self._unlock_role(role, step_index=step_index, step_retry=step_retry)
-        if self._reservation_counts.get(role, 0) > 0:
-            self._reservation_counts[role] -= 1
 
     def _unlock_role(
         self,

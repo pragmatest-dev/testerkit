@@ -28,6 +28,7 @@ from multiprocessing.reduction import ForkingPickler
 from typing import Any, Literal
 from uuid import UUID
 
+from filelock._api import BaseFileLock
 from pydantic import BaseModel, Field
 
 from testerkit.config_errors import ConfigError
@@ -35,15 +36,19 @@ from testerkit.instruments.locks import (
     ResourceInUse,
     ResourceMeta,
     ServedKeys,
+    acquire_resource,
     describe_holder,
     lock_holder,
     owned_keys,
+    release_resource,
 )
 from testerkit.instruments.switch import (
     RouteConflictError,
     channel_key,
     gate_key,
     open_all_refused_message,
+    other_reservations,
+    other_route_owners,
     reserve_key,
     whole_switch_key,
 )
@@ -372,34 +377,71 @@ class InstrumentServer:
             raise RuntimeError("Server not started")
         return f"{self._address[0]}:{self._address[1]}"
 
-    def start(self) -> None:
+    def start(self, held: dict[str, BaseFileLock] | None = None) -> None:
         """Start listening for connections.
+
+        Args:
+            held: Lock files the starting process already holds, by key. The server holds the
+                standing ones from now on with those very locks, so they are never free; when
+                it cannot start, the process still has them.
 
         Raises:
             ResourceInUse: A standing role's address is held by another process.
+            RouteConflictError: Another process has reserved or closed a channel of a standing
+                switch.
         """
+        held = held or {}
         try:
-            for resource in sorted(self._standing):
-                self._file_keys.take(resource, self._note("", None, resource), timeout=0)
-        except ResourceInUse:
+            for key in sorted(self._standing & set(held)):
+                self._file_keys.adopt(key, held[key])
+            for role in sorted(self._concurrent_roles):
+                self._take_standing_switch(role)
+            for key in sorted(self._standing):
+                self._file_keys.take(key, self._note("", None, key), timeout=0)
+            self._listener = Listener(("127.0.0.1", 0), family="AF_INET")
+            addr = self._listener.address
+            assert isinstance(addr, tuple)
+            self._address = addr
+            self._stopping.clear()
+
+            with self._ref_lock:
+                self._ref_count = 1
+
+            self._serve_thread = threading.Thread(
+                target=self._accept_loop,
+                name="testerkit-instrument-server",
+                daemon=True,
+            )
+            self._serve_thread.start()
+        except BaseException:
+            for key in held:
+                self._file_keys.forget(key)  # not the server's: whoever lent it still has it
             self._drop_standing()
+            if self._listener is not None:
+                self._listener.close()
+                self._listener = None
             raise
-        self._listener = Listener(("127.0.0.1", 0), family="AF_INET")
-        addr = self._listener.address
-        assert isinstance(addr, tuple)
-        self._address = addr
-        self._stopping.clear()
-
-        with self._ref_lock:
-            self._ref_count = 1
-
-        self._serve_thread = threading.Thread(
-            target=self._accept_loop,
-            name="testerkit-instrument-server",
-            daemon=True,
-        )
-        self._serve_thread.start()
         logger.info("InstrumentServer started on %s", self.address_str)
+
+    def _take_standing_switch(self, role: str) -> None:
+        """Keep a standing switch whole, as a whole-switch take does: under the command gate,
+        and only while no other process has a channel reserved or closed."""
+        resource = self._resource_map.get(role)
+        if resource is None or whole_switch_key(resource) not in self._standing:
+            return
+        gate = acquire_resource(
+            gate_key(resource), self._note(role, None, gate_key(resource)), timeout=-1
+        )
+        try:
+            busy = other_route_owners(resource) + other_reservations(resource)
+            if busy:
+                raise RouteConflictError(
+                    open_all_refused_message(resource, role, sorted(busy, key=lambda m: m.channel))
+                )
+            key = whole_switch_key(resource)
+            self._file_keys.take(key, self._note(role, None, key), timeout=0)
+        finally:
+            release_resource(gate_key(resource), gate)
 
     def stop(self, *, force: bool = False) -> None:
         """Unregister the owner. Server shuts down when ref_count hits 0.
@@ -995,8 +1037,18 @@ class InstrumentServer:
                     if self._stopping.is_set() or (abandoned is not None and abandoned()):
                         return SwitchRefusal(resource=resource)
                     continue
-            elif not self._take_switch_gate(resource, timeout, role, holder):
-                return SwitchRefusal(resource=resource, gate=True)
+            else:
+                # The gate guards one short command, not a reservation: a take with no wait
+                # waits for it as long as it is held (a bounded wait, that long).
+                while not self._take_switch_gate(
+                    resource, timeout if timeout > 0 else _ABANDON_CHECK_SECONDS, role, holder
+                ):
+                    if (
+                        timeout > 0
+                        or self._stopping.is_set()
+                        or (abandoned is not None and abandoned())
+                    ):
+                        return SwitchRefusal(resource=resource, gate=True)
             refusal: SwitchRefusal | None
             try:
                 with self._route_lock:
@@ -1107,9 +1159,11 @@ class InstrumentServer:
                         return None
                 finally:
                     self._release_switch_gate(resource)
-            if (deadline is not None and time.monotonic() >= deadline) or (
-                abandoned is not None and abandoned()
-            ):
+            gate_busy = refusal is not None and refusal.kind == "gate"
+            if (
+                (deadline is not None and time.monotonic() >= deadline)
+                and not (gate_busy and timeout == 0 and not self._stopping.is_set())
+            ) or (abandoned is not None and abandoned()):
                 return refusal
             time.sleep(_RETRY_SECONDS)
 

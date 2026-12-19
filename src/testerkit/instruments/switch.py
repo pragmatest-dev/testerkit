@@ -134,10 +134,11 @@ _GATE_POLL_SECONDS = 0.25
 
 
 def _take_gate_for(resource_name: str, meta: ResourceMeta, timeout: float) -> BaseFileLock:
-    """The command gate for a take with the caller's *timeout*: ``0`` refuses at once while
-    another process holds it, a positive one waits that long, a negative one waits without
-    limit."""
-    if timeout >= 0:
+    """The command gate for a take with the caller's *timeout*. The gate guards one short
+    command and is not a reservation: a positive timeout waits that long, ``0`` and a negative
+    one wait for it as long as it is held (the channel check that follows is still answered
+    at once for ``0``)."""
+    if timeout > 0:
         return _take_gate(resource_name, meta, timeout)
     while True:
         try:
@@ -157,7 +158,7 @@ def take_whole_switch(
     """Take the whole-switch key.
 
     With ``timeout >= 0`` it refuses at once while another process owns or has reserved any
-    channel (the gate waits ``timeout``; with 0 a busy gate refuses at once too). With
+    channel (the gate waits ``timeout``; with 0 it waits for the gate as long as it is held). With
     ``timeout < 0`` it waits, without limit, until no other process owns or has reserved a
     channel or holds the whole switch.
     The check and the take happen under the command gate, so no route can close between
