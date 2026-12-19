@@ -129,7 +129,12 @@ def _config(kind: str, resource: str) -> StationInstrumentConfig:
 class _Rig:
     """A server over the roles a launch would serve, and a pool that reaches them through it."""
 
-    def __init__(self, roles: dict[str, tuple[str, str]], shared: set[str]) -> None:
+    def __init__(
+        self,
+        roles: dict[str, tuple[str, str]],
+        shared: set[str],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
         self.roles = roles
         configs = {role: _config(kind, res) for role, (res, kind) in roles.items()}
         self.served = roles_to_serve(shared, configs)
@@ -148,12 +153,22 @@ class _Rig:
         os.environ[SERVER_ENV] = self.server.address_str
         os.environ[SHARED_ROLES_ENV] = ",".join(sorted(self.served))
         self.pool = InstrumentPool(uuid4(), None, None, station_definition="bench")
+        # A role no site serves is connected by the site itself, to the same instrument.
+        for role, (resource, kind) in roles.items():
+            drivers.setdefault(
+                role, by_resource.setdefault(resource, _Mux() if kind == "sw" else _Dmm())
+            )
+        monkeypatch.setattr(
+            "testerkit.instruments.pool.load_and_connect",
+            lambda record, **_: drivers[record.role],
+        )
+        monkeypatch.setattr("testerkit.instruments.pool.verify_and_wrap", lambda d, *a, **kw: d)
         for role, (resource, kind) in roles.items():
             self.pool.connect(
                 role,
                 InstrumentRecord(role=role, resource_name=resource, driver="x.Y"),
                 configs[role],
-            ) if role in self.served else None
+            )
 
     def close(self) -> None:
         os.environ.pop(SERVER_ENV, None)
@@ -163,11 +178,11 @@ class _Rig:
 
 
 @pytest.fixture
-def rigs() -> Iterator[Callable[..., _Rig]]:
+def rigs(monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[..., _Rig]]:
     made: list[_Rig] = []
 
     def build(roles: dict[str, tuple[str, str]], shared: set[str]) -> _Rig:
-        made.append(_Rig(roles, shared))
+        made.append(_Rig(roles, shared, monkeypatch))
         return made[-1]
 
     yield build
@@ -214,12 +229,32 @@ def test_f1_a_client_of_start_instrument_server_gets_the_instrument(
     )
     with StationConnection(station, data_dir=resolve_data_dir(), mock=False) as conn:
         host, port = conn.start_instrument_server({"dmm"}).rsplit(":", 1)
-        client = RemoteInstrumentProxy((host, int(port)), "dmm")
-        started = time.monotonic()
-        client.reserve(timeout=3, holder=_meta("dmm"))  # granted at once, not refused
-        assert time.monotonic() - started < 2
+        # The client is another process (a launched site), as it is in a real run.
+        client = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                textwrap.dedent(
+                    f"""
+                    import os
+                    from datetime import UTC, datetime
+                    from uuid import uuid4
+                    from testerkit.instruments.locks import ResourceMeta
+                    from testerkit.instruments.server import RemoteInstrumentProxy
+                    x = RemoteInstrumentProxy(({host!r}, {int(port)}), "dmm")
+                    x.reserve(timeout=3, holder=ResourceMeta(pid=os.getpid(), session_id=uuid4(),
+                        station_definition="b", role="dmm", acquired_at=datetime.now(UTC)))
+                    x.release_reservation()
+                    print("granted")
+                    """
+                ),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        assert "granted" in client.stdout, client.stderr[-400:]
         # Main's behaviour stays: other processes are kept out for as long as the server runs.
-        client.release_reservation()
         assert not _is_free(resource)
     assert _is_free(resource)
 
@@ -372,10 +407,14 @@ def test_f5_a_separate_run_gets_in_before_two_alternating_sites_finish(
         thread.start()
     while _is_free(resource):
         time.sleep(0.005)
-    lock = acquire_resource(resource, _meta("separate"), timeout=-1)
+    sites_finished_first = False
+    try:
+        lock = acquire_resource(resource, _meta("separate"), timeout=20)
+        sites_finished_first = len(rounds_done) == 2
+        release_resource(resource, lock)
+    except ResourceInUse:
+        sites_finished_first = True  # starved for 20 s
     got_in.set()
-    sites_finished_first = len(rounds_done) == 2
-    release_resource(resource, lock)
     for thread in sites:
         thread.join(30)
     assert not sites_finished_first, "the separate run waited until both sites had stopped"
@@ -539,5 +578,5 @@ def test_f10_a_cancelled_whole_switch_wait_is_answered_while_the_gate_is_held(
     finally:
         signal.setitimer(signal.ITIMER_REAL, 0)
         signal.signal(signal.SIGALRM, previous)
-    assert _within(5, lambda: proxy.__dir__()), "the next call waited for the gate"
+    assert _within(5, proxy.connect), "the next call waited for the gate"
     release_resource(gate_key(resource), gate)

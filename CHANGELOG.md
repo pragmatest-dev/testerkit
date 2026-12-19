@@ -42,6 +42,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Fixed
 
+- Closing one of a client's two connections to a served switch no longer frees the whole switch or a reserved channel the client still holds through the other connection (it also happened before the lock-file work).
 - When a role is shared by name, every other role of the station at the same address is served with it, so one owner holds the address's lock file: a site that holds one name and asks for the other no longer waits for itself, the outer level of nested reservations keeps the lock when a step inside takes the same address under two names, a mocked role never takes a lock file, and a forced stop no longer frees a lock file while a driver call is still running. A separate run waiting for a served address now keeps its turn (a second lock file per key) so two sites handing the instrument back and forth cannot starve it, a site that dies cannot undo a relay the next site just closed, a wait for the switch gate ends when the site is stopped, and an interrupted client never reads another call's reply or keeps an instrument it gave up waiting for.
 - A test that takes no shared instrument no longer errors at setup while another site holds one: setup asks a shared instrument only while the site holds it.
 - A site that holds one role of an instrument and asks for another role at the same address no longer waits for itself.

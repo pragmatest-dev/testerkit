@@ -20,6 +20,7 @@ import threading
 import time
 from collections import deque
 from collections.abc import Callable, Iterable
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from multiprocessing.connection import Client, Listener
 from typing import Any, Literal
@@ -147,6 +148,31 @@ def _holder_text(holder: ResourceMeta | None) -> str:
     return "a client" if holder is None else describe_holder(holder)
 
 
+@dataclass
+class _Hold:
+    """A client's hold on the whole switch or on a reserved channel: its note, and each of the
+    client's connections' own number of holds. Closing one connection ends only its share."""
+
+    note: ResourceMeta | None
+    shares: dict[int, int] = field(default_factory=dict)
+
+    @property
+    def conn(self) -> int:
+        """A live connection of the holding client (for ``_same_owner``)."""
+        return next(iter(self.shares))
+
+    def add(self, conn_id: int) -> None:
+        self.shares[conn_id] = self.shares.get(conn_id, 0) + 1
+
+    def give_back(self, conn_id: int) -> bool:
+        """End one hold of connection *conn_id*; True when nobody holds any more."""
+        if self.shares.get(conn_id, 0) > 1:
+            self.shares[conn_id] -= 1
+        else:
+            self.shares.pop(conn_id, None)
+        return not self.shares
+
+
 class _MissingAttribute(Exception):
     """The driver has no attribute of the name asked for (not an error raised inside it)."""
 
@@ -177,6 +203,10 @@ class InstrumentServer:
         connectors: Roles served but not yet connected, each a function that connects
             the role and returns its driver and identity check. A client's first
             ``connect`` message for the role runs it, once.
+        standing_roles: Roles whose address the server keeps locked for as long as it runs,
+            whether or not a client holds it (a session that serves its own instruments keeps
+            other processes out). Taking the lock files at start refuses with ``ResourceInUse``
+            when another process holds one.
         mocked_roles: Roles that are mocks. A mock stands for no real instrument, so it takes
             no lock file; its leases between this server's clients stay.
 
@@ -224,9 +254,9 @@ class InstrumentServer:
         self._switch_gates: dict[str, threading.Lock] = {}
         self._route_lock = threading.RLock()
         self._channel_owners: dict[tuple[str, str], tuple[int, ResourceMeta]] = {}
-        self._whole_switch: dict[str, tuple[int, int, ResourceMeta | None]] = {}
+        self._whole_switch: dict[str, _Hold] = {}
         # Channels a client reserved for a test: (resource, channel) -> (connection, holds, who).
-        self._channel_holds: dict[tuple[str, str], tuple[int, int, ResourceMeta]] = {}
+        self._channel_holds: dict[tuple[str, str], _Hold] = {}
         self._orphans: dict[tuple[str, str], tuple[str, ResourceMeta]] = {}
         self._routes_opened = False
         # The resources whose holds are also lock files: a real role that has an address. A mock
@@ -499,7 +529,7 @@ class InstrumentServer:
         with self._route_lock:  # the tables are read apart: no two locks are held together
             roles = dict(self._role_to_resource)
             switches = dict(self._switch_resource)
-            wholes = {resource: hold[2] for resource, hold in self._whole_switch.items()}
+            wholes = {resource: hold.note for resource, hold in self._whole_switch.items()}
         with self._lease_condition:
             for role, resource in roles.items():
                 found[role] = RoleHolders(
@@ -808,16 +838,16 @@ class InstrumentServer:
                 self._retry_orphans(resource)
                 with self._route_lock:
                     whole = self._whole_switch.get(resource)
-                    if whole is not None and not self._same_owner(whole[0], conn_id):
-                        refusal = RouteRefusal(kind="whole", resource=resource, holder=whole[2])
+                    if whole is not None and not self._same_owner(whole.conn, conn_id):
+                        refusal = RouteRefusal(kind="whole", resource=resource, holder=whole.note)
                     else:
                         for channel in wanted:
                             owner = self._channel_owners.get((resource, channel))
                             hold = self._channel_holds.get((resource, channel))
                             if owner is not None and not self._same_owner(owner[0], conn_id):
                                 holder_of = owner[1]
-                            elif hold is not None and not self._same_owner(hold[0], conn_id):
-                                holder_of = hold[2]
+                            elif hold is not None and not self._same_owner(hold.conn, conn_id):
+                                holder_of = hold.note
                             else:
                                 continue
                             refusal = RouteRefusal(
@@ -974,8 +1004,8 @@ class InstrumentServer:
                     whole = self._whole_switch.get(resource)
                     if owners:
                         refusal = SwitchRefusal(resource=resource, owners=owners)
-                    elif whole is not None and not self._same_owner(whole[0], conn_id):
-                        refusal = SwitchRefusal(resource=resource, holder=whole[2])
+                    elif whole is not None and not self._same_owner(whole.conn, conn_id):
+                        refusal = SwitchRefusal(resource=resource, holder=whole.note)
                     elif (
                         whole is None
                         and resource in self._lockable
@@ -988,16 +1018,15 @@ class InstrumentServer:
                     ):
                         refusal = SwitchRefusal(resource=resource, holder=busy.holder)
                     else:
-                        count = whole[1] if whole is not None else 0
-                        # Since when the client holds the switch, not since it began waiting.
-                        granted = (
-                            whole[2]
-                            if whole is not None
-                            else holder.model_copy(update={"acquired_at": datetime.now(UTC)})
-                            if holder is not None
-                            else None
-                        )
-                        self._whole_switch[resource] = (conn_id, count + 1, granted)
+                        if whole is None:
+                            # Since when the client holds the switch, not since it began waiting.
+                            whole = _Hold(
+                                holder.model_copy(update={"acquired_at": datetime.now(UTC)})
+                                if holder is not None
+                                else None
+                            )
+                            self._whole_switch[resource] = whole
+                        whole.add(conn_id)
                         return None
             finally:
                 self._release_switch_gate(resource)
@@ -1009,11 +1038,9 @@ class InstrumentServer:
         resource = self._switch_resource[role]
         with self._route_lock:
             whole = self._whole_switch.get(resource)
-            if whole is None or not self._same_owner(whole[0], conn_id):
+            if whole is None or not self._same_owner(whole.conn, conn_id):
                 return
-            if whole[1] > 1:
-                self._whole_switch[resource] = (conn_id, whole[1] - 1, whole[2])
-            else:
+            if whole.give_back(conn_id):
                 del self._whole_switch[resource]
                 self._file_keys.drop(whole_switch_key(resource))
 
@@ -1030,8 +1057,9 @@ class InstrumentServer:
         """Channels other clients own or have reserved on *resource*, by channel (lock held)."""
         reserved = [
             holder
-            for (res, _), (owner, _, holder) in self._channel_holds.items()
-            if res == resource and not self._same_owner(owner, conn_id)
+            for (res, _), hold in self._channel_holds.items()
+            if res == resource and not self._same_owner(hold.conn, conn_id)
+            if (holder := hold.note) is not None
         ]
         return sorted(
             [*self._other_owners(resource, conn_id), *reserved], key=lambda holder: holder.channel
@@ -1082,15 +1110,15 @@ class InstrumentServer:
         taken: list[str] = []
         with self._route_lock:
             whole = self._whole_switch.get(resource)
-            if whole is not None and not self._same_owner(whole[0], conn_id):
-                return RouteRefusal(kind="whole", resource=resource, holder=whole[2])
+            if whole is not None and not self._same_owner(whole.conn, conn_id):
+                return RouteRefusal(kind="whole", resource=resource, holder=whole.note)
             for channel in wanted:
                 owner = self._channel_owners.get((resource, channel))
                 hold = self._channel_holds.get((resource, channel))
                 if owner is not None and not self._same_owner(owner[0], conn_id):
                     other = owner[1]
-                elif hold is not None and not self._same_owner(hold[0], conn_id):
-                    other = hold[2]
+                elif hold is not None and not self._same_owner(hold.conn, conn_id):
+                    other = hold.note
                 else:
                     continue
                 return RouteRefusal(
@@ -1118,23 +1146,18 @@ class InstrumentServer:
             for channel in wanted:
                 key = (resource, channel)
                 existing = self._channel_holds.get(key)
-                count = existing[1] if existing is not None else 0
-                who = (
-                    existing[2]
-                    if existing is not None
-                    else holder.model_copy(
-                        update={
-                            "acquired_at": datetime.now(UTC),
-                            "channel": channel,
-                            "key": channel_key(resource, channel),
-                        }
+                if existing is None:
+                    existing = _Hold(
+                        holder.model_copy(
+                            update={
+                                "acquired_at": datetime.now(UTC),
+                                "channel": channel,
+                                "key": channel_key(resource, channel),
+                            }
+                        )
                     )
-                )
-                self._channel_holds[key] = (
-                    existing[0] if existing is not None else conn_id,
-                    count + 1,
-                    who,
-                )
+                    self._channel_holds[key] = existing
+                existing.add(conn_id)
         return None
 
     def _release_channels(self, conn_id: int, role: str, channels: list[str]) -> None:
@@ -1143,11 +1166,9 @@ class InstrumentServer:
         with self._route_lock:
             for channel in set(channels):
                 hold = self._channel_holds.get((resource, channel))
-                if hold is None or not self._same_owner(hold[0], conn_id):
+                if hold is None or not self._same_owner(hold.conn, conn_id):
                     continue
-                if hold[1] > 1:
-                    self._channel_holds[(resource, channel)] = (hold[0], hold[1] - 1, hold[2])
-                else:
+                if hold.give_back(conn_id):
                     del self._channel_holds[(resource, channel)]
                     self._file_keys.drop(reserve_key(resource, channel))
 
@@ -1195,13 +1216,17 @@ class InstrumentServer:
             self._open_held_channels(resource, held, stopping=False, conn_id=conn_id)
         with self._route_lock:
             for resource, whole in list(self._whole_switch.items()):
-                if whole[0] == conn_id:
-                    del self._whole_switch[resource]
-                    self._file_keys.drop(whole_switch_key(resource))
+                if conn_id in whole.shares:
+                    del whole.shares[conn_id]  # only this connection's share goes
+                    if not whole.shares:
+                        del self._whole_switch[resource]
+                        self._file_keys.drop(whole_switch_key(resource))
             for key, hold in list(self._channel_holds.items()):
-                if hold[0] == conn_id:
-                    del self._channel_holds[key]
-                    self._file_keys.drop(reserve_key(*key))
+                if conn_id in hold.shares:
+                    del hold.shares[conn_id]
+                    if not hold.shares:
+                        del self._channel_holds[key]
+                        self._file_keys.drop(reserve_key(*key))
 
     def _open_remaining_routes(self) -> None:
         """The server is stopping: open every route still closed and every orphan, once."""
