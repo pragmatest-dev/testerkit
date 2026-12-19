@@ -560,3 +560,79 @@ def test_a_step_that_failed_and_errored_stops_if_either_key_says_stop(
     assert by_path(rows)["a"] in {"failed", "errored"}  # whichever it recorded before
     assert by_path(rows)["b"] == (None if stops else "passed")
     assert ("stopped" in (run_row.message or "")) == stops
+
+
+class TestACallThatFailedAndErrored:
+    """A call is a step: it stops its caller if either key says ``stop`` for what it holds."""
+
+    def _write(
+        self, pytester: pytest.Pytester, child_steps: str, call_keys: str, *, nested: bool = False
+    ) -> None:
+        if nested:
+            write(
+                pytester,
+                f"  - {{name: top, sequence: mid, {call_keys}}}\n"
+                "  - {name: after, test: tests/test_rail.py::test_ok}\n",
+            )
+            (pytester.path / "sequences" / "mid.yaml").write_text(
+                DEFAULTS
+                + "steps:\n  - {name: inner, sequence: child,"
+                + " on_fail: continue, on_error: continue}\n"
+            )
+        else:
+            write(
+                pytester,
+                f"  - {{name: top, sequence: child, {call_keys}}}\n"
+                "  - {name: after, test: tests/test_rail.py::test_ok}\n",
+            )
+        (pytester.path / "sequences" / "child.yaml").write_text(DEFAULTS + "steps:\n" + child_steps)
+
+    FAIL_THEN_ERROR = (
+        "  - {name: x, test: tests/test_rail.py::test_bad, on_fail: continue}\n"
+        "  - {name: y, test: tests/test_rail.py::test_boom, on_error: continue}\n"
+    )
+
+    @pytest.mark.parametrize("nested", [False, True])
+    @pytest.mark.parametrize(
+        ("on_fail", "on_error", "stops"),
+        [
+            ("stop", "continue", True),
+            ("continue", "stop", True),
+            ("stop", "stop", True),
+            ("continue", "continue", False),
+        ],
+    )
+    def test_the_four_combinations(
+        self, pytester: pytest.Pytester, on_fail: str, on_error: str, stops: bool, nested: bool
+    ) -> None:
+        self._write(
+            pytester,
+            self.FAIL_THEN_ERROR,
+            f"on_fail: {on_fail}, on_error: {on_error}",
+            nested=nested,
+        )
+        _, run_row, rows = run(pytester, want=4 if nested else 3)
+        assert by_path(rows)["after"] == (None if stops else "passed")
+        assert ("stopped" in (run_row.message or "")) == stops
+
+    def test_an_expected_failure_is_not_a_failure_of_the_call(
+        self, pytester: pytest.Pytester
+    ) -> None:
+        child = (
+            "  - {name: x, test: tests/test_rail.py::test_xfail_mark, on_error: continue}\n"
+            "  - {name: y, test: tests/test_rail.py::test_bad, on_fail: continue}\n"
+        )
+        self._write(pytester, child, "on_fail: continue, on_error: stop")
+        _, _, rows = run(pytester, want=3)
+        # Only the real failure counts, so ``on_error: stop`` has nothing to stop for.
+        assert by_path(rows)["after"] == "passed"
+
+    def test_a_failure_a_retry_cured_is_not_one(self, pytester: pytest.Pytester) -> None:
+        child = (
+            "  - name: x\n    test: tests/test_rail.py::test_flaky_boom\n"
+            "    retry: {max_retries: 1}\n"
+            "  - {name: y, test: tests/test_rail.py::test_boom, on_error: continue}\n"
+        )
+        self._write(pytester, child, "on_fail: stop, on_error: continue")
+        _, _, rows = run(pytester, want=3)
+        assert by_path(rows)["after"] == "passed"

@@ -150,7 +150,7 @@ A call step carries `name`, `description`, `skip`, `requires`, `params`, `sweeps
 
 The callee's own top-level values sit between the test's code and the callee's steps; the caller's top-level values do not flow in. The run records a call as a group step (`step_type` `sequence`) with the inner steps nested under it as `<call>/<step>`, and it records the call's `params:` as inputs on that step.
 
-**`on_fail` and `on_error` on a call** act on the call's result, like any step's. Inside the call, the callee's own steps decide, by their own settings, the callee's top-level values and the active profile's: a `stop` ends the call, which returns `FAILED` (or `ERRORED`). The call step then decides what the caller does with it: a `FAILED` call follows `on_fail`, an `ERRORED` call follows `on_error`.
+**`on_fail` and `on_error` on a call** act on the call's result, like any step's. Inside the call, the callee's own steps decide, by their own settings, the callee's top-level values and the active profile's: a `stop` ends the call, which returns `FAILED` (or `ERRORED`). The call step then decides what the caller does with it: a `FAILED` call follows `on_fail`, an `ERRORED` call follows `on_error`. A call whose steps both failed and errored follows both: it stops its caller if either says `stop`.
 
 | Call step | A call that ended `FAILED` or `ERRORED`... |
 |---|---|

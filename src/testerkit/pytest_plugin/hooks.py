@@ -41,6 +41,7 @@ from testerkit.data.models import (
     Outcome,
     TestVector,
     escalate_outcome,
+    final_attempts,
     retry_aware_rollup,
 )
 from testerkit.execution._state import (
@@ -4740,6 +4741,8 @@ class _SequenceStepGate:
         # The steps whose last attempt had an error in a fixture (setup or teardown): such a step
         # also errored, whatever outcome it recorded.
         self._phase_errors: set[str] = set()
+        # What each recorded step did, by identity: (failed, errored), as the stop decision took it.
+        self._facts: dict[int, tuple[bool, bool]] = {}
         # The recorded steps of those: still ERRORED or FAILED as recorded, but a call that ran
         # them does not count as errored or failed for its caller on their account.
         self._expected_failures: list[Any] = []
@@ -4871,17 +4874,23 @@ class _SequenceStepGate:
             if _in_call_row(nextitem, group, position, row):
                 continue
             self._closed.add((group, row))
-            result = retry_aware_rollup(self._steps_of(group.path, row))
-            if (result == Outcome.FAILED and group.stops_on_fail) or (
-                result == Outcome.ERRORED and group.stops_on_error
+            # A call is a step: it failed if its steps' final attempts hold a failure that was not
+            # expected, and errored if they hold an error (cleanup steps included); it stops its
+            # caller if either key says ``stop``. What is recorded for the call does not change.
+            finals = final_attempts(self._steps_of(group.path, row))
+            failed = any(
+                self._facts.get(id(s), (s.outcome == Outcome.FAILED, False))[0] for s in finals
+            )
+            errored = any(
+                self._facts.get(id(s), (False, s.outcome == Outcome.ERRORED))[1] for s in finals
+            )
+            for fact, held, stops in (
+                ("errored", errored, group.stops_on_error),
+                ("failed", failed, group.stops_on_fail),
             ):
-                self._stop(
-                    item,
-                    "errored" if result == Outcome.ERRORED else "failed",
-                    key=group.path,
-                    above=position,
-                )
-                return
+                if held and stops:
+                    self._stop(item, fact, key=group.path, above=position)
+                    return
 
     def pytest_runtest_logreport(self, report: pytest.TestReport) -> None:
         if report.when == "setup":
@@ -4907,6 +4916,12 @@ class _SequenceStepGate:
         step = _find_step_for_item(run_scope, item) if run_scope is not None else None
         # What the step came to once its retries ran out: a verdict that missed, or no verdict.
         failure = _FAILURE_OF.get(step.outcome) if step is not None else None
+        if step is not None and failure is not None:
+            # A step that failed and also errored (or the other way round) did both.
+            self._facts[id(step)] = (
+                failure == "failed" or _also_failed(step),
+                failure == "errored" or item.nodeid in self._phase_errors,
+            )
         if failure is not None and self.cleanup is not None:
             self.cleanup.note_failure(item, failure)
         if _CONFIG_SKIP in item.stash:
@@ -4926,11 +4941,9 @@ class _SequenceStepGate:
             # Each key answers for what it covers: a step that failed and then errored (a missed
             # limit, then a teardown that breaks) stops if either says ``stop``. What is recorded
             # for the step stays its outcome (errored).
-            facts = [failure]
-            if failure == "errored" and step is not None and _also_failed(step):
-                facts.append("failed")
-            if failure == "failed" and item.nodeid in self._phase_errors:
-                facts.append("errored")
+            facts = [f for f, held in zip(("failed", "errored"), self._facts[id(step)]) if held]
+            if failure not in facts:
+                facts.insert(0, failure)
             for fact in facts:
                 if (policy.on_fail if fact == "failed" else policy.on_error) == "stop":
                     self._stop(item, fact)
