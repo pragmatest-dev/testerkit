@@ -491,6 +491,54 @@ def test_a_question_still_open_after_another_is_taken_shows_itself_again_and_tak
         keyboard.close(second)
 
 
+def test_a_take_between_the_opening_and_the_first_read_is_not_missed(
+    relay: Any, terminal: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A question is published before its prompt starts reading, so another one can be taken in
+    between. The prompt still shows itself again; otherwise typing stays discarded and its
+    answer is lost."""
+    keyboard = _keyboard_for(sys.stdin)
+    first, second = keyboard.open(), keyboard.open()
+    try:
+        read = keyboard.reader(
+            None, time.monotonic() + 10, opened=second, typed_ahead=True, message="Second?"
+        )
+        keyboard.taken_elsewhere()
+        thread = threading.Thread(
+            target=lambda: (
+                wait_until(lambda: not keyboard._discarding or None, what="the re-show"),
+                terminal.type("my answer\n"),
+            ),
+            daemon=True,
+        )
+        thread.start()
+        assert read("> ") == "my answer"
+        thread.join(10)
+        assert "still waiting: second?" in capsys.readouterr().out.lower()
+    finally:
+        keyboard.close(first)
+        keyboard.close(second)
+
+
+def test_the_waiting_reader_leaves_the_keyboard_free_for_other_prompts(
+    relay: Any, terminal: Any
+) -> None:
+    """The reader thread does not hold the read lock while it waits for typing: holding it
+    kept another prompt from opening for up to 13 s on Python 3.11 and 3.12."""
+    keyboard = _keyboard_for(sys.stdin)
+    opened = keyboard.open()
+    try:
+        free = 0
+        for _ in range(20):
+            if keyboard._read_lock.acquire(blocking=False):
+                keyboard._read_lock.release()
+                free += 1
+            time.sleep(0.02)
+        assert free >= 15, f"the read lock was free only {free} times of 20"
+    finally:
+        keyboard.close(opened)
+
+
 def test_lines_typed_between_a_take_and_the_re_show_are_discarded(
     relay: Any, terminal: Any
 ) -> None:
@@ -539,7 +587,7 @@ def test_opening_a_prompt_cannot_deadlock_with_the_reader_or_a_taken_question(
     plays the reader (holds the read lock, then needs the state lock) while another prompt
     opens; with the opposite order each waits for the other and the open never returns."""
     keyboard = _keyboard_for(sys.stdin)
-    opens: list[float] = []
+    opens: list[Any] = []
     opener = threading.Thread(target=lambda: opens.append(keyboard.open()), daemon=True)
     with keyboard._read_lock:
         opener.start()

@@ -67,6 +67,9 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
   likely to break it. Where pytest offers no public way, a run now stops with the one line to add
   to `pyproject.toml`, or pytest reports the mistake later, instead of crashing. `testerkit init`
   writes that line (`enable_assertion_pass_hook = true`) into new projects.
+- With two questions open at one terminal, an answer typed to the second could be thrown away
+  until it timed out, when the first was answered elsewhere just as the second appeared. On
+  Python 3.11 and 3.12 a second question could also take up to 13 s to appear.
 - When the instrument server stops just as a site finishes, it opens every switch route still
   closed before it returns. Before, it could return while a route was still being opened.
 - The MCP server starts with FastMCP 4. Before, `testerkit mcp serve` failed on import.
