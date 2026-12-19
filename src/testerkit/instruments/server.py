@@ -98,9 +98,14 @@ class RoleHolders(BaseModel):
 
 
 class ConnectRequest(BaseModel):
-    """A client asks the server to connect a served role (the first ask connects it)."""
+    """A client asks the server to connect a served role (the first ask connects it).
+
+    *holder* names the client (its process and session): every connection of one client is
+    then one owner, so a call through a role the client did not reserve by name is not refused
+    while the client holds the same address under another name."""
 
     role: str
+    holder: ResourceMeta | None = None
 
 
 class ReserveRequest(BaseModel):
@@ -1345,7 +1350,10 @@ class InstrumentServer:
         tag = msg[0]
 
         if tag == _CONNECT:
-            return self._reply_for_connect(ConnectRequest.model_validate(msg[1]).role)
+            request = ConnectRequest.model_validate(msg[1])
+            if request.holder is not None:
+                self._owner_of(conn_id, request.holder)
+            return self._reply_for_connect(request.role)
 
         if tag == _CLOSE_ROUTE:
             close = CloseRouteRequest.model_validate(msg[1])
@@ -1747,12 +1755,12 @@ class RemoteInstrumentProxy:
         if status == "error":
             raise RuntimeError(result)
 
-    def connect(self) -> ServedIdentity | None:
+    def connect(self, holder: ResourceMeta | None = None) -> ServedIdentity | None:
         """Ask the server to connect this role (the first ask connects it) and return the
         identity check it made then; ``None`` when the role connected before the server
         started or the server checks no identity."""
         role = object.__getattribute__(self, "_role")
-        status, result = self._exchange((_CONNECT, ConnectRequest(role=role)))
+        status, result = self._exchange((_CONNECT, ConnectRequest(role=role, holder=holder)))
         if status == "config_error":
             field, problem, fix = result
             raise ConfigError(field=field, problem=problem, fix=fix)

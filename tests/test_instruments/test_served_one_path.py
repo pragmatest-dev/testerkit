@@ -580,3 +580,70 @@ def test_f10_a_cancelled_whole_switch_wait_is_answered_while_the_gate_is_held(
         signal.signal(signal.SIGALRM, previous)
     assert _within(5, proxy.connect), "the next call waited for the gate"
     release_resource(gate_key(resource), gate)
+
+
+# -- the give-back of one site against the take of the next, two names for one address ----------
+
+
+def _two_names_server(resource: str) -> InstrumentServer:
+    driver = _Dmm()
+    server = InstrumentServer(
+        {"r1": driver, "r2": driver}, resources={"r1": resource, "r2": resource}
+    )
+    server.start()
+    return server
+
+
+def test_a_call_through_the_other_name_of_a_held_address_is_not_refused() -> None:
+    """The site that holds the address under one name calls through the other; the other site
+    is still kept out."""
+    server = _two_names_server(f"R20::{uuid4().hex}")
+    try:
+        site_a, site_b = _meta("x", "A"), _meta("x", "B")
+        a1 = RemoteInstrumentProxy(_addr(server), "r1")
+        a2 = RemoteInstrumentProxy(_addr(server), "r2")
+        b2 = RemoteInstrumentProxy(_addr(server), "r2")
+        for proxy, holder in ((a1, site_a), (a2, site_a), (b2, site_b)):
+            proxy.connect(holder)
+        a1.reserve(0, holder=site_a)
+        assert a2.echo(7) == 7, "refused: the same site holds the address under another name"
+        with pytest.raises(RuntimeError, match="reserved by another client"):
+            b2.echo(1)
+    finally:
+        server.stop(force=True)
+
+
+def test_the_next_site_is_granted_only_after_the_last_name_is_given_back() -> None:
+    """Forced order, no timing: B waits, A gives back one name (B still waits), then the other."""
+    server = _two_names_server(f"R21::{uuid4().hex}")
+    try:
+        site_a, site_b = _meta("x", "A"), _meta("x", "B")
+        a1 = RemoteInstrumentProxy(_addr(server), "r1")
+        a2 = RemoteInstrumentProxy(_addr(server), "r2")
+        b2 = RemoteInstrumentProxy(_addr(server), "r2")
+        a1.connect(site_a)
+        a2.connect(site_a)
+        b2.connect(site_b)
+        a1.reserve(0, holder=site_a)
+        a2.reserve(0, holder=site_a)
+        granted = threading.Event()
+        answers: list[Any] = []
+
+        def take() -> None:
+            b2.reserve(-1, holder=site_b)
+            granted.set()
+            answers.append(b2.echo(3))  # the next site's first call is answered, not refused
+
+        thread = threading.Thread(target=take)
+        thread.start()
+        wait_until(
+            lambda: server.holders()["r2"].waiting or None, timeout=10, what="B to be waiting"
+        )
+        a1.release_reservation()
+        assert a2.echo(1) == 1  # A still holds the address through the other name
+        assert not granted.is_set()
+        a2.release_reservation()
+        thread.join(10)
+        assert granted.is_set() and answers == [3]
+    finally:
+        server.stop(force=True)

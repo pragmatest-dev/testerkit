@@ -725,7 +725,9 @@ class InstrumentPool:
         # A role connected before the sites started travels in the environment; a role the
         # server connects on its first ask answers with the check it made then.
         try:
-            identity = _served_identity(role) or proxy.connect()
+            # The connect also tells the server who this client is (see ConnectRequest).
+            asked = proxy.connect(self._holder_meta(role))
+            identity = _served_identity(role) or asked
             if identity is not None:
                 record.info = identity.actual.model_copy()
                 record.identity_reported = identity.reported
