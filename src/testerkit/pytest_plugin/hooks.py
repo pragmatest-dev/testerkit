@@ -245,6 +245,7 @@ from testerkit.pytest_plugin.reservation import (
     RESERVATION_FAILED_FIXTURE,
     RESERVATION_FAILURE,
     Take,
+    class_fixture_take,
     guard_role_requests,
     item_take,
     release_role_requests,
@@ -2274,9 +2275,146 @@ def _skipped_before_setup(item: pytest.Item) -> bool:
     return isinstance(gate, _SequenceStepGate) and gate.settle_skip(item)
 
 
+@dataclass
+class _StepHold:
+    """What one step reserved for all its runs: its sweep values and its retries."""
+
+    key: int | None  # the step's place in the plan: its variants and retries share it
+    take: Take
+    held: Held
+    step_index: int | None
+    step_retry: int
+
+
+# The step hold of the item that runs now, on the session: at most one, since a step's runs
+# are the items that follow one another with the same plan entry.
+_STEP_HOLD: pytest.StashKey[_StepHold] = pytest.StashKey()
+
+
+def _step_take(item: pytest.Item, key: int | None) -> Take:
+    """What the selected runs of *item*'s step take together (its sweep values, once each)."""
+    take = item_take(item)
+    if key is None:
+        return take
+    for other in item.session.items:
+        if other is not item and other.stash.get(_MANIFEST_INDEX, None) == key:
+            if not skip_marks_apply(other):
+                take |= item_take(other)
+    return take
+
+
+def _reserve_step(
+    item: pytest.Item, pool: Any, take: Take, step_idx: int | None, step_retry: int
+) -> None:
+    """Reserve *take* for *item*'s whole step, unless an earlier run of the step has.
+
+    The first run of a step takes what every selected run of it takes, all together, and
+    keeps it until the last run's teardown has finished (:func:`_end_step_hold`). A later run
+    or retry of the step finds it reserved. What a run takes beyond that, it reserves for
+    itself and gives back after its own teardown.
+    """
+    key = item.stash.get(_MANIFEST_INDEX, None)
+    hold = item.session.stash.get(_STEP_HOLD, None)
+    if hold is not None and (key is None or hold.key != key):
+        _end_step_hold(item.session)
+        hold = None
+    if hold is None:
+        step_take = _step_take(item, key) | take
+        held = pool.reserve_all(
+            step_take.roles,
+            step_take.switches,
+            step_take.channels,
+            step_index=step_idx,
+            step_retry=step_retry,
+        )
+        hold = item.session.stash[_STEP_HOLD] = _StepHold(
+            key, step_take, held, step_idx, step_retry
+        )
+    if not hold.take.covers(take):
+        item.stash[_ITEM_HOLD] = pool.reserve_all(
+            take.roles,
+            take.switches,
+            take.channels,
+            step_index=step_idx,
+            step_retry=step_retry,
+        )
+
+
+def _end_step_hold(session: pytest.Session) -> None:
+    """Give back the step hold, once its last run is over."""
+    hold = session.stash.get(_STEP_HOLD, None)
+    if hold is None:
+        return
+    del session.stash[_STEP_HOLD]
+    pool = _run_pool(session.config)
+    if pool is not None:
+        pool.release_all(hold.held, step_index=hold.step_index, step_retry=hold.step_retry)
+
+
+def _continues_step(item: pytest.Item, nextitem: pytest.Item | None) -> bool:
+    """True when the run that follows *item* is another run of the same step and nothing
+    stops the session first."""
+    session = item.session
+    if nextitem is None or session.shouldstop or session.shouldfail:
+        return False
+    key = item.stash.get(_MANIFEST_INDEX, None)
+    return key is not None and nextitem.stash.get(_MANIFEST_INDEX, None) == key
+
+
+# The runs that have started and not yet been over: node id -> (the run, the run after it).
+_RUNNING: dict[str, tuple[pytest.Item, pytest.Item | None]] = {}
+
+
+def _run_over(nodeid: str, *, completed: bool) -> None:
+    """A run is over (every retry of it included): keep its step's reservation for the run
+    that follows when that is another run of the same step, else give it back."""
+    pending = _RUNNING.pop(nodeid, None)
+    if pending is None:
+        return
+    item, nextitem = pending
+    # A run cut short (a stop) keeps what it reserved, as a run's reservation always did: its
+    # fixtures are torn down at the end of the session and may still use the instrument.
+    if completed and not _continues_step(item, nextitem):
+        _end_step_hold(item.session)
+
+
+@pytest.hookimpl(wrapper=True, tryfirst=True)
+def pytest_runtest_protocol(item, nextitem):
+    """Remember which run is going, and give its step's reservation back when it is over
+    (every retry of a run is inside this one call)."""
+    _RUNNING[item.nodeid] = (item, nextitem)
+    completed = False
+    try:
+        result = yield
+        completed = True
+        return result
+    finally:
+        _run_over(item.nodeid, completed=completed)
+
+
+# The runs whose last attempt failed and will be tried again (pytest-rerunfailures reports it).
+_RETRYING: set[str] = set()
+
+
+def pytest_runtest_logreport(report: pytest.TestReport) -> None:
+    if report.outcome == "rerun":
+        _RETRYING.add(report.nodeid)
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_runtest_logfinish(nodeid, location):  # noqa: ARG001
+    """An attempt's teardown is finished: when no retry follows, decide about the step's
+    reservation before the other end-of-run hooks, so what they do does not keep another site
+    waiting."""
+    if nodeid in _RETRYING:
+        _RETRYING.discard(nodeid)
+        return
+    _run_over(nodeid, completed=True)
+
+
 def _reserve_before_setup(item: pytest.Item) -> None:
-    """Reserve, before the test's setup fixtures run, everything it takes and, when its class
-    container is about to open, everything the class takes (one fixed order, no time limit).
+    """Reserve, before the test's setup fixtures run, everything its step takes and, when its
+    class container is about to open, what the class keeps (no time limit).
 
     A test that will be skipped reserves nothing. A reservation that fails, whatever the
     error, gives the test one setup error recorded as the step's "resource unavailable": no
@@ -2302,13 +2440,7 @@ def _reserve_before_setup(item: pytest.Item) -> None:
                 step_retry=step_retry,
             )
         if take:
-            item.stash[_ITEM_HOLD] = pool.reserve_all(
-                take.roles,
-                take.switches,
-                take.channels,
-                step_index=step_idx,
-                step_retry=step_retry,
-            )
+            _reserve_step(item, pool, take, step_idx, step_retry)
     except Exception as exc:
         failure = ReservationError(f"resource unavailable: {exc or type(exc).__name__}")
         failure.__cause__ = exc
@@ -2408,22 +2540,20 @@ def _class_scoped_instrument_roles(cls: type | None) -> list[str]:
 
 
 def _class_hold_take(item: pytest.Item, cls: type | None) -> Take:
-    """Everything a class that holds instruments takes when its container opens.
+    """What a class keeps from its first test to its last teardown, taken when its container
+    opens.
 
-    The roles the class hoists plus what its selected tests take in this iteration, so the
-    class takes them together in the one fixed order before its first test sets up, and each
-    test's own reservation only repeats what is held. Adding something while others are held
-    would break that order, and two sites could then wait on each other. Empty when the class
-    hoists no instrument: its tests keep their own reservations.
+    The roles the class names with ``@pytest.mark.usefixtures`` and what the ``scope="class"``
+    fixtures of yours that its selected tests use take. Nothing else: its tests reserve what
+    they take themselves. Empty when the class names nothing, so it reserves nothing of its own.
     """
-    hoisted = _class_scoped_instrument_roles(cls)
-    if not hoisted or cls is None:
+    if cls is None:
         return Take()
+    take = Take(roles=frozenset(_class_scoped_instrument_roles(cls)))
     outer_values = _outer_values_for(item)
-    take = Take(roles=frozenset(hoisted))
     for other in item.session.items:
         if getattr(other, "cls", None) is cls and _outer_values_for(other) == outer_values:
-            take |= item_take(other)
+            take |= class_fixture_take(other)
     return take
 
 

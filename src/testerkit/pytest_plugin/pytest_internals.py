@@ -11,6 +11,8 @@ only file to fix.
 * :func:`fixture_wanted`, :func:`fixture_requesters`, :func:`override_fixture` — which
   fixtures a step item sets up, and a per-item replacement for one of them (a step's
   re-pointed role, Y156).
+* :func:`long_lived_fixtures_taking` — which of the user's fixtures that live longer than one
+  test take a given fixture (a role), directly or through other fixtures.
 * :func:`skip_marks_apply` — will pytest skip this item for its ``skip`` / ``skipif`` marks?
   pytest decides that in its own setup hook, after the test's reservation has to be decided.
 * :func:`merge_suspended_finalizers` — keep a rerun's fixture teardowns when pytest-rerunfailures
@@ -24,7 +26,7 @@ only file to fix.
 from __future__ import annotations
 
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from pathlib import Path
 from typing import Any
 
@@ -56,6 +58,51 @@ def fixture_requesters(item: pytest.Item, name: str) -> list[str]:
             for definition in info.name2fixturedefs.get(other, ())
         )
     ]
+
+
+def _is_testerkits(definition: FixtureDef[Any]) -> bool:
+    """True for a fixture TesterKit's own plugin defines (the role fixtures, ``pins``, the run)."""
+    return str(getattr(definition.func, "__module__", "")).startswith("testerkit.")
+
+
+def long_lived_fixtures_taking(
+    item: pytest.Item, wanted: Collection[str], scopes: Collection[str]
+) -> list[tuple[str, str, frozenset[str]]]:
+    """The user's fixtures of *item* in one of *scopes* that take any of *wanted*.
+
+    Returns ``(fixture name, scope, the wanted names it takes)``. A fixture takes a name when it
+    requests it, or requests another fixture (of any scope) that takes it. TesterKit's own
+    fixtures never count by themselves: only a user's fixture that takes one of *wanted*.
+    """
+    info = item._fixtureinfo  # type: ignore[attr-defined]
+    table = info.name2fixturedefs
+
+    def active(name: str) -> FixtureDef[Any] | None:
+        definitions = table.get(name)
+        return definitions[-1] if definitions else None
+
+    def takes(name: str, seen: set[str]) -> set[str]:
+        definition = active(name)
+        if definition is None or name in seen or _is_testerkits(definition):
+            return set()
+        seen.add(name)
+        found: set[str] = set()
+        for arg in definition.argnames:
+            if arg in wanted:
+                found.add(arg)
+            else:
+                found |= takes(arg, seen)
+        return found
+
+    result: list[tuple[str, str, frozenset[str]]] = []
+    for name in info.names_closure:
+        definition = active(name)
+        if definition is None or _is_testerkits(definition) or definition.scope not in scopes:
+            continue
+        found = takes(name, set())
+        if found:
+            result.append((name, definition.scope, frozenset(found)))
+    return result
 
 
 def override_fixture(item: pytest.Item, name: str, func: Callable[..., Any]) -> None:

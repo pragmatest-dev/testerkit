@@ -954,12 +954,16 @@ def run_multi_site_session(
     # Every shared role is served; only those the selected tests take or their steps name are
     # connected and checked before the sites start (Y218 (43)(d), (64)).
     shared_roles = detect_shared_instruments(sites)
-    # Before anything starts: a test that reaches instruments by name at run time cannot reserve
-    # what the other sites share.
+    # Before anything starts: refuse what cannot be reserved for the other sites' sake: a test that
+    # reaches instruments by name at run time, and a module, package or session fixture that
+    # keeps a shared instrument between tests.
     # (sites share an instrument when their roles name the same resource, whatever the role
     # names are; only the roles named alike are served.)
     refuse_unnamed_access(
-        session, shared_roles | roles_sharing_resources(sites, station_instruments)
+        session,
+        shared_roles | roles_sharing_resources(sites, station_instruments),
+        roles=station_instruments.keys(),
+        site_roles=set().union(*(site.instrument_roles for site in sites)),
     )
     up_front_roles = shared_roles & run_roles(session, station_instruments.keys(), fixture_config)
 

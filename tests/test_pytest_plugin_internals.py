@@ -15,6 +15,7 @@ from testerkit.pytest_plugin.pytest_internals import (
     fixture_is_defined,
     fixture_requesters,
     fixture_wanted,
+    long_lived_fixtures_taking,
     skip_marks_apply,
 )
 
@@ -146,6 +147,37 @@ def test_fixture_requesters_lists_the_wider_scoped_fixtures(pytester: pytest.Pyt
     pytester.makeconftest(FIXTURES)
     item = pytester.getitem("def test_x(helper, rig): pass", "test_x")
     assert fixture_requesters(item, "who") == ["rig"]
+
+
+def test_long_lived_fixtures_taking_follows_other_fixtures(pytester: pytest.Pytester) -> None:
+    pytester.makeini(INI)
+    pytester.makeconftest(
+        """
+import pytest
+
+@pytest.fixture(scope="session")
+def role():
+    return 1
+
+@pytest.fixture(scope="module")
+def middle(role):
+    return role
+
+@pytest.fixture(scope="class")
+def top(middle):
+    return middle
+
+@pytest.fixture
+def per_test(role):
+    return role
+"""
+    )
+    item = pytester.getitem("def test_x(top, per_test): pass", "test_x")
+    found = long_lived_fixtures_taking(item, {"role"}, ("class", "module", "session"))
+    assert sorted(found) == [
+        ("middle", "module", frozenset({"role"})),
+        ("top", "class", frozenset({"role"})),
+    ]
 
 
 def test_override_fixture_changes_one_item_only(pytester: pytest.Pytester) -> None:

@@ -1,13 +1,14 @@
 """What a test reserves before it starts, and the checks that keep that rule honest.
 
-A test takes instruments and switch channels as arguments. Everything it takes is reserved
-before its setup fixtures run and given back after its teardown has finished, in one fixed
-order, waiting for other sites without limit. Nothing is waited for inside a test.
+A test takes instruments and switch channels as arguments. Everything its step takes (every
+sweep value and retry) is reserved before the first one's setup fixtures run, all together,
+waiting for other sites without limit, and given back after the last one's teardown has
+finished. Nothing is waited for inside a test.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Collection, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any
@@ -15,7 +16,7 @@ from typing import Any
 import pytest
 
 from testerkit.data._process import site_count
-from testerkit.execution._state import get_current_site_index
+from testerkit.execution._state import get_current_site_index, get_registered_instrument_roles
 from testerkit.execution.sites import (
     detect_shared_instruments,
     resolve_fixture_sites,
@@ -30,6 +31,7 @@ from testerkit.pytest_plugin.helpers import (
     load_chosen_fixture,
     load_run_station,
 )
+from testerkit.pytest_plugin.pytest_internals import long_lived_fixtures_taking
 from testerkit.pytest_plugin.run_instruments import (
     WIRING_FIXTURES,
     fixturenames,
@@ -39,6 +41,8 @@ from testerkit.pytest_plugin.run_instruments import (
 
 # The fixtures that reach any instrument by name at run time: nothing to reserve in advance.
 UNNAMED_ACCESS = ("instrument", "instruments")
+# The scopes of a user's fixture that outlives any class, so no hold of TesterKit's can cover it.
+LONG_LIVED_SCOPES = ("module", "package", "session")
 
 
 @dataclass(frozen=True)
@@ -58,6 +62,14 @@ class Take:
 
     def __bool__(self) -> bool:
         return bool(self.roles or self.switches or self.channels)
+
+    def covers(self, other: Take) -> bool:
+        """True when everything *other* takes is taken here too."""
+        return (
+            other.roles <= self.roles
+            and other.switches <= self.switches
+            and other.channels <= self.channels
+        )
 
     @property
     def named_roles(self) -> frozenset[str]:
@@ -159,6 +171,23 @@ def item_take(item: pytest.Item) -> Take:
     return Take(frozenset(roles - switches), frozenset(switches), frozenset(channels))
 
 
+def class_fixture_take(item: pytest.Item) -> Take:
+    """What the ``scope="class"`` fixtures of yours that *item* uses take: the instruments they
+    request (a switch role is the whole switch), and every connection of the site for ``pins``,
+    ``routes`` and ``fixture_manager``."""
+    wiring = _wiring(item.config)
+    roles: set[str] = set()
+    channels: set[tuple[str, str]] = set()
+    for _, _, taken in long_lived_takes(item, ("class",)):
+        roles |= taken - WIRING_FIXTURES
+        if taken & WIRING_FIXTURES:
+            more_roles, more_channels = _connection_take(wiring.connections.values())
+            roles |= more_roles
+            channels |= more_channels
+    switches = roles & wiring.switch_roles
+    return Take(frozenset(roles - switches), frozenset(switches), frozenset(channels))
+
+
 def unnamed_access_message(shared: Iterable[str], tests: Iterable[tuple[str, str]]) -> str:
     """The refusal of a run whose sites share instruments while a test takes ``instrument`` or
     ``instruments``: every such test, the shared roles and the fix."""
@@ -185,15 +214,108 @@ def unnamed_access(items: Iterable[pytest.Item]) -> list[tuple[str, str]]:
     return found
 
 
-def refuse_unnamed_access(session: pytest.Session, shared: Iterable[str]) -> None:
+def long_lived_takes(
+    item: pytest.Item,
+    scopes: Collection[str],
+    roles: Collection[str] | None = None,
+) -> list[tuple[str, str, frozenset[str]]]:
+    """The user's fixtures of *item* in one of *scopes* that take an instrument.
+
+    Returns ``(fixture, scope, what it takes)``: a fixture takes an instrument when it requests
+    a role, ``pins``, ``routes`` or ``fixture_manager``, itself or through other fixtures.
+    TesterKit's own fixtures (the role fixtures among them) never count by themselves.
+    *roles* defaults to the run's registered roles.
+    """
+    if not isinstance(item, pytest.Function):
+        return []
+    roles = get_registered_instrument_roles() if roles is None else roles
+    return long_lived_fixtures_taking(item, set(roles) | WIRING_FIXTURES, scopes)
+
+
+def _shared_taken(
+    taken: frozenset[str], shared: Collection[str], site_roles: Collection[str]
+) -> list[str]:
+    """The shared instruments a fixture that takes *taken* reaches: the roles it names, and
+    for ``pins`` / ``routes`` / ``fixture_manager`` every role the sites' connections use."""
+    reached = set(taken - WIRING_FIXTURES)
+    if taken & WIRING_FIXTURES:
+        reached |= set(site_roles)
+    return sorted(reached & set(shared))
+
+
+def long_lived_access(
+    items: Iterable[pytest.Item],
+    shared: Collection[str],
+    roles: Collection[str],
+    site_roles: Collection[str],
+) -> list[tuple[str, str, list[str], list[str]]]:
+    """The user's ``module``, ``package`` and ``session`` fixtures of the selected tests that
+    take a shared instrument: ``(fixture, scope, shared instruments, node ids of the tests)``."""
+    found: dict[tuple[str, str], tuple[list[str], list[str]]] = {}
+    for item in items:
+        for name, scope, taken in long_lived_takes(item, LONG_LIVED_SCOPES, roles):
+            reached = _shared_taken(taken, shared, site_roles)
+            if reached:
+                found.setdefault((name, scope), (reached, []))[1].append(item.nodeid)
+    return [(name, scope, reached, tests) for (name, scope), (reached, tests) in found.items()]
+
+
+def _tests_phrase(tests: list[str]) -> str:
+    shown = ", ".join(tests[:3])
+    more = f" and {len(tests) - 3} more" if len(tests) > 3 else ""
+    return f"used by {len(tests)} test{'s' if len(tests) != 1 else ''}: {shown}{more}"
+
+
+def long_lived_message(
+    shared: Iterable[str], fixtures: Iterable[tuple[str, str, list[str], list[str]]]
+) -> str:
+    """The refusal of a run whose sites share instruments while a ``module``, ``package`` or
+    ``session`` fixture of the user's takes one: every such fixture, its scope, the shared
+    instruments it takes, the tests that use it and the fix."""
+    listed = "\n".join(
+        f"  {name}  ({scope}-scoped fixture, takes {', '.join(f'`{r}`' for r in reached)}; "
+        f"{_tests_phrase(tests)})"
+        for name, scope, reached, tests in fixtures
+    )
+    return (
+        f"Cannot start the run: the sites share the instruments {', '.join(sorted(shared))}, "
+        "and these fixtures take them but live longer than a class:\n"
+        f"{listed}\n"
+        "A fixture that holds a shared instrument between tests lets another site change the "
+        "instrument, and the next test would measure wrongly with no warning. TesterKit holds "
+        "the instruments of a class for as long as its class-scoped fixtures live, but not "
+        "across a module or the whole session.\n"
+        'Fix: give the fixture `scope="class"` and use it from a test class, or set it up in '
+        "each test (the default function scope)."
+    )
+
+
+def refuse_unnamed_access(
+    session: pytest.Session,
+    shared: Iterable[str],
+    *,
+    roles: Collection[str] = (),
+    site_roles: Collection[str] = (),
+) -> None:
     """Stop the run before any site starts when sites share an instrument and a selected test
-    takes ``instrument`` or ``instruments``. Single-site runs share nothing and are unaffected."""
+    takes ``instrument`` or ``instruments``, or uses a ``module``, ``package`` or ``session``
+    fixture of the user's that takes it. Both refusals are reported together. Single-site runs
+    share nothing and are unaffected.
+
+    *roles* are the station's roles; *site_roles* every role the sites' connections use.
+    """
     shared = set(shared)
     if not shared:
         return
+    messages: list[str] = []
     found = unnamed_access(session.items)
     if found:
-        pytest.exit(unnamed_access_message(shared, found), returncode=pytest.ExitCode.USAGE_ERROR)
+        messages.append(unnamed_access_message(shared, found))
+    long_lived = long_lived_access(session.items, shared, roles, site_roles)
+    if long_lived:
+        messages.append(long_lived_message(shared, long_lived))
+    if messages:
+        pytest.exit("\n\n".join(messages), returncode=pytest.ExitCode.USAGE_ERROR)
 
 
 @dataclass(frozen=True)
