@@ -8,19 +8,24 @@ a file written before the column existed; both still read.
 
 from __future__ import annotations
 
+import json
 import os
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 from uuid import UUID, uuid4
 
 import duckdb
 import pyarrow.parquet as pq
 import pytest
+from click.testing import CliRunner
 
 from testerkit.analysis.measurement_facets import MEASUREMENT_FACETS, FilterSet
 from testerkit.analysis.measurements_query import MeasurementsQuery
 from testerkit.analysis.steps_query import StepsQuery
+from testerkit.api.schemas import load_run_view
+from testerkit.cli import main
 from testerkit.data import _runs_duckdb_daemon as daemon
 from testerkit.data import read_models
 from testerkit.data._runs_duckdb_daemon import (
@@ -44,8 +49,11 @@ from testerkit.data.events import (
     VectorEnded,
     VectorStarted,
 )
+from testerkit.data.exporters.csv_exporter import CsvSubscriber
+from testerkit.data.exporters.json_exporter import JsonSubscriber
 from testerkit.data.run_store import RunStore
 from testerkit.data.schemas import ADDITIVE_RUN_COLUMNS, RUN_ROW_SCHEMA
+from testerkit.reports.core import generate_report, load_run_data
 
 _T0 = datetime(2026, 12, 19, 12, 0, 0, tzinfo=UTC)
 
@@ -58,10 +66,18 @@ _STEPS = [
 ]
 
 
-def _build_acc(tag: str) -> tuple[EventAccumulator, str, UUID]:
+def _build_acc(
+    tag: str, *, session_id: UUID | None = None, sink: list[Any] | None = None
+) -> tuple[EventAccumulator, str, UUID]:
     acc = EventAccumulator()
-    run_id, session_id = uuid4(), uuid4()
-    acc.on_event(
+    run_id, session_id = uuid4(), session_id or uuid4()
+
+    def emit(event: Any) -> None:
+        acc.on_event(event)
+        if sink is not None:
+            sink.append(event)
+
+    emit(
         RunStarted(
             session_id=session_id,
             run_id=run_id,
@@ -74,7 +90,7 @@ def _build_acc(tag: str) -> tuple[EventAccumulator, str, UUID]:
             test_phase="development",
         )
     )
-    acc.on_event(
+    emit(
         StepsDiscovered(
             session_id=session_id,
             run_id=run_id,
@@ -101,11 +117,11 @@ def _build_acc(tag: str) -> tuple[EventAccumulator, str, UUID]:
             "step_target": f"tests/test_sec.py::{name}",
         }
         started = {**step, "step_section": section} if section else step
-        acc.on_event(StepStarted(**started))
+        emit(StepStarted(**started))
         if swept:
             vec = dict(step)
-            acc.on_event(VectorStarted(**vec, vector_index=0, inputs={"v": 1}))
-            acc.on_event(
+            emit(VectorStarted(**vec, vector_index=0, inputs={"v": 1}))
+            emit(
                 MeasurementRecorded(
                     **vec,
                     vector_index=0,
@@ -115,9 +131,9 @@ def _build_acc(tag: str) -> tuple[EventAccumulator, str, UUID]:
                     outcome="passed",
                 )
             )
-            acc.on_event(VectorEnded(**vec, vector_index=0, outcome="passed"))
+            emit(VectorEnded(**vec, vector_index=0, outcome="passed"))
         else:
-            acc.on_event(
+            emit(
                 MeasurementRecorded(
                     **step,
                     measurement_name=f"m_{name}_{tag}",
@@ -127,10 +143,8 @@ def _build_acc(tag: str) -> tuple[EventAccumulator, str, UUID]:
                 )
             )
         ended = {**step, "step_section": section} if section else step
-        acc.on_event(StepEnded(**ended, outcome="passed"))
-    acc.on_event(
-        RunEnded(session_id=session_id, run_id=run_id, outcome="terminated", occurred_at=_T0)
-    )
+        emit(StepEnded(**ended, outcome="passed"))
+    emit(RunEnded(session_id=session_id, run_id=run_id, outcome="terminated", occurred_at=_T0))
     return acc, str(run_id), session_id
 
 
@@ -349,3 +363,182 @@ def test_the_batch_ingest_keeps_each_files_own_section(
     }
     assert by_file == {old.name: None, new.name: "setup"}
     assert os.path.exists(new)
+
+
+def _live_acc_with_outer_vector() -> EventAccumulator:
+    """A step run once per outer sweep point (``vector_outer_index`` 2), vector 5 inside."""
+    acc = EventAccumulator()
+    run_id, session_id = uuid4(), uuid4()
+    acc.on_event(
+        RunStarted(
+            session_id=session_id,
+            run_id=run_id,
+            occurred_at=_T0,
+            station_definition="STA-SEC-1",
+            station_hostname="bench-sec",
+            uut_serial_number=f"SN-SEC-{run_id}",
+            uut_part_number="PN-SEC-1",
+            part_definition="PART-SEC-1",
+            test_phase="development",
+        )
+    )
+    base = {
+        "session_id": session_id,
+        "run_id": run_id,
+        "step_name": "boot",
+        "step_index": 0,
+        "step_path": "boot",
+        "step_type": "call",
+        "step_target": "tests/test_sec.py::boot",
+        "vector_outer_index": 2,
+    }
+    acc.on_event(StepStarted(**base, step_section="setup"))
+    acc.on_event(
+        MeasurementRecorded(
+            **base, vector_index=5, measurement_name="m_boot", value=1.0, outcome="passed"
+        )
+    )
+    return acc
+
+
+def test_a_live_measurement_of_a_swept_step_carries_the_steps_section_type_and_target() -> None:
+    row = _live_acc_with_outer_vector().snapshot_measurement_rows()[0]
+    assert row["step_section"] == "setup"
+    assert row["step_type"] == "call"
+    assert row["step_target"] == "tests/test_sec.py::boot"
+
+
+def test_a_retried_prompt_step_keeps_its_section() -> None:
+    run_id = uuid4()
+    session_id = uuid4()
+    acc2 = EventAccumulator()
+    acc2.on_event(
+        RunStarted(
+            session_id=session_id,
+            run_id=run_id,
+            occurred_at=_T0,
+            station_definition="STA-SEC-1",
+            station_hostname="bench-sec",
+            uut_serial_number=f"SN-SEC-{run_id}",
+            uut_part_number="PN-SEC-1",
+            part_definition="PART-SEC-1",
+            test_phase="development",
+        )
+    )
+    step = {
+        "session_id": session_id,
+        "run_id": run_id,
+        "step_name": "ask",
+        "step_index": 0,
+        "step_path": "ask",
+        "step_type": "prompt",
+        "step_target": "tests/test_sec.py::ask",
+        "step_section": "setup",
+    }
+    for retry in (0, 1):
+        acc2.on_event(StepStarted(**step, retry=retry))
+        acc2.on_event(StepEnded(**step, retry=retry, outcome="passed"))
+    acc2.on_event(RunEnded(session_id=session_id, run_id=run_id, outcome="passed", occurred_at=_T0))
+    rows = [r for r in acc2.snapshot_step_rows() if r["step_path"] == "ask"]
+    assert {r["step_retry"] for r in rows} == {0, 1}
+    assert {r["step_section"] for r in rows} == {"setup"}
+    assert {r["step_type"] for r in rows} == {"prompt"}
+
+
+def test_a_live_run_reports_the_section_on_steps_and_measurements() -> None:
+    acc, _, _ = _build_acc("live")
+    sections = {r["step_path"]: r["step_section"] for r in acc.snapshot_step_rows()}
+    assert sections["power_on"] == "setup"
+    assert sections["power_off"] == "cleanup"
+    assert sections["plain"] is None
+    meas = {r["step_name"]: r["step_section"] for r in acc.snapshot_measurement_rows()}
+    assert meas["power_on"] == "setup"
+    assert meas["rail"] == "steps"
+    assert meas["plain"] is None
+
+
+def test_sites_of_one_session_each_list_their_own_sections(
+    recorded: tuple[str, str, Path],
+) -> None:
+    session_id = uuid4()
+    paths = []
+    for tag in ("a", "b"):
+        acc, _, _ = _build_acc(tag, session_id=session_id)
+        path = materialize_run_to_parquet(
+            acc, resolve_data_dir() / "runs" / "test-step-section", outcome="terminated"
+        )
+        assert path is not None
+        paths.append(path)
+    notifier = RunStore()
+    try:
+        for path in paths:
+            notifier.notify_new_run(path)
+    finally:
+        notifier.close()
+    q = StepsQuery()
+    try:
+        everything = q.list_for_session(str(session_id))
+        only_cleanup = q.list_for_session(str(session_id), step_section="cleanup")
+        either = q.list_for_session(str(session_id), step_section=["setup", "cleanup"])
+    finally:
+        q.close()
+    assert len({s.run_id for s in everything}) == 2
+    assert {s.step_section for s in only_cleanup} == {"cleanup"}
+    assert len(only_cleanup) == 2  # power_off, once per site
+    assert {s.step_section for s in either} == {"setup", "cleanup"}
+
+
+def test_the_csv_and_json_exports_carry_the_section() -> None:
+    events: list[Any] = []
+    _build_acc("exp", sink=events)
+    import csv
+    import json
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as d:
+        out = Path(d)
+        csv_sub, json_sub = CsvSubscriber(out / "c"), JsonSubscriber(out / "j")
+        for sub in (csv_sub, json_sub):
+            sub.open()
+            for event in events:
+                sub.on_event(event)
+            sub.close()
+        with next((out / "c").glob("*.csv")).open() as f:
+            by_step = {r["step_name"]: r["step_section"] for r in csv.DictReader(f)}
+        doc = json.loads(next((out / "j").glob("*.json")).read_text())
+    assert by_step["power_on"] == "setup"
+    assert by_step["power_off"] == "cleanup"
+    assert by_step["plain"] == ""
+    steps = {s["name"]: s.get("step_section") for s in doc["steps"]}
+    assert steps["power_on"] == "setup"
+    assert steps["plain"] is None
+
+
+def test_the_run_view_and_reports_carry_the_section(
+    recorded: tuple[str, str, Path], tmp_path: Path
+) -> None:
+    run_id, _, _ = recorded
+    view = load_run_view(run_id)
+    assert view is not None
+    assert {s.step_name: s.step_section for s in view.steps}["power_on"] == "setup"
+    data = load_run_data(run_id)
+    csv_out = generate_report(data, tmp_path / "r.csv", fmt="csv")
+    assert "step_section" in csv_out.read_text().splitlines()[0]
+    assert "cleanup" in csv_out.read_text()
+    json_out = generate_report(data, tmp_path / "r.json", fmt="json")
+    sections = {
+        m["step_name"]: m["step_section"] for m in json.loads(json_out.read_text())["measurements"]
+    }
+    assert sections["power_off"] == "cleanup"
+    html = generate_report(data, tmp_path / "r.html", fmt="html").read_text()
+    assert "<th>Section</th>" in html
+
+
+def test_show_marks_the_section_only_for_runs_with_setup_or_cleanup(
+    recorded: tuple[str, str, Path],
+) -> None:
+    run_id, _, _ = recorded
+    result = CliRunner().invoke(main, ["show", run_id])
+    assert result.exit_code == 0, result.output
+    assert "power_on [setup]" in result.output
+    assert "power_off [cleanup]" in result.output

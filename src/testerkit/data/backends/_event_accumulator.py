@@ -890,9 +890,10 @@ class EventAccumulator:
         """Denormalize a MeasurementRecorded event into a flat row dict."""
         idx = event.step_index
         vec = event.vector_index
+        outer = event.vector_outer_index
         path = event.step_path or event.step_name or ""
-        start = self._step_start_for(path, vec)
-        end = self._step_end_for(path, vec)
+        start = self._step_start_for(path, outer)
+        end = self._step_end_for(path, outer)
         step_target = start.step_target if start else None
         # A measurement fact mirrors its carrier's vector_index (NULL for an
         # ambient/step-scope measurement, 0..N for a vector-scope one), so it's
@@ -908,8 +909,8 @@ class EventAccumulator:
             step_started_at=self._span_started_at(start),
             step_ended_at=self._span_ended_at(end),
             step_target=step_target,
-            step_type=self._step_start_field(path, vec, "step_type"),
-            step_section=self._step_start_field(path, vec, "step_section"),
+            step_type=self._step_start_field(path, outer, "step_type"),
+            step_section=self._step_start_field(path, outer, "step_section"),
             step_markers=self._markers_for(path, step_target),
             step_outcome=self._step_outcome_of(end),
             vector_index=vec,
