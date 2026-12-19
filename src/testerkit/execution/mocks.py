@@ -58,6 +58,21 @@ def install_mocks(
                 stacklevel=2,
             )
             continue
+        # A stand-in keeps its station value in a table the patch's undo only deletes from.
+        held = getattr(fixture_value, "mock_values", None)
+        had = isinstance(held, dict) and attr in held
+        before = held.get(attr) if isinstance(held, dict) else None
         patcher = _patch.object(fixture_value, attr, **entry.patch_kwargs())
         patcher.start()
-        register_cleanup(patcher.stop)
+        register_cleanup(_undo(patcher, fixture_value, attr, had, before))
+
+
+def _undo(patcher: Any, target: Any, attr: str, had: bool, before: Any) -> Callable[[], None]:
+    """Stop *patcher*, then put back what *target* held for *attr* before it, if it held a value."""
+
+    def undo() -> None:
+        patcher.stop()
+        if had:
+            setattr(target, attr, before)
+
+    return undo
