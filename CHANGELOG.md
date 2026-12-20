@@ -18,6 +18,10 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 - Opening one run's steps, vectors and measurements reads only that run's records, so it no
   longer gets slower as results build up.
 - After a restart, the events service catches up on new event files several times faster.
+- A limit written in test code no longer needs a `unit`: `limit={"low": 0, "high": 2}` and
+  `Limit(low=0, high=2)` work, and take the `unit=` of the `verify` call when it has one.
+- `verify` and `measure` warn about a unit TesterKit does not know, such as a typo. The reading is
+  still judged and recorded with the unit as written.
 
 ### Fixed
 

@@ -20,6 +20,7 @@ The pytest adapter wraps these in fixtures (see
 
 from __future__ import annotations
 
+import inspect
 import warnings
 from collections.abc import Mapping
 from typing import Any, Protocol
@@ -29,6 +30,7 @@ from testerkit.data.models import Measurement, Outcome
 from testerkit.execution.phase_policy import active_project, requirement_in_force
 from testerkit.instruments.lifecycle import IdentityMismatch
 from testerkit.models.bounds import describe_bound
+from testerkit.models.names_and_units import project_names_and_units, resolve_unit
 from testerkit.models.test_config import Limit, coerce_limit
 from testerkit.prompts.core import PromptCancelledError
 
@@ -233,6 +235,27 @@ class _LimitsMapping(Mapping[str, Limit]):
         return key in self._configs
 
 
+def _warn_unknown_unit(verb: str, name: str, unit: str | None) -> None:
+    """Warn about a unit in test code that TesterKit does not know, most often a typo.
+
+    Only a warning: the reading is judged and recorded with the unit as written. A unit in a
+    config file is checked when the file loads, where it is an error."""
+    if not unit:
+        return
+    try:
+        resolve_unit(unit, project_names_and_units())
+    except ConfigError as exc:
+        # Name the test's own line, whichever form of the verb it called.
+        level, frame = 1, inspect.currentframe()
+        while frame is not None and frame.f_globals.get("__name__", "").startswith("testerkit."):
+            level, frame = level + 1, frame.f_back
+        warnings.warn(
+            f"{verb}({name!r}): {exc.problem}; {exc.fix}. Recorded as written.",
+            ConfigWarning,
+            stacklevel=level,
+        )
+
+
 def _perform_verify(
     name: str,
     value: float | int | None,
@@ -322,6 +345,9 @@ def _perform_verify(
             f"verify({name!r}): unit={unit!r} conflicts with "
             f"Limit(unit={limit_obj.unit!r}). Pass unit= to only one."
         )
+    if unit and limit_obj is not None and not limit_obj.unit:
+        limit_obj = limit_obj.model_copy(update={"unit": unit})
+    _warn_unknown_unit("verify", name, unit or (limit_obj.unit if limit_obj else None))
 
     # Resolve limit + record under the same ``characteristic`` context
     # so the limit chain and auto-traceability both see the override.
@@ -419,6 +445,7 @@ def _perform_measure(
 
     # Accept dict literals at the call site (shared with ``verify``).
     limit_obj = coerce_limit(limit)
+    _warn_unknown_unit("measure", name, unit or (limit_obj.unit if limit_obj else None))
     char_ctx = (
         pushed_active_characteristic(characteristic)
         if characteristic is not None
