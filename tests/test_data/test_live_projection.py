@@ -8,6 +8,7 @@ must rejoin to the whole-run ``run_detail``.
 
 from __future__ import annotations
 
+import functools
 import random
 from typing import Any
 
@@ -61,6 +62,13 @@ from tests.test_data.live_streams import (
 RID = str(RUN_ID)
 
 
+@functools.cache
+def _con() -> duckdb.DuckDBPyConnection:
+    """One connection for every refresh here, as the live pusher has; opening one costs more
+    than a projection query."""
+    return duckdb.connect(":memory:")
+
+
 def _assert_equivalent(
     acc: EventAccumulator, proj: LiveRunProjection, where: str, *, rejoined: bool = True
 ) -> None:
@@ -99,7 +107,7 @@ def _replay(
         assert acc is not None
         if acc._run_started is None:
             continue
-        proj.refresh(acc)
+        proj.refresh(acc, con=_con())
         where = f"after batch {n} (event {i}: {dicts[i - 1]['event_type']})"
         _assert_equivalent(acc, proj, where, rejoined=rejoined)
     assert i == len(dicts) or batches is not None
@@ -426,8 +434,8 @@ def _lockstep(
         cold_acc = cold_pool.get(RID)
         assert cold_acc is not None
         cold = LiveRunProjection(width)
-        warm.refresh(acc)
-        cold.refresh(cold_acc)
+        warm.refresh(acc, con=_con())
+        cold.refresh(cold_acc, con=_con())
         where = f"after {end} events ({dicts[end - 1]['event_type']})"
         assert warm.header is not None and cold.header is not None
         assert list(warm.docs) == list(cold.docs), where

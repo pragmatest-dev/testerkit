@@ -24,7 +24,7 @@ _IO_VALUE_EXPR = """CASE value_type
             END"""
 
 
-def io_map_select(table: str, key_cols: str, map_col: str) -> str:
+def io_map_select(table: str, key_cols: str, map_col: str, where: str) -> str:
     """SELECT aggregating ``table`` (``inputs``/``outputs``) into one VARCHAR
     ``{map_col}`` MAP per ``key_cols`` group.
 
@@ -32,12 +32,16 @@ def io_map_select(table: str, key_cols: str, map_col: str) -> str:
     the same last-wins rule the accumulator's IO dicts apply — so a producer
     whose records share a coarse grain (e.g. NULL ``step_path``) degrades to a
     deterministic map instead of failing the query with "Map keys must be unique".
+
+    ``where`` names the runs the caller wants. Filtering only outside this SELECT would
+    aggregate every stored row, a cost that grows with the station's history.
     """
     return f"""
         SELECT {key_cols}, MAP(list(name), list(val)) AS {map_col}
         FROM (
             SELECT {key_cols}, name, arg_max({_IO_VALUE_EXPR}, ordinal) AS val
             FROM {table}
+            WHERE {where}
             GROUP BY {key_cols}, name
         )
         GROUP BY {key_cols}

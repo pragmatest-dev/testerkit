@@ -1182,7 +1182,9 @@ _IO_ROLES: tuple[tuple[str, str], ...] = (
 )
 
 
-def _index_io_and_refs(conn: duckdb.DuckDBPyConnection, fkey: str) -> None:
+def _index_io_and_refs(
+    conn: duckdb.DuckDBPyConnection, fkey: str, *, staged: str | None = None
+) -> None:
     """Index measurement_io_schema_materialized and measurement_refs_materialized
     for one file.
 
@@ -1192,7 +1194,7 @@ def _index_io_and_refs(conn: duckdb.DuckDBPyConnection, fkey: str) -> None:
     raises with its real cause: the caller owns the transaction, and swallowing the error
     here would leave it aborted and hide the cause behind a later statement's error.
     """
-    src = _runs_parquet_source([fkey])
+    src = staged or _runs_parquet_source([fkey])
     io_parts = [
         f"SELECT DISTINCT step_index, '{role}' AS role, "
         f"u.name AS name, u.value_type AS value_type "
@@ -1404,7 +1406,7 @@ def _io_insert(
 # ``vectors`` views emit for ``inputs_map`` / ``outputs_map`` on their
 # MATERIALIZED side. The finalized inputs/outputs live in the ``inputs`` /
 # ``outputs`` views and are joined in by the step-detail query
-# (``StepsQuery._STEP_IO_JOINS``) — keeping the shared views free of the
+# (``steps_query._step_io_joins``) — keeping the shared views free of the
 # aggregation so metrics reads (yield/pareto over ``steps``) aren't taxed.
 # The INFLIGHT side passes its own ``inputs_map`` / ``outputs_map`` through, so
 # a LIVE run's inputs/outputs render before its parquet exists (the finalized
@@ -1531,7 +1533,9 @@ def _bulk_insert_measurements(
     """)
 
 
-def _bulk_insert_measurement_rows(conn: duckdb.DuckDBPyConnection, fkey: str) -> None:
+def _bulk_insert_measurement_rows(
+    conn: duckdb.DuckDBPyConnection, fkey: str, *, staged: str | None = None
+) -> None:
     """Insert measurement rows from one parquet into the core + IO tables.
 
     Fixed columns go to ``measurements_materialized`` (``INSERT BY NAME`` aligns
@@ -1542,7 +1546,7 @@ def _bulk_insert_measurement_rows(conn: duckdb.DuckDBPyConnection, fkey: str) ->
     re-scanning parquet footers.
     """
     escaped = _sql_escape(fkey)
-    src = _runs_parquet_source([fkey])
+    src = staged or _runs_parquet_source([fkey])
 
     # DELETE first so re-ingest is idempotent (file granularity — measurement
     # rows have no single-column unique key across files).
@@ -1596,14 +1600,16 @@ def _instrument_unnest_insert(src: str, *, file_path_expr: str) -> str:
     """
 
 
-def _bulk_insert_instrument_rows(conn: duckdb.DuckDBPyConnection, fkey: str) -> None:
+def _bulk_insert_instrument_rows(
+    conn: duckdb.DuckDBPyConnection, fkey: str, *, staged: str | None = None
+) -> None:
     """Insert instrument rows from one parquet into ``instruments_materialized``.
 
     Grain: one row per instrument per run. Idempotent: DELETE by file_path first
     so re-ingest is safe.
     """
     escaped = _sql_escape(fkey)
-    src = _runs_parquet_source([fkey])
+    src = staged or _runs_parquet_source([fkey])
     conn.execute("DELETE FROM instruments_materialized WHERE file_path = ?", [fkey])
     conn.execute(_instrument_unnest_insert(src, file_path_expr=f"'{escaped}'"))
 
@@ -2114,8 +2120,7 @@ def _ingest_one_file(
 
     Used by ``_on_put`` for real-time notifications. Each parquet
     populates every persistent index in one pass via
-    ``_index_unified_parquet`` — runs, steps, measurement_stats_materialized,
-    and the IO/ref indexes.
+    ``_index_unified_parquet``.
 
     Idempotent: if ``_ingested`` already records this file with a
     matching (mtime, size) and ``ok`` status, skip re-insert. Without
@@ -2124,7 +2129,7 @@ def _ingest_one_file(
     fires ``_on_put`` for the same files.
 
     Decides before it writes. Returns ``True`` when the run's rows were added (or already
-    were) and the caller should add the rest of the run's rows; ``False`` when the file was
+    were); ``False`` when the file was
     refused (data-format stamp, or a run id already stored from another file) and recorded
     in the ledger. Any failure raises with the real cause; the caller rolls the run's
     transaction back and records that cause, so a swallowed statement can never leave the
@@ -2303,11 +2308,18 @@ def _index_unified_parquet(conn: duckdb.DuckDBPyConnection, fkey: str) -> None:
     Raises on any failure, with the real cause (the caller owns the transaction and the
     ledger write; swallowing a failed statement here would leave it aborted).
     """
-    _bulk_insert_runs(conn, [fkey])
-    _bulk_insert_steps(conn, [fkey])
-    _bulk_insert_measurements(conn, [fkey])
-    _bulk_insert_instrument_rows(conn, fkey)
-    _index_io_and_refs(conn, fkey)
+    # Read the file once into a temp table; every table's INSERT reads that.
+    conn.execute("DROP TABLE IF EXISTS _stage")
+    conn.execute(
+        "CREATE TEMP TABLE _stage AS SELECT * FROM " + _runs_parquet_source([fkey], filename=True)
+    )
+    _bulk_insert_runs(conn, [fkey], staged="_stage")
+    _bulk_insert_steps(conn, [fkey], staged="_stage")
+    _bulk_insert_measurements(conn, [fkey], staged="_stage")
+    _bulk_insert_measurement_rows(conn, fkey, staged="_stage")
+    _bulk_insert_instrument_rows(conn, fkey, staged="_stage")
+    _index_io_and_refs(conn, fkey, staged="_stage")
+    conn.execute("DROP TABLE _stage")
 
 
 def _handle_ingest_failure(
@@ -2404,9 +2416,6 @@ def _ingest_run_file_atomic(
     try:
         conn.execute("BEGIN")
         stored = _ingest_one_file(conn, fpath, stat)
-        if stored:
-            _bulk_insert_measurement_rows(conn, path_str)
-            _bulk_insert_instrument_rows(conn, path_str)
         conn.execute("COMMIT")
     except Exception as exc:  # noqa: BLE001 — isolate this run; nothing partial survives
         try:

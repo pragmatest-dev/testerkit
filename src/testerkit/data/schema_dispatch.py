@@ -27,6 +27,7 @@ its source version joins :data:`KNOWN_SCHEMA_VERSIONS`.
 
 from __future__ import annotations
 
+import functools
 import logging
 import threading
 from collections.abc import Callable
@@ -189,3 +190,21 @@ def stamp_from_arrow_metadata(
         return None
     raw = metadata.get(key)
     return raw.decode() if raw is not None else None
+
+
+def cached_fingerprint(compute: Callable[[], str], *stores: SchemaStore) -> str:
+    """*compute*'s index fingerprint, worked out once per process.
+
+    Computing one builds an empty index in memory, and every client that opens a store
+    needs it. The code behind it cannot change while the process runs; only registering
+    an adapter can change the result, so what is registered for *stores* is the key.
+    """
+    registered = tuple(
+        (frozenset(_ADAPTERS[store]), KNOWN_SCHEMA_VERSIONS[store]) for store in stores
+    )
+    return _compute_fingerprint(compute, registered)
+
+
+@functools.cache
+def _compute_fingerprint(compute: Callable[[], str], registered: object) -> str:
+    return compute()

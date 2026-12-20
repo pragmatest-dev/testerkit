@@ -71,7 +71,7 @@ def subscribe(
 ) -> tuple[Callable[[], None], threading.Thread]:
     """Hold a ``do_get`` stream open, hand each batch to ``on_batch`` until unsub.
 
-    Returns ``(unsub, thread)``. ``unsub`` stops the reader and runs ``on_close``;
+    Returns ``(unsub, thread)``. ``unsub`` ends the stream at once and runs ``on_close``;
     ``thread`` is the daemon reader (callers that join on close keep a reference).
 
     A daemon that accepts the call but sends no first message within ``open_timeout`` seconds
@@ -111,6 +111,8 @@ def subscribe(
 
     def unsub() -> None:
         stop.set()
+        if reader is not None:
+            reader.cancel()  # the thread is blocked until the next batch, which may never come
         if on_close is not None:
             on_close()
 
