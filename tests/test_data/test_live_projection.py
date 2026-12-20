@@ -65,8 +65,9 @@ RID = str(RUN_ID)
 @functools.cache
 def _con() -> duckdb.DuckDBPyConnection:
     """One connection for every refresh here, as the live pusher has; opening one costs more
-    than a projection query."""
-    return duckdb.connect(":memory:")
+    than a projection query. One thread: the queries are tiny, and more threads only take CPU
+    from the other test workers."""
+    return duckdb.connect(":memory:", config={"threads": 1})
 
 
 def _assert_equivalent(

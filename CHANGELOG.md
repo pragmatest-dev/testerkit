@@ -10,6 +10,20 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ## [Unreleased]
 
+### Changed
+
+- A run in progress reaches the operator UI and queries sooner, and a long sequence no longer
+  slows it down: the runs service refreshes only the steps that changed, not every step of the
+  run, each time something happens.
+- Opening one run's steps, vectors and measurements reads only that run's records, so it no
+  longer gets slower as results build up.
+- After a restart, the events service catches up on new event files several times faster.
+
+### Fixed
+
+- The last event of a session that is still open is reported correctly after the events service
+  restarts. Before, it could be an older event.
+
 ## [0.7.2] - 2026-12-19
 
 ### Fixed
