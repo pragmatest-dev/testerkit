@@ -69,6 +69,20 @@ class OpenRun(NamedTuple):
     last_event_at: datetime | None
 
 
+class OverlayDelta(NamedTuple):
+    """What changed in the pool since the last drain, for the live tables.
+
+    Clear every run in ``touched``, then insert the rows. A run in ``paths`` had only those
+    step paths change: clear its run row and those paths' step and measurement rows, and
+    leave its other rows. A run that is gone has no rows here, so clearing removes it."""
+
+    touched: set[str]
+    paths: dict[str, set[str]]
+    run_rows: list[dict[str, Any]]
+    step_rows: list[dict[str, Any]]
+    meas_rows: list[dict[str, Any]]
+
+
 # Map ``event_type`` strings to Pydantic event classes for dict→typed
 # conversion. The runs daemon receives events as dicts from the
 # events daemon over Flight; the accumulator works with typed events.
@@ -149,8 +163,9 @@ class AccumulatorPool:
         # maintained incrementally by ONE background sync thread off the
         # read path (no per-query refresh): ``dispatch`` dirties a run,
         # ``evict`` evicts it. The sync thread drains this and rewrites only
-        # the affected runs' overlay rows — O(changed runs), not O(pool).
-        self._dirty: set[str] = set()
+        # the rows of the steps that changed — not the pool, nor a whole run.
+        # A run maps to its changed step paths, or ``None`` for all of it.
+        self._dirty: dict[str, set[str] | None] = {}
         self._evicted: set[str] = set()
 
     # ------------------------------------------------------------------
@@ -214,7 +229,9 @@ class AccumulatorPool:
             # Mark this run dirty + bump generation under the same lock as
             # the state change, so the sync thread's next drain snapshots
             # this event. Atomic with the dispatch.
-            self._dirty.add(run_id)
+            changed = acc.paths_changed_by(typed)
+            known = self._dirty.get(run_id, set())
+            self._dirty[run_id] = None if changed is None or known is None else known | changed
             self._generation += 1
 
     # ------------------------------------------------------------------
@@ -275,24 +292,19 @@ class AccumulatorPool:
             if acc is not None:
                 # Evicted runs must have their overlay rows removed; drop
                 # any pending dirty mark (the run is gone, not changed).
-                self._dirty.discard(run_id)
+                self._dirty.pop(run_id, None)
                 self._evicted.add(run_id)
                 self._generation += 1
             return acc
 
-    def take_delta(
-        self,
-    ) -> tuple[set[str], list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]] | None:
-        """Drain the per-run delta since the last call; ``None`` if nothing changed.
+    def mark_changed(self, run_ids: set[str]) -> None:
+        """Have the next drain rebuild ``run_ids`` whole (a drained delta was not applied)."""
+        with self._lock:
+            self._dirty.update(dict.fromkeys(run_ids))
+            self._generation += 1
 
-        Returns ``(touched_run_ids, run_rows, step_rows, meas_rows)``:
-
-        * ``touched_run_ids`` — every run whose overlay rows must be cleared
-          (dirty runs to be re-inserted + evicted runs to be removed).
-        * ``run_rows`` / ``step_rows`` / ``meas_rows`` — the fresh snapshot
-          rows for the still-present dirty runs (flattened, each carries
-          ``run_id``). Evicted / not-yet-started runs contribute no rows, so
-          a clear-then-reinsert leaves them gone.
+    def take_delta(self) -> OverlayDelta | None:
+        """Drain the delta since the last call; ``None`` if nothing changed.
 
         Snapshot + clear happen under the pool lock, so a run that changes
         after the drain is simply re-dirtied for the next drain — never lost.
@@ -303,21 +315,29 @@ class AccumulatorPool:
                 return None
             dirty = self._dirty
             evicted = self._evicted
-            self._dirty = set()
+            self._dirty = {}
             self._evicted = set()
+            paths: dict[str, set[str]] = {}
             run_rows: list[dict[str, Any]] = []
             step_rows: list[dict[str, Any]] = []
             meas_rows: list[dict[str, Any]] = []
-            for rid in dirty:
+            for rid, changed in dirty.items():
                 acc = self._accs.get(rid)
                 if acc is None:
                     evicted.add(rid)  # vanished between dispatch and drain
                     continue
                 if rr := acc.snapshot_run_row():
                     run_rows.append(rr)
-                step_rows.extend(acc.snapshot_step_rows())
-                meas_rows.extend(acc.snapshot_measurement_rows())
-            return dirty | evicted, run_rows, step_rows, meas_rows
+                if changed is None:
+                    step_rows.extend(acc.snapshot_step_rows())
+                    meas_rows.extend(acc.snapshot_measurement_rows())
+                    continue
+                paths[rid] = changed
+                if changed:
+                    steps, measurements = acc.snapshot_rows_of(changed)
+                    step_rows.extend(steps)
+                    meas_rows.extend(measurements)
+            return OverlayDelta(dirty.keys() | evicted, paths, run_rows, step_rows, meas_rows)
 
     def take_dirty(self) -> tuple[set[str], set[str]]:
         """Drain the dirty / evicted run-id sets, WITHOUT building snapshot rows.
@@ -334,9 +354,9 @@ class AccumulatorPool:
         ``take_delta`` builds would just be thrown away.
         """
         with self._lock:
-            dirty = self._dirty
+            dirty = set(self._dirty)
             evicted = self._evicted
-            self._dirty = set()
+            self._dirty = {}
             self._evicted = set()
             for rid in [r for r in dirty if r not in self._accs]:
                 dirty.discard(rid)

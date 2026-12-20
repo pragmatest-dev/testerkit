@@ -74,7 +74,7 @@ def wait_for_file_path(run_id: str, *, timeout: float = 30.0) -> str:
             rows = sq.list_for_run(run_id)
         if rows and rows[0].file_path:
             return rows[0].file_path
-        time.sleep(0.01)
+        time.sleep(0.05)
     raise AssertionError(f"run {run_id} never reached its parquet file")
 
 
@@ -93,7 +93,7 @@ def read_back(serial: str, *, want: int, timeout: float = 30.0) -> tuple[RunRow,
             # live (in-flight) twin, which the daemon replaces when it writes the file.
             if len(rows) >= want and all(r.file_path for r in rows):
                 return runs[0], rows
-        time.sleep(0.01)
+        time.sleep(0.05)
     raise AssertionError(f"run for {serial} has {len(rows)} step rows, wanted {want}")
 
 

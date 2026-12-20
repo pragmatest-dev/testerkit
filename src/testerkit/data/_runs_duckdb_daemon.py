@@ -34,6 +34,7 @@ Usage: python -m testerkit.data._runs_duckdb_daemon <runs_dir>
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import logging
@@ -64,6 +65,7 @@ from testerkit.data._accumulator_pool import (
     INFLIGHT_STEPS_SCHEMA,
     AccumulatorPool,
     OpenRun,
+    OverlayDelta,
     typed_from_dict,
 )
 from testerkit.data._daemon_lifecycle import _installed_version, _pid_alive
@@ -2587,6 +2589,52 @@ def _create_inflight_tables(conn: duckdb.DuckDBPyConnection) -> None:
         conn.from_arrow(empty).create(f"overlay.{name}")
 
 
+def apply_overlay_delta(cur: duckdb.DuckDBPyConnection, delta: OverlayDelta) -> None:
+    """Bring the live tables up to ``delta`` in one transaction."""
+    whole = delta.touched - delta.paths.keys()
+    pairs = [(rid, path) for rid, paths in delta.paths.items() for path in paths]
+    cur.execute("BEGIN")
+    try:
+        # Registered id sets, so a large cold-start delta builds no giant IN-list.
+        cur.register("_touched", pa.table({"run_id": pa.array(delta.touched, pa.string())}))
+        cur.execute(
+            "DELETE FROM overlay.inflight_runs WHERE run_id IN (SELECT run_id FROM _touched)"
+        )
+        cur.unregister("_touched")
+        cur.register("_whole", pa.table({"run_id": pa.array(whole, pa.string())}))
+        cur.register(
+            "_parts",
+            pa.table(
+                {
+                    "run_id": pa.array([rid for rid, _ in pairs], pa.string()),
+                    "step_path": pa.array([path for _, path in pairs], pa.string()),
+                }
+            ),
+        )
+        for tbl in ("overlay.inflight_steps", "overlay.inflight_measurements"):
+            if whole:
+                cur.execute(f"DELETE FROM {tbl} WHERE run_id IN (SELECT run_id FROM _whole)")
+            if pairs:
+                cur.execute(
+                    f"DELETE FROM {tbl} t USING _parts p "
+                    "WHERE t.run_id = p.run_id AND t.step_path = p.step_path"
+                )
+        cur.unregister("_whole")
+        cur.unregister("_parts")
+        for rows, schema, tbl in (
+            (delta.run_rows, INFLIGHT_RUNS_SCHEMA, "overlay.inflight_runs"),
+            (delta.step_rows, INFLIGHT_STEPS_SCHEMA, "overlay.inflight_steps"),
+            (delta.meas_rows, INFLIGHT_MEASUREMENTS_SCHEMA, "overlay.inflight_measurements"),
+        ):
+            if rows:
+                cur.from_arrow(pa.Table.from_pylist(rows, schema=schema)).insert_into(tbl)
+        cur.execute("COMMIT")
+    except Exception:
+        with contextlib.suppress(duckdb.Error):
+            cur.execute("ROLLBACK")
+        raise
+
+
 # ── Read-side views over parquet ────────────────────────────────────
 
 
@@ -3090,8 +3138,8 @@ def daemon_run(runs_dir: Path) -> None:
     # ── Inflight overlay sync — write-driven, incremental, OFF the read path ─
     # Queries never refresh the overlay (no pre-query hook), so a slow sync
     # can never block a query or a connection probe. ONE background thread is
-    # the sole overlay writer: it drains the pool's per-run delta on change
-    # and rewrites only the affected runs' rows — O(changed runs), not O(pool).
+    # the sole overlay writer: it drains the pool's delta on change and rewrites
+    # only the rows of the steps that changed, so a long run costs no more per event.
     overlay_wake = threading.Event()
 
     def _overlay_sync_once(cur: duckdb.DuckDBPyConnection) -> None:
@@ -3099,34 +3147,10 @@ def daemon_run(runs_dir: Path) -> None:
         delta = pool.take_delta()
         if delta is None:
             return
-        touched, run_rows, step_rows, meas_rows = delta
-        cur.execute("BEGIN")
         try:
-            if touched:
-                # Clear the touched runs' rows (covers both re-inserted dirty
-                # runs and removed evicted runs) via a registered id set, so a
-                # large cold-spawn delta doesn't build a giant IN-list.
-                cur.register("_touched", pa.table({"run_id": list(touched)}))
-                for tbl in (
-                    "overlay.inflight_runs",
-                    "overlay.inflight_steps",
-                    "overlay.inflight_measurements",
-                ):
-                    cur.execute(f"DELETE FROM {tbl} WHERE run_id IN (SELECT run_id FROM _touched)")
-                cur.unregister("_touched")
-            for rows, schema, tbl in (
-                (run_rows, INFLIGHT_RUNS_SCHEMA, "overlay.inflight_runs"),
-                (step_rows, INFLIGHT_STEPS_SCHEMA, "overlay.inflight_steps"),
-                (meas_rows, INFLIGHT_MEASUREMENTS_SCHEMA, "overlay.inflight_measurements"),
-            ):
-                if rows:
-                    cur.from_arrow(pa.Table.from_pylist(rows, schema=schema)).insert_into(tbl)
-            cur.execute("COMMIT")
+            apply_overlay_delta(cur, delta)
         except Exception:
-            try:
-                cur.execute("ROLLBACK")
-            except duckdb.Error:
-                pass
+            pool.mark_changed(delta.touched)
             raise
 
     def _overlay_sync_loop() -> None:
