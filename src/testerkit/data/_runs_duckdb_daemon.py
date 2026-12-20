@@ -2588,9 +2588,12 @@ def _create_inflight_tables(conn: duckdb.DuckDBPyConnection) -> None:
         conn.execute(f"DROP TABLE IF EXISTS {name}")
     conn.execute("ATTACH ':memory:' AS overlay")
     conn.from_arrow(EMPTY_INFLIGHT_RUNS).create("overlay.inflight_runs")
-    # Inputs and outputs are held as JSON text and read back as maps through a view. DuckDB
-    # 2.0.1 can kill the whole database when a stored MAP is read while its table is changed
-    # ("Attempting to dereference an optional pointer that is not set", in ListColumnData).
+    # Inputs and outputs are held as JSON text and read back as maps through a view: a stored
+    # MAP, LIST or STRUCT can kill the database (DuckDB 2.0.1). A filtered scan that skips past
+    # the last stored entry loses its place in the nested data; if a row with entries is added
+    # before the scan ends, it reads that row from nowhere ("Attempting to dereference an
+    # optional pointer that is not set"). One run with inputs followed by a run without any yet
+    # is enough. ``test_no_shared_table_stores_a_nested_column`` keeps every store clear of it.
     for name, empty in (
         ("inflight_steps", EMPTY_INFLIGHT_STEPS),
         ("inflight_measurements", EMPTY_INFLIGHT_MEASUREMENTS),

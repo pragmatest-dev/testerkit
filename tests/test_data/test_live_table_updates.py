@@ -5,19 +5,24 @@ After any event they must hold exactly the rows a whole rebuild of the run gives
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 import duckdb
 import pyarrow as pa
 import pytest
 
+from testerkit.data import _duckdb_daemon as events_daemon
+from testerkit.data import _runs_duckdb_daemon as runs_daemon
 from testerkit.data._accumulator_pool import (
     INFLIGHT_MEASUREMENTS_SCHEMA,
     INFLIGHT_STEPS_SCHEMA,
     AccumulatorPool,
 )
 from testerkit.data._runs_duckdb_daemon import _create_inflight_tables, apply_overlay_delta
+from testerkit.data.channels.index import ChannelIndex
 from testerkit.data.events import InstrumentReserved, StepEnded, StepsDiscovered, StepStarted
+from testerkit.data.files.catalog import ensure_schema as ensure_files_schema
 from tests.test_data.live_streams import (
     RUN_ID,
     SESSION_ID,
@@ -142,3 +147,31 @@ def test_a_change_that_was_not_written_is_rebuilt_whole_next_time() -> None:
     pool.mark_changed(lost.touched)
     again = pool.take_delta()
     assert again is not None and RID in again.touched and RID not in again.paths
+
+
+def _runs_tables(con: duckdb.DuckDBPyConnection) -> None:
+    runs_daemon._ensure_schema(con)
+    _create_inflight_tables(con)
+
+
+@pytest.mark.parametrize(
+    "create",
+    [_runs_tables, events_daemon._ensure_schema, ensure_files_schema, ChannelIndex._ensure_schema],
+    ids=["runs", "events", "files", "channels"],
+)
+def test_no_shared_table_stores_a_nested_column(
+    create: Callable[[duckdb.DuckDBPyConnection], None],
+) -> None:
+    """DuckDB 2.0.1 kills the whole database when a stored MAP, LIST or STRUCT is read while a
+    row is added (see ``_create_inflight_tables``). Store such a value as JSON text instead."""
+    with duckdb.connect() as con:
+        create(con)
+        stored = con.execute(
+            "SELECT table_name, column_name, data_type FROM duckdb_columns() "
+            "JOIN duckdb_tables() USING (database_name, schema_name, table_name)"
+        ).fetchall()
+    assert stored
+    nested = [
+        c for c in stored if c[2].endswith("]") or c[2].startswith(("MAP", "STRUCT", "UNION"))
+    ]
+    assert nested == []
