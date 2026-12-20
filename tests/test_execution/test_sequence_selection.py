@@ -8,6 +8,7 @@ import uuid
 import pytest
 import yaml
 
+from tests.test_execution.inner_run import run_pytest
 from tests.test_execution.test_sequence_run import (
     DEFAULTS,
     INI,
@@ -152,8 +153,8 @@ def test_tip_prints_once_in_a_multi_site_session(pytester: pytest.Pytester) -> N
     (pytester.path / "station.yaml").write_text(
         yaml.safe_dump({"name": "Test Station", "instruments": {}})
     )
-    result = pytester.runpytest_subprocess(
-        "--fixture=fixture.yaml", "--station=station.yaml", "--mock-instruments", "-v"
+    result = run_pytest(
+        pytester, "--fixture=fixture.yaml", "--station=station.yaml", "--mock-instruments", "-v"
     )
     assert result.ret == 0, result.stdout.str() + result.stderr.str()
     assert "site[1]: PASS" in result.stdout.str()
@@ -192,7 +193,7 @@ def test_a_path_names_one_test(pytester: pytest.Pytester) -> None:
 def test_a_path_the_sequence_does_not_use_adds_no_step(pytester: pytest.Pytester) -> None:
     write_narrowable(pytester)
     (pytester.path / "tests" / "test_extra.py").write_text(TEST_OTHER)
-    result = pytester.runpytest_subprocess("--sequence", "buck", "tests/test_extra.py")
+    result = run_pytest(pytester, "--sequence", "buck", "tests/test_extra.py")
     # Every step is narrowed away: none runs, so there is no run to record them in.
     result.assert_outcomes(deselected=3)
 
@@ -266,7 +267,7 @@ def test_a_bare_run_has_an_empty_sequence_id(pytester: pytest.Pytester) -> None:
         )
     )
     serial = uuid.uuid4().hex
-    result = pytester.runpytest_subprocess("tests/test_rail.py", f"--uut-serial={serial}")
+    result = run_pytest(pytester, "tests/test_rail.py", f"--uut-serial={serial}")
     result.assert_outcomes(passed=1)
     run, _ = read_back(serial, want=1)
     assert run.sequence_id is None
@@ -274,7 +275,7 @@ def test_a_bare_run_has_an_empty_sequence_id(pytester: pytest.Pytester) -> None:
 
 def test_a_path_that_does_not_exist_is_an_error_like_pytest(pytester: pytest.Pytester) -> None:
     write_narrowable(pytester)
-    result = pytester.runpytest_subprocess("--sequence", "buck", "tests/nope.py")
+    result = run_pytest(pytester, "--sequence", "buck", "tests/nope.py")
     assert result.ret != 0
     assert "file or directory not found: tests/nope.py" in "\n".join(
         result.outlines + result.errlines
@@ -283,7 +284,7 @@ def test_a_path_that_does_not_exist_is_an_error_like_pytest(pytester: pytest.Pyt
 
 def test_sequence_and_no_sequence_together_is_a_usage_error(pytester: pytest.Pytester) -> None:
     write_project(pytester, TWO_STEPS)
-    result = pytester.runpytest_subprocess("--sequence", "buck", "--no-sequence")
+    result = run_pytest(pytester, "--sequence", "buck", "--no-sequence")
     assert result.ret != 0
     out = "\n".join(result.outlines + result.errlines)
     assert "--sequence and --no-sequence cannot be used together" in out
@@ -296,9 +297,7 @@ def test_a_profile_with_a_sequence_prints_no_warning_it_reaches_the_steps(
     (pytester.path / "testerkit.yaml").write_text("name: demo\n")
     (pytester.path / "profiles").mkdir()
     (pytester.path / "profiles" / "tight.yaml").write_text("description: tighter\n")
-    result = pytester.runpytest_subprocess(
-        "--sequence", "buck", "--test-profile=tight", "--collect-only"
-    )
+    result = run_pytest(pytester, "--sequence", "buck", "--test-profile=tight", "--collect-only")
     assert not [line for line in result.outlines if "do not reach" in line]
     assert any(line.startswith("profile:  tight") for line in result.outlines)
 
@@ -324,22 +323,20 @@ def test_a_sequence_run_with_xdist_workers_is_a_usage_error(
     monkeypatch.delenv("PYTEST_XDIST_WORKER_COUNT", raising=False)
     write_project(pytester, TWO_STEPS)
     flags: tuple[str, ...] = ()
-    result = pytester.runpytest_subprocess(*flags, "--sequence", "buck", "--numprocesses", "2")
+    result = run_pytest(pytester, *flags, "--sequence", "buck", "--numprocesses", "2")
     assert result.ret != 0
     out = "\n".join(result.outlines + result.errlines)
     assert "a sequence runs its steps in order in one process" in out
     assert "-n 0" in out
     # -n 0 (no workers) and a run without a sequence are both fine.
     assert (
-        pytester.runpytest_subprocess(
-            *flags, "--sequence", "buck", "--numprocesses", "0", "--collect-only"
+        run_pytest(
+            pytester, *flags, "--sequence", "buck", "--numprocesses", "0", "--collect-only"
         ).ret
         == 0
     )
     assert (
-        pytester.runpytest_subprocess(
-            *flags, "--no-sequence", "--numprocesses", "2", "--collect-only"
-        ).ret
+        run_pytest(pytester, *flags, "--no-sequence", "--numprocesses", "2", "--collect-only").ret
         == 0
     )
 

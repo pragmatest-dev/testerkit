@@ -14,6 +14,7 @@ import textwrap
 
 import pytest
 
+from tests.test_execution.inner_run import run_pytest
 from tests.test_execution.test_sequence_roles import ARGS, STATION
 from tests.test_execution.test_sequence_run import run_sequence, write_project
 from tests.test_execution.test_sequence_sweeps import DEFAULTS
@@ -180,14 +181,14 @@ steps:
     ]
     result.stdout.fnmatch_lines(["collecting ... collected 4 items"])
 
-    quiet = pytester.runpytest_subprocess("--sequence", "buck", "--collect-only", "-q")
+    quiet = run_pytest(pytester, "--sequence", "buck", "--collect-only", "-q")
     assert [line for line in quiet.outlines if "::" in line] == [
         "sequences/buck.yaml::rail[vin=3.1]",
         "sequences/buck.yaml::rail[vin=3.3]",
         "sequences/buck.yaml::rail[vin=3.5]",
         "sequences/buck.yaml::last",
     ]
-    plain = pytester.runpytest_subprocess("--sequence", "buck")
+    plain = run_pytest(pytester, "--sequence", "buck")
     plain.stdout.fnmatch_lines(["sequences/buck.yaml ....*[[]100%[]]"])
 
 
@@ -211,7 +212,7 @@ steps:
             """
         ),
     )
-    result = pytester.runpytest_subprocess("--sequence", "buck", "-v", "-k", "3.3")
+    result = run_pytest(pytester, "--sequence", "buck", "-v", "-k", "3.3")
     result.assert_outcomes(passed=1, deselected=1)
     result.stdout.fnmatch_lines(["sequences/buck.yaml::rail[[]vin=3.3[]] PASSED*"])
 

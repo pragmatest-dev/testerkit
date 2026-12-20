@@ -775,7 +775,7 @@ def test_private_pytest_allow_list_has_no_stale_entries():
 
 # How many processes the suite's tests start, over every case. It only goes down: a process
 # costs a second or more where a check inside a run that already exists costs almost nothing.
-_PROCESS_STARTS = 638
+_PROCESS_STARTS = 111
 _STARTERS = {"runpytest_subprocess", "Popen", "popen", "get_context"}
 
 
@@ -805,6 +805,17 @@ def _cases(test) -> int:
         ):
             cases *= len(mark.args[1].elts)
     return cases
+
+
+def _is_shared_fixture(function) -> bool:
+    """*function* is a fixture that runs once for a class, a file or the session."""
+    import ast
+
+    return any(
+        isinstance(mark, ast.Call)
+        and any(k.arg == "scope" and ast.unparse(k.value) != "'function'" for k in mark.keywords)
+        for mark in function.decorator_list
+    )
 
 
 def _absolute(module: str, node) -> str:
@@ -842,6 +853,7 @@ def _process_starts(sources: dict[str, str]) -> dict[str, int]:
             for alias in node.names
         }
     known: dict[tuple[str, str], int] = {}
+    shared: dict[tuple[str, str], int] = {}  # wider fixtures: counted once, not per test
 
     def starts(module: str, name: str) -> int:
         if name not in functions[module]:
@@ -864,10 +876,12 @@ def _process_starts(sources: dict[str, str]) -> dict[str, int]:
                     node.func.value, "id", None
                 ) in ("self", "cls"):
                     total += starts(module, node.func.attr)
+            if _is_shared_fixture(function):
+                shared[module, name], total = total, 0
             known[module, name] = total
         return known[module, name]
 
-    return {
+    per_test = {
         module: sum(
             starts(module, node.name) * _cases(node)
             for node in ast.walk(tree)
@@ -876,6 +890,9 @@ def _process_starts(sources: dict[str, str]) -> dict[str, int]:
         )
         for module, tree in trees.items()
     }
+    for (module, _), count in shared.items():
+        per_test[module] += count
+    return per_test
 
 
 def test_the_suite_starts_no_more_processes():
@@ -921,7 +938,13 @@ def test_the_process_count_follows_helpers_imports_fixtures_and_cases():
         def test_cases(case, pytester):
             _twice(pytester)
 
-        def test_fixture(server): ...
+        @pytest.fixture(scope="module")
+        def station():
+            go()
+
+        def test_fixture(server, station): ...
+
+        def test_shared_fixture(station): ...
 
         def test_in_process(pytester):
             pytester.runpytest()
@@ -929,5 +952,5 @@ def test_the_process_count_follows_helpers_imports_fixtures_and_cases():
     )
     assert _process_starts({"tests.shared": shared, "tests.test_x": tests}) == {
         "tests.shared": 0,
-        "tests.test_x": 7,
+        "tests.test_x": 8,
     }

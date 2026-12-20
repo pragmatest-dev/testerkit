@@ -8,17 +8,18 @@ break the step rows.
 
 from __future__ import annotations
 
-import os
-import subprocess
-import sys
 import textwrap
 import time
 from importlib.metadata import requires
-from pathlib import Path
 from uuid import uuid4
+
+import pytest
 
 from testerkit.analysis.runs_query import RunsQuery
 from testerkit.analysis.steps_query import StepsQuery
+from tests.test_execution.inner_run import run_file
+
+pytest_plugins = ["pytester"]
 
 
 def test_distribution_requires_rerunfailures() -> None:
@@ -26,10 +27,10 @@ def test_distribution_requires_rerunfailures() -> None:
     assert any(n.startswith("pytest-rerunfailures") for n in names), sorted(names)
 
 
-def test_retry_marker_fails_once_then_passes_as_two_step_rows(tmp_path: Path) -> None:
+def test_retry_marker_fails_once_then_passes_as_two_step_rows(pytester: pytest.Pytester) -> None:
     session_id = str(uuid4())
-    counter = tmp_path / "attempts.txt"
-    test_file = tmp_path / "test_flaky_once.py"
+    counter = pytester.path / "attempts.txt"
+    test_file = pytester.path / "test_flaky_once.py"
     test_file.write_text(
         textwrap.dedent(
             f"""\
@@ -46,14 +47,8 @@ def test_retry_marker_fails_once_then_passes_as_two_step_rows(tmp_path: Path) ->
             """
         )
     )
-    result = subprocess.run(
-        [sys.executable, "-m", "pytest", str(test_file), "-v"],
-        capture_output=True,
-        text=True,
-        timeout=60,
-        env={**os.environ, "_TESTERKIT_SESSION_ID": session_id},
-    )
-    assert result.returncode == 0, result.stdout + result.stderr
+    result = run_file(pytester, test_file, session_id=session_id)
+    assert result.ret == 0, result.stdout.str() + result.stderr.str()
     assert counter.read_text() == "2"
 
     runs_q = RunsQuery()

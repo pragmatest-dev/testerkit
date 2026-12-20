@@ -1,6 +1,6 @@
 """End-to-end tests pinning the step → run outcome cascade.
 
-Subprocess-style pytest invocations against tiny synthetic test files.
+Pytest runs, in this process, against tiny synthetic test files.
 Each test asserts on the resulting step rows so the assertion-pass hook
 + cascade chain is proven end-to-end:
 
@@ -19,42 +19,22 @@ This file is the load-bearing regression net for that.
 
 from __future__ import annotations
 
-import os
-import subprocess
-import sys
 import textwrap
 import time
 from pathlib import Path
 from uuid import uuid4
 
+import pytest
+
 from testerkit.analysis.runs_query import RunsQuery
 from testerkit.analysis.steps_query import StepsQuery
+from tests.test_execution.inner_run import run_file
+
+pytest_plugins = ["pytester"]
 
 
 def _write_test(path: Path, body: str) -> None:
     path.write_text(textwrap.dedent(body))
-
-
-def _run_pytest(test_file: Path, *, session_id: str) -> subprocess.CompletedProcess:
-    """Spawn ``pytest <test_file>`` writing to the canonical results dir.
-
-    ``session_id`` flows in via ``_TESTERKIT_SESSION_ID`` so the outer
-    test scopes its assertions to exactly this subprocess's run.
-    """
-    env = {**os.environ, "_TESTERKIT_SESSION_ID": session_id}
-    return subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "pytest",
-            str(test_file),
-            "-v",
-        ],
-        capture_output=True,
-        text=True,
-        timeout=60,
-        env=env,
-    )
 
 
 def _read_step_outcomes(
@@ -96,10 +76,10 @@ def _read_step_outcomes(
 class TestOutcomeCascade:
     """Pin the step → run outcome cascade end-to-end."""
 
-    def test_passing_asserts_land_as_passed(self, tmp_path):
+    def test_passing_asserts_land_as_passed(self, pytester: pytest.Pytester):
         """A test with passing rewritten asserts → step + run = passed."""
         session_id = str(uuid4())
-        test_file = tmp_path / "test_with_asserts.py"
+        test_file = pytester.path / "test_with_asserts.py"
         _write_test(
             test_file,
             """\
@@ -110,9 +90,9 @@ class TestOutcomeCascade:
                 assert "abc".upper() == "ABC"
             """,
         )
-        result = _run_pytest(test_file, session_id=session_id)
-        assert result.returncode == 0, (
-            f"pytest exit={result.returncode}\nstdout:\n{result.stdout}\nstderr:\n{result.stderr}"
+        result = run_file(pytester, test_file, session_id=session_id)
+        assert result.ret == 0, (
+            f"pytest exit={result.ret}\n{result.stdout.str()}\n{result.stderr.str()}"
         )
 
         outcomes = _read_step_outcomes(session_id)
@@ -121,7 +101,7 @@ class TestOutcomeCascade:
             ("test_two", "passed", "passed"),
         ], outcomes
 
-    def test_no_asserts_land_as_done(self, tmp_path):
+    def test_no_asserts_land_as_done(self, pytester: pytest.Pytester):
         """A test with no judgment intent → step + run = done.
 
         Critically NOT ``aborted`` — that fallback is reserved for
@@ -129,7 +109,7 @@ class TestOutcomeCascade:
         is a real, recorded outcome.
         """
         session_id = str(uuid4())
-        test_file = tmp_path / "test_no_asserts.py"
+        test_file = pytester.path / "test_no_asserts.py"
         _write_test(
             test_file,
             """\
@@ -141,9 +121,9 @@ class TestOutcomeCascade:
                 pass
             """,
         )
-        result = _run_pytest(test_file, session_id=session_id)
-        assert result.returncode == 0, (
-            f"pytest exit={result.returncode}\nstdout:\n{result.stdout}\nstderr:\n{result.stderr}"
+        result = run_file(pytester, test_file, session_id=session_id)
+        assert result.ret == 0, (
+            f"pytest exit={result.ret}\n{result.stdout.str()}\n{result.stderr.str()}"
         )
 
         outcomes = _read_step_outcomes(session_id)
@@ -152,10 +132,10 @@ class TestOutcomeCascade:
             ("test_no_judgment", "done", "done"),
         ], outcomes
 
-    def test_failing_assert_lands_as_failed(self, tmp_path):
+    def test_failing_assert_lands_as_failed(self, pytester: pytest.Pytester):
         """A test with a failing assert → step + run = failed."""
         session_id = str(uuid4())
-        test_file = tmp_path / "test_fails.py"
+        test_file = pytester.path / "test_fails.py"
         _write_test(
             test_file,
             """\
@@ -166,8 +146,8 @@ class TestOutcomeCascade:
                 assert 1 == 2
             """,
         )
-        result = _run_pytest(test_file, session_id=session_id)
-        assert result.returncode != 0, "expected pytest to fail"
+        result = run_file(pytester, test_file, session_id=session_id)
+        assert result.ret != 0, "expected pytest to fail"
 
         outcomes = _read_step_outcomes(session_id)
         # Run cascades to the worst outcome (failed) once any step fails.

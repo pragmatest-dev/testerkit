@@ -19,6 +19,7 @@ something real to read.
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -54,18 +55,13 @@ def _run_git(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
     )
 
 
-@pytest.fixture
-def scratch_repo(tmp_path: Path) -> Path:
+@pytest.fixture(scope="module")
+def baseline_repo(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """A minimal git repo shaped like testerkit's own layout, with a
     committed baseline (an empty tree with the module list + a couple of
-    source files) so tests can stage changes on top of it."""
-    repo = tmp_path / "scratch"
-    repo.mkdir()
-    _run_git(repo, "init", "-q")
-    _run_git(repo, "config", "user.email", "test@example.com")
-    _run_git(repo, "config", "user.name", "Test")
-
-    (repo / "scripts").mkdir()
+    source files). Built once; each test changes its own copy."""
+    repo = tmp_path_factory.mktemp("baseline") / "scratch"
+    (repo / "scripts").mkdir(parents=True)
     (repo / "scripts" / "server_compat_modules.txt").write_text(_MODULE_LIST)
 
     src = repo / "src" / "testerkit" / "data"
@@ -75,9 +71,16 @@ def scratch_repo(tmp_path: Path) -> Path:
     (src / "gated_pkg").mkdir()
     (src / "gated_pkg" / "__init__.py").write_text("")
 
+    _run_git(repo, "init", "-q")
     _run_git(repo, "add", "-A")
-    _run_git(repo, "commit", "-q", "-m", "baseline")
+    identity = ("-c", "user.email=test@example.com", "-c", "user.name=Test")
+    _run_git(repo, *identity, "commit", "-q", "-m", "baseline")
     return repo
+
+
+@pytest.fixture
+def scratch_repo(baseline_repo: Path, tmp_path: Path) -> Path:
+    return Path(shutil.copytree(baseline_repo, tmp_path / "scratch"))
 
 
 def _decision(repo: Path, *, server_dir: str = "/does/not/exist") -> str:

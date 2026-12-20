@@ -19,6 +19,7 @@ from testerkit.analysis.runs_query import RunsQuery
 from testerkit.analysis.steps_query import StepsQuery
 from testerkit.data.event_store import EventStore
 from tests.polling import wait_until
+from tests.test_execution.inner_run import run_pytest
 
 pytest_plugins = ["pytester"]
 
@@ -133,9 +134,13 @@ def _project(
         target.write_text(text)
 
 
-def _run(pytester: pytest.Pytester, *args: str) -> tuple[pytest.RunResult, str]:
+def _run(
+    pytester: pytest.Pytester, *args: str, crashes: bool = False
+) -> tuple[pytest.RunResult, str]:
     serial = uuid.uuid4().hex
-    result = pytester.runpytest_subprocess("--station=bench", f"--uut-serial={serial}", *args)
+    result = run_pytest(
+        pytester, "--station=bench", f"--uut-serial={serial}", *args, crashes=crashes
+    )
     return result, serial
 
 
@@ -538,7 +543,7 @@ def test_a_served_role_that_cannot_connect_errors_the_step_that_asked(
             )
         },
     )
-    result = pytester.runpytest_subprocess("--station=bench", "--fixture=two", "-p", "no:randomly")
+    result = run_pytest(pytester, "--station=bench", "--fixture=two", "-p", "no:randomly")
     # The server names the driver's exception type; the rest reads as a local failure.
     expected = _CONNECT_FAILED.format(station=pytester.path / "stations" / "bench.yaml").replace(
         "could not connect: ", "could not connect: OSError: "
@@ -622,7 +627,7 @@ def test_an_inherited_role_error_names_the_base_file(pytester: pytest.Pytester) 
         """,
         extra={"stations/bench_a.yaml": "base: bench\nhostname: nowhere.example\n"},
     )
-    result = pytester.runpytest_subprocess("--station=bench_a", f"--uut-serial={uuid.uuid4().hex}")
+    result = run_pytest(pytester, "--station=bench_a", f"--uut-serial={uuid.uuid4().hex}")
     assert result.ret == pytest.ExitCode.USAGE_ERROR
     text = _text(result)
     assert "bench.yaml" in text and "bench_a.yaml" not in text  # the base declares the role
@@ -717,8 +722,7 @@ def test_a_failure_that_is_not_a_config_error_still_disconnects_what_connected(
             )
         },
     )
-    result, _ = _run(pytester)
-    assert result.ret != 0
+    result, _ = _run(pytester, crashes=True)
     assert "disk full" in _text(result)
     assert (pytester.path / "disconnected_dmm.txt").exists()
 

@@ -7,6 +7,8 @@ import textwrap
 
 import pytest
 
+from tests.test_execution.inner_run import run_pytest
+
 pytest_plugins = ["pytester"]
 
 _INI = textwrap.dedent(
@@ -36,7 +38,7 @@ def _project(pytester: pytest.Pytester, profile: str | None, **project: str) -> 
 
 
 def _header(pytester: pytest.Pytester, *args: str) -> str:
-    result = pytester.runpytest_subprocess("--collect-only", *args)
+    result = run_pytest(pytester, "--collect-only", *args)
     return result.stdout.str() + result.stderr.str()
 
 
@@ -67,7 +69,7 @@ def test_a_flag_naming_a_different_phase_than_the_profile_is_an_error(
     pytester: pytest.Pytester,
 ) -> None:
     _project(pytester, "test_phase: production\n")
-    result = pytester.runpytest_subprocess("--test-profile=prod", "--test-phase=validation")
+    result = run_pytest(pytester, "--test-profile=prod", "--test-phase=validation")
     out = result.stdout.str() + result.stderr.str()
     assert result.ret != 0
     assert "conflicts with profile 'prod'" in out

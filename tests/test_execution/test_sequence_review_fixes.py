@@ -11,6 +11,7 @@ from testerkit.analysis.steps_query import StepsQuery
 from testerkit.cli.validate import validate
 from testerkit.models.sequence import SequenceConfig
 from testerkit.models.test_config import PromptConfig
+from tests.test_execution.inner_run import run_pytest
 from tests.test_execution.test_sequence_calls import BUCK, LIMIT, STOPPING, outcomes, run_all
 from tests.test_execution.test_sequence_calls import write as write_calls
 from tests.test_execution.test_sequence_prompts import LUX, asked, powered, write
@@ -26,7 +27,7 @@ def operator_answers(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def error_text(pytester: pytest.Pytester, *args: str) -> str:
-    result = pytester.runpytest_subprocess(*args)
+    result = run_pytest(pytester, *args)
     return "\n".join([*result.stdout.lines, *result.stderr.lines])
 
 
@@ -99,7 +100,7 @@ class TestStandInPrecedence:
 
     def test_the_bare_route(self, pytester: pytest.Pytester) -> None:
         write_project(pytester, self.STEP, test_src=self.TEST_SRC)
-        pytester.runpytest_subprocess("tests/test_rail.py", "--auto-confirm")
+        run_pytest(pytester, "tests/test_rail.py", "--auto-confirm")
         assert (pytester.path / "answer.txt").read_text() == "from-function"
 
 
@@ -124,7 +125,7 @@ class TestStandInsCheckedAtLoad:
             f"params: {{expected: 100}}\nsteps:\n  - name: ask\n    {self.NUMBER}\n"
             "    auto_answer: {param: expected}\n",
         )
-        result = pytester.runpytest_subprocess("--sequence", "buck", "--collect-only", "-q")
+        result = run_pytest(pytester, "--sequence", "buck", "--collect-only", "-q")
         assert result.ret == 0
 
     def test_a_test_steps_stand_in_takes_only_its_own_params(
@@ -370,7 +371,7 @@ class TestJudgedOnce:
             top="prompts: {lux: {message: Read lux, prompt_type: number, "
             "limit: {low: 1, high: 2}}}\n",
         )
-        result = pytester.runpytest_subprocess("--sequence", "buck")
+        result = run_pytest(pytester, "--sequence", "buck")
         assert result.ret != 0
         result.stdout.fnmatch_lines(["*judge `lux` in one place*"])
 
@@ -384,7 +385,7 @@ class TestJudgedOnce:
             "def test_marked(context, prompt):\n"
             "    prompt('lux')\n"
         )
-        result = pytester.runpytest_subprocess("tests/test_marked.py")
+        result = run_pytest(pytester, "tests/test_marked.py")
         assert result.ret != 0
         result.stderr.fnmatch_lines(["*judge `lux` in one place*"])
 

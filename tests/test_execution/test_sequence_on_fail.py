@@ -17,6 +17,7 @@ import pytest
 from testerkit.analysis.runs_query import RunRow, RunsQuery
 from testerkit.analysis.steps_query import StepRow, StepsQuery
 from testerkit.models.sequence import SequenceConfig
+from tests.test_execution.inner_run import run_pytest
 from tests.test_execution.test_sequence_run import DEFAULTS, run_sequence, write_project
 
 pytest_plugins = ["pytester"]
@@ -27,7 +28,7 @@ def run_all_steps(
 ) -> tuple[pytest.RunResult, RunRow, list[StepRow]]:
     """Run, then read every step row, including the not-started ones (no end time)."""
     serial = uuid.uuid4().hex
-    result = pytester.runpytest_subprocess(*args, "-v", f"--uut-serial={serial}")
+    result = run_pytest(pytester, *args, "-v", f"--uut-serial={serial}")
     deadline = time.monotonic() + 30.0
     rows: list[StepRow] = []
     while time.monotonic() < deadline:

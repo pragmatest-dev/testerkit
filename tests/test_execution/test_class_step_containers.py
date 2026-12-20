@@ -15,7 +15,7 @@ Design contract (see ``project_followup_parametrized_step_nesting``):
 * Iteration outcomes are isolated: iteration N's container only rolls up
   iteration N's children, not prior iterations sharing the same step_path.
 
-Each test spawns a pytest subprocess with ``_TESTERKIT_SESSION_ID`` set so
+Each test runs pytest in this process with ``_TESTERKIT_SESSION_ID`` set so
 queries scope precisely to this run's events. Event ordering assertions
 read the events table (emit order via ``(writer_key, event_offset)``); structural
 assertions read the materialized steps table via :class:`StepsQuery`.
@@ -23,33 +23,24 @@ assertions read the materialized steps table via :class:`StepsQuery`.
 
 from __future__ import annotations
 
-import os
-import subprocess
-import sys
 import textwrap
 import time
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
+import pytest
+
 from testerkit.analysis.runs_query import RunsQuery
 from testerkit.analysis.steps_query import StepRow, StepsQuery
 from testerkit.data.event_store import EventStore
+from tests.test_execution.inner_run import run_file
+
+pytest_plugins = ["pytester"]
 
 
 def _write_test(path: Path, body: str) -> None:
     path.write_text(textwrap.dedent(body))
-
-
-def _run_pytest(test_file: Path, *, session_id: str) -> subprocess.CompletedProcess:
-    env = {**os.environ, "_TESTERKIT_SESSION_ID": session_id}
-    return subprocess.run(
-        [sys.executable, "-m", "pytest", str(test_file), "-v"],
-        capture_output=True,
-        text=True,
-        timeout=60,
-        env=env,
-    )
 
 
 def _wait_for_run(session_id: str, *, timeout: float = 15.0) -> str:
@@ -114,12 +105,12 @@ def _read_step_events(session_id: str) -> list[dict[str, Any]]:
 # ---------------------------------------------------------------------------
 
 
-def test_unswept_class_emits_single_container(tmp_path: Path) -> None:
+def test_unswept_class_emits_single_container(pytester: pytest.Pytester) -> None:
     """A class with no sweep marker emits exactly one container StepStarted /
     StepEnded pair around its method events.
     """
     session_id = str(uuid4())
-    test_file = tmp_path / "test_unswept.py"
+    test_file = pytester.path / "test_unswept.py"
     _write_test(
         test_file,
         """\
@@ -131,8 +122,8 @@ def test_unswept_class_emits_single_container(tmp_path: Path) -> None:
                 assert True
         """,
     )
-    result = _run_pytest(test_file, session_id=session_id)
-    assert result.returncode == 0, result.stderr
+    result = run_file(pytester, test_file, session_id=session_id)
+    assert result.ret == 0, result.stderr.str()
 
     events = _read_step_events(session_id)
     container_starts = [
@@ -158,13 +149,13 @@ def test_unswept_class_emits_single_container(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_class_sweep_emits_container_per_iteration(tmp_path: Path) -> None:
+def test_class_sweep_emits_container_per_iteration(pytester: pytest.Pytester) -> None:
     """A class swept over voltage=[1,2,3] emits three container StepStarted
     events (vi=0 each — top-level, no enclosing loop) plus three VectorStarted
     events (vi=0/1/2) carrying the voltage values.
     """
     session_id = str(uuid4())
-    test_file = tmp_path / "test_class_sweep.py"
+    test_file = pytester.path / "test_class_sweep.py"
     _write_test(
         test_file,
         """\
@@ -176,8 +167,8 @@ def test_class_sweep_emits_container_per_iteration(tmp_path: Path) -> None:
                 assert voltage in (1, 2, 3)
         """,
     )
-    result = _run_pytest(test_file, session_id=session_id)
-    assert result.returncode == 0, result.stderr
+    result = run_file(pytester, test_file, session_id=session_id)
+    assert result.ret == 0, result.stderr.str()
 
     events = _read_step_events(session_id)
     container_starts = [
@@ -222,13 +213,13 @@ def test_class_sweep_emits_container_per_iteration(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_canonical_composed_sweep_order(tmp_path: Path) -> None:
+def test_canonical_composed_sweep_order(pytester: pytest.Pytester) -> None:
     """Class voltage=[1,2,3] + method B current=[4,5,6] produces condition-first
     event order. Container vector_index increments per outer iteration; method
     vector_index counts per-method executions in arrival order.
     """
     session_id = str(uuid4())
-    test_file = tmp_path / "test_composed.py"
+    test_file = pytester.path / "test_composed.py"
     _write_test(
         test_file,
         """\
@@ -248,8 +239,8 @@ def test_canonical_composed_sweep_order(tmp_path: Path) -> None:
                 assert voltage in (1, 2, 3)
         """,
     )
-    result = _run_pytest(test_file, session_id=session_id)
-    assert result.returncode == 0, result.stderr
+    result = run_file(pytester, test_file, session_id=session_id)
+    assert result.ret == 0, result.stderr.str()
 
     events = _read_step_events(session_id)
     started = [e for e in events if e.get("event_type") == "test.step_started"]
@@ -363,13 +354,13 @@ def test_canonical_composed_sweep_order(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_method_step_path_contains_container(tmp_path: Path) -> None:
+def test_method_step_path_contains_container(pytester: pytest.Pytester) -> None:
     """Every method ``StepStarted`` has ``step_path = "{container}/{method}"``.
     Container is a root step (no "/" in step_path). Parent is derived via
     ``step_path.rsplit("/", 1)[0]``.
     """
     session_id = str(uuid4())
-    test_file = tmp_path / "test_step_paths.py"
+    test_file = pytester.path / "test_step_paths.py"
     _write_test(
         test_file,
         """\
@@ -381,8 +372,8 @@ def test_method_step_path_contains_container(tmp_path: Path) -> None:
                 assert True
         """,
     )
-    result = _run_pytest(test_file, session_id=session_id)
-    assert result.returncode == 0, result.stderr
+    result = run_file(pytester, test_file, session_id=session_id)
+    assert result.ret == 0, result.stderr.str()
 
     events = _read_step_events(session_id)
     started = [e for e in events if e.get("event_type") == "test.step_started"]
@@ -402,14 +393,14 @@ def test_method_step_path_contains_container(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_class_outcome_rollup_severity_max(tmp_path: Path) -> None:
+def test_class_outcome_rollup_severity_max(pytester: pytest.Pytester) -> None:
     """A failing method drives the container outcome to FAILED. An erroring
     method (uncaught non-assertion exception) drives it to ERRORED. A mix of
     passing + skipped methods stays PASSED (passed beats skipped on severity).
     """
     # Variant 1: failing assert → FAILED
     session_id = str(uuid4())
-    test_file = tmp_path / "test_failed.py"
+    test_file = pytester.path / "test_failed.py"
     _write_test(
         test_file,
         """\
@@ -421,8 +412,8 @@ def test_class_outcome_rollup_severity_max(tmp_path: Path) -> None:
                 assert 1 == 2
         """,
     )
-    result = _run_pytest(test_file, session_id=session_id)
-    assert result.returncode != 0
+    result = run_file(pytester, test_file, session_id=session_id)
+    assert result.ret != 0
     events = _read_step_events(session_id)
     container_end = next(
         e
@@ -433,7 +424,7 @@ def test_class_outcome_rollup_severity_max(tmp_path: Path) -> None:
 
     # Variant 2: raised exception → ERRORED (severity above FAILED)
     session_id = str(uuid4())
-    test_file = tmp_path / "test_errored.py"
+    test_file = pytester.path / "test_errored.py"
     _write_test(
         test_file,
         """\
@@ -445,8 +436,8 @@ def test_class_outcome_rollup_severity_max(tmp_path: Path) -> None:
                 raise RuntimeError("boom")
         """,
     )
-    result = _run_pytest(test_file, session_id=session_id)
-    assert result.returncode != 0
+    result = run_file(pytester, test_file, session_id=session_id)
+    assert result.ret != 0
     events = _read_step_events(session_id)
     container_end = next(
         e
@@ -459,7 +450,7 @@ def test_class_outcome_rollup_severity_max(tmp_path: Path) -> None:
     # the severity ladder). Validates that SKIPPED doesn't override real
     # outcomes when at least one sibling has a positive verdict.
     session_id = str(uuid4())
-    test_file = tmp_path / "test_pass_skip.py"
+    test_file = pytester.path / "test_pass_skip.py"
     _write_test(
         test_file,
         """\
@@ -474,8 +465,8 @@ def test_class_outcome_rollup_severity_max(tmp_path: Path) -> None:
                 pass
         """,
     )
-    result = _run_pytest(test_file, session_id=session_id)
-    assert result.returncode == 0
+    result = run_file(pytester, test_file, session_id=session_id)
+    assert result.ret == 0
     events = _read_step_events(session_id)
     container_end = next(
         e
@@ -490,14 +481,14 @@ def test_class_outcome_rollup_severity_max(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_per_iteration_outcome_isolation(tmp_path: Path) -> None:
+def test_per_iteration_outcome_isolation(pytester: pytest.Pytester) -> None:
     """When a class is swept and ONLY iteration 1 (voltage=2) fails, container
     rows for iteration 0 (voltage=1) and iteration 2 (voltage=3) must be PASSED.
     Catches stale-children rollup bugs that would propagate the iteration-1
     failure to surrounding iterations.
     """
     session_id = str(uuid4())
-    test_file = tmp_path / "test_iter_isolation.py"
+    test_file = pytester.path / "test_iter_isolation.py"
     _write_test(
         test_file,
         """\
@@ -509,8 +500,8 @@ def test_per_iteration_outcome_isolation(tmp_path: Path) -> None:
                 assert voltage != 2, "only voltage=2 fails"
         """,
     )
-    result = _run_pytest(test_file, session_id=session_id)
-    assert result.returncode != 0
+    result = run_file(pytester, test_file, session_id=session_id)
+    assert result.ret != 0
 
     # Phase 2 shape: container StepEnded all carry vi=0 (top-level, encl=None).
     # Use VectorEnded events for per-iteration outcome — they carry vi=0/1/2
@@ -524,7 +515,7 @@ def test_per_iteration_outcome_isolation(tmp_path: Path) -> None:
     assert by_vi == {0: "passed", 1: "failed", 2: "passed"}, by_vi
 
 
-def test_in_body_loop_failing_vector_ends_failed(tmp_path: Path) -> None:
+def test_in_body_loop_failing_vector_ends_failed(pytester: pytest.Pytester) -> None:
     """A failing vector in an in-body ``for v in vectors`` loop ends ``failed``.
 
     The bare assert raises inside the loop body; the iterator's ``finally`` emits
@@ -532,7 +523,7 @@ def test_in_body_loop_failing_vector_ends_failed(tmp_path: Path) -> None:
     already carry the failure when the event is emitted.
     """
     session_id = str(uuid4())
-    test_file = tmp_path / "test_loop_fail.py"
+    test_file = pytester.path / "test_loop_fail.py"
     _write_test(
         test_file,
         """\
@@ -544,8 +535,8 @@ def test_in_body_loop_failing_vector_ends_failed(tmp_path: Path) -> None:
                 assert v["current"] != 4, "current=4 fails"
         """,
     )
-    result = _run_pytest(test_file, session_id=session_id)
-    assert result.returncode != 0
+    result = run_file(pytester, test_file, session_id=session_id)
+    assert result.ret != 0
 
     store = EventStore.get_shared()
     ve = store.events(session_id=UUID(session_id), event_type="test.vector_ended")
@@ -558,7 +549,7 @@ def test_in_body_loop_failing_vector_ends_failed(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_swept_class_with_vectors_fixture_inner_sweep(tmp_path: Path) -> None:
+def test_swept_class_with_vectors_fixture_inner_sweep(pytester: pytest.Pytester) -> None:
     """Class swept over voltage + method with vectors-fixture inner sweep over current.
 
     Phase F contract: outer (class-level) sweeps fan out at the pytest
@@ -577,7 +568,7 @@ def test_swept_class_with_vectors_fixture_inner_sweep(tmp_path: Path) -> None:
       carries the complete sweep context.
     """
     session_id = str(uuid4())
-    test_file = tmp_path / "test_inner_outer.py"
+    test_file = pytester.path / "test_inner_outer.py"
     _write_test(
         test_file,
         """\
@@ -591,8 +582,8 @@ def test_swept_class_with_vectors_fixture_inner_sweep(tmp_path: Path) -> None:
                     measure("vout", voltage * v["current"])
         """,
     )
-    result = _run_pytest(test_file, session_id=session_id)
-    assert result.returncode == 0, result.stderr
+    result = run_file(pytester, test_file, session_id=session_id)
+    assert result.ret == 0, result.stderr.str()
 
     events = _read_step_events(session_id)
     starts = [e for e in events if e.get("event_type") == "test.step_started"]
@@ -677,7 +668,7 @@ def test_swept_class_with_vectors_fixture_inner_sweep(tmp_path: Path) -> None:
         assert "current" not in (r.inputs or {}), r.inputs
 
 
-def test_inner_loop_configure_is_logged(tmp_path: Path) -> None:
+def test_inner_loop_configure_is_logged(pytester: pytest.Pytester) -> None:
     """An in-body ``configure()`` inside a Mode-2 ``vectors`` loop reaches the
     logged measurement AND the ``VectorEnded`` row — because inputs are resolved
     from the live context the test holds at that instant, not a snapshot copied
@@ -685,7 +676,7 @@ def test_inner_loop_configure_is_logged(tmp_path: Path) -> None:
     configure() (the values existed in the context but never made it to the log).
     """
     session_id = str(uuid4())
-    test_file = tmp_path / "test_cfg_loop.py"
+    test_file = pytester.path / "test_cfg_loop.py"
     _write_test(
         test_file,
         """\
@@ -701,8 +692,8 @@ def test_inner_loop_configure_is_logged(tmp_path: Path) -> None:
                     measure("vout", 1.0)
         """,
     )
-    result = _run_pytest(test_file, session_id=session_id)
-    assert result.returncode == 0, result.stderr
+    result = run_file(pytester, test_file, session_id=session_id)
+    assert result.ret == 0, result.stderr.str()
 
     store = EventStore.get_shared()
     meas = store.events(session_id=UUID(session_id), event_type="test.measurement")
@@ -724,7 +715,7 @@ def test_inner_loop_configure_is_logged(tmp_path: Path) -> None:
         assert {"voltage", "current", "trim"} <= set(inp), inp
 
 
-def test_vectors_fixture_outcome_rollup(tmp_path: Path) -> None:
+def test_vectors_fixture_outcome_rollup(pytester: pytest.Pytester) -> None:
     """Vectors-fixture step outcome is the severity-max rollup of its
     inner-iteration measurements.
 
@@ -741,7 +732,7 @@ def test_vectors_fixture_outcome_rollup(tmp_path: Path) -> None:
     would have masked the failure).
     """
     session_id = str(uuid4())
-    test_file = tmp_path / "test_rollup.py"
+    test_file = pytester.path / "test_rollup.py"
     _write_test(
         test_file,
         """\
@@ -767,7 +758,7 @@ def test_vectors_fixture_outcome_rollup(tmp_path: Path) -> None:
                         )
         """,
     )
-    _run_pytest(test_file, session_id=session_id)
+    run_file(pytester, test_file, session_id=session_id)
     # ``verify`` records pass/fail outcomes against the limit but does NOT
     # raise inside the loop — the step's verdict comes from the rollup.
     # pytest itself may still pass (exit 0) because no AssertionError
@@ -793,14 +784,14 @@ def test_vectors_fixture_outcome_rollup(tmp_path: Path) -> None:
     assert container_end.get("outcome") == "failed", container_end.get("outcome")
 
 
-def test_inputs_auto_projected_to_parquet(tmp_path: Path) -> None:
+def test_inputs_auto_projected_to_parquet(pytester: pytest.Pytester) -> None:
     """Container's ``inputs={"voltage": N}`` lands as ``in_voltage`` on the
     materialized steps rows for the container itself (confirming
     ``_row_helpers.INPUT_PREFIX`` auto-projection works for synthesized
     container events as well as method events).
     """
     session_id = str(uuid4())
-    test_file = tmp_path / "test_projection.py"
+    test_file = pytester.path / "test_projection.py"
     _write_test(
         test_file,
         """\
@@ -812,8 +803,8 @@ def test_inputs_auto_projected_to_parquet(tmp_path: Path) -> None:
                 assert voltage in (1, 2, 3)
         """,
     )
-    result = _run_pytest(test_file, session_id=session_id)
-    assert result.returncode == 0, result.stderr
+    result = run_file(pytester, test_file, session_id=session_id)
+    assert result.ret == 0, result.stderr.str()
 
     rows = _read_steps(session_id)
     container_rows = [r for r in rows if r.step_name == "TestSeq"]
@@ -828,11 +819,11 @@ def test_inputs_auto_projected_to_parquet(tmp_path: Path) -> None:
     assert by_vi == {0: {"voltage": 1}, 1: {"voltage": 2}, 2: {"voltage": 3}}, by_vi
 
 
-def test_configure_overrides_parametrize_in_stored_inputs(tmp_path: Path) -> None:
+def test_configure_overrides_parametrize_in_stored_inputs(pytester: pytest.Pytester) -> None:
     """``configure()`` overrides a parametrize key (and adds new ones) in the
     stored step inputs, while keys it never touches keep their swept value."""
     session_id = str(uuid4())
-    test_file = tmp_path / "test_configure_override.py"
+    test_file = pytester.path / "test_configure_override.py"
     _write_test(
         test_file,
         """\
@@ -845,8 +836,8 @@ def test_configure_overrides_parametrize_in_stored_inputs(tmp_path: Path) -> Non
                 context.configure("trim", 7)
         """,
     )
-    result = _run_pytest(test_file, session_id=session_id)
-    assert result.returncode == 0, result.stderr
+    result = run_file(pytester, test_file, session_id=session_id)
+    assert result.ret == 0, result.stderr.str()
 
     rows = _read_steps(session_id)
     method_rows = [r for r in rows if r.step_name == "test_one"]

@@ -6,6 +6,7 @@ import pytest
 
 from testerkit.models.instrument import InstrumentRecord
 from testerkit.pytest_plugin import InstrumentAccessor
+from tests.test_execution.inner_run import run_pytest
 
 pytest_plugins = ["pytester"]
 
@@ -201,7 +202,7 @@ class TestAutoRegistration:
             """),
         )
 
-        result = pytester.runpytest_subprocess("-v")
+        result = run_pytest(pytester, "-v")
         result.assert_outcomes(passed=1)
 
     def test_conftest_override(self, pytester):

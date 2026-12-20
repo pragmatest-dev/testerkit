@@ -18,6 +18,7 @@ import pytest
 from testerkit.analysis.runs_query import RunsQuery
 from testerkit.analysis.steps_query import StepRow, StepsQuery
 from testerkit.data.events import StepsDiscovered
+from tests.test_execution.inner_run import run_pytest
 from tests.test_execution.test_sequence_run import DEFAULTS, INI, write_project
 
 pytest_plugins = ["pytester"]
@@ -39,7 +40,7 @@ SHOW_PLAN = textwrap.dedent(
 def collect_plan(pytester: pytest.Pytester) -> list[dict[str, Any]]:
     """The plan a collection builds, one dict per entry."""
     (pytester.path / "conftest.py").write_text(SHOW_PLAN)
-    result = pytester.runpytest_subprocess("--collect-only", "-q", "-s", "--sequence", "buck")
+    result = run_pytest(pytester, "--collect-only", "-q", "-s", "--sequence", "buck")
     assert result.ret == 0, "\n".join(result.outlines)
     (line,) = [line for line in result.outlines if line.startswith("PLAN")]
     return json.loads(line.removeprefix("PLAN"))
@@ -47,7 +48,7 @@ def collect_plan(pytester: pytest.Pytester) -> list[dict[str, Any]]:
 
 def collect_plan_native(pytester: pytest.Pytester) -> list[dict[str, Any]]:
     (pytester.path / "conftest.py").write_text(SHOW_PLAN)
-    result = pytester.runpytest_subprocess("--collect-only", "-q", "-s")
+    result = run_pytest(pytester, "--collect-only", "-q", "-s")
     assert result.ret == 0, "\n".join(result.outlines)
     (line,) = [line for line in result.outlines if line.startswith("PLAN")]
     return json.loads(line.removeprefix("PLAN"))
@@ -172,7 +173,7 @@ steps:
         test_src=BAD,
     )
     serial = uuid.uuid4().hex
-    pytester.runpytest_subprocess("--sequence", "buck", f"--uut-serial={serial}")
+    run_pytest(pytester, "--sequence", "buck", f"--uut-serial={serial}")
     rows = {r.step_name: r for r in read_rows(serial, want=3)}
     assert rows["ask"].outcome is None
     assert rows["ask"].step_type == "prompt"
@@ -200,7 +201,7 @@ steps:
         test_src=BAD,
     )
     serial = uuid.uuid4().hex
-    pytester.runpytest_subprocess("--sequence", "buck", f"--uut-serial={serial}")
+    run_pytest(pytester, "--sequence", "buck", f"--uut-serial={serial}")
     rows = [r for r in read_rows(serial, want=6) if r.step_type != "sequence"]
     passes = {(r.step_name, r.vector_outer_index) for r in rows if r.vector_index is None}
     assert passes == {
