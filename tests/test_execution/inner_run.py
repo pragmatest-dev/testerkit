@@ -18,6 +18,7 @@ from typing import Any
 
 import pytest
 
+from testerkit.data.event_store import EventStore
 from testerkit.execution._state import get_current_run_scope
 
 INI = """
@@ -54,12 +55,17 @@ class Recorded:
 
 
 @contextmanager
-def _undone_after() -> Iterator[None]:
-    """Put back what an inner run changes for the whole process, as its end would have.
+def _alone() -> Iterator[None]:
+    """Keep an inner run apart from the tests around it, as a process of its own would be.
 
     A test project may replace a TesterKit function (``git.is_git_clean = ...``) or set an
-    environment variable; left in place, it would decide the result of a later test.
+    environment variable; left in place, it would decide the result of a later test. Event
+    listeners an earlier test left on a shared store stay out of the run.
     """
+    listeners = [(store, store._subscriptions) for store in EventStore._shared.values()]
+    for store, _ in listeners:
+        with store._lock:
+            store._subscriptions = []
     environ = dict(os.environ)
     sigterm = signal.getsignal(signal.SIGTERM)
     functions = [
@@ -72,6 +78,9 @@ def _undone_after() -> Iterator[None]:
     try:
         yield
     finally:
+        for store, subscriptions in listeners:
+            with store._lock:
+                store._subscriptions = subscriptions
         for module, name, value in functions:
             if vars(module).get(name) is not value:
                 setattr(module, name, value)
@@ -93,7 +102,7 @@ def run_pytest(
     """
     # The plugin is already imported here; a new process would not warn about that.
     quiet = "-Wignore:Module already imported:pytest.PytestAssertRewriteWarning"
-    with _undone_after(), warnings.catch_warnings():
+    with _alone(), warnings.catch_warnings():
         warnings.resetwarnings()
         warnings.simplefilter("default")
         result = Context().run(pytester.runpytest_inprocess, quiet, *args, **kwargs)
