@@ -23,6 +23,11 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 - The last event of a session that is still open is reported correctly after the events service
   restarts. Before, it could be an older event.
+- When the database inside the runs service fails, the service is replaced by itself and the runs
+  it was storing appear, complete, a few seconds later. Before, it went on answering every
+  request with an error until a new client connected, and a finished run was closed as failed.
+- Inputs and outputs of runs in progress are held in a form that avoids the DuckDB 2.0.1 code
+  where that database failure ("Attempting to dereference an optional pointer") was seen.
 
 ## [0.7.2] - 2026-12-19
 

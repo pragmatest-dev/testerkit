@@ -43,6 +43,7 @@ import queue
 import socket
 import sys
 import threading
+import time
 import warnings
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -2343,8 +2344,13 @@ def _handle_ingest_failure(
     refusal for it is cleared). Anything else is recorded now with the real cause: damaged
     contents as ``unreadable``, the rest as ``not_stored``. Must run outside the run's
     transaction (after its rollback). ``attempt`` = in-the-moment tries made so far;
-    ``attempts`` = automatic start-time tries so far.
+    ``attempts`` = automatic start-time tries so far. Raises ``exc`` when the database
+    itself has died (:func:`database_is_dead`).
     """
+    if isinstance(exc, duckdb.Error) and database_is_dead(conn):
+        # The run and its file are fine. Nothing is recorded and the run is not closed, so the
+        # process that replaces this one adds it at its start.
+        raise exc
     failure = classify_failure(exc, path_str)
     if failure.kind is FailureKind.VANISHED:
         if retries is not None and not recheck:
@@ -2581,12 +2587,68 @@ def _create_inflight_tables(conn: duckdb.DuckDBPyConnection) -> None:
     for name in ("inflight_runs", "inflight_steps", "inflight_measurements"):
         conn.execute(f"DROP TABLE IF EXISTS {name}")
     conn.execute("ATTACH ':memory:' AS overlay")
+    conn.from_arrow(EMPTY_INFLIGHT_RUNS).create("overlay.inflight_runs")
+    # Inputs and outputs are held as JSON text and read back as maps through a view. DuckDB
+    # 2.0.1 can kill the whole database when a stored MAP is read while its table is changed
+    # ("Attempting to dereference an optional pointer that is not set", in ListColumnData).
     for name, empty in (
-        ("inflight_runs", EMPTY_INFLIGHT_RUNS),
         ("inflight_steps", EMPTY_INFLIGHT_STEPS),
         ("inflight_measurements", EMPTY_INFLIGHT_MEASUREMENTS),
     ):
-        conn.from_arrow(empty).create(f"overlay.{name}")
+        conn.from_arrow(_maps_as_text(empty)).create(f"overlay.{name}_rows")
+        maps = ", ".join(
+            f"""from_json({col}, '"MAP(VARCHAR, VARCHAR)"') AS {col}""" for col in _IO_MAPS
+        )
+        conn.execute(
+            f"CREATE VIEW overlay.{name} AS SELECT * REPLACE ({maps}) FROM overlay.{name}_rows"
+        )
+
+
+_IO_MAPS = ("inputs_map", "outputs_map")
+
+
+def _maps_as_text(table: pa.Table) -> pa.Table:
+    """``table`` with its inputs and outputs maps as JSON text, the form the live tables hold."""
+    for col in _IO_MAPS:
+        text = [
+            None if pairs is None else json.dumps(dict(pairs)) for pairs in table[col].to_pylist()
+        ]
+        table = table.set_column(
+            table.schema.get_field_index(col), col, pa.array(text, pa.string())
+        )
+    return table
+
+
+def insert_live_rows(
+    cur: duckdb.DuckDBPyConnection,
+    *,
+    runs: list[dict[str, Any]],
+    steps: list[dict[str, Any]],
+    measurements: list[dict[str, Any]],
+) -> None:
+    """Add rows to the live tables."""
+    if runs:
+        table = pa.Table.from_pylist(runs, schema=INFLIGHT_RUNS_SCHEMA)
+        cur.from_arrow(table).insert_into("overlay.inflight_runs")
+    for rows, schema, name in (
+        (steps, INFLIGHT_STEPS_SCHEMA, "overlay.inflight_steps_rows"),
+        (measurements, INFLIGHT_MEASUREMENTS_SCHEMA, "overlay.inflight_measurements_rows"),
+    ):
+        if rows:
+            table = _maps_as_text(pa.Table.from_pylist(rows, schema=schema))
+            cur.from_arrow(table).insert_into(name)
+
+
+def database_is_dead(conn: duckdb.DuckDBPyConnection) -> bool:
+    """Whether DuckDB has shut this database down after an internal error of its own. Nothing
+    can be read or written through any of its connections again; only a new process can."""
+    try:
+        conn.execute("SELECT 1").fetchone()
+    except (duckdb.FatalException, duckdb.InternalException):
+        return True
+    except duckdb.Error:
+        return False
+    return False
 
 
 def apply_overlay_delta(cur: duckdb.DuckDBPyConnection, delta: OverlayDelta) -> None:
@@ -2611,7 +2673,7 @@ def apply_overlay_delta(cur: duckdb.DuckDBPyConnection, delta: OverlayDelta) -> 
                 }
             ),
         )
-        for tbl in ("overlay.inflight_steps", "overlay.inflight_measurements"):
+        for tbl in ("overlay.inflight_steps_rows", "overlay.inflight_measurements_rows"):
             if whole:
                 cur.execute(f"DELETE FROM {tbl} WHERE run_id IN (SELECT run_id FROM _whole)")
             if pairs:
@@ -2621,13 +2683,9 @@ def apply_overlay_delta(cur: duckdb.DuckDBPyConnection, delta: OverlayDelta) -> 
                 )
         cur.unregister("_whole")
         cur.unregister("_parts")
-        for rows, schema, tbl in (
-            (delta.run_rows, INFLIGHT_RUNS_SCHEMA, "overlay.inflight_runs"),
-            (delta.step_rows, INFLIGHT_STEPS_SCHEMA, "overlay.inflight_steps"),
-            (delta.meas_rows, INFLIGHT_MEASUREMENTS_SCHEMA, "overlay.inflight_measurements"),
-        ):
-            if rows:
-                cur.from_arrow(pa.Table.from_pylist(rows, schema=schema)).insert_into(tbl)
+        insert_live_rows(
+            cur, runs=delta.run_rows, steps=delta.step_rows, measurements=delta.meas_rows
+        )
         cur.execute("COMMIT")
     except Exception:
         with contextlib.suppress(duckdb.Error):
@@ -3158,15 +3216,28 @@ def daemon_run(runs_dir: Path) -> None:
 
         Woken by ``overlay_wake`` (set after a pool mutation) with a short
         fallback poll so evicts the wake misses are still applied promptly.
+
+        Also ends this process when the database has died: it could only answer with errors.
+        Every client starts a new one on its next request, which adds each saved run that is
+        missing and rebuilds the open ones from their events. No clean shutdown: that would
+        write through the dead database.
         """
         cur = conn.cursor()
+        next_check = 0.0
         while not stop_event.is_set():
+            if time.monotonic() >= next_check:
+                next_check = time.monotonic() + 0.5
+                if database_is_dead(cur):
+                    logger.error("The runs database stopped working; restarting the runs service.")
+                    logging.shutdown()
+                    os._exit(1)
             overlay_wake.wait(timeout=0.05)
             overlay_wake.clear()
             try:
                 _overlay_sync_once(cur)
             except Exception as exc:  # noqa: BLE001 — never kill the sync thread
                 logger.warning("overlay sync failed: %s", exc)
+                next_check = 0.0
 
     # ── Materialize one run from the pool ───────────────────────────
     def _mark_unmaterializable(acc: EventAccumulator, run_id: str, why: str) -> None:
