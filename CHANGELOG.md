@@ -10,6 +10,18 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ## [Unreleased]
 
+### Changed
+
+- A failing `verify` inside a `for v in vectors:` loop follows the step's `on_fail`, as vectors
+  run as separate tests already do. With `continue` (the default, and the rule in a plain pytest
+  run) the failure is recorded, the loop goes on to the next vector, and the test fails when its
+  body ends, listing every failed limit. Before, the first failure ended the loop and the later
+  vectors never ran. With `on_fail: stop`, or under pytest's `-x`, the first failure still ends
+  it. The lines after a failing `verify` now run too: check its result
+  (`if verify(...).outcome == "failed": continue`) when they depend on it, and do not wrap it in
+  `try` / `except LimitFailure` or `pytest.raises`. An `assert` or any other error still ends
+  the loop.
+
 ### Fixed
 
 - A test whose `subtests` fail is recorded as failed (or errored). Before, a plain `assert` or

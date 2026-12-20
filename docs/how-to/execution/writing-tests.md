@@ -165,7 +165,9 @@ def test_rails_sweep(vectors, psu, dmm, verify):
 ```
 
 Each iteration pushes the active row's values so `verify`, `context.changed`,
-and row stamping behave the same as in parametrized mode.
+and row stamping behave the same as in parametrized mode. A failing `verify`
+does not end the loop unless the step says `on_fail: stop`; see
+[When a limit fails in the loop](vector-expansion.md#when-a-limit-fails-in-the-loop).
 
 ## Limits
 
