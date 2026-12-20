@@ -72,7 +72,7 @@ def _con() -> duckdb.DuckDBPyConnection:
 def _assert_equivalent(
     acc: EventAccumulator, proj: LiveRunProjection, where: str, *, rejoined: bool = True
 ) -> None:
-    full = project_run(acc)
+    full = project_run(acc, con=_con())
     assert full is not None
     docset = to_live_docs(full, vector_bucket_width=proj._width)
     assert {r: content_hash(d) for r, d in docset.docs.items()} == proj.hashes, where
@@ -147,7 +147,7 @@ def test_the_vector_bucket_width_changes_the_layout_not_the_projection(width: in
         pool.dispatch(evt)
     acc = pool.get(RID)
     assert acc is not None
-    full = project_run(acc)
+    full = project_run(acc, con=_con())
     assert full is not None
     docs = to_live_docs(full, vector_bucket_width=width).docs.values()
     buckets = {d.bucket for d in docs if d.kind == "chunk" and d.key.step_path == "s"}
@@ -537,7 +537,7 @@ def test_a_never_ran_row_differs_between_indexes_only_in_step_index() -> None:
     def project(entry: dict[str, Any]) -> dict[str, Any]:
         row = _build_step_row_from_acc(acc, entry, run_ended_at=None, run_outcome=None)
         assert row is not None
-        (step,) = run_detail_parts(_table([row]), only=frozenset({"steps"})).steps
+        (step,) = run_detail_parts(_table([row]), only=frozenset({"steps"}), con=_con()).steps
         assert step.step_index == entry["index"]
         return step.model_dump(mode="json")
 
@@ -554,7 +554,7 @@ def test_a_never_ran_row_differs_between_indexes_only_in_step_index() -> None:
     ]
     together = {
         (s.step_index, s.step_name): s
-        for s in run_detail_parts(_table(batch), only=frozenset({"steps"})).steps
+        for s in run_detail_parts(_table(batch), only=frozenset({"steps"}), con=_con()).steps
     }
     assert {k: s.model_dump(mode="json") for k, s in together.items()} == {
         (e["index"], e["name"]): project(e) for e in entries

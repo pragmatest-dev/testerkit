@@ -15,7 +15,9 @@ pytest_plugins = ["pytester"]
 
 
 def test_an_inner_run_is_on_its_own(pytester: pytest.Pytester) -> None:
-    unsubscribe = EventStore.get_shared().on_event(lambda event: None)  # as a UI test leaves one
+    unsubscribe = EventStore.get_shared().on_event(
+        lambda event: None, replay="none"
+    )  # as a UI test leaves one
     is_git_clean = git.is_git_clean
     pytester.makeini(INI)
     pytester.makeconftest(

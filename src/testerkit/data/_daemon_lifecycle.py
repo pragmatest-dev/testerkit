@@ -200,6 +200,8 @@ def _version_tuple(v: str) -> tuple[int, ...]:
 
 # How long ``acquire`` waits for the daemon lock before it looks for a maintenance marker.
 _LOCK_TIMEOUT = 10.0
+# The lock is held for about a millisecond unless a daemon is being started.
+_LOCK_POLL = 0.01
 
 # While a live process has left a maintenance marker (``data prune`` rebuilding an index
 # under the lock), ``acquire`` keeps waiting this long (seconds) before it gives up.
@@ -309,7 +311,7 @@ class DaemonManager:
         maintenance marker is waited for (said once) up to ``_MAINTENANCE_WAIT``; with no
         live marker the timeout surfaces as it always did."""
         path = self._dir / self._lock_name
-        lock = FileLock(path, timeout=_LOCK_TIMEOUT)
+        lock = FileLock(path, timeout=_LOCK_TIMEOUT, poll_interval=_LOCK_POLL)
         try:
             lock.acquire()
         except Timeout:
@@ -343,6 +345,9 @@ class DaemonManager:
         """Acquire a reference to the daemon, starting it if needed."""
         self._dir.mkdir(parents=True, exist_ok=True)
         state = self._dir / self._state_name
+        # Worked out before the lock: the first time in a process it imports the daemon's
+        # module and builds its schema, and every other client would wait for that.
+        self._daemon_identity()
 
         with self._hold_lock():
             if state.exists():

@@ -6,6 +6,8 @@ No new process and no wait for a store: use it for what a run records, and keep
 
 from __future__ import annotations
 
+import functools
+import importlib.metadata
 import os
 import signal
 import sys
@@ -90,6 +92,24 @@ def _alone() -> Iterator[None]:
         os.environ.update(environ)
 
 
+class _Installed:
+    """An installed package whose metadata is read from disk once, on first use."""
+
+    def __init__(self, dist: importlib.metadata.Distribution) -> None:
+        self._dist = dist
+
+    def __getattr__(self, name: str) -> Any:
+        value = getattr(self._dist, name)
+        setattr(self, name, value)
+        return value
+
+
+@functools.cache
+def _installed() -> list[_Installed]:
+    """Every installed package. pytest looks through them all for plugins at each start."""
+    return [_Installed(dist) for dist in importlib.metadata.distributions()]
+
+
 def run_pytest(
     pytester: pytest.Pytester, *args: str, crashes: bool = False, **kwargs: Any
 ) -> pytest.RunResult:
@@ -102,10 +122,14 @@ def run_pytest(
     """
     # The plugin is already imported here; a new process would not warn about that.
     quiet = "-Wignore:Module already imported:pytest.PytestAssertRewriteWarning"
-    with _alone(), warnings.catch_warnings():
+    # pytest-benchmark starts other programs to describe the machine, at every session.
+    no_benchmark = ("-p", "no:benchmark")
+    installed = _installed()
+    with _alone(), warnings.catch_warnings(), pytest.MonkeyPatch.context() as once:
+        once.setattr(importlib.metadata, "distributions", lambda **_: iter(installed))
         warnings.resetwarnings()
         warnings.simplefilter("default")
-        result = Context().run(pytester.runpytest_inprocess, quiet, *args, **kwargs)
+        result = Context().run(pytester.runpytest_inprocess, quiet, *no_benchmark, *args, **kwargs)
     assert (result.ret == pytest.ExitCode.INTERNAL_ERROR) is crashes, result.stdout.str()
     return result
 
