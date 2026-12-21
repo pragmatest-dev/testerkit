@@ -243,7 +243,6 @@ from testerkit.pytest_plugin.markers import (
 from testerkit.pytest_plugin.pytest_internals import (
     fixture_is_defined,
     merge_suspended_finalizers,
-    skip_marks_apply,
     wider_requesters,
 )
 from testerkit.pytest_plugin.reservation import (
@@ -2436,27 +2435,15 @@ class _StepHold:
 _STEP_HOLD: pytest.StashKey[_StepHold] = pytest.StashKey()
 
 
-def _step_take(item: pytest.Item, key: int | None) -> Take:
-    """What the selected runs of *item*'s step take together (its sweep values, once each)."""
-    take = item_take(item)
-    if key is None:
-        return take
-    for other in item.session.items:
-        if other is not item and other.stash.get(_MANIFEST_INDEX, None) == key:
-            if not skip_marks_apply(other):
-                take |= item_take(other)
-    return take
-
-
 def _reserve_step(
     item: pytest.Item, pool: Any, take: Take, step_idx: int | None, step_retry: int
 ) -> None:
     """Reserve *take* for *item*'s whole step, unless an earlier run of the step has.
 
-    The first run of a step takes what every selected run of it takes, all together, and
-    keeps it until the last run's teardown has finished (:func:`_end_step_hold`). A later run
-    or retry of the step finds it reserved. What a run takes beyond that, it reserves for
-    itself and gives back after its own teardown.
+    The first run of a step that reaches setup (so not one pytest skips) takes what it takes,
+    all together, and keeps it until the last run's teardown has finished
+    (:func:`_end_step_hold`). A later run or retry of the step finds it reserved. What a run
+    takes beyond that, it reserves for itself and gives back after its own teardown.
     """
     key = item.stash.get(_MANIFEST_INDEX, None)
     hold = item.session.stash.get(_STEP_HOLD, None)
@@ -2464,17 +2451,14 @@ def _reserve_step(
         _end_step_hold(item.session)
         hold = None
     if hold is None:
-        step_take = _step_take(item, key) | take
         held = pool.reserve_all(
-            step_take.roles,
-            step_take.switches,
-            step_take.channels,
+            take.roles,
+            take.switches,
+            take.channels,
             step_index=step_idx,
             step_retry=step_retry,
         )
-        hold = item.session.stash[_STEP_HOLD] = _StepHold(
-            key, step_take, held, step_idx, step_retry
-        )
+        hold = item.session.stash[_STEP_HOLD] = _StepHold(key, take, held, step_idx, step_retry)
     if not hold.take.covers(take):
         item.stash[_ITEM_HOLD] = pool.reserve_all(
             take.roles,

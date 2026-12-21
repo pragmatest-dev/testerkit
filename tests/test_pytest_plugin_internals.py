@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import sys
-import textwrap
 from types import ModuleType, SimpleNamespace
 from typing import Any
 
@@ -14,7 +13,6 @@ from testerkit.pytest_plugin.pytest_internals import (
     fixture_is_defined,
     long_lived_fixtures_taking,
     merge_suspended_finalizers,
-    skip_marks_apply,
     wider_requesters,
 )
 
@@ -148,35 +146,3 @@ def test_session_opens_before_identity_is_resolved(monkeypatch: pytest.MonkeyPat
     monkeypatch.setattr(hooks, "_resolve_identity", lambda c: calls.append("identity"))
     hooks.pytest_sessionstart(session)
     assert calls == ["open", "identity"]
-
-
-def test_skip_marks_apply_reads_skip_and_a_true_skipif(pytester: pytest.Pytester) -> None:
-    pytester.makeini(INI)
-    items = pytester.getitems(
-        textwrap.dedent(
-            """
-            import pytest
-
-            @pytest.mark.skip
-            def test_skip(): pass
-
-            @pytest.mark.skipif(True, reason="now")
-            def test_skipif_true(): pass
-
-            @pytest.mark.skipif(False, reason="never")
-            def test_skipif_false(): pass
-
-            @pytest.mark.skipif("1 == 2", reason="a string is left to pytest")
-            def test_skipif_string(): pass
-
-            def test_plain(): pass
-            """
-        )
-    )
-    assert {item.name: skip_marks_apply(item) for item in items} == {
-        "test_skip": True,
-        "test_skipif_true": True,
-        "test_skipif_false": False,
-        "test_skipif_string": False,
-        "test_plain": False,
-    }

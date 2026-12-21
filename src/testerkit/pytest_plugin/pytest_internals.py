@@ -12,9 +12,6 @@ need that, and so does a class's reservation, so all read
 * :func:`long_lived_fixtures_taking` - which of the user's fixtures that live longer than one
   test take a given fixture (a role), directly or through other fixtures.
 
-:func:`skip_marks_apply` reads public marks only: will the test's ``skip`` / ``skipif`` marks
-skip it, so a step's reservation leaves out what is skipped.
-
 One more reads a private pytest name, for the reservation a test takes before its fixtures
 set up:
 
@@ -115,21 +112,6 @@ def long_lived_fixtures_taking(
         if found:
             result.append((name, definition.scope, frozenset(found)))
     return result
-
-
-def skip_marks_apply(item: pytest.Item) -> bool:
-    """True when *item* carries a ``skip`` mark, or a ``skipif`` mark whose condition is ``True``.
-
-    A condition given as a string is not evaluated here, so such a test counts as not skipped:
-    it reserves what it takes, and pytest skips it at setup.
-    """
-    if item.get_closest_marker("skip") is not None:
-        return True
-    for mark in item.iter_markers("skipif"):
-        conditions = mark.args or (mark.kwargs.get("condition"),)
-        if any(isinstance(condition, bool) and condition for condition in conditions):
-            return True
-    return False
 
 
 def merge_suspended_finalizers(session: pytest.Session) -> None:
