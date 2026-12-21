@@ -52,6 +52,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Fixed
 
+- `dir()` of a shared instrument another site holds the reservation of returns an empty list instead of raising `TypeError`.
 - A call to a shared instrument that another site holds the reservation of raises `ResourceInUse` in the caller, like a reservation does, instead of a `RuntimeError` carrying its text; setup's reset of the stand-ins and the harness's reset between vectors skip such an instrument.
 - `retry:` in a sequence or profile now beats `@pytest.mark.flaky` in the test's code (before, the code's mark won).
 - `testerkit profile show --json` (and the HTTP and MCP profile views) no longer fails on a valid profile that removes a limit, or answers a prompt, only the test's code defines.

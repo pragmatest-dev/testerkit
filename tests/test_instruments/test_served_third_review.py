@@ -313,3 +313,16 @@ def _site_meta(site: str) -> Any:
         acquired_at=datetime.now(UTC),
         site=site,
     )
+
+
+def test_v1_dir_of_an_instrument_another_site_holds_is_empty_not_an_error() -> None:
+    server = InstrumentServer({"dmm": _Resettable()}, resources={"dmm": f"V2::{uuid4().hex}"})
+    server.start()
+    try:
+        assert server.address is not None
+        holder = RemoteInstrumentProxy(server.address, "dmm")
+        other = RemoteInstrumentProxy(server.address, "dmm")
+        holder.reserve(0, holder=_site_meta("A"))
+        assert dir(other) == []
+    finally:
+        server.stop()

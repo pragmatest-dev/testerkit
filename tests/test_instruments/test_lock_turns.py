@@ -92,9 +92,19 @@ def test_a_waiter_holds_the_turn_and_a_no_wait_taker_is_refused_at_once() -> Non
             release_resource(key, result["lock"])
 
 
-def test_stop_ends_a_wait_and_gives_up_the_turn() -> None:
+def test_stop_ends_an_endless_wait_and_gives_up_the_turn() -> None:
     key = f"T::{uuid4().hex}"
-    holder = acquire_resource(key, _meta(), timeout=0)  # another session holds the key
+    taken, let_go = threading.Event(), threading.Event()
+
+    def other_site() -> None:  # another session, in its own thread, holds the key
+        lock = acquire_resource(key, _meta(), timeout=0)
+        taken.set()
+        let_go.wait(30)
+        release_resource(key, lock)
+
+    holder = threading.Thread(target=other_site, daemon=True)
+    holder.start()
+    assert taken.wait(30)
     try:
 
         def stop(*_: object) -> None:
@@ -104,13 +114,14 @@ def test_stop_ends_a_wait_and_gives_up_the_turn() -> None:
         signal.setitimer(signal.ITIMER_REAL, 0.4)
         try:
             with pytest.raises(KeyboardInterrupt):
-                acquire_resource(key, _meta(), timeout=30)
+                acquire_resource(key, _meta(), timeout=-1)
         finally:
             signal.setitimer(signal.ITIMER_REAL, 0)
             signal.signal(signal.SIGALRM, previous)
         assert not _held(_turn_file(key))
     finally:
-        release_resource(key, holder)
+        let_go.set()
+        holder.join(30)
 
 
 def test_a_bounded_wait_gives_up_the_turn_when_it_runs_out() -> None:

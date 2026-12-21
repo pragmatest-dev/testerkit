@@ -1797,7 +1797,7 @@ class RemoteInstrumentProxy:
     def __dir__(self) -> list[str]:
         role = object.__getattribute__(self, "_role")
         status, result = self._exchange((role, _DIR))
-        if status == "error":
+        if status in ("error", "resource_in_use"):
             return []
         return result
 
