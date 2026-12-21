@@ -130,6 +130,20 @@ def _take_gate(resource_name: str, meta: ResourceMeta, timeout: float) -> BaseFi
 
 
 _RETRY_SECONDS = 0.05
+_GATE_POLL_SECONDS = 0.25
+
+
+def _take_gate_for(resource_name: str, meta: ResourceMeta, timeout: float) -> BaseFileLock:
+    """The command gate for a take with the caller's *timeout*: ``0`` refuses at once while
+    another process holds it, a positive one waits that long, a negative one waits without
+    limit."""
+    if timeout >= 0:
+        return _take_gate(resource_name, meta, timeout)
+    while True:
+        try:
+            return _take_gate(resource_name, meta, _GATE_POLL_SECONDS)
+        except RouteConflictError:
+            continue
 
 
 def take_whole_switch(
@@ -143,8 +157,9 @@ def take_whole_switch(
     """Take the whole-switch key.
 
     With ``timeout >= 0`` it refuses at once while another process owns or has reserved any
-    channel (the gate waits ``timeout``, 30 s when 0). With ``timeout < 0`` it waits, without
-    limit, until no other process owns or has reserved a channel or holds the whole switch.
+    channel (the gate waits ``timeout``; with 0 a busy gate refuses at once too). With
+    ``timeout < 0`` it waits, without limit, until no other process owns or has reserved a
+    channel or holds the whole switch.
     The check and the take happen under the command gate, so no route can close between
     them; a route that closes later waits for the key.
 
@@ -155,7 +170,7 @@ def take_whole_switch(
     meta = _holder_meta(role, station_definition, session_id, _KEY_SESSION)
     waiting = timeout < 0
     while True:
-        gate = _take_gate(resource_name, meta, timeout if timeout > 0 else 30.0)
+        gate = _take_gate_for(resource_name, meta, timeout)
         try:
             owners = other_route_owners(resource_name) + other_reservations(resource_name)
             if owners and not waiting:
@@ -200,7 +215,7 @@ def take_channels(
     meta = _holder_meta(role, station_definition, session_id, _KEY_SESSION)
     deadline = None if timeout < 0 else time.monotonic() + timeout
     while True:
-        gate = _take_gate(resource_name, meta, timeout if timeout > 0 else 30.0)
+        gate = _take_gate_for(resource_name, meta, timeout)
         taken: list[tuple[str, BaseFileLock]] = []
         blocked = ""
         try:

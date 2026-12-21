@@ -23,7 +23,7 @@ Usage::
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -190,6 +190,7 @@ class StationConnection:
 
         assert self._pool is not None
 
+        from testerkit.execution.sites import roles_to_serve
         from testerkit.instruments.server import InstrumentServer
 
         inst_configs = self._config.instruments or {}
@@ -203,8 +204,9 @@ class StationConnection:
         resources: dict[str, str] = {}
         concurrent_roles: set[str] = set()
         mocked_roles: set[str] = set()
+        serve_roles = roles_to_serve(serve_roles, inst_configs)
         for role in serve_roles:
-            inst = self.instrument(role)
+            inst = self.instrument(role, reserve=False)
             # Unwrap proxy to get the raw driver for the server
             raw = getattr(inst, "_driver", inst)
             drivers[role] = raw
@@ -217,14 +219,29 @@ class StationConnection:
                 if cfg.type == "switch":
                     concurrent_roles.add(role)
 
-        self._instrument_server = InstrumentServer(
+        server = InstrumentServer(
             drivers,
             resources=resources,
             concurrent_roles=concurrent_roles,
             mocked_roles=mocked_roles,
+            standing_roles=serve_roles - mocked_roles,
         )
-        self._instrument_server.start()
-        return self._instrument_server.address_str
+        # The server keeps the addresses locked for itself: what this session reserved goes back
+        # first, and returns when the server cannot start.
+        given_back = {role: self._pool.release_role(role) for role in serve_roles}
+        try:
+            server.start()
+        except BaseException:
+            for role, count in given_back.items():
+                for _ in range(count):
+                    with suppress(Exception):
+                        self._pool.reserve(role, 0)
+            raise
+        assert server.address is not None
+        self._instrument_server = server
+        for role in serve_roles:
+            self._pool.hand_over(role, server.address)
+        return server.address_str
 
     def stop(self, outcome: str = "passed") -> None:
         """Release instruments, then close the session (SessionEnded + store teardown)."""

@@ -261,11 +261,6 @@ def test_both(dmm, psu):
 """
 
 
-@pytest.mark.xfail(
-    run=False,
-    reason="a class that keeps the psu and takes the dmm inside waits on a test that takes both "
-    "unless a step takes all it needs together: waits on the all-together take in reserve_all",
-)
 def test_two_sites_do_not_deadlock_on_a_class_hold(tmp_path: Path) -> None:
     """Two real site processes share both instruments and both finish."""
     tag = uuid4().hex[:8]

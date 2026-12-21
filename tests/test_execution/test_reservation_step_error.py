@@ -181,7 +181,7 @@ def test_step_reserves_roles_in_resource_order(
     )
     taken = [line.split() for line in order_file.read_text().splitlines()]
     assert [role for role, _ in taken] == ["b_second", "a_first"]
-    assert {timeout for _, timeout in taken} == {"-1"}  # no limit
+    assert {timeout for _, timeout in taken} == {"0"}  # tried together without waiting
 
 
 FAILS = textwrap.dedent(

@@ -1,5 +1,5 @@
-"""What a test reserves before it starts: instruments, whole switches and switch channels,
-in one fixed order, waiting for other sites without limit (owner ruling 2026-12-18).
+"""What a step reserves before it starts: instruments, whole switches and switch channels,
+all together, waiting for other sites without limit (owner ruling 2026-12-18).
 
 Both protection paths are covered: the file-lock path (separate processes on one machine,
 here two pools with their own session ids) and the served path (one ``InstrumentServer`` and a
@@ -108,6 +108,30 @@ def _hold_in_child(
     return let_go
 
 
+def _hold_instrument_in_child(tmp_path: Path, resource: str) -> Callable[[], None]:
+    """Another process reserves the instrument *resource* until the returned function runs."""
+    ready, release = tmp_path / f"ready_{uuid4().hex}", tmp_path / f"release_{uuid4().hex}"
+    child = multiprocessing.get_context("spawn").Process(
+        target=_hold_instrument_child, args=(resource, str(ready), str(release))
+    )
+    child.start()
+    wait_until(ready.exists, timeout=30.0, what="the other process to hold its reservation")
+
+    def let_go() -> None:
+        release.write_text("x")
+        child.join(30)
+
+    return let_go
+
+
+def _hold_instrument_child(resource: str, ready: str, release: str) -> None:
+    pool = _pool(psu=resource)
+    held = pool.reserve_all({"psu"})
+    Path(ready).write_text("x")
+    wait_until(Path(release).exists, timeout=60.0, what="the release")
+    pool.release_all(held)
+
+
 def _hold_child(
     resource: str, channels: tuple[str, ...], whole: bool, ready: str, release: str
 ) -> None:
@@ -144,9 +168,9 @@ class TestOneOrder:
         # mux1 is taken whole, so its channel 5 is not taken again; mux2 and mux3 are one
         # switch (one resource) named by two roles, and its channels are taken once, sorted.
         assert taken == [
-            ("role", "dmm", "-1"),
-            ("role", "psu", "-1"),
-            ("role", "mux1", "-1"),
+            ("role", "dmm", "0"),
+            ("role", "psu", "0"),
+            ("role", "mux1", "0"),
             ("channels", "mux2", "1", "3"),
         ]
         assert held.taken[-1] == ("mux2", ("1", "3"))
@@ -167,6 +191,108 @@ class TestOneOrder:
             pool.reserve_all({"dmm", "psu"})
         assert not pool.holds_reservation("dmm")
         contender.reserve("dmm", 0)  # dmm was given back
+
+
+class _Log:
+    def __init__(self) -> None:
+        self.events: list[Any] = []
+
+    def emit(self, event: Any) -> None:
+        self.events.append(event)
+
+
+class TestAllTogether:
+    """A step takes everything it lacks or waits holding none of it, and what it already holds
+    never waits."""
+
+    def test_a_step_waiting_for_one_instrument_keeps_the_others_free(self, tmp_path: Path) -> None:
+        free, busy = f"AAA::{uuid4().hex}", f"ZZZ::{uuid4().hex}"
+        let_go = _hold_instrument_in_child(tmp_path, busy)
+        pool = _pool(dmm=free, psu=busy)
+        contender = _pool(dmm=free)
+        done = threading.Event()
+
+        def take() -> None:
+            pool.reserve_all({"dmm", "psu"})
+            done.set()
+
+        threading.Thread(target=take, daemon=True).start()
+        assert not done.wait(0.5), "it did not wait"
+        # The dmm sorts before the psu, and the step is not holding it while it waits.
+        assert _finishes(
+            lambda: (contender.reserve("dmm", 0), contender.release_reservation("dmm"))
+        )
+        let_go()
+        assert done.wait(10.0)
+        assert pool.holds_reservation("dmm") and pool.holds_reservation("psu")
+
+    def test_what_an_outer_level_holds_stays_and_is_not_waited_for(self, tmp_path: Path) -> None:
+        outer, free, busy = (f"{n}::{uuid4().hex}" for n in ("MMM", "AAA", "ZZZ"))
+        let_go = _hold_instrument_in_child(tmp_path, busy)
+        pool = _pool(scope=outer, dmm=free, psu=busy)
+        pool.reserve_all({"scope"})
+        contender = _pool(scope=outer, dmm=free)
+        done = threading.Event()
+
+        def take() -> None:
+            pool.reserve_all({"scope", "dmm", "psu"})  # re-taking the scope never waits
+            done.set()
+
+        threading.Thread(target=take, daemon=True).start()
+        assert not done.wait(0.5), "it did not wait"
+        with pytest.raises(ResourceInUse):
+            contender.reserve("scope", 0)  # the outer level still keeps it
+        assert _finishes(
+            lambda: (contender.reserve("dmm", 0), contender.release_reservation("dmm"))
+        )
+        let_go()
+        assert done.wait(10.0)
+
+    def test_an_interrupted_wait_leaves_only_the_outer_levels_held(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        outer, free, busy = (f"{n}::{uuid4().hex}" for n in ("MMM", "AAA", "ZZZ"))
+        let_go = _hold_instrument_in_child(tmp_path, busy)
+        pool = _pool(scope=outer, dmm=free, psu=busy)
+        pool.reserve_all({"scope"})
+        real = pool._take_entry
+
+        def take(role: str, group: tuple[str, ...], timeout: float, *rest: Any) -> None:
+            if timeout < 0:
+                raise KeyboardInterrupt  # Ctrl-C while it waits for the psu
+            real(role, group, timeout, *rest)
+
+        monkeypatch.setattr(pool, "_take_entry", take)
+        try:
+            with pytest.raises(KeyboardInterrupt):
+                pool.reserve_all({"scope", "dmm", "psu"})
+            assert pool.holds_reservation("scope")
+            assert not pool.holds_reservation("dmm") and not pool.holds_reservation("psu")
+            other = _pool(dmm=free)
+            assert _finishes(lambda: (other.reserve("dmm", 0), other.release_reservation("dmm")))
+        finally:
+            let_go()
+
+    def test_events_go_out_once_when_everything_was_taken(self, tmp_path: Path) -> None:
+        free, busy = f"AAA::{uuid4().hex}", f"ZZZ::{uuid4().hex}"
+        let_go = _hold_instrument_in_child(tmp_path, busy)
+        log = _Log()
+        pool = _pool(dmm=free, psu=busy)
+        pool._event_log = log  # type: ignore[assignment]
+        done = threading.Event()
+
+        def take() -> None:
+            pool.reserve_all({"dmm", "psu"})
+            done.set()
+
+        threading.Thread(target=take, daemon=True).start()
+        assert not done.wait(0.5)
+        assert log.events == []
+        let_go()
+        assert done.wait(10.0)
+        assert sorted(e.event_type for e in log.events) == ["instrument.reserved"] * 2
+        waited = {e.role: e.waited_ms for e in log.events}
+        assert waited["psu"] > 400 and waited["dmm"] < 50
 
 
 class TestFileLockPath:
@@ -320,6 +446,47 @@ def served() -> Iterator[InstrumentServer]:
 def _proxy(server: InstrumentServer, role: str) -> RemoteInstrumentProxy:
     assert server.address is not None
     return RemoteInstrumentProxy(server.address, role)
+
+
+@pytest.fixture
+def served_pair() -> Iterator[InstrumentServer]:
+    unique = uuid4().hex
+    server = InstrumentServer(
+        {"dmm": object(), "psu": object()},
+        resources={"dmm": f"AAA-{unique}", "psu": f"ZZZ-{unique}"},
+    )
+    server.start()
+    yield server
+    server.stop(force=True)
+
+
+class TestServedPathAllTogether:
+    def test_a_step_waiting_for_one_instrument_keeps_the_others_free(
+        self, served_pair: InstrumentServer
+    ) -> None:
+        pool = InstrumentPool(session_id=uuid4(), event_log=None, channel_store=None)
+        for role in ("dmm", "psu"):
+            pool._records[role] = InstrumentRecord(role=role, resource_name=role.upper())
+            pool._remote_proxies[role] = _proxy(served_pair, role)
+        other = _proxy(served_pair, "psu")
+        other.reserve(-1, holder=_holder(uuid4()))
+        done = threading.Event()
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setenv("_TESTERKIT_INSTRUMENT_SERVER", "127.0.0.1:1")
+            patch.setenv("_TESTERKIT_SHARED_ROLES", "dmm,psu")
+
+            def take() -> None:
+                pool.reserve_all({"dmm", "psu"})
+                done.set()
+
+            threading.Thread(target=take, daemon=True).start()
+            assert not done.wait(0.5), "it did not wait"
+            stranger = _proxy(served_pair, "dmm")
+            assert _finishes(lambda: stranger.reserve(0, holder=_holder(uuid4())))
+            stranger.release_reservation()
+            other.release_reservation()
+            assert done.wait(10.0)
+            assert pool.holds_reservation("dmm") and pool.holds_reservation("psu")
 
 
 class TestServedPath:
