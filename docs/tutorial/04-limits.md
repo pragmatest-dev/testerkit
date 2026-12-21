@@ -37,7 +37,7 @@ The dict form is what tutorials and examples use; reach for `Limit(...)` when yo
 | `Outcome.FAILED` | `"failed"` | Value outside limits |
 | `Outcome.SKIPPED` | `"skipped"` | Test was skipped |
 | `Outcome.ERRORED` | `"errored"` | Test encountered an error |
-| `Outcome.TERMINATED` | `"terminated"` | Operator stopped the run and cleanup ran (fixtures torn down, safe state reached) |
+| `Outcome.TERMINATED` | `"terminated"` | Someone stopped the run and cleanup was attempted (fixtures torn down); it does not say cleanup worked |
 | `Outcome.ABORTED` | `"aborted"` | Run ended without cleanup — the rig may not be in a known state; check it by hand |
 | `Outcome.DONE` | `"done"` | Recorded by `measure` (limit or not), or container with no measurements |
 

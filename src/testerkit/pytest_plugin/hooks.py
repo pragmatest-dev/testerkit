@@ -159,7 +159,7 @@ from testerkit.models.names_and_units import (
     reset_project_root,
     set_project_root,
 )
-from testerkit.models.sequence import CallStep, PromptStep, SequenceStep
+from testerkit.models.sequence import ActionStep, CallStep, PromptStep, SequenceStep
 from testerkit.models.test_config import (
     RetryConfig,
     SweepEntry,
@@ -4358,7 +4358,7 @@ class SequenceFile(pytest.File):
         return holder
 
     def _resolve_test(
-        self, step: SequenceStep, where: str
+        self, step: SequenceStep | ActionStep, where: str
     ) -> tuple[Callable[..., Any], Path, pytest.Collector]:
         """A test step's function, file and the node its items hang under."""
         try:
