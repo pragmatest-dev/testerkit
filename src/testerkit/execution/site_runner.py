@@ -27,6 +27,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from io import BufferedReader, TextIOWrapper
 from typing import IO, TYPE_CHECKING, Any, cast
+from unittest.mock import Mock
 from uuid import UUID, uuid4
 
 from testerkit.config_errors import ConfigError
@@ -737,10 +738,11 @@ def _run_subprocess_mode(
     shared_roles = shared_roles or set()
     station_instruments = station_instruments or {}
 
-    # Only serve non-mocked shared instruments through the server.
-    # Mocked instruments get independent instances per worker so each
-    # worker has its own mock state (per-test mock values don't leak).
+    # A mocked shared role is served too, but only for its turns: the server holds its own
+    # reservation (`mock:<role>`), the sites take turns on it as on a real instrument, and each
+    # site keeps its own stand-in, so a faked method never leaves its site.
     served_roles: set[str] = set()
+    turn_stand_ins: dict[str, Any] = {}
     identities: dict[str, ServedIdentity] = {}
     up_front_roles = shared_roles if up_front_roles is None else up_front_roles
     if shared_roles:
@@ -753,7 +755,11 @@ def _run_subprocess_mode(
             if inst_cfg is None:
                 continue
             if mock_all or inst_cfg.mock:
-                continue  # Workers get independent mocks
+                turn_stand_ins[role] = Mock()  # never called: a site uses its own stand-in
+                served_roles.add(role)
+                if inst_cfg.type == "switch":
+                    concurrent_roles.add(role)
+                continue
 
             try:
                 if role in up_front_roles:
@@ -786,12 +792,13 @@ def _run_subprocess_mode(
                 shared_drivers, station_instruments, session_id, station_definition
             )
 
-        if shared_drivers or connectors:
+        if shared_drivers or connectors or turn_stand_ins:
             server = InstrumentServer(
-                shared_drivers,
+                {**shared_drivers, **turn_stand_ins},
                 resources=resources,
                 concurrent_roles=concurrent_roles,
                 connectors=connectors,
+                mocked_roles=set(turn_stand_ins),
             )
             server.start()
 

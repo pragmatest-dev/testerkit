@@ -378,14 +378,12 @@ class TestPoolIntegration:
                 session_id=uuid4(),
                 event_log=None,
                 channel_store=None,
-                mock_all=True,
             )
             record = InstrumentRecord(
                 role="dmm",
                 driver="examples.drivers.DMM",
                 resource_name="",
                 protocol="visa",
-                mocked=True,
             )
 
             inst = pool.acquire("dmm", record)

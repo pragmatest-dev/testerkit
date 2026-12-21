@@ -16,6 +16,7 @@ from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from unittest.mock import Mock
 from uuid import UUID, uuid4
 
 import pytest
@@ -34,6 +35,7 @@ from testerkit.instruments.route_manager import RouteConflictError, RouteManager
 from testerkit.instruments.server import InstrumentServer, RemoteInstrumentProxy
 from testerkit.instruments.switch import other_reservation_of
 from testerkit.models.instrument import InstrumentRecord
+from testerkit.models.station import StationInstrumentConfig
 from testerkit.models.test_config import FixtureConnection, SwitchRoute
 
 _HoldInChild = Callable[..., Callable[[], None]]
@@ -685,3 +687,71 @@ class TestAKilledWaiter:
             time.sleep(0.05)
         release_resource(key, holder)
         release_resource(key, acquire_resource(key, _holder(uuid4()), timeout=0))
+
+
+class TestMockedRolesTakeTurnsThroughTheServer:
+    """Two sites with the same mocked roles: the server grants the turns (`mock:<role>`, no lock
+    file, no driver), and each site keeps its own stand-in."""
+
+    @pytest.fixture
+    def sites(self) -> Iterator[tuple[InstrumentPool, InstrumentPool, InstrumentServer]]:
+        server = InstrumentServer(
+            {"dmm": Mock(), "mux": Mock()},
+            resources={"dmm": f"AAA-{uuid4().hex}", "mux": f"MMM-{uuid4().hex}"},
+            concurrent_roles={"mux"},
+            mocked_roles={"dmm", "mux"},
+        )
+        server.start()
+        configs = {
+            "dmm": StationInstrumentConfig(type="dmm", mock=True),
+            "mux": StationInstrumentConfig(type="switch", mock=True),
+        }
+        pools: list[InstrumentPool] = []
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setenv("_TESTERKIT_INSTRUMENT_SERVER", server.address_str)
+            patch.setenv("_TESTERKIT_SHARED_ROLES", "dmm,mux")
+            for _ in range(2):
+                pool = InstrumentPool(session_id=uuid4(), event_log=None, channel_store=None)
+                for role, config in configs.items():
+                    record = InstrumentRecord(
+                        role=role, resource_name=f"{role.upper()}::1", mocked=True
+                    )
+                    pool.connect(role, record, config)
+                pools.append(pool)
+            yield pools[0], pools[1], server
+            for pool in pools:
+                for role in configs:
+                    pool.disconnect(role)
+        server.stop(force=True)
+
+    def test_a_mocked_role_is_held_by_one_site_at_a_time_without_a_lock_file(
+        self, sites: tuple[InstrumentPool, InstrumentPool, InstrumentServer]
+    ) -> None:
+        first, second, _ = sites
+        before = sorted(p.name for p in _lock_dir().iterdir())
+        first.reserve("dmm")
+        with pytest.raises(ResourceInUse):
+            second.reserve("dmm", timeout=0)
+        assert sorted(p.name for p in _lock_dir().iterdir()) == before
+        first.release_reservation("dmm")
+        second.reserve("dmm", timeout=0)
+        second.release_reservation("dmm")
+
+    def test_each_site_keeps_its_own_stand_in(
+        self, sites: tuple[InstrumentPool, InstrumentPool, InstrumentServer]
+    ) -> None:
+        first, second, _ = sites
+        assert first._active["dmm"] is not second._active["dmm"]
+        first._active["dmm"].fetch = lambda: 1.0  # a faked method on this site only
+        assert first._active["dmm"].fetch() == 1.0
+        assert second._active["dmm"].fetch() != 1.0
+
+    def test_opening_all_routes_of_a_mocked_switch_is_refused_while_another_site_uses_one(
+        self, sites: tuple[InstrumentPool, InstrumentPool, InstrumentServer]
+    ) -> None:
+        first, second, _ = sites
+        first.reserve_channels("mux", ["1"])
+        with pytest.raises(RouteConflictError):
+            second._active["mux"].open_all()
+        first.release_channels("mux", ["1"])
+        second._active["mux"].open_all()

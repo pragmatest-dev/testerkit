@@ -61,7 +61,7 @@ The fixture is chosen once, by the orchestrator (the process you start; it spawn
 | `--uut-serial` | One serial, for a single-site run; with several sites it stops the run and names `--uut-serials` |
 | `--uut-serials` | Per-site assignment — positional (`SN001,SN002`), by index (`0=SN001,1=SN002`), or by name (`left=SN001,right=SN002`); see [Serial Assignment](#serial-assignment) |
 | `--site` | Target one site, by index or name, for a single-process run — useful for debugging one UUT position in isolation. Setting `--site` always runs single-process, even against a multi-site fixture; pair it with `--uut-serial` for that site's identity, not `--uut-serials` (see below). |
-| `--mock-instruments` | Use mock instruments (each site gets independent mocks) |
+| `--mock-instruments` | Use mock instruments (each site has its own, and they take turns like real ones) |
 
 ## Serial Assignment
 
@@ -151,7 +151,7 @@ A sequence keeps instruments for all its steps with `reserve: [psu]` at the top 
 
 TesterKit connects a shared role the selected tests take, checks its identity and judges its calibration before any site starts. Each site records the identity check for the shared instruments it uses. If any shared instrument is not the one its role declares, every site stops before step 1 with the same message, and the calibration check and the switch recovery are skipped. A site that finishes disconnects only itself; the shared instrument stays connected for the others.
 
-Mock instruments are not shared — each site gets its own mock so mock state never leaks between sites.
+A mock instrument that the sites share takes turns like a real one: a step that takes it waits while another site's step holds it, and opening all routes of a mocked switch is refused while another site has one reserved or closed. Each site keeps its own mock, so a method you fake on one site never reaches another. Nothing is connected or locked for a mock, so it never blocks a real instrument or another run.
 
 ## Channel Streams Per Site
 

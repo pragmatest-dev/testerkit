@@ -53,6 +53,7 @@ from testerkit.instruments.server import RemoteInstrumentProxy, connect_to_serve
 from testerkit.instruments.switch import (
     RouteConflictError,
     SwitchGuard,
+    TurnSwitchGuard,
     drop_key,
     take_channels,
     take_whole_switch,
@@ -129,6 +130,10 @@ class InstrumentPool:
         self._records: dict[str, InstrumentRecord] = {}
         self._locks: dict[str, BaseFileLock] = {}
         self._remote_proxies: dict[str, Any] = {}
+        # Mocked roles that take turns through the server: they keep their own stand-in, and
+        # the server only grants the turns (so they are in ``_remote_proxies`` for reserving,
+        # but never reached through it).
+        self._turn_roles: set[str] = set()
         self._reservation_counts: dict[str, int] = {}
         # Each role's own share of its file lock's refcount: two roles on one resource share
         # one lock, and neither may release the other's share.
@@ -184,7 +189,10 @@ class InstrumentPool:
         """The raw instrument-server proxy of a served *role*, or ``None``.
 
         Raw, so a call through it is not recorded as a driver command by the observer wrapper.
+        A mocked role that only takes turns has none: its calls go to its own stand-in.
         """
+        if role in self._turn_roles:
+            return None
         return self._remote_proxies.get(role)
 
     def connect(
@@ -208,10 +216,9 @@ class InstrumentPool:
         if role in self._active:
             return self._active[role]
 
-        if role in served_roles():
-            return self._acquire_remote(role, record, os.environ[SERVER_ENV])
-
         use_mock = self._mock_all or record.mocked
+        if role in served_roles() and not use_mock:
+            return self._acquire_remote(role, record, os.environ[SERVER_ENV])
         record.mocked = use_mock
         mock_config = (inst_config.mock_config if inst_config else None) or {}
 
@@ -260,10 +267,35 @@ class InstrumentPool:
             )
             self._switch_roles[role] = record.resource_name
 
+        if use_mock and role in served_roles():
+            inst = self._take_turns_through_server(role, inst, inst_config)
+
         self._active[role] = inst
         self._records[role] = record
         self._emit_connected(role, record)
         return inst
+
+    def _take_turns_through_server(
+        self, role: str, stand_in: Any, inst_config: StationInstrumentConfig | None
+    ) -> Any:
+        """Reserve a mocked, shared role through the server like a real one, and keep using this
+        site's own stand-in.
+
+        The server holds the role's own reservation (`mock:<role>`, no lock file); a switch's
+        ``open_all`` is first asked of the server, which refuses it while another site owns a
+        channel, as for a real switch.
+        """
+        proxy = RemoteInstrumentProxy(connect_to_server(os.environ[SERVER_ENV]), role)
+        try:
+            proxy.connect(self._holder_meta(role))
+        except BaseException:
+            proxy.disconnect()
+            raise
+        self._remote_proxies[role] = proxy
+        self._turn_roles.add(role)
+        if _is_switch_role(inst_config):
+            return TurnSwitchGuard(stand_in, proxy)
+        return stand_in
 
     def reservation_order_key(self, role: str) -> tuple[str, str]:
         """The sort key that orders roles by the resource they reserve, then by name.
@@ -932,6 +964,7 @@ class InstrumentPool:
         inst = self._active.pop(role, None)
         record = self._records.pop(role, None)
         proxy = self._remote_proxies.pop(role, None)
+        self._turn_roles.discard(role)
         if proxy is not None:
             proxy.disconnect()
 

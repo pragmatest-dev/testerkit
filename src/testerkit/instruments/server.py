@@ -1252,12 +1252,18 @@ class InstrumentServer:
             )
         try:
             with self._route_lock:
-                owners = self._other_owners(resource, conn_id)
                 if resource in self._lockable:
                     owners = sorted(
-                        [*owners, *self._others_holding(f"{resource}#ch#")],
+                        [
+                            *self._other_owners(resource, conn_id),
+                            *self._others_holding(f"{resource}#ch#"),
+                        ],
                         key=lambda meta: meta.channel,
                     )
+                else:
+                    # A mocked switch has no lock files: another site's reserved channels
+                    # count as its use of the switch just as its closed ones do.
+                    owners = self._other_claims(resource, conn_id)
             if owners:
                 return SwitchRefusal(resource=resource, owners=owners)
             self._instruments[role].open_all()

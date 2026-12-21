@@ -199,6 +199,7 @@ class _Project:
             "psu_b": {"type": "psu", "driver": "fakedrv.FakePsu", "resource_name": resource},
             "mux": {"type": "switch", "driver": "fakedrv.FakeMux", "resource_name": resource},
             "dmm": {"type": "dmm", "mock": True},
+            "dmm_b": {"type": "dmm", "mock": True},
         }
         (path / "station.yaml").write_text(
             yaml.safe_dump({"name": "Shared", "instruments": instruments})
@@ -247,7 +248,13 @@ class _Project:
                 "connections": _route_connection("101"),
                 "sites": [
                     {"name": "left"},
-                    {"name": "right", "connections": {"vout": {"route": _route("102")}}},
+                    # Its own mocked meter: sites take turns on a mocked role they share too.
+                    {
+                        "name": "right",
+                        "connections": {
+                            "vout": {"instrument_role": "dmm_b", "route": _route("102")}
+                        },
+                    },
                 ],
             },
         )
