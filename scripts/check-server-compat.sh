@@ -94,6 +94,11 @@ unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_COMMON_DIR GIT_PREFIX GIT_OBJECT_
 # An inherited VIRTUAL_ENV (another project's venv) would send `uv pip install`
 # below into THAT venv while `uv sync`/`uv run` use this project's .venv.
 unset VIRTUAL_ENV
+# The check installs this tree's testerkit into the environment it runs in. That must never be
+# the server checkout's own .venv: whoever works in that checkout would find it pointing at
+# this tree afterwards. Each testerkit checkout keeps its own (uv links packages from its
+# cache, so the copy costs little disk).
+export UV_PROJECT_ENVIRONMENT="${REPO_ROOT}/.tmp/server-compat-venv"
 uv sync --quiet --extra dev
 
 # The server's pyproject.toml resolves testerkit via `path = "../testerkit"`,
@@ -106,7 +111,7 @@ uv sync --quiet --extra dev
 # refuses to touch the venv at all.
 # With deps: a tk change can add a runtime dependency (e.g. tzlocal) that the server's lock
 # does not have yet; uv installs only what is missing.
-uv pip install --quiet -e "${REPO_ROOT}"
+uv pip install --quiet --python "${UV_PROJECT_ENVIRONMENT}/bin/python" -e "${REPO_ROOT}"
 
 # Same list as testerkit-server's scripts/deploy-cloudrun.sh TARGETED_TESTS
 # (the server's own deploy gate) — keep the two in step.

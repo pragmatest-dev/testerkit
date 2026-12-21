@@ -447,6 +447,30 @@ def test_deleting_a_refused_file_clears_its_entry_at_the_next_scan(
     assert _ledger(conn, bad) is None
 
 
+def test_a_run_copied_into_an_older_folder_is_indexed_by_a_scan_of_every_folder(
+    conn: duckdb.DuckDBPyConnection, tmp_path: Path
+) -> None:
+    """The catch-up scan reads only the folders near its watermark; ``testerkit data index
+    build`` asks for every folder, so a run copied in from another bench is not missed."""
+    runs_dir = tmp_path / "runs"
+    recent, older = runs_dir / "2026-12-20", runs_dir / "2026-05-31"
+    recent.mkdir(parents=True), older.mkdir()
+    shutil.copy(
+        _run_file(tmp_path / "a", "SN-RECENT"), recent / "20261220T120000Z_a_SN-RECENT.parquet"
+    )
+    lock = threading.Lock()
+    daemon._ingest_parquet_files(conn, runs_dir, lock)
+    copied = older / "20260531T120000Z_b_SN-COPIED.parquet"
+    shutil.copy(_run_file(tmp_path / "b", "SN-COPIED"), copied)
+
+    daemon._ingest_parquet_files(conn, runs_dir, lock)
+    assert _ledger(conn, copied) is None  # the catch-up scan does not look there
+    daemon._ingest_parquet_files(conn, runs_dir, lock, every_folder=True)
+
+    row = _ledger(conn, copied)
+    assert row is not None and row["status"] == "ok"
+
+
 # ── A queued retry on the live path (Y218 159) ───────────────────────────────
 
 

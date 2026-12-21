@@ -9,6 +9,7 @@ no daemon is spawned. Constructing a ``DaemonManager`` subclass against a
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import threading
 import time
@@ -318,3 +319,27 @@ def test_with_no_marker_the_lock_timeout_is_unchanged(
         mgr.acquire()
     assert time.monotonic() - began < 0.9
     thread.join()
+
+
+def test_a_daemon_registered_as_its_own_client_still_idles_out(tmp_path: Path) -> None:
+    """The events daemon seals abandoned sessions through its own client code, which
+    registers the daemon's pid; that must not keep it running forever."""
+
+    class Manager(DaemonManager):
+        _state_name = "s.json"
+        _lock_name = "s.lock"
+        _ready_name = "s.ready"
+        _pid_name = "s.pid"
+
+    state = tmp_path / "s.json"
+    state.write_text(json.dumps({"pid": os.getpid(), "refs": [os.getpid()]}))
+    thread = threading.Thread(
+        target=Manager(tmp_path).monitor_refs,
+        kwargs={"idle_timeout": 0.1, "poll_interval": 0.02},
+        daemon=True,  # a failure must not leave the run waiting on it
+    )
+    thread.start()
+    thread.join(timeout=10)
+
+    assert not thread.is_alive()
+    assert json.loads(state.read_text())["refs"] == []

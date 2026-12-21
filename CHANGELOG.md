@@ -59,6 +59,10 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 - `dir()` of a shared instrument another site holds the reservation of returns an empty list instead of raising `TypeError`.
 - A call to a shared instrument that another site holds the reservation of raises `ResourceInUse` in the caller, like a reservation does, instead of a `RuntimeError` carrying its text; setup's reset of the stand-ins and the harness's reset between vectors skip such an instrument.
+- `testerkit data index build` indexes a run file copied into an older date folder, for example from another bench, and returns as soon as the runs index is up to date. Before, it waited 15 seconds and reported such a file as not indexed; only `--rebuild` found it.
+- `testerkit runs` waits while a new or rebuilt runs index is still reading the run files, and says so, instead of listing too few runs or "No test runs found".
+- An events service that had closed an abandoned session now stops when idle. It had counted itself as one of its own users, so it kept running, and kept its index open, until the computer restarted.
+- A runs service that had just started could refuse a `testerkit data prune` sent at that moment as an unknown request.
 - `retry:` in a sequence or profile now beats `@pytest.mark.flaky` in the test's code (before, the code's mark won).
 - `testerkit profile show --json` (and the HTTP and MCP profile views) no longer fails on a valid profile that removes a limit, or answers a prompt, only the test's code defines.
 - A param, sweep or role a profile writes for a call step that the called sequence does not declare is now the same load error the call step gives (before, the run and `testerkit validate` passed it).

@@ -109,6 +109,8 @@ def stamp_index_meta(
 # into an older folder is picked up only by that rebuild.
 
 _WATERMARK_KEY = "scan_watermark"
+# Present once an index has read every run file: readers wait for it rather than list too few.
+SCAN_WATERMARK_KEY = _WATERMARK_KEY
 _DATE_FOLDER = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 

@@ -71,6 +71,7 @@ from testerkit.data._accumulator_pool import (
 )
 from testerkit.data._daemon_lifecycle import _installed_version, _pid_alive
 from testerkit.data._duckdb_flight_server import (
+    DuckDBFlightServer,
     shutdown_flight_server_in_daemon,
     start_flight_server_in_daemon,
 )
@@ -88,7 +89,7 @@ from testerkit.data._run_refusals import (
     next_auto_retry,
     read_file_identity,
 )
-from testerkit.data._runs_prune import RUNS_PRUNE_ACTION, stale_run_paths
+from testerkit.data._runs_prune import RUNS_PRUNE_ACTION, RUNS_SCAN_ACTION, stale_run_paths
 from testerkit.data._schema_keys import (
     STEPS_KEY,
     VECTORS_KEY,
@@ -1869,8 +1870,14 @@ def _ingest_parquet_files(
     lock: threading.Lock,
     on_ingested: Callable[[list[str]], None] | None = None,
     retries: RetryQueue | None = None,
+    *,
+    every_folder: bool = False,
 ) -> None:
     """Ingest new/changed parquet files into the runs index, newest first.
+
+    ``every_folder`` reads every date folder instead of catching up from the watermark: what
+    ``testerkit data index build`` asks for, so a run file copied into an older folder is
+    indexed too.
 
     Uses the daemon's main DuckDB connection — protected by ``lock`` —
     so all DuckDB writes (Flight queries, ingest, _on_put) are
@@ -1896,7 +1903,7 @@ def _ingest_parquet_files(
     # older folder is picked up only by the explicit rebuild. The ledger is probed
     # per path — never loaded whole.
     with lock:
-        watermark = _index_epoch.get_scan_watermark(conn)
+        watermark = None if every_folder else _index_epoch.get_scan_watermark(conn)
     folders, full = _index_epoch.runs_folders_to_scan(runs_dir, watermark)
     disk_entries: list[tuple[str, float, int, os.stat_result]] = []
     for folder in folders:
@@ -3721,6 +3728,22 @@ def daemon_run(runs_dir: Path) -> None:
                 )
         awaiting.settle(entry.path, outcome)
 
+    def _register_actions(server: DuckDBFlightServer) -> None:
+        """Requests other commands send, registered before the service reports ready so the
+        first one after a start is never refused as unknown."""
+        # ``testerkit data prune`` asks this daemon to drop the pruned runs' rows.
+        server.register_action(
+            RUNS_PRUNE_ACTION, lambda body: _run_prune_action(conn, write_lock, body)
+        )
+        # ``testerkit data index build`` asks for a scan of every folder and waits for it.
+        server.register_action(
+            RUNS_SCAN_ACTION,
+            lambda _body: _ingest_parquet_files(
+                conn, runs_dir, write_lock, None, retries, every_folder=True
+            )
+            or b"{}",
+        )
+
     server, port_file, *_ = start_flight_server_in_daemon(
         mgr=mgr,
         daemon_dir=runs_dir,
@@ -3731,12 +3754,8 @@ def daemon_run(runs_dir: Path) -> None:
         thread_name="runs-duckdb-flight",
         pre_ready=None,
         parallel=True,
+        extra_setup=_register_actions,
     )
-    # ``testerkit data prune`` asks this daemon to drop the pruned runs' rows.
-    server.register_action(
-        RUNS_PRUNE_ACTION, lambda body: _run_prune_action(conn, write_lock, body)
-    )
-
     # Background sweep — picks up parquets that exist on disk but
     # pre-date this daemon's lifetime (fresh install with pre-existing
     # parquets, daemon-was-down recovery). Per-file ingest under

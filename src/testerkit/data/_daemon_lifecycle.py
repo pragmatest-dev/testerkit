@@ -561,7 +561,10 @@ class DaemonManager:
                 try:
                     data = json.loads(state.read_text())
                     refs: list[int] = data.get("refs", [])
-                    live = [p for p in refs if _pid_alive(p)]
+                    # The daemon is never its own client: work it does through its own
+                    # client code (the events daemon sealing abandoned sessions) registers
+                    # its pid, which would otherwise keep it running forever.
+                    live = [p for p in refs if p != os.getpid() and _pid_alive(p)]
                     if live != refs:
                         data["refs"] = live
                         write_state_atomic(state, data)

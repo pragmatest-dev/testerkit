@@ -217,3 +217,53 @@ def test_two_classes_that_keep_and_take_in_opposite_orders_are_refused_before_an
     assert "the class `TestDmmThenB` keeps" in out and "the class `TestBThenDmm` keeps" in out
     assert "test_x` takes" in out and "test_y` takes" in out
     assert not (pytester.path / "holds.log").exists()
+
+
+ACROSS_SITES = textwrap.dedent(
+    """
+    import pytest
+
+    @pytest.mark.usefixtures("dmm")
+    class TestKeepsDmm:
+        def test_x(self, context, pins):
+            pass
+
+    @pytest.mark.usefixtures("dmm_b")
+    class TestKeepsB:
+        def test_y(self, context, pins):
+            pass
+    """
+)
+
+TWO_SITES = """\
+connections: {}
+sites:
+  - name: left
+    connections:
+      v: {instrument_role: dmm, instrument_channel: "1", uut_pin: TP1}
+  - name: right
+    connections:
+      v: {instrument_role: dmm_b, instrument_channel: "1", uut_pin: TP1}
+"""
+
+
+def test_a_loop_that_only_appears_across_sites_is_refused_before_the_run(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each site alone keeps and takes in one order; together the orders are opposite."""
+    _project(pytester, monkeypatch, DEFAULTS)
+    (pytester.path / "tests" / "test_across.py").write_text(ACROSS_SITES)
+    (pytester.path / "fixtures").mkdir(exist_ok=True)
+    (pytester.path / "fixtures" / "two.yaml").write_text(TWO_SITES)
+    result = run_pytest(
+        pytester,
+        "--station=bench",
+        "--fixture=two",
+        "--mock-instruments",
+        f"--uut-serials=a-{pytester.path.name},b-{pytester.path.name}",
+        "tests/test_across.py",
+    )
+    assert result.ret == pytest.ExitCode.USAGE_ERROR
+    out = result.stdout.str()
+    assert "opposite orders" in out
+    assert "TestKeepsDmm" in out and "TestKeepsB" in out
