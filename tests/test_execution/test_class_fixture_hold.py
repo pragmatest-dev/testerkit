@@ -21,6 +21,8 @@ from tests.test_execution.test_reserve_before_setup import (
     _serials,
 )
 
+pytestmark = pytest.mark.xdist_group("test_class_fixture_hold")
+
 # A pause after every test has been torn down and has released what it reserved: a site that
 # waits gets in there unless the class keeps what it needs between its tests.
 GAP_CONFTEST = """

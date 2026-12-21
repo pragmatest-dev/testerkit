@@ -28,6 +28,8 @@ from tests.test_execution.test_reserve_before_setup import (
     _serials,
 )
 
+pytestmark = pytest.mark.xdist_group("test_step_reservation")
+
 _TWO = """
 connections:
   v1: {instrument_role: dmm, instrument_channel: "1", uut_pin: TP1}
