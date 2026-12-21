@@ -1,0 +1,885 @@
+"""``setup:`` and ``cleanup:``: a pytest run for each way a run can end.
+
+Each test checks the recorded steps and outcomes, the run's outcome, the exit code, and the log
+the steps and fixtures write themselves (what really ran, in order). A run that needs no
+process of its own (no signal from outside, no second site) runs in this process; the others
+start one.
+"""
+
+from __future__ import annotations
+
+import os
+import signal
+import subprocess
+import sys
+import textwrap
+import time
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+from uuid import uuid4
+
+import pytest
+
+from testerkit.analysis.runs_query import RunsQuery
+from testerkit.analysis.steps_query import StepsQuery
+from testerkit.data.data_dir import resolve_data_dir
+from testerkit.execution.profile_steps import apply_profile_steps, skip_choices
+from testerkit.execution.sequence import load_called
+from testerkit.models.project import ProfileConfig
+from testerkit.models.sequence import SequenceConfig
+from tests.test_execution.inner_run import run_pytest
+
+pytest_plugins = ["pytester"]
+
+_DRIVER = """
+import os, time
+
+class Dmm:
+    def __init__(self, resource=""):
+        self.up = False
+
+    def connect(self):
+        if os.environ.get("SLOW_CONNECT"):
+            open(f"at_connect_{os.environ.get('_TESTERKIT_SITE_INDEX', '0')}", "w").close()
+            time.sleep(30)
+        self.up = True
+        self._log("dmm connect")
+
+    def disconnect(self):
+        self._log("dmm disconnect")
+        self.up = False
+
+    def reset_mock_state(self): pass
+
+    def read(self):
+        assert self.up, "the dmm is disconnected"
+        return 1.0
+
+    def slow_read(self):
+        time.sleep(3)
+        return 99.0
+
+    def _log(self, line):
+        with open(f"log_{os.environ.get('_TESTERKIT_SITE_INDEX', '0')}.txt", "a") as handle:
+            handle.write(line + "\\n")
+"""
+
+_CONFTEST = """
+import os, time
+def pytest_runtest_logreport(report):
+    # a rerun's first attempt is over and torn down: let the holder take the instrument
+    if report.outcome == "rerun" and os.path.exists("wait_for_held"):
+        end = time.monotonic() + 10
+        while not os.path.exists("held") and time.monotonic() < end:
+            time.sleep(0.02)
+from pathlib import Path
+import pytest
+from testerkit.prompts import PromptCancelledError, set_prompt_handler
+
+SITE = os.environ.get("_TESTERKIT_SITE_INDEX", "0")
+
+def log(line):
+    with open(f"log_{SITE}.txt", "a") as handle:
+        handle.write(line + "\\n")
+
+def wait(name, seconds=20):
+    Path(f"at_{name}_{SITE}").touch()
+    time.sleep(seconds)
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_runtestloop():
+    Path(f"at_loop_{SITE}").touch()
+
+def _operator(config):
+    log(f"asked {config.message}")
+    raise PromptCancelledError("the operator pressed Stop")
+
+@pytest.fixture(scope="session", autouse=True)
+def operator():
+    set_prompt_handler(_operator)
+    yield
+    set_prompt_handler(None)
+
+@pytest.fixture(scope="session")
+def bench():
+    log("bench up")
+    state = {"up": True}
+    yield state
+    state["up"] = False
+    log("bench down")
+
+@pytest.fixture
+def brief():
+    time.sleep(0.04)
+    yield
+    time.sleep(0.04)
+    log("brief down")
+
+@pytest.fixture
+def broken():
+    raise RuntimeError("fixture broke")
+
+@pytest.fixture
+def outer():
+    yield
+    log("outer down")
+
+@pytest.fixture
+def slow_up(outer, request):
+    if getattr(request.node, "execution_count", 2) >= 2:
+        wait("setup")
+    yield
+
+@pytest.fixture
+def slow_down(outer):
+    yield
+    wait("teardown", 1.5)
+    log("slow_down done")
+"""
+
+_TESTS = """
+import os, time
+import pytest
+from pathlib import Path
+from conftest import SITE, log, wait
+
+@pytest.fixture(scope="module", autouse=True)
+def module_rig():
+    log("module up")
+    yield
+    log("module down")
+
+def act(request, bench, dmm, what="ok", seconds=20.0):
+    name = request.node.originalname
+    log(f"run {name}")
+    assert bench["up"] and dmm.read() == 1.0
+    if what == "fail":
+        assert False, "it failed"
+    if what == "error":
+        raise RuntimeError("it broke")
+    if what == "wait":
+        wait(name, seconds)
+        log(f"end {name}")
+    if what == "swallow":
+        try:
+            wait(name, seconds)
+        except KeyboardInterrupt:
+            log(f"swallowed {name}")
+            time.sleep(0.5)
+    if what == "flaky" and not Path("flaky").exists():
+        Path("flaky").touch()
+        assert False, "first attempt"
+    if what == "flaky_mark" and not Path("flaky").exists():
+        Path("flaky").touch()
+        Path(f"at_{name}_{SITE}").touch()
+        assert False, "first attempt"
+    if what == "slow_read":
+        if SITE == "0":
+            Path(f"at_{name}_{SITE}").touch()
+            dmm.slow_read()
+    if what == "exit":
+        pytest.exit("the test left", returncode=7)
+    if what == "wait0":
+        if SITE == "0":
+            wait(name, seconds)
+        else:
+            time.sleep(3)
+        log(f"end {name}")
+
+def slowfin(request, bench, seconds=20.0):
+    name = request.node.originalname
+    log("run " + name)
+    try:
+        wait(name, seconds)
+    finally:
+        log("finally start " + name)
+        time.sleep(1.5)
+        log("finally end " + name)
+
+def quiet(request, bench):
+    log("run " + request.node.originalname)
+
+def idle(request, bench):
+    log("run " + request.node.originalname)
+    wait(request.node.originalname, 1.5)
+
+def act_broken(request, bench, broken): pass
+def act_slow_up(request, bench, dmm, slow_up): log("run " + request.node.originalname)
+def act_slow_down(request, bench, dmm, slow_down): log("run " + request.node.originalname)
+def act_slow_retry(request, bench, dmm, slow_up):
+    log("run " + request.node.originalname)
+    assert False, "first attempt"
+def act_prompt(request, bench, dmm, prompt): prompt("ask")
+def act_brief(request, bench, dmm, brief):
+    log("run " + request.node.originalname)
+    assert dmm.read() == 1.0
+    time.sleep(0.04)
+"""
+
+# A second file, so a stop has to leave one module's fixtures and enter another's.
+_OTHER = """
+from conftest import log
+
+def off(request, bench, dmm, what="ok"):
+    log(f"run {request.node.originalname}")
+    assert bench["up"] and dmm.read() == 1.0
+    if what == "error":
+        raise RuntimeError("cleanup broke")
+    if what == "fail":
+        assert False, "cleanup check"
+"""
+
+
+def step(name: str, func: str = "act", **keys: Any) -> str:
+    what = keys.pop("what", None)
+    if what is not None:
+        keys["params"] = "{what: " + what + "}"
+    extra = "".join(f", {key}: {value}" for key, value in keys.items())
+    file = "test_other.py" if func == "off" else "test_body.py"
+    return f"  - {{name: {name}, test: {file}::{func}{extra}}}\n"
+
+
+def call(name: str, sequence: str, **keys: Any) -> str:
+    extra = "".join(f", {key}: {value}" for key, value in keys.items())
+    return f"  - {{name: {name}, sequence: {sequence}{extra}}}\n"
+
+
+OFF = step("off1", "off") + step("off2", "off")
+
+
+def seq(steps: str, setup: str = "", cleanup: str = OFF, head: str = "") -> str:
+    out = head
+    for key, text in (("setup", setup), ("steps", steps), ("cleanup", cleanup)):
+        if text:
+            out += f"{key}:\n{text}"
+    return out
+
+
+class Bench:
+    def __init__(self, pytester: pytest.Pytester) -> None:
+        self.pytester = pytester
+        self.path = path = pytester.path
+        self.code: int | None = None
+        self.session = str(uuid4())
+        self.serial = f"SN-{self.session[:8]}"
+        self.proc: subprocess.Popen[bytes] | None = None
+        (path / "sequences").mkdir()
+        (path / "conftest.py").write_text(_CONFTEST)
+        (path / "test_body.py").write_text(_TESTS)
+        (path / "test_other.py").write_text(_OTHER)
+        (path / "fakedrv.py").write_text(_DRIVER)
+        (path / "station.yaml").write_text(
+            "name: Cleanup\ninstruments:\n"
+            f"  dmm: {{type: dmm, driver: fakedrv.Dmm, resource_name: 'D-{self.serial}::1'}}\n"
+        )
+        (path / "fixture.yaml").write_text(
+            "connections:\n  v: {instrument_role: dmm, instrument_channel: '1', uut_pin: TP1}\n"
+        )
+
+    def start(
+        self,
+        *args: str,
+        sites: int = 1,
+        new_group: bool = False,
+        env: dict[str, str] | None = None,
+        cache: bool = False,
+        pipe: bool = False,
+        process: bool = False,
+        **files: str,
+    ) -> None:
+        """Start the run: in this process, where it ends when the call returns, or (``process``,
+        and whatever sends it a signal, runs two sites or the like) as a process of its own."""
+        for name, text in files.items():
+            (self.path / "sequences" / f"{name}.yaml").write_text(textwrap.dedent(text))
+        if sites > 1:
+            with open(self.path / "fixture.yaml", "a") as handle:
+                handle.write("sites: [{name: left}, {name: right}]\n")
+        serials = ",".join(f"{self.serial}-{i}" for i in range(sites))
+        extra_env = env
+        env = {**os.environ, "_TESTERKIT_SESSION_ID": self.session, **(env or {})}
+        env["PYTHONPATH"] = os.pathsep.join([str(self.path), env.get("PYTHONPATH", "")])
+        env.pop("TESTERKIT_AUTO_CONFIRM", None)
+        env.pop("PYTEST_XDIST_WORKER", None)
+        arguments = [
+            "--sequence=main", *args,
+            f"--fixture={self.path / 'fixture.yaml'}",
+            f"--station={self.path / 'station.yaml'}",
+            f"{'--uut-serials' if sites > 1 else '--uut-serial'}={serials}",
+            f"--data-dir={resolve_data_dir()}",
+            *([] if cache else ["-p", "no:cacheprovider"]), "-p", "no:randomly",
+        ]  # fmt: skip
+        if not (process or sites > 1 or new_group or pipe or extra_env):
+            with pytest.MonkeyPatch.context() as once:
+                once.setenv("_TESTERKIT_SESSION_ID", self.session)
+                once.delenv("TESTERKIT_AUTO_CONFIRM", raising=False)
+                result = run_pytest(self.pytester, *arguments)
+            self.code = int(result.ret)
+            (self.path / "out.txt").write_text(f"{result.stdout.str()}\n{result.stderr.str()}")
+            return
+        self.out = open(self.path / "out.txt", "w+")  # noqa: SIM115
+        self.proc = subprocess.Popen(
+            [sys.executable, "-m", "pytest", *arguments],
+            stdout=subprocess.PIPE if pipe else self.out,
+            stderr=self.out if pipe else subprocess.STDOUT, stdin=subprocess.DEVNULL,
+            cwd=self.path, env=env, start_new_session=new_group,
+        )  # fmt: skip
+
+    def reached(self, name: str, site: int = 0) -> None:
+        assert self.proc is not None
+        deadline = time.monotonic() + 60
+        while not (self.path / f"at_{name}_{site}").exists():
+            about = f"code={self.proc.poll()} logs={[self.log(0), self.log(1)]}\n{self.text()}"
+            assert self.proc.poll() is None, about
+            assert time.monotonic() < deadline, about
+            time.sleep(0.02)
+
+    def send(self, signum: int, *, group: bool = False) -> None:
+        assert self.proc is not None
+        if group:
+            os.killpg(self.proc.pid, signum)
+        else:
+            os.kill(self.proc.pid, signum)
+
+    def text(self) -> str:
+        return (self.path / "out.txt").read_text()
+
+    def log(self, site: int = 0) -> list[str]:
+        file = self.path / f"log_{site}.txt"
+        return file.read_text().splitlines() if file.exists() else []
+
+    def finish(self) -> int:
+        if self.proc is None:
+            assert self.code is not None
+            return self.code
+        try:
+            return self.proc.wait(timeout=60)
+        except subprocess.TimeoutExpired:
+            self.proc.kill()
+            self.proc.wait(timeout=5)
+            pytest.fail(f"the run hung:\n{self.text()}")
+        finally:
+            self.out.close()
+
+    def records(self, sites: int = 1) -> dict[int, tuple[str | None, list[tuple[str, Any]]]]:
+        """Each site's run outcome and its steps as (path, outcome), in order."""
+        runs_q, steps_q = RunsQuery(), StepsQuery()
+        try:
+            deadline = time.monotonic() + 15
+            while True:
+                runs = runs_q.list_for_session(self.session, include_incomplete=True)
+                if len(runs) >= sites and all(r.ended_at is not None for r in runs):
+                    break
+                about = [(r.site_index, r.outcome, r.ended_at) for r in runs]
+                if time.monotonic() > deadline:
+                    logs = [self.log(site) for site in range(sites)]
+                    pytest.fail(f"runs not ended: {about}\nlogs={logs}\n{self.text()}")
+                time.sleep(0.1)
+            assert len(runs) == sites, runs
+            out = {}
+            for run in runs:
+                rows = steps_q.list_for_run(str(run.run_id), include_incomplete=True)
+                out[run.site_index or 0] = (
+                    run.outcome,
+                    [(r.step_path or "", r.outcome) for r in rows],
+                )
+            return out
+        finally:
+            runs_q.close()
+            steps_q.close()
+
+    def run_message(self) -> str | None:
+        runs_q = RunsQuery()
+        try:
+            deadline = time.monotonic() + 15
+            while True:
+                runs = runs_q.list_for_session(self.session, include_incomplete=True)
+                if len(runs) == 1 and runs[0].ended_at is not None:
+                    return runs[0].message
+                assert time.monotonic() < deadline, f"the run did not end: {runs}"
+                time.sleep(0.1)
+        finally:
+            runs_q.close()
+
+    def check(self, code: int, outcome: str, **steps: str | None) -> list[str]:
+        """The run ended with *code* and *outcome*, and recorded exactly *steps* (``__`` is
+        ``/``); the bench was still up for cleanup and went down once, after it. Returns the log."""
+        got = self.finish()
+        text = self.text()
+        run_outcome, rows = self.records()[0]
+        seen = dict(rows)
+        wanted = {name.replace("__", "/"): value for name, value in steps.items()}
+        log = self.log()
+        about = f"log={log}\nrows={rows}\nrun={run_outcome} exit={got}\n{text}"
+        assert seen == wanted, about
+        assert (run_outcome, got) == (outcome, code), about
+        assert "INTERNALERROR" not in text, about
+        assert log.count("bench up") == log.count("bench down"), about
+        assert log.count("dmm connect") == log.count("dmm disconnect") == 1, about
+        assert log.count("module up") == log.count("module down"), about
+        if "bench up" in log:
+            last_run = max(i for i, line in enumerate(log) if line.startswith(("run", "bench up")))
+            assert log.index("bench down") > last_run, about
+            assert log.count("bench up") == 1, about
+        return log
+
+
+@pytest.fixture
+def bench(pytester: pytest.Pytester) -> Any:
+    made = Bench(pytester)
+    yield made
+    if made.proc is not None and made.proc.poll() is None:
+        made.proc.kill()
+        made.proc.wait(timeout=5)
+
+
+A_B = step("a") + step("b")
+ON = step("pwr")
+
+
+def test_normal_end(bench: Bench) -> None:
+    bench.start(main=seq(A_B, ON))
+    bench.check(0, "passed", pwr="passed", a="passed", b="passed", off1="passed", off2="passed")
+
+
+def test_setup_step_fails(bench: Bench) -> None:
+    bench.start(main=seq(A_B, step("pwr", what="fail") + step("pwr2")))
+    bench.check(
+        1, "failed", pwr="failed", pwr2="skipped", a="skipped", b="skipped",
+        off1="passed", off2="passed",
+    )  # fmt: skip
+
+
+def test_setup_steps_fixture_fails(bench: Bench) -> None:
+    bench.start(main=seq(A_B, step("pwr", "act_broken")))
+    bench.check(1, "errored", pwr="errored", a="skipped", b="skipped", off1="passed", off2="passed")
+
+
+def test_main_step_fails_continue(bench: Bench) -> None:
+    bench.start(main=seq(step("a", what="fail") + step("b")))
+    bench.check(1, "failed", a="failed", b="passed", off1="passed", off2="passed")
+
+
+def test_main_step_fails_stop(bench: Bench) -> None:
+    bench.start(main=seq(step("a", what="fail", on_fail="stop") + step("b")))
+    log = bench.check(1, "failed", a="failed", b=None, off1="passed", off2="passed")
+    assert log.index("module down") < log.index("run off1")
+
+
+@pytest.mark.parametrize("flag", ["-x", "--maxfail=2"])
+def test_maxfail(bench: Bench, flag: str) -> None:
+    bench.start(
+        flag, main=seq(step("a", what="fail") + step("b", what="fail") + step("c", what="fail"))
+    )
+    second = None if flag == "-x" else "failed"
+    bench.check(1, "failed", a="failed", b=second, c=None, off1="passed", off2="passed")
+    assert "stopping after" in bench.text()
+
+
+def test_x_when_setup_fails(bench: Bench) -> None:
+    bench.start("-x", main=seq(A_B, step("pwr", "act_broken")))
+    bench.check(1, "errored", pwr="errored", a=None, b=None, off1="passed", off2="passed")
+
+
+@pytest.mark.parametrize("retry", [False, True])
+def test_operator_stop(bench: Bench, retry: bool) -> None:
+    keys = {"prompts": "{ask: {message: hi, prompt_type: confirm}}"}
+    if retry:
+        keys["retry"] = "{max_retries: 1}"
+    bench.start(main=seq(step("a", "act_prompt", **keys) + step("b")))
+    log = bench.check(2, "terminated", a="terminated", b=None, off1="passed", off2="passed")
+    assert log.count("asked hi") == 1
+
+
+def test_operator_stop_at_a_prompt_step(bench: Bench) -> None:
+    ask = "  - {name: ask, prompt: {message: hi, prompt_type: confirm}}\n"
+    bench.start(main=seq(step("a") + ask + step("b")))
+    bench.check(2, "terminated", a="passed", ask="terminated", b=None, off1="passed", off2="passed")
+
+
+SIGNALS = pytest.mark.parametrize("signum", [signal.SIGINT, signal.SIGTERM])
+
+
+SLOW_OFF = step("off1", params="{what: wait, seconds: 2}") + step("off2", "off")
+
+
+@pytest.mark.parametrize("flag", ["-v", "-x"])
+def test_cleanup_step_fails(bench: Bench, flag: str) -> None:
+    cleanup = step("off1", "off", what="error") + step("off2", "off")
+    bench.start(flag, main=seq(A_B, cleanup=cleanup))
+    bench.check(1, "errored", a="passed", b="passed", off1="errored", off2="passed")
+
+
+def test_one_step_selected(bench: Bench) -> None:
+    bench.start("-k", "b", main=seq(step("a") + step("b") + step("c"), ON))
+    bench.check(
+        0, "passed", pwr="passed", a="skipped", b="passed", c="skipped",
+        off1="passed", off2="passed",
+    )  # fmt: skip
+
+
+def test_one_step_selected_by_path(bench: Bench) -> None:
+    other = "  - {name: b, test: test_other.py::off}\n"
+    bench.start("test_other.py::off", main=seq(step("a") + other, ON, cleanup=step("off1")))
+    bench.check(0, "passed", pwr="passed", a="skipped", b="passed", off1="passed")
+
+
+def test_nothing_selected_runs_nothing(bench: Bench) -> None:
+    bench.start("-k", "nope", main=seq(A_B, ON))
+    assert bench.finish() == 5, bench.text()
+    assert not [line for line in bench.log() if line.startswith("run")]
+
+
+CHILD_OFF = step("coff", "off")
+
+
+def test_called_sequence_stops(bench: Bench) -> None:
+    child = seq(step("c1", what="fail", on_fail="stop") + step("c2"), step("cpwr"), CHILD_OFF)
+    bench.start(main=seq(call("kid", "child") + step("b"), ON), child=child)
+    bench.check(
+        1, "failed", pwr="passed", kid="failed", kid__cpwr="passed", kid__c1="failed",
+        kid__c2=None, kid__coff="passed", b="passed", off1="passed", off2="passed",
+    )  # fmt: skip
+
+
+def test_called_sequence_stops_its_caller(bench: Bench) -> None:
+    child = seq(step("c1", what="fail", on_fail="stop") + step("c2"), "", CHILD_OFF)
+    main = seq(call("kid", "child", on_fail="stop") + step("b") + call("kid2", "child"))
+    bench.start(main=main, child=child)
+    log = bench.check(
+        1, "failed", kid="failed", kid__c1="failed", kid__c2=None, kid__coff="passed", b=None,
+        kid2=None, kid2__c1=None, kid2__c2=None, kid2__coff=None, off1="passed", off2="passed",
+    )  # fmt: skip
+    assert log.index("run coff") < log.index("run off1")
+
+
+def test_call_in_cleanup_after_a_stop(bench: Bench) -> None:
+    child = seq(step("c1", what="fail", on_fail="stop") + step("c2"), "", CHILD_OFF)
+    cleanup = call("kid", "child") + step("off2", "off")
+    bench.start(
+        main=seq(step("a", what="fail", on_fail="stop") + step("b"), "", cleanup), child=child
+    )
+    bench.check(
+        1, "failed", a="failed", b=None, kid="failed", kid__c1="failed", kid__c2=None,
+        kid__coff="passed", off2="passed",
+    )  # fmt: skip
+
+
+def test_call_in_setup_fails(bench: Bench) -> None:
+    child = seq(step("c1", what="fail") + step("c2"), "", CHILD_OFF)
+    bench.start(main=seq(step("a"), call("kid", "child")), child=child)
+    bench.check(
+        1, "failed", kid="failed", kid__c1="failed", kid__c2="passed", kid__coff="passed",
+        a="skipped", off1="passed", off2="passed",
+    )  # fmt: skip
+
+
+def test_sequence_sweep_stopped_in_its_first_pass(bench: Bench) -> None:
+    main = seq(
+        step("a", what="fail", on_fail="stop"), ON, head="params: {v: 1}\nsweeps: [{v: [1, 2]}]\n"
+    )
+    bench.start(main=main)
+    assert bench.finish() == 1, bench.text()
+    ran = [line for line in bench.log() if line.startswith("run")]
+    assert ran == ["run pwr", "run a", "run off1", "run off2"], bench.text()
+
+
+def test_rerun_passes(bench: Bench) -> None:
+    flaky = step("a", what="flaky", retry="{max_retries: 1}", on_fail="stop")
+    bench.start(main=seq(flaky + step("b")))
+    log = bench.check(0, "passed", a="passed", b="passed", off1="passed", off2="passed")
+    assert log.count("run a") == 2
+
+
+def test_rerun_in_cleanup_after_a_stop(bench: Bench) -> None:
+    cleanup = step("off1", what="flaky", retry="{max_retries: 1}") + step("off2", "off")
+    bench.start("-x", main=seq(step("a", what="fail") + step("b"), cleanup=cleanup))
+    log = bench.check(1, "failed", a="failed", b=None, off1="passed", off2="passed")
+    assert log.count("run off1") == 2
+
+
+def test_reruns_run_out_then_stop(bench: Bench) -> None:
+    bad = step("a", what="fail", retry="{max_retries: 1}", on_fail="stop")
+    bench.start(main=seq(bad + step("b")))
+    log = bench.check(1, "failed", a="failed", b=None, off1="passed", off2="passed")
+    assert log.count("run a") == 2
+
+
+def test_operator_stop_at_a_prompt_in_cleanup(bench: Bench) -> None:
+    ask = "  - {name: ask, prompt: {message: hi, prompt_type: confirm}}\n"
+    bench.start(main=seq(step("a"), cleanup=ask + step("off2", "off")))
+    bench.check(2, "terminated", a="passed", ask="terminated", off2="passed")
+
+
+def test_setup_and_cleanup_run_on_every_pass_of_a_sequence_sweep(bench: Bench) -> None:
+    main = seq(step("a"), ON, head="params: {v: 1}\nsweeps: [{v: [1, 2]}]\n")
+    bench.start(main=main)
+    assert bench.finish() == 0, bench.text()
+    ran = [line for line in bench.log() if line.startswith("run")]
+    assert ran == ["run pwr", "run a", "run off1", "run off2"] * 2, ran
+
+
+def test_an_instrument_only_cleanup_uses_is_connected_until_cleanup_ends(bench: Bench) -> None:
+    bench.start(main=seq(step("a", "quiet")))
+    log = bench.check(0, "passed", a="done", off1="passed", off2="passed")
+    assert log.index("dmm connect") < log.index("run a") < log.index("run off1")
+    assert log.index("run off2") < log.index("dmm disconnect")
+
+
+def test_a_cleanup_action_runs_after_a_stop_and_is_done(bench: Bench) -> None:
+    off = "  - {name: off1, action: test_body.py::quiet}\n"
+    bench.start("-x", main=seq(step("a", what="fail") + step("b"), cleanup=off))
+    bench.check(1, "failed", a="failed", b=None, off1="done")
+
+
+@pytest.mark.parametrize(
+    ("key", "text"),
+    [("on_fail: stop", "every cleanup step runs"), ("requires: [a]", "every cleanup step runs")],
+)
+def test_a_cleanup_step_that_stops_or_waits_is_refused_before_anything_runs(
+    bench: Bench, key: str, text: str
+) -> None:
+    cleanup = f"  - {{name: off1, test: test_other.py::off, {key}}}\n"
+    bench.start(main=seq(step("a"), cleanup=cleanup))
+    code = bench.finish()
+    assert code != 0 and text in bench.text(), bench.text()
+    assert not bench.log(), bench.log()
+
+
+def test_skip_on_a_setup_and_a_cleanup_step_skips_them(bench: Bench) -> None:
+    setup = step("pwr", skip="'no pwr'") + step("pwr2")
+    cleanup = step("off1", "off", skip="'not now'") + step("off2", "off")
+    bench.start(main=seq(step("a"), setup, cleanup))
+    log = bench.check(
+        0, "passed", pwr="skipped", pwr2="passed", a="passed", off1="skipped", off2="passed"
+    )
+    assert "run pwr" not in log and "run off1" not in log, log
+
+
+def test_a_profile_skip_reaches_a_setup_and_a_cleanup_step() -> None:
+    sequence = SequenceConfig.model_validate(
+        {
+            "id": "main",
+            "setup": [{"name": "pwr", "test": "t.py::t"}],
+            "steps": [{"name": "a", "test": "t.py::t"}],
+            "cleanup": [{"name": "off1", "test": "t.py::t"}],
+        }
+    )
+    profile = ProfileConfig.model_validate(
+        {"sequence": "main", "steps": {"pwr": {"skip": "no power"}, "off1": {"skip": True}}}
+    )
+    applied = apply_profile_steps(sequence, profile, name="p")
+    choices = skip_choices("p", profile, applied, Path("main.yaml"), load_called)
+    assert {path for path, choice in choices.items() if choice.skips} == {"pwr", "off1"}
+
+
+def _again(bench: Bench, *args: str, main: str) -> None:
+    """Start the same bench again as a new run, with pytest's cache on."""
+    bench.session = str(uuid4())
+    bench.start(*args, cache=True, main=main)
+
+
+@pytest.mark.parametrize("failing", ["b", "off2"])
+def test_last_failed_still_runs_setup_and_cleanup(bench: Bench, failing: str) -> None:
+    main = seq(
+        step("a") + step("b", what="fail" if failing == "b" else "ok") + step("c"),
+        ON,
+        step("off1", "off") + step("off2", "off", what="error" if failing == "off2" else "ok"),
+    )
+    bench.start(cache=True, main=main)
+    bench.finish()
+    first = len(bench.log())
+    _again(bench, "--lf", main=main)
+    bench.finish()
+    ran = [line for line in bench.log()[first:] if line.startswith("run")]
+    assert ran, bench.text()
+    assert ran[0] == "run pwr" and ran[-2:] == ["run off1", "run off2"], ran
+    assert f"run {failing}" in ran and "run a" not in ran and "run c" not in ran, ran
+
+
+@pytest.mark.parametrize("failing", ["b", "off2"])
+def test_failed_first_keeps_the_file_order(bench: Bench, failing: str) -> None:
+    main = seq(
+        step("a") + step("b", what="fail" if failing == "b" else "ok") + step("c"),
+        ON,
+        step("off1", "off") + step("off2", "off", what="error" if failing == "off2" else "ok"),
+    )
+    bench.start(cache=True, main=main)
+    bench.finish()
+    first = len(bench.log())
+    _again(bench, "--ff", main=main)
+    bench.finish()
+    ran = [line for line in bench.log()[first:] if line.startswith("run")]
+    assert ran == ["run pwr", "run a", "run b", "run c", "run off1", "run off2"], ran
+
+
+def test_a_failing_call_in_cleanup_does_not_stop_a_swept_sequence(bench: Bench) -> None:
+    child = seq(step("c1", what="fail") + step("c2"), "", CHILD_OFF)
+    main = seq(
+        step("a"),
+        cleanup=call("kid", "child") + step("off2", "off"),
+        head="on_fail: stop\nparams: {w: 1}\nsweeps: [{w: [1, 2]}]\n",
+    )
+    bench.start(main=main, child=child)
+    bench.finish()
+    assert bench.log().count("run off2") == 2, bench.log()
+
+
+_SWALLOW = """
+import time
+from pathlib import Path
+from conftest import log
+
+def eat(bench, dmm):
+    log('run eat')
+    Path('at_eat_0').touch()
+    try:
+        time.sleep(20)
+    except BaseException:
+        log('ate')
+"""
+
+
+def _broken_cleanup(which: str) -> str:
+    return {
+        "error": step("off1", "off", what="error") + step("off2", "off"),
+        "fail": step("off1", "off") + step("off2", "off", what="fail"),
+        "both": step("off1", "off", what="error") + step("off2", "off", what="fail"),
+        "clean": OFF,
+    }[which]
+
+
+def test_a_broken_cleanup_with_no_stop_is_errored_and_printed(bench: Bench) -> None:
+    bench.start(main=seq(step("a"), cleanup=_broken_cleanup("error")))
+    bench.finish()
+    run_outcome, _ = bench.records()[0]
+    assert run_outcome == "errored", run_outcome
+    assert "cleanup step 'off1' errored" in (bench.run_message() or "")
+    assert "cleanup did not finish cleanly" in bench.text()
+
+
+def test_a_crash_that_cuts_cleanup_short_reads_aborted(bench: Bench) -> None:
+    with open(bench.path / "conftest.py", "a") as handle:
+        handle.write(
+            "\ndef pytest_runtest_logfinish(nodeid):\n"
+            "    if nodeid.endswith('::off1'):\n        raise RuntimeError('plugin bug')\n"
+        )
+    bench.start(main=seq(step("a")))
+    bench.finish()
+    assert "run off2" not in bench.log(), bench.log()
+    assert bench.records()[0][0] == "aborted"
+
+
+def test_a_cleanup_step_that_passes_on_retry_is_not_named(bench: Bench) -> None:
+    cleanup = step("off1", what="flaky", retry="{max_retries: 1}") + step("off2", "off")
+    bench.start(main=seq(step("a"), cleanup=cleanup))
+    bench.check(0, "passed", a="passed", off1="passed", off2="passed")
+    assert bench.run_message() is None
+    assert "cleanup did not finish cleanly" not in bench.text()
+
+
+def test_a_stop_at_a_prompt_in_cleanup_is_not_a_broken_step(bench: Bench) -> None:
+    ask = "  - {name: ask, prompt: {message: hi, prompt_type: confirm}}\n"
+    bench.start(main=seq(step("a"), cleanup=ask + step("off2", "off")))
+    bench.finish()
+    message = bench.run_message() or ""
+    assert "cleanup step" not in message, message
+    assert "cleanup did not finish cleanly" not in bench.text()
+
+
+def test_a_broken_cleanup_step_of_a_sweep_is_named_once_and_by_its_path(bench: Bench) -> None:
+    child = seq(step("c1"), "", step("off2", "off", what="error"))
+    main = seq(
+        step("a"),
+        cleanup=call("kid", "child") + step("off2", "off", what="error"),
+        head="params: {w: 1}\nsweeps: [{w: [1, 2]}]\n",
+    )
+    bench.start(main=main, child=child)
+    bench.finish()
+    message = bench.run_message() or ""
+    assert message.count("cleanup step 'off2' errored") == 1, message
+    assert message.count("cleanup step 'kid/off2' errored") == 1, message
+
+
+_BAD_TEARDOWN = """
+import pytest
+from conftest import log
+
+@pytest.fixture
+def bad():
+    yield
+    raise RuntimeError('teardown broke')
+
+def t(bench, dmm, bad):
+    log('run ' + 'last')
+"""
+
+
+def test_the_last_cleanup_step_breaking_in_its_teardown_counts(bench: Bench) -> None:
+    (bench.path / "test_td.py").write_text(_BAD_TEARDOWN)
+    bench.start(
+        main=seq(step("a"), cleanup=step("off1", "off") + "  - {name: last, test: test_td.py::t}\n")
+    )
+    bench.finish()
+    run_outcome, _ = bench.records()[0]
+    assert run_outcome == "errored", run_outcome
+    assert "cleanup step 'last' errored" in (bench.run_message() or "")
+    assert "cleanup did not finish cleanly" in bench.text()
+
+
+def test_an_item_a_conftest_added_does_not_break_narrowing(bench: Bench) -> None:
+    with open(bench.path / "conftest.py", "a") as handle:
+        handle.write(
+            "\nclass Extra(pytest.Item):\n    def runtest(self): pass\n"
+            "def pytest_collection_modifyitems(session, items):\n"
+            "    items.append(Extra.from_parent(session, name='extra'))\n"
+        )
+    bench.start("-k", "a or extra", main=seq(A_B, ON))
+    bench.finish()
+    assert "INTERNALERROR" not in bench.text(), bench.text()
+
+
+def test_the_action_warning_follows_the_users_filters(bench: Bench) -> None:
+    off = "  - {name: off1, action: test_other.py::off}\n"
+    ignore = "ignore::testerkit.config_errors.ConfigWarning"
+    bench.start("-W", ignore, main=seq(step("a"), cleanup=off))
+    bench.finish()
+    assert "judged" not in bench.text(), bench.text()
+
+
+# --- the stop handlers and the sequence's cleanup together ---
+
+
+def _until(done: Callable[[], bool]) -> None:
+    deadline = time.monotonic() + 30
+    while not done():
+        assert time.monotonic() < deadline
+        time.sleep(0.05)
+
+
+SECTIONS = pytest.mark.parametrize("section", ["setup", "main", "cleanup"])
+
+
+def _waiting_in(section: str, cleanup: str = OFF) -> tuple[str, str]:
+    """A sequence that waits in a *section* step: its main text and the step to wait in."""
+    if section == "setup":
+        return seq(A_B, step("pwr", what="wait"), cleanup), "pwr"
+    if section == "main":
+        return seq(step("a", what="wait") + step("b"), ON, cleanup), "a"
+    return seq(
+        step("a"), cleanup=step("off1", params="{what: wait, seconds: 20}") + step("off2", "off")
+    ), "off1"
+
+
+# --- a test is interrupted once; its finally finishes; then the run stops ---
+
+
+def _slow_finally(section: str) -> tuple[str, str]:
+    """A sequence whose *section* step has a slow ``finally:``; the step to press during."""
+    fin = step("fin", "slowfin")
+    short = step("fin", "slowfin", params="{seconds: 2}")
+    if section == "setup":
+        return seq(A_B, fin), "fin"
+    if section == "main":
+        return seq(fin + step("b"), ON), "fin"
+    return seq(step("a"), cleanup=short + step("off1", "off") + step("off2", "off")), "fin"
