@@ -1,0 +1,60 @@
+# Agent-driven test workflow — demo design and execution diary
+
+Status: shaping (started 2026-12-21). Demo target: about 2027-01-04.
+
+This file is the design contract and progress log for the agent-driven workflow demo. Decisions
+are added only after the owner adopts them; open questions stay marked OPEN.
+
+## Goal
+
+Show what TesterKit does better than other hardware test tools, and how it is built to work with
+AI agents, in one demo that starts from nothing: a part with no tests written and no config
+created. The agent builds, runs, prompts, analyzes and helps debug.
+
+## Decisions
+
+| # | Date | Decision |
+|---|---|---|
+| A1 | 2026-12-21 | **Scope.** Start hardware test from scratch, from a part with "literally no tests written or config created"; the agent executes, prompts the operator, analyzes the results and helps the user debug. End to end. |
+| A2 | 2026-12-21 | **Bench.** A real part's public datasheet, with mock instruments. |
+| A3 | 2026-12-21 | **Staged.** The demo follows seven stages: (1) start from the part (datasheet to part spec), (2) set up the bench (station, instruments, mocks), (3) write the tests (limits from the spec), (4) run them, (5) prompt the operator, (6) analyze, (7) debug. |
+| A4 | 2026-12-21 | **Climax: failure triage.** When a failure happens, the agent pulls up history live and says what to do next (owner's friend's idea). Three histories, one question each: this serial's past runs (is it the unit?), this station's recent runs and its instruments' calibration (is it the station?), this measurement against the population at the same conditions (is it the spec or the design?). Two new pieces to build: an interactive widget in chat showing the triage (research gap 3, MCP App), and one "failure context" call that gathers all three histories for a failing step. The agent may then act adaptively (rerun or extend the failing corner) with the user's approval; the platform itself never calls a model. |
+
+## Differentiators the demo should show (candidates, not ruled)
+
+Checked against TofuPilot's open-source framework and templates on 2026-12-21:
+
+- Datasheet to config, not code: spec tables become part spec bands with conditions (TofuPilot
+  templates rebuild spec tables in Python `recipe.py` files).
+- Declared sweeps with every point judged; any number of named conditions; a failure names its
+  point (TofuPilot: sweeps are loops in phase code, a second condition becomes a series name such
+  as `eff_277` / `eff_230`, and a condition-dependent limit is judged on slice minimums).
+- Agents launch runs safely through MCP: approval, refusal on real hardware, mocks, inline
+  sequences (TofuPilot's MCP has no tool that starts a run).
+- Analysis by condition, which the third triage history depends on.
+- pytest underneath: extensible, and agents already know it.
+- To recheck before claiming: live data during the run (TofuPilot's CLI now streams events).
+
+## Open questions
+
+- OPEN: which part (a small DC-DC regulator with a rich electrical-characteristics table was
+  proposed).
+- OPEN: the first build step (a scripted end-to-end dry run from an empty folder was proposed, to
+  find where an agent stalls, guesses or calls an API wrongly).
+- OPEN: operator prompts through the agent are polled today (research gap 4); whether the demo
+  needs native MCP elicitation.
+- OPEN: `llms.txt` / `AGENTS.md` (research gaps 1, 2) for the demo.
+
+## Inputs
+
+- `.tmp/agent-default-research/report.md` (2026-12-10): gaps ranked by impact on agent choice.
+- testerkit-server `docs/48-cloud-architecture-plan.md`: MCP execution decisions E1, E3, E4, E5
+  (built); E2, E6-E10 open, not yet read for this design.
+- ROADMAP.md Later rows: "Natural-language adaptive test logic" (2026-12-06), "Non-numeric
+  measurements and limits" (2026-12-21).
+
+## Progress log
+
+| Date | Step | Result | Commit | Notes |
+|---|---|---|---|---|
+| 2026-12-21 | Shaping started | A1-A4 adopted | — | — |
