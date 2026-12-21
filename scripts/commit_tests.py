@@ -1,8 +1,9 @@
 """The tests a commit runs: the full suite for a merge, otherwise the tests of what it changes.
 
-Run by the ``pytest`` pre-commit hook. A merge (``MERGE_HEAD`` exists, which covers a merge
-finished by ``git commit`` after conflicts) runs everything, so a branch cannot land without
-the full suite. An ordinary commit runs:
+Run by the ``pytest`` pre-commit hook, and with ``--merge`` by the merge hook (git writes
+``MERGE_HEAD`` only after that hook). A merge runs everything, so a branch cannot land without
+the full suite; that includes a merge finished by ``git commit`` after conflicts, which
+``MERGE_HEAD`` shows. An ordinary commit runs:
 
 * the test files it changes;
 * every test file that names a changed ``src/testerkit`` module (``testerkit.data.run_store``);
@@ -84,7 +85,7 @@ def chosen_tests(changed: list[str], test_files: dict[str, str]) -> list[str] | 
 
 
 def main() -> int:
-    if _merging():
+    if "--merge" in sys.argv[1:] or _merging():
         print("Merge: running the full suite.")
         return subprocess.call([*PYTEST, "--durations=10"])
     changed = _git("diff", "--cached", "--name-only", "--diff-filter=ACMR").split()

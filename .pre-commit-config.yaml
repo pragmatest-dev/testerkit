@@ -59,7 +59,18 @@ repos:
         types: [python]
         pass_filenames: false
         require_serial: true
-        stages: [pre-commit, pre-merge-commit]
+        stages: [pre-commit]
+
+      # Git has not written MERGE_HEAD yet when this runs, so the merge says so itself.
+      - id: pytest-merge
+        name: pytest (full suite, merge)
+        entry: uv run python scripts/commit_tests.py --merge
+        verbose: true
+        language: system
+        types: [python]
+        pass_filenames: false
+        require_serial: true
+        stages: [pre-merge-commit]
 
       # The pytest hook above runs only for Python changes, so a commit that edits just docs, skill
       # files, agent briefs or the drift list would skip the docs drift test. Runs in about 3 s.
