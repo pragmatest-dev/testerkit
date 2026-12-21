@@ -206,7 +206,7 @@ Exceptions do not produce ERRORED measurements — they produce a step-level ERR
 
 ### `TERMINATED` — someone stopped the run
 
-The operator stopped the run (Ctrl-C or SIGTERM), or pressed Stop or Cancel on an operator prompt, or let a prompt's `timeout_seconds` run out. At a prompt, the step that asked is TERMINATED, its teardown runs, and nothing else starts. Cleanup was attempted: fixture teardowns ran and results were saved. A teardown that raised does not change the outcome. A multi-site run waits for every site's cleanup before it ends, however often Ctrl-C is pressed; `Ctrl-\` ends the sites without it and records them `ABORTED`, see [Stopping a multi-site run](../../how-to/execution/multi-uut-testing.md#stopping-a-multi-site-run).
+The operator stopped the run (Ctrl-C or SIGTERM), or pressed Stop or Cancel on an operator prompt, or let a prompt's `timeout_seconds` run out. At a prompt, the step that asked is TERMINATED, its teardown runs, and nothing else starts. Cleanup was attempted: fixture teardowns ran and results were saved. A teardown that raised does not change the outcome. A multi-site run waits for every site's cleanup before it ends, however often Ctrl-C is pressed; `Ctrl-\` (not on Windows, where a stop already ends the sites without cleanup) ends the sites without it and records them `ABORTED`; under pytest-xdist a worker is ended 10 seconds after a stop and its run is recorded at the stop, see [Stopping a multi-site run](../../how-to/execution/multi-uut-testing.md#stopping-a-multi-site-run).
 
 In a sequence with a `cleanup:` list, every cleanup step was attempted (a first stop that arrives during cleanup lets it finish). TERMINATED records that a person ended the run; it does not say the rig is safe. A cleanup step that errored or failed does not change it: TERMINATED outranks ERRORED and FAILED, so the run stays TERMINATED, the run's message names each cleanup step that broke after the reason for the stop (`KeyboardInterrupt; cleanup step 'power_off' errored`), and the end of the run prints them. Read whether cleanup worked from the cleanup steps' own outcomes, not from the run's. A run nobody stopped whose cleanup breaks is ERRORED, with the same message and printout.
 
@@ -219,7 +219,7 @@ The runs daemon was asked to write a run that never saw a `RunEnded` event. The 
 
 The rig state is **unknown**. When a run is killed before it finalizes, TesterKit records the unfinished run as ABORTED automatically — so a process that dies mid-run is never silently lost. A non-pytest runner can also mark a run ABORTED through the results API; see the [client reference](../../reference/runtime/client.md).
 
-Ctrl-C and SIGTERM never skip a sequence's `cleanup:`, however often they come: each further one prints which cleanup step is running. A run whose cleanup was cut short is ABORTED, because the rig may not be safe.
+Ctrl-C and SIGTERM never skip a sequence's `cleanup:`, however often they come: each further one prints which cleanup step is running. A run whose cleanup was cut short is ABORTED, because the rig may not be safe. On Windows a multi-site run ends its sites without their cleanup on a stop.
 
 ABORTED on a parquet row means the run never closed cleanly — downstream tooling and operator runbooks should treat the rig as "physically inspect required."
 

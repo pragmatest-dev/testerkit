@@ -327,7 +327,13 @@ class SequenceCleanup:
             if not self.passes_over(item):
                 self.catch_up(item)
                 self._previous = item
-            return (yield)
+            try:
+                return (yield)
+            except (KeyboardInterrupt, pytest.exit.Exception):
+                # A stop in a rerun: the teardowns pytest-rerunfailures set aside for it go back,
+                # so the session, module and class fixtures come down with the rest.
+                restore_suspended_finalizers(item)
+                raise
         if self._pending and self._stop is None:
             self._interrupted(None, KeyboardInterrupt())
         if not self.passes_over(item):

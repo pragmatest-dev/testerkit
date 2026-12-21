@@ -23,13 +23,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 
 from testerkit.analysis.runs_query import RunsQuery
 from testerkit.data._ipc_writer import read_ipc_batches
 from testerkit.data.data_dir import resolve_data_dir
+from testerkit.data.event_store import EventStore
 from testerkit.data.models import UUT
 from testerkit.execution import site_runner
 from testerkit.execution.site_runner import SiteRunner
@@ -280,7 +281,8 @@ class Launched:
         try:
             while True:
                 runs = query.list_for_session(self.session_id, include_incomplete=True)
-                if len(runs) >= self.sites or time.monotonic() > deadline:
+                done = len(runs) >= self.sites and all(r.outcome is not None for r in runs)
+                if done or time.monotonic() > deadline:
                     return {str(r.uut_serial_number): str(r.outcome) for r in runs}
                 time.sleep(0.2)
         finally:
@@ -1665,3 +1667,232 @@ def test_one_ctrl_typed_in_a_terminal_counts_once(project: Project, wrapper: lis
     assert code == 2
     assert (project.path / "cleaned_0.txt").exists()
     assert (project.path / "cleaned_1.txt").exists()
+
+
+# A test that fails once and is retried; the fixtures write a file when they come down. Files carry
+# the process id, so every site of a run counts for itself.
+_RETRIED = """
+import os
+import time
+from pathlib import Path
+
+import pytest
+
+PID = os.getpid()
+
+
+@pytest.fixture(scope="session")
+def rig():
+    Path(f"rig_up_{PID}.txt").write_text("x")
+    yield
+    Path(f"rig_off_{PID}.txt").write_text("x")
+
+
+@pytest.fixture(scope="module")
+def mod(rig):
+    yield
+    Path(f"mod_off_{PID}.txt").write_text("x")
+
+
+@pytest.mark.flaky(reruns=3, reruns_delay={delay})
+def test_a(mod):
+    tries = len(list(Path(".").glob(f"try_{PID}_*.txt")))
+    Path(f"try_{PID}_{tries + 1}.txt").write_text("x")
+    if tries == 0:
+        raise AssertionError("the first attempt fails")
+    Path(f"second_body_{PID}.txt").write_text("x")
+    time.sleep(20)
+"""
+
+
+def _count(run: Launched, pattern: str) -> int:
+    return len(list(run.project.path.glob(pattern)))
+
+
+def _wait_count(run: Launched, pattern: str, count: int) -> None:
+    deadline = time.monotonic() + 60
+    while _count(run, pattern) < count:
+        assert run.proc.poll() is None, f"the run ended early:\n{run.text}"
+        assert time.monotonic() < deadline, f"never saw {count} of {pattern}:\n{run.text}"
+        time.sleep(0.05)
+
+
+class TestStopWhileATestIsRetried:
+    @pytest.mark.parametrize("sites", [1, 2])
+    def test_a_stop_in_the_delay_before_a_retry_starts_no_attempt(
+        self, project: Project, sites: int
+    ) -> None:
+        body = _RETRIED.replace("{delay}", "15")
+        run = _single(project, body) if sites == 1 else _launch(project, body)
+        _wait_count(run, "try_*_1.txt", sites)
+        time.sleep(1)  # the failed attempt is over; the retry waits out its delay
+        run.stop(signal.SIGINT, group=True)
+        assert run.finish(timeout=30) == 2, run.text
+        assert _count(run, "try_*_2.txt") == 0, run.text
+        assert _count(run, "second_body_*.txt") == 0, run.text
+        assert _count(run, "mod_off_*.txt") == sites, run.text
+        assert _count(run, "rig_off_*.txt") == sites, run.text
+        assert set(run.outcomes().values()) == {"terminated"}, run.text
+
+    @pytest.mark.parametrize("sites", [1, 2])
+    def test_a_stop_in_the_retry_tears_down_the_session_and_module_fixtures(
+        self, project: Project, sites: int
+    ) -> None:
+        body = _RETRIED.replace("{delay}", "0")
+        run = _single(project, body) if sites == 1 else _launch(project, body)
+        _wait_count(run, "second_body_*.txt", sites)
+        run.stop(signal.SIGINT, group=True)
+        assert run.finish(timeout=30) == 2, run.text
+        assert _count(run, "mod_off_*.txt") == sites, run.text
+        assert _count(run, "rig_off_*.txt") == sites, run.text
+        assert set(run.outcomes().values()) == {"terminated"}, run.text
+
+
+# Three further stops after the run is recorded and closed; pytest unconfigures later.
+_CLOSED_CONFTEST = """
+import time
+from pathlib import Path
+
+import pytest
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_unconfigure(config):
+    Path("closed.txt").write_text("x")
+    time.sleep(8)
+"""
+
+_ONE_PASSING_TEST = """
+def test_a():
+    pass
+"""
+
+
+class TestPressesAfterTheRunClosed:
+    @pytest.mark.parametrize("sig", [signal.SIGINT, signal.SIGTERM])
+    def test_a_press_keeps_the_exit_code_and_shows_no_traceback(
+        self, project: Project, sig: int
+    ) -> None:
+        project.write("conftest.py", _CLOSED_CONFTEST)
+        run = _single(project, _ONE_PASSING_TEST)
+        run.wait_for("closed.txt")
+        for _ in range(3):
+            run.stop(sig)
+            time.sleep(0.1)
+        assert run.finish(timeout=30) == 0, run.text
+        assert "Traceback" not in run.text and "KeyboardInterrupt" not in run.text, run.text
+
+    def test_ctrl_backslash_ends_the_process_with_the_runs_exit_code(
+        self, project: Project
+    ) -> None:
+        project.write("conftest.py", _CLOSED_CONFTEST)
+        run = _single(project, _ONE_PASSING_TEST)
+        run.wait_for("closed.txt")
+        started = time.monotonic()
+        run.stop(signal.SIGQUIT)
+        assert run.finish(timeout=30) == 0, run.text
+        assert time.monotonic() - started < 5, run.text
+
+
+_MANY_SHORT_TESTS = """
+import time
+from pathlib import Path
+
+import pytest
+
+
+@pytest.mark.parametrize("n", range(60))
+def test_many(dmm_left, n):
+    Path(f"started_{n}.txt").write_text("x")
+    time.sleep(0.2)
+"""
+
+_SLOW_COUNTED_DISCONNECT = """
+
+def _disconnect(self):
+    import time
+
+    with open("disconnects.txt", "a") as handle:
+        handle.write(self.resource.split("::")[0] + "\\n")
+    time.sleep(3)
+
+
+Instrument.disconnect = _disconnect
+"""
+
+
+class TestNothingGoesOnAfterCtrlBackslash:
+    def test_no_test_starts_and_each_instrument_disconnects_once(self, per_site: Project) -> None:
+        per_site.write("fakedrv.py", _DRIVERS + _SLOW_COUNTED_DISCONNECT)
+        per_site.write("fixture.yaml", _SINGLE_FIXTURE)
+        run = _launch(per_site, _MANY_SHORT_TESTS, single=True)
+        run.wait_for("started_2.txt")
+        before = len(list(per_site.path.glob("started_*.txt")))
+        run.stop(signal.SIGQUIT)
+        assert run.finish(timeout=30) == 2, run.text
+        after = len(list(per_site.path.glob("started_*.txt")))
+        assert after <= before + 1, run.text  # the one that was just starting, at most
+        disconnects = (per_site.path / "disconnects.txt").read_text().split()
+        assert disconnects.count(f"LLL-{per_site.tag}") == 1, (disconnects, run.text)
+
+
+class TestAStoppedMultiSiteRunWritesItsOwnSessionEnded:
+    def test_it(self, project: Project) -> None:
+        run = _slow(project)
+        run.wait_for("ready_0.txt", "ready_1.txt")
+        run.stop(signal.SIGINT, group=True)
+        assert run.finish() == 2, run.text
+        store = EventStore()
+        kinds: list[str] = []
+        deadline = time.monotonic() + 2  # the session reaper adds one much later
+        while time.monotonic() < deadline and "session.ended" not in kinds:
+            kinds = [e["event_type"] for e in store.events(session_id=UUID(run.session_id))]
+            time.sleep(0.2)
+        assert "session.ended" in kinds, (kinds, run.text)
+
+
+_XDIST_SLOW = """
+import os
+import time
+from pathlib import Path
+
+import pytest
+
+PID = os.getpid()
+
+
+@pytest.fixture
+def slow():
+    yield
+    time.sleep(14)  # xdist ends the worker after 10 s
+
+
+def test_a(slow):
+    Path(f"up_{PID}.txt").write_text("x")
+    time.sleep(60)
+"""
+
+
+class TestXdistWorkersEndedAfterTenSeconds:
+    def test_every_workers_run_is_recorded_terminated(self, project: Project) -> None:
+        project.write("fixture.yaml", _FIXTURE.split("sites:")[0])
+        run = _launch(project, _XDIST_SLOW, "-n", "2", "--dist", "each", single=True)
+        run.sites = 2
+        deadline = time.monotonic() + 90
+        while len(list(project.path.glob("up_*.txt"))) < 2 and time.monotonic() < deadline:
+            assert run.proc.poll() is None, run.text
+            time.sleep(0.1)
+        run.stop(signal.SIGINT, group=True)
+        run.finish(timeout=60)
+        query = RunsQuery()
+        try:
+            deadline = time.monotonic() + 20
+            while True:
+                runs = query.list_for_session(run.session_id, include_incomplete=True)
+                if len(runs) >= 2 or time.monotonic() > deadline:
+                    break
+                time.sleep(0.3)
+        finally:
+            query.close()
+        assert runs, run.text
+        assert {str(r.outcome) for r in runs} == {"terminated"}, run.text

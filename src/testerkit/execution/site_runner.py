@@ -975,6 +975,15 @@ def _run_subprocess_mode(
 
     server = None
     shared_drivers: dict[str, Any] = {}
+    shared_lock = threading.Lock()
+
+    def _disconnect_shared(role: str) -> None:
+        """Disconnect a shared instrument once, whoever (the end of the run, Ctrl-\\) gets there."""
+        with shared_lock:
+            driver = shared_drivers.pop(role, None)
+        if driver is not None:
+            disconnect(driver, role)
+
     shared_records: dict[str, InstrumentRecord] = {}
     shared_roles = shared_roles or set()
     station_instruments = station_instruments or {}
@@ -1087,15 +1096,18 @@ def _run_subprocess_mode(
         signals = session.stash.get(STOP_SIGNALS_KEY, None)
         if signals is not None:
             # Ctrl-\\ while it connects or disconnects shared instruments ends them too.
-            signals.add_disconnects(
-                lambda: {
-                    f"shared instrument {role}": functools.partial(disconnect, driver, role)
-                    for role, driver in {
-                        **shared_drivers,
-                        **(server.take_lazy_drivers(wait=0.0) if server else {}),
-                    }.items()
+            def _shared_to_disconnect() -> dict[str, Callable[[], None]]:
+                if server is not None:
+                    with shared_lock:
+                        shared_drivers.update(server.take_lazy_drivers(wait=0.0))
+                with shared_lock:
+                    roles = list(shared_drivers)
+                return {
+                    f"shared instrument {role}": functools.partial(_disconnect_shared, role)
+                    for role in roles
                 }
-            )
+
+            signals.add_disconnects(_shared_to_disconnect)
         runner = SiteRunner(
             sites,
             uuts,
@@ -1144,18 +1156,18 @@ def _run_subprocess_mode(
             set_active_site_runner(None)
 
         _report_site_results(session, results)
-
-        scope.emit_ended()
     finally:
+        scope.emit_ended()  # also for a stopped run: its own SessionEnded, before the log closes
         scope.close_stores()  # closes log + (owned) EventStore client connection; daemon untouched
 
         if server is not None:
             server.stop(force=True)
             # The roles the server connected on demand are its own; they go once its clients have.
-            shared_drivers.update(server.take_lazy_drivers())
+            with shared_lock:
+                shared_drivers.update(server.take_lazy_drivers())
 
-        for role, driver in shared_drivers.items():
-            disconnect(driver, role)
+        for role in list(shared_drivers):
+            _disconnect_shared(role)
 
 
 def orchestrator_session_id(session: pytest.Session) -> UUID:

@@ -243,6 +243,7 @@ from testerkit.pytest_plugin.pytest_internals import (
     load_conftests,
     merge_suspended_finalizers,
     override_fixture,
+    restore_suspended_finalizers,
     skip_marks_apply,
 )
 from testerkit.pytest_plugin.reservation import (
@@ -264,7 +265,11 @@ from testerkit.pytest_plugin.sequence_cleanup import (
     with_support,
 )
 from testerkit.pytest_plugin.step_code import code_layers, entries_from_marks, marks_of
-from testerkit.pytest_plugin.stop_signals import STOP_SIGNALS_KEY, StopSignals
+from testerkit.pytest_plugin.stop_signals import (
+    STOP_SIGNALS_KEY,
+    STOP_SIGNALS_PLUGIN,
+    StopSignals,
+)
 from testerkit.pytest_plugin.sweeps import (
     parametrize_call_rows,
     parametrize_calls_for_entry,
@@ -326,6 +331,7 @@ def _disconnect_targets(session: pytest.Session) -> dict[str, Callable[[], None]
     targets: dict[str, Callable[[], None]] = {}
     pool = config.stash.get(RUN_POOL_KEY, None)
     if pool is not None:
+        pool.refuse_connections()
         for role in list(pool.active):
             targets[f"instrument {role}"] = functools.partial(pool.disconnect, role)
     for key, name in ((UNIT_DRIVER_KEY, "unit"), (FIXTURE_DRIVER_KEY, "fixture")):
@@ -962,6 +968,7 @@ def _connect_unit(config: pytest.Config) -> ReportedIdentity:
     if driver is None:
         return ReportedIdentity()
     config.stash[UNIT_DRIVER_KEY] = driver
+    _hold_if_ending(config, UNIT_DRIVER_KEY)
     reported = read_reported_identity(driver)
     check_reported_part(
         reported,
@@ -986,8 +993,20 @@ def _disconnect_driver(config: pytest.Config, key: pytest.StashKey[Any]) -> None
     """Disconnect the driver held under *key*, once."""
     driver = config.stash.get(key, None)
     if driver is not None:
-        del config.stash[key]
+        try:
+            del config.stash[key]
+        except KeyError:  # another thread (Ctrl-\\) took it first
+            return
         disconnect_unit_driver(driver)
+
+
+def _hold_if_ending(config: pytest.Config, key: pytest.StashKey[Any]) -> None:
+    """A driver connected while Ctrl-\\ ends the run is disconnected at once and the main thread
+    waits for the process to end, so nothing connects after the end began."""
+    signals = config.pluginmanager.get_plugin(STOP_SIGNALS_PLUGIN)
+    if signals is not None and signals.skipping:
+        _disconnect_driver(config, key)
+        threading.Event().wait()
 
 
 def _resolve_fixture_serial(config: pytest.Config, required: RequirementInForce | None) -> None:
@@ -1009,6 +1028,7 @@ def _resolve_fixture_serial(config: pytest.Config, required: RequirementInForce 
         driver = connect_fixture_driver(fixture, mocked=mocks_active(config))
         if driver is not None:
             config.stash[FIXTURE_DRIVER_KEY] = driver
+            _hold_if_ending(config, FIXTURE_DRIVER_KEY)
             reported = read_fixture_reported_serial(fixture, driver)
     serial = resolve_fixture_serial(
         given=given,
@@ -1968,6 +1988,11 @@ def pytest_sessionfinish(session, exitstatus):  # noqa: ARG001
     the ContextVar to the OUTER run on teardown, so finalizing the current logger here would
     seal the outer run prematurely (mid-suite).
     """
+    if hasattr(session.config, "workerinput") and exitstatus == pytest.ExitCode.INTERRUPTED:
+        # xdist ends a worker 10 s after the controller stops, whatever it is doing: the run
+        # closes now (before the fixtures come down) so it is recorded however long they take.
+        _close_session(session)
+        return (yield)
     try:
         return (yield)
     finally:
@@ -1985,7 +2010,7 @@ def _close_session(session: pytest.Session) -> None:
         _end_session(session)
     finally:
         if signals is not None:
-            signals.release()
+            signals.closed()  # its handlers stay until pytest unconfigures: a late press is no stop
 
 
 def _end_session(session: pytest.Session) -> None:
@@ -2280,6 +2305,19 @@ def pytest_runtest_setup(item):
         if hasattr(inst, "reset_mock_state"):
             inst.reset_mock_state()
     return (yield)
+
+
+@pytest.hookimpl(wrapper=True, trylast=True)
+def pytest_runtest_protocol(item, nextitem):  # noqa: ARG001
+    """A stop in a rerun (pytest-rerunfailures) puts back the teardowns it set aside, so the
+    session, module and class fixtures come down. A sequence does the same in its own plugin."""
+    if item.config.pluginmanager.get_plugin(CLEANUP_PLUGIN) is not None:
+        return (yield)
+    try:
+        return (yield)
+    except (KeyboardInterrupt, pytest.exit.Exception):
+        restore_suspended_finalizers(item)
+        raise
 
 
 @pytest.hookimpl(wrapper=True, tryfirst=True)

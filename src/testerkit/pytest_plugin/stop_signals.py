@@ -91,6 +91,7 @@ STATUS_FILE_ENV = "_TESTERKIT_STATUS_FILE"
 
 # The session's stop-signal handlers, given back when the session closes.
 STOP_SIGNALS_KEY: pytest.StashKey[StopSignals] = pytest.StashKey()
+STOP_SIGNALS_PLUGIN = "testerkit-stop-signals"
 
 # What the first Ctrl-C or SIGTERM does in each phase: raise, defer or report (see the module
 # docstring). A phase not named here reports.
@@ -179,6 +180,7 @@ class StopSignals:
         self._raised = False  # the running test was interrupted (once per test)
         self._taken = False  # pytest has the stop (KeyboardInterrupt reached its hook)
         self._skipping = False
+        self._closed = False  # the run is recorded and closed; only the process is left to end
         self._released = False
         self._status_file = os.environ.get(STATUS_FILE_ENV) if worker else None
         self.gate: StopGate | None = None  # a sequence with cleanup steps decides, while active
@@ -215,6 +217,27 @@ class StopSignals:
         raise in it again; the run stops once that test has ended."""
         self._raised = True
 
+    @property
+    def skipping(self) -> bool:
+        """Ctrl-\\ is ending the run: nothing starts or connects any more."""
+        return self._skipping
+
+    def closed(self) -> None:
+        """The run is recorded and closed. The handlers stay until pytest unconfigures: a press
+        in the last moments is no stop (nothing is left to stop), so the process ends with the
+        stopped run's own exit code, without a traceback, and Ctrl-\\ ends it now."""
+        self._closed = True
+
+    def pytest_unconfigure(self) -> None:
+        if not self._released:
+            self.release()
+
+    def _hold_if_ending(self) -> None:
+        """Ctrl-\\ is ending the run on its acting thread, which ends the process: the main
+        thread starts nothing meanwhile."""
+        if self._skipping and self._alive():
+            threading.Event().wait()
+
     def _publish(self, doing: str) -> None:
         try:
             temp = f"{self._status_file}.tmp"
@@ -247,6 +270,7 @@ class StopSignals:
 
     @pytest.hookimpl(wrapper=True, tryfirst=True)
     def pytest_runtest_protocol(self, item: pytest.Item, nextitem: pytest.Item | None) -> Any:
+        self._hold_if_ending()
         self._stop_if_asked()  # no next test starts after a stop
         self._raised = False  # each test can be interrupted once
         self._item = item.nodeid
@@ -257,6 +281,8 @@ class StopSignals:
 
     @pytest.hookimpl(wrapper=True, tryfirst=True)
     def pytest_runtest_setup(self, item: pytest.Item) -> Any:
+        self._hold_if_ending()
+        self._stop_if_asked()  # no attempt starts after a stop, a retry's included
         self.enter("setup", f"setup of {item.nodeid}")
         return (yield)
 
@@ -271,6 +297,8 @@ class StopSignals:
     def pytest_runtest_teardown(self, item: pytest.Item, nextitem: pytest.Item | None) -> Any:
         self.enter("teardown", f"teardown of {item.nodeid}")
         result = yield
+        # Whatever waits now (a retry's delay) is between two units of work: a press raises there.
+        self.enter("between", f"between two tests (after {item.nodeid})")
         self._stop_if_asked()  # a stop that came meanwhile ends the run now the teardown is over
         return result
 
@@ -324,6 +352,8 @@ class StopSignals:
         """The SIGINT and SIGTERM handler."""
         if self._released or os.getpid() != self._pid:
             raise KeyboardInterrupt
+        if self._closed:
+            return
         action = self._decide()
         self._stopped = True
         if action == "raise":
@@ -377,7 +407,7 @@ class StopSignals:
             if _is_default(previous, signum):
                 self._previous[signum] = signal.SIG_DFL if _is_stale(previous) else previous
                 signal.signal(signum, handler)
-        self._session.config.pluginmanager.register(self, "testerkit-stop-signals")
+        self._session.config.pluginmanager.register(self, STOP_SIGNALS_PLUGIN)
 
     def _start_actor(self) -> None:
         if self._wire is None:
@@ -471,6 +501,11 @@ class StopSignals:
         """
         if os.getpid() != self._pid or self._skipping:
             return
+        if self._closed:  # the run is recorded: end the process with its own exit code
+            flush = threading.Thread(target=_flush_standard_streams, daemon=True)
+            flush.start()
+            flush.join(0.3)  # a reader that does not read must not hold the end
+            os._exit(int(self._session.exitstatus))
         self._skipping = True
         timer = threading.Timer(self._grace, os._exit, args=(2,))
         timer.daemon = True
@@ -617,6 +652,14 @@ def _is_default(previous: Any, signum: int) -> bool:
     if signum == SIGQUIT and previous == signal.SIG_IGN:
         return True
     return _is_stale(previous)
+
+
+def _flush_standard_streams() -> None:
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.flush()
+        except Exception:  # noqa: BLE001, S110 - the process ends either way
+            pass
 
 
 def _quietly(fn: Callable[[], None]) -> None:
