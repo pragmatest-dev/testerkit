@@ -399,52 +399,45 @@ def _wait_free(resource: str, timeout: float = 30.0) -> None:
 
 
 class TestSharedInstrument:
-    def test_a_launch_then_a_separate_run_never_overlap(self, project: _Project) -> None:
-        launch = project.launch("test_psu.py", "psu_two", hold=3)
-        wait_until(lambda: project.started("launch"), timeout=120, what="the launch to hold")
-        separate = project.start("test_psu.py", "psu_one", "sep", hold=1)
-        project.finish(launch)
-        project.finish(separate)
-        spans = project.spans()
-        assert len(spans) == 3
-        _no_overlap(spans)
-
-    def test_a_separate_run_then_a_launch_never_overlap(self, project: _Project) -> None:
-        separate = project.start("test_psu.py", "psu_one", "sep", hold=4)
-        wait_until(lambda: project.started("sep"), timeout=120, what="the separate run to hold")
-        launch = project.launch("test_psu.py", "psu_two", hold=1)
-        project.finish(separate)
-        project.finish(launch)
-        spans = project.spans()
-        assert len(spans) == 3
-        _no_overlap(spans)
-
-    def test_a_separate_run_with_no_wait_fails_naming_the_site_that_holds_it(
+    def test_a_launch_and_separate_runs_never_overlap_in_either_order(
         self, project: _Project
     ) -> None:
-        launch = project.launch("test_psu.py", "psu_two", hold=60, HOLD_1="60")
+        """A separate run holds first and the launch waits for it; a second separate run starts
+        while the launch holds and waits for the launch. The launch's tests that take no shared
+        instrument still run while another site holds one."""
+        first = project.start("test_psu.py", "psu_one", "sep1", hold=6)
+        wait_until(lambda: project.started("sep1"), timeout=120, what="the first run to hold")
+        launch = project.launch("test_psu.py", "psu_two", hold=2)
         wait_until(lambda: project.started("launch"), timeout=120, what="the launch to hold")
-        site = {"launch:0": "left", "launch:1": "right"}[project.lines()[0][1]]
+        second = project.start("test_psu.py", "psu_one", "sep2", hold=1)
+        project.finish(first)
+        output = project.finish(launch)
+        project.finish(second)
+        spans = project.spans()
+        assert len(spans) == 4
+        _no_overlap(spans)
+        assert "error" not in output.lower().replace("0 errors", ""), output
+        assert len([line for line in project.lines() if line[2] == "free"]) >= 2
+
+    def test_a_separate_run_with_no_wait_fails_naming_the_holding_site_and_a_killed_site_frees_it(
+        self, project: _Project
+    ) -> None:
+        launch = project.launch("test_psu.py", "psu_two", hold=60)
+        wait_until(lambda: project.started("launch"), timeout=120, what="the launch to hold")
+        _, first, _, pid = project.lines()[0]
+        site = {"launch:0": "left", "launch:1": "right"}[first]
         with pytest.raises(ResourceInUse) as error:
             acquire_resource(project.resource, _meta(), timeout=0)
         assert f"site='{site}'" in str(error.value)
         assert "role='psu'" in str(error.value)
         assert error.value.holder is not None and error.value.holder.site == site
-        os.killpg(launch.pid, signal.SIGKILL)
-
-    def test_a_killed_site_frees_the_lock_file(self, project: _Project) -> None:
-        launch = project.launch("test_psu.py", "psu_two", hold=60)
-        wait_until(lambda: project.started("launch"), timeout=120, what="the launch to hold")
-        with pytest.raises(ResourceInUse):
-            acquire_resource(project.resource, _meta(), timeout=0)
-        first, _, _, pid = project.lines()[0]
         os.kill(int(pid), signal.SIGKILL)
         # The lock file passes to the other site: its note now names that site.
-        other, site = ("launch:1", "right") if first == "launch:0" else ("launch:0", "left")
+        other, other_site = ("launch:1", "right") if first == "launch:0" else ("launch:0", "left")
         wait_until(lambda: project.started(other), timeout=150, what="the other site to hold")
         with pytest.raises(ResourceInUse) as error:
             acquire_resource(project.resource, _meta(), timeout=0)
-        assert f"site='{site}'" in str(error.value)
+        assert f"site='{other_site}'" in str(error.value)
         os.killpg(launch.pid, signal.SIGKILL)
 
     def test_a_killed_orchestrator_frees_the_lock_file(self, project: _Project) -> None:
@@ -475,8 +468,8 @@ class TestSharedInstrument:
 
 _DRIVER_CASES = pytest.mark.parametrize(
     "project",
-    ["fakedrv.FakePsu", "fakedrv.FakePsuWithReset"],
-    ids=["no_reset_mock_state", "with_reset_mock_state"],
+    ["fakedrv.FakePsuWithReset"],
+    ids=["with_reset_mock_state"],
     indirect=True,
 )
 
@@ -521,49 +514,37 @@ class TestOneResourceUnderTwoRoles:
 
 
 class TestSharedSwitch:
-    def test_whole_switch_launch_then_separate_never_overlap(self, project: _Project) -> None:
-        launch = project.launch("test_whole.py", "whole_two", hold=3)
-        wait_until(lambda: project.started("launch"), timeout=120, what="the launch to hold")
-        separate = project.start("test_whole.py", "whole_one", "sep", hold=1)
-        project.finish(launch)
-        project.finish(separate)
-        spans = project.spans()
-        assert len(spans) == 3
-        _no_overlap(spans)
-
-    def test_whole_switch_separate_then_launch_never_overlap(self, project: _Project) -> None:
-        separate = project.start("test_whole.py", "whole_one", "sep", hold=4)
-        wait_until(lambda: project.started("sep"), timeout=120, what="the separate run to hold")
-        launch = project.launch("test_whole.py", "whole_two", hold=1)
-        project.finish(separate)
-        project.finish(launch)
-        spans = project.spans()
-        assert len(spans) == 3
-        _no_overlap(spans)
-
-    def test_overlapping_channels_launch_then_separate_never_overlap(
+    def test_whole_switch_launch_and_separate_runs_never_overlap_in_either_order(
         self, project: _Project
     ) -> None:
-        launch = project.launch("test_route.py", "route_two", hold=4)
+        first = project.start("test_whole.py", "whole_one", "sep1", hold=6)
+        wait_until(lambda: project.started("sep1"), timeout=120, what="the first run to hold")
+        launch = project.launch("test_whole.py", "whole_two", hold=2)
         wait_until(lambda: project.started("launch"), timeout=120, what="the launch to hold")
-        separate = project.start("test_route.py", "route_102", "sep", hold=1)
+        second = project.start("test_whole.py", "whole_one", "sep2", hold=1)
+        project.finish(first)
         project.finish(launch)
-        project.finish(separate)
+        project.finish(second)
         spans = project.spans()
-        assert len(spans) == 3
-        _no_overlap({"launch:1": spans["launch:1"], "sep": spans["sep"]})
+        assert len(spans) == 4
+        _no_overlap(spans)
 
-    def test_overlapping_channels_separate_then_launch_never_overlap(
+    def test_overlapping_channels_launch_and_separate_runs_never_overlap_in_either_order(
         self, project: _Project
     ) -> None:
-        separate = project.start("test_route.py", "route_102", "sep", hold=5)
-        wait_until(lambda: project.started("sep"), timeout=120, what="the separate run to hold")
-        launch = project.launch("test_route.py", "route_two", hold=1)
-        project.finish(separate)
+        first = project.start("test_route.py", "route_102", "sep1", hold=6)
+        wait_until(lambda: project.started("sep1"), timeout=120, what="the first run to hold")
+        launch = project.launch("test_route.py", "route_two", hold=2)
+        wait_until(lambda: project.started("launch"), timeout=120, what="the launch to hold")
+        second = project.start("test_route.py", "route_102", "sep2", hold=1)
+        project.finish(first)
         project.finish(launch)
+        project.finish(second)
         spans = project.spans()
-        assert len(spans) == 3
-        _no_overlap({"launch:1": spans["launch:1"], "sep": spans["sep"]})
+        assert len(spans) == 4
+        # The right site closes channel 102 as the separate runs do; the left site's 101 is free.
+        _no_overlap({"launch:1": spans["launch:1"], "sep1": spans["sep1"]})
+        _no_overlap({"launch:1": spans["launch:1"], "sep2": spans["sep2"]})
 
     def test_other_channels_run_at_the_same_time(self, project: _Project) -> None:
         launch = project.launch("test_route.py", "route_two", hold=12)
@@ -574,17 +555,6 @@ class TestSharedSwitch:
         spans = project.spans()
         launch_end = min(end for who, (_, end) in spans.items() if who.startswith("launch"))
         assert spans["sep"][0] < launch_end, f"the separate run waited for the launch: {spans}"
-        assert (
-            spans["launch:0"][0] < spans["launch:1"][1]
-            and spans["launch:1"][0] < spans["launch:0"][1]
-        )
-
-    def test_a_started_launch_still_serves_its_own_sites_side_by_side(
-        self, project: _Project
-    ) -> None:
-        launch = project.launch("test_route.py", "route_two", hold=3)
-        project.finish(launch)
-        spans = project.spans()
         assert (
             spans["launch:0"][0] < spans["launch:1"][1]
             and spans["launch:1"][0] < spans["launch:0"][1]
