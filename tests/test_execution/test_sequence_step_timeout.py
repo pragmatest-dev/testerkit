@@ -84,6 +84,14 @@ TESTS = textwrap.dedent(
                 pass
             context.observe("seen", 1)
 
+    def test_stop_then_hangs(context):
+        os.kill(os.getpid(), signal.SIGINT)
+        time.sleep(4)
+
+    def test_sigterm_then_hangs(context):
+        os.kill(os.getpid(), signal.SIGTERM)
+        time.sleep(4)
+
     def test_interrupted(context):
         raise KeyboardInterrupt
     """
@@ -352,3 +360,27 @@ def test_a_timeout_inside_the_recording_leaves_the_next_steps_whole(
     assert "INTERNALERROR" not in result.stdout.str()
     assert outcomes(rows) == {**{f"spin{i}": "errored" for i in range(6)}, "after": "passed"}
     assert all("ran past its limit" in (r.message or "") for r in rows if r.step_name != "after")
+
+
+@pytest.mark.parametrize("test", ["test_stop_then_hangs", "test_sigterm_then_hangs"])
+def test_a_stop_during_cleanup_leaves_the_cleanup_steps_limit_in_force(
+    pytester: pytest.Pytester, test: str
+) -> None:
+    """The stop only notes itself while cleanup runs, so it interrupts nothing: the step that
+    hangs still ends at its own limit."""
+    write_project(
+        pytester,
+        f"""{DEFAULTS}
+steps:
+  - {{name: a, test: "tests/test_rail.py::test_ok"}}
+cleanup:
+  - {{name: power_off, test: "tests/test_rail.py::{test}", timeout_seconds: 1}}
+""",
+        test_src=TESTS,
+    )
+    (pytester.path / "conftest.py").write_text(CONFTEST)
+    _, _, rows = run(pytester, want=2)
+    assert outcomes(rows)["power_off"] == "errored"
+    assert "ran past its limit" in (
+        [r for r in rows if r.step_path == "power_off"][0].message or ""
+    )

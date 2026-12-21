@@ -240,7 +240,6 @@ from testerkit.pytest_plugin.pytest_internals import (
     fixture_is_defined,
     fixture_requesters,
     fixture_wanted,
-    is_strict_xpass,
     load_conftests,
     merge_suspended_finalizers,
     override_fixture,
@@ -2803,7 +2802,7 @@ def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
         try:
             outcome_obj = yield
             with _resumed_loop_vector():
-                _stamp_step_from_call_outcome(logger_inst, outcome_obj, item)
+                _stamp_step_from_call_outcome(logger_inst, outcome_obj)
             _warn_if_action_judged(item, logger_inst)
             if outcome_obj.excinfo is None:
                 _audit_traceability(item, logger_inst)
@@ -2917,7 +2916,7 @@ def _warn_if_action_judged(item: pytest.Item, logger_inst: Any) -> None:
         warn_action_once(item.config, key, action_judges_text(key, takes_verify=False))
 
 
-def _stamp_step_from_call_outcome(logger_inst: Any, outcome_obj: Any, item: pytest.Item) -> None:
+def _stamp_step_from_call_outcome(logger_inst: Any, outcome_obj: Any) -> None:
     """Translate the pluggy outcome of pytest's call phase into ``step.outcome``.
 
     Called from inside the ``pytest_runtest_call`` wrapper while the
@@ -2952,10 +2951,6 @@ def _stamp_step_from_call_outcome(logger_inst: Any, outcome_obj: Any, item: pyte
     excinfo = outcome_obj.excinfo
     if excinfo is None:
         new_outcome = Outcome.PASSED if str(step.id) in _STEP_JUDGMENT_INTENT else Outcome.DONE
-        if is_strict_xpass(item):
-            # An expected failure that passed, where pytest says it must not: a failure.
-            new_outcome = Outcome.FAILED
-            _keep_message(step, "[XPASS(strict)] the step was marked to fail and passed")
     else:
         exc_type = excinfo[0]
         if issubclass(exc_type, pytest.skip.Exception):
@@ -4741,6 +4736,9 @@ class _SequenceStepGate:
         # The steps whose last attempt had an error in a fixture (setup or teardown): such a step
         # also errored, whatever outcome it recorded.
         self._phase_errors: set[str] = set()
+        # The steps whose call phase was reported failed: if the step recorded no failure, it
+        # was pytest that failed it (a strict ``xfail`` that passed).
+        self._call_failed: set[str] = set()
         # What each recorded step did, by identity: (failed, errored), as the stop decision took it.
         self._facts: dict[int, tuple[bool, bool]] = {}
         # The recorded steps of those: still ERRORED or FAILED as recorded, but a call that ran
@@ -4884,8 +4882,12 @@ class _SequenceStepGate:
             errored = any(
                 self._facts.get(id(s), (False, s.outcome == Outcome.ERRORED))[1] for s in finals
             )
+            # A call that sits in ``setup:`` and errored skips what follows, whatever its
+            # ``on_error`` says (the setup rule), so it does not stop the run.
+            levels = levels_of(item)
+            call_in_setup = position < len(levels) and levels[position].section == "setup"
             for fact, held, stops in (
-                ("errored", errored, group.stops_on_error),
+                ("errored", errored and not call_in_setup, group.stops_on_error),
                 ("failed", failed, group.stops_on_fail),
             ):
                 if held and stops:
@@ -4897,11 +4899,21 @@ class _SequenceStepGate:
             self._phase_errors.discard(report.nodeid)  # a new attempt
         if report.failed and report.when in ("setup", "teardown"):
             self._phase_errors.add(report.nodeid)
-        if report.when == "call":
-            if report.skipped and hasattr(report, "wasxfail"):
-                self._xfailed.add(report.nodeid)
+        # What pytest itself calls an expected failure (a skipped report that carries
+        # ``wasxfail``), in any phase: a fixture that raises counts as well. A mismatching
+        # ``raises=`` and a strict xpass are failed reports, so they stay failures here.
+        expected = report.skipped and hasattr(report, "wasxfail")
+        if report.when == "setup":
+            self._xfailed.discard(report.nodeid)  # a new attempt
+        if expected:
+            self._xfailed.add(report.nodeid)
+        elif report.when == "call":
+            self._xfailed.discard(report.nodeid)
+            # A call that raised nothing and still failed: a strict xpass.
+            if report.failed:
+                self._call_failed.add(report.nodeid)
             else:
-                self._xfailed.discard(report.nodeid)
+                self._call_failed.discard(report.nodeid)
 
     @pytest.hookimpl(hookwrapper=True)
     def pytest_runtest_protocol(
@@ -4915,6 +4927,14 @@ class _SequenceStepGate:
         run_scope = get_current_run_scope()
         step = _find_step_for_item(run_scope, item) if run_scope is not None else None
         # What the step came to once its retries ran out: a verdict that missed, or no verdict.
+        if (
+            step is not None
+            and item.nodeid in self._call_failed
+            and step.outcome in (Outcome.PASSED, Outcome.DONE)
+        ):
+            # pytest failed a step that ran clean (a strict xfail that passed): it is a failure.
+            _keep_message(step, "step marked to fail (xfail, strict) passed")
+            _escalate_step_and_run(run_scope, step, Outcome.FAILED)
         failure = _FAILURE_OF.get(step.outcome) if step is not None else None
         if step is not None and failure is not None:
             # A step that failed and also errored (or the other way round) did both.
@@ -4922,13 +4942,16 @@ class _SequenceStepGate:
                 failure == "failed" or _also_failed(step),
                 failure == "errored" or item.nodeid in self._phase_errors,
             )
-        if failure is not None and self.cleanup is not None:
+        if failure is not None and self.cleanup is not None and item.nodeid not in self._xfailed:
             self.cleanup.note_failure(item, failure)
         if _CONFIG_SKIP in item.stash:
             self._config_skipped.add((_step_key(item), item.stash[_STEP_INSTANCE]))
         # A setup step that failed or errored skips what follows it (the setup rule), whatever
         # its ``on_fail`` / ``on_error``; an expected failure is not one.
-        in_setup = any(level.section == "setup" for level in levels_of(item))
+        # Only the innermost level decides: a step in a called sequence's ``steps:`` is not a
+        # setup step because the call sits in ``setup:`` (its own ``on_error`` still applies).
+        levels = levels_of(item)
+        in_setup = bool(levels) and levels[-1].section == "setup"
         if (
             failure is not None
             and not leaving

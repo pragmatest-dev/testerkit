@@ -6,6 +6,7 @@ Unit tests of the clock itself; the sequence runs that use it are in
 
 from __future__ import annotations
 
+import ctypes
 import os
 import signal
 import threading
@@ -13,6 +14,7 @@ import time
 
 import pytest
 
+from testerkit.execution import step_timeout as clocks
 from testerkit.execution.step_timeout import (
     StepTimeout,
     paused_step_timeout,
@@ -345,7 +347,7 @@ class _Psu:
         "a timeout in a call to a served instrument leaves its reply owed on the connection; "
         "fixed at its root on `served-lock-files`. Unmark after that merge."
     ),
-    strict=False,
+    strict=True,
 )
 def test_a_timeout_in_a_served_call_does_not_leave_the_next_call_a_stale_reply() -> None:
     server = InstrumentServer({"psu": _Psu()})
@@ -362,3 +364,121 @@ def test_a_timeout_in_a_served_call_does_not_leave_the_next_call_a_stale_reply()
         stop_step_timeout()
         proxy.disconnect()
         server.stop()
+
+
+def test_a_stop_is_never_replaced_by_the_timeout_on_the_thread_path_either(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Without ``setitimer`` (Windows) the clock is a timer thread; a Ctrl-C still wins."""
+    monkeypatch.delattr(signal, "setitimer")
+    before = signal.signal(signal.SIGINT, signal.default_int_handler)
+    try:
+        with pytest.raises(KeyboardInterrupt), step_timeout(0.3, "a"):
+            try:
+                os.kill(os.getpid(), signal.SIGINT)
+                time.sleep(5)
+            finally:
+                time.sleep(0.8)
+        assert signal.getsignal(signal.SIGINT) is signal.default_int_handler
+    finally:
+        signal.signal(signal.SIGINT, before)
+
+
+@posix_main
+@pytest.mark.parametrize("signum", [signal.SIGINT, signal.SIGTERM])
+def test_a_stop_that_does_not_interrupt_leaves_the_limit_in_force(signum: int) -> None:
+    """A handler that only notes the stop (a cleanup step runs) does not end the clock."""
+    noted: list[int] = []
+    before = signal.signal(signum, lambda num, _frame: noted.append(num))
+    try:
+        with pytest.raises(StepTimeout), step_timeout(0.3, "a"):
+            os.kill(os.getpid(), signum)
+            time.sleep(5)
+        assert noted == [signum]
+    finally:
+        signal.signal(signum, before)
+
+
+@posix_main
+def test_a_stop_that_interrupts_ends_the_clock_even_when_the_handler_raises_something_else() -> (
+    None
+):
+    class Stop(BaseException):
+        pass
+
+    def handler(_num: int, _frame: object) -> None:
+        raise Stop
+
+    before = signal.signal(signal.SIGTERM, handler)
+    try:
+        with pytest.raises(Stop), step_timeout(0.2, "a"):
+            try:
+                os.kill(os.getpid(), signal.SIGTERM)
+                time.sleep(5)
+            finally:
+                time.sleep(0.6)
+    finally:
+        signal.signal(signal.SIGTERM, before)
+
+
+@posix_main
+def test_a_fired_clock_is_not_armed_again_by_a_late_restart_or_resume() -> None:
+    """A firing that lands while the clock is armed again leaves nothing armed behind."""
+    with pytest.raises(StepTimeout), step_timeout(0.1, "a"):
+        try:
+            time.sleep(5)
+        except StepTimeout:
+            clock = clocks._current  # the running clock
+            assert clock is not None
+            clock._spent = True
+            clock._arm(0.05)
+            time.sleep(0.3)  # not interrupted again
+
+
+def test_a_fired_thread_clock_is_not_armed_again() -> None:
+    result: list[object] = []
+
+    def run() -> None:
+        with pytest.raises(StepTimeout), step_timeout(0.05, "a"):
+            try:
+                time.sleep(1)
+            except StepTimeout:
+                clock = clocks._current
+                assert clock is not None
+                before = clock._timer
+                clock._arm(0.05)
+                result.append(clock._timer is before)
+                time.sleep(0.3)
+
+    worker = threading.Thread(target=run)
+    worker.start()
+    worker.join()
+    assert result == [True]  # no new timer was started
+
+
+def test_taking_back_the_exception_works_with_argtypes_set_on_the_shared_function() -> None:
+    function = ctypes.pythonapi.PyThreadState_SetAsyncExc
+    saved = function.argtypes
+    function.argtypes = [ctypes.c_ulong, ctypes.py_object]
+    problems: list[str] = []
+
+    def run() -> None:
+        for _ in range(100):
+            try:
+                try:
+                    with step_timeout(0.003, "a"):
+                        _spin(0.003)
+                finally:
+                    stop_step_timeout()
+            except StepTimeout:
+                pass
+            except BaseException as exc:  # a SystemError, say
+                problems.append(repr(exc))
+
+    try:
+        worker = threading.Thread(target=run)
+        worker.start()
+        worker.join()
+    finally:
+        function.argtypes = saved
+    assert problems == []

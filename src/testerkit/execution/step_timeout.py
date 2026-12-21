@@ -13,8 +13,10 @@ timeout and carries on runs until it ends and is still ERRORED with the timeout 
 sweep value restarts the clock; a prompt pauses it and resumes it with the time it had left, but
 neither arms it again once it has fired for the value being run.
 
-A Stop or Ctrl-C (SIGINT, SIGTERM) switches the clock off the moment it arrives, so a ``finally:``
-that outlasts the limit while the Stop unwinds is never turned into a timeout.
+A Stop or Ctrl-C (SIGINT, SIGTERM) that interrupts the step switches the clock off the moment it
+arrives, so a ``finally:`` that outlasts the limit while the Stop unwinds is never turned into a
+timeout, on every platform. A stop that only notes itself (a cleanup step is running, so nothing is
+interrupted) leaves the limit in force.
 
 Limits: a call stuck in code that never returns to Python (a vendor library) is stopped only
 when it returns; a step that sets its own SIGALRM timer replaces this one.
@@ -64,21 +66,23 @@ class _Clock:
         self.active = False
         self._deadline = 0.0
         self._thread = threading.current_thread()
-        self._use_signal = hasattr(signal, "setitimer") and (
-            self._thread is threading.main_thread()
-        )
+        self._main = self._thread is threading.main_thread()
+        self._use_signal = hasattr(signal, "setitimer") and self._main
         self._timer: threading.Timer | None = None
         # Only the timer thread and the stopping thread use it; the signal handler never does.
         self._lock = threading.Lock()
         self._saved: tuple[object, tuple[float, float], float] | None = None
         # The Stop handlers (SIGINT, SIGTERM) in place before the clock wrapped them.
         self._stop_handlers: dict[int, tuple[Any, Any]] = {}
-        # The exception the thread clock raises: the same one, with the message built in.
+        # The exception the thread clock raises: the same one, with the message built in. Its
+        # creation is its landing: from then on there is nothing left to take back.
         self._exception: type[StepTimeout] = type(
-            "StepTimeout",
-            (StepTimeout,),
-            {"__init__": lambda this, *args: StepTimeout.__init__(this, self.message)},
+            "StepTimeout", (StepTimeout,), {"__init__": lambda this, *_args: self._landed(this)}
         )
+
+    def _landed(self, exc: StepTimeout) -> None:
+        self._posted = False
+        StepTimeout.__init__(exc, self.message)
 
     # --- arming ---
 
@@ -86,24 +90,38 @@ class _Clock:
         if self._use_signal:
             previous = signal.signal(signal.SIGALRM, self._on_signal)
             self._saved = (previous, signal.getitimer(signal.ITIMER_REAL), time.monotonic())
+        if self._main:
             self._wrap_stop_signals()
         self.active = True
         self._arm(self.limit)
 
     def _wrap_stop_signals(self) -> None:
-        """A Stop or Ctrl-C ends the clock first, then goes on to whoever handled it."""
+        """A Stop or Ctrl-C goes to whoever handled it; the clock ends only if that interrupts."""
         for signum in (signal.SIGINT, signal.SIGTERM):
             handler = signal.getsignal(signum)
             if not callable(handler):
                 continue
 
             def stopping(num: int, frame: Any, handler: Any = handler) -> None:
-                self.active = False
-                signal.setitimer(signal.ITIMER_REAL, 0)
-                handler(num, frame)
+                try:
+                    handler(num, frame)
+                except BaseException:
+                    # The step is being interrupted (a Ctrl-C, a Stop): a ``finally:`` that
+                    # outlasts the limit must not turn it into a timeout. A handler that only
+                    # notes the stop (cleanup is running) interrupts nothing: the limit stays.
+                    self._end_for_stop()
+                    raise
 
             signal.signal(signum, stopping)
             self._stop_handlers[signum] = (handler, stopping)
+
+    def _end_for_stop(self) -> None:
+        """No lock here: this runs in a signal handler, on the thread that may hold it."""
+        self.active = False
+        if self._use_signal:
+            signal.setitimer(signal.ITIMER_REAL, 0)
+        elif self._timer is not None:
+            self._timer.cancel()
 
     def _restore_stop_signals(self) -> None:
         for signum, (handler, stopping) in self._stop_handlers.items():
@@ -112,17 +130,28 @@ class _Clock:
                 signal.signal(signum, handler)
         self._stop_handlers = {}
 
-    def _arm(self, seconds: float) -> None:
-        self._deadline = time.monotonic() + seconds
+    def _arm(self, seconds: float, *, fresh: bool = False) -> None:
+        """Arm the clock for *seconds*: never again once it fired for the value being run, unless
+        *fresh* (a new value) says it is a new one."""
         if self._use_signal:
+            if fresh:
+                self._spent = False
+            elif self._spent:
+                return
+            self._deadline = time.monotonic() + seconds
             signal.setitimer(signal.ITIMER_REAL, seconds)
         else:
-            self._start_timer(seconds)
+            self._start_timer(seconds, fresh)
 
-    def _start_timer(self, seconds: float) -> None:
+    def _start_timer(self, seconds: float, fresh: bool) -> None:
         with self._lock:
             if not self.active:
                 return
+            if fresh:
+                self._spent = False
+            elif self._spent:
+                return
+            self._deadline = time.monotonic() + seconds
             if self._timer is not None:
                 self._timer.cancel()
             self._timer = threading.Timer(seconds, self._on_timer)
@@ -145,14 +174,13 @@ class _Clock:
 
     def resume(self, left: float) -> None:
         """Carry on with *left* seconds (a prompt ended); never once it has fired."""
-        if self.active and not self._spent:
+        if self.active:
             self._arm(left if left > 0 else self.limit)
 
     def restart(self) -> None:
         """A new sweep value: a full limit again, even if the one before ran out."""
         if self.active:
-            self._spent = False
-            self._arm(self.limit)
+            self._arm(self.limit, fresh=True)
 
     def stop(self) -> None:
         """End the clock and give back what was there before (an alarm, a handler)."""
@@ -162,10 +190,12 @@ class _Clock:
                 # The thread clock posted its exception but the body ended before it landed:
                 # take it back, so it does not surface after the step (``fired`` still ends the
                 # step in the timeout).
-                ctypes.pythonapi.PyThreadState_SetAsyncExc(ctypes.c_ulong(self._thread.ident), None)
+                ctypes.pythonapi.PyThreadState_SetAsyncExc(
+                    ctypes.c_ulong(self._thread.ident), ctypes.py_object()
+                )
                 self._posted = False
         self._disarm()
-        if self._use_signal:
+        if self._main:
             self._restore_stop_signals()
         if self._use_signal and self._saved is not None:
             previous, (remaining, interval), began = self._saved
@@ -185,6 +215,8 @@ class _Clock:
             return
         self.fired = True
         self._spent = True
+        # One shot: nothing a restart armed in the same instant may fire later.
+        signal.setitimer(signal.ITIMER_REAL, 0)
         raise StepTimeout(self.message)
 
     def _on_timer(self) -> None:

@@ -69,6 +69,31 @@ TESTS = textwrap.dedent(
         pytest.exit("the test left")
 
     @pytest.fixture
+    def breaks_on_setup():
+        raise RuntimeError("the supply would not switch on")
+
+    @pytest.mark.xfail(reason="known")
+    def test_xfail_fixture_raises(context, breaks_on_setup):
+        pass
+
+    @pytest.fixture
+    def breaks_on_teardown_known():
+        yield
+        raise RuntimeError("the supply would not switch off")
+
+    @pytest.mark.xfail(reason="known")
+    def test_xfail_teardown_raises(context, breaks_on_teardown_known):
+        pass
+
+    @pytest.mark.xfail(raises=ValueError, reason="known")
+    def test_xfail_other_error(context):
+        raise RuntimeError("not the expected one")
+
+    @pytest.mark.xfail(strict=True, reason="known")
+    def test_xfail_strict_passes(context):
+        pass
+
+    @pytest.fixture
     def breaks_on_teardown():
         yield
         raise RuntimeError("the supply would not switch off")
@@ -421,7 +446,8 @@ def test_a_strict_xpass_is_a_failure(pytester: pytest.Pytester) -> None:
 """,
     )
     _, run_row, rows = run(pytester, want=2)
-    assert outcomes(rows) == {"a": "failed", "b": None}
+    # The run stops on it as a failure; its row keeps what the step recorded when it ended.
+    assert outcomes(rows)["b"] is None
     assert run_row.message == "run stopped after `a` failed (on_fail: stop)"
 
 
@@ -636,3 +662,82 @@ class TestACallThatFailedAndErrored:
         self._write(pytester, child, "on_fail: stop, on_error: continue")
         _, _, rows = run(pytester, want=3)
         assert by_path(rows)["after"] == "passed"
+
+
+def test_a_step_that_errors_in_a_call_in_setup_ends_the_call_by_its_own_on_error(
+    pytester: pytest.Pytester,
+) -> None:
+    """Only the innermost level decides whether a step is a setup step."""
+    write_project(
+        pytester,
+        f"""{DEFAULTS}
+setup:
+  - {{name: kid, sequence: child}}
+steps:
+  - {{name: a, test: "tests/test_rail.py::test_ok"}}
+""",
+        test_src=TESTS,
+    )
+    (pytester.path / "sequences" / "child.yaml").write_text(
+        DEFAULTS
+        + "steps:\n"
+        + '  - {name: x, test: "tests/test_rail.py::test_boom"}\n'
+        + '  - {name: y, test: "tests/test_rail.py::test_ok"}\n'
+    )
+    (pytester.path / "conftest.py").write_text(CONFTEST)
+    _, _, rows = run(pytester, want=3)
+    assert by_path(rows)["kid/x"] == "errored"
+    assert by_path(rows)["kid/y"] is None  # the call ended by x's on_error: stop
+    assert by_path(rows)["a"] == "skipped"  # the caller's main steps are skipped
+
+
+@pytest.mark.parametrize(
+    "test", ["test_xfail_mark", "test_xfail_fixture_raises", "test_xfail_teardown_raises"]
+)
+def test_an_expected_failure_in_setup_skips_nothing(pytester: pytest.Pytester, test: str) -> None:
+    write_project(
+        pytester,
+        f"""{DEFAULTS}
+setup:
+  - {{name: s, test: "tests/test_rail.py::{test}"}}
+steps:
+  - {{name: a, test: "tests/test_rail.py::test_ok"}}
+""",
+        test_src=TESTS,
+    )
+    (pytester.path / "conftest.py").write_text(CONFTEST)
+    _, run_row, rows = run(pytester, want=2)
+    assert by_path(rows)["a"] == "passed"
+    assert "stopped" not in (run_row.message or "")
+
+
+@pytest.mark.parametrize("test", ["test_xfail_fixture_raises", "test_xfail_teardown_raises"])
+def test_an_expected_failure_in_a_fixture_does_not_stop_the_run(
+    pytester: pytest.Pytester, test: str
+) -> None:
+    write(
+        pytester,
+        f"""
+  - {{name: a, test: "tests/test_rail.py::{test}", on_fail: stop, on_error: stop}}
+  - {{name: b, test: "tests/test_rail.py::test_ok"}}
+""",
+    )
+    _, run_row, rows = run(pytester, want=2)
+    assert by_path(rows)["b"] == "passed"
+    assert "stopped" not in (run_row.message or "")
+
+
+@pytest.mark.parametrize("test", ["test_xfail_other_error", "test_xfail_strict_passes"])
+def test_an_xfail_that_pytest_counts_as_a_failure_still_stops(
+    pytester: pytest.Pytester, test: str
+) -> None:
+    """``raises=`` that does not match, and a strict xpass, are failures to pytest and to us."""
+    write(
+        pytester,
+        f"""
+  - {{name: a, test: "tests/test_rail.py::{test}", on_fail: stop, on_error: stop}}
+  - {{name: b, test: "tests/test_rail.py::test_ok"}}
+""",
+    )
+    _, _, rows = run(pytester, want=2)
+    assert by_path(rows)["b"] is None
