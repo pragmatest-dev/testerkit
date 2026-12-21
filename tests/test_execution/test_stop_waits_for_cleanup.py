@@ -35,6 +35,7 @@ from testerkit.data.models import UUT
 from testerkit.execution import site_runner
 from testerkit.execution.site_runner import SiteRunner
 from testerkit.execution.sites import ResolvedSite
+from testerkit.models.data_options import resolve_orphan_timeout
 from tests.test_execution.test_reserve_before_setup import _DRIVERS, Project
 
 HOLD = """
@@ -1884,15 +1885,18 @@ class TestXdistWorkersEndedAfterTenSeconds:
             time.sleep(0.1)
         run.stop(signal.SIGINT, group=True)
         run.finish(timeout=60)
+        # A run the worker did not end is closed as an orphan after the runs daemon's own
+        # timeout; a run still missing or unfinished after that is lost.
         query = RunsQuery()
         try:
-            deadline = time.monotonic() + 20
+            deadline = time.monotonic() + resolve_orphan_timeout()
             while True:
                 runs = query.list_for_session(run.session_id, include_incomplete=True)
-                if len(runs) >= 2 or time.monotonic() > deadline:
+                done = len(runs) == 2 and all(r.outcome is not None for r in runs)
+                if done or time.monotonic() > deadline:
                     break
-                time.sleep(0.3)
+                time.sleep(0.5)
         finally:
             query.close()
-        assert runs, run.text
-        assert {str(r.outcome) for r in runs} == {"terminated"}, run.text
+        assert len(runs) == 2, f"a worker's run was lost: {len(runs)} of 2 recorded\n{run.text}"
+        assert [str(r.outcome) for r in runs] == ["terminated"] * 2, run.text
