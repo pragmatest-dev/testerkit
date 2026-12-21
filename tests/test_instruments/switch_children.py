@@ -10,12 +10,11 @@ moves ``TESTERKIT_HOME``.
 
 from __future__ import annotations
 
+import contextvars
 import json
-import multiprocessing
 import os
 import time
 from dataclasses import dataclass, field
-from multiprocessing.process import BaseProcess
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -159,11 +158,88 @@ def route_child(spec: ChildSpec) -> None:
         Path(spec.ready_path).write_text("failed", encoding="utf-8")
 
 
-def start(spec: ChildSpec) -> BaseProcess:
-    """Start one spawned child running :func:`route_child`."""
-    proc = multiprocessing.get_context("spawn").Process(target=route_child, args=(spec,))
-    proc.start()
-    return proc
+def _work(pipe: Any) -> None:
+    """A worker: runs one spec at a time with this job's lock directory, until told to stop."""
+    while (job := pipe.recv()) is not None:
+        home, spec = job
+        if home is None:
+            os.environ.pop("TESTERKIT_HOME", None)
+        else:
+            os.environ["TESTERKIT_HOME"] = home
+        try:
+            contextvars.copy_context().run(route_child, spec)  # a step pushed stays in the job
+            pipe.send("ok")
+        except BaseException as exc:
+            pipe.send(f"{type(exc).__name__}: {exc}")
+
+
+class Job:
+    """One spec running in a worker; what a test does with a process it started."""
+
+    def __init__(self, worker: _Worker) -> None:
+        self._worker = worker
+        self.exitcode: int | None = None
+
+    def join(self, timeout: float | None = None) -> None:
+        if self.exitcode is not None or not self._worker.alive:
+            return
+        if self._worker.pipe.poll(timeout):
+            self.exitcode = 0 if self._worker.pipe.recv() == "ok" else 1
+            self._worker.busy = False
+
+    def kill(self) -> None:
+        self._worker.process.kill()
+        self._worker.process.join(30)
+        self._worker.alive = False
+        self.exitcode = -9
+
+
+class _Worker:
+    def __init__(self, context: Any) -> None:
+        self.pipe, child_end = context.Pipe()
+        self.process = context.Process(target=_work, args=(child_end,))
+        self.process.start()
+        self.busy = False
+        self.alive = True
+
+
+class Workers:
+    """The module's child processes: a spec goes to an idle one; a new one starts only when all
+    are busy or were killed, so a module starts as many as it runs at once.
+    A test that needs a process to die kills its worker."""
+
+    def __init__(self, context: Any) -> None:
+        self._context = context
+        self._workers: list[_Worker] = []
+
+    def start(self, spec: ChildSpec) -> Job:
+        idle = next((w for w in self._workers if w.alive and not w.busy), None)
+        if idle is None:
+            idle = _Worker(self._context)
+            self._workers.append(idle)
+        idle.busy = True
+        idle.pipe.send((os.environ.get("TESTERKIT_HOME"), spec))
+        return Job(idle)
+
+    def stop(self) -> None:
+        for worker in self._workers:
+            if worker.alive:
+                worker.pipe.send(None)
+                worker.process.join(30)
+
+
+_current: Workers | None = None
+
+
+def use(workers: Workers | None) -> None:
+    global _current
+    _current = workers
+
+
+def start(spec: ChildSpec) -> Job:
+    """Run *spec* in one of the module's worker processes (see :class:`Workers`)."""
+    assert _current is not None, "the test module has no workers fixture"
+    return _current.start(spec)
 
 
 def read_result(spec: ChildSpec) -> dict[str, Any]:

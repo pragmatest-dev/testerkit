@@ -11,6 +11,7 @@ from __future__ import annotations
 import multiprocessing
 import os
 import threading
+import time
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 from pathlib import Path
@@ -18,8 +19,16 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
+from filelock import FileLock, Timeout
 
-from testerkit.instruments.locks import ResourceInUse, ResourceMeta
+from testerkit.instruments.locks import (
+    ResourceInUse,
+    ResourceMeta,
+    _lock_dir,
+    _sanitize_resource,
+    acquire_resource,
+    release_resource,
+)
 from testerkit.instruments.pool import InstrumentPool
 from testerkit.instruments.route_manager import RouteConflictError, RouteManager
 from testerkit.instruments.server import InstrumentServer, RemoteInstrumentProxy
@@ -87,16 +96,34 @@ def _waits_until(work: Callable[[], object], release: Callable[[], None]) -> Non
     assert done.wait(5.0), "it kept waiting after the other holder let go"
 
 
+class _Holder:
+    """The module's other process and the pipe to it; ``kill`` ends it and starts the next."""
+
+    def __init__(self, context: Any) -> None:
+        self._context = context
+        self._start()
+
+    def _start(self) -> None:
+        self.pipe, child_end = self._context.Pipe()
+        self.child = self._context.Process(target=_hold_child, args=(child_end,))
+        self.child.start()
+
+    def kill(self) -> None:
+        self.child.kill()
+        self.child.join(30)
+        self._start()
+
+    def stop(self) -> None:
+        self.pipe.send(None)
+        self.child.join(30)
+
+
 @pytest.fixture(scope="module")
-def _holder_process() -> Iterator[Any]:
+def _holder_process() -> Iterator[_Holder]:
     """One process for the module that holds what a test tells it to, one case at a time."""
-    spawned = multiprocessing.get_context("spawn")
-    parent, child_end = spawned.Pipe()
-    child = spawned.Process(target=_hold_child, args=(child_end,))
-    child.start()
-    yield parent
-    parent.send(None)
-    child.join(30)
+    holder = _Holder(multiprocessing.get_context("spawn"))
+    yield holder
+    holder.stop()
 
 
 @pytest.fixture
@@ -111,14 +138,15 @@ def _hold_in_child(_holder_process: Any) -> Callable[..., Callable[[], None]]:
     def hold(
         resource: str, *, channels: tuple[str, ...] = (), whole: bool = False, plain: bool = False
     ) -> Callable[[], None]:
-        _holder_process.send((os.environ["TESTERKIT_HOME"], resource, channels, whole, plain))
-        assert _holder_process.poll(30), "the other process did not hold its reservation"
-        assert _holder_process.recv() == "held"
+        pipe = _holder_process.pipe
+        pipe.send((os.environ["TESTERKIT_HOME"], resource, channels, whole, plain))
+        assert pipe.poll(30), "the other process did not hold its reservation"
+        assert pipe.recv() == "held"
 
         def let_go() -> None:
-            _holder_process.send("release")
-            assert _holder_process.poll(30), "the other process did not let go"
-            assert _holder_process.recv() == "released"
+            pipe.send("release")
+            assert pipe.poll(30), "the other process did not let go"
+            assert pipe.recv() == "released"
 
         return let_go
 
@@ -127,6 +155,13 @@ def _hold_in_child(_holder_process: Any) -> Callable[..., Callable[[], None]]:
 
 def _hold_child(pipe: Any) -> None:
     while (job := pipe.recv()) is not None:
+        if job[0] == "wait":
+            # Wait for a key without limit, as a site does; the test ends this process there.
+            os.environ["TESTERKIT_HOME"] = job[1]
+            acquire_resource(job[2], _holder(uuid4()), timeout=-1)
+            pipe.send("got")
+            pipe.recv()
+            continue
         home, resource, channels, whole, plain = job
         os.environ["TESTERKIT_HOME"] = home
         if plain:
@@ -141,6 +176,16 @@ def _hold_child(pipe: Any) -> None:
         pipe.recv()
         pool.release_all(held)
         pipe.send("released")
+
+
+def _turn_held(key: str) -> bool:
+    lock = FileLock(_lock_dir() / f"{_sanitize_resource(key)}.turn.lock")
+    try:
+        lock.acquire(timeout=0)
+    except Timeout:
+        return True
+    lock.release()
+    return False
 
 
 class TestOneOrder:
@@ -576,3 +621,21 @@ class TestServedPath:
             assert rival.close_route(["5"], _holder(uuid4()), 0.1) is not None
             pool.release_all(held)
             assert rival.close_route(["5"], _holder(uuid4()), 0.1) is None
+
+
+class TestAKilledWaiter:
+    def test_a_killed_waiter_frees_its_turn(self, _holder_process: _Holder) -> None:
+        key = f"KW::{uuid4().hex}"
+        holder = acquire_resource(key, _holder(uuid4()), timeout=0)
+        _holder_process.pipe.send(("wait", os.environ["TESTERKIT_HOME"], key))
+        deadline = time.monotonic() + 30
+        while not _turn_held(key):
+            assert time.monotonic() < deadline, "the other process never waited for its turn"
+            time.sleep(0.05)
+        _holder_process.kill()  # the other process dies while it waits
+        deadline = time.monotonic() + 10
+        while _turn_held(key):
+            assert time.monotonic() < deadline, "the dead waiter kept its turn"
+            time.sleep(0.05)
+        release_resource(key, holder)
+        release_resource(key, acquire_resource(key, _holder(uuid4()), timeout=0))

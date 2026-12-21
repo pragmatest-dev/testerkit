@@ -780,7 +780,7 @@ def test_private_pytest_allow_list_has_no_stale_entries():
 
 # How many processes the suite's tests start, over every case. It only goes down: a process
 # costs a second or more where a check inside a run that already exists costs almost nothing.
-_PROCESS_STARTS = 111
+_PROCESS_STARTS = 85
 _STARTERS = {"runpytest_subprocess", "Popen", "popen", "get_context"}
 
 

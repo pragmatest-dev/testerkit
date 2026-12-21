@@ -33,6 +33,8 @@ from testerkit.models.test_config import FixtureConnection, SwitchRoute
 from tests.polling import wait_until
 from tests.test_instruments.test_switch_protection import _killed_owner
 
+pytestmark = pytest.mark.usefixtures("route_workers")
+
 
 class _Switch:
     """A switch that records its calls; ``fail_open`` makes ``open_channels`` raise."""
