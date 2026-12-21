@@ -163,7 +163,7 @@ Every store's index is **content-addressed**. The file name embeds a short finge
 
 A store's writer tells its daemon about each new file as it is written (a finished run, a closed channel segment, a new artifact), so the index sees it at once. If the daemon was not running at that moment, the daemon catches up when it starts: each index records the newest date folder it has reconciled, and a start reads that folder, the day before it, and every newer folder. That covers a run that crossed midnight and landed in the previous day's folder. Start-up cost follows the time the daemon was down, not the size of your history.
 
-A file placed by hand into an older date folder is **not** found by that catch-up. To pick it up, force a full rebuild: `testerkit data index build --rebuild --store <store>` (`runs`, `events`, `channels`, `files` or `all`), or `testerkit data reindex --store <store>`. A freshly built or rebuilt index always reads every folder once.
+A file placed by hand into an older date folder is **not** found by that catch-up. For runs, `testerkit data index build` finds it: it has the runs daemon read every date folder and waits until that is done. For the other stores, force a full rebuild: `testerkit data index build --rebuild --store <store>` (`events`, `channels`, `files` or `all`), or `testerkit data reindex --store <store>`. A freshly built or rebuilt index always reads every folder once.
 
 ### Managing index files
 
