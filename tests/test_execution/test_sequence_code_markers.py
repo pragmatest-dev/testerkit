@@ -10,6 +10,8 @@ import textwrap
 
 import pytest
 
+from tests.test_execution.inner_run import run_pytest
+
 pytest_plugins = ["pytester"]
 
 _INI = textwrap.dedent(
@@ -46,7 +48,7 @@ def _project(pytester: pytest.Pytester, test_src: str, sequence: str, conftest: 
 
 
 def _run(pytester: pytest.Pytester) -> pytest.RunResult:
-    return pytester.runpytest_subprocess("--sequence", "seq", "-v")
+    return run_pytest(pytester, "--sequence", "seq", "-v")
 
 
 def test_a_step_with_no_sweeps_uses_the_tests_own_sweeps_marker(

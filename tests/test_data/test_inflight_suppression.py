@@ -15,15 +15,9 @@ from pathlib import Path
 from typing import Any
 
 import duckdb
-import pyarrow as pa
 import pytest
 
 from testerkit.data import _runs_duckdb_daemon as daemon
-from testerkit.data._accumulator_pool import (
-    INFLIGHT_MEASUREMENTS_SCHEMA,
-    INFLIGHT_RUNS_SCHEMA,
-    INFLIGHT_STEPS_SCHEMA,
-)
 from testerkit.data.backends.parquet import materialize_run_to_parquet
 from tests.test_data.test_overlay_schema_consistency import _RUN_ID, _build_accumulator, _ts
 
@@ -39,18 +33,13 @@ _MATERIALIZED_TABLES = (
 def _fill_overlay(conn: duckdb.DuckDBPyConnection, *, run_id: str | None = None) -> None:
     """Insert the accumulator's in-flight rows (optionally re-keyed to ``run_id``)."""
     acc = _build_accumulator()
-    for rows, schema, tbl in (
-        ([acc.snapshot_run_row() or {}], INFLIGHT_RUNS_SCHEMA, "overlay.inflight_runs"),
-        (acc.snapshot_step_rows(), INFLIGHT_STEPS_SCHEMA, "overlay.inflight_steps"),
-        (
-            acc.snapshot_measurement_rows(),
-            INFLIGHT_MEASUREMENTS_SCHEMA,
-            "overlay.inflight_measurements",
-        ),
-    ):
-        if run_id is not None:
-            rows = [{**r, "run_id": run_id} for r in rows]
-        conn.from_arrow(pa.Table.from_pylist(rows, schema=schema)).insert_into(tbl)
+    runs, steps = [acc.snapshot_run_row() or {}], acc.snapshot_step_rows()
+    measurements = acc.snapshot_measurement_rows()
+    if run_id is not None:
+        runs, steps, measurements = (
+            [{**r, "run_id": run_id} for r in rows] for rows in (runs, steps, measurements)
+        )
+    daemon.insert_live_rows(conn, runs=runs, steps=steps, measurements=measurements)
 
 
 @pytest.fixture
@@ -112,8 +101,8 @@ def test_no_gap_overlay_only_then_materialized(
         assert (mat, live > 0) == (0, True), view
     daemon._ingest_run_file_atomic(conn, parquet_path, os.stat(parquet_path))
     conn.execute("DELETE FROM overlay.inflight_runs")
-    conn.execute("DELETE FROM overlay.inflight_steps")
-    conn.execute("DELETE FROM overlay.inflight_measurements")
+    conn.execute("DELETE FROM overlay.inflight_steps_rows")
+    conn.execute("DELETE FROM overlay.inflight_measurements_rows")
     for view in _VIEWS:
         mat, live = _counts(conn, view, run_id)
         assert mat > 0 and live == 0, view

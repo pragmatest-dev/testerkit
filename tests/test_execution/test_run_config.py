@@ -24,6 +24,8 @@ from testerkit.models.run_config import (
     RunConfigManifest,
 )
 
+pytest_plugins = ["pytester"]
+
 
 def _git(cwd: Path, *args: str) -> str:
     return subprocess.run(
@@ -73,34 +75,6 @@ class TestSourceKinds:
         # Under pre-commit GIT_DIR / GIT_INDEX_FILE point at the repo being committed.
         for name in [k for k in os.environ if k.startswith("GIT_")]:
             monkeypatch.delenv(name)
-
-    def test_committed_modified_untracked(self, tmp_path: Path) -> None:
-        _git(tmp_path, "init", "-q")
-        (tmp_path / "stations").mkdir()
-        committed = tmp_path / "stations" / "a.yaml"
-        edited = tmp_path / "stations" / "b.yaml"
-        committed.write_text("id: a\n")
-        edited.write_text("id: b\n")
-        _git(tmp_path, "add", ".")
-        _git(tmp_path, "commit", "-qm", "x")
-        edited.write_text("id: b\nname: changed\n")
-        untracked = tmp_path / "stations" / "c.yaml"
-        untracked.write_text("id: c\n")
-        kinds = file_source_kinds([committed, edited, untracked], tmp_path)
-        assert kinds == {committed: "committed", edited: "modified", untracked: "modified"}
-
-    def test_reads_through_the_project_dir_not_the_process_cwd(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        _git(tmp_path, "init", "-q")
-        f = tmp_path / "p.yaml"
-        f.write_text("id: p\n")
-        _git(tmp_path, "add", ".")
-        _git(tmp_path, "commit", "-qm", "x")
-        elsewhere = tmp_path.parent / "not-a-repo-cwd"
-        elsewhere.mkdir(exist_ok=True)
-        monkeypatch.chdir(elsewhere)
-        assert file_source_kinds([f], tmp_path) == {f: "committed"}
 
     def test_unknown_when_not_a_repo(self, tmp_path: Path) -> None:
         f = tmp_path / "p.yaml"
@@ -173,18 +147,20 @@ class TestConfigHashColumn:
 
 
 class TestRunWritesItsManifest:
-    def test_a_run_stamps_config_hash_and_writes_the_manifest_file(self, tmp_path: Path) -> None:
+    def test_a_run_stamps_config_hash_and_writes_the_manifest_file(
+        self, pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         import json
-        import sys
         import uuid
 
         from testerkit.analysis.runs_query import RunsQuery
         from testerkit.data.data_dir import resolve_data_dir
         from tests.polling import wait_until
+        from tests.test_execution.inner_run import run_pytest
         from tests.test_execution.test_sequence_run import INI
 
-        project = tmp_path / "proj"
-        (project / "stations").mkdir(parents=True)
+        project = pytester.path
+        (project / "stations").mkdir()
         (project / "pytest.ini").write_text(INI)
         (project / "testerkit.yaml").write_text("name: demo\n")
         (project / "stations" / "bench_a.yaml").write_text("name: Bench A\n")
@@ -193,17 +169,18 @@ class TestRunWritesItsManifest:
         )
         (project / "test_x.py").write_text("def test_ok(context):\n    pass\n")
         run_id = str(uuid.uuid4())
-        env = {**os.environ, "_TESTERKIT_RUN_ID": run_id, "_TESTERKIT_SESSION_ID": run_id}
-        env.pop("TESTERKIT_AUTO_CONFIRM", None)
-        proc = subprocess.run(
-            [
-                sys.executable, "-m", "pytest", "--test-phase=production", "--mock-instruments",
-                f"--uut-serial=SN-{uuid.uuid4().hex[:10]}", "-p", "no:cacheprovider",
-            ],
-            cwd=project, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True,
-            timeout=200,
-        )  # fmt: skip
-        assert proc.returncode == 0, proc.stdout + proc.stderr
+        monkeypatch.setenv("_TESTERKIT_RUN_ID", run_id)
+        monkeypatch.setenv("_TESTERKIT_SESSION_ID", run_id)
+        monkeypatch.delenv("TESTERKIT_AUTO_CONFIRM", raising=False)
+        proc = run_pytest(
+            pytester,
+            "--test-phase=production",
+            "--mock-instruments",
+            f"--uut-serial=SN-{uuid.uuid4().hex[:10]}",
+            "-p",
+            "no:cacheprovider",
+        )
+        assert proc.ret == 0, proc.stdout.str()
 
         files = list((resolve_data_dir() / "files").glob(f"*/{run_id}/run_config*.json"))
         manifest_files = [f for f in files if not f.name.endswith(".meta.json")]

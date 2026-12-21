@@ -17,6 +17,7 @@ import pytest
 
 from testerkit.analysis.runs_query import RunsQuery
 from testerkit.data.run_store import RunStore
+from tests.test_execution.inner_run import run_pytest
 from tests.test_execution.run_file_support import wait_for_run_file
 from tests.test_execution.test_sequence_run import write_default_profile
 
@@ -114,7 +115,8 @@ def test_fixture_connection_measurement_reads_back_instrument_role(
     )
     session_id = str(uuid4())
     monkeypatch.setenv("_TESTERKIT_SESSION_ID", session_id)
-    result = pytester.runpytest_subprocess(
+    result = run_pytest(
+        pytester,
         f"--uut-serial=SN-{uuid4().hex[:8]}",
         "--fixture=fixtures/mini.yaml",
         "--station=station",

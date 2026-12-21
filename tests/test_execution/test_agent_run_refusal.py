@@ -16,6 +16,7 @@ from uuid import uuid4
 import pytest
 
 from testerkit.execution.agent_launch import REFUSAL_PROBLEM, STARTED_BY_ENV
+from tests.test_execution.inner_run import run_pytest
 from tests.test_execution.test_reserve_before_setup import (
     _OPPOSITE,
     _SITES,
@@ -59,7 +60,7 @@ def _run(
         monkeypatch.setenv(STARTED_BY_ENV, "agent")
     else:
         monkeypatch.delenv(STARTED_BY_ENV, raising=False)
-    return pytester.runpytest_subprocess(*args, f"--uut-serial=agent-{uuid4().hex}")
+    return run_pytest(pytester, *args, f"--uut-serial=agent-{uuid4().hex}")
 
 
 def _refused(result: pytest.RunResult, source: str) -> None:

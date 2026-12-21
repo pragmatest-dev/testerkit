@@ -12,6 +12,7 @@ from uuid import uuid4
 import pytest
 
 from testerkit.analysis.runs_query import RunRow, RunsQuery
+from tests.test_execution.inner_run import run_pytest
 
 pytest_plugins = ["pytester"]
 
@@ -46,7 +47,7 @@ def _write(pytester: pytest.Pytester, relative: str, text: str) -> None:
 def _run(pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch, *args: str):
     session_id = str(uuid4())
     monkeypatch.setenv("_TESTERKIT_SESSION_ID", session_id)
-    result = pytester.runpytest_subprocess(f"--uut-serial=SN-{uuid4().hex[:8]}", "-q", *args)
+    result = run_pytest(pytester, f"--uut-serial=SN-{uuid4().hex[:8]}", "-q", *args)
     return result, session_id
 
 

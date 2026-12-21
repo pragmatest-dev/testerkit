@@ -17,6 +17,7 @@ from testerkit.analysis.steps_query import StepRow, StepsQuery
 from testerkit.cli.root import main
 from testerkit.execution.sequence import check_sequence
 from testerkit.store import load_sequence
+from tests.test_execution.inner_run import run_pytest
 from tests.test_execution.test_sequence_run import (
     DEFAULTS,
     run_sequence,
@@ -144,7 +145,7 @@ steps:
 """,
         test_src=RAIL_TEST,
     )
-    result = pytester.runpytest_subprocess("--sequence", "buck")
+    result = run_pytest(pytester, "--sequence", "buck")
     assert result.ret != 0
     out = "\n".join(result.outlines + result.errlines)
     assert "has no argument `nope`" in out
@@ -240,7 +241,7 @@ steps:
 """,
         test_src=PLAIN_TEST,
     )
-    result = pytester.runpytest_subprocess("--sequence", "buck")
+    result = run_pytest(pytester, "--sequence", "buck")
     assert result.ret != 0
     out = "\n".join(result.outlines + result.errlines)
     assert "`temp` is looped by the sequence but is not a declared param" in out

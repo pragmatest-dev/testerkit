@@ -14,6 +14,7 @@ import pytest
 
 from testerkit.analysis.runs_query import RunRow, RunsQuery
 from testerkit.analysis.steps_query import StepRow, StepsQuery
+from tests.test_execution.inner_run import run_pytest
 
 pytest_plugins = ["pytester"]
 
@@ -100,7 +101,7 @@ def run_sequence(
     pytester: pytest.Pytester, *args: str, want: int
 ) -> tuple[pytest.RunResult, RunRow, list[StepRow]]:
     serial = uuid.uuid4().hex
-    result = pytester.runpytest_subprocess(*args, "-v", f"--uut-serial={serial}")
+    result = run_pytest(pytester, *args, "-v", f"--uut-serial={serial}")
     run, rows = read_back(serial, want=want)
     return result, run, rows
 
@@ -284,7 +285,7 @@ steps:
     test: tests/test_rail.py::test_missing
 """,
     )
-    result = pytester.runpytest_subprocess("--sequence", "buck", "-v")
+    result = run_pytest(pytester, "--sequence", "buck", "-v")
     assert result.ret != 0
     out = result.stdout.str() + result.stderr.str()
     assert "rail_b" in out and "tests/test_rail.py::test_missing" in out
@@ -368,7 +369,7 @@ steps:
             """
         ),
     )
-    result = pytester.runpytest_subprocess("tests/test_rail.py", "-v")
+    result = run_pytest(pytester, "tests/test_rail.py", "-v")
     result.assert_outcomes(passed=1)
     assert "sequence:" not in result.stdout.str()
 

@@ -531,14 +531,14 @@ The TesterKit-marker fields one test carries once its layers are merged.
 
 #### `Limit`
 
-A test limit with unit and optional spec reference.
+A test limit with optional unit and spec reference.
 
 | Field | Type | Default |
 |---|---|---|
 | `low` | `float \| None` | `None` |
 | `high` | `float \| None` | `None` |
 | `nominal` | `float \| str \| None` | `None` |
-| `unit` | `str` | *required* |
+| `unit` | `str` | `''` |
 | `characteristic` | `str \| None` | `None` |
 | `spec_ref` | `str \| None` | `None` |
 | `comparator` | `Comparator` | `Comparator.GELE` |

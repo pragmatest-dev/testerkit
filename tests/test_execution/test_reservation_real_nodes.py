@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.test_execution.inner_run import run_pytest
 from tests.test_execution.test_sequence_roles import ARGS, STATION
 from tests.test_execution.test_sequence_run import read_back, run_sequence, write_project
 from tests.test_execution.test_sequence_sweeps import DEFAULTS
@@ -107,7 +108,8 @@ def test_tests_of_one_class_are_still_one_class_step(
 ) -> None:
     log = _project(pytester, monkeypatch, DEFAULTS)
     serial = "class-grouping-" + pytester.path.name
-    result = pytester.runpytest_subprocess(
+    result = run_pytest(
+        pytester,
         "--station=bench",
         "--mock-instruments",
         f"--uut-serial={serial}",

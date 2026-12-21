@@ -11,6 +11,7 @@ import textwrap
 
 import pytest
 
+from tests.test_execution.inner_run import run_pytest
 from tests.test_execution.test_sequence_run import write_default_profile
 
 pytest_plugins = ["pytester"]
@@ -42,7 +43,7 @@ def _project(
 
 
 def _run(pytester: pytest.Pytester, *extra: str) -> pytest.RunResult:
-    return pytester.runpytest_subprocess("--sequence", "seq", "-v", *extra)
+    return run_pytest(pytester, "--sequence", "seq", "-v", *extra)
 
 
 def test_two_sweep_layers_cross_product(pytester: pytest.Pytester) -> None:

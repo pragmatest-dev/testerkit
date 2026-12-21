@@ -34,6 +34,7 @@ Usage: python -m testerkit.data._runs_duckdb_daemon <runs_dir>
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import logging
@@ -42,6 +43,7 @@ import queue
 import socket
 import sys
 import threading
+import time
 import warnings
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -64,6 +66,7 @@ from testerkit.data._accumulator_pool import (
     INFLIGHT_STEPS_SCHEMA,
     AccumulatorPool,
     OpenRun,
+    OverlayDelta,
     typed_from_dict,
 )
 from testerkit.data._daemon_lifecycle import _installed_version, _pid_alive
@@ -1183,7 +1186,9 @@ _IO_ROLES: tuple[tuple[str, str], ...] = (
 )
 
 
-def _index_io_and_refs(conn: duckdb.DuckDBPyConnection, fkey: str) -> None:
+def _index_io_and_refs(
+    conn: duckdb.DuckDBPyConnection, fkey: str, *, staged: str | None = None
+) -> None:
     """Index measurement_io_schema_materialized and measurement_refs_materialized
     for one file.
 
@@ -1193,7 +1198,7 @@ def _index_io_and_refs(conn: duckdb.DuckDBPyConnection, fkey: str) -> None:
     raises with its real cause: the caller owns the transaction, and swallowing the error
     here would leave it aborted and hide the cause behind a later statement's error.
     """
-    src = _runs_parquet_source([fkey])
+    src = staged or _runs_parquet_source([fkey])
     io_parts = [
         f"SELECT DISTINCT step_index, '{role}' AS role, "
         f"u.name AS name, u.value_type AS value_type "
@@ -1405,7 +1410,7 @@ def _io_insert(
 # ``vectors`` views emit for ``inputs_map`` / ``outputs_map`` on their
 # MATERIALIZED side. The finalized inputs/outputs live in the ``inputs`` /
 # ``outputs`` views and are joined in by the step-detail query
-# (``StepsQuery._STEP_IO_JOINS``) — keeping the shared views free of the
+# (``steps_query._step_io_joins``) — keeping the shared views free of the
 # aggregation so metrics reads (yield/pareto over ``steps``) aren't taxed.
 # The INFLIGHT side passes its own ``inputs_map`` / ``outputs_map`` through, so
 # a LIVE run's inputs/outputs render before its parquet exists (the finalized
@@ -1532,7 +1537,9 @@ def _bulk_insert_measurements(
     """)
 
 
-def _bulk_insert_measurement_rows(conn: duckdb.DuckDBPyConnection, fkey: str) -> None:
+def _bulk_insert_measurement_rows(
+    conn: duckdb.DuckDBPyConnection, fkey: str, *, staged: str | None = None
+) -> None:
     """Insert measurement rows from one parquet into the core + IO tables.
 
     Fixed columns go to ``measurements_materialized`` (``INSERT BY NAME`` aligns
@@ -1543,7 +1550,7 @@ def _bulk_insert_measurement_rows(conn: duckdb.DuckDBPyConnection, fkey: str) ->
     re-scanning parquet footers.
     """
     escaped = _sql_escape(fkey)
-    src = _runs_parquet_source([fkey])
+    src = staged or _runs_parquet_source([fkey])
 
     # DELETE first so re-ingest is idempotent (file granularity — measurement
     # rows have no single-column unique key across files).
@@ -1597,14 +1604,16 @@ def _instrument_unnest_insert(src: str, *, file_path_expr: str) -> str:
     """
 
 
-def _bulk_insert_instrument_rows(conn: duckdb.DuckDBPyConnection, fkey: str) -> None:
+def _bulk_insert_instrument_rows(
+    conn: duckdb.DuckDBPyConnection, fkey: str, *, staged: str | None = None
+) -> None:
     """Insert instrument rows from one parquet into ``instruments_materialized``.
 
     Grain: one row per instrument per run. Idempotent: DELETE by file_path first
     so re-ingest is safe.
     """
     escaped = _sql_escape(fkey)
-    src = _runs_parquet_source([fkey])
+    src = staged or _runs_parquet_source([fkey])
     conn.execute("DELETE FROM instruments_materialized WHERE file_path = ?", [fkey])
     conn.execute(_instrument_unnest_insert(src, file_path_expr=f"'{escaped}'"))
 
@@ -2116,8 +2125,7 @@ def _ingest_one_file(
 
     Used by ``_on_put`` for real-time notifications. Each parquet
     populates every persistent index in one pass via
-    ``_index_unified_parquet`` — runs, steps, measurement_stats_materialized,
-    and the IO/ref indexes.
+    ``_index_unified_parquet``.
 
     Idempotent: if ``_ingested`` already records this file with a
     matching (mtime, size) and ``ok`` status, skip re-insert. Without
@@ -2126,7 +2134,7 @@ def _ingest_one_file(
     fires ``_on_put`` for the same files.
 
     Decides before it writes. Returns ``True`` when the run's rows were added (or already
-    were) and the caller should add the rest of the run's rows; ``False`` when the file was
+    were); ``False`` when the file was
     refused (data-format stamp, or a run id already stored from another file) and recorded
     in the ledger. Any failure raises with the real cause; the caller rolls the run's
     transaction back and records that cause, so a swallowed statement can never leave the
@@ -2305,11 +2313,18 @@ def _index_unified_parquet(conn: duckdb.DuckDBPyConnection, fkey: str) -> None:
     Raises on any failure, with the real cause (the caller owns the transaction and the
     ledger write; swallowing a failed statement here would leave it aborted).
     """
-    _bulk_insert_runs(conn, [fkey])
-    _bulk_insert_steps(conn, [fkey])
-    _bulk_insert_measurements(conn, [fkey])
-    _bulk_insert_instrument_rows(conn, fkey)
-    _index_io_and_refs(conn, fkey)
+    # Read the file once into a temp table; every table's INSERT reads that.
+    conn.execute("DROP TABLE IF EXISTS _stage")
+    conn.execute(
+        "CREATE TEMP TABLE _stage AS SELECT * FROM " + _runs_parquet_source([fkey], filename=True)
+    )
+    _bulk_insert_runs(conn, [fkey], staged="_stage")
+    _bulk_insert_steps(conn, [fkey], staged="_stage")
+    _bulk_insert_measurements(conn, [fkey], staged="_stage")
+    _bulk_insert_measurement_rows(conn, fkey, staged="_stage")
+    _bulk_insert_instrument_rows(conn, fkey, staged="_stage")
+    _index_io_and_refs(conn, fkey, staged="_stage")
+    conn.execute("DROP TABLE _stage")
 
 
 def _handle_ingest_failure(
@@ -2331,8 +2346,13 @@ def _handle_ingest_failure(
     refusal for it is cleared). Anything else is recorded now with the real cause: damaged
     contents as ``unreadable``, the rest as ``not_stored``. Must run outside the run's
     transaction (after its rollback). ``attempt`` = in-the-moment tries made so far;
-    ``attempts`` = automatic start-time tries so far.
+    ``attempts`` = automatic start-time tries so far. Raises ``exc`` when the database
+    itself has died (:func:`database_is_dead`).
     """
+    if isinstance(exc, duckdb.Error) and database_is_dead(conn):
+        # The run and its file are fine. Nothing is recorded and the run is not closed, so the
+        # process that replaces this one adds it at its start.
+        raise exc
     failure = classify_failure(exc, path_str)
     if failure.kind is FailureKind.VANISHED:
         if retries is not None and not recheck:
@@ -2406,9 +2426,6 @@ def _ingest_run_file_atomic(
     try:
         conn.execute("BEGIN")
         stored = _ingest_one_file(conn, fpath, stat)
-        if stored:
-            _bulk_insert_measurement_rows(conn, path_str)
-            _bulk_insert_instrument_rows(conn, path_str)
         conn.execute("COMMIT")
     except Exception as exc:  # noqa: BLE001 — isolate this run; nothing partial survives
         try:
@@ -2572,12 +2589,113 @@ def _create_inflight_tables(conn: duckdb.DuckDBPyConnection) -> None:
     for name in ("inflight_runs", "inflight_steps", "inflight_measurements"):
         conn.execute(f"DROP TABLE IF EXISTS {name}")
     conn.execute("ATTACH ':memory:' AS overlay")
+    conn.from_arrow(EMPTY_INFLIGHT_RUNS).create("overlay.inflight_runs")
+    # Inputs and outputs are held as JSON text and read back as maps through a view: a stored
+    # MAP, LIST or STRUCT can kill the database (DuckDB 2.0.1). A filtered scan that skips past
+    # the last stored entry loses its place in the nested data; if a row with entries is added
+    # before the scan ends, it reads that row from nowhere ("Attempting to dereference an
+    # optional pointer that is not set"). One run with inputs followed by a run without any yet
+    # is enough. ``test_no_shared_table_stores_a_nested_column`` keeps every store clear of it.
     for name, empty in (
-        ("inflight_runs", EMPTY_INFLIGHT_RUNS),
         ("inflight_steps", EMPTY_INFLIGHT_STEPS),
         ("inflight_measurements", EMPTY_INFLIGHT_MEASUREMENTS),
     ):
-        conn.from_arrow(empty).create(f"overlay.{name}")
+        conn.from_arrow(_maps_as_text(empty)).create(f"overlay.{name}_rows")
+        maps = ", ".join(
+            f"""from_json({col}, '"MAP(VARCHAR, VARCHAR)"') AS {col}""" for col in _IO_MAPS
+        )
+        conn.execute(
+            f"CREATE VIEW overlay.{name} AS SELECT * REPLACE ({maps}) FROM overlay.{name}_rows"
+        )
+
+
+_IO_MAPS = ("inputs_map", "outputs_map")
+
+
+def _maps_as_text(table: pa.Table) -> pa.Table:
+    """``table`` with its inputs and outputs maps as JSON text, the form the live tables hold."""
+    for col in _IO_MAPS:
+        text = [
+            None if pairs is None else json.dumps(dict(pairs)) for pairs in table[col].to_pylist()
+        ]
+        table = table.set_column(
+            table.schema.get_field_index(col), col, pa.array(text, pa.string())
+        )
+    return table
+
+
+def insert_live_rows(
+    cur: duckdb.DuckDBPyConnection,
+    *,
+    runs: list[dict[str, Any]],
+    steps: list[dict[str, Any]],
+    measurements: list[dict[str, Any]],
+) -> None:
+    """Add rows to the live tables."""
+    if runs:
+        table = pa.Table.from_pylist(runs, schema=INFLIGHT_RUNS_SCHEMA)
+        cur.from_arrow(table).insert_into("overlay.inflight_runs")
+    for rows, schema, name in (
+        (steps, INFLIGHT_STEPS_SCHEMA, "overlay.inflight_steps_rows"),
+        (measurements, INFLIGHT_MEASUREMENTS_SCHEMA, "overlay.inflight_measurements_rows"),
+    ):
+        if rows:
+            table = _maps_as_text(pa.Table.from_pylist(rows, schema=schema))
+            cur.from_arrow(table).insert_into(name)
+
+
+def database_is_dead(conn: duckdb.DuckDBPyConnection) -> bool:
+    """Whether DuckDB has shut this database down after an internal error of its own. Nothing
+    can be read or written through any of its connections again; only a new process can."""
+    try:
+        conn.execute("SELECT 1").fetchone()
+    except (duckdb.FatalException, duckdb.InternalException):
+        return True
+    except duckdb.Error:
+        return False
+    return False
+
+
+def apply_overlay_delta(cur: duckdb.DuckDBPyConnection, delta: OverlayDelta) -> None:
+    """Bring the live tables up to ``delta`` in one transaction."""
+    whole = delta.touched - delta.paths.keys()
+    pairs = [(rid, path) for rid, paths in delta.paths.items() for path in paths]
+    cur.execute("BEGIN")
+    try:
+        # Registered id sets, so a large cold-start delta builds no giant IN-list.
+        cur.register("_touched", pa.table({"run_id": pa.array(delta.touched, pa.string())}))
+        cur.execute(
+            "DELETE FROM overlay.inflight_runs WHERE run_id IN (SELECT run_id FROM _touched)"
+        )
+        cur.unregister("_touched")
+        cur.register("_whole", pa.table({"run_id": pa.array(whole, pa.string())}))
+        cur.register(
+            "_parts",
+            pa.table(
+                {
+                    "run_id": pa.array([rid for rid, _ in pairs], pa.string()),
+                    "step_path": pa.array([path for _, path in pairs], pa.string()),
+                }
+            ),
+        )
+        for tbl in ("overlay.inflight_steps_rows", "overlay.inflight_measurements_rows"):
+            if whole:
+                cur.execute(f"DELETE FROM {tbl} WHERE run_id IN (SELECT run_id FROM _whole)")
+            if pairs:
+                cur.execute(
+                    f"DELETE FROM {tbl} t USING _parts p "
+                    "WHERE t.run_id = p.run_id AND t.step_path = p.step_path"
+                )
+        cur.unregister("_whole")
+        cur.unregister("_parts")
+        insert_live_rows(
+            cur, runs=delta.run_rows, steps=delta.step_rows, measurements=delta.meas_rows
+        )
+        cur.execute("COMMIT")
+    except Exception:
+        with contextlib.suppress(duckdb.Error):
+            cur.execute("ROLLBACK")
+        raise
 
 
 # ── Read-side views over parquet ────────────────────────────────────
@@ -3083,8 +3201,8 @@ def daemon_run(runs_dir: Path) -> None:
     # ── Inflight overlay sync — write-driven, incremental, OFF the read path ─
     # Queries never refresh the overlay (no pre-query hook), so a slow sync
     # can never block a query or a connection probe. ONE background thread is
-    # the sole overlay writer: it drains the pool's per-run delta on change
-    # and rewrites only the affected runs' rows — O(changed runs), not O(pool).
+    # the sole overlay writer: it drains the pool's delta on change and rewrites
+    # only the rows of the steps that changed, so a long run costs no more per event.
     overlay_wake = threading.Event()
 
     def _overlay_sync_once(cur: duckdb.DuckDBPyConnection) -> None:
@@ -3092,34 +3210,10 @@ def daemon_run(runs_dir: Path) -> None:
         delta = pool.take_delta()
         if delta is None:
             return
-        touched, run_rows, step_rows, meas_rows = delta
-        cur.execute("BEGIN")
         try:
-            if touched:
-                # Clear the touched runs' rows (covers both re-inserted dirty
-                # runs and removed evicted runs) via a registered id set, so a
-                # large cold-spawn delta doesn't build a giant IN-list.
-                cur.register("_touched", pa.table({"run_id": list(touched)}))
-                for tbl in (
-                    "overlay.inflight_runs",
-                    "overlay.inflight_steps",
-                    "overlay.inflight_measurements",
-                ):
-                    cur.execute(f"DELETE FROM {tbl} WHERE run_id IN (SELECT run_id FROM _touched)")
-                cur.unregister("_touched")
-            for rows, schema, tbl in (
-                (run_rows, INFLIGHT_RUNS_SCHEMA, "overlay.inflight_runs"),
-                (step_rows, INFLIGHT_STEPS_SCHEMA, "overlay.inflight_steps"),
-                (meas_rows, INFLIGHT_MEASUREMENTS_SCHEMA, "overlay.inflight_measurements"),
-            ):
-                if rows:
-                    cur.from_arrow(pa.Table.from_pylist(rows, schema=schema)).insert_into(tbl)
-            cur.execute("COMMIT")
+            apply_overlay_delta(cur, delta)
         except Exception:
-            try:
-                cur.execute("ROLLBACK")
-            except duckdb.Error:
-                pass
+            pool.mark_changed(delta.touched)
             raise
 
     def _overlay_sync_loop() -> None:
@@ -3127,15 +3221,28 @@ def daemon_run(runs_dir: Path) -> None:
 
         Woken by ``overlay_wake`` (set after a pool mutation) with a short
         fallback poll so evicts the wake misses are still applied promptly.
+
+        Also ends this process when the database has died: it could only answer with errors.
+        Every client starts a new one on its next request, which adds each saved run that is
+        missing and rebuilds the open ones from their events. No clean shutdown: that would
+        write through the dead database.
         """
         cur = conn.cursor()
+        next_check = 0.0
         while not stop_event.is_set():
+            if time.monotonic() >= next_check:
+                next_check = time.monotonic() + 0.5
+                if database_is_dead(cur):
+                    logger.error("The runs database stopped working; restarting the runs service.")
+                    logging.shutdown()
+                    os._exit(1)
             overlay_wake.wait(timeout=0.05)
             overlay_wake.clear()
             try:
                 _overlay_sync_once(cur)
             except Exception as exc:  # noqa: BLE001 — never kill the sync thread
                 logger.warning("overlay sync failed: %s", exc)
+                next_check = 0.0
 
     # ── Materialize one run from the pool ───────────────────────────
     def _mark_unmaterializable(acc: EventAccumulator, run_id: str, why: str) -> None:

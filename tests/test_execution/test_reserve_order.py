@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.test_execution.inner_run import run_pytest
 from tests.test_execution.test_sequence_run import INI
 
 pytest_plugins = ["pytester"]
@@ -98,7 +99,7 @@ def test_reservation_follows_the_skip_decision_and_precedes_the_fixtures(
     pytester.makepyfile(test_order=TESTS)
     log = pytester.path / "order.log"
     monkeypatch.setenv("ORDER_LOG", str(log))
-    result = pytester.runpytest_subprocess(*extra, "-p", "no:cacheprovider")
+    result = run_pytest(pytester, *extra, "-p", "no:cacheprovider")
     assert result.ret == 0, result.stdout.str()
     lines = _lines(log)
 

@@ -87,7 +87,7 @@ def test_a_failing_statement_is_recorded_not_the_aborted_transaction(
     """A real SQL error aborts DuckDB's transaction; the ledger must still say what failed."""
     path = _run_file(tmp_path)
 
-    def fail(c: duckdb.DuckDBPyConnection, _paths: list[str]) -> None:
+    def fail(c: duckdb.DuckDBPyConnection, _paths: list[str], **_: object) -> None:
         c.execute("SELECT * FROM table_that_does_not_exist")
 
     monkeypatch.setattr(daemon, "_bulk_insert_steps", fail)

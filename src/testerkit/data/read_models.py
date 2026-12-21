@@ -2795,7 +2795,12 @@ def run_detail(source: pa.Table | str | Path, *, file_path: str | None = None) -
     omitted it defaults to `source`'s own path, or `""` for an in-memory
     table with no path of its own.
     """
-    parts = run_detail_parts(source, file_path=file_path)
+    return detail_from_parts(run_detail_parts(source, file_path=file_path))
+
+
+def detail_from_parts(parts: RunDetailParts) -> RunDetail:
+    """One run's :class:`RunDetail` from its projected lists; raises unless they hold
+    exactly one run."""
     run_rows = parts.runs
     if len(run_rows) != 1:
         raise ValueError(f"expected exactly one run in the source, found {len(run_rows)}")

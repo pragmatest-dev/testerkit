@@ -39,6 +39,16 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 - A step or class that needs an instrument another holder has reserved now waits, with no time limit, until the holder releases it or the operator stops the run (before, a site contending for a shared instrument failed at once with `ResourceInUse`). Stop ends the wait on both the instrument-server and the file-lock paths.
 - A test class that holds instruments (`@pytest.mark.usefixtures("psu")`) now takes them together with every instrument its selected tests take, once, before its first test. Taking a test's instruments later, while the class held others, could leave two sites waiting on each other. The class holds all of them until it ends.
 - A step reserves its instruments in the order of their resources (not their role names), so two steps that need the same pair never wait on each other.
+- A run in progress reaches the operator UI and queries sooner, and a long sequence no longer
+  slows it down: the runs service refreshes only the steps that changed, not every step of the
+  run, each time something happens.
+- Opening one run's steps, vectors and measurements reads only that run's records, so it no
+  longer gets slower as results build up.
+- After a restart, the events service catches up on new event files several times faster.
+- A limit written in test code no longer needs a `unit`: `limit={"low": 0, "high": 2}` and
+  `Limit(low=0, high=2)` work, and take the `unit=` of the `verify` call when it has one.
+- `verify` and `measure` warn about a unit TesterKit does not know, such as a typo. The reading is
+  still judged and recorded with the unit as written.
 
 ### Fixed
 
@@ -54,6 +64,24 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 - A shared instrument no longer errors every test after the first at setup: a driver
   attribute that does not exist now reaches the caller as `AttributeError`, as on a local
   driver, so `hasattr(instrument, "reset_mock_state")` is `False` instead of raising.
+- The last event of a session that is still open is reported correctly after the events service
+  restarts. Before, it could be an older event.
+- When the database inside the runs service fails, the service is replaced by itself and the runs
+  it was storing appear, complete, a few seconds later. Before, it went on answering every
+  request with an error until a new client connected, and a finished run was closed as failed.
+- The runs service no longer crashes when one run records an input or output while another run
+  is being read ("Attempting to dereference an optional pointer that is not set"). The cause is
+  a DuckDB 2.0.1 fault in reading stored maps; TesterKit no longer stores any.
+
+## [0.7.2] - 2026-12-19
+
+### Fixed
+
+- A test whose `subtests` fail is recorded as failed (or errored). Before, a plain `assert` or
+  any other error inside `with subtests.test(...)` failed the test in pytest but its step and
+  run were recorded as `passed` or `done`; only a failing `verify` was recorded correctly. In a
+  `vectors` loop the failure is recorded on the vector that was running. An operator Stop at a
+  prompt inside a subtest now ends the run.
 
 ## [0.7.1] - 2026-12-19
 
@@ -1714,7 +1742,8 @@ Initial public release on PyPI as `testerkit`.
   transports (`s3`, `gcs`, `azure`, `sftp`), and integrations (`pymeasure`,
   `ni`, `lxi`, `grafana`, `pdf`, `sbom`)
 
-[Unreleased]: https://github.com/pragmatest-dev/testerkit/compare/v0.7.1...HEAD
+[Unreleased]: https://github.com/pragmatest-dev/testerkit/compare/v0.7.2...HEAD
+[0.7.2]: https://github.com/pragmatest-dev/testerkit/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/pragmatest-dev/testerkit/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/pragmatest-dev/testerkit/compare/v0.6.0...v0.7.0
 [0.5.1]: https://github.com/pragmatest-dev/testerkit/compare/v0.5.0...v0.5.1

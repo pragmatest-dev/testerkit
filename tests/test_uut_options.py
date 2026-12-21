@@ -1,8 +1,8 @@
 """Test --uut-part-number, --uut-revision, --uut-lot-number pytest options.
 
-Inner pytest subprocesses inherit our ``TESTERKIT_HOME`` (set in ``conftest.py``)
+Inner pytest runs use our ``TESTERKIT_HOME`` (set in ``conftest.py``)
 so they write to the canonical singleton store. Each run is scoped by a unique
-``_TESTERKIT_SESSION_ID`` driven into the subprocess, then read back through the
+``_TESTERKIT_SESSION_ID`` set for the inner run, then read back through the
 public ``RunsQuery`` — which resolves the data dir and reads through the daemon
 (in-flight overlay + parquet). No parquet globbing, no mtime/serial guessing.
 """
@@ -15,6 +15,7 @@ from uuid import uuid4
 import pytest
 
 from testerkit.analysis.runs_query import RunRow, RunsQuery
+from tests.test_execution.inner_run import run_pytest
 
 pytest_plugins = ["pytester"]
 
@@ -22,7 +23,7 @@ pytest_plugins = ["pytester"]
 def _run_for_session(session_id: str, *, timeout: float = 15.0) -> RunRow | None:
     """Poll ``RunsQuery`` for the run produced under ``session_id``.
 
-    The runs daemon materializes asynchronously after the subprocess exits;
+    The runs daemon materializes asynchronously after the inner run ends;
     poll until the run appears (or time out).
     """
     deadline = time.monotonic() + timeout
@@ -69,7 +70,8 @@ def test_uut_options_land_in_parquet(pytester_with_test, monkeypatch):
     session_id = str(uuid4())
     serial = f"SN-{uuid4().hex[:8]}"
     monkeypatch.setenv("_TESTERKIT_SESSION_ID", session_id)
-    result = pytester_with_test.runpytest_subprocess(
+    result = run_pytest(
+        pytester_with_test,
         f"--uut-serial={serial}",
         "--uut-part-number=WIDGET-200",
         "--uut-revision=C",
@@ -91,7 +93,8 @@ def test_uut_options_default_to_none(pytester_with_test, monkeypatch):
     """UUT options default to None (serial itself defaults to UUT001)."""
     session_id = str(uuid4())
     monkeypatch.setenv("_TESTERKIT_SESSION_ID", session_id)
-    result = pytester_with_test.runpytest_subprocess(
+    result = run_pytest(
+        pytester_with_test,
         "--mock-instruments",
         "-q",
     )
@@ -108,13 +111,13 @@ def test_uut_options_default_to_none(pytester_with_test, monkeypatch):
 
 def test_part_flag_was_removed_and_names_its_replacement(pytester_with_test):
     """``--part`` errors naming ``--uut-part-number``; ``--help`` does not list it."""
-    result = pytester_with_test.runpytest_subprocess("--part=anything", "--mock-instruments")
+    result = run_pytest(pytester_with_test, "--part=anything", "--mock-instruments")
 
     assert result.ret != 0
     combined = "\n".join(result.outlines + result.errlines)
     assert "--part is now --uut-part-number (the run column name)" in combined
 
-    help_result = pytester_with_test.runpytest_subprocess("--help")
+    help_result = run_pytest(pytester_with_test, "--help")
     assert "--part " not in "\n".join(help_result.outlines)
     assert "--part=" not in "\n".join(help_result.outlines)
 
@@ -134,8 +137,8 @@ def test_identity_source_is_entered_when_the_flag_gave_the_part_number(
     _add_part(pytester_with_test, "gadget", "GADGET-1")
     session_id = str(uuid4())
     monkeypatch.setenv("_TESTERKIT_SESSION_ID", session_id)
-    result = pytester_with_test.runpytest_subprocess(
-        "--uut-part-number=widget-200", "--mock-instruments", "-q"
+    result = run_pytest(
+        pytester_with_test, "--uut-part-number=widget-200", "--mock-instruments", "-q"
     )
     result.assert_outcomes(passed=1)
 
@@ -152,7 +155,7 @@ def test_identity_source_is_config_when_copied_from_the_only_part_file(
     _add_part(pytester_with_test, "widget", "WIDGET-200")
     session_id = str(uuid4())
     monkeypatch.setenv("_TESTERKIT_SESSION_ID", session_id)
-    result = pytester_with_test.runpytest_subprocess("--mock-instruments", "-q")
+    result = run_pytest(pytester_with_test, "--mock-instruments", "-q")
     result.assert_outcomes(passed=1)
 
     run = _run_for_session(session_id)

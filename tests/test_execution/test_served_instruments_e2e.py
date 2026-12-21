@@ -18,6 +18,7 @@ import pytest
 from testerkit.analysis.runs_query import RunsQuery
 from testerkit.analysis.steps_query import StepsQuery
 from tests.polling import wait_until
+from tests.test_execution.inner_run import run_pytest
 
 pytest_plugins = ["pytester"]
 
@@ -138,6 +139,21 @@ def _run(pytester: pytest.Pytester) -> tuple[pytest.RunResult, str, str]:
     return result, first, second
 
 
+def _run_here(pytester: pytest.Pytester) -> tuple[pytest.RunResult, str, str]:
+    """The same run, for one the orchestrator refuses before it starts a site: it needs no
+    process of its own."""
+    first, second = uuid.uuid4().hex, uuid.uuid4().hex
+    result = run_pytest(
+        pytester,
+        "--fixture=two",
+        "--station=bench",
+        f"--uut-serials={first},{second}",
+        "-p",
+        "no:randomly",
+    )
+    return result, first, second
+
+
 def _text(result: pytest.RunResult) -> str:
     return "\n".join(result.outlines + result.errlines)
 
@@ -218,7 +234,7 @@ def test_a_test_that_takes_instrument_is_refused_when_sites_share_one(
             Path("ran_fine.txt").write_text("x")
         """,
     )
-    result, first, second = _run(pytester)
+    result, first, second = _run_here(pytester)
     text = _text(result)
     assert result.ret == 4, text  # a usage error: the run did not start
     assert "the sites share the instruments dmm" in text, text
@@ -244,8 +260,8 @@ def test_a_single_site_run_may_take_instrument(pytester: pytest.Pytester) -> Non
         """,
         fixture=_FIXTURE.replace("sites:\n  - name: left\n  - name: right\n", ""),
     )
-    result = pytester.runpytest_subprocess(
-        "--fixture=two", "--station=bench", f"--uut-serial={uuid.uuid4().hex}"
+    result = run_pytest(
+        pytester, "--fixture=two", "--station=bench", f"--uut-serial={uuid.uuid4().hex}"
     )
     assert result.ret == 0, _text(result)
 

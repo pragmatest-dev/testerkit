@@ -20,6 +20,7 @@ from testerkit.execution import _git
 from testerkit.execution.profiles import resolve_test_phase
 from testerkit.models.test_config import PromptConfig
 from testerkit.prompts import ask
+from tests.test_execution.inner_run import run_pytest
 from tests.test_execution.test_sequence_run import DEFAULTS, run_sequence, write_project
 
 pytest_plugins = ["pytester"]
@@ -67,7 +68,7 @@ class TestPromptStep:
 
     def test_no_stand_in_is_a_load_error_naming_the_step(self, pytester: pytest.Pytester) -> None:
         write(pytester, f"  - {{name: lux, prompt: {LUX_PROMPT}}}")
-        result = pytester.runpytest_subprocess("--sequence", "buck")
+        result = run_pytest(pytester, "--sequence", "buck")
         assert result.ret != 0
         output = "\n".join([*result.stdout.lines, *result.stderr.lines])
         assert "step 'lux'" in output and "has no stand-in answer" in output
@@ -252,8 +253,8 @@ class TestDevelopmentStampOfARun:
         monkeypatch.delenv("TESTERKIT_AUTO_CONFIRM", raising=False)
         write(pytester, "  - {name: plain, test: tests/test_rail.py::test_plain}")
         (pytester.path / "conftest.py").write_text(CLEAN_GIT)
-        result = pytester.runpytest_subprocess(
-            "--sequence", "buck", "--test-phase=production", "--auto-confirm"
+        result = run_pytest(
+            pytester, "--sequence", "buck", "--test-phase=production", "--auto-confirm"
         )
         result.assert_outcomes(passed=1)
 

@@ -11,6 +11,7 @@ import pytest
 
 from testerkit.data.events import RunStarted
 from testerkit.execution.harness import Context, TestHarness
+from tests.test_execution.inner_run import run_pytest
 from tests.test_execution.test_sequence_calls import TestParamsAtTheirLevel, run_all
 from tests.test_execution.test_sequence_run import DEFAULTS, run_sequence, write_project
 
@@ -152,7 +153,7 @@ def test_any_other_level_is_a_usage_error_naming_run(method: str) -> None:
 def test_the_run_context_fixture_errors_with_the_replacement(pytester: pytest.Pytester) -> None:
     pytester.makeini("[pytest]\naddopts = -p no:testerkit -p testerkit.pytest_plugin\n")
     pytester.makepyfile("def test_x(run_context):\n    pass\n")
-    result = pytester.runpytest_subprocess()
+    result = run_pytest(pytester)
     out = "\n".join(result.outlines + result.errlines)
     assert result.ret != 0
     assert "context" in out
