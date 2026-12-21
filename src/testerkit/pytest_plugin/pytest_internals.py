@@ -12,6 +12,10 @@ need that, so both read ``session._fixturemanager.getfixturedefs`` here and nowh
 One more reads a private pytest name, for the reservation a test takes before its fixtures
 set up:
 
+* :func:`make_output_tolerant` - keep going when the pipe that reads pytest's output closes
+  (public ``config.get_terminal_writer()`` only).
+* :func:`restore_suspended_finalizers` - put back a rerun's set-aside teardowns when a stop
+  ends the run in the wait before the rerun.
 * :func:`merge_suspended_finalizers` - keep a rerun's fixture teardowns when
   pytest-rerunfailures sets the failed attempt's aside (``session._setupstate``).
 
@@ -63,6 +67,51 @@ def wider_requesters(item: pytest.Function, name: str) -> list[str]:
             for definition in _definitions(item, other) or ()
         )
     ]
+
+
+def restore_suspended_finalizers(item: pytest.Item) -> bool:
+    """Put back the teardowns pytest-rerunfailures set aside for *item*'s rerun, when the rerun
+    will not happen (a stop). True when there were some. It leaves what the rerun's own attempt
+    set up in place, so one teardown covers both."""
+    plugin = sys.modules.get("pytest_rerunfailures")
+    held = getattr(plugin, "suspended_finalizers", None)
+    if not getattr(item, "_finalizers_suspended", False) or not isinstance(held, dict) or not held:
+        return False
+    merge_suspended_finalizers(item.session)
+    item._finalizers_suspended = False  # type: ignore[attr-defined]
+    item.session._setupstate.stack.update(held)  # type: ignore[attr-defined]
+    held.clear()
+    return True
+
+
+def make_output_tolerant(config: pytest.Config) -> None:
+    """Let the run go on when what reads its output (``| tee``) has gone: pytest's terminal
+    writer would raise ``BrokenPipeError`` at its next line and end the loop.
+
+    Uses only the writer's public ``write`` and ``flush``, which every other method of it calls.
+    """
+    writer = config.get_terminal_writer()
+    gone = False
+    write, flush = writer.write, writer.flush
+
+    def quiet_write(msg: str, **kwargs: Any) -> None:
+        nonlocal gone
+        if not gone:
+            try:
+                write(msg, **kwargs)
+            except BrokenPipeError:
+                gone = True
+
+    def quiet_flush() -> None:
+        nonlocal gone
+        if not gone:
+            try:
+                flush()
+            except BrokenPipeError:
+                gone = True
+
+    writer.write = quiet_write  # type: ignore[method-assign]
+    writer.flush = quiet_flush  # type: ignore[method-assign]
 
 
 def merge_suspended_finalizers(session: pytest.Session) -> None:

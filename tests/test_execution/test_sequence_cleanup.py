@@ -13,6 +13,7 @@ import signal
 import subprocess
 import sys
 import textwrap
+import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -26,6 +27,7 @@ from testerkit.analysis.steps_query import StepsQuery
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.execution.profile_steps import apply_profile_steps, skip_choices
 from testerkit.execution.sequence import load_called
+from testerkit.instruments.locks import ResourceMeta, acquire_resource, release_resource
 from testerkit.models.project import ProfileConfig
 from testerkit.models.sequence import SequenceConfig
 from tests.test_execution.inner_run import run_pytest
@@ -884,3 +886,563 @@ def _slow_finally(section: str) -> tuple[str, str]:
     if section == "main":
         return seq(fin + step("b"), ON), "fin"
     return seq(step("a"), cleanup=short + step("off1", "off") + step("off2", "off")), "fin"
+
+
+class _Holder:
+    """Another holder of the bench's instrument: a thread of this test that takes its lock (a
+    different holder than the run's, so the run waits for it) and gives it back after a while."""
+
+    def __init__(self, bench: Bench, seconds: float, after: str | None) -> None:
+        self._key = f"D-{bench.serial}::1"
+        self._mark = bench.path / "held"
+        self._after = bench.path / after if after else None
+        self._seconds = seconds
+        self._stop = threading.Event()
+        self._meta = ResourceMeta.model_validate(
+            {
+                "role": "dmm",
+                "station_definition": "x",
+                "resource": self._key,
+                "pid": 1,
+                "session_id": uuid4(),
+                "acquired_at": "2026-01-01T00:00:00Z",
+            }
+        )
+        self._thread = threading.Thread(target=self._hold, daemon=True)
+        self._thread.start()
+
+    def _hold(self) -> None:
+        if self._after is not None:  # a step is running: take the instrument once it is free
+            while not self._after.exists() and not self._stop.is_set():
+                time.sleep(0.02)
+        while not self._stop.is_set():
+            try:
+                lock = acquire_resource(self._key, self._meta, timeout=0)
+                break
+            except Exception:
+                time.sleep(0.02)
+        else:
+            return
+        self._mark.touch()
+        self._stop.wait(self._seconds)
+        release_resource(self._key, lock)
+
+    def terminate(self) -> None:
+        self._stop.set()
+
+    def wait(self) -> None:
+        self._thread.join(timeout=30)
+
+
+def _holder(bench: Bench, seconds: float, after: str | None = None) -> _Holder:
+    holder = _Holder(bench, seconds, after)
+    if after is None:
+        deadline = time.monotonic() + 30
+        while not holder._mark.exists():
+            assert time.monotonic() < deadline
+            time.sleep(0.02)
+    return holder
+
+
+@SIGNALS
+def test_signal_in_body(bench: Bench, signum: int) -> None:
+    bench.start(main=seq(step("a", what="wait") + step("b")), process=True)
+    bench.reached("a")
+    bench.send(signum)
+    log = bench.check(2, "terminated", a="terminated", b=None, off1="passed", off2="passed")
+    assert "end a" not in log
+
+
+@SIGNALS
+def test_signal_in_fixture_setup(bench: Bench, signum: int) -> None:
+    bench.start(main=seq(step("a", "act_slow_up") + step("b")), process=True)
+    bench.reached("setup")
+    bench.send(signum)
+    log = bench.check(2, "terminated", a="terminated", b=None, off1="passed", off2="passed")
+    assert log.index("outer down") < log.index("run off1")
+
+
+@SIGNALS
+def test_signal_in_teardown(bench: Bench, signum: int) -> None:
+    bench.start(main=seq(step("a", "act_slow_down") + step("b")), process=True)
+    bench.reached("teardown")
+    bench.send(signum)
+    log = bench.check(2, "terminated", a="done", b=None, off1="passed", off2="passed")
+    assert log.index("slow_down done") < log.index("outer down") < log.index("run off1")
+
+
+def test_signal_in_setup_step(bench: Bench) -> None:
+    bench.start(main=seq(A_B, step("pwr", what="wait")), process=True)
+    bench.reached("pwr")
+    bench.send(signal.SIGINT)
+    bench.check(2, "terminated", pwr="terminated", a=None, b=None, off1="passed", off2="passed")
+
+
+def test_a_further_ctrl_c_in_cleanup_skips_nothing_and_says_what_runs(bench: Bench) -> None:
+    bench.start(main=seq(step("a", what="wait") + step("b"), cleanup=SLOW_OFF), process=True)
+    bench.reached("a")
+    bench.send(signal.SIGINT)
+    bench.reached("off1")
+    for _ in range(3):
+        bench.send(signal.SIGINT)
+        time.sleep(0.1)
+    log = bench.check(2, "terminated", a="terminated", b=None, off1="passed", off2="passed")
+    assert "end off1" in log
+    assert bench.text().count("cleanup is finishing; now running step 'off1'") == 3, bench.text()
+
+
+def test_first_sigint_in_cleanup_skips_nothing(bench: Bench) -> None:
+    bench.start(main=seq(A_B, cleanup=SLOW_OFF), process=True)
+    bench.reached("off1")
+    bench.send(signal.SIGINT)
+    log = bench.check(2, "terminated", a="passed", b="passed", off1="passed", off2="passed")
+    assert "end off1" in log
+
+
+def test_sigint_then_sigterm_is_one_stop(bench: Bench) -> None:
+    bench.start(main=seq(step("a", what="wait") + step("b"), cleanup=SLOW_OFF), process=True)
+    bench.reached("a")
+    bench.send(signal.SIGINT)
+    bench.reached("off1")
+    bench.send(signal.SIGTERM)
+    bench.check(2, "terminated", a="terminated", b=None, off1="passed", off2="passed")
+
+
+def test_sigint_in_the_last_teardown(bench: Bench) -> None:
+    bench.start(main=seq(step("a"), cleanup=step("off1", "act_slow_down")), process=True)
+    bench.reached("teardown")
+    bench.send(signal.SIGINT)
+    bench.check(2, "terminated", a="passed", off1="done")
+
+
+@pytest.mark.parametrize("how", ["sigint", "-x"])
+def test_caller_stopped_inside_a_call(bench: Bench, how: str) -> None:
+    what = "wait" if how == "sigint" else "fail"
+    child = seq(step("c1", what=what) + step("c2"), "", CHILD_OFF)
+    flags = ["-x"] if how == "-x" else []
+    bench.start(*flags, main=seq(call("kid", "child") + step("b")), child=child, process=True)
+    if how == "sigint":
+        bench.reached("c1")
+        bench.send(signal.SIGINT)
+    ended = "terminated" if how == "sigint" else "failed"
+    bench.check(
+        2 if how == "sigint" else 1, ended, kid=ended, kid__c1=ended, kid__c2=None,
+        kid__coff="passed", b=None, off1="passed", off2="passed",
+    )  # fmt: skip
+
+
+def test_signal_in_a_reruns_setup(bench: Bench) -> None:
+    bench.start(
+        main=seq(step("a", "act_slow_retry", retry="{max_retries: 1}") + step("b")), process=True
+    )
+    bench.reached("setup")
+    bench.send(signal.SIGINT)
+    assert bench.finish() == 2, bench.text()
+    outcome, rows = bench.records()[0]
+    assert outcome == "terminated", (rows, bench.text())
+    log = bench.log()
+    assert log.index("run off2") < log.index("bench down") < log.index("dmm disconnect"), log
+    assert log.count("bench down") == log.count("bench up") == 1, log
+    assert log.count("module down") == log.count("module up"), log
+
+
+def test_pytest_exit_in_body_ends_the_run_aborted_without_cleanup(bench: Bench) -> None:
+    """``pytest.exit()`` ends pytest's loop at once, as no stop of TesterKit's does: the cleanup
+    steps cannot run, and the run says so."""
+    bench.start(main=seq(step("a", what="exit") + step("b")), process=True)
+    bench.finish()
+    outcome, rows = bench.records()[0]
+    assert outcome == "aborted", (outcome, rows, bench.text())
+    assert "run off1" not in bench.log() and "run off2" not in bench.log(), bench.log()
+    assert bench.proc is not None and bench.proc.returncode == 7
+
+
+def test_no_cleanup_list_is_unchanged(bench: Bench) -> None:
+    bench.start(main=seq(step("a", what="wait") + step("b"), cleanup=""), process=True)
+    bench.reached("a")
+    bench.send(signal.SIGINT)
+    bench.check(2, "terminated", a="terminated", b=None)
+
+
+@pytest.mark.parametrize("trial", range(4))
+def test_sigint_at_any_moment(bench: Bench, trial: int) -> None:
+    """One Ctrl-C at 4 moments spread over the run: cleanup runs whenever a step had started."""
+    steps = "".join(step(name, "act_brief") for name in "abcde")
+    bench.start(main=seq(steps, step("pwr", "act_brief")), process=True)
+    deadline = time.monotonic() + 60
+    while not bench.log():
+        assert time.monotonic() < deadline, bench.text()
+        time.sleep(0.002)
+    time.sleep(trial * 0.06)
+    assert bench.proc is not None
+    if bench.proc.poll() is None:
+        bench.send(signal.SIGINT)
+    code = bench.finish()
+    log = bench.log()
+    about = f"{code} log={log}\n{bench.text()}"
+    assert "INTERNALERROR" not in bench.text(), about
+    if not any(line.startswith("run") for line in log):
+        return  # stopped before step 1 began: nothing was set up, so nothing is cleaned up
+    assert log.count("dmm disconnect") == 1 and log.count("bench up") == log.count("bench down")
+    outcome, rows = bench.records()[0]
+    about = f"{outcome} {rows} {about}"
+    assert dict(rows)["off1"] == dict(rows)["off2"] == "passed", about
+    assert log.index("run off2") < log.index("bench down") < log.index("dmm disconnect"), about
+    ran = sum(line.startswith("run") and "off" not in line for line in log)
+    assert log.count("brief down") in (ran, ran + 1), about
+    if code in (0, -signal.SIGINT):  # it came as the finished run's process was exiting
+        assert outcome == "passed", about
+    else:
+        assert code == 2, about
+
+
+@pytest.mark.parametrize("trial", range(3))
+def test_further_sigints_at_any_moment_skip_no_cleanup(bench: Bench, trial: int) -> None:
+    """More Ctrl-C at 3 moments after the first: every cleanup step still runs."""
+    cleanup = "".join(step(name, "act_brief") for name in ("off1", "off2", "off3"))
+    bench.start(main=seq(step("a", what="wait") + step("b"), cleanup=cleanup), process=True)
+    bench.reached("a")
+    bench.send(signal.SIGINT)
+    time.sleep(0.005 + trial * 0.06)
+    assert bench.proc is not None
+    for _ in range(3):
+        if bench.proc.poll() is None:
+            bench.send(signal.SIGINT)
+            time.sleep(0.01)
+    code = bench.finish()
+    outcome, rows = bench.records()[0]
+    log = bench.log()
+    about = f"{code} {outcome} {rows}\nlog={log}\n{bench.text()}"
+    assert outcome == "terminated", about
+    assert dict(rows)["off1"] == dict(rows)["off2"] == dict(rows)["off3"] == "passed", about
+    assert code in (2, -signal.SIGINT), about
+    assert log.count("bench down") == 1 and log.count("dmm disconnect") == 1, about
+    assert "INTERNALERROR" not in bench.text(), about
+
+
+def test_a_stop_before_the_first_step_starts_runs_no_cleanup(bench: Bench) -> None:
+    bench.start(env={"SLOW_CONNECT": "1"}, main=seq(A_B, ON), process=True)
+    bench.reached("connect")
+    bench.send(signal.SIGINT)
+    assert bench.finish() == 2, bench.text()
+    log = bench.log()
+    assert not [line for line in log if line.startswith("run")], log
+    assert "INTERNALERROR" not in bench.text()
+
+
+def test_a_stop_while_step_one_waits_for_its_instrument_runs_no_cleanup(bench: Bench) -> None:
+    holder = _holder(bench, 25)
+    try:
+        bench.start(main=seq(A_B, ON), process=True)
+        bench.reached("loop")
+        time.sleep(1.5)  # the first step is waiting for the instrument the holder has
+        stopped = time.monotonic()
+        bench.send(signal.SIGINT)
+        code = bench.finish()
+        assert time.monotonic() - stopped < 10, bench.text()
+        assert code == 2, bench.text()
+        assert not [line for line in bench.log() if line.startswith("run")], bench.log()
+    finally:
+        holder.terminate()
+        holder.wait()
+
+
+def test_a_stop_while_a_later_step_waits_for_its_instrument_runs_cleanup(bench: Bench) -> None:
+    holder = _holder(bench, 8, after="at_a_0")
+    try:
+        bench.start(main=seq(step("a", "idle") + step("b")), process=True)
+        bench.reached("a")
+        deadline = time.monotonic() + 30
+        while not (bench.path / "held").exists():
+            assert time.monotonic() < deadline, bench.text()
+            time.sleep(0.02)
+        time.sleep(2.5)  # step a is over; step b waits for the instrument the holder has
+        bench.send(signal.SIGINT)
+        assert bench.finish() == 2, bench.text()
+        log = bench.log()
+        assert "run off1" in log and "run off2" in log and "run b" not in log, log
+        run_outcome, rows = bench.records()[0]
+        assert run_outcome == "terminated", (run_outcome, rows)
+    finally:
+        holder.terminate()
+        holder.wait()
+
+
+def test_the_first_ctrl_c_in_cleanup_says_what_it_did(bench: Bench) -> None:
+    bench.start(main=seq(step("a"), cleanup=SLOW_OFF), process=True)
+    bench.reached("off1")
+    bench.send(signal.SIGINT)
+    bench.finish()
+    text = bench.text()
+    assert "Stop noted: cleanup is finishing; now running step 'off1'" in text, text
+
+
+def test_a_ctrl_c_the_test_swallowed_does_not_cost_the_cleanup(bench: Bench) -> None:
+    (bench.path / "test_sw.py").write_text(_SWALLOW)
+    bench.start(
+        main=seq("  - {name: e, test: test_sw.py::eat}\n" + step("b", what="wait")), process=True
+    )
+    bench.reached("eat")
+    bench.send(signal.SIGINT)
+    assert bench.finish() == 2, bench.text()
+    log = bench.log()
+    assert "ate" in log and "run off1" in log and "run off2" in log, log
+    assert "run b" not in log, log  # a swallowed stop never starts another step
+    run_outcome, _ = bench.records()[0]
+    assert run_outcome == "terminated", run_outcome
+
+
+@pytest.mark.parametrize(
+    ("which", "named"),
+    [
+        ("error", ["cleanup step 'off1' errored"]),
+        ("fail", ["cleanup step 'off2' failed"]),
+        ("both", ["cleanup step 'off1' errored", "cleanup step 'off2' failed"]),
+    ],
+)
+def test_a_stopped_run_stays_terminated_and_names_the_cleanup_steps_that_broke(
+    bench: Bench, which: str, named: list[str]
+) -> None:
+    bench.start(main=seq(step("a", what="wait"), cleanup=_broken_cleanup(which)), process=True)
+    bench.reached("a")
+    bench.send(signal.SIGINT)
+    assert bench.finish() == 2, bench.text()
+    run_outcome, _ = bench.records()[0]
+    assert run_outcome == "terminated", run_outcome
+    message = bench.run_message() or ""
+    assert message.startswith("KeyboardInterrupt; "), message
+    assert all(text in message for text in named), message
+    text = bench.text()
+    assert "cleanup did not finish cleanly" in text, text
+    assert all(text_ in text for text_ in named), text
+
+
+def test_a_stop_with_clean_cleanup_keeps_its_message(bench: Bench) -> None:
+    bench.start(main=seq(step("a", what="wait")), process=True)
+    bench.reached("a")
+    bench.send(signal.SIGINT)
+    assert bench.finish() == 2, bench.text()
+    assert bench.run_message() == "KeyboardInterrupt"
+    assert "cleanup did not finish cleanly" not in bench.text()
+
+
+def test_a_stop_while_a_rerun_waits_for_its_instrument_still_runs_cleanup(bench: Bench) -> None:
+    holder = _holder(bench, 8, after="at_pwr_0")
+    (bench.path / "wait_for_held").touch()
+    try:
+        bench.start(
+            main=seq(step("a"), step("pwr", what="flaky_mark", retry="{max_retries: 1}")),
+            process=True,
+        )
+        bench.reached("pwr")
+        deadline = time.monotonic() + 30
+        while not (bench.path / "held").exists():
+            assert time.monotonic() < deadline, bench.text()
+            time.sleep(0.02)
+        time.sleep(2.5)  # the retry of pwr waits for the instrument the holder has
+        bench.send(signal.SIGINT)
+        assert bench.finish() == 2, bench.text()
+        log = bench.log()
+        assert "run off1" in log and "run off2" in log, log
+        assert log.count("bench down") == log.count("bench up") == 1, log
+        assert log.count("dmm disconnect") == 1, log
+        assert bench.records()[0][0] == "terminated"
+    finally:
+        holder.terminate()
+        holder.wait()
+
+
+def test_a_stop_while_step_one_waits_disconnects_the_instruments(bench: Bench) -> None:
+    holder = _holder(bench, 25)
+    try:
+        bench.start(main=seq(A_B, ON), process=True)
+        bench.reached("loop")
+        time.sleep(1.5)
+        bench.send(signal.SIGINT)
+        bench.finish()
+        assert bench.log().count("dmm disconnect") == 1, bench.log()
+    finally:
+        holder.terminate()
+        holder.wait()
+
+
+def test_the_output_pipe_closing_does_not_cut_cleanup_short(bench: Bench) -> None:
+    bench.start(pipe=True, main=seq(step("a", what="wait"), cleanup=SLOW_OFF), process=True)
+    bench.reached("a")
+    assert bench.proc is not None and bench.proc.stdout is not None
+    bench.proc.stdout.close()  # `| tee` went away with the Ctrl-C
+    bench.send(signal.SIGINT)
+    bench.reached("off1")
+    bench.finish()
+    log = bench.log()
+    assert "end off1" in log and "run off2" in log, log
+    assert bench.records()[0][0] == "terminated"
+
+
+def test_a_stop_after_a_broken_cleanup_step_keeps_the_stop_first(bench: Bench) -> None:
+    cleanup = step("off1", "off", what="error") + step("off2", params="{what: wait, seconds: 2}")
+    bench.start(main=seq(step("a"), cleanup=cleanup), process=True)
+    bench.reached("off2")
+    bench.send(signal.SIGINT)
+    bench.finish()
+    assert bench.run_message() == "KeyboardInterrupt; cleanup step 'off1' errored"
+    assert bench.records()[0][0] == "terminated"
+
+
+@SECTIONS
+def test_ctrl_backslash_ends_the_run_without_the_rest_of_cleanup(
+    bench: Bench, section: str
+) -> None:
+    main, waiting = _waiting_in(section)
+    bench.start(main=main, process=True)
+    bench.reached(waiting)
+    bench.send(signal.SIGQUIT)
+    assert bench.finish() == 2, bench.text()
+    run_outcome, rows = bench.records()[0]
+    log = bench.log()
+    assert run_outcome == "aborted", (run_outcome, rows)
+    assert "run off2" not in log and "end off1" not in log, log
+    assert log.count("dmm disconnect") == 1, log
+    assert dict(rows).get("off2") is None, rows
+    assert "INTERNALERROR" not in bench.text()
+
+
+@SECTIONS
+def test_ctrl_c_pressed_many_times_skips_no_cleanup(bench: Bench, section: str) -> None:
+    main, waiting = _waiting_in(section)
+    if section == "cleanup":
+        main = seq(step("a"), cleanup=SLOW_OFF)
+        waiting = "off1"
+    else:  # cleanup that lasts, so the later presses reach a running process
+        main, waiting = _waiting_in(section, SLOW_OFF)
+    bench.start(main=main, process=True)
+    bench.reached(waiting)
+    for _ in range(4):
+        bench.send(signal.SIGINT)
+        time.sleep(0.15)
+    assert bench.finish() == 2, bench.text()
+    run_outcome, rows = bench.records()[0]
+    log = bench.log()
+    assert run_outcome == "terminated", (run_outcome, rows)
+    assert "run off1" in log and "run off2" in log, log
+    assert log.count("bench up") == log.count("bench down"), log
+
+
+def test_ctrl_c_pressed_in_bursts_between_steps_skips_no_cleanup(bench: Bench) -> None:
+    quick = "".join(step(f"s{i}", "quiet") for i in range(8))
+    bench.start(main=seq(step("a", what="wait") + quick, cleanup=SLOW_OFF), process=True)
+    bench.reached("a")
+    bench.send(signal.SIGINT)
+    bench.reached("off1")
+    for _ in range(10):
+        bench.send(signal.SIGINT)
+        time.sleep(0.02)
+    assert bench.finish() == 2, bench.text()
+    log = bench.log()
+    assert "end off1" in log and "run off2" in log, log
+    assert not [line for line in log if line.startswith("run s")], log
+
+
+def test_two_sites_ctrl_c_many_times_clean_up_both(bench: Bench) -> None:
+    bench.start(
+        sites=2,
+        new_group=True,
+        main=seq(step("a", what="wait") + step("b"), cleanup=SLOW_OFF),
+        process=True,
+    )
+    bench.reached("a", 0)
+    bench.reached("a", 1)
+    for _ in range(4):
+        bench.send(signal.SIGINT, group=True)
+        time.sleep(0.2)
+    assert bench.finish() == 2, bench.text()
+    records = bench.records(2)
+    for site in (0, 1):
+        outcome, rows = records[site]
+        log = bench.log(site)
+        assert outcome == "terminated", (site, outcome, log)
+        assert "run off1" in log and "run off2" in log, (site, " | ".join(log), rows)
+
+
+def test_two_sites_ctrl_backslash_ends_both_without_cleanup(bench: Bench) -> None:
+    bench.start(
+        sites=2,
+        new_group=True,
+        main=seq(step("a", what="wait") + step("b"), cleanup=SLOW_OFF),
+        process=True,
+    )
+    bench.reached("a", 0)
+    bench.reached("a", 1)
+    bench.send(signal.SIGQUIT, group=True)
+    assert bench.finish() == 2, bench.text()
+    records = bench.records(2)
+    for site in (0, 1):
+        outcome, _ = records[site]
+        log = bench.log(site)
+        assert outcome == "aborted", (site, outcome, log)
+        assert "run off2" not in log, (site, " | ".join(log))
+
+
+def test_ctrl_backslash_while_a_rerun_waits_for_its_instrument(bench: Bench) -> None:
+    holder = _holder(bench, 8, after="at_pwr_0")
+    (bench.path / "wait_for_held").touch()
+    try:
+        bench.start(
+            main=seq(step("a"), step("pwr", what="flaky_mark", retry="{max_retries: 1}")),
+            process=True,
+        )
+        bench.reached("pwr")
+        deadline = time.monotonic() + 30
+        while not (bench.path / "held").exists():
+            assert time.monotonic() < deadline, bench.text()
+            time.sleep(0.02)
+        time.sleep(2.5)
+        bench.send(signal.SIGQUIT)
+        assert bench.finish() == 2, bench.text()
+        run_outcome, _ = bench.records()[0]
+        assert run_outcome == "aborted"
+        assert "run off1" not in bench.log() and bench.log().count("dmm disconnect") == 1
+    finally:
+        holder.terminate()
+        holder.wait()
+
+
+@SECTIONS
+def test_several_presses_interrupt_once_and_the_finally_finishes(
+    bench: Bench, section: str
+) -> None:
+    main, waiting = _slow_finally(section)
+    bench.start(main=main, process=True)
+    bench.reached(waiting)
+    for _ in range(4):
+        bench.send(signal.SIGINT)
+        time.sleep(0.2)
+    assert bench.finish() == 2, bench.text()
+    run_outcome, _ = bench.records()[0]
+    log = bench.log()
+    assert run_outcome == "terminated", (run_outcome, log)
+    assert "finally end fin" in log, log  # the interrupted test's own finally finished
+    assert "run b" not in log and "run a" not in log or section == "cleanup", log
+    assert "run off1" in log and "run off2" in log, log
+    assert log.count("bench up") == log.count("bench down"), log
+
+
+@SECTIONS
+def test_two_sites_several_presses_interrupt_once_and_the_finally_finishes(
+    bench: Bench, section: str
+) -> None:
+    main, waiting = _slow_finally(section)
+    bench.start(sites=2, new_group=True, main=main, process=True)
+    bench.reached(waiting, 0)
+    bench.reached(waiting, 1)
+    for _ in range(4):
+        bench.send(signal.SIGINT, group=True)
+        time.sleep(0.2)
+    assert bench.finish() == 2, bench.text()
+    records = bench.records(2)
+    for site in (0, 1):
+        outcome, _ = records[site]
+        log = bench.log(site)
+        assert outcome == "terminated", (site, outcome, log)
+        assert "finally end fin" in log, (site, log)
+        assert "run off1" in log and "run off2" in log, (site, " | ".join(log))

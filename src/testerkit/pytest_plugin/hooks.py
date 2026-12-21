@@ -246,6 +246,7 @@ from testerkit.pytest_plugin.markers import (
 from testerkit.pytest_plugin.pytest_internals import (
     fixture_is_defined,
     merge_suspended_finalizers,
+    restore_suspended_finalizers,
     wider_requesters,
 )
 from testerkit.pytest_plugin.reservation import (
@@ -2457,6 +2458,20 @@ class _ReserveBeforeFixtures:
             except RuntimeError as exc:
                 if not str(exc).startswith("ResourceInUse:"):
                     raise
+
+
+@pytest.hookimpl(wrapper=True, trylast=True)
+def pytest_runtest_protocol(item, nextitem):  # noqa: ARG001
+    """A stop in a rerun (pytest-rerunfailures) puts back the teardowns it set aside, so the
+    session, module and class fixtures come down. A sequence holds its stop until the cleanup
+    steps have run, so the rerun is passed over by its own skip."""
+    if item.config.pluginmanager.get_plugin(CLEANUP_PLUGIN) is not None:
+        return (yield)
+    try:
+        return (yield)
+    except (KeyboardInterrupt, pytest.exit.Exception):
+        restore_suspended_finalizers(item)
+        raise
 
 
 @pytest.hookimpl(wrapper=True, tryfirst=True)
