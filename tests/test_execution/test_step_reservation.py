@@ -122,6 +122,23 @@ def test_h_deselected(dmm, v):
     mark(f"desel:v{v}"); time.sleep(0.3)
 
 
+# A skipif whose answer changes between evaluations: it is true for the second value only once
+# the first has run. The step reserved for every value at its first run, so the skip costs time
+# and nothing else.
+@pytest.mark.parametrize("v", [
+    pytest.param(
+        v,
+        marks=pytest.mark.skipif(
+            f"os.path.exists('flip_{SIDE}') and {v} == 2", reason="the answer changed"
+        ),
+    )
+    for v in (1, 2, 3)
+])
+def test_i_skipif_that_changes(dmm, v):
+    open(f"flip_{SIDE}", "w").write("x")
+    mark(f"flip:v{v}"); time.sleep(0.3)
+
+
 # Site 0 keeps the psu for its class (usefixtures) and its tests take the dmm one at a time;
 # site 1 starts later with a test that takes only the dmm, then one that takes the psu.
 if SIDE == "0":
@@ -335,6 +352,11 @@ class TestWhatEndsASweepReleases:
 
     def test_a_skipped_variant_by_mark_neither_holds_nor_releases_early(self, run: Traced) -> None:
         _contiguous(run.of("mark"), 4)
+
+    def test_a_skipif_that_changes_its_answer_neither_holds_nor_releases_early(
+        self, run: Traced
+    ) -> None:
+        _contiguous(run.of("flip"), 4)
 
     def test_a_deselected_variant_neither_holds_nor_releases_early(self, run: Traced) -> None:
         _contiguous(run.of("desel"), 4)

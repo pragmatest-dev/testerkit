@@ -514,6 +514,52 @@ def served_pair() -> Iterator[InstrumentServer]:
     server.stop(force=True)
 
 
+class TestAStepNeedingTwoIsNotStarved:
+    """A step that needs two instruments, against sites that each need one and take it again at
+    once after every use, so the instrument is never free for long. Measured: the step gets both
+    within a second or two (see the printed waits); the bound here is generous."""
+
+    def test_the_step_gets_both_while_each_is_taken_again_at_once(self) -> None:
+        dmm, psu = f"AAA::{uuid4().hex}", f"ZZZ::{uuid4().hex}"
+        stop = threading.Event()
+
+        def cycle(role: str, pool: InstrumentPool) -> None:
+            while not stop.is_set():
+                held = pool.reserve_all({role})
+                time.sleep(0.02)
+                pool.release_all(held)
+
+        users = [
+            threading.Thread(target=cycle, args=(role, pool), daemon=True)
+            for role, pool in (("dmm", _pool(dmm=dmm)), ("psu", _pool(psu=psu)))
+        ]
+        for user in users:
+            user.start()
+        step = _pool(dmm=dmm, psu=psu)
+        waits: list[float] = []
+        outcome: list[BaseException] = []
+
+        def run_step() -> None:
+            try:
+                for _ in range(10):
+                    started = time.monotonic()
+                    held = step.reserve_all({"dmm", "psu"})
+                    waits.append(time.monotonic() - started)
+                    step.release_all(held)
+                    time.sleep(0.02)
+            except BaseException as exc:  # noqa: BLE001
+                outcome.append(exc)
+
+        worker = threading.Thread(target=run_step, daemon=True)
+        worker.start()
+        worker.join(60)
+        stop.set()
+        print(f"waits for both: max {max(waits, default=-1):.2f}s, all {waits}")
+        assert not worker.is_alive(), f"the step never got both: {waits}"
+        assert not outcome, outcome
+        assert len(waits) == 10
+
+
 class TestServedPathAllTogether:
     def test_a_step_waiting_for_one_instrument_keeps_the_others_free(
         self, served_pair: InstrumentServer
