@@ -60,6 +60,7 @@ from testerkit.pytest_plugin.helpers import (
     select_station,
 )
 from testerkit.pytest_plugin.markers import mock_entries
+from testerkit.pytest_plugin.sequence_cleanup import request_stop
 from testerkit.store import declaring_file, load_part
 
 logger = logging.getLogger(__name__)
@@ -273,7 +274,7 @@ def connect_role(config: pytest.Config, role: str) -> Any:
             text = str(exc)
             session = config.stash.get(RUN_SESSION_KEY, None)
             if session is not None:
-                session.shouldstop = text
+                request_stop(session, text)
             scope = get_current_run_scope()
             if scope is not None:
                 scope.record_run_message(text)

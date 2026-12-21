@@ -309,9 +309,3 @@ def terminal(monkeypatch: pytest.MonkeyPatch) -> Iterator[Terminal]:
     set_terminal_scope(previous_scope)
     os.close(write_fd)
     stdin.close()
-
-
-def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
-    from tests._porting import mark_ported
-
-    mark_ported(items)

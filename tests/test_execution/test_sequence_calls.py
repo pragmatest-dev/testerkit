@@ -409,7 +409,7 @@ class TestStopInsideACall:
             "temp_points/b": None,
             "after": "passed",
         }
-        result.assert_outcomes(passed=1, failed=1)
+        result.assert_outcomes(passed=1, failed=1, skipped=1)
 
     def test_continue_ends_every_remaining_row_of_the_call(self, pytester: pytest.Pytester) -> None:
         write(
@@ -421,7 +421,7 @@ class TestStopInsideACall:
             STOPPING,
         )
         result, _, rows, _ = run_all(pytester, "--sequence", "buck", want=3)
-        result.assert_outcomes(passed=1, failed=1)
+        result.assert_outcomes(passed=1, failed=1, skipped=3)
         assert outcomes(rows)["after"] == "passed"
         # The second row of the call never started: its step is recorded not-started.
         assert [r.outcome for r in rows if r.step_path == "temp_points/a"] == ["failed", None]

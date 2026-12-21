@@ -286,6 +286,7 @@ class Bench:
         cache: bool = False,
         pipe: bool = False,
         process: bool = False,
+        crashes: bool = False,
         **files: str,
     ) -> None:
         """Start the run: in this process, where it ends when the call returns, or (``process``,
@@ -313,7 +314,7 @@ class Bench:
             with pytest.MonkeyPatch.context() as once:
                 once.setenv("_TESTERKIT_SESSION_ID", self.session)
                 once.delenv("TESTERKIT_AUTO_CONFIRM", raising=False)
-                result = run_pytest(self.pytester, *arguments)
+                result = run_pytest(self.pytester, *arguments, crashes=crashes)
             self.code = int(result.ret)
             (self.path / "out.txt").write_text(f"{result.stdout.str()}\n{result.stderr.str()}")
             return
@@ -764,7 +765,7 @@ def test_a_crash_that_cuts_cleanup_short_reads_aborted(bench: Bench) -> None:
             "\ndef pytest_runtest_logfinish(nodeid):\n"
             "    if nodeid.endswith('::off1'):\n        raise RuntimeError('plugin bug')\n"
         )
-    bench.start(main=seq(step("a")))
+    bench.start(main=seq(step("a")), crashes=True)
     bench.finish()
     assert "run off2" not in bench.log(), bench.log()
     assert bench.records()[0][0] == "aborted"

@@ -108,7 +108,6 @@ from testerkit.pytest_plugin.helpers import (
 from testerkit.pytest_plugin.hooks import (
     SEQUENCE_PARAMS_KEY,
     VECTORS_MATRIX_KEY,
-    _close_open_class_container,
     pytest_addoption,
     pytest_assertion_pass,
     pytest_collect_file,
@@ -311,21 +310,6 @@ def _emit_run_start_events(run_scope: RunScope, connected: Collection[str] = ())
         )
 
 
-def _finalize_run(run_scope: RunScope) -> None:
-    """Finalize the run (emit RunEnded). Session close is handled at sessionfinish.
-
-    Close any still-open class container BEFORE finalize() so the
-    container's StepEnded carries its rolled-up outcome (the rollup walks
-    the run's steps and folds children via the severity ladder).
-    ``finalize()`` is idempotent — on a KeyboardInterrupt, ``pytest_sessionfinish``
-    finalizes first (it runs before this session-scoped fixture's teardown),
-    and this call is then a no-op.
-    """
-    _close_open_class_container(run_scope)
-    # finalize() emits RunEnded; it does not close the event log itself.
-    run_scope.finalize()
-
-
 @pytest.fixture(scope="session", autouse=True)
 def _run_scope(request) -> Generator[RunScope, None, None]:
     """Provide the test run scope for the session.
@@ -404,11 +388,12 @@ def _open_run(session: pytest.Session, get: Callable[[str], Any]) -> RunScope:
 
 
 def _close_run(run_scope: RunScope) -> None:
-    """End the run: its manifest (the steps not started or skipped), RunEnded, no current run."""
-    # Capture not-started steps onto the run manifest before finalize.
+    """Give the run its manifest (the steps not started or skipped) for its end.
+
+    The run itself is finalized, and is no longer the current run, in ``pytest_sessionfinish``
+    after every teardown (the last step's included), so what they raise or record belongs to it.
+    """
     run_scope.test_run.collected_items = get_collected_items()
-    _finalize_run(run_scope)
-    set_current_run_scope(None)
 
 
 def _bind_pool(pool: InstrumentPool | None, run_scope: RunScope | None) -> None:
@@ -429,6 +414,18 @@ def _release_pool(pool: InstrumentPool | None) -> None:
         pool.disconnect_all()
     finally:
         set_instrument_pool(None)
+
+
+def release_run_pool(session: pytest.Session) -> None:
+    """Disconnect the run's instruments, once, at session finish.
+
+    After the last step's teardown, so its reservation is given back (and recorded) while the
+    instruments are still connected, and before the run ends. Also covers a stop that ended the
+    run while the first step waited for its instruments, when no run fixture was ever set up.
+    """
+    if _SKIPPED_RUN_KEY in session.stash:  # ``close_skipped_run`` released them
+        return
+    _release_pool(session.config.stash.get(RUN_POOL_KEY, None))
 
 
 def open_skipped_run(session: pytest.Session) -> None:
@@ -470,22 +467,20 @@ def close_skipped_run(session: pytest.Session) -> None:
         del session.stash[_RUN_SCOPE_KEY]
     try:
         _close_run(run_scope)
+        run_scope.finalize()
+        set_current_run_scope(None)
     finally:
         _release_pool(session.config.stash.get(RUN_POOL_KEY, None))
 
 
 @pytest.fixture(scope="session", autouse=True)
 def _run_instruments(request, _run_scope) -> Generator[InstrumentPool | None, None, None]:
-    """The instruments connected before step 1, bound to the run and disconnected at its end.
-
-    Depends on ``_run_scope`` so its teardown runs before ``RunEnded``.
+    """The instruments connected before step 1, bound to the run; they are disconnected when the
+    session finishes, before the run ends.
     """
     pool = request.config.stash.get(RUN_POOL_KEY, None)
     _bind_pool(pool, _run_scope)
-    try:
-        yield pool
-    finally:
-        _release_pool(pool)
+    yield pool  # disconnected at session finish, see ``release_run_pool``
 
 
 def _emit_instrument_events(
