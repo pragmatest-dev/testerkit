@@ -7,6 +7,7 @@ the full suite; that includes a merge finished by ``git commit`` after conflicts
 
 * the test files it changes;
 * every test file that names a changed ``src/testerkit`` module (``testerkit.data.run_store``);
+* every test file that names another changed Python file, such as a script, by its file name;
 * everything, when it changes what all tests share: ``tests/conftest.py``, a test helper that
   is not itself a test file, ``pyproject.toml`` or ``uv.lock``.
 
@@ -68,6 +69,7 @@ def chosen_tests(changed: list[str], test_files: dict[str, str]) -> list[str] | 
     """
     chosen: set[str] = set()
     modules: set[str] = set()
+    other_files: set[str] = set()
     for path in changed:
         if path in SHARED or (
             path.startswith("tests/") and path.endswith(".py") and not _is_test_file(path)
@@ -78,8 +80,12 @@ def chosen_tests(changed: list[str], test_files: dict[str, str]) -> list[str] | 
         module = _module_of(path)
         if module is not None:
             modules.add(module)
+        elif path.endswith(".py") and not path.startswith("tests/"):
+            other_files.add(Path(path).name)
     for test, text in test_files.items():
-        if any(_names(module, text) for module in modules):
+        if any(_names(module, text) for module in modules) or any(
+            name in text for name in other_files
+        ):
             chosen.add(test)
     return sorted(p for p in chosen if p in test_files)
 

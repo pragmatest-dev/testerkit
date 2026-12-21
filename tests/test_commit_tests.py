@@ -33,5 +33,10 @@ def test_shared_test_setup_or_dependencies_run_everything() -> None:
         assert commit_tests.chosen_tests([shared], _TESTS) is None
 
 
+def test_a_changed_script_runs_the_tests_that_name_its_file() -> None:
+    tests = {**_TESTS, "tests/test_gen.py": 'SCRIPT = ROOT / "scripts" / "gen_docs.py"\n'}
+    assert commit_tests.chosen_tests(["scripts/gen_docs.py"], tests) == ["tests/test_gen.py"]
+
+
 def test_a_change_no_test_names_runs_nothing() -> None:
     assert commit_tests.chosen_tests(["docs/index.md", "src/testerkit/ui/app.py"], _TESTS) == []
