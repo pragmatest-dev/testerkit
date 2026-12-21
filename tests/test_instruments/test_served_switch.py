@@ -33,7 +33,10 @@ from testerkit.models.test_config import FixtureConnection, SwitchRoute
 from tests.polling import wait_until
 from tests.test_instruments.test_switch_protection import _killed_owner
 
-pytestmark = pytest.mark.usefixtures("route_workers")
+pytestmark = [
+    pytest.mark.xdist_group("test_served_switch"),
+    pytest.mark.usefixtures("route_workers"),
+]
 
 
 class _Switch:

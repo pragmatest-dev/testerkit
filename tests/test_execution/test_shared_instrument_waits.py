@@ -18,6 +18,8 @@ from uuid import uuid4
 import pytest
 import yaml
 
+pytestmark = pytest.mark.xdist_group("test_shared_instrument_waits")
+
 HOLD_SECONDS = 1.5
 
 DRIVER = """
