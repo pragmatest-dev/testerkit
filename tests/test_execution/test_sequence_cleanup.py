@@ -1046,6 +1046,14 @@ def test_signal_in_a_reruns_setup(bench: Bench) -> None:
     assert log.count("module down") == log.count("module up"), log
 
 
+def test_stepwise_ends_the_run_aborted_without_cleanup(bench: Bench) -> None:
+    """``--stepwise`` stops pytest's loop at once (like ``pytest.exit()``): no cleanup runs."""
+    bench.start("--sw", cache=True, main=seq(step("a", what="fail") + step("b"), ON, OFF))
+    bench.finish()
+    assert bench.records()[0][0] == "aborted", bench.text()
+    assert "run off1" not in bench.log() and "run b" not in bench.log(), bench.log()
+
+
 def test_pytest_exit_in_body_ends_the_run_aborted_without_cleanup(bench: Bench) -> None:
     """``pytest.exit()`` ends pytest's loop at once, as no stop of TesterKit's does: the cleanup
     steps cannot run, and the run says so."""

@@ -249,7 +249,11 @@ class SequenceCleanup:
         try:
             result = yield
         except BaseException as exc:
-            if self.active and not isinstance(exc, KeyboardInterrupt):
+            # A press (KeyboardInterrupt) is an operator stop; the loop's own ``Interrupted``
+            # (``--stepwise``, a flag some other plugin set) is not.
+            if self.active and (
+                not isinstance(exc, KeyboardInterrupt) or isinstance(exc, session.Interrupted)
+            ):
                 self._ended_early()
             raise
         if not self.active:
