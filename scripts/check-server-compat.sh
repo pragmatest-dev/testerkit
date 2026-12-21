@@ -142,11 +142,19 @@ TARGETED_TESTS=(
 # budget — otherwise a busy machine times the gate out (exit 124) after the testerkit suite
 # already passed. The env var tells the server conftest the lock is already held.
 lock_path="${TESTERKIT_TEST_SESSION_LOCK:-${TMPDIR:-/tmp}/testerkit-test-session.lock}"
-exec 9>>"${lock_path}"
+exec 9<>"${lock_path}"
+lock_started=$(date +%s)
+lock_holder="-"
 if ! flock --nonblock 9; then
+  lock_holder="$(head -c 1024 "${lock_path}" | tr '\n' ' ')"
   echo "server-compat: another test session holds ${lock_path}; waiting…" >&2
   flock 9
 fi
+# Same record as the test sessions write (tests/conftest.py): who waited, how long, behind whom.
+me="pid=$$ cwd=${REPO_ROOT} args=server-compat"
+printf '%s' "${me}" > "${lock_path}"
+echo "$(date +%Y-%m-%dT%H:%M:%S) waited=$(( $(date +%s) - lock_started )).0s ${me} | behind: ${lock_holder}" \
+  >> "${TMPDIR:-/tmp}/testerkit-test-lock-waits.log" || true
 # The server's tests run outside any TesterKit project, so TesterKit would store their runs,
 # events and lock files in the user's own folder. Give each check a folder of its own.
 check_home="$(mktemp -d "${TMPDIR:-/tmp}/testerkit-server-compat.XXXXXX")"
