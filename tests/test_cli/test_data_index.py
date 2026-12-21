@@ -31,7 +31,6 @@ from testerkit.cli.data_cmd import (
     _fp12_from_index_path,
     _humanize_ago,
     _ingest_counts,
-    _poll_until_warm,
     old_epoch_hint,
 )
 from testerkit.data import _duckdb_daemon as events_daemon
@@ -147,28 +146,6 @@ def test_ingest_counts() -> None:
             return []
 
     assert _ingest_counts(cast("FlightQueryClient", _Empty())) == (0, 0)
-
-
-def test_poll_until_warm_returns_when_reconciled() -> None:
-    # reconciled == disk_count at the first read (2 ok + 1 quarantined) → warm, no wait.
-    assert _poll_until_warm(_fake([(3, 2)]), 3, stall_s=0.05, poll_interval_s=0.01) == (3, 2, False)
-
-
-def test_poll_until_warm_advances_then_warms() -> None:
-    client = _fake([(1, 1), (2, 2), (3, 3)])
-    assert _poll_until_warm(client, 3, stall_s=1.0, poll_interval_s=0.01) == (3, 3, False)
-
-
-def test_poll_until_warm_stalls_on_unreconcilable() -> None:
-    """The round-1 stall-guard: a file that never reconciles (e.g. a parquet
-    from a NEWER testerkit version — deferred, no ``_ingested`` row) must make the
-    poll *settle*, not spin to the timeout ceiling."""
-    client = _fake([(2, 2)])  # never reaches disk_count=3
-    reconciled, ok, timed_out = _poll_until_warm(
-        client, 3, timeout_s=5.0, stall_s=0.05, poll_interval_s=0.01
-    )
-    assert (reconciled, ok) == (2, 2)
-    assert timed_out is False  # settled via stall guard, NOT the 5s timeout
 
 
 def test_epoch_size_bytes_includes_wal(tmp_path: Path) -> None:

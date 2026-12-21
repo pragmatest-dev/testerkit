@@ -52,6 +52,8 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Fixed
 
+- `testerkit data index build` indexes a run file copied into an older date folder, for example from another bench, and returns as soon as the runs index is up to date. Before, it waited 15 seconds and reported such a file as not indexed; only `--rebuild` found it.
+- A runs service that had just started could refuse a `testerkit data prune` sent at that moment as an unknown request.
 - `retry:` in a sequence or profile now beats `@pytest.mark.flaky` in the test's code (before, the code's mark won).
 - `testerkit profile show --json` (and the HTTP and MCP profile views) no longer fails on a valid profile that removes a limit, or answers a prompt, only the test's code defines.
 - A param, sweep or role a profile writes for a call step that the called sequence does not declare is now the same load error the call step gives (before, the run and `testerkit validate` passed it).
