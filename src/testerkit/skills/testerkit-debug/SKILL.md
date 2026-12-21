@@ -77,9 +77,9 @@ out of date after another process wrote data:
 ```bash
 testerkit daemon status                            # PID, alive/dead, ref count per daemon
 testerkit daemon restart [events|runs|channels|--all]
-testerkit data index list                          # every index epoch: fingerprint, schema version, row count
-testerkit data index build [--rebuild] [--background]
-testerkit data reindex                             # stop events/runs daemons, drop index files, rebuild from parquet
+testerkit data index list [--store runs|events|channels|files|all]   # every index epoch: fingerprint, schema version, row count
+testerkit data index build [--store ...] [--rebuild] [--background]  # --rebuild needs --store; plain build covers all four
+testerkit data reindex [--store ...]               # stop the index daemons (all four unless named), drop index files, rebuild from the durable files
 ```
 
 Rebuilding an index is never a data-loss risk — it's a cache over durable

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "testerkit"
-version = "0.7.0"
+version = "0.7.2"
 description = "Hardware test platform for the AI-assisted era"
 dynamic = ["readme"]
 requires-python = ">=3.11"
@@ -58,7 +58,7 @@ dependencies = [
     "filelock>=3.12",
     "platformdirs>=4.0",
     "pytz>=2025.2",
-    "duckdb>=1.5.2",  # 1.5.0: heap corruption on large composite-PK inserts (index rebuild)
+    "duckdb>=2.0.1",  # 2.0.1: fixes silent event-index row loss after a crash (#26106); 1.5.0 had heap corruption on large composite-PK inserts
     "orjson>=3.9",
     "rich>=14.3.1",  # the multi-site run's live per-site rows
     # pytest is a runtime dependency, not a dev tool — TesterKit is a
@@ -88,7 +88,7 @@ tdms = ["npTDMS>=1.0"]
 mdf4 = ["asammdf>=8.0"]
 grafana = [
     "buenavista>=0.5.0",
-    "duckdb>=1.0",
+    "duckdb>=2.0.1",
 ]
 # Richer `testerkit benchmark` capture (peak RAM + CPU %). Without it the
 # benchmark still runs and reports throughput; the resource block is omitted.
@@ -115,7 +115,7 @@ dev = [
     "ruff>=0.4.0",
     "pyright",
     "pre-commit>=4.0",
-    "duckdb>=1.4.4",
+    "duckdb>=2.0.1",
     "nisyscfg>=0.2",
     "playwright>=1.58.0",
     "pymupdf>=1.26.7",

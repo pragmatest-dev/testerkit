@@ -125,13 +125,18 @@ class TestRunsDeferralAndHealing:
         # Permanent: ledgered quarantined so it is not re-attempted (regenerate).
         assert _ledger_status(conn, p) == [("quarantined",)]
 
-    def test_newer_stamp_is_deferred_not_quarantined(self, conn, tmp_path: Path) -> None:
+    def test_newer_stamp_is_listed_as_newer_format_and_stays_re_attemptable(
+        self, conn, tmp_path: Path
+    ) -> None:
         p = tmp_path / "future.parquet"
         _write_run_parquet(p, version="2.0")
         _ingest_one_file(conn, p, os.stat(p))
         assert _runs_count(conn) == 0
-        # The crux of #43: a newer file is NOT ledgered, so it stays re-attemptable.
-        assert _ledger_status(conn, p) == []
+        # Y218 158: a newer file is counted, under its own reason (not left invisible), and,
+        # not being ``ok``, is re-read by any later ingest.
+        assert conn.execute(
+            "SELECT status, reason, refused_version FROM _ingested WHERE path = ?", [str(p)]
+        ).fetchall() == [("quarantined", "newer_format", "2.0")]
 
     def test_deferred_file_heals_on_a_newer_daemon(self, conn, tmp_path: Path, monkeypatch) -> None:
         p = tmp_path / "future.parquet"
@@ -140,7 +145,7 @@ class TestRunsDeferralAndHealing:
         # Older daemon: 2.0 is unknown → deferred, invisible, but not lost.
         _ingest_one_file(conn, p, os.stat(p))
         assert _runs_count(conn) == 0
-        assert _ledger_status(conn, p) == []
+        assert _ledger_status(conn, p) == [("quarantined",)]
 
         # A newer daemon knows 2.0 (identity adapter here). Same on-disk file.
         monkeypatch.setitem(

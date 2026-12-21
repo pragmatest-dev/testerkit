@@ -9,6 +9,7 @@ import textwrap
 
 import pytest
 
+from tests.test_execution.inner_run import run_pytest
 from tests.test_execution.test_sequence_run import run_sequence, write_project
 from tests.test_execution.test_sequence_sweeps import DEFAULTS
 
@@ -133,7 +134,7 @@ steps:
     roles: {{dmm: dmm_b}}
 """,
     )
-    result = pytester.runpytest_subprocess(*ARGS)
+    result = run_pytest(pytester, *ARGS)
     assert result.ret != 0
     out = "\n".join(result.outlines + result.errlines)
     assert "steps.meter_b.roles.dmm" in out
@@ -169,7 +170,7 @@ steps:
     roles: {{dmm: dmm_b}}
 """,
     )
-    result = pytester.runpytest_subprocess(*ARGS)
+    result = run_pytest(pytester, *ARGS)
     assert result.ret != 0
     out = "\n".join(result.outlines + result.errlines)
     assert "`dmm_b` is not a role of the sequence" in out
@@ -204,7 +205,7 @@ steps:
     test: tests/test_rail.py::test_rail
 """,
     )
-    result = pytester.runpytest_subprocess(*ARGS)
+    result = run_pytest(pytester, *ARGS)
     assert result.ret != 0
     out = "\n".join(result.outlines + result.errlines)
     assert "`scope` is not a role of station" in out
@@ -225,9 +226,7 @@ steps:
     (pytester.path / "testerkit.yaml").write_text("name: demo\n")
     (pytester.path / "profiles").mkdir(exist_ok=True)
     (pytester.path / "profiles" / "bench_p.yaml").write_text("sequence: buck\nroles: {dmm: dmm2}\n")
-    result = pytester.runpytest_subprocess(
-        "--test-profile=bench_p", "--station=bench", "--mock-instruments"
-    )
+    result = run_pytest(pytester, "--test-profile=bench_p", "--station=bench", "--mock-instruments")
     assert result.ret != 0
     out = "\n".join(result.outlines + result.errlines)
     assert "`dmm` -> `dmm2` (profile `bench_p` `roles:`) is not a role of station 'bench'" in out
@@ -245,7 +244,7 @@ steps:
     roles: {{dmm: nope}}
 """,
     )
-    result = pytester.runpytest_subprocess(*ARGS)
+    result = run_pytest(pytester, *ARGS)
     assert result.ret != 0
     out = "\n".join(result.outlines + result.errlines)
     assert "`nope` is not a role of the station" in out
@@ -263,7 +262,7 @@ steps:
     roles: {{psu: dmm_b}}
 """,
     )
-    result = pytester.runpytest_subprocess(*ARGS)
+    result = run_pytest(pytester, *ARGS)
     assert result.ret != 0
     assert "does not request the role `psu`" in "\n".join(result.outlines + result.errlines)
 
@@ -279,7 +278,7 @@ steps:
     marks: [{{usefixtures: [x]}}]
 """,
     )
-    result = pytester.runpytest_subprocess("--sequence", "buck")
+    result = run_pytest(pytester, "--sequence", "buck")
     assert result.ret != 0
     assert "`usefixtures` can't be added from config" in "\n".join(
         result.outlines + result.errlines

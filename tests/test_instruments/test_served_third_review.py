@@ -5,12 +5,15 @@ Tests that depend on timing say so in their docstring.
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 import textwrap
 import threading
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
 
@@ -19,8 +22,10 @@ from filelock import FileLock, Timeout
 
 from testerkit.connect import StationConnection
 from testerkit.data.data_dir import resolve_data_dir
+from testerkit.execution.harness import TestHarness
 from testerkit.instruments.locks import (
     ResourceInUse,
+    ResourceMeta,
     _lock_dir,
     _sanitize_resource,
 )
@@ -263,3 +268,48 @@ def test_t4_the_pool_does_not_count_a_reservation_the_server_already_gave_back(
     finally:
         pool.disconnect_all()
         server.stop(force=True)
+
+
+# -- V1: a refused call is the error it is, not text in a RuntimeError --
+
+
+class _Resettable:
+    def reset_mock_state(self) -> None:
+        pass
+
+
+def test_v1_a_call_another_site_holds_the_instrument_against_raises_resource_in_use() -> None:
+    resource = f"V1::{uuid4().hex}"
+    server = InstrumentServer({"dmm": _Resettable()}, resources={"dmm": resource})
+    server.start()
+    try:
+        assert server.address is not None
+        holder = RemoteInstrumentProxy(server.address, "dmm")
+        other = RemoteInstrumentProxy(server.address, "dmm")
+        holder.reserve(0, holder=_site_meta("A"))
+        with pytest.raises(ResourceInUse):
+            other.reset_mock_state()
+        holder.release_reservation()
+        other.reset_mock_state()
+    finally:
+        server.stop()
+
+
+def test_v1_the_harness_leaves_an_instrument_another_site_holds_unreset() -> None:
+    class Refused:
+        def reset_mock_state(self) -> None:
+            raise ResourceInUse("R", None)
+
+    reset = SimpleNamespace(_instruments={"a": Refused(), "b": _Resettable()})
+    TestHarness._reset_mock_state(reset)  # type: ignore[arg-type]
+
+
+def _site_meta(site: str) -> Any:
+    return ResourceMeta(
+        pid=os.getpid(),
+        session_id=uuid4(),
+        station_definition="b",
+        role="dmm",
+        acquired_at=datetime.now(UTC),
+        site=site,
+    )

@@ -26,6 +26,7 @@ from testerkit.models.names_and_units import reset_project_root, set_project_roo
 from testerkit.models.project import ProfileConfig
 from testerkit.models.station import StationInstrumentConfig
 from testerkit.pytest_plugin.helpers import PROJECT_FILE_KEY, PROJECT_KEY
+from tests.test_execution.inner_run import run_pytest
 
 pytest_plugins = ["pytester"]
 
@@ -204,7 +205,7 @@ def test_a_required_run_stops_before_step_one_when_a_role_has_no_record(
     pytester: pytest.Pytester,
 ) -> None:
     _project(pytester, require=True)
-    result = pytester.runpytest_subprocess("--station=bench")
+    result = run_pytest(pytester, "--station=bench")
     text = "\n".join(result.outlines + result.errlines)
     assert result.ret != 0
     assert "dmm: no calibration record" in text
@@ -221,27 +222,27 @@ def test_a_reported_date_alone_does_not_satisfy_a_required_run(
     (pytester.path / "drivers.py").write_text(
         _DRIVERS.replace('serial = "SN-1"', f'serial = "SN-1"\n    cal_due = "{_FUTURE}"')
     )
-    result = pytester.runpytest_subprocess("--station=bench")
+    result = run_pytest(pytester, "--station=bench")
     assert result.ret != 0
     assert "dmm: no calibration record" in "\n".join(result.outlines + result.errlines)
 
 
 def test_a_past_due_asset_stops_the_run(pytester: pytest.Pytester) -> None:
     _project(pytester, require=True, asset_due=str(_PAST))
-    result = pytester.runpytest_subprocess("--station=bench")
+    result = run_pytest(pytester, "--station=bench")
     assert result.ret != 0
     assert f"calibration past due ({_PAST})" in "\n".join(result.outlines + result.errlines)
 
 
 def test_an_asset_in_calibration_lets_the_run_through(pytester: pytest.Pytester) -> None:
     _project(pytester, require=True, asset_due=str(_FUTURE))
-    result = pytester.runpytest_subprocess("--station=bench")
+    result = run_pytest(pytester, "--station=bench")
     result.assert_outcomes(passed=2)
 
 
 def test_not_required_it_is_a_warning_and_the_run_goes_on(pytester: pytest.Pytester) -> None:
     _project(pytester, require=False, asset_due=str(_PAST))
-    result = pytester.runpytest_subprocess("--station=bench")
+    result = run_pytest(pytester, "--station=bench")
     result.assert_outcomes(passed=2, warnings=1)
     assert f"dmm: calibration past due ({_PAST})" in result.stdout.str()
 
@@ -249,21 +250,21 @@ def test_not_required_it_is_a_warning_and_the_run_goes_on(pytester: pytest.Pytes
 def test_not_required_a_missing_record_is_a_warning_too(pytester: pytest.Pytester) -> None:
     _project(pytester, require=False)
     (pytester.path / "test_x.py").write_text("def test_x(dmm):\n    assert dmm is not None\n")
-    result = pytester.runpytest_subprocess("--station=bench")
+    result = run_pytest(pytester, "--station=bench")
     result.assert_outcomes(passed=1, warnings=1)
     assert "dmm: no calibration record" in result.stdout.str()
 
 
 def test_a_mocked_role_is_never_judged(pytester: pytest.Pytester) -> None:
     _project(pytester, require=True, mock=True)
-    result = pytester.runpytest_subprocess("--station=bench")
+    result = run_pytest(pytester, "--station=bench")
     result.assert_outcomes(passed=2)
     assert not (pytester.path / "connected.txt").exists()
 
 
 def test_mock_instruments_skips_the_gate(pytester: pytest.Pytester) -> None:
     _project(pytester, require=True)
-    result = pytester.runpytest_subprocess("--station=bench", "--mock-instruments")
+    result = run_pytest(pytester, "--station=bench", "--mock-instruments")
     result.assert_outcomes(passed=2)
 
 

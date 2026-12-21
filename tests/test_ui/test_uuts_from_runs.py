@@ -117,3 +117,24 @@ def test_null_part_and_lot_become_empty(monkeypatch):
     rows = services.uuts_from_runs()
     assert rows[0].part_number == ""
     assert rows[0].lot_number == ""
+
+
+def test_paging_sql_and_count(monkeypatch):
+    """limit/offset go into the SQL (newest first); count_uuts reads the distinct count."""
+    seen: list[str] = []
+
+    class _Q(_FakeRunsQuery):
+        def _query_dicts(self, sql: str):
+            seen.append(sql)
+            return self._payload
+
+    monkeypatch.setattr(services, "RunsQuery", lambda *_a, **_kw: _Q([{"n": 7}]))
+    assert services.count_uuts() == 7
+    assert "COUNT(DISTINCT uut_serial_number)" in seen[-1]
+
+    monkeypatch.setattr(services, "RunsQuery", lambda *_a, **_kw: _Q([]))
+    services.uuts_from_runs(limit=10, offset=20)
+    assert "ORDER BY last_run DESC" in seen[-1]
+    assert seen[-1].rstrip().endswith("LIMIT 10 OFFSET 20")
+    services.uuts_from_runs()
+    assert "LIMIT" not in seen[-1]

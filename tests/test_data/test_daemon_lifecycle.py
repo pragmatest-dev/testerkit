@@ -9,11 +9,23 @@ no daemon is spawned. Constructing a ``DaemonManager`` subclass against a
 from __future__ import annotations
 
 import json
+import subprocess
 import threading
+import time
 from pathlib import Path
 from typing import Any
 
-from testerkit.data._daemon_lifecycle import DaemonManager, _installed_version, write_state_atomic
+import pytest
+from filelock import FileLock, Timeout
+
+from testerkit.data import _daemon_lifecycle
+from testerkit.data._daemon_lifecycle import (
+    DaemonManager,
+    MaintenanceTimeout,
+    _installed_version,
+    maintenance_marker,
+    write_state_atomic,
+)
 
 
 class _ToyManager(DaemonManager):
@@ -218,3 +230,91 @@ def test_daemon_log_under_the_cap_is_left_alone(tmp_path: Path) -> None:
     lc.rotate_daemon_log(log)
     assert log.read_bytes() == b"small\n"
     assert not list(tmp_path.glob("_daemon.log.*"))
+
+
+class _AcquirableManager(_ToyManager):
+    """A manager whose ``acquire`` takes the lock but spawns nothing."""
+
+    def _spawn(self) -> None:
+        pass
+
+    def _read_pid(self) -> int:
+        return 1
+
+    def _register_cleanup(self) -> None:
+        pass
+
+
+def _hold_lock(mgr: DaemonManager, seconds: float, marker: bool) -> threading.Thread:
+    """Hold the manager's lock (a slow index rebuild) for *seconds*, with or without the marker."""
+    held = threading.Event()
+
+    def run() -> None:
+        with FileLock(mgr._dir / mgr._lock_name):
+            if marker:
+                with maintenance_marker(mgr._dir, "a slow rebuild"):
+                    held.set()
+                    time.sleep(seconds)
+            else:
+                held.set()
+                time.sleep(seconds)
+
+    thread = threading.Thread(target=run)
+    thread.start()
+    assert held.wait(5)
+    return thread
+
+
+def test_acquire_waits_for_a_live_maintenance_job_and_says_so_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(_daemon_lifecycle, "_LOCK_TIMEOUT", 0.3)
+    mgr = _AcquirableManager(tmp_path)
+    thread = _hold_lock(mgr, 1.5, marker=True)
+    with pytest.warns(UserWarning, match="Waiting for a slow rebuild") as seen:
+        mgr.acquire()  # past the 0.3 s lock timeout, so it only returns by waiting
+    thread.join()
+    assert sum("Waiting for a slow rebuild" in str(w.message) for w in seen) == 1
+    assert not (tmp_path / _daemon_lifecycle._MAINTENANCE_NAME).exists()
+
+
+def test_acquire_gives_up_after_the_bound_naming_the_cause(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(_daemon_lifecycle, "_LOCK_TIMEOUT", 0.2)
+    monkeypatch.setattr(_daemon_lifecycle, "_MAINTENANCE_WAIT", 0.5)
+    mgr = _AcquirableManager(tmp_path)
+    thread = _hold_lock(mgr, 2.0, marker=True)
+    with pytest.warns(UserWarning), pytest.raises(MaintenanceTimeout, match="a slow rebuild"):
+        mgr.acquire()
+    thread.join()
+
+
+def test_a_marker_from_a_dead_process_is_ignored_and_removed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(_daemon_lifecycle, "_LOCK_TIMEOUT", 0.2)
+    mgr = _AcquirableManager(tmp_path)
+    dead = subprocess.Popen(["true"])
+    dead.wait()
+    marker = tmp_path / _daemon_lifecycle._MAINTENANCE_NAME
+    write_state_atomic(marker, {"pid": dead.pid, "started": time.time(), "what": "old"})
+    thread = _hold_lock(mgr, 1.0, marker=False)
+    with pytest.raises(Timeout) as err:
+        mgr.acquire()
+    thread.join()
+    assert not isinstance(err.value, MaintenanceTimeout)
+    assert not marker.exists()
+
+
+def test_with_no_marker_the_lock_timeout_is_unchanged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(_daemon_lifecycle, "_LOCK_TIMEOUT", 0.2)
+    mgr = _AcquirableManager(tmp_path)
+    thread = _hold_lock(mgr, 1.0, marker=False)
+    began = time.monotonic()
+    with pytest.raises(Timeout):
+        mgr.acquire()
+    assert time.monotonic() - began < 0.9
+    thread.join()

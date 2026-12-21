@@ -12,6 +12,8 @@ import textwrap
 
 import pytest
 
+from tests.test_execution.inner_run import run_pytest
+
 pytest_plugins = ["pytester"]
 
 _INI = textwrap.dedent(
@@ -77,7 +79,7 @@ def _report(pytester: pytest.Pytester, *args: str) -> dict:
     pytester.makepyfile(test_seq=_TEST_FILE)
     # A subprocess: the marker report is read off a real stdout, and the run shares no
     # plugin or ContextVar state with the suite's own session.
-    result = pytester.runpytest_subprocess("--collect-only", "-s", *args)
+    result = run_pytest(pytester, "--collect-only", "-s", *args)
     output = result.stdout.str() + result.stderr.str()
     assert result.ret == 0, output
     line = next((ln for ln in result.stdout.lines if ln.startswith("REPORT ")), None)
@@ -129,7 +131,7 @@ def test_limits_keep_last_wins(pytester: pytest.Pytester) -> None:
         )
     )
     _profile(pytester, "steps:\n  test_x:\n    limits:\n      m: {low: 0, high: 5}\n")
-    pytester.runpytest_subprocess("--test-profile=p").assert_outcomes(failed=1)
+    run_pytest(pytester, "--test-profile=p").assert_outcomes(failed=1)
 
 
 def test_profile_config_usefixtures_is_a_load_error(pytester: pytest.Pytester) -> None:
@@ -139,7 +141,7 @@ def test_profile_config_usefixtures_is_a_load_error(pytester: pytest.Pytester) -
         pytester,
         "steps:\n  test_x:\n    marks:\n      - usefixtures: [dmm]\n",
     )
-    result = pytester.runpytest_subprocess("--collect-only", "--test-profile=p")
+    result = run_pytest(pytester, "--collect-only", "--test-profile=p")
     assert result.ret != 0
     assert "usefixtures` can't be added from config" in result.stdout.str() + result.stderr.str()
 
@@ -148,9 +150,7 @@ def test_profile_other_config_marks_still_load(pytester: pytest.Pytester) -> Non
     pytester.makeini(_INI)
     pytester.makepyfile(test_seq=_TEST_FILE)
     _profile(pytester, "steps:\n  test_x:\n    marks:\n      - skipif: 'True'\n")
-    result = pytester.runpytest_subprocess(
-        "--collect-only", "-p", "no:cacheprovider", "--test-profile=p"
-    )
+    result = run_pytest(pytester, "--collect-only", "-p", "no:cacheprovider", "--test-profile=p")
     assert result.ret == 0
 
 
@@ -158,7 +158,7 @@ def test_profile_marks_skip_points_to_the_skip_key(pytester: pytest.Pytester) ->
     pytester.makeini(_INI)
     pytester.makepyfile(test_seq=_TEST_FILE)
     _profile(pytester, "steps:\n  test_x:\n    marks:\n      - skip: no bench\n")
-    result = pytester.runpytest_subprocess("--collect-only", "--test-profile=p")
+    result = run_pytest(pytester, "--collect-only", "--test-profile=p")
     assert result.ret != 0
     assert "use the `skip:` key" in result.stdout.str() + result.stderr.str()
 
@@ -169,8 +169,40 @@ def test_profile_limit_with_bad_one_sided_comparator_is_a_config_error(
     pytester.makeini(_INI)
     pytester.makepyfile(test_seq=_TEST_FILE)
     _profile(pytester, "steps:\n  test_x:\n    limits:\n      m: {low: 1, comparator: LT}\n")
-    result = pytester.runpytest_subprocess("--collect-only", "--test-profile=p")
+    result = run_pytest(pytester, "--collect-only", "--test-profile=p")
     output = result.stdout.str() + result.stderr.str()
     assert result.ret != 0
     assert "comparator LT uses only 'high'" in output
     assert "p.yaml" in output
+
+
+_RETRY_CODE = """
+import pytest
+
+@pytest.mark.testerkit_retry(max_retries=3)
+class TestRail:
+    @pytest.mark.flaky(reruns=1)
+    def test_x(self):
+        assert False
+"""
+
+
+def test_between_code_markers_the_closest_retry_stays_the_method_flaky(
+    pytester: pytest.Pytester,
+) -> None:
+    pytester.makeini(_INI)
+    pytester.makepyfile(test_rail=_RETRY_CODE)
+    result = run_pytest(
+        pytester,
+    )
+    assert result.parseoutcomes() == {"failed": 1, "rerun": 1}
+
+
+def test_a_profile_retry_beats_code_retry_and_flaky_in_a_plain_run(
+    pytester: pytest.Pytester,
+) -> None:
+    pytester.makeini(_INI)
+    pytester.makepyfile(test_rail=_RETRY_CODE)
+    _profile(pytester, "steps:\n  TestRail/test_x:\n    retry: {max_retries: 2}\n")
+    result = run_pytest(pytester, "--test-profile=p")
+    assert result.parseoutcomes() == {"failed": 1, "rerun": 2}

@@ -89,6 +89,10 @@ is **widening the one fingerprint** to hash the whole ingest→project read-path
 
 > `fingerprint = sha256(projection DDL  +  registered adapter keys  +  schema whitelist)`
 
+**Widened again (decision 166):** the fingerprint also hashes the whitespace-normalized ingest SQL
+templates that compute index values (no file paths or parameters) and a `DERIVATION_VERSION`
+constant; a golden-corpus CI test fails when rows change without a fingerprint change.
+
 As built, `_projection_fingerprint()` hashes **only** the projection DDL. **P1 widens it** to fold
 in the adapter-registry identities + the whitelist, so the name is a true read-path content-address
 — not just a projection-shape hash. Then a single key is both *sufficient* (forks on any projection

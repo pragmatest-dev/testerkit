@@ -15,12 +15,13 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from testerkit.analysis.measurement_facets import ColumnSchema, FixedColumnDescriptor
 from testerkit.analysis.measurements_query import other_phase_in_view
 from testerkit.data import runs_duckdb_manager
 from testerkit.data._flight_query import FlightQueryClient
+from testerkit.data._run_refusals import LIST_REFUSED_COMMAND, TRY_AGAIN_COMMAND, RefusalReason
 from testerkit.data._sql_helpers import multi_filter_clauses, phase_clauses, sql_escape
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.read_models import station_day_expr
@@ -142,11 +143,23 @@ class RunRow(BaseModel):
 
 
 class RefusedRunFiles(BaseModel):
-    """Run files the index refused: written by an older TesterKit, or unreadable."""
+    """Run files the index refused, counted by reason.
+
+    Four reasons, one plain sentence and one next step each: ``older_format`` and
+    ``newer_format`` (the file's data-format stamp), ``unreadable`` (damaged contents) and
+    ``not_stored`` (TesterKit could not add the run).
+    """
 
     older_format: int = 0
     older_versions: list[str] = []
+    newer_format: int = 0
+    newer_versions: list[str] = []
     unreadable: int = 0
+    not_stored: int = 0
+
+    @property
+    def total(self) -> int:
+        return self.older_format + self.newer_format + self.unreadable + self.not_stored
 
     def notice_lines(self, where: str) -> list[str]:
         """The notice for the runs listings: one line per reason, none when nothing was refused.
@@ -155,22 +168,85 @@ class RefusedRunFiles(BaseModel):
         """
         lines: list[str] = []
         if self.older_format:
-            n = self.older_format
-            subject = f"{n} run in {where} was" if n == 1 else f"{n} runs in {where} were"
-            fmt = f" (data format {', '.join(self.older_versions)})" if self.older_versions else ""
             lines.append(
-                f"{subject} written by an older TesterKit{fmt} and "
-                f"{'is' if n == 1 else 'are'} not shown. They are still on disk. "
-                "See the upgrade notes."
+                _format_notice(
+                    self.older_format,
+                    where,
+                    "written by an older TesterKit",
+                    self.older_versions,
+                    "See the upgrade notes.",
+                )
+            )
+        if self.newer_format:
+            lines.append(
+                _format_notice(
+                    self.newer_format,
+                    where,
+                    "written by a newer TesterKit",
+                    self.newer_versions,
+                    "Upgrade TesterKit on this computer to see them.",
+                )
             )
         if self.unreadable:
             n = self.unreadable
             files = "1 run file" if n == 1 else f"{n} run files"
             lines.append(
-                f"{files} in {where} could not be read and "
-                f"{'is' if n == 1 else 'are'} not shown. They are still on disk."
+                f"{files} in {where} {'is' if n == 1 else 'are'} damaged and cannot be opened. "
+                f"They are still on disk. `{LIST_REFUSED_COMMAND}` lists them."
+            )
+        if self.not_stored:
+            n = self.not_stored
+            runs = "1 run" if n == 1 else f"{n} runs"
+            lines.append(
+                f"{runs} in {where} could not be added to the results list. "
+                f"They are still on disk. `{LIST_REFUSED_COMMAND}` shows why; "
+                f"`{TRY_AGAIN_COMMAND}` tries them again."
             )
         return lines
+
+
+def _format_notice(n: int, where: str, cause: str, versions: list[str], next_step: str) -> str:
+    """One data-format notice line (older or newer), singular or plural."""
+    subject = f"{n} run in {where} was" if n == 1 else f"{n} runs in {where} were"
+    fmt = f" (data format {', '.join(versions)})" if versions else ""
+    return (
+        f"{subject} {cause}{fmt} and {'is' if n == 1 else 'are'} not shown. "
+        f"They are still on disk. {next_step}"
+    )
+
+
+_REASON_LABELS: dict[RefusalReason, str] = {
+    RefusalReason.OLDER_FORMAT: "Older format",
+    RefusalReason.NEWER_FORMAT: "Newer format",
+    RefusalReason.UNREADABLE: "Damaged file",
+    RefusalReason.NOT_STORED: "Not added",
+}
+
+
+class RefusedRun(BaseModel):
+    """One run the index refused, as recorded at refusal.
+
+    The identity fields come from the run's own file, or from its file name when the file
+    will not open. ``file`` is ``<date folder>/<file name>``, never a data-directory path.
+    """
+
+    run_id: str | None = None
+    started_at: datetime | None = None
+    uut_serial_number: str | None = None
+    project_name: str | None = None
+    station_name: str | None = None
+    reason: RefusalReason
+    # Why, in the system's words (the real cause); shown to engineers, not in the banner.
+    error: str | None = None
+    refused_version: str | None = None
+    last_attempt: datetime | None = None
+    file: str
+    # The run file's full path; used to try the run again, never serialized.
+    file_path: str = Field(default="", exclude=True, json_schema_extra={"reference": "hidden"})
+
+    @property
+    def reason_label(self) -> str:
+        return _REASON_LABELS[self.reason]
 
 
 class RunsQuery:
@@ -481,25 +557,70 @@ class RunsQuery:
     def refused_files(self) -> RefusedRunFiles:
         """Count the run files the index refused, by reason.
 
-        A file refused for its data-format stamp (older, or unstamped) counts as
-        ``older_format``; any other refusal (a damaged file) as ``unreadable``.
+        Four reasons: a data-format stamp older (or absent) or newer than this TesterKit
+        reads, damaged contents (``unreadable``), and a run TesterKit could not add
+        (``not_stored``). A reason this version does not know counts as ``unreadable``.
         """
         rows = self._query_dicts(
             "SELECT reason, refused_version FROM _ingested WHERE status = 'quarantined'"
         )
-        versions: set[str] = set()
-        older = 0
-        unreadable = 0
+        older: set[str] = set()
+        newer: set[str] = set()
+        counts = {reason: 0 for reason in RefusalReason}
         for row in rows:
-            if row["reason"] != "older_format":
-                unreadable += 1
-                continue
-            older += 1
+            try:
+                reason = RefusalReason(row["reason"])
+            except ValueError:
+                reason = RefusalReason.UNREADABLE
+            counts[reason] += 1
             if row["refused_version"]:
-                versions.add(row["refused_version"])
+                if reason is RefusalReason.OLDER_FORMAT:
+                    older.add(row["refused_version"])
+                elif reason is RefusalReason.NEWER_FORMAT:
+                    newer.add(row["refused_version"])
         return RefusedRunFiles(
-            older_format=older, older_versions=sorted(versions), unreadable=unreadable
+            older_format=counts[RefusalReason.OLDER_FORMAT],
+            older_versions=sorted(older),
+            newer_format=counts[RefusalReason.NEWER_FORMAT],
+            newer_versions=sorted(newer),
+            unreadable=counts[RefusalReason.UNREADABLE],
+            not_stored=counts[RefusalReason.NOT_STORED],
         )
+
+    def refused_runs(self) -> list[RefusedRun]:
+        """The runs the index refused, newest first, each with who it is and the real cause.
+
+        Reads only what the index recorded at refusal; no run file is opened.
+        """
+        rows = self._query_dicts(
+            "SELECT path, reason, error, refused_version, last_attempt, run_id, started_at, "
+            "uut_serial_number, project_name, station_name FROM _ingested "
+            "WHERE status = 'quarantined' "
+            "ORDER BY started_at DESC NULLS LAST, last_attempt DESC"
+        )
+        out: list[RefusedRun] = []
+        for row in rows:
+            try:
+                reason = RefusalReason(row["reason"])
+            except ValueError:
+                reason = RefusalReason.UNREADABLE
+            path = Path(str(row["path"]))
+            out.append(
+                RefusedRun(
+                    run_id=row["run_id"],
+                    started_at=row["started_at"],
+                    uut_serial_number=row["uut_serial_number"],
+                    project_name=row["project_name"],
+                    station_name=row["station_name"],
+                    reason=reason,
+                    error=row["error"],
+                    refused_version=row["refused_version"],
+                    last_attempt=row["last_attempt"],
+                    file=f"{path.parent.name}/{path.name}",
+                    file_path=str(path),
+                )
+            )
+        return out
 
     def count_by_outcome(self) -> dict[str, int]:
         """Return ``{outcome: count}`` over all runs."""

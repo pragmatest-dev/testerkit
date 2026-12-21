@@ -228,7 +228,9 @@ def _make_vector_row(*, run_id: str, session_id: str, pins: dict[str, str]) -> d
             "uut_serial_number": "SN-PIN-TEST",
             "station_definition": "test-station",
             "step_name": "test_pin",
+            "step_path": "test_pin",
             "step_index": 0,
+            "step_retry": 0,
             "vector_index": 0,
             "vector_retry": 0,
             "outputs": encode_io_structs(

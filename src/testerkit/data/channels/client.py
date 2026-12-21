@@ -103,7 +103,7 @@ class ChannelClient:
     def __init__(self, location: str = "grpc://localhost:8815") -> None:
         self._location = location
         self._client = flight.connect(location)
-        self._reader_threads: list[threading.Thread] = []
+        self._readers: list[tuple[Callable[[], None], threading.Thread]] = []
         self._stop = threading.Event()
         # Per-channel monotonic write position — this remote producer stamps
         # the same sample_offset the in-process ChannelStore does, so the daemon
@@ -197,7 +197,7 @@ class ChannelClient:
             name=f"channel-sub-{channel_id}",
             client_stop=self._stop,
         )
-        self._reader_threads.append(thread)
+        self._readers.append((unsub, thread))
         return unsub
 
     def on_channel_batch(
@@ -221,7 +221,7 @@ class ChannelClient:
             name=f"channel-sub-batch-{channel_id}",
             client_stop=self._stop,
         )
-        self._reader_threads.append(thread)
+        self._readers.append((unsub, thread))
         return unsub
 
     def query(
@@ -307,9 +307,11 @@ class ChannelClient:
     def close(self) -> None:
         """Stop all reader threads and close the connection."""
         self._stop.set()
-        for t in self._reader_threads:
-            t.join(timeout=2.0)
-        self._reader_threads.clear()
+        for unsub, _thread in self._readers:
+            unsub()
+        for _unsub, thread in self._readers:
+            thread.join(timeout=2.0)
+        self._readers.clear()
         self._client.close()
 
 

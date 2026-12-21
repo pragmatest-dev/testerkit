@@ -8,6 +8,7 @@ import uuid
 
 import pytest
 
+from tests.test_execution.inner_run import run_pytest
 from tests.test_execution.test_sequence_run import INI, read_back
 
 pytest_plugins = ["pytester"]
@@ -53,7 +54,7 @@ def _project(pytester: pytest.Pytester, *, required: bool, with_part: bool = Tru
 
 def _run(pytester: pytest.Pytester):
     serial = uuid.uuid4().hex
-    result = pytester.runpytest_subprocess("-v", f"--uut-serial={serial}", "--mock-instruments")
+    result = run_pytest(pytester, "-v", f"--uut-serial={serial}", "--mock-instruments")
     return result, read_back(serial, want=1)
 
 
@@ -93,6 +94,6 @@ def test_no_part_in_use_is_not_checked(pytester: pytest.Pytester) -> None:
 
 def test_the_strict_traceability_flag_is_gone(pytester: pytest.Pytester) -> None:
     _project(pytester, required=False)
-    result = pytester.runpytest_subprocess("--strict-traceability")
+    result = run_pytest(pytester, "--strict-traceability")
     assert result.ret != 0
     assert "unrecognized arguments: --strict-traceability" in "\n".join(result.errlines)

@@ -12,6 +12,7 @@ import uuid
 
 import pytest
 
+from tests.test_execution.inner_run import run_pytest
 from tests.test_execution.test_sequence_run import INI, read_back
 
 pytest_plugins = ["pytester"]
@@ -45,9 +46,7 @@ def _project(pytester: pytest.Pytester, test_src: str, *, not_required: bool = F
 
 def _run(pytester: pytest.Pytester, *args: str, want: int = 1):
     serial = uuid.uuid4().hex
-    result = pytester.runpytest_subprocess(
-        "-v", f"--uut-serial={serial}", "--mock-instruments", *args
-    )
+    result = run_pytest(pytester, "-v", f"--uut-serial={serial}", "--mock-instruments", *args)
     run, steps = read_back(serial, want=want)
     return result, run, steps
 

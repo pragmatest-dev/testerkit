@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 from nicegui import ui
+from nicegui.testing.user_interaction import UserInteraction
 from nicegui.testing.user_simulation import user_simulation
 
 from testerkit.store import get_fixture
@@ -52,7 +53,9 @@ async def test_add_connection_keeps_name_and_autosaves(project: Path) -> None:
         inputs = list(user.find(kind=ui.input).elements)
         name_input = next(i for i in inputs if i.props.get("placeholder") == "e.g., vout_measure")
         name_input.set_value("vout")
-        user.find("Add").click()
+        # The button that says exactly "Add", not the one that opened the dialog.
+        add = next(b for b in user.find(kind=ui.button).elements if b.text == "Add")
+        UserInteraction(user, {add}, None).click()
         await user.should_see("vout", retries=50)
         await sleep(1.6)
     saved = get_fixture("f1")

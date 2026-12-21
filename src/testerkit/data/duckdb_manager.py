@@ -15,6 +15,8 @@ from typing import Any
 
 from testerkit.data._daemon_lifecycle import DaemonManager, _installed_version, wait_for_location
 from testerkit.data._flight_query import probe_sql
+from testerkit.data.schema_dispatch import cached_fingerprint
+from testerkit.data.schema_versions import SchemaStore
 
 
 class DuckDBDaemonManager(DaemonManager):
@@ -33,21 +35,25 @@ class DuckDBDaemonManager(DaemonManager):
     # lazily inside the methods to break the import cycle (the daemon module
     # imports this manager).
 
+    @staticmethod
+    def _fingerprint() -> str:
+        from testerkit.data._duckdb_daemon import _projection_fingerprint
+
+        return cached_fingerprint(
+            _projection_fingerprint, SchemaStore.EVENTS_ENVELOPE, SchemaStore.EVENT_CATALOG
+        )
+
     def _daemon_identity(self) -> dict[str, Any]:
         """Stamp the projection fingerprint (plus the version, for provenance)
         into the state file, so ``_can_reuse`` can compare it."""
-        from testerkit.data._duckdb_daemon import _projection_fingerprint
-
-        return {"testerkit_version": _installed_version(), "fingerprint": _projection_fingerprint()}
+        return {"testerkit_version": _installed_version(), "fingerprint": self._fingerprint()}
 
     def _can_reuse(self, running_state: dict[str, Any]) -> bool:
         """Reuse only a daemon whose projection fingerprint matches ours exactly.
         A different — or missing (a pre-fingerprint daemon) — fingerprint means it
         serves a different-shaped index, so respawn rather than send it queries
         it can't answer."""
-        from testerkit.data._duckdb_daemon import _projection_fingerprint
-
-        return running_state.get("fingerprint") == _projection_fingerprint()
+        return running_state.get("fingerprint") == self._fingerprint()
 
 
 # Module-level convenience — EventStore uses these directly.

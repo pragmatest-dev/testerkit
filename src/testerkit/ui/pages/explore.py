@@ -26,6 +26,7 @@ from nicegui import run, ui
 
 from testerkit.analysis.measurement_facets import FieldRef, FieldRole
 from testerkit.analysis.measurements_query import IncludeFieldTypeError, MeasurementsQuery
+from testerkit.analysis.runs_query import RunsQuery
 from testerkit.config_errors import ConfigError
 from testerkit.data._flight_errors import FlightPermanentError, FlightQueryError
 from testerkit.data.data_dir import resolve_data_dir
@@ -212,10 +213,13 @@ class ViewData:
 
 def _fetch_catalog(data_dir: str):
     """Every measurement identity (with the parts and stations that recorded it) and the
-    phases seen. The picker narrows these rows on the page."""
+    phases seen. The picker narrows these rows on the page. Phases come from the runs (the
+    same list as the Results filter): a phase is run-level, and grouping every measurement
+    for it grew with all history."""
     with MeasurementsQuery(_data_dir=data_dir) as q:
         identities = q.measurement_identities()
-        phases = [o.value for o in q.distinct_values("test_phase")]
+    with RunsQuery(_data_dir=data_dir) as rq:
+        phases = rq.distinct_filter_values()["test_phase"]
     return CatalogData(identities=identities, phases=sorted({*phases, *_KNOWN_PHASES}))
 
 

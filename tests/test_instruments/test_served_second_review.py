@@ -7,9 +7,6 @@ from __future__ import annotations
 
 import os
 import signal
-import subprocess
-import sys
-import textwrap
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -238,21 +235,19 @@ def test_s2_a_server_that_cannot_start_keeps_the_session_able_to_try_again(
 # -- S3: a serving session keeps others off its switch --
 
 
-def _channel_taken_by_another_process(resource: str) -> str:
-    """What a separate process gets when it reserves channel 1 of *resource* without waiting."""
-    code = textwrap.dedent(
-        f"""
-        from uuid import uuid4
-        from testerkit.instruments.switch import RouteConflictError, take_channels
+def _channel_taken_by_another_process(resource: str, monkeypatch: pytest.MonkeyPatch) -> str:
+    """What another process gets when it reserves channel 1 of *resource* without waiting.
+
+    The other process is another pid: the check tells a process's own keys from the others'.
+    """
+    pid = os.getpid() + 1
+    with monkeypatch.context() as other:
+        other.setattr("testerkit.instruments.switch.os.getpid", lambda: pid)
         try:
-            take_channels({resource!r}, "other", ["1"], session_id=uuid4(), timeout=0)
-            print("reserved")
+            take_channels(resource, "other", ["1"], session_id=uuid4(), timeout=0)
         except RouteConflictError:
-            print("refused")
-        """
-    )
-    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
-    return done.stdout.strip() or done.stderr[-300:]
+            return "refused"
+    return "reserved"
 
 
 def test_s3_a_separate_process_cannot_reserve_a_channel_of_a_served_switch(
@@ -262,8 +257,8 @@ def test_s3_a_separate_process_cannot_reserve_a_channel_of_a_served_switch(
     resource = f"S3::{uuid4().hex}"
     with StationConnection(_station(resource, "switch"), data_dir=resolve_data_dir()) as conn:
         assert conn.start_instrument_server({"x"})
-        assert _channel_taken_by_another_process(resource) == "refused"
-    assert _channel_taken_by_another_process(resource) == "reserved"
+        assert _channel_taken_by_another_process(resource, monkeypatch) == "refused"
+    assert _channel_taken_by_another_process(resource, monkeypatch) == "reserved"
 
 
 # -- S4: a release interrupted while queued behind a stuck call is not lost --

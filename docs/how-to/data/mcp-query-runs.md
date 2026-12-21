@@ -12,12 +12,14 @@ the three tools you'll use most.
   (run `testerkit setup <client>`, restart the client)
 - A project with at least a few runs already in the data dir
 
-## The three query tools
+## The query tools
 
 | Tool | Use it for |
 |---|---|
 | `testerkit_runs(action="list")` | "show me recent runs" — returns the most recent N run summaries (the MCP tool accepts only `limit`; for per-part / per-station filtering, follow up and the assistant filters the results for you) |
 | `testerkit_runs(action="get", run_id=...)` | "tell me about run X" — one run's full summary, accepts 8-char prefix |
+| `testerkit_runs(action="refused")` | "which runs didn't show up" — the runs the index could not list, with the reason each was refused |
+| `testerkit_runs(action="try_adding_again")` | "try those again" — re-reads each refused run file once and reports what happened to each; never deletes a file |
 | `testerkit_steps(run_id=...)` | "what did run X actually execute" — flat list (`action="list"`) or hierarchy (`action="tree"`) |
 | `testerkit_metrics(action=...)` | "is the line healthy" — aggregate analytics over a date range |
 

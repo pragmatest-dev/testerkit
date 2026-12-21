@@ -79,6 +79,7 @@ from testerkit.pytest_plugin.helpers import (
     item_vector_params,
     markers_by_precedence,
     select_part,
+    state_node,
 )
 from testerkit.pytest_plugin.helpers import (
     load_chosen_fixture as _load_chosen_fixture,
@@ -1140,7 +1141,7 @@ def vectors(request: pytest.FixtureRequest) -> Iterator[_VectorIterator]:
     Fails the test at teardown if the matrix is non-empty but the body
     iterated zero times — silent skips hide bugs.
     """
-    parent = request.node.parent
+    parent = state_node(request.node)
     matrix_map = parent.stash.get(VECTORS_MATRIX_KEY, {}) if parent is not None else {}
     matrix = matrix_map.get(request.node.originalname, [])
     # Depend on the per-test context (pushes the base) but hand the iterator

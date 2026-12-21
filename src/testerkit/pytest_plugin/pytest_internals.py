@@ -1,92 +1,68 @@
-"""The pytest internals the sequence collector leans on, in one place.
+"""A pytest internal TesterKit still reads: the fixture definitions visible to a node.
 
-pytest has no public API for five things a sequence file needs, so each use is one
-small function here, and ``tests/test_pytest_plugin_internals.py`` pins every one of them
-against the installed pytest. Nothing else in TesterKit reaches into pytest's private
-attributes; when a pytest upgrade changes one of these, that test fails and this is the
-only file to fix.
+pytest has no public way to ask, while collecting, whether a fixture of some name is defined
+for a node, or what scope and arguments a fixture has. Two load-time checks of a sequence
+need that, so both read ``session._fixturemanager.getfixturedefs`` here and nowhere else:
 
-* :func:`fixture_is_defined` — is there a fixture of this name for a node? pytest decides
-  that at setup; a sequence step needs to know at collection (Y21).
-* :func:`fixture_wanted`, :func:`fixture_requesters`, :func:`override_fixture` — which
-  fixtures a step item sets up, and a per-item replacement for one of them (a step's
-  re-pointed role, Y156).
-* :func:`skip_marks_apply` — will pytest skip this item for its ``skip`` / ``skipif`` marks?
-  pytest decides that in its own setup hook, after the test's reservation has to be decided.
-* :func:`merge_suspended_finalizers` — keep a rerun's fixture teardowns when pytest-rerunfailures
-  sets the failed attempt's aside.
-* :func:`load_conftests` — import every ``conftest.py`` from the project down to a folder,
-  so a step's test file sees the same fixtures it sees when pytest runs it directly.
-* :func:`blank_name` — give a directory, module or class node an empty name, so ``-k``
-  matches a step by its own name only.
+* :func:`fixture_is_defined` - an argument of a step's test that gets no value must be a
+  fixture, checked before any step runs (Y21).
+* :func:`wider_requesters` - a fixture that lives longer than one test cannot follow a role
+  the step re-points (Y156).
+
+One more reads a private pytest name, for the reservation a test takes before its fixtures
+set up:
+
+* :func:`merge_suspended_finalizers` - keep a rerun's fixture teardowns when
+  pytest-rerunfailures sets the failed attempt's aside (``session._setupstate``).
+
+The only other private pytest use turns the assertion-pass hook on and tags the cache of
+rewritten test files (``pytest_load_initial_conftests`` in ``hooks.py``).
+``tests/test_conventions.py`` lists them all and fails on any other
+private pytest name in ``src/``.
+
+Each is safe to lose (Y218 (196), (200)). Without the fixture lookup, both checks pass
+everything, and pytest itself reports the mistake when the step starts, after earlier steps
+have run. Without ``_setupstate``, a rerun after a failed reservation may leave a class, module
+or session fixture its attempt set up without a teardown.
 """
 
 from __future__ import annotations
 
 import sys
-from collections.abc import Callable
-from pathlib import Path
 from typing import Any
 
 import pytest
-from _pytest.fixtures import FixtureDef
-from _pytest.skipping import evaluate_skip_marks
+
+
+def _definitions(node: pytest.Collector | pytest.Item, name: str) -> tuple[Any, ...] | None:
+    """The definitions of fixture *name* visible to *node* (conftest, module, class, plugin).
+
+    ``None`` when this pytest cannot be asked.
+    """
+    try:
+        manager = node.session._fixturemanager  # type: ignore[attr-defined]
+        return tuple(manager.getfixturedefs(name, node) or ())
+    except (AttributeError, TypeError):
+        return None
 
 
 def fixture_is_defined(node: pytest.Collector | pytest.Item, name: str) -> bool:
-    """True when a fixture called *name* is visible to *node* (conftest, module, plugin)."""
-    manager = node.session._fixturemanager  # type: ignore[attr-defined]
-    return bool(manager.getfixturedefs(name, node))
+    """True when a fixture called *name* is visible to *node*, or when pytest cannot be asked."""
+    definitions = _definitions(node, name)
+    return definitions is None or bool(definitions)
 
 
-def fixture_wanted(item: pytest.Item, name: str) -> bool:
-    """True when *item* sets up fixture *name*, itself or through another fixture."""
-    return name in item._fixtureinfo.names_closure  # type: ignore[attr-defined]
-
-
-def fixture_requesters(item: pytest.Item, name: str) -> list[str]:
+def wider_requesters(item: pytest.Function, name: str) -> list[str]:
     """The fixtures *item* sets up that request *name* and live longer than one test."""
-    info = item._fixtureinfo  # type: ignore[attr-defined]
     return [
         other
-        for other in info.names_closure
+        for other in item.fixturenames
         if other != name
         and any(
             name in definition.argnames and definition.scope != "function"
-            for definition in info.name2fixturedefs.get(other, ())
+            for definition in _definitions(item, other) or ()
         )
     ]
-
-
-def override_fixture(item: pytest.Item, name: str, func: Callable[..., Any]) -> None:
-    """Replace fixture *name* for *item* alone with a function-scoped fixture made by *func*.
-
-    Every fixture and test argument that requests *name* while this item runs gets the value.
-    """
-    definition = FixtureDef(
-        config=item.config,
-        baseid=None,
-        argname=name,
-        func=func,
-        scope="function",
-        params=None,
-        _ispytest=True,
-    )
-    # The item's request copied the table when the item was built, so both are updated.
-    item._fixtureinfo.name2fixturedefs[name] = (definition,)  # type: ignore[attr-defined]
-    item._request._arg2fixturedefs[name] = (definition,)  # type: ignore[attr-defined]
-
-
-def skip_marks_apply(item: pytest.Item) -> bool:
-    """True when *item*'s ``skip`` or ``skipif`` marks skip it.
-
-    A condition that cannot be evaluated is not a skip here: pytest reports it when the test
-    sets up.
-    """
-    try:
-        return evaluate_skip_marks(item) is not None
-    except (pytest.fail.Exception, TypeError):  # a bad mark is pytest's to report at setup
-        return False
 
 
 def merge_suspended_finalizers(session: pytest.Session) -> None:
@@ -103,23 +79,10 @@ def merge_suspended_finalizers(session: pytest.Session) -> None:
     held = getattr(plugin, "suspended_finalizers", None)
     if not isinstance(held, dict) or not held:
         return
-    stack = session._setupstate.stack  # type: ignore[attr-defined]
+    stack = getattr(getattr(session, "_setupstate", None), "stack", None)
+    if not isinstance(stack, dict):
+        return
     for key, (old, _) in held.items():
         current = stack.get(key)
         if current is not None and current[0] is not old:
             old.extend(finalizer for finalizer in current[0] if finalizer not in old)
-
-
-def load_conftests(config: pytest.Config, directory: Path) -> None:
-    """Import every ``conftest.py`` from the project down to *directory*, once each."""
-    config.pluginmanager._loadconftestmodules(  # type: ignore[attr-defined]
-        directory,
-        config.getoption("importmode"),
-        config.rootpath,
-        consider_namespace_packages=config.getini("consider_namespace_packages"),
-    )
-
-
-def blank_name(node: pytest.Collector) -> None:
-    """Set *node*'s name to ``""``; its node id (built from its path) does not change."""
-    node.name = ""

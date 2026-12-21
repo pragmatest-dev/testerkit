@@ -20,6 +20,7 @@ from click.testing import CliRunner
 from testerkit.analysis.runs_query import RunRow, RunsQuery
 from testerkit.analysis.steps_query import StepRow, StepsQuery
 from testerkit.cli.validate import validate
+from tests.test_execution.inner_run import run_pytest
 from tests.test_execution.test_sequence_run import DEFAULTS, write_project
 
 pytest_plugins = ["pytester"]
@@ -81,7 +82,7 @@ def run_all(
 ) -> tuple[pytest.RunResult, RunRow, list[StepRow], list[StepRow]]:
     """Run, then read the step rows (not-started included) and the vector rows."""
     serial = uuid.uuid4().hex
-    result = pytester.runpytest_subprocess(*args, "-v", f"--uut-serial={serial}")
+    result = run_pytest(pytester, *args, "-v", f"--uut-serial={serial}")
     deadline = time.monotonic() + 30.0
     rows: list[StepRow] = []
     while time.monotonic() < deadline:
@@ -159,7 +160,7 @@ class TestTierOrder:
             "    limits: {v_rail: {low: 3.2, high: 3.4, unit: V}}\n",
             "params: {temp: 25}\nsteps:\n  - {name: rail, test: tests/test_rail.py::test_ok}\n",
         )
-        result = pytester.runpytest_subprocess("--sequence", "buck")
+        result = run_pytest(pytester, "--sequence", "buck")
         assert result.ret != 0
         out = "\n".join(result.outlines + result.errlines)
         assert "a call step cannot set `limits:`" in out
@@ -220,7 +221,7 @@ class TestRequires:
             "steps:\n  - {name: temp_points, sequence: temp_points}\n"
             "  - {name: after, test: tests/test_rail.py::test_ok, requires: [rail]}\n",
         )
-        result = pytester.runpytest_subprocess("--sequence", "buck")
+        result = run_pytest(pytester, "--sequence", "buck")
         assert "requires 'rail', which is not a step" in "\n".join(
             [*result.stdout.lines, *result.stderr.lines]
         )
@@ -228,7 +229,7 @@ class TestRequires:
 
 class TestLoadErrors:
     def _error(self, pytester: pytest.Pytester, *args: str) -> str:
-        result = pytester.runpytest_subprocess(*args)
+        result = run_pytest(pytester, *args)
         return "\n".join([*result.stdout.lines, *result.stderr.lines])
 
     def test_a_sequence_that_calls_itself_names_the_chain(self, pytester: pytest.Pytester) -> None:
@@ -718,9 +719,7 @@ class TestCallRoles:
         (pytester.path / "stations").mkdir()
         (pytester.path / "stations" / "bench.yaml").write_text(STATION)
         pytester.makeconftest(CONFTEST)
-        result = pytester.runpytest_subprocess(
-            "--sequence", "buck", "--station=bench", "--mock-instruments"
-        )
+        result = run_pytest(pytester, "--sequence", "buck", "--station=bench", "--mock-instruments")
         result.assert_outcomes(passed=1)
 
     def test_a_call_cannot_map_a_role_the_callee_does_not_declare(
@@ -732,7 +731,7 @@ class TestCallRoles:
             "roles: [meter]\nparams: {temp: 25}\nsteps:\n"
             "  - {name: rail, test: tests/test_rail.py::test_ok}\n",
         )
-        result = pytester.runpytest_subprocess("--sequence", "buck")
+        result = run_pytest(pytester, "--sequence", "buck")
         assert result.ret != 0
         out = "\n".join(result.outlines + result.errlines)
         assert "does not declare as a role" in out
@@ -770,7 +769,7 @@ class TestParamsInLimits:
             "steps:\n  - {name: sub, sequence: temp_points, params: {vmin: abc}}\n",
             callee,
         )
-        result = pytester.runpytest_subprocess("--sequence", "buck")
+        result = run_pytest(pytester, "--sequence", "buck")
         assert result.ret != 0
         out = "\n".join(result.outlines + result.errlines)
         # Caught at load against the callee's interface default (3.0).
@@ -785,7 +784,7 @@ class TestParamsInLimits:
             "steps:\n  - {name: rail, test: tests/test_rail.py::test_ok}\n"
         )
         write(pytester, "steps:\n  - {name: sub, sequence: temp_points}\n", callee)
-        result = pytester.runpytest_subprocess("--sequence", "buck")
+        result = run_pytest(pytester, "--sequence", "buck")
         assert result.ret != 0
         assert "is not a declared param of this sequence" in "\n".join(
             result.outlines + result.errlines
@@ -854,9 +853,7 @@ class TestParamsInLimits:
         (pytester.path / "stations").mkdir()
         (pytester.path / "stations" / "bench.yaml").write_text(STATION)
         pytester.makeconftest(CONFTEST)
-        result = pytester.runpytest_subprocess(
-            "--sequence", "buck", "--station=bench", "--mock-instruments"
-        )
+        result = run_pytest(pytester, "--sequence", "buck", "--station=bench", "--mock-instruments")
         result.assert_outcomes(passed=1)
 
 

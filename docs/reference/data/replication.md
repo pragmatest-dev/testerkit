@@ -57,9 +57,17 @@ The other live run settings are listed in [the CLI reference](../cli.md#testerki
 
 The live runs and channels requests are wire version 2, so a bench and a server from before 0.7 must be upgraded together. When the server answers a live route with `422 unsupported live wire version N`, the forwarder stops sending on that live route, logs one error for it that names the version it speaks (and the version the server accepts, when the server says), keeps what it has queued, and asks again every 5 minutes; it resumes once the versions match. The other live routes keep sending unless the server refuses them too. The upload is not affected.
 
+## Forwarding runs
+
+Each finished run file is uploaded once to `/ingest/runs`. The list of uploaded runs is `runs/_forward_cursor.json`: each run's id and content hash, and the date folder it was in. It is saved once per pass, also when the pass fails part-way. An entry is dropped only when its date folder no longer exists in `runs/runs/`; an entry with no recorded date stays. Runs the server set aside are logged in `runs/_forward_conflicts.jsonl`, one line as each is refused. `testerkit data prune --store runs` deletes a bench's run only when this list holds its id and content hash. A pass reads recent date folders, so after `testerkit data import` or `testerkit data promote` copies files in, the destination's next pass checks every date folder of all four stores and sends what its lists do not hold. Import does not copy the source bench's upload records.
+
+## Changing servers
+
+The upload records do not know which server they belong to. After you point `testerkit forward` at a different server, run `testerkit forward --once --no-cursor` and let it finish before you run `testerkit data prune`: it sends every enabled store's full set to the new server without reading or writing the records.
+
 ## Forwarding files
 
-Each file the bench creates is uploaded once to `/ingest/files`. The request carries the files-catalog columns under their local names — `uri`, `name`, `session_id`, `run_id`, `mime`, `extension`, `size_bytes`, `instrument_role`, `instrument_resource_name`, `attributes`, `schema_version` — and the file's creation time as `created_at` (UTC, timezone-aware) — the modification time of the blob on the bench — so the server records when the bench made the file, not when it received it. `FileRecord.created_at` holds that time. The cursor is `files/_forward_cursor.json`, the list of uploaded URIs.
+Each file the bench creates is uploaded once to `/ingest/files`. The request carries the files-catalog columns under their local names — `uri`, `name`, `session_id`, `run_id`, `mime`, `extension`, `size_bytes`, `instrument_role`, `instrument_resource_name`, `attributes`, `schema_version` — and the file's creation time as `created_at` (UTC, timezone-aware) — the modification time of the blob on the bench — so the server records when the bench made the file, not when it received it. `FileRecord.created_at` holds that time. The cursor is `files/_forward_cursor.json`, the list of uploaded URIs. It is saved once per pass, also when the pass fails part-way, so the files the server accepted are recorded. An entry is dropped only when its date folder no longer exists in `files/`; a file that lands late in an old folder is still known.
 
 With `--files` and live enabled (the defaults), `testerkit forward` also tells the server about files while the bench is still producing them, on its own thread, from signals the bench already emits. It sends to `POST /ingest/live/files`, and nothing in it is new data: there is no new event and no polling.
 

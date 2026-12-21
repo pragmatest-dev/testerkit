@@ -616,7 +616,7 @@ class TestServerLeases:
             server.stop(force=True)
 
     def test_operation_refused_while_different_client_holds_lease(self):
-        """B RPC on a leased resource raises RuntimeError(ResourceInUse) while A holds."""
+        """B RPC on a leased resource raises ResourceInUse while A holds."""
         driver = FakeDriver()
         server = InstrumentServer({"dmm": driver})
         server.start()
@@ -625,7 +625,7 @@ class TestServerLeases:
             proxy_b = RemoteInstrumentProxy(_addr(server), "dmm")
             try:
                 proxy_a.reserve(timeout=0)
-                with pytest.raises(RuntimeError, match="ResourceInUse"):
+                with pytest.raises(ResourceInUse):
                     proxy_b.measure_voltage()
             finally:
                 proxy_a.release_reservation()

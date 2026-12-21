@@ -26,6 +26,7 @@ from testerkit.execution.identity import (
 from testerkit.execution.phase_policy import RequirementInForce
 from testerkit.execution.site_runner import _resolved_flags
 from testerkit.models.test_config import FixtureDefinition
+from tests.test_execution.inner_run import run_pytest
 from tests.test_execution.test_sequence_run import INI, read_back
 
 pytest_plugins = ["pytester"]
@@ -270,7 +271,7 @@ def _project(
 
 
 def _run(pytester: pytest.Pytester, *args: str, serial: str | None = None):
-    result = pytester.runpytest_subprocess("-v", *args)
+    result = run_pytest(pytester, "-v", *args)
     return result, (read_back(serial, want=1) if serial else None)
 
 
@@ -292,7 +293,7 @@ def test_development_still_never_prompts_for_a_serial_with_the_requirement(
 ) -> None:
     # _NO_PROMPT_CONFTEST fails the run on any prompt, so passing means no serial prompt.
     _project(pytester, conftest=_NO_PROMPT_CONFTEST, yaml=_LOT_YAML)
-    result = pytester.runpytest_subprocess("--uut-lot-number=L1")
+    result = run_pytest(pytester, "--uut-lot-number=L1")
     result.assert_outcomes(passed=1)
 
 
@@ -302,7 +303,7 @@ def test_development_with_a_written_requirement_and_no_serial_stops(
     _project(
         pytester, yaml="name: demo\nphases:\n  development:\n    require: [unit_serial_recorded]\n"
     )
-    result = pytester.runpytest_subprocess()
+    result = run_pytest(pytester)
     assert result.ret != 0
     text = "\n".join(result.outlines + result.errlines)
     assert "requirement 'unit_serial_recorded' (testerkit.yaml:4)" in text
@@ -346,7 +347,7 @@ def test_a_missing_serial_is_asked_through_the_prompt_in_a_non_development_phase
 
 def test_development_never_prompts_for_a_serial(pytester: pytest.Pytester) -> None:
     _project(pytester, conftest=_NO_PROMPT_CONFTEST)
-    result = pytester.runpytest_subprocess()
+    result = run_pytest(pytester)
     result.assert_outcomes(passed=1)
 
 
@@ -363,7 +364,7 @@ def test_a_given_serial_that_differs_from_the_reported_one_stops_the_run(
     pytester: pytest.Pytester, serial: str
 ) -> None:
     _project(pytester, driver="unit_driver.Unit", conftest=_NO_PROMPT_CONFTEST)
-    result = pytester.runpytest_subprocess("--test-phase=production", "--uut-serial=OTHER")
+    result = run_pytest(pytester, "--test-phase=production", "--uut-serial=OTHER")
     assert result.ret != 0
     text = "\n".join(result.outlines + result.errlines)
     assert f"reports serial '{serial}'" in text and "'OTHER'" in text
@@ -403,7 +404,7 @@ def test_a_reported_part_number_that_contradicts_the_part_file_stops_the_run(
     (pytester.path / "parts" / "widget.yaml").write_text(
         "name: Widget\npart_number: OTHER-9\nrevision: A\ndriver: unit_driver.Unit\n"
     )
-    result = pytester.runpytest_subprocess()
+    result = run_pytest(pytester)
     assert result.ret != 0
     text = "\n".join(result.outlines + result.errlines)
     assert "reports part number 'WIDGET-1'" in text and "OTHER-9" in text
@@ -420,7 +421,7 @@ def test_the_uut_fixture_yields_the_session_instance_without_a_second_connect(
             "def test_b(uut):\n    assert uut is not None\n"
         ),
     )
-    result = pytester.runpytest_subprocess()
+    result = run_pytest(pytester)
     result.assert_outcomes(passed=2)
     assert (pytester.path / "connects.txt").read_text().splitlines() == ["connect", "disconnect"]
 
@@ -436,7 +437,7 @@ def test_development_neither_asks_nor_warns_about_a_missing_required_input(
             "    prompt_type: text\n"
         ),
     )
-    result = pytester.runpytest_subprocess("-W", "default")
+    result = run_pytest(pytester, "-W", "default")
     result.assert_outcomes(passed=1)
     assert "required input 'wafer_id'" not in "\n".join(result.errlines)
 
@@ -455,7 +456,7 @@ def test_a_missing_required_input_is_a_usage_error_not_a_traceback(
             "    prompt_type: text\n    timeout_seconds: 2\n"
         ),
     )
-    result = pytester.runpytest_subprocess("--test-phase=production")
+    result = run_pytest(pytester, "--test-phase=production")
     text = "\n".join(result.outlines + result.errlines)
     assert result.ret == pytest.ExitCode.USAGE_ERROR
     assert "INTERNALERROR" not in text
@@ -474,7 +475,7 @@ def test_a_required_input_missing_headless_stops_naming_flag_env_and_requirement
             "    timeout_seconds: 2\n"
         ),
     )
-    result = pytester.runpytest_subprocess("--test-phase=production")
+    result = run_pytest(pytester, "--test-phase=production")
     text = "\n".join(result.outlines + result.errlines)
     assert result.ret == pytest.ExitCode.USAGE_ERROR
     assert "--wafer-id" in text and "TESTERKIT_WAFER_ID" in text
@@ -629,7 +630,7 @@ def test_an_active_fixture_connects_once_and_the_tests_use_that_connection(
         "def test_a(instruments):\n    assert 'jig' in instruments\n"
         "def test_b(instruments):\n    assert 'jig' in instruments\n",
     )
-    result = pytester.runpytest_subprocess("--test-phase=production", "--fixture=jig")
+    result = run_pytest(pytester, "--test-phase=production", "--fixture=jig")
     result.assert_outcomes(passed=2)
     assert (pytester.path / "jig.txt").read_text().splitlines() == ["construct", "disconnect"]
 
@@ -638,8 +639,8 @@ def test_an_active_fixture_is_disconnected_when_the_session_start_stops(
     pytester: pytest.Pytester,
 ) -> None:
     _jig_project(pytester, "def test_a():\n    pass\n")
-    result = pytester.runpytest_subprocess(
-        "--test-phase=production", "--fixture=jig", "--fixture-serial=OTHER"
+    result = run_pytest(
+        pytester, "--test-phase=production", "--fixture=jig", "--fixture-serial=OTHER"
     )
     assert result.ret != 0
     assert (pytester.path / "jig.txt").read_text().splitlines() == ["construct", "disconnect"]
@@ -649,7 +650,7 @@ def test_an_active_fixture_nobody_asked_for_a_serial_still_connects_once(
     pytester: pytest.Pytester,
 ) -> None:
     _jig_project(pytester, "def test_a(instruments):\n    assert 'jig' in instruments\n")
-    result = pytester.runpytest_subprocess("--fixture=jig")  # development: no serial required
+    result = run_pytest(pytester, "--fixture=jig")  # development: no serial required
     result.assert_outcomes(passed=1)
     assert (pytester.path / "jig.txt").read_text().splitlines() == ["construct", "disconnect"]
 
@@ -680,7 +681,7 @@ def test_a_site_connects_its_unit_through_its_own_uut_resource_name(
         "name: Duo\nsites:\n  - name: a\n    uut_resource_name: COM3\n"
         "  - name: b\n    uut_resource_name: COM4\nuut_resource_name: COM1\n"
     )
-    result = pytester.runpytest_subprocess("--fixture=duo", "--site=b", "-W", "ignore")
+    result = run_pytest(pytester, "--fixture=duo", "--site=b", "-W", "ignore")
     result.assert_outcomes(passed=1)
     assert (pytester.path / "resource.txt").read_text().splitlines() == ["COM4"]
 
@@ -689,7 +690,7 @@ def test_a_given_fixture_serial_is_checked_against_a_reported_one_in_any_phase(
     pytester: pytest.Pytester,
 ) -> None:
     _jig_project(pytester, "def test_a():\n    pass\n", serialized=False)
-    result = pytester.runpytest_subprocess("--fixture=jig", "--fixture-serial=FX-B")
+    result = run_pytest(pytester, "--fixture=jig", "--fixture-serial=FX-B")
     assert result.ret != 0
     text = "\n".join(result.outlines + result.errlines)
     assert "JIG-7" in text and "FX-B" in text
@@ -698,7 +699,7 @@ def test_a_given_fixture_serial_is_checked_against_a_reported_one_in_any_phase(
 def _operator_of(pytester: pytest.Pytester, *args: str, yaml: str = "name: demo\n") -> str | None:
     _project(pytester, conftest=_PROMPT_CONFTEST, yaml=yaml)
     serial = f"SN-{uuid.uuid4().hex[:12]}"
-    result = pytester.runpytest_subprocess(f"--uut-serial={serial}", *args)
+    result = run_pytest(pytester, f"--uut-serial={serial}", *args)
     result.assert_outcomes(passed=1)
     return read_back(serial, want=1)[0].operator_id
 
@@ -739,7 +740,7 @@ def test_a_required_lot_number_is_recorded_on_the_run(pytester: pytest.Pytester)
         "    prompt_type: text\n",
     )
     serial = f"SN-{uuid.uuid4().hex[:12]}"
-    result = pytester.runpytest_subprocess(f"--uut-serial={serial}", "--uut-lot-number=LOT-5")
+    result = run_pytest(pytester, f"--uut-serial={serial}", "--uut-lot-number=LOT-5")
     result.assert_outcomes(passed=1)
     assert read_back(serial, want=1)[0].uut_lot_number == "LOT-5"
 
@@ -778,7 +779,7 @@ def test_each_site_of_a_multi_site_fixture_is_asked_for_its_own_serial(
     )
     (pytester.path / "fixtures").mkdir()
     (pytester.path / "fixtures" / "duo.yaml").write_text(_DUO)
-    result = pytester.runpytest_subprocess("--test-phase=production", "--fixture=duo")
+    result = run_pytest(pytester, "--test-phase=production", "--fixture=duo")
     assert result.ret == 0, "\n".join(result.outlines + result.errlines)
     for serial in (first, second):
         assert read_back(serial, want=1)[0].uut_serial_number == serial
@@ -796,8 +797,8 @@ def test_a_serialized_fixture_is_asked_for_its_serial_and_it_is_recorded(
     )
     (pytester.path / "fixtures").mkdir()
     (pytester.path / "fixtures" / "clip.yaml").write_text("name: Clip\nserialized: true\n")
-    result = pytester.runpytest_subprocess(
-        "--test-phase=production", "--fixture=clip", f"--uut-serial={unit_serial}"
+    result = run_pytest(
+        pytester, "--test-phase=production", "--fixture=clip", f"--uut-serial={unit_serial}"
     )
     result.assert_outcomes(passed=1)
     assert read_back(unit_serial, want=1)[0].fixture_serial_number == fixture_serial
@@ -812,7 +813,7 @@ def test_a_workers_typed_serial_that_differs_from_its_units_stops_that_site(
     monkeypatch.setenv("_TESTERKIT_SITE_INDEX", "1")
     monkeypatch.setenv("_TESTERKIT_SITE_COUNT", "2")
     monkeypatch.setenv("TESTERKIT_UUT_SERIAL", f"TYPED-{uuid.uuid4().hex[:8]}")
-    result = pytester.runpytest_subprocess("--fixture=duo", "--test-phase=production")
+    result = run_pytest(pytester, "--fixture=duo", "--test-phase=production")
     assert result.ret != 0
     text = "\n".join(result.outlines + result.errlines)
     assert f"reports serial '{serial}'" in text and "TYPED-" in text

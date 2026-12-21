@@ -6,10 +6,11 @@ from typing import Any
 
 from nicegui import run, ui
 
-from testerkit.analysis.runs_query import RefusedRunFiles
+from testerkit.analysis.runs_query import RefusedRun, RefusedRunFiles
 from testerkit.config_errors import ConfigError
 from testerkit.data._flight_errors import FlightQueryError
 from testerkit.data.data_dir import display_data_dir, resolve_data_dir
+from testerkit.data.refused_runs import TryAddingAgainResult
 from testerkit.ui.shared.components import (
     attach_status_chip,
     data_table,
@@ -24,7 +25,13 @@ from testerkit.ui.shared.components import (
     subscribe_with_refresh,
 )
 from testerkit.ui.shared.layout import create_layout, get_dialog_counts_by_run
-from testerkit.ui.shared.services import count_recent_runs, get_recent_runs, get_refused_run_files
+from testerkit.ui.shared.services import (
+    count_recent_runs,
+    get_recent_runs,
+    get_refused_run_files,
+    get_refused_runs,
+    try_refused_runs_again,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -52,12 +59,39 @@ async def results_page() -> None:
 
         # The refused-file set changes only when a run is ingested, so it is read once, on page
         # load, not on every live refresh.
-        state: dict[str, Any] = {"table": None, "notice": None}
+        state: dict[str, Any] = {"table": None, "notice": None, "show_runs": False, "refused": []}
 
         def _fetch_notice() -> list[str]:
             return _old_data_banner_lines(
                 get_refused_run_files(), display_data_dir(resolve_data_dir())
             )
+
+        def _draw_notice(*, lines: bool) -> None:
+            _render_notice(
+                notice_holder,
+                state["notice"],
+                refused=state["refused"],
+                expanded=state["show_runs"],
+                on_toggle=_toggle_refused,
+                on_try_again=_try_again,
+                show_lines=lines,
+            )
+
+        async def _toggle_refused() -> None:
+            state["show_runs"] = not state["show_runs"]
+            if state["show_runs"]:
+                state["refused"] = await run.io_bound(get_refused_runs)
+            _draw_notice(lines=state["table"] is not None)
+
+        async def _try_again() -> None:
+            result = await run.io_bound(try_refused_runs_again)
+            ui.notify(
+                _try_again_message(result),
+                type="positive" if not result.still_not_added else "warning",
+            )
+            state["notice"] = None
+            state["refused"] = await run.io_bound(get_refused_runs)
+            await refresh()
 
         def _fetch_page(page: int, rpp: int) -> tuple[list[dict[str, Any]], int]:
             per_page = rpp if rpp > 0 else _DEFAULT_RPP
@@ -95,8 +129,9 @@ async def results_page() -> None:
             if not new_rows:
                 if table is None:
                     _render_stats(stats_holder, [], 0)
-                    notice_holder.clear()
                     empty_holder.clear()
+                    # The empty card carries the notice lines; the banner adds only "Show runs".
+                    _draw_notice(lines=False)
                     title, reason = _empty_state_copy(notice)
                     render_no_data_card(
                         empty_holder,
@@ -115,7 +150,7 @@ async def results_page() -> None:
                         ).classes("mt-2")
                 return
 
-            _render_notice(notice_holder, notice)
+            _draw_notice(lines=True)
             _render_stats(stats_holder, new_rows, total)
             empty_holder.clear()
 
@@ -181,14 +216,74 @@ def _empty_state_copy(notice: list[str]) -> tuple[str, str]:
     )
 
 
-def _render_notice(slot: ui.column, notice: list[str]) -> None:
-    """Banner above the table; nothing when there is no notice."""
+def _refused_rows(refused: list[RefusedRun]) -> list[dict[str, Any]]:
+    """Table rows for the refused runs: who, when, and why. No file or data-directory path."""
+    return [
+        {
+            "key": f"{r.file}",
+            "serial": r.uut_serial_number or "",
+            "project": r.project_name or "",
+            "station": r.station_name or "",
+            "started": format_datetime(r.started_at) if r.started_at else "",
+            "reason": r.reason_label,
+        }
+        for r in refused
+    ]
+
+
+def _try_again_message(result: TryAddingAgainResult) -> str:
+    """One sentence for the toast after "Try adding again"."""
+    if not result.runs:
+        return "No refused runs to add."
+    parts = [f"{result.added} added"]
+    if result.still_not_added:
+        parts.append(f"{result.still_not_added} still not added")
+    if result.no_longer_on_disk:
+        parts.append(f"{result.no_longer_on_disk} no longer on disk")
+    return ", ".join(parts) + "."
+
+
+def _render_notice(
+    slot: ui.column,
+    notice: list[str],
+    *,
+    refused: list[RefusedRun],
+    expanded: bool,
+    on_toggle: Any,
+    on_try_again: Any,
+    show_lines: bool = True,
+) -> None:
+    """Banner above the table; nothing when there is no notice.
+
+    One sentence per reason, a "Show runs" link that expands the refused runs in place, and
+    a "Try adding again" button beside the expanded table.
+    """
     slot.clear()
     if not notice:
         return
     with slot, ui.card().classes("w-full bg-amber-50 border border-amber-200"):
-        for line in notice:
-            ui.label(line).classes("text-sm text-amber-800")
+        if show_lines:
+            for line in notice:
+                ui.label(line).classes("text-sm text-amber-800")
+        ui.button("Hide runs" if expanded else "Show runs", on_click=on_toggle).props(
+            "flat dense no-caps"
+        ).classes("text-amber-900 self-start").props('data-testid="results-show-refused"')
+        if expanded:
+            ui.button("Try adding again", icon="refresh", on_click=on_try_again).props(
+                "dense no-caps"
+            ).props('data-testid="results-try-adding-again"')
+            data_table(
+                columns=[
+                    {"name": "serial", "label": "Serial", "field": "serial", "align": "left"},
+                    {"name": "project", "label": "Project", "field": "project", "align": "left"},
+                    {"name": "station", "label": "Hostname", "field": "station", "align": "left"},
+                    {"name": "started", "label": "Started", "field": "started", "align": "left"},
+                    {"name": "reason", "label": "Reason", "field": "reason", "align": "left"},
+                ],
+                rows=_refused_rows(refused),
+                row_key="key",
+                time_columns=["started"],
+            )
 
 
 def _render_stats(slot: ui.column, runs: list, total: int) -> None:

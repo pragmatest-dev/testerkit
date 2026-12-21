@@ -1277,6 +1277,10 @@ class InstrumentServer:
     def _open_departed_routes(self, conn_id: int) -> None:
         """A client left with routes closed: open them at once, one channel per call."""
         with self._route_lock:
+            if self._stopping.is_set() and not self._routes_opened:
+                # The stop itself opens every route, before it returns: taking them here would
+                # let the process end while this thread is still opening them.
+                return
             owned: dict[str, list[tuple[str, ResourceMeta]]] = {}
             for (resource, channel), (owner, holder) in list(self._channel_owners.items()):
                 if owner == conn_id:
@@ -1519,8 +1523,9 @@ class InstrumentServer:
                 refused = existing is not None and existing[1] != self._conn_owners.get(
                     conn_id, conn_id
                 )
+                held_by = self._lease_notes.get(resource_key)
             if refused:
-                return ("error", f"ResourceInUse: {resource_key!r} reserved by another client")
+                return ("resource_in_use", (resource_key, held_by))
 
         lock = self._locks.get(resource_key) if resource_key else None
         if lock is not None:
@@ -1755,6 +1760,8 @@ class RemoteInstrumentProxy:
         role = object.__getattribute__(self, "_role")
 
         status, result = self._exchange((role, _GETATTR, name))
+        if status == "resource_in_use":
+            raise ResourceInUse(*result)
         if status == "attribute_error":
             raise AttributeError(result)
         if status == "error":
@@ -1765,6 +1772,8 @@ class RemoteInstrumentProxy:
 
             def _remote_call(*args: Any, **kwargs: Any) -> Any:
                 st, res = self._exchange((role, name, args, kwargs))
+                if st == "resource_in_use":
+                    raise ResourceInUse(*res)
                 if st == "attribute_error":
                     raise AttributeError(res)
                 if st == "error":
@@ -1780,6 +1789,8 @@ class RemoteInstrumentProxy:
     def __setattr__(self, name: str, value: Any) -> None:
         role = object.__getattribute__(self, "_role")
         status, result = self._exchange((role, _SETATTR, name, value))
+        if status == "resource_in_use":
+            raise ResourceInUse(*result)
         if status == "error":
             raise RuntimeError(result)
 

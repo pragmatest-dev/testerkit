@@ -76,7 +76,7 @@ from testerkit.data.read_models import (
     RunRow,
     StepRow,
     VectorRow,
-    run_detail,
+    detail_from_parts,
     run_detail_parts,
 )
 from testerkit.data.schemas import _build_write_schema, table_from_rows
@@ -298,14 +298,17 @@ def _table(rows: list[dict[str, Any]]) -> Any:
     return table_from_rows(rows, _build_write_schema(rows))
 
 
-def project_run(acc: EventAccumulator) -> RunDetail | None:
+def project_run(
+    acc: EventAccumulator, *, con: duckdb.DuckDBPyConnection | None = None
+) -> RunDetail | None:
     """Project the WHOLE run to the P3 ``run_detail`` shapes — the same calls that
     produce the run Parquet and the server's ``/detail``, with the in-flight builder
     mode (docs/41 §3.1). ``None`` before ``RunStarted``. O(run): the reference the
-    incremental :class:`LiveRunProjection` is tested against."""
+    incremental :class:`LiveRunProjection` is tested against. ``con``: as in
+    :meth:`LiveRunProjection.refresh`."""
     ended_at, outcome = _ended_params(acc)
     rows = _build_unified_rows_from_acc(acc, ended_at, outcome)
-    return run_detail(_table(rows)) if rows else None
+    return detail_from_parts(run_detail_parts(_table(rows), con=con)) if rows else None
 
 
 class _PartRows(BaseModel):

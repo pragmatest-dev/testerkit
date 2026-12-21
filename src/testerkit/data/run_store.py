@@ -196,7 +196,7 @@ class RunStore:
         FK, matching historical behavior exactly). ``None`` when a run has no
         materialized rows for that (role, coordinate) — decodes to ``{}``.
         """
-        prefix = self._id_prefix(run_id)
+        in_run = f"run_id LIKE '{_sql_escape(self._id_prefix(run_id))}%'"
         io_join = """
             LEFT JOIN ({io_select}) AS {alias} ON {alias}.run_id = m.run_id
                 AND {alias}.step_index = m.step_index
@@ -212,7 +212,7 @@ class RunStore:
         )
 
         def io_select(table: str, map_col: str) -> str:
-            return io_map_select(table, keys, map_col)
+            return io_map_select(table, keys, map_col, in_run)
 
         try:
             rows = self._flight_query(f"""
@@ -220,7 +220,7 @@ class RunStore:
                 FROM measurements m
                 {io_join.format(alias="inputs_agg", io_select=io_select("inputs", "inputs_map"))}
                 {io_join.format(alias="outputs_agg", io_select=io_select("outputs", "outputs_map"))}
-                WHERE m.run_id LIKE '{_sql_escape(prefix)}%'
+                WHERE m.{in_run}
                 ORDER BY m.step_index, m.measurement_name
             """)
         except Exception as exc:
@@ -303,13 +303,17 @@ class RunStore:
         """Return _ref/ sidecar dir path for a parquet file."""
         return file_path.parent / (file_path.stem + "_ref")
 
-    def notify_new_run(self, parquet_path: Path) -> None:
-        """Notify the daemon of a new unified per-run parquet via do_put."""
+    def notify_new_run(self, parquet_path: Path, *, single_attempt: bool = False) -> None:
+        """Notify the daemon of a new unified per-run parquet via do_put.
+
+        ``single_attempt`` gives a briefly unreadable file one try and an answer at once,
+        instead of the daemon's retries over about a minute; used to try a refused run again.
+        """
         paths = [str(parquet_path)]
         try:
             client = self._flight.get_client()
             descriptor = flight.FlightDescriptor.for_command(b"runs\0runs")
-            table = pa.table({"file_path": paths})
+            table = pa.table({"file_path": paths, "single_attempt": [single_attempt] * len(paths)})
             batches = table.to_batches()
             writer, reader = client.do_put(descriptor, table.schema, options=call_options())
             for batch in batches:

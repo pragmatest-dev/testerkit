@@ -3,11 +3,9 @@
 from __future__ import annotations
 
 import json
-import os
-import subprocess
-import sys
 import uuid
-from pathlib import Path
+
+import pytest
 
 from testerkit.analysis.runs_query import RunsQuery
 from testerkit.api.models import InlineSequence
@@ -16,14 +14,17 @@ from testerkit.execution.inline import write_inline_files
 from testerkit.models.project import ProfileConfig
 from testerkit.models.run_config import RunConfigManifest
 from tests.polling import wait_until
+from tests.test_execution.inner_run import run_pytest
 from tests.test_execution.test_sequence_run import INI, TEST_RAIL
+
+pytest_plugins = ["pytester"]
 
 
 def test_inline_bodies_run_with_no_station_part_fixture_or_instrument_files(
-    tmp_path: Path,
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    project = tmp_path / "proj"
-    (project / "tests").mkdir(parents=True)
+    project = pytester.path
+    (project / "tests").mkdir()
     (project / "pytest.ini").write_text(INI)
     (project / "tests" / "test_rail.py").write_text(TEST_RAIL)
 
@@ -39,20 +40,18 @@ def test_inline_bodies_run_with_no_station_part_fixture_or_instrument_files(
     )
     profile = ProfileConfig.model_validate({"mock_instruments": True})
     env = {
-        **os.environ,
         "_TESTERKIT_RUN_ID": run_id,
         "_TESTERKIT_SESSION_ID": run_id,
         **write_inline_files(run_id, resolve_data_dir(), sequence=sequence, profile=profile),
     }
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
     for name in ("TESTERKIT_AUTO_CONFIRM", "TESTERKIT_TEST_PROFILE", "TESTERKIT_MOCK_INSTRUMENTS"):
-        env.pop(name, None)
-    proc = subprocess.run(
-        [sys.executable, "-m", "pytest", f"--uut-serial=SN-{uuid.uuid4().hex[:10]}",
-         "-p", "no:cacheprovider"],
-        cwd=project, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True,
-        timeout=200,
-    )  # fmt: skip
-    assert proc.returncode == 0, proc.stdout + proc.stderr
+        monkeypatch.delenv(name, raising=False)
+    result = run_pytest(
+        pytester, f"--uut-serial=SN-{uuid.uuid4().hex[:10]}", "-p", "no:cacheprovider"
+    )
+    assert result.ret == 0, result.stdout.str()
     # No definition lands in the project: no yaml file, no sequences/ or profiles/ folder.
     assert not list(project.rglob("*.yaml"))
     assert not (project / "sequences").exists() and not (project / "profiles").exists()

@@ -33,7 +33,7 @@ jobs:
       - name: Typecheck
         run: uv run pyright
       - name: Tests (correctness)
-        run: uv run pytest -q
+        run: uv run pytest -q --benchmark-disable -n 4 --dist loadgroup --durations=10
 
   smoke-test:
     runs-on: ubuntu-latest

@@ -12,6 +12,7 @@ import pytest
 from testerkit.analysis.steps_query import StepsQuery
 from testerkit.execution.sequence import check_declared_params, effective_step, unused_params
 from testerkit.models.sequence import SequenceConfig, SequenceStep
+from tests.test_execution.inner_run import run_pytest
 from tests.test_execution.test_sequence_run import (
     DEFAULTS,
     INI,
@@ -89,7 +90,7 @@ steps:
 """,
         test_src=VIN_TEST,
     )
-    result = pytester.runpytest_subprocess("--sequence", "buck")
+    result = run_pytest(pytester, "--sequence", "buck")
     assert result.ret != 0
     out = "\n".join(result.outlines + result.errlines)
     assert "`{param: vout}` is not a declared param" in out
@@ -110,7 +111,7 @@ steps:
 """,
         test_src=VIN_TEST,
     )
-    result = pytester.runpytest_subprocess("--sequence", "buck")
+    result = run_pytest(pytester, "--sequence", "buck")
     assert result.ret != 0
     assert "`{param: nope}` is not a declared param" in "\n".join(result.outlines + result.errlines)
 
@@ -127,7 +128,7 @@ steps:
 """,
         test_src=VIN_TEST,
     )
-    result = pytester.runpytest_subprocess("--sequence", "buck")
+    result = run_pytest(pytester, "--sequence", "buck")
     assert result.ret != 0
     out = "\n".join(result.outlines + result.errlines)
     assert "has no argument `vinn`" in out
@@ -147,7 +148,7 @@ steps:
 """,
         test_src=VIN_TEST,
     )
-    result = pytester.runpytest_subprocess("--sequence", "buck")
+    result = run_pytest(pytester, "--sequence", "buck")
     assert result.ret != 0
     out = "\n".join(result.outlines + result.errlines)
     assert "is a str, but the test's default for `vin`" in out
@@ -171,7 +172,7 @@ steps:
             """
         ),
     )
-    result = pytester.runpytest_subprocess("--sequence", "buck", "-rE")
+    result = run_pytest(pytester, "--sequence", "buck", "-rE")
     out = "\n".join(result.outlines + result.errlines)
     assert "step 'rail_a': argument `vin`" in out
     assert "is not a fixture and gets no value" in out
@@ -191,7 +192,7 @@ steps:
 """,
         test_src=VIN_TEST,
     )
-    result = pytester.runpytest_subprocess("--sequence", "buck")
+    result = run_pytest(pytester, "--sequence", "buck")
     out = "\n".join(result.outlines)
     assert "ConfigWarning" in out
     assert "param `spare` is declared but no step uses it" in out
@@ -242,7 +243,7 @@ def test_the_marker_gives_a_bare_test_its_argument_values(pytester: pytest.Pytes
             """
         )
     )
-    pytester.runpytest_subprocess().assert_outcomes(passed=2)
+    run_pytest(pytester).assert_outcomes(passed=2)
 
 
 def test_the_marker_on_a_sequence_test_sits_under_the_step_params(
@@ -280,7 +281,7 @@ def test_a_marker_naming_an_unknown_argument_is_an_error(pytester: pytest.Pytest
             """
         )
     )
-    result = pytester.runpytest_subprocess()
+    result = run_pytest(pytester)
     assert result.ret != 0
     assert "has no argument `vinn`" in "\n".join(result.outlines + result.errlines)
 
@@ -300,7 +301,7 @@ def test_the_marker_gives_a_bare_test_an_argument_with_no_default(
             """
         )
     )
-    pytester.runpytest_subprocess().assert_outcomes(passed=1)
+    run_pytest(pytester).assert_outcomes(passed=1)
 
 
 def test_a_param_used_only_in_the_sequences_own_limits_is_not_unused() -> None:

@@ -467,16 +467,8 @@ class EventStore:
         rows = self._flight_query(f"""
             SELECT o.id, o.event_type, o.event_number, o.occurred_at, o.received_at,
                    o.session_id, o.run_id, o.writer_key, o.event_offset, o.json
-            FROM events o
-            WHERE o.event_type = 'dialog.opened'{narrow}
-              AND NOT EXISTS (
-                  SELECT 1 FROM events r
-                  WHERE r.event_type = 'dialog.responded' AND r.dialog_id = o.dialog_id)
-              AND (o.run_id IS NULL OR NOT EXISTS (
-                  SELECT 1 FROM events e WHERE e.event_type = 'run.ended' AND e.run_id = o.run_id))
-              AND NOT EXISTS (
-                  SELECT 1 FROM events s
-                  WHERE s.event_type = 'session.ended' AND s.session_id = o.session_id)
+            FROM open_dialogs d JOIN events o ON o.id = d.id
+            WHERE true{narrow}
             ORDER BY o.received_at ASC, o.event_number ASC
         """)
         return [_parse_event_row(row) for row in rows]

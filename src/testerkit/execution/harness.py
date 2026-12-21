@@ -58,6 +58,7 @@ from testerkit.execution.verify import (
     _perform_verify,
     exception_message,
 )
+from testerkit.instruments.locks import ResourceInUse
 from testerkit.models.test_config import (
     Limit,
     MeasurementLimitConfig,
@@ -1760,8 +1761,11 @@ class TestHarness:
         mock values are configured for a vector.
         """
         for inst in self._instruments.values():
-            if hasattr(inst, "reset_mock_state"):
-                inst.reset_mock_state()
+            try:
+                if hasattr(inst, "reset_mock_state"):
+                    inst.reset_mock_state()
+            except ResourceInUse:
+                pass  # a served instrument another site holds is not this run's to reset
 
     def _configure_mocks(self, mock_config: dict[str, Any]) -> None:
         """Configure mock instruments with values from config.

@@ -291,6 +291,18 @@ def test_a_stopping_server_opens_routes_still_closed(
     assert any("Opened channel 101" in r.getMessage() for r in caplog.records)
 
 
+def test_a_client_that_ends_as_the_server_stops_leaves_its_routes_to_the_stop(rig: _Rig) -> None:
+    """So the routes are open when ``stop`` returns, not some time after it."""
+    site_a = rig.site()
+    assert site_a.close_route(["101"], _left(), 1.0) is None
+    ((owner, _),) = rig.server._channel_owners.values()
+    rig.server._stopping.set()
+    rig.server._open_departed_routes(owner)
+    assert ("open", ["101"]) not in rig.switch.calls
+    rig.server.stop(force=True)
+    assert rig.switch.calls.count(("open", ["101"])) == 1
+
+
 def test_a_stopping_server_also_opens_an_orphaned_channel(
     rig: _Rig, caplog: pytest.LogCaptureFixture
 ) -> None:

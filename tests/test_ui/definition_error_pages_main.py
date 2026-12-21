@@ -18,9 +18,7 @@ for _page in (
     "testerkit.ui.pages.profiles.list",
     "testerkit.ui.pages.parts.list",
 ):
-    if _page in sys.modules:
-        importlib.reload(sys.modules[_page])
-    else:
-        importlib.import_module(_page)
+    sys.modules.pop(_page, None)  # run the page module again, so it registers its routes
+    importlib.import_module(_page)
 
 ui.run(storage_secret="simulated secret")

@@ -109,6 +109,11 @@ _TRANSIENT_MARKERS = (
     "broken pipe",
 )
 
+# DuckDB's own messages for a database that died under the request: the one that killed it, and
+# every one after. The question was fine and the saved data is whole; the daemon is replaced,
+# so asking again gets the answer.
+_DEAD_DATABASE_MARKERS = ("internal error: ", "database has been invalidated")
+
 # Substrings (case-insensitive) that mark a FlightError as a
 # DuckDB query-side error — won't recover from retry.
 _PERMANENT_MARKERS = (
@@ -155,6 +160,9 @@ def classify(exc: Exception) -> FlightErrorKind:
 
     if isinstance(exc, flight.FlightError):
         msg = str(exc).lower()
+
+        if any(m in msg for m in _DEAD_DATABASE_MARKERS):
+            return FlightErrorKind.TRANSIENT
 
         # Cold-start "view not yet created" — caller wants empty,
         # not a 500. Narrow check: must mention the relation by

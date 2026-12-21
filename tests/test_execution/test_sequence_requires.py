@@ -16,6 +16,7 @@ import pytest
 from testerkit.data.models import Outcome
 from testerkit.execution.sequence import check_requires, required_steps, unmet_requirement
 from testerkit.models.sequence import SequenceConfig
+from tests.test_execution.inner_run import run_pytest
 from tests.test_execution.test_sequence_run import DEFAULTS, run_sequence, write_project
 
 pytest_plugins = ["pytester"]
@@ -121,7 +122,7 @@ steps:
   - {{name: second, test: "tests/test_rail.py::test_ok"}}
 """,
         )
-        result = pytester.runpytest_subprocess("--sequence", "buck")
+        result = run_pytest(pytester, "--sequence", "buck")
         assert result.ret != 0
         result.stdout.fnmatch_lines(["*requires 'second', which comes later in the sequence*"])
         assert powered(pytester) == []

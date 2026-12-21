@@ -142,4 +142,12 @@ if ! flock --nonblock 9; then
   echo "server-compat: another test session holds ${lock_path}; waiting…" >&2
   flock 9
 fi
-TESTERKIT_TEST_SESSION_LOCK_HELD=1 TK_REQUIRE_MINIO=1 timeout 300 uv run --no-sync pytest -q "${TARGETED_TESTS[@]}"
+# The server's tests run outside any TesterKit project, so TesterKit would store their runs,
+# events and lock files in the user's own folder. Give each check a folder of its own.
+check_home="$(mktemp -d "${TMPDIR:-/tmp}/testerkit-server-compat.XXXXXX")"
+trap 'rm -rf "${check_home}"' EXIT
+export TESTERKIT_HOME="${check_home}"
+# Four workers, the same limit as the testerkit suite (110 s on one, 49 s on four). `--with`
+# brings xdist in for this command only, so the server's own venv is left as it is.
+TESTERKIT_TEST_SESSION_LOCK_HELD=1 TK_REQUIRE_MINIO=1 timeout 300 \
+  uv run --no-sync --with "pytest-xdist>=3.8" pytest -q -n 4 "${TARGETED_TESTS[@]}"

@@ -6,7 +6,9 @@ one has no provenance chip and no filter — every row is observed-only
 by definition.
 """
 
-from nicegui import ui
+from typing import Any
+
+from nicegui import run, ui
 
 from testerkit.ui.shared.components import (
     data_table,
@@ -16,20 +18,41 @@ from testerkit.ui.shared.components import (
     render_no_data_card,
 )
 from testerkit.ui.shared.layout import create_layout
-from testerkit.ui.shared.services import uuts_from_runs
+from testerkit.ui.shared.services import count_uuts, uuts_from_runs
+
+_DEFAULT_RPP = 50
+
+
+def _fetch_page(page: int, rpp: int) -> tuple[list[dict[str, Any]], int]:
+    """One page of UUT rows (newest-tested first) and the total UUT count."""
+    per_page = rpp if rpp > 0 else _DEFAULT_RPP
+    rows = uuts_from_runs(limit=per_page, offset=(page - 1) * per_page)
+    return [
+        {
+            "serial": r.serial,
+            "part_number": r.part_number,
+            "lot_number": r.lot_number,
+            "runs": r.runs,
+            "passed": r.passed,
+            "failed": r.failed,
+            "last_run": format_datetime(r.last_run) if r.last_run else "—",
+        }
+        for r in rows
+    ], count_uuts()
 
 
 @ui.page("/uuts")
-def uuts_page():
+async def uuts_page():
     """UUTs list — one row per distinct ``uut_serial_number`` in run history."""
     create_layout("UUTs")
 
-    rows_data = uuts_from_runs()
+    # Blocking queries run off the event loop (as the Results page does).
+    rows, total = await run.io_bound(_fetch_page, 1, _DEFAULT_RPP)
 
     with page_layout():
-        page_header("UUTs", icon="memory", badge=f"{len(rows_data)} observed")
+        page_header("UUTs", icon="memory", badge=f"{total} observed")
 
-        if not rows_data:
+        if not rows:
             render_no_data_card(
                 ui.column().classes("w-full"),
                 title="No UUTs observed yet.",
@@ -76,22 +99,11 @@ def uuts_page():
             },
         ]
 
-        rows = [
-            {
-                "serial": r.serial,
-                "part_number": r.part_number,
-                "lot_number": r.lot_number,
-                "runs": r.runs,
-                "passed": r.passed,
-                "failed": r.failed,
-                "last_run": format_datetime(r.last_run) if r.last_run else "—",
-            }
-            for r in rows_data
-        ]
-
         data_table(
             columns=columns,
             rows=rows,
             row_key="serial",
             time_columns=["last_run"],
+            total_rows=total,
+            fetch_page=_fetch_page,
         ).props('data-testid="uuts-table"')

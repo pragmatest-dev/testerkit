@@ -22,6 +22,7 @@ schema-dispatch suite) — no daemon, no shared data dir.
 from __future__ import annotations
 
 import os
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
@@ -138,7 +139,7 @@ def test_put_path_disposition_fences_producer_but_keeps_replicated(tmp_path: Pat
 # --------------------------------------------------------------------------- #
 
 
-def _events_ipc_file(path: Path, rows: list[dict[str, str]]) -> None:
+def _events_ipc_file(path: Path, rows: Sequence[Mapping[str, str | None]]) -> None:
     """Write a schema-stamped events IPC file (so ingest's version dispatch
     accepts it). Each row dict carries id / session_id / event_type / json."""
     meta = {

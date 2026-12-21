@@ -86,13 +86,34 @@ Session data is stored in date-partitioned directories under `<data_dir>/events/
 
 ```bash
 # Preview what a 90-day cutoff would delete — nothing is removed
-testerkit data prune --older-than 90d --dry-run
+testerkit data prune --older-than 90d --store all --dry-run
 
 # Prune data older than 90 days (run the preview first — this is permanent)
-testerkit data prune --older-than 90d
+testerkit data prune --older-than 90d --store all
 ```
 
-Pass `--data-types` to limit the prune to specific stores. Without `--dry-run`, the prune is permanent.
+`--store` is required and names what to prune: `channels`, `files`, `events`, `runs` (repeatable) or `all`. Without `--dry-run`, the prune is permanent.
+
+When the prune removes session event files, it also removes those sessions from the event index (their events, and the records that mark them open, ended or already read), then rebuilds the index file so the disk space comes back. Date folders holding events not yet uploaded by `testerkit forward` are kept, and so are their sessions in the index. A session that also has an event file in a kept date folder stays in the index. The rebuild restarts the events data process, so a running UI or script reconnects by itself on its next query. Nothing is removed unless you run the prune.
+
+### Pruning runs
+
+`--store runs` removes run files in date folders older than the cutoff, from both run folders: `runs/runs/<date>` (pytest runs) and `runs/<date>` (runs saved through the Python client). The removed runs also leave the runs index, so Results stops listing them.
+
+What happens next depends on whether the bench uploads with `testerkit forward`:
+
+- **A bench that has never uploaded** (it has none of the files `testerkit forward` writes in the data folder) prunes by age, but keeps run files that cannot be read.
+- **A bench that uploads** deletes a run older than the cutoff only when the uploader's list of sent runs holds it with the same content. The prune prints how many runs it kept and why. It always keeps:
+  - runs not on the list (never sent, or sent before the file changed);
+  - runs the server set aside (listed in `runs/_forward_conflicts.jsonl`);
+  - runs saved through the Python client, which never uploads;
+  - run files that cannot be read.
+
+If you changed servers, run `testerkit forward --once --no-cursor` and let it finish before pruning: the upload records do not know which server they belong to. After `testerkit data import` or `testerkit data promote` copies runs in, the next `testerkit forward` pass checks every date folder and sends the runs not on the list; prune keeps them until then.
+
+Runs are pruned last, so one `--store all` prune does not delete the files and channel data of runs that are still stored. Prune again to remove data that only a just-deleted run referenced.
+
+If any run file under either folder cannot be read, `--store files` and `--store channels` delete nothing and name that run, because the data it uses is unknown. Fix or remove the damaged run, then prune again.
 
 ## See also
 - [Sessions Concept](../../concepts/data/sessions.md) — Why sessions exist
