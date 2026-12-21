@@ -113,6 +113,13 @@ def _wiring(config: pytest.Config) -> _Wiring:
     cached = config.stash.get(_WIRING_KEY, None)
     if cached is not None:
         return cached
+    wiring = site_wiring(config, get_current_site_index())
+    config.stash[_WIRING_KEY] = wiring
+    return wiring
+
+
+def site_wiring(config: pytest.Config, site: int) -> _Wiring:
+    """The wiring of fixture site *site* (the whole fixture when it has no sites)."""
     station = load_run_station(config)
     switch_roles = frozenset(
         role
@@ -126,7 +133,6 @@ def _wiring(config: pytest.Config) -> _Wiring:
         if station is not None and site_count() > 1:
             shared = shared_roles(fixture, station.instruments)
         connections = fixture.connections
-        site = get_current_site_index()
         if fixture.sites and site < len(fixture.sites):
             connections = fixture.site_connections(site)
             fixture = fixture.model_copy(update={"connections": connections, "sites": []})
@@ -135,9 +141,21 @@ def _wiring(config: pytest.Config) -> _Wiring:
         for role, inst in (station.instruments if station is not None else {}).items()
         if inst.resource_name
     }
-    wiring = _Wiring(fixture, connections, switch_roles, shared, resources)
-    config.stash[_WIRING_KEY] = wiring
-    return wiring
+    return _Wiring(fixture, connections, switch_roles, shared, resources)
+
+
+@contextmanager
+def wired_as_site(config: pytest.Config, site: int) -> Iterator[_Wiring]:
+    """Read every take inside as fixture site *site* would, then put the run's own back."""
+    previous = config.stash.get(_WIRING_KEY, None)
+    wiring = config.stash[_WIRING_KEY] = site_wiring(config, site)
+    try:
+        yield wiring
+    finally:
+        if previous is None:
+            del config.stash[_WIRING_KEY]
+        else:
+            config.stash[_WIRING_KEY] = previous
 
 
 def _connection_take(

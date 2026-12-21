@@ -180,3 +180,40 @@ def test_tests_of_one_class_are_still_one_class_step(
         "test_two:True",
         "test_x:True",
     ]
+
+
+OPPOSITE = textwrap.dedent(
+    """
+    import pytest
+
+    @pytest.mark.usefixtures("dmm")
+    class TestDmmThenB:
+        def test_x(self, context, dmm_b):
+            pass
+
+    @pytest.mark.usefixtures("dmm_b")
+    class TestBThenDmm:
+        def test_y(self, context, dmm):
+            pass
+    """
+)
+
+
+def test_two_classes_that_keep_and_take_in_opposite_orders_are_refused_before_anything_runs(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _project(pytester, monkeypatch, DEFAULTS)
+    (pytester.path / "tests" / "test_opposite.py").write_text(OPPOSITE)
+    result = run_pytest(
+        pytester,
+        "--station=bench",
+        "--mock-instruments",
+        f"--uut-serial=opposite-{pytester.path.name}",
+        "tests/test_opposite.py",
+    )
+    assert result.ret == pytest.ExitCode.USAGE_ERROR
+    out = result.stdout.str()
+    assert "opposite orders" in out
+    assert "the class `TestDmmThenB` keeps" in out and "the class `TestBThenDmm` keeps" in out
+    assert "test_x` takes" in out and "test_y` takes" in out
+    assert not (pytester.path / "holds.log").exists()

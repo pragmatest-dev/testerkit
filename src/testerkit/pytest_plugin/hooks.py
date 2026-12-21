@@ -186,6 +186,7 @@ from testerkit.prompts.core import (
     set_agent_answers_allowed,
     set_terminal_scope,
 )
+from testerkit.pytest_plugin import nesting
 from testerkit.pytest_plugin.helpers import (
     FIXTURE_DRIVER_KEY,
     PROJECT_FILE_KEY,
@@ -253,6 +254,7 @@ from testerkit.pytest_plugin.reservation import (
     guard_role_requests,
     item_take,
     release_role_requests,
+    wired_as_site,
 )
 from testerkit.pytest_plugin.retry import retry_config_to_flaky_kwargs
 from testerkit.pytest_plugin.run_instruments import RunRoles, connect_before_step_one
@@ -1289,6 +1291,7 @@ def pytest_collection_finish(session) -> None:
         if station_model is not None:
             check_identical_models_are_pinned(station_model, mocks_active(config))
     _resolve_serials(config)
+    _refuse_opposite_nesting(session)
     # Last: connects the run's instruments and runs the pre-run checks (calibration, bands,
     # orphaned routes) before the run opens.
     connect_before_step_one(session)
@@ -2390,6 +2393,90 @@ def _pending_container_takes(logger_inst: Any, item: pytest.Item) -> list[Take]:
             cls = container["container"]
             takes.append(_class_hold_take(item, cls if isinstance(cls, type) else None))
     return takes
+
+
+def _nesting_paths(
+    session: pytest.Session, site: int
+) -> tuple[list[nesting.Path], dict[str, set[str]]]:
+    """Every selected test's levels, as fixture site *site* reads them: the launched
+    sequence's ``reserve:``, each class and called sequence around it, and its step. Also the
+    channels of each switch the run takes, so a whole switch holds all of them."""
+    config = session.config
+    station = load_run_station(config)
+    instruments = station.instruments if station is not None else {}
+    mocked = mocks_active(config)
+
+    def resource(role: str) -> str:
+        inst = instruments.get(role)
+        if inst is not None and (mocked or inst.mock):
+            return f"mock:{role}"
+        return (inst.resource_name if inst is not None else None) or role
+
+    channels: dict[str, set[str]] = {}
+
+    def level(place: str, take: Take) -> nesting.Level:
+        for switch, channel in take.channels:
+            channels.setdefault(resource(switch), set()).add(channel)
+        return nesting.Level(
+            place=place,
+            resources=frozenset(
+                [resource(role) for role in take.roles]
+                + [nesting.channel_node(resource(s), c) for s, c in take.channels]
+            ),
+            whole_switches=frozenset(resource(role) for role in take.switches),
+        )
+
+    launched = config.stash.get(_SEQUENCE_RESERVE, ())
+    steps: dict[int, Take] = {}
+    classes: dict[Any, Take] = {}
+    paths: dict[nesting.Path, None] = {}
+    with wired_as_site(config, site):
+        for item in session.items:
+            levels: list[nesting.Level] = []
+            if launched:
+                levels.append(level("the sequence's `reserve:`", Take(roles=frozenset(launched))))
+            for container in _containers_for(item):
+                group: _Group | None = container["group"]
+                if group is not None:
+                    place = f"the call `{group.path}`'s `reserve:`"
+                    levels.append(level(place, Take(roles=frozenset(group.reserve))))
+                    continue
+                cls = container["container"]
+                token = (cls, container["outer_values"])
+                if token not in classes:
+                    classes[token] = _class_hold_take(item, cls if isinstance(cls, type) else None)
+                name = getattr(cls, "__qualname__", str(cls))
+                levels.append(level(f"the class `{name}`", classes[token]))
+            key = item.stash.get(_MANIFEST_INDEX, None)
+            if key is None:
+                take = item_take(item)
+            else:
+                if key not in steps:
+                    steps[key] = _step_take(item, key)
+                take = steps[key]
+            levels.append(level(f"the test `{item.nodeid}`", take))
+            paths[nesting.Path(levels=tuple(levels))] = None
+    return list(paths), channels
+
+
+def _refuse_opposite_nesting(session: pytest.Session) -> None:
+    """Stop the run before anything connects or reserves when two places keep and take
+    resources in opposite orders, over every site of the fixture."""
+    config = session.config
+    if not session.items or not get_registered_instrument_roles():
+        return
+    fixture = load_chosen_fixture(config)
+    sites = range(len(fixture.sites)) if fixture is not None and fixture.sites else range(1)
+    paths: list[nesting.Path] = []
+    channels: dict[str, frozenset[str]] = {}
+    for site in sites:
+        site_paths, site_channels = _nesting_paths(session, site)
+        paths += site_paths
+        for switch, found in site_channels.items():
+            channels[switch] = channels.get(switch, frozenset()) | found
+    loop = nesting.Nesting.of(paths, channels).cycle()
+    if loop is not None:
+        pytest.exit(nesting.message(loop), returncode=pytest.ExitCode.USAGE_ERROR)
 
 
 # The item's reservation failed in an attempt (kept for its reruns).
