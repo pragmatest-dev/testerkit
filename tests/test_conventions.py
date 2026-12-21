@@ -511,6 +511,7 @@ _FILE_ACCESS_ALLOWED: dict[str, str] = {
     "data/_event_reader.py": "tails one session's event file by path",
     "data/schema_migrate.py": "reads one file by path",
     "sbom.py": "reads one run file by path",
+    "pytest_plugin/run_records.py": "lists the machine lock directory's run records, not data",
     # Forwarder: reads the window of recent date folders (looked up by name from a
     # per-store watermark); the first pass, with no watermark, reconciles once.
     "replication.py": "forwarder readers over the date-folder window",

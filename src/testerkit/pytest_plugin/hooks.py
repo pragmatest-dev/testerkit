@@ -186,7 +186,7 @@ from testerkit.prompts.core import (
     set_agent_answers_allowed,
     set_terminal_scope,
 )
-from testerkit.pytest_plugin import nesting
+from testerkit.pytest_plugin import nesting, run_records
 from testerkit.pytest_plugin.helpers import (
     FIXTURE_DRIVER_KEY,
     PROJECT_FILE_KEY,
@@ -2047,6 +2047,7 @@ def pytest_sessionfinish(session, exitstatus):  # noqa: ARG001
             _end_sequence_hold(session)
             run.finalize()
     finally:
+        _end_run_record(session)
         # The unit's driver was connected at session start; it goes away with the session.
         _disconnect_unit(session.config)
 
@@ -2474,9 +2475,57 @@ def _refuse_opposite_nesting(session: pytest.Session) -> None:
         paths += site_paths
         for switch, found in site_channels.items():
             channels[switch] = channels.get(switch, frozenset()) | found
-    loop = nesting.Nesting.of(paths, channels).cycle()
+    order = nesting.Nesting.of(paths, channels)
+    loop = order.cycle()
     if loop is not None:
         pytest.exit(nesting.message(loop), returncode=pytest.ExitCode.USAGE_ERROR)
+    _wait_for_conflicting_runs(session, order)
+
+
+# This run's record among the machine's running runs, kept until the session ends.
+_RUN_RECORD: pytest.StashKey[run_records.RunningRun] = pytest.StashKey()
+
+
+def _wait_for_conflicting_runs(session: pytest.Session, order: nesting.Nesting) -> None:
+    """Wait, before anything is taken, for every running run on this machine whose order of
+    keeping and taking would make a loop with this run's, then record this run.
+
+    Only the process that starts the run does it: not a site worker of a launch, and not a
+    run that only collects. A mocked resource is no instrument another run could reach, so
+    an order that names one is left out.
+    """
+    config = session.config
+    if os.environ.get("_TESTERKIT_SITE_INDEX") is not None or config.option.collectonly:
+        return
+    real = nesting.Nesting(
+        edges={
+            pair: edge
+            for pair, edge in order.edges.items()
+            if not any(name.startswith("mock:") for name in pair)
+        }
+    )
+    reporter = config.pluginmanager.get_plugin("terminalreporter")
+
+    def say(message: str) -> None:
+        if reporter is not None:
+            reporter.write_line(message, yellow=True)
+        else:
+            print(message)
+
+    station = load_run_station(config)
+    running = run_records.start_run(
+        real, station_definition=station.id if station is not None else "", say=say
+    )
+    if running is not None:
+        session.stash[_RUN_RECORD] = running
+
+
+def _end_run_record(session: pytest.Session) -> None:
+    """Take this run's record away once the run is over."""
+    running = session.stash.get(_RUN_RECORD, None)
+    if running is not None:
+        del session.stash[_RUN_RECORD]
+        running.end()
 
 
 # The item's reservation failed in an attempt (kept for its reruns).
