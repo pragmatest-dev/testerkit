@@ -531,14 +531,14 @@ The TesterKit-marker fields one test carries once its layers are merged.
 
 #### `Limit`
 
-A test limit with unit and optional spec reference.
+A test limit with optional unit and spec reference.
 
 | Field | Type | Default |
 |---|---|---|
 | `low` | `float \| None` | `None` |
 | `high` | `float \| None` | `None` |
 | `nominal` | `float \| str \| None` | `None` |
-| `unit` | `str` | *required* |
+| `unit` | `str` | `''` |
 | `characteristic` | `str \| None` | `None` |
 | `spec_ref` | `str \| None` | `None` |
 | `comparator` | `Comparator` | `Comparator.GELE` |
@@ -1151,6 +1151,7 @@ A complete test run with steps and measurements.
 | `station_utc_offset_minutes` | `int \| None` | `None` |
 | `station_timezone` | `str \| None` | `None` |
 | `machine_id` | `str \| None` | `None` |
+| `config_hash` | `str \| None` | `None` |
 | `fixture_definition` | `str \| None` | `None` |
 | `fixture_serial_number` | `str \| None` | `None` |
 | `fixture_manufacturer` | `str \| None` | `None` |
@@ -1324,6 +1325,27 @@ How a live subscriber's ring handles samples it hasn't drained yet.
 
 ### HTTP API request shapes — `testerkit.api.models`
 
+#### `InlineSequence`
+
+A sequence given in the launch: the ``sequences/<id>.yaml`` schema, with no id (it runs as ``inline``).
+
+| Field | Type | Default |
+|---|---|---|
+| `id` | `str` | `'inline'` |
+| `description` | `str \| None` | `None` |
+| `roles` | `list[str]` | `[]` |
+| `reserve` | `list[str]` | `[]` |
+| `params` | `dict[str, Any]` | `{}` |
+| `sweeps` | `list[SequenceSweepEntry]` | `[]` |
+| `limits` | `dict[str, SequenceLimit \| None]` | `{}` |
+| `retry` | `RetryConfig \| None` | `None` |
+| `prompts` | `dict[str, PromptConfig \| None]` | `{}` |
+| `mocks` | `list[MockEntry]` | `[]` |
+| `marks` | `list[dict[str, Any]]` | `[]` |
+| `auto_answers` | `dict[str, Any]` | `{}` |
+| `on_fail` | `Literal['continue', 'stop'] \| None` | `None` |
+| `steps` | `list[SequenceStep \| CallStep \| PromptStep]` | `[]` |
+
 #### `LaunchRequest`
 
 Request to launch a test run.
@@ -1340,7 +1362,8 @@ Request to launch a test run.
 | `fixture_definition` | `str \| None` | `None` |
 | `fixture_serial_number` | `str \| None` | `None` |
 | `site` | `str \| None` | `None` |
-| `test_path` | `str \| None` | `None` |
+| `test_path` | `str \| list[str] \| None` | `None` |
+| `keyword` | `str \| None` | `None` |
 | `sequence` | `str \| None` | `None` |
 | `no_sequence` | `bool` | `False` |
 | `test_profile` | `str \| None` | `None` |
@@ -1349,6 +1372,9 @@ Request to launch a test run.
 | `operator_id` | `str \| None` | `None` |
 | `mock_instruments` | `bool \| None` | `None` |
 | `auto_confirm` | `bool` | `False` |
+| `started_by` | `Literal['operator', 'agent']` | `'operator'` |
+| `inline_sequence` | `InlineSequence \| None` | `None` |
+| `inline_profile` | `ProfileConfig \| None` | `None` |
 | `inputs` | `dict[str, str] \| None` | `None` |
 
 #### `RunStatus`
@@ -1456,6 +1482,7 @@ Request body for saving an entity via the unified save endpoint.
 |---|---|---|
 | `run_id` | `str` | *required* |
 | `status` | `Literal['running']` | *required* |
+| `live_url` | `str \| None` | `None` |
 
 #### `ActiveRunsResponse`
 
@@ -1530,6 +1557,7 @@ Request body for saving an entity via the unified save endpoint.
 | `id` | `str` | *required* |
 | `description` | `str \| None` | `None` |
 | `roles` | `list[str]` | `[]` |
+| `reserve` | `list[str]` | `[]` |
 | `params` | `dict[str, Any]` | `{}` |
 | `sweeps` | `list[SequenceSweepEntry]` | `[]` |
 | `limits` | `dict[str, SequenceLimit \| None]` | `{}` |
@@ -1784,6 +1812,14 @@ Shared shape for ``GET /metrics/*`` endpoints.
 |---|---|---|
 | `data` | `list[InputSetCell]` | *required* |
 
+#### `InputSetCellsBatchResponse`
+
+``POST /metrics/input-set-cells/batch`` — one single-route response per request, in the order of the requests.
+
+| Field | Type | Default |
+|---|---|---|
+| `data` | `list[InputSetCellsResponse]` | *required* |
+
 #### `InputSetDaysResponse`
 
 ``POST /metrics/input-set-days`` — the day rows behind the cells of the requested window, oldest day first.
@@ -2024,6 +2060,7 @@ One row from the ``runs`` table — denormalized run-level summary.
 | `station_utc_offset_minutes` | `int \| None` | `None` |
 | `station_timezone` | `str \| None` | `None` |
 | `machine_id` | `str \| None` | `None` |
+| `config_hash` | `str \| None` | `None` |
 | `fixture_definition` | `str \| None` | `None` |
 | `fixture_serial_number` | `str \| None` | `None` |
 | `fixture_manufacturer` | `str \| None` | `None` |

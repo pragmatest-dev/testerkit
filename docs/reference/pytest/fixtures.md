@@ -15,7 +15,7 @@ Grouped by what you reach for the fixture **for**:
 | Talking to instruments | Get a driver instance, route a signal, hit a UUT pin | `instruments`, `instrument`, `instrument_records`, `uut`, `pins`, `routes`, `fixture_manager` |
 | Reading and writing run, step and vector state | Active sweep params, configured inputs, observed outputs, run-level values, the connection currently being iterated | `context`, `connections` |
 | Reading loaded configuration | The typed YAML / CLI that shaped this run | `part`, `station_config`, `fixture_config`, `mock_instruments` |
-| Flow control | Drive the test body's iteration / synchronization | `vectors`, `sync` |
+| Flow control | Drive the test body's iteration | `vectors` |
 
 Plus **one role-named fixture per instrument the station YAML declares** (e.g. `dmm`, `psu`, `scope`). See [Per-role auto-fixtures](#per-role-auto-fixtures).
 
@@ -145,7 +145,7 @@ In most tests you take **role names directly** as fixtures (`def test_x(dmm, psu
 
 ### `instrument` — function
 
-Returns a callable accessor: `instrument("dmm")` returns the driver for that role. A role not yet connected connects (and is identity-checked) on this call. Inside a sequence step that sets `roles:`, the call follows the re-pointing (see [Per-role auto-fixtures](#per-role-auto-fixtures)). A role the station does not have raises `KeyError` listing the available roles.
+Returns a callable accessor: `instrument("dmm")` returns the driver for that role. A role not yet connected connects (and is identity-checked) on this call. Inside a sequence step that sets `roles:`, the call follows the re-pointing (see [Per-role auto-fixtures](#per-role-auto-fixtures)). A role the station does not have raises `KeyError` listing the available roles. In a multi-site run whose sites share an instrument, a test that takes `instrument` (or `instruments`) is refused before any site starts: take the roles you use by name instead. See [Sharing one instrument across sites](../../how-to/execution/multi-uut-testing.md#sharing-one-instrument-across-sites).
 
 ```python
 def test_one(instrument):
@@ -302,7 +302,7 @@ Returns `bool`. The first source that is set decides: `--mock-instruments` (True
 
 ## Flow control
 
-Two fixtures that drive the test body's iteration shape, not just expose data. `vectors` collapses pytest's per-row case multiplication into one in-body loop; `sync` blocks the body until peer workers reach the same named point.
+One fixture drives the test body's iteration shape, not just exposes data. `vectors` collapses pytest's per-row case multiplication into one in-body loop.
 
 ### `vectors` — function
 
@@ -318,17 +318,6 @@ def test_sweep(vectors, psu, dmm, measure):
 Each `for` iteration pushes the row's params + index into active state so `measure`, `verify`, and `context` see the same row-scoped context they would in normal (one-case-per-row) mode. A failing `verify` in the loop follows the step's `on_fail`: `continue` (the default) records it, goes on and fails the test when the body ends; `stop`, or pytest's `-x`, ends the loop. The fixture fails the test at teardown if the matrix is non-empty but the body iterated zero times.
 
 Choose self-loop mode when an outer setup (thermal soak, supply ramp) shouldn't repeat per row; choose normal parametrize mode when you want pytest to report one case per row.
-
-### `sync` — session
-
-Yields a sync object for multi-UUT coordination when the test runs in a multi-site worker process, or `None` in single-site mode. `sync.wait(name, timeout=...)` blocks until every site reaches the same name:
-
-```python
-def test_measure_hot(dmm, sync):
-    if sync:
-        sync.wait("thermal_soak", timeout=300)
-    v = dmm.measure_voltage()
-```
 
 ---
 
@@ -354,6 +343,8 @@ def test_rail(dmm, psu, verify):
 ```
 
 These names are not hard-coded — they come from your station YAML at session start.
+
+A role fixture is session-scoped, but a test reserves its instrument only for itself: when the sites of a run share an instrument, the test reserves it before its setup and releases it after its teardown, once for the whole step (every sweep value and retry). A test class keeps, from before its first test until after its last teardown, only the roles it names with `usefixtures` and what its `scope="class"` fixtures of yours take (as an argument, through `usefixtures`, `autouse`, another fixture, or `pins` / `fixture_manager`); its tests reserve the rest themselves. A fixture of yours with `module`, `package` or `session` scope that takes a shared instrument is refused before any site starts. See [Reservation](../../concepts/configuration/fixtures.md) and [Multi-UUT testing](../../how-to/execution/multi-uut-testing.md).
 
 ### Re-pointing a role in a sequence step
 

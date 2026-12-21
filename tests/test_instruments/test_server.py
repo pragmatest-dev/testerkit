@@ -3,6 +3,7 @@
 import os
 import threading
 import time
+from multiprocessing.connection import Client
 
 import pytest
 
@@ -154,6 +155,40 @@ class TestRemoteInstrumentProxy:
             d = dir(proxy)
             assert "measure_voltage" in d
             assert "set_voltage" in d
+        finally:
+            proxy._disconnect()
+
+    def test_missing_attribute_is_attribute_error(self, server_and_driver):
+        server, _ = server_and_driver
+        proxy = RemoteInstrumentProxy(_addr(server), "dmm")
+        try:
+            assert not hasattr(proxy, "no_such_thing")
+            with pytest.raises(AttributeError, match="no_such_thing"):
+                proxy.no_such_thing
+        finally:
+            proxy._disconnect()
+
+    def test_missing_method_on_the_call_path_is_attribute_error(self, server_and_driver):
+        server, _ = server_and_driver
+        conn = Client(_addr(server), family="AF_INET")
+        try:
+            conn.send(("dmm", "no_such_thing", (), {}))
+            status, _ = conn.recv()
+            assert status == "attribute_error"
+        finally:
+            conn.close()
+
+    def test_other_driver_errors_stay_runtime_errors(self, server_and_driver):
+        server, driver = server_and_driver
+
+        def boom() -> None:
+            raise AttributeError("inside the method")
+
+        driver.boom = boom
+        proxy = RemoteInstrumentProxy(_addr(server), "dmm")
+        try:
+            with pytest.raises(RuntimeError, match="inside the method"):
+                proxy.boom()
         finally:
             proxy._disconnect()
 
@@ -343,14 +378,12 @@ class TestPoolIntegration:
                 session_id=uuid4(),
                 event_log=None,
                 channel_store=None,
-                mock_all=True,
             )
             record = InstrumentRecord(
                 role="dmm",
                 driver="examples.drivers.DMM",
                 resource_name="",
                 protocol="visa",
-                mocked=True,
             )
 
             inst = pool.acquire("dmm", record)
@@ -581,7 +614,7 @@ class TestServerLeases:
             server.stop(force=True)
 
     def test_operation_refused_while_different_client_holds_lease(self):
-        """B RPC on a leased resource raises RuntimeError(ResourceInUse) while A holds."""
+        """B RPC on a leased resource raises ResourceInUse while A holds."""
         driver = FakeDriver()
         server = InstrumentServer({"dmm": driver})
         server.start()
@@ -590,7 +623,7 @@ class TestServerLeases:
             proxy_b = RemoteInstrumentProxy(_addr(server), "dmm")
             try:
                 proxy_a.reserve(timeout=0)
-                with pytest.raises(RuntimeError, match="ResourceInUse"):
+                with pytest.raises(ResourceInUse):
                     proxy_b.measure_voltage()
             finally:
                 proxy_a.release_reservation()

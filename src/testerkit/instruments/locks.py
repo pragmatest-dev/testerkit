@@ -14,6 +14,7 @@ from __future__ import annotations
 import os
 import re
 import threading
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID
@@ -67,9 +68,10 @@ class ResourceInUse(Exception):
         self.key = key
         self.holder = holder
         if holder:
+            site = f"site={holder.site!r}, " if holder.site else ""
             msg = (
                 f"Resource {key!r} in use by PID {holder.pid} "
-                f"(station_definition={holder.station_definition!r}, role={holder.role!r}, "
+                f"(station_definition={holder.station_definition!r}, {site}role={holder.role!r}, "
                 f"since {holder.acquired_at.isoformat()})"
             )
         else:
@@ -77,21 +79,35 @@ class ResourceInUse(Exception):
         super().__init__(msg)
 
 
-_registry: dict[tuple[str, int, UUID, str], tuple[int, BaseFileLock]] = {}
-_lock_to_key: dict[int, tuple[str, int, UUID, str]] = {}
+class ReservationError(Exception):
+    """Raised when a reservation cannot be taken for a reason other than the resource being
+    in use: the instrument server's reply was an error, the server went away, or the lock
+    library refused the acquisition (a deadlock inside one process)."""
+
+
+def _turn_path(key: str) -> Path:
+    """The turn lock of *key*: whoever waits for the key holds it, so nobody overtakes."""
+    return _lock_dir() / f"{_sanitize_resource(key)}.turn.lock"
+
+
+_registry: dict[tuple[str, int, UUID], tuple[int, BaseFileLock]] = {}
+_lock_to_key: dict[int, tuple[str, int, UUID]] = {}
 _registry_lock = threading.Lock()
 
 
-def _holder_key(key: str, meta: ResourceMeta) -> tuple[str, int, UUID, str]:
-    return (key, meta.pid, meta.session_id, meta.role)
+def _holder_key(key: str, meta: ResourceMeta) -> tuple[str, int, UUID]:
+    """Who holds *key*: a process and session, not a role. Two roles that name one resource
+    share its reservation rather than contend for it."""
+    return (key, meta.pid, meta.session_id)
 
 
 def acquire_resource(key: str, meta: ResourceMeta, timeout: float = 0) -> BaseFileLock:
     """Acquire a file lock for a lock key (a resource, one of its channels, its gate).
 
-    Re-entrant for the same holder: if ``(pid, session_id, role)`` already
-    holds *key*, the acquisition increments a refcount and returns
-    immediately without contending — enabling nested steps where a
+    Re-entrant for the same holder: if ``(pid, session_id)`` already
+    holds *key* (under any role: two roles on one resource share it), the
+    acquisition increments a refcount and returns immediately without
+    contending — enabling nested steps where a
     class-container step holds the lease while a method step re-acquires the
     same instrument.  N acquires from the same holder require N calls to
     :func:`release_resource`; the underlying ``fcntl.flock`` is released only
@@ -100,7 +116,8 @@ def acquire_resource(key: str, meta: ResourceMeta, timeout: float = 0) -> BaseFi
     A *different* holder contends normally: ``timeout=0`` raises
     :exc:`ResourceInUse` immediately; ``timeout>0`` waits up to that many
     seconds; ``timeout=-1`` blocks indefinitely until the current holder
-    releases.  Dead-holder recovery on the ``timeout=-1`` path requires no
+    releases (an interrupt, such as the operator's Stop, ends the wait).
+    Dead-holder recovery on the ``timeout=-1`` path requires no
     heartbeat watchdog because ``fcntl.flock`` auto-releases on process death
     (including SIGKILL) — the file-lock substrate handles it at the OS level.
     The server-path heartbeat/timeout split is a separate concern addressed in
@@ -120,6 +137,8 @@ def acquire_resource(key: str, meta: ResourceMeta, timeout: float = 0) -> BaseFi
     Raises:
         ResourceInUse: If the lock is held by a different holder and
             ``timeout`` expires before it is released.
+        ReservationError: If the lock library refuses the acquisition (a deadlock inside
+            one process).
     """
     holder_key = _holder_key(key, meta)
 
@@ -130,23 +149,133 @@ def acquire_resource(key: str, meta: ResourceMeta, timeout: float = 0) -> BaseFi
             return existing_lock
 
     lock_path = _lock_dir() / f"{_sanitize_resource(key)}.lock"
-    lock = FileLock(lock_path)
+    lock = FileLock(lock_path, thread_local=False)  # a server may take it over
+    turn = FileLock(_turn_path(key))
+    deadline = time.monotonic() + timeout
     try:
-        lock.acquire(timeout=timeout)
+        turn.acquire(timeout=timeout)
+        try:
+            left = timeout if timeout < 0 else max(deadline - time.monotonic(), 0)
+            lock.acquire(timeout=left)
+        finally:
+            turn.release()
     except Timeout:
         holder = lock_holder(key)
         raise ResourceInUse(key, holder) from None
+    except RuntimeError as exc:
+        raise ReservationError(f"cannot lock {key!r}: {exc}") from exc
 
-    try:
-        _holder_path(key).write_text(meta.model_copy(update={"key": key}).model_dump_json())
-    except OSError:
-        pass
+    _write_holder(key, meta)
 
     with _registry_lock:
         _registry[holder_key] = (1, lock)
         _lock_to_key[id(lock)] = holder_key
 
     return lock
+
+
+def _write_holder(key: str, meta: ResourceMeta) -> None:
+    """Write the holder note of *key*: since when the holder has it, not since it began waiting."""
+    try:
+        granted = meta.model_copy(update={"key": key, "acquired_at": datetime.now(UTC)})
+        _holder_path(key).write_text(granted.model_dump_json())
+    except OSError:
+        pass
+
+
+class ServedKeys:
+    """The lock files an instrument server holds for its clients.
+
+    A client of a served instrument never takes a lock file itself: the server takes the
+    machine's lock file for it, so a separate process that uses the same resource through
+    lock files waits for the client, and the server waits for that process. Each key is held by
+    the server, not by one thread (a grant and its release run on different handler threads),
+    and not through the per-process registry (every site shares one session id, and the server
+    has already decided who holds what). The holder note names the client, not the server.
+    A key is freed by :meth:`drop`, by :meth:`drop_all` when the server stops, or by the
+    operating system when the server's process dies.
+    """
+
+    def __init__(self) -> None:
+        self._held: dict[str, BaseFileLock] = {}
+        self._mutex = threading.Lock()
+        self._turns: dict[str, BaseFileLock] = {}  # keys a client of this server waits for
+
+    def take(self, key: str, meta: ResourceMeta, timeout: float = 0) -> None:
+        """Take *key* for the client *meta* names; a key the server already holds is kept.
+
+        Raises:
+            ResourceInUse: Another process holds the key and *timeout* ran out.
+        """
+        with self._mutex:
+            if key in self._held:
+                return
+        lock = FileLock(_lock_dir() / f"{_sanitize_resource(key)}.lock", thread_local=False)
+        try:
+            lock.acquire(timeout=timeout)
+        except Timeout:
+            raise ResourceInUse(key, lock_holder(key)) from None
+        _write_holder(key, meta)
+        with self._mutex:
+            self._held[key] = lock
+
+    def adopt(self, key: str, lock: BaseFileLock) -> None:
+        """Go on holding *key* with the lock this process already has, so it is never free."""
+        with self._mutex:
+            self._held[key] = lock
+
+    def forget(self, key: str) -> None:
+        """Undo :meth:`adopt`: whoever lent the lock still has it."""
+        with self._mutex:
+            self._held.pop(key, None)
+
+    def take_in_turn(self, key: str, meta: ResourceMeta) -> None:
+        """One attempt at *key*, in turn. Refused, the turn is kept: no other process can take
+        the key before this server does, until :meth:`give_up_turn`."""
+        if key not in self._turns:
+            turn = FileLock(_turn_path(key), thread_local=False)
+            try:
+                turn.acquire(timeout=0)
+            except Timeout:
+                raise ResourceInUse(key, lock_holder(key)) from None
+            self._turns[key] = turn
+        self.take(key, meta, timeout=0)
+        self.give_up_turn(key)
+
+    def give_up_turn(self, key: str) -> None:
+        """Nobody here waits for *key* any more."""
+        turn = self._turns.pop(key, None)
+        if turn is not None:
+            turn.release()
+
+    def holds(self, key: str) -> bool:
+        """True when the server holds *key*."""
+        with self._mutex:
+            return key in self._held
+
+    def keys(self) -> set[str]:
+        """Every key the server holds."""
+        with self._mutex:
+            return set(self._held)
+
+    def drop(self, key: str, *, keep_holder: bool = False) -> None:
+        """Free *key* and erase its holder note; ``keep_holder`` keeps the note (see
+        :func:`release_resource`). A key the server does not hold is left alone."""
+        with self._mutex:
+            lock = self._held.pop(key, None)
+        if lock is None:
+            return
+        if not keep_holder:
+            clear_holder(key)
+        lock.release()
+
+
+def disown(lock: BaseFileLock) -> None:
+    """The registry forgets *lock*, still locked: an instrument server goes on holding it."""
+    with _registry_lock:
+        key = _lock_to_key.pop(id(lock), None)
+        if key is not None:
+            del _registry[key]
 
 
 def release_resource(resource: str, lock: BaseFileLock, *, keep_holder: bool = False) -> None:

@@ -1195,10 +1195,11 @@ async def run_tool(project: str, fields: dict[str, Any]) -> dict[str, Any]:
 
     Args:
         project: Project root path
-        fields: The launch fields (``LaunchRequest``); a field left out is not sent
+        fields: The launch fields (``LaunchRequest``); a field left out is not sent. The launch is
+            always declared ``started_by="agent"``
     """
     try:
-        request = LaunchRequest(**fields)
+        request = LaunchRequest(**{**fields, "started_by": "agent"})
     except ValidationError as exc:
         return _request_not_valid(exc)
     try:
@@ -1207,7 +1208,7 @@ async def run_tool(project: str, fields: dict[str, Any]) -> dict[str, Any]:
         return definition_problem(exc)
     except NotADirectoryError as exc:
         return problem(404, str(exc))
-    return launched.model_dump(mode="json")
+    return launched.model_dump(mode="json", exclude_none=True)
 
 
 def dialogs_tool(
@@ -2081,15 +2082,17 @@ def input_set_cells_tool(
     uut_part_number: str | None = None,
     station_hostname: str | None = None,
     test_phase: list[str] | None = None,
+    sequence_id: str | None = None,
+    input_set_codes: list[str] | None = None,
     include_retried: bool = False,
     project: str | None = None,
 ) -> dict[str, Any]:
     """Cells of one measurement over a window of station days (each station's local calendar
     date; ``since`` and ``until`` are those dates, passed through unconverted).
 
-    A cell is the measurements sharing one input set, scope (part, station, phase), outcome,
-    attempt and limit set. ``characteristic`` and ``uut_pin`` match exactly: leave them
-    out to match measurements that have none.
+    A cell is the measurements sharing one input set, scope (part, station, phase,
+    sequence), outcome, attempt and limit set. ``characteristic`` and ``uut_pin`` match
+    exactly: leave them out to match measurements that have none.
 
     Args:
         step_path: Step path of the measurement.
@@ -2102,11 +2105,17 @@ def input_set_cells_tool(
         station_hostname: Narrow to one station hostname.
         test_phase: Narrow to these test phases, a list (no default phase filter; an empty
             list or none means every phase).
+        sequence_id: Narrow to one sequence.
+        input_set_codes: Keep only these input sets (their ``input_set_code``; see
+            ``testerkit_input_sets``).
         include_retried: Also return retried (superseded) attempts.
         project: Project root path.
     """
     from testerkit.analysis.measurements_query import MeasurementsQuery
-    from testerkit.data.read_models import InputSetCellsRequest
+    from testerkit.data.read_models import (
+        InputSetCellsRequest,
+        cells_limit_refusal,
+    )
 
     try:
         request = InputSetCellsRequest.model_validate(
@@ -2120,13 +2129,16 @@ def input_set_cells_tool(
                 "uut_part_number": uut_part_number,
                 "station_hostname": station_hostname,
                 "test_phase": test_phase,
+                "sequence_id": sequence_id,
+                "input_set_codes": input_set_codes,
                 "include_retried": include_retried,
             }
         )
     except ValidationError as exc:
         return _request_not_valid(exc)
     with MeasurementsQuery(_data_dir=_resolve_data_dir(project)) as store:
-        return {"data": [c.model_dump(mode="json") for c in store.input_set_cells(request)]}
+        cells = store.input_set_cells(request)
+    return cells_limit_refusal(len(cells)) or {"data": [c.model_dump(mode="json") for c in cells]}
 
 
 def input_set_days_tool(
@@ -2139,12 +2151,16 @@ def input_set_days_tool(
     uut_part_number: str | None = None,
     station_hostname: str | None = None,
     test_phase: list[str] | None = None,
+    sequence_id: str | None = None,
+    input_set_codes: list[str] | None = None,
     include_retried: bool = False,
     project: str | None = None,
 ) -> dict[str, Any]:
     """The cells of ``testerkit_input_set_cells`` one station day at a time, oldest day first.
 
     The same arguments and filters; a cell's trend is its rows across the days.
+    ``input_set_codes`` is required: name one to ten input sets (the trend limit). A window
+    with more day rows than the cell limit is refused, never cut.
     ``characteristic`` and ``uut_pin`` match exactly: leave them out to match
     measurements that have none.
 
@@ -2159,11 +2175,18 @@ def input_set_days_tool(
         station_hostname: Narrow to one station hostname.
         test_phase: Narrow to these test phases, a list (an empty list or none means every
             phase).
+        sequence_id: Narrow to one sequence.
+        input_set_codes: Keep only these input sets (their ``input_set_code``; see
+            ``testerkit_input_sets``).
         include_retried: Also return retried (superseded) attempts.
         project: Project root path.
     """
     from testerkit.analysis.measurements_query import MeasurementsQuery
-    from testerkit.data.read_models import InputSetCellsRequest
+    from testerkit.data.read_models import (
+        InputSetCellsRequest,
+        cells_limit_refusal,
+        trend_codes_refusal,
+    )
 
     try:
         request = InputSetCellsRequest.model_validate(
@@ -2177,13 +2200,19 @@ def input_set_days_tool(
                 "uut_part_number": uut_part_number,
                 "station_hostname": station_hostname,
                 "test_phase": test_phase,
+                "sequence_id": sequence_id,
+                "input_set_codes": input_set_codes,
                 "include_retried": include_retried,
             }
         )
     except ValidationError as exc:
         return _request_not_valid(exc)
+    refusal = trend_codes_refusal(request.input_set_codes)
+    if refusal is not None:
+        return refusal
     with MeasurementsQuery(_data_dir=_resolve_data_dir(project)) as store:
-        return {"data": [d.model_dump(mode="json") for d in store.input_set_days(request)]}
+        days = store.input_set_days(request)
+    return cells_limit_refusal(len(days)) or {"data": [d.model_dump(mode="json") for d in days]}
 
 
 def input_sets_tool(
@@ -2304,6 +2333,7 @@ def input_set_values_tool(
     uut_part_number: str | None = None,
     station_hostname: str | None = None,
     test_phase: list[str] | None = None,
+    sequence_id: str | None = None,
     include_retried: bool = False,
     include: list[dict[str, str]] | None = None,
     outcome: str | None = None,
@@ -2334,6 +2364,7 @@ def input_set_values_tool(
         station_hostname: Narrow to one station hostname.
         test_phase: Narrow to these test phases, a list (no default phase filter; an empty
             list or none means every phase).
+        sequence_id: Narrow to one sequence.
         include_retried: Also return retried (superseded) attempts.
         include: Input / output fields to read back per row, as ``{"role": "output" |
             "input", "name": ...}`` objects; their values come back in each row's
@@ -2345,9 +2376,9 @@ def input_set_values_tool(
         limit_high: The cell's upper limit (see ``limit_low``).
         limit_comparator: The cell's limit comparator (see ``limit_low``).
         cell: One row of ``testerkit_input_set_cells`` exactly as returned. Replaces
-            ``uut_part_number``, ``station_hostname``, ``test_phase``, ``include_retried``,
-            ``outcome`` and the limit fields, which must then be left out; its identity
-            fields must equal this call's ``step_path``, ``measurement_name``,
+            ``uut_part_number``, ``station_hostname``, ``test_phase``, ``sequence_id``,
+            ``include_retried``, ``outcome`` and the limit fields, which must then be left
+            out; its identity fields must equal this call's ``step_path``, ``measurement_name``,
             ``characteristic``, ``uut_pin`` and ``input_set_code``.
         project: Project root path.
     """
@@ -2375,6 +2406,7 @@ def input_set_values_tool(
                 "uut_part_number": uut_part_number,
                 "station_hostname": station_hostname,
                 "test_phase": test_phase,
+                "sequence_id": sequence_id,
                 "include_retried": include_retried,
                 "include": include,
                 "cell": cell,

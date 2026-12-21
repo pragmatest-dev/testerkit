@@ -8,9 +8,6 @@ retried tests still roll up exactly as before.
 
 from __future__ import annotations
 
-import os
-import subprocess
-import sys
 import textwrap
 import time
 from pathlib import Path
@@ -18,10 +15,14 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pyarrow.parquet as pq
+import pytest
 
 from testerkit.analysis.runs_query import RunsQuery
 from testerkit.data.event_store import EventStore
+from tests.test_execution.inner_run import run_file
 from tests.test_execution.test_sequence_run import wait_for_file_path
+
+pytest_plugins = ["pytester"]
 
 _REMOVED_KEYS = ("node_id", "file", "module", "class_name", "function")
 
@@ -49,18 +50,16 @@ def test_flaky_once():
 """
 
 
-def _run_once(tmp_path: Path) -> tuple[str, str, list[dict[str, Any]], list[dict[str, Any]]]:
+def _run_once(
+    pytester: pytest.Pytester,
+) -> tuple[str, str, list[dict[str, Any]], list[dict[str, Any]]]:
     session_id = str(uuid4())
-    test_file = tmp_path / "test_target.py"
-    test_file.write_text(textwrap.dedent(_TEST_BODY.format(counter=str(tmp_path / "attempts.txt"))))
-    result = subprocess.run(
-        [sys.executable, "-m", "pytest", str(test_file), "-v"],
-        capture_output=True,
-        text=True,
-        timeout=60,
-        env={**os.environ, "_TESTERKIT_SESSION_ID": session_id},
+    test_file = pytester.path / "test_target.py"
+    test_file.write_text(
+        textwrap.dedent(_TEST_BODY.format(counter=str(pytester.path / "attempts.txt")))
     )
-    assert result.returncode == 0, result.stdout + result.stderr
+    result = run_file(pytester, test_file, session_id=session_id)
+    assert result.ret == 0, result.stdout.str() + result.stderr.str()
 
     runs_q = RunsQuery()
     try:
@@ -94,8 +93,8 @@ def _run_once(tmp_path: Path) -> tuple[str, str, list[dict[str, Any]], list[dict
     return str(test_file), run_id, step_rows, events
 
 
-def test_step_rows_and_events_carry_type_and_target(tmp_path: Path) -> None:
-    test_file, _run_id, step_rows, events = _run_once(tmp_path)
+def test_step_rows_and_events_carry_type_and_target(pytester: pytest.Pytester) -> None:
+    test_file, _run_id, step_rows, events = _run_once(pytester)
     nodeid = Path(test_file).name
 
     by_path: dict[str, list[dict[str, Any]]] = {}

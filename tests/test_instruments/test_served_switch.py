@@ -2,7 +2,7 @@
 
 In-process: a fake switch behind a real ``InstrumentServer`` and one ``RemoteInstrumentProxy``
 per site. The server keeps the channel owners, the command gate and the whole-switch hold in
-memory; no lock file is taken for a served switch.
+memory; the lock files a served switch takes are held by the server.
 """
 
 from __future__ import annotations
@@ -32,6 +32,11 @@ from testerkit.models.station import StationInstrumentConfig
 from testerkit.models.test_config import FixtureConnection, SwitchRoute
 from tests.polling import wait_until
 from tests.test_instruments.test_switch_protection import _killed_owner
+
+pytestmark = [
+    pytest.mark.xdist_group("test_served_switch"),
+    pytest.mark.usefixtures("route_workers"),
+]
 
 
 class _Switch:
@@ -156,10 +161,10 @@ def rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[_Rig]:
         built.close()
 
 
-def test_a_served_route_takes_no_file_lock(rig: _Rig) -> None:
+def test_a_served_route_holds_its_channel_lock_file_until_it_opens(rig: _Rig) -> None:
     manager = rig.manager(rig.site(), "rail_a")
     manager.activate("rail_a")
-    assert owned_keys(f"{rig.resource}#ch#") == []
+    assert [m.channel for m in owned_keys(f"{rig.resource}#ch#")] == ["101"]
     assert rig.switch.calls == [("close", ["101"])]
     manager.deactivate("rail_a")
     assert rig.switch.calls[-1] == ("open", ["101"])
@@ -288,7 +293,7 @@ def test_a_stopping_server_opens_routes_still_closed(
     assert site_a.close_route(["101"], _left(), 1.0) is None
     rig.server.stop(force=True)
     assert ("open", ["101"]) in rig.switch.calls
-    assert any("as the instrument server stopped" in r.getMessage() for r in caplog.records)
+    assert any("Opened channel 101" in r.getMessage() for r in caplog.records)
 
 
 def test_a_client_that_ends_as_the_server_stops_leaves_its_routes_to_the_stop(rig: _Rig) -> None:

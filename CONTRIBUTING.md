@@ -334,7 +334,7 @@ Run-time state and execution.
 | `mocks.py` | `install_mocks`: patches the `mocks:` entries onto fixtures |
 | `session_scope.py`, `_state.py` | Session lifecycle; ContextVar-backed active state |
 | `site_runner.py`, `sites.py` | Multi-site runs |
-| `connections.py`, `sync.py`, `uut_provider.py` | Fixture connections, cross-site sync, UUT serial source |
+| `connections.py`, `uut_provider.py` | Fixture connections, UUT serial source |
 
 ### testerkit/pytest_plugin/
 

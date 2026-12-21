@@ -13,6 +13,7 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import duckdb
+import pytest
 
 from testerkit.data import _index_epoch
 from testerkit.data._duckdb_daemon import _ensure_schema, _ingest_ipc_files
@@ -23,7 +24,7 @@ def _day(offset: int) -> str:
     return (datetime.now(UTC).date() + timedelta(days=offset)).isoformat()
 
 
-def _put(events_dir: Path, folder: str, name: str, event_id: str) -> None:
+def _put(events_dir: Path, folder: str, name: str, event_id: str | None) -> None:
     (events_dir / folder).mkdir(parents=True, exist_ok=True)
     _events_ipc_file(
         events_dir / folder / name,
@@ -95,3 +96,35 @@ def test_the_watermark_never_passes_today(tmp_path: Path) -> None:
     future.mkdir()
     _index_epoch.bump_after_scan(conn, [future], today=date(2026, 12, 2))
     assert _index_epoch.get_scan_watermark(conn) == "2026-12-02"
+
+
+def test_files_caught_up_together_are_fenced_as_if_read_one_by_one(tmp_path: Path) -> None:
+    conn = duckdb.connect()
+    _ensure_schema(conn)
+    folder = tmp_path / _day(0)
+    folder.mkdir()
+    ending = [
+        {"id": "m1", "session_id": "s", "event_type": "test.measurement"},
+        {"id": "end", "session_id": "s", "event_type": "session.ended"},
+    ]
+    _events_ipc_file(folder / "a.arrow", ending)
+    _put(tmp_path, _day(0), "b.arrow", "after-the-end")
+    _start(conn, tmp_path)
+    assert _ids(conn) == {"m1", "end"}
+
+
+def test_one_bad_file_is_quarantined_without_losing_the_others(tmp_path: Path) -> None:
+    conn = duckdb.connect()
+    _ensure_schema(conn)
+    _put(tmp_path, _day(0), "a.arrow", "first")
+    _put(tmp_path, _day(0), "b.arrow", None)  # no id: the insert refuses the row
+    _put(tmp_path, _day(0), "c.arrow", "last")
+    with pytest.warns(UserWarning, match=r"Skipping bad data in b\.arrow"):
+        _start(conn, tmp_path)
+    assert _ids(conn) == {"first", "last"}
+    ledger = conn.execute("SELECT path, status FROM _ingested ORDER BY path").fetchall()
+    assert [(Path(p).name, status) for p, status in ledger] == [
+        ("a.arrow", "ok"),
+        ("b.arrow", "quarantined"),
+        ("c.arrow", "ok"),
+    ]

@@ -19,6 +19,7 @@ from testerkit.analysis.runs_query import RunsQuery
 from testerkit.analysis.steps_query import StepsQuery
 from testerkit.data.event_store import EventStore
 from tests.polling import wait_until
+from tests.test_execution.inner_run import run_pytest
 
 pytest_plugins = ["pytester"]
 
@@ -133,9 +134,13 @@ def _project(
         target.write_text(text)
 
 
-def _run(pytester: pytest.Pytester, *args: str) -> tuple[pytest.RunResult, str]:
+def _run(
+    pytester: pytest.Pytester, *args: str, crashes: bool = False
+) -> tuple[pytest.RunResult, str]:
     serial = uuid.uuid4().hex
-    result = pytester.runpytest_subprocess("--station=bench", f"--uut-serial={serial}", *args)
+    result = run_pytest(
+        pytester, "--station=bench", f"--uut-serial={serial}", *args, crashes=crashes
+    )
     return result, serial
 
 
@@ -510,24 +515,20 @@ def test_a_connect_failure_is_still_a_config_error_a_step_can_catch(
     result.assert_outcomes(passed=1)
 
 
-def test_a_served_role_that_cannot_connect_errors_the_step_that_asked(
+def test_a_test_that_looks_a_shared_role_up_by_name_is_refused_before_any_site_starts(
     pytester: pytest.Pytester,
 ) -> None:
-    """A role two sites share is connected by the instrument server; its failure reads as local."""
+    """Two sites share the psu, and a test reaches roles by name while it runs: nothing can be
+    reserved for it in advance, so the run stops before any site starts and connects nothing."""
     _project(
         pytester,
         [_role(_PSU, **{"drivers.Psu": "drivers.BadPsu"})],
         f"""
         import os
-        import pytest
-        from testerkit.config_errors import ConfigError
 
         def test_first(instrument):
-            with pytest.raises(ConfigError) as caught:
-                instrument("psu")
-            site = os.environ["_TESTERKIT_SITE_INDEX"]
-            with open("{pytester.path}/served_" + site, "w") as out:
-                out.write(str(caught.value))
+            with open("{pytester.path}/ran_" + os.environ["_TESTERKIT_SITE_INDEX"], "w") as out:
+                out.write("x")
         """,
         extra={
             "fixtures/two.yaml": "sites:\n"
@@ -538,14 +539,12 @@ def test_a_served_role_that_cannot_connect_errors_the_step_that_asked(
             )
         },
     )
-    result = pytester.runpytest_subprocess("--station=bench", "--fixture=two", "-p", "no:randomly")
-    # The server names the driver's exception type; the rest reads as a local failure.
-    expected = _CONNECT_FAILED.format(station=pytester.path / "stations" / "bench.yaml").replace(
-        "could not connect: ", "could not connect: OSError: "
-    )
-    assert "Interrupted" in result.stdout.str()  # each site's run stops
-    for site in (0, 1):
-        assert (pytester.path / f"served_{site}").read_text() == expected
+    result = run_pytest(pytester, "--station=bench", "--fixture=two", "-p", "no:randomly")
+    assert result.ret == 4
+    text = result.stdout.str()
+    assert "the sites share the instruments psu" in text
+    assert "::test_first  (takes `instrument`)" in text
+    assert not list(pytester.path.glob("ran_*"))  # no site started
 
 
 def test_a_lookup_by_name_that_cannot_connect_errors_that_step_and_stops_the_run(
@@ -622,7 +621,7 @@ def test_an_inherited_role_error_names_the_base_file(pytester: pytest.Pytester) 
         """,
         extra={"stations/bench_a.yaml": "base: bench\nhostname: nowhere.example\n"},
     )
-    result = pytester.runpytest_subprocess("--station=bench_a", f"--uut-serial={uuid.uuid4().hex}")
+    result = run_pytest(pytester, "--station=bench_a", f"--uut-serial={uuid.uuid4().hex}")
     assert result.ret == pytest.ExitCode.USAGE_ERROR
     text = _text(result)
     assert "bench.yaml" in text and "bench_a.yaml" not in text  # the base declares the role
@@ -717,8 +716,7 @@ def test_a_failure_that_is_not_a_config_error_still_disconnects_what_connected(
             )
         },
     )
-    result, _ = _run(pytester)
-    assert result.ret != 0
+    result, _ = _run(pytester, crashes=True)
     assert "disk full" in _text(result)
     assert (pytester.path / "disconnected_dmm.txt").exists()
 

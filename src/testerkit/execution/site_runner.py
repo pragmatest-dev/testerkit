@@ -27,6 +27,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from io import BufferedReader, TextIOWrapper
 from typing import IO, TYPE_CHECKING, Any, cast
+from unittest.mock import Mock
 from uuid import UUID, uuid4
 
 from testerkit.config_errors import ConfigError
@@ -64,7 +65,6 @@ if TYPE_CHECKING:
     import pytest
 
     from testerkit.data.event_store import EventStore
-    from testerkit.execution.sync import SyncCoordinator
 
 logger = logging.getLogger(__name__)
 
@@ -136,7 +136,7 @@ class SiteRunner:
     Each subprocess gets:
     - ``_TESTERKIT_SESSION_ID`` — shared across all sites
     - ``_TESTERKIT_SITE_INDEX`` — which site index this process handles
-    - ``_TESTERKIT_SITE_COUNT`` — total site count (for sync)
+    - ``_TESTERKIT_SITE_COUNT`` — total site count
     - ``TESTERKIT_UUT_SERIAL`` — UUT serial for this site
     - ``TESTERKIT_UUT_PART_NUMBER`` — optional UUT metadata
     - ``_TESTERKIT_INSTRUMENT_SERVER`` — instrument server address (if shared instruments)
@@ -214,25 +214,23 @@ class SiteRunner:
         cmd: list[str],
         *,
         env: dict[str, str] | None = None,
-        sync: bool = True,
         on_output: Callable[[int, str], None] | None = None,
         on_chars: Callable[[int, str], None] | None = None,
         no_keyboard: bool = False,
         event_store: EventStore | None = None,
     ) -> dict[int, SiteResult]:
-        """Spawn one subprocess per site, optionally coordinate sync.
+        """Spawn one subprocess per site.
 
         Args:
             cmd: Command to run in each site (e.g., ["pytest", "tests/", "-v"]).
             env: Extra environment variables to pass to all children.
-            sync: If True, coordinate sync points via EventStore.
             on_output: Callback ``(site_index, line)`` for each stdout line.
                 If None, output is collected silently in SiteResult.
             on_chars: Callback ``(site_index, text)`` for each piece of output as it arrives,
                 before a line is complete.
             no_keyboard: Give the workers no stdin (the parent owns the terminal).
-            event_store: Pre-existing EventStore for sync coordination.
-                If None, a new one is created when ``sync=True``.
+            event_store: EventStore that receives the site lifecycle events.
+                If None, no site lifecycle events are emitted.
 
         Returns:
             Dict mapping site_index -> SiteResult.
@@ -258,26 +256,6 @@ class SiteRunner:
             base_env[SHARED_IDENTITY_ENV] = SERVED_IDENTITIES.dump_json(
                 {r: i for r, i in self._shared_identity.items() if r in self._shared_roles}
             ).decode()
-
-        # Start sync coordinator if needed
-        coordinator: SyncCoordinator | None = None
-        owns_event_store = False
-        if sync and len(self._sites) > 1:
-            try:
-                from testerkit.data.event_store import EventStore
-                from testerkit.execution.sync import SyncCoordinator
-
-                if event_store is None:
-                    event_store = EventStore()
-                    owns_event_store = True
-                coordinator = SyncCoordinator(
-                    site_count=len(self._sites),
-                    session_id=self._session_id,
-                    event_store=event_store,
-                )
-                coordinator.start()
-            except (ImportError, ValueError, OSError) as exc:
-                logger.warning("Sync coordinator unavailable: %s", exc)
 
         # Get event log for emitting site lifecycle events
         event_log = None
@@ -323,12 +301,10 @@ class SiteRunner:
                         )
                     )
 
-                # Monitor thread: reads stdout, waits for exit, notifies
-                # coordinator *immediately* when a child dies so sync points
-                # don't deadlock.
+                # Monitor thread: reads stdout and waits for exit.
                 t = threading.Thread(
                     target=self._monitor_site,
-                    args=(proc, result, coordinator, on_output, on_chars),
+                    args=(proc, result, on_output, on_chars),
                     name=f"testerkit-site-{site.site_index}",
                     daemon=True,
                 )
@@ -376,10 +352,6 @@ class SiteRunner:
                     except subprocess.TimeoutExpired:
                         proc.kill()
             self._processes = {}
-            if coordinator:
-                coordinator.stop()
-            if owns_event_store and event_store is not None:
-                event_store.close()
 
         return results
 
@@ -387,12 +359,10 @@ class SiteRunner:
     def _monitor_site(
         proc: subprocess.Popen,
         result: SiteResult,
-        coordinator: SyncCoordinator | None,
         on_output: Callable[[int, str], None] | None = None,
         on_chars: Callable[[int, str], None] | None = None,
     ) -> None:
-        """Read stdout and wait for exit. Notifies coordinator immediately
-        when a child dies so blocked sync points don't deadlock."""
+        """Read stdout as it arrives and wait for the child to exit."""
         # Read stdout as it arrives, hand out each line when it is complete
         if proc.stdout is not None:
             try:
@@ -420,10 +390,6 @@ class SiteRunner:
         returncode = proc.returncode
         result.returncode = returncode
         result.outcome = "passed" if returncode == 0 else "failed"
-
-        # Immediately notify coordinator so blocked sync points unblock
-        if returncode != 0 and coordinator is not None:
-            coordinator.mark_site_dead(result.site_index)
 
 
 # ---------------------------------------------------------------------------
@@ -772,10 +738,11 @@ def _run_subprocess_mode(
     shared_roles = shared_roles or set()
     station_instruments = station_instruments or {}
 
-    # Only serve non-mocked shared instruments through the server.
-    # Mocked instruments get independent instances per worker so each
-    # worker has its own mock state (per-test mock values don't leak).
+    # A mocked shared role is served too, but only for its turns: the server holds its own
+    # reservation (`mock:<role>`), the sites take turns on it as on a real instrument, and each
+    # site keeps its own stand-in, so a faked method never leaves its site.
     served_roles: set[str] = set()
+    turn_stand_ins: dict[str, Any] = {}
     identities: dict[str, ServedIdentity] = {}
     up_front_roles = shared_roles if up_front_roles is None else up_front_roles
     if shared_roles:
@@ -788,7 +755,11 @@ def _run_subprocess_mode(
             if inst_cfg is None:
                 continue
             if mock_all or inst_cfg.mock:
-                continue  # Workers get independent mocks
+                turn_stand_ins[role] = Mock()  # never called: a site uses its own stand-in
+                served_roles.add(role)
+                if inst_cfg.type == "switch":
+                    concurrent_roles.add(role)
+                continue
 
             try:
                 if role in up_front_roles:
@@ -821,12 +792,13 @@ def _run_subprocess_mode(
                 shared_drivers, station_instruments, session_id, station_definition
             )
 
-        if shared_drivers or connectors:
+        if shared_drivers or connectors or turn_stand_ins:
             server = InstrumentServer(
-                shared_drivers,
+                {**shared_drivers, **turn_stand_ins},
                 resources=resources,
                 concurrent_roles=concurrent_roles,
                 connectors=connectors,
+                mocked_roles=set(turn_stand_ins),
             )
             server.start()
 
@@ -964,10 +936,16 @@ def run_multi_site_session(
     test-execution loop.
     """
     # Lazy: the pytest plugin modules import this module (``is_orchestrator_mode``).
-    from testerkit.execution.sites import detect_shared_instruments, resolve_fixture_sites
+    from testerkit.execution.sites import (
+        detect_shared_instruments,
+        resolve_fixture_sites,
+        roles_sharing_resources,
+        roles_to_serve,
+    )
     from testerkit.execution.uut_provider import CLIUUTProvider
     from testerkit.pytest_plugin import _mocks_active
     from testerkit.pytest_plugin.helpers import find_fixture_file
+    from testerkit.pytest_plugin.reservation import refuse_unnamed_access
     from testerkit.pytest_plugin.run_instruments import run_roles
     from testerkit.store import load_fixture, load_project_config
 
@@ -983,7 +961,18 @@ def run_multi_site_session(
     station_instruments = station_config.instruments if station_config else {}
     # Every shared role is served; only those the selected tests take or their steps name are
     # connected and checked before the sites start (Y218 (43)(d), (64)).
-    shared_roles = detect_shared_instruments(sites)
+    shared_roles = roles_to_serve(detect_shared_instruments(sites), station_instruments)
+    # Before anything starts: refuse what cannot be reserved for the other sites' sake: a test that
+    # reaches instruments by name at run time, and a module, package or session fixture that
+    # keeps a shared instrument between tests.
+    # (sites share an instrument when their roles name the same resource, whatever the role
+    # names are; only the roles named alike are served.)
+    refuse_unnamed_access(
+        session,
+        shared_roles | roles_sharing_resources(sites, station_instruments),
+        roles=station_instruments.keys(),
+        site_roles=set().union(*(site.instrument_roles for site in sites)),
+    )
     up_front_roles = shared_roles & run_roles(session, station_instruments.keys(), fixture_config)
 
     uut_serial = session.config.getoption("--uut-serial")

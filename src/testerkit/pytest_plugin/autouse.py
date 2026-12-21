@@ -17,6 +17,7 @@ not user-facing." Test authors interact through the public surface
 from __future__ import annotations
 
 from collections.abc import Iterator
+from typing import Any
 
 import pytest
 
@@ -51,6 +52,7 @@ from testerkit.pytest_plugin.markers import (
     extract_characteristic_marker_ids,
     mock_entries,
 )
+from testerkit.pytest_plugin.reservation import RESERVATION_FAILURE, requests_unguarded
 
 # Stash key for chaining ``Context._prev`` across parametrize cases of
 # the same ``(parent_node, method)``. Lives at module level so the
@@ -125,6 +127,19 @@ def _reseat_current_run_scope(_run_scope: RunScope) -> None:
     test keeps ``get_current_run_scope()`` correct regardless.
     """
     set_current_run_scope(_run_scope)
+
+
+@pytest.fixture(autouse=True)
+def _testerkit_reservation_failed(request: pytest.FixtureRequest, _run_scope: RunScope) -> None:
+    """Raise the failed reservation of this test, once the run is open to record the step.
+
+    A test whose reservation failed sets up nothing else: it is the only fixture of the test
+    that runs besides the run's own.
+    """
+    failure = request.node.stash.get(RESERVATION_FAILURE, None)
+    if failure is not None:
+        del request.node.stash[RESERVATION_FAILURE]
+        raise failure
 
 
 @pytest.fixture(autouse=True)
@@ -328,6 +343,11 @@ def _testerkit_resolve_connections(
         )
 
 
+def _resolve_unguarded(request: pytest.FixtureRequest, name: str) -> Any:
+    with requests_unguarded(request.config):
+        return request.getfixturevalue(name)
+
+
 @pytest.fixture(autouse=True)
 def _testerkit_apply_mocks(request: pytest.FixtureRequest) -> Iterator[None]:
     """Install mocks declared via ``testerkit_mocks`` markers.
@@ -367,7 +387,7 @@ def _testerkit_apply_mocks(request: pytest.FixtureRequest) -> Iterator[None]:
 
     install_mocks(
         by_target,
-        resolve_fixture=request.getfixturevalue,
+        resolve_fixture=lambda name: _resolve_unguarded(request, name),
         register_cleanup=request.addfinalizer,
         fixture_lookup_error=pytest.FixtureLookupError,
     )
@@ -385,4 +405,5 @@ __all__ = [
     "_testerkit_resolve_connections",
     "_reseat_current_run_scope",
     "_route_cleanup",
+    "_testerkit_reservation_failed",
 ]

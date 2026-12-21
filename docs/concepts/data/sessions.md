@@ -32,6 +32,7 @@ Sessions are broader than test runs. A single session might contain multiple tes
 | **Site** | `site_index`, `site_name` |
 | **Test context** | `fixture_definition`, `test_phase`, `project_name` |
 | **Git** | `git_commit`, `git_branch`, `git_remote` |
+| **Config** | `config_hash` (SHA-256 of the run's config manifest; see [Run config manifest](#run-config-manifest) below) |
 | **Environment** | `environment_json` (Python version, testerkit version, top-level deps, lockfile hash) |
 | **Variant** | `sequence_id`, `profile_id` |
 | **Operator** | `operator_id`, `operator_name` |
@@ -40,7 +41,24 @@ Sessions are broader than test runs. A single session might contain multiple tes
 
 Run-level `inputs` and `outputs` (written with `context.configure(..., level="run")` and `context.observe(..., level="run")`; see [Record run-level values](../../how-to/execution/test-context.md#record-run-level-values)) arrive on `RunEnded`.
 
-### Station time
+### Run config manifest
+
+Each run writes a small file, `run_config.json`, beside the run (a run file in the file store, tagged with the run's `run_id`). It records the configuration the run used:
+
+- **Sections**: the `testerkit.yaml` settings, the profile, the station, part, fixture, instrument definitions and sequence the run used. Each has a name, a path, a source and the SHA-256 of its content.
+- **Source**: `committed` when the file's content is the one at git `HEAD`, `modified` when it differs or is not in git, `inline` for content given by the run itself, and `unknown` when git is unavailable.
+- **Launch environment**: the value of each of these environment variables that is set: `TESTERKIT_AUTO_CONFIRM`, `TESTERKIT_FIXTURE_SERIAL`, `TESTERKIT_MOCK_INSTRUMENTS`, `TESTERKIT_TEST_PHASE`, `TESTERKIT_TEST_PROFILE`, `TESTERKIT_UUT_PART_NUMBER` and `TESTERKIT_UUT_REVISION`. No other environment variable is recorded, and never `TESTERKIT_TOKEN`.
+- **Overrides**: the config-choosing flags given at launch (`--station`, `--part`, `--test-profile`, `--test-phase` and so on).
+- **Phase decision**: the requested phase, the stamped phase, and the reasons a requested phase was demoted to `development`. The session header prints the same reasons.
+- **Derived from**: the run this one was derived from, empty until a run can be started from another run's config.
+
+Secrets are redacted before anything is hashed or stored, in sections, launch environment and overrides alike. The full pass covers recorded environment values and the free-form values `params`, `mock_config`, `connections` and `auto_answers`: a key named `password`, `passwd`, `pwd`, `passphrase`, `token`, `secret`, `api_key`, `access_key`, `private_key`, `credential(s)` or `auth` keeps its key and its value becomes `[redacted]`; so does any string containing a bearer token, an `Authorization: Basic` header, a GitHub token (`ghp_`, `gho_`, `github_pat_`), a JWT or a PEM private key. The user and password of a URL anywhere in a section (an instrument's `resource_name`, a server URL) become `REDACTED:REDACTED`. Names you chose (steps, limits, test paths, sections) are never redacted, so a change to them changes the hash. Because the hash is taken after redaction, two runs that differ only in a secret have the same `config_hash`. The cost: a redacted section's hash differs from its committed file, and regenerating the file from the record gives `[redacted]` where the secret was.
+
+Each section's content is also kept, once per hash, under `<data_dir>/files/_sections/<first two characters of the hash>/<hash>.json`, so equal config is stored once however many runs used it.
+
+The run row's `config_hash` is the SHA-256 of that manifest, so two runs with the same config have the same hash. It is empty on runs written before the manifest existed.
+
+## Station time
 
 A run's *station day* is the date of its start time in station-local time, so a run that crosses local midnight stays on the day it started. `station_utc_offset_minutes` decides it: local time = UTC + offset, so Los Angeles in summer is `-420` and Nepal is `+345`. `station_timezone` is only a label for the day.
 

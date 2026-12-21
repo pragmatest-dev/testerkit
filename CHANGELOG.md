@@ -10,6 +10,17 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ## [Unreleased]
 
+### Added
+
+- Every run writes a config manifest, `run_config.json`, as a run file beside the run. It names each config section the run used (project settings, profile, station, part, fixture, instrument definitions, sequence) with its source (`committed`, `modified`, `inline`, or `unknown` when git is unavailable), its path and the SHA-256 of its content, plus the allowlisted launch environment variables (the `TESTERKIT_*` names that choose config, never `TESTERKIT_TOKEN` or other environment), the launch overrides and the phase decision with its reasons. Secrets are redacted before hashing and storing, only where they can be: recorded environment values and the free-form `params`, `mock_config`, `connections` and `auto_answers` values (secret-named keys and bearer/`ghp_`/JWT/PEM-private-key-shaped strings become `[redacted]`), and URL credentials anywhere in a section (`REDACTED:REDACTED`); names you chose are never redacted, so a secret never changes `config_hash`; a redacted section's hash differs from its committed file. The run row gains a nullable `config_hash` (the manifest's hash); runs written before it read it as NULL. Only the `runs` read models change fingerprint. Each section's content is also written once, by its SHA-256, to `<data_dir>/files/_sections/<hash[:2]>/<hash>.json`.
+- `testerkit_run`, `POST /api/runs` and `LaunchRequest` take `keyword` (pytest `-k`, one argument) and a list `test_path` (each item refused if it starts with `-`).
+- The launch result carries `live_url` (the run's live page) while `testerkit serve` is running on the machine; `testerkit serve` records where it listens in `serve.json` under the TesterKit home and removes it on exit.
+- A launch naming a station whose `hostname:` is not this machine is refused with a clear reason before it starts.
+- `testerkit_run`, `POST /api/runs` and `LaunchRequest` take `inline_sequence` and `inline_profile`: a whole sequence and/or profile (the file schemas) given in the launch, validated in memory and run without saving anything to the project. Each rides to the pytest process, and its per-site children, as a run-scoped file under `<data_dir>/files/_inline/<run_id>/`, and is recorded as an `inline` section of the run's config manifest (the run's `sequence_id` and `profile_id` are `inline`). Only the launching user can read those files, and they are deleted when the run ends; `testerkit data prune` removes any a stopped launcher left behind. Each excludes its named field (`sequence` / `no_sequence`, `test_profile` / `no_test_profile`). An inline sequence with a call step is refused (422). An inline profile's `auto_confirm` and `mock_instruments` count in the agent-launch check, and the MCP approval shows the bodies. They run in a project with no station, part, fixture or instrument files.
+- An inline sequence or profile body with `marks:` (sequence top level, a step, or a profile step) is refused with a 422 (the plugin refuses it too if the run's environment variable is set by hand): pytest evaluates string `skipif`/`xfail` conditions, so marks are not accepted in inline bodies for now. Committed files are unchanged.
+- In an inline sequence or profile body, a `callable:` limit must be the dotted name of a function (`my_limits.vout`); Python text (`"Limit(high=...)"`) is refused with a 422, and by the plugin too. A launch can name code that is already on the machine, but cannot contain code. Committed files keep both forms.
+- An inline body that carries `mocks:` stamps a production-class run `development`, with the reason `inline mocks` in the manifest's phase reasons; the agent auto-confirm refusal on real instruments is unchanged.
+
 ### Changed
 
 - A failing `verify` inside a `for v in vectors:` loop follows the step's `on_fail`, as vectors
@@ -21,6 +32,79 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
   (`if verify(...).outcome == "failed": continue`) when they depend on it, and do not wrap it in
   `try` / `except LimitFailure` or `pytest.raises`. An `assert` or any other error still ends
   the loop.
+- **Breaking:** when the sites of a multi-site run share an instrument, a selected test that takes `instrument` or `instruments` is refused before any site starts. The message lists every such test, the shared roles and the fix: take the instruments you use by name (`def test_x(dmm, psu)`). Sites take turns on an instrument when they use the same role name for it; roles with different names for one resource are still treated as shared by this refusal and these checks, though each site connects it itself. Reaching a shared instrument or route the test did not take while it runs (`request.getfixturevalue("dmm")` in the test or a fixture, or `pins`, `routes` or `fixture_manager` requested late) fails at once with the same advice. A run with one site is not affected. A fixture of yours with `module`, `package` or `session` scope that takes a shared instrument (directly, through other fixtures, or through `pins` / `routes` / `fixture_manager`) is refused the same way, listing every such fixture, its scope, the shared instrument, the tests that use it and the fix (class scope, or set it up per test); both refusals are reported together. Sharing is judged by resource, and TesterKit's own fixtures are never refused.
+- A test now reserves what it takes before its setup fixtures run and releases it after its teardown has finished: the instruments of its role arguments (a switch role is the whole switch), the instruments and switch channels of all its site's connections for `pins`, `routes` and `fixture_manager` (never the rest of the switch), and those of the connections a `testerkit_connections` marker names, through other fixtures too. Everything is taken in one order (instruments by resource, then switches by address, a switch's channels sorted) and waited for without limit; a test does not wait for another site once it is running, except for a channel closed by code outside the test run, which still waits up to 30 seconds and then fails. A skipped test (`skip`, `skipif`, an unmet `requires:`) takes nothing and never waits. A route closes its relays on first use and finds its instrument and channels already reserved, so a route whose channel another site holds no longer waits 30 seconds and then fails: the test waits before it starts. A whole-switch test waits for other sites' routes instead of failing at once; routes that share no channel run side by side. A fixture's teardown can still use the instrument. A class that holds instruments takes them, and everything its tests take, before its first test sets up.
+- **Breaking:** the `sync` fixture and `station.sync()` are removed, with the cross-site sync coordinator; a test that used them must drop the `sync` argument. `SyncArrived` and `SyncRelease` stay readable in older event logs but nothing emits them.
+- The `development` demotion reasons are decided once with the stamped phase; the session header prints those same reasons instead of checking git a second time. With mock instruments or auto-confirm on, the dirty-tree reason is now listed too when the tree is dirty.
+- The development phase alone no longer allows an agent's answer to a prompt; the run takes agent answers only with mock instruments.
+- An agent-started launch (MCP `testerkit_run`, or HTTP with `started_by: "agent"`) with real instruments is refused if auto-confirm is on from the request, `TESTERKIT_AUTO_CONFIRM`, pytest `addopts` / `PYTEST_ADDOPTS`, or the profile. The launch refuses what it can see (the request, `TESTERKIT_AUTO_CONFIRM`, `PYTEST_ADDOPTS`, a profile the request or `PYTEST_ADDOPTS` names); the run applies the same rule to the settings pytest resolved, `addopts` in `pytest.ini` / `pyproject.toml` included, before anything connects or is reserved, and the launch result shows its reason. A multi-site launch is refused once, before any site starts. Runs a person starts are unchanged.
+- `test_path` refuses a target that starts with `-` (it would be read as a pytest option).
+- `sequence_id` joins the measurement summary key, in the scope group right after `test_phase`
+  (scope = `uut_part_number`, `station_hostname`, `test_phase`, `sequence_id`). Runs of different sequences at the same step path now fall in separate
+  cells and fold separately; a run with no sequence keys on NULL. The input-set cells, days and
+  values calls take a `sequence_id` filter on the Query API, HTTP routes and MCP tools. The
+  `measurements_run_summary` and `measurements_day_summary` read models change fingerprint, so
+  the local index rebuilds once and the cloud re-derives them.
+- A step or class that needs an instrument another holder has reserved now waits, with no time limit, until the holder releases it or the operator stops the run (before, a site contending for a shared instrument failed at once with `ResourceInUse`). Stop ends the wait on both the instrument-server and the file-lock paths.
+- A test class keeps, from before its first test until after its last teardown, the roles it names with `@pytest.mark.usefixtures("psu")` and what its `scope="class"` fixtures of yours take (as an argument, through `usefixtures`, `autouse`, other fixtures, or `pins` / `fixture_manager`), so another site cannot change them between two tests of the class. Its tests reserve every other instrument themselves, so another site can use those between two tests. A class that names nothing reserves per test.
+- A test reserves what it takes once for the whole step: every sweep value (`testerkit_sweeps`, `@pytest.mark.parametrize`, a sequence step's `sweeps:`) and every retry, released after the last one's teardown. Values reserve together when they run one directly after another; when other tests run between two values, the instrument is released after each run and reserved again. A failure or skip in the middle lets the other values run under the reservation; `-x`, a stop, or the end of the step releases it.
+- A sequence can keep instruments for all its steps: `reserve: [psu]` at the top of its file keeps them for the whole run when it is launched, and for the steps of the call (each pass of a swept call) when another sequence calls it. Another site cannot use them between two steps; the steps reserve the rest themselves. The roles follow a call's `roles:`.
+- A run whose classes, sequence `reserve:` and calls keep and take instruments in opposite orders (two-way or longer loops, a whole switch against its channels, across every site) is refused before anything connects, naming the places.
+- A run that keeps and takes instruments in an order opposite to a run already running on the machine waits for it before it takes anything, naming that run; Ctrl-C ends the wait. Runs with agreeing orders run side by side, and a crashed run never makes another wait.
+- Mock instruments take turns like real ones: in a multi-site run the instrument server grants the sites turns on every shared mocked role (reserved as `mock:<role>`, no driver and no lock file), each site keeps its own mock so a faked method stays in its site, and opening all routes of a mocked switch is refused while another site has a channel reserved or closed. Single-site mock runs reserve nothing.
+- A step reserves everything it takes together: when another site holds any of it, the step gives back what it had taken and waits holding none of the rest (before: one at a time in a fixed order, keeping the earlier ones while it waited for a later one). What an outer level, such as a class, keeps stays kept and re-taking it never waits. The wait is recorded as one reservation, not one per attempt.
+- A run in progress reaches the operator UI and queries sooner, and a long sequence no longer
+  slows it down: the runs service refreshes only the steps that changed, not every step of the
+  run, each time something happens.
+- Opening one run's steps, vectors and measurements reads only that run's records, so it no
+  longer gets slower as results build up.
+- After a restart, the events service catches up on new event files several times faster.
+- A limit written in test code no longer needs a `unit`: `limit={"low": 0, "high": 2}` and
+  `Limit(low=0, high=2)` work, and take the `unit=` of the `verify` call when it has one.
+- `verify` and `measure` warn about a unit TesterKit does not know, such as a typo. The reading is
+  still judged and recorded with the unit as written.
+
+### Fixed
+
+- `dir()` of a shared instrument another site holds the reservation of returns an empty list instead of raising `TypeError`.
+- A call to a shared instrument that another site holds the reservation of raises `ResourceInUse` in the caller, like a reservation does, instead of a `RuntimeError` carrying its text; setup's reset of the stand-ins and the harness's reset between vectors skip such an instrument.
+- `testerkit data index build` indexes a run file copied into an older date folder, for example from another bench, and returns as soon as the runs index is up to date. Before, it waited 15 seconds and reported such a file as not indexed; only `--rebuild` found it.
+- `testerkit runs` waits while a new or rebuilt runs index is still reading the run files, and says so, instead of listing too few runs or "No test runs found".
+- An events service that had closed an abandoned session now stops when idle. It had counted itself as one of its own users, so it kept running, and kept its index open, until the computer restarted.
+- A runs service that had just started could refuse a `testerkit data prune` sent at that moment as an unknown request.
+- `retry:` in a sequence or profile now beats `@pytest.mark.flaky` in the test's code (before, the code's mark won).
+- `testerkit profile show --json` (and the HTTP and MCP profile views) no longer fails on a valid profile that removes a limit, or answers a prompt, only the test's code defines.
+- A param, sweep or role a profile writes for a call step that the called sequence does not declare is now the same load error the call step gives (before, the run and `testerkit validate` passed it).
+- A step that mocks an instrument method (`mocks:` or `testerkit_mocks`) no longer leaves the method empty for the steps after it: a stand-in gets back the `mock_config` value it held before the step, also after a retry or a sweep.
+- An interrupt while `start_instrument_server()` hands the roles over is undone: the server stops and the session keeps its lock files, so it can still reserve its own instrument.
+- `start_instrument_server()` never lets go of what the session holds (the server takes over the lock files it already has, so another run cannot slip in and a failed or interrupted start leaves the session holding), refuses to start over a channel another run reserved, and `holds_reservation` is right after an interrupted release.
+- On a served instrument or switch: a call with an argument that cannot be sent raises in the caller and keeps the reservation, a release interrupted behind a stuck call is still sent, `start_instrument_server()` works after the session reserved the instrument and keeps other processes off a served switch as a whole, a take without a wait no longer gives up on a busy command gate, which guards one short command and not a reservation (and a waiting take no longer gives up after 30 s), and a handed-over role is not refused through another name of its address.
+- A site that holds a shared address under one role name can call through another role name for the same address without being refused (a client now identifies itself when it connects).
+- Closing one of a client's two connections to a served switch no longer frees the whole switch or a reserved channel the client still holds through the other connection (it also happened before the lock-file work).
+- When a role is shared by name, every other role of the station at the same address is served with it, so one owner holds the address's lock file: a site that holds one name and asks for the other no longer waits for itself, the outer level of nested reservations keeps the lock when a step inside takes the same address under two names, a mocked role never takes a lock file, and a forced stop no longer frees a lock file while a driver call is still running. A separate run waiting for a served address now keeps its turn (a second lock file per key) so two sites handing the instrument back and forth cannot starve it, a site that dies cannot undo a relay the next site just closed, a wait for the switch gate ends when the site is stopped, and an interrupted client never reads another call's reply or keeps an instrument it gave up waiting for.
+- A test that takes no shared instrument no longer errors at setup while another site holds one: setup asks a shared instrument only while the site holds it.
+- A site that holds one role of an instrument and asks for another role at the same address no longer waits for itself.
+- The instrument server takes the machine's lock file only for a real role that has a `resource_name`: a mock session's server (`connect(..., mock=True)`) and a role with no address take none.
+- A site stopped (Ctrl-C) while it waits for a shared instrument, or in a call to one, can still use shared instruments in its teardown: the connection stays, what the site holds stays held, and a wait it gave up takes nothing.
+- A multi-site launch and a separate run on the same PC now exclude each other on an instrument or switch the sites share: the process that serves the instrument holds the machine's lock file for whatever a site holds (the instrument, a switch's whole-switch key, reserved and closed channels, command gate), so the other run waits, or fails naming the holding site, and the sites wait for it. The file is freed when the site disconnects or dies, or the run stops or crashes. `ResourceInUse` now names the holding site.
+- A refused or timed-out instrument reservation is recorded as an errored step, "resource unavailable", and the run no longer reads as passed (before, the step left no record).
+- Two roles that name one resource share one reservation, on the instrument server and the file-lock path, instead of one role blocking the other.
+- A test that uses `pins`, `routes` or `fixture_manager` no longer needs its instruments taken by name to connect them: the roles of all its connections, and the switches they route through, are connected and checked before step 1 (each site connects only its own).
+- A failed reservation of any kind, on the first test or a later one, is one errored step, "resource unavailable", with no second error; the test sets up no other fixture.
+- Two roles that name one served switch no longer refuse each other's whole-switch use or routes within one session.
+- A shared instrument no longer errors every test after the first at setup: a driver
+  attribute that does not exist now reaches the caller as `AttributeError`, as on a local
+  driver, so `hasattr(instrument, "reset_mock_state")` is `False` instead of raising.
+- The last event of a session that is still open is reported correctly after the events service
+  restarts. Before, it could be an older event.
+- When the database inside the runs service fails, the service is replaced by itself and the runs
+  it was storing appear, complete, a few seconds later. Before, it went on answering every
+  request with an error until a new client connected, and a finished run was closed as failed.
+- The runs service no longer crashes when one run records an input or output while another run
+  is being read ("Attempting to dereference an optional pointer that is not set"). The cause is
+  a DuckDB 2.0.1 fault in reading stored maps; TesterKit no longer stores any.
+
+## [0.7.2] - 2026-12-19
 
 ### Fixed
 
@@ -1689,7 +1773,8 @@ Initial public release on PyPI as `testerkit`.
   transports (`s3`, `gcs`, `azure`, `sftp`), and integrations (`pymeasure`,
   `ni`, `lxi`, `grafana`, `pdf`, `sbom`)
 
-[Unreleased]: https://github.com/pragmatest-dev/testerkit/compare/v0.7.1...HEAD
+[Unreleased]: https://github.com/pragmatest-dev/testerkit/compare/v0.7.2...HEAD
+[0.7.2]: https://github.com/pragmatest-dev/testerkit/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/pragmatest-dev/testerkit/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/pragmatest-dev/testerkit/compare/v0.6.0...v0.7.0
 [0.5.1]: https://github.com/pragmatest-dev/testerkit/compare/v0.5.0...v0.5.1

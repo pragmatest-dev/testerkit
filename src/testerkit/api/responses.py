@@ -87,6 +87,8 @@ class RunLaunchResponse(BaseModel):
 
     run_id: str
     status: Literal["running"]
+    #: The run's live page, when ``testerkit serve`` is running on this machine.
+    live_url: str | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -393,6 +395,13 @@ class InputSetCellsResponse(BaseModel):
     and limit set over the requested window."""
 
     data: list[InputSetCell]
+
+
+class InputSetCellsBatchResponse(BaseModel):
+    """``POST /metrics/input-set-cells/batch`` — one single-route response per request, in the
+    order of the requests."""
+
+    data: list[InputSetCellsResponse]
 
 
 class InputSetDaysResponse(BaseModel):

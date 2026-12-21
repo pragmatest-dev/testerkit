@@ -9,6 +9,7 @@ import pytest
 
 from testerkit.analysis.runs_query import RunsQuery
 from tests.test_api.test_match_api import _BANDED_INSTRUMENT
+from tests.test_execution.inner_run import run_pytest
 from tests.test_execution.test_sequence_run import INI
 
 pytest_plugins = ["pytester"]
@@ -66,7 +67,7 @@ def test_a_required_band_gap_stops_before_step_1_naming_the_requirement(
 ) -> None:
     _project(pytester, part=_GAP_PART, yaml=_REQUIRED)
     serial = uuid.uuid4().hex
-    result = pytester.runpytest_subprocess("--station=banded", f"--uut-serial={serial}")
+    result = run_pytest(pytester, "--station=banded", f"--uut-serial={serial}")
     text = _text(result)
     assert result.ret == pytest.ExitCode.USAGE_ERROR
     assert "requirement 'bands_covered' (testerkit.yaml:" in text
@@ -77,9 +78,7 @@ def test_a_required_band_gap_stops_before_step_1_naming_the_requirement(
 def test_an_unchecked_point_warns_and_the_run_passes(pytester: pytest.Pytester) -> None:
     _project(pytester, part=_UNCHECKED_PART, yaml=_REQUIRED)
     serial = uuid.uuid4().hex
-    result = pytester.runpytest_subprocess(
-        "--station=banded", f"--uut-serial={serial}", "-W", "default"
-    )
+    result = run_pytest(pytester, "--station=banded", f"--uut-serial={serial}", "-W", "default")
     result.assert_outcomes(passed=1)
     assert _UNCHECKED_TEXT in _text(result)
 
@@ -89,9 +88,7 @@ def test_a_phase_that_does_not_require_it_neither_checks_nor_warns(
 ) -> None:
     _project(pytester, part=_GAP_PART, yaml="name: demo\n")
     serial = uuid.uuid4().hex
-    result = pytester.runpytest_subprocess(
-        "--station=banded", f"--uut-serial={serial}", "-W", "default"
-    )
+    result = run_pytest(pytester, "--station=banded", f"--uut-serial={serial}", "-W", "default")
     result.assert_outcomes(passed=1)
     text = _text(result)
     assert "unspecified" not in text and "can't check" not in text
@@ -99,5 +96,5 @@ def test_a_phase_that_does_not_require_it_neither_checks_nor_warns(
 
 def test_collect_only_does_not_check(pytester: pytest.Pytester) -> None:
     _project(pytester, part=_GAP_PART, yaml=_REQUIRED)
-    result = pytester.runpytest_subprocess("--station=banded", "--collect-only")
+    result = run_pytest(pytester, "--station=banded", "--collect-only")
     assert result.ret == 0

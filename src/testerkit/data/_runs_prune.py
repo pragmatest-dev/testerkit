@@ -26,6 +26,8 @@ from testerkit.data._flight_query import _get_pooled_client, call_options
 from testerkit.data.runs_duckdb_manager import RunsDuckDBManager
 
 RUNS_PRUNE_ACTION = "prune_runs"
+# ``testerkit data index build``: scan every date folder and answer when the scan is done.
+RUNS_SCAN_ACTION = "scan_runs"
 
 
 def stale_run_paths(conn: duckdb.DuckDBPyConnection, runs_dir: Path) -> list[str]:

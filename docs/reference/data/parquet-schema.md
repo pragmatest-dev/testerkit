@@ -123,6 +123,12 @@ Files recorded before these two columns existed lack them. A bare `read_parquet(
 |--------|------|-------------|
 | `machine_id` | string | Random UUID4 identifying the physical controller (one per machine, shared across every project on it). Generated once and persisted outside any project's data dir; distinct from `station_definition` (the config-assigned test-station identity) and from the OS `machine-id`. Nullable — additive column, absent on runs written before it existed. Captured at the session level (a session can exist with no run) and inherited here. |
 
+## What config — run configuration
+
+| Column | Type | Description |
+|--------|------|-------------|
+| `config_hash` | string | SHA-256 of the run's config manifest: the config sections the run used (project settings, profile, station, part, fixture, instrument definitions, sequence), the overrides given at launch, and the phase decision with its reasons. Two runs with the same config have the same hash. The manifest itself is a run file, `run_config.json`, written beside the run. Nullable — additive column, absent on runs written before it existed. |
+
 ## Where — fixture
 
 | Column | Type | Description |

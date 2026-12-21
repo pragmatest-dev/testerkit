@@ -81,6 +81,7 @@ Emitted once per test run. Contains full run context.
 | `station_utc_offset_minutes` | `int \| None` | `None` |
 | `station_timezone` | `str \| None` | `None` |
 | `machine_id` | `str \| None` | `None` |
+| `config_hash` | `str \| None` | `None` |
 | `pid` | `int \| None` | `None` |
 | `client` | `str` | *via* `_detect_client()` |
 | `uut_serial_number` | `str` | `''` |
@@ -158,7 +159,7 @@ Emitted when a UUT site finishes execution.
 
 ### `sync.arrived` — `SyncArrived`
 
-Emitted by a child process when it reaches a named sync point.
+Nothing emits this any more; it exists only to read older event logs.
 
 | Field | Type | Default |
 |---|---|---|
@@ -167,7 +168,7 @@ Emitted by a child process when it reaches a named sync point.
 
 ### `sync.release` — `SyncRelease`
 
-Emitted by the orchestrator to unblock all sites at a sync point.
+Nothing emits this any more; it exists only to read older event logs.
 
 | Field | Type | Default |
 |---|---|---|

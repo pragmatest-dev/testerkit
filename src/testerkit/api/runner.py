@@ -3,6 +3,8 @@
 import asyncio
 import logging
 import os
+import shlex
+import socket
 import time
 import uuid
 from collections.abc import AsyncIterator
@@ -19,10 +21,27 @@ from testerkit.api.run_status import status_of_run
 from testerkit.config_errors import ConfigError
 from testerkit.data._flight_errors import FlightQueryError
 from testerkit.data.data_dir import project_data_dir
-from testerkit.execution.profiles import required_input_key_to_cli_flag
+from testerkit.execution.agent_launch import (
+    REFUSAL_PROBLEM,
+    STARTED_BY_AGENT,
+    STARTED_BY_ENV,
+    agent_auto_confirm_refusal,
+)
+from testerkit.execution.inline import (
+    INLINE_NAME,
+    check_inline_sequence,
+    remove_inline_files,
+    write_inline_files,
+)
+from testerkit.execution.profiles import (
+    required_input_key_to_cli_flag,
+)
 from testerkit.models.data_options import resolve_orphan_timeout
 from testerkit.models.names_and_units import find_project_root
-from testerkit.store import load_project_config
+from testerkit.models.project import ProfileConfig, ProjectConfig
+from testerkit.prompts.core import TESTERKIT_AUTO_CONFIRM, auto_confirm_active
+from testerkit.serve_state import live_url
+from testerkit.store import get_station, load_project_config, load_station, same_hostname
 
 logger = logging.getLogger(__name__)
 
@@ -35,7 +54,7 @@ def served_project_root() -> Path:
     return find_project_root(Path.cwd()) or Path.cwd()
 
 
-def _check_inputs(request: LaunchRequest, project_root: Path) -> None:
+def _check_inputs(request: LaunchRequest, project: ProjectConfig) -> None:
     """Refuse an ``inputs`` name the project does not declare under ``required_inputs``.
 
     Raises:
@@ -43,7 +62,7 @@ def _check_inputs(request: LaunchRequest, project_root: Path) -> None:
     """
     if not request.inputs:
         return
-    declared = load_project_config(project_root).required_inputs
+    declared = project.required_inputs
     for name in request.inputs:
         if name not in declared:
             raise ConfigError(
@@ -57,6 +76,119 @@ def _check_inputs(request: LaunchRequest, project_root: Path) -> None:
             )
 
 
+def _test_targets(request: LaunchRequest) -> list[str]:
+    """The pytest targets of the request: its ``test_path`` as a list (none = empty)."""
+    if not request.test_path:
+        return []
+    if isinstance(request.test_path, str):
+        return [request.test_path]
+    return request.test_path
+
+
+def _check_test_path(request: LaunchRequest) -> None:
+    """Refuse a ``test_path`` item that pytest would read as an option.
+
+    Raises:
+        ConfigError: a target starts with ``-``.
+    """
+    for target in _test_targets(request):
+        if target.startswith("-"):
+            raise ConfigError(
+                field="test_path",
+                problem=f"{target!r} starts with '-' and would be read as a pytest option",
+                fix="give a test folder, file or node id; options are set by the launch's "
+                "own fields",
+            )
+
+
+def _check_station_host(request: LaunchRequest, project_root: Path) -> None:
+    """Refuse a launch on a station whose configured ``hostname:`` is not this machine (E3).
+
+    A station that names no host, or no station named, is not checked.
+
+    Raises:
+        ConfigError: the station's ``hostname:`` differs from this machine's host name.
+    """
+    ref = request.station_definition
+    if not ref:
+        return
+    path = Path(ref)
+    if not path.is_absolute():
+        path = project_root / path
+    station = load_station(path) if path.is_file() else get_station(ref, project_root=project_root)
+    host = socket.gethostname()
+    if station and station.hostname and not same_hostname(station.hostname, host):
+        raise ConfigError(
+            field="station_definition",
+            problem=(
+                f"station {ref!r} is configured for host {station.hostname!r}, "
+                f"this machine is {host!r}"
+            ),
+            fix="launch on that machine, or remove or correct `hostname:` in the station file",
+        )
+
+
+def _env_addopts() -> list[str]:
+    """The options an inherited ``PYTEST_ADDOPTS`` adds, the one source of pytest options the
+    launch can read. pytest's ini ``addopts`` comes before them and are read by the run."""
+    return shlex.split(os.environ.get("PYTEST_ADDOPTS", ""))
+
+
+def _addopt_value(options: list[str], flag: str) -> str | None:
+    """The last value *flag* is given in *options* (``--flag value`` or ``--flag=value``)."""
+    value = None
+    for i, token in enumerate(options):
+        if token.startswith(f"{flag}="):
+            value = token.split("=", 1)[1]
+        elif token == flag and i + 1 < len(options):
+            value = options[i + 1]
+    return value
+
+
+def _check_agent_launch(request: LaunchRequest, project: ProjectConfig) -> None:
+    """Refuse auto-confirm on an agent-started launch with real instruments (E5), as far as the
+    launch can see.
+
+    The rule, its sources and its fixes are :func:`agent_auto_confirm_refusal`. The launch sees
+    the request, the inherited ``TESTERKIT_AUTO_CONFIRM`` and ``PYTEST_ADDOPTS``, and the profile
+    the request or ``PYTEST_ADDOPTS`` names. It does not read pytest's ini ``addopts``, which may
+    turn mock instruments on, name a profile or turn auto-confirm on, so what the request and
+    ``PYTEST_ADDOPTS`` leave open is passed on as unknown and the run decides (it applies the
+    same rule to the settings pytest resolved, before anything connects).
+
+    Raises:
+        ConfigError: an agent-started launch with real instruments turns auto-confirm on.
+    """
+    if request.started_by != "agent":
+        return
+    addopts = _env_addopts()
+    # Options on the command line win over ``addopts``, and ``PYTEST_ADDOPTS`` wins over the ini.
+    if request.mock_instruments is not None:
+        mocked: bool | None = request.mock_instruments
+    else:
+        flags = [t for t in addopts if t in ("--mock-instruments", "--no-mock-instruments")]
+        mocked = flags[-1] == "--mock-instruments" if flags else None
+    profile: ProfileConfig | None = None
+    profile_name: str | None = None
+    if request.inline_profile is not None:
+        # The request's own profile body replaces every named source (E1).
+        profile_name, profile = INLINE_NAME, request.inline_profile
+    else:
+        named = request.test_profile or _addopt_value(addopts, "--test-profile")
+        if named and not request.no_test_profile:
+            profile_name, profile = named, project.profiles.get(named)
+    error = agent_auto_confirm_refusal(
+        mocked=mocked,
+        request_flag=bool(request.auto_confirm),
+        env_name=TESTERKIT_AUTO_CONFIRM if auto_confirm_active() else None,
+        addopts_flag="--auto-confirm" in addopts,
+        profile_name=profile_name,
+        profile_auto_confirm=bool(profile and profile.auto_confirm),
+    )
+    if error is not None:
+        raise error
+
+
 def _launch_ended_message(returncode: int | None) -> str:
     """Why a launch that ended says nothing of a run (Y218 (123)): the process's exit, named
     the way pytest names it. A run is never read from an exit code; this is only the reason
@@ -68,6 +200,19 @@ def _launch_ended_message(returncode: int | None) -> str:
     except ValueError:
         return f"launch ended before a run started: pytest exit {returncode}"
     return f"launch ended before a run started: pytest exit {returncode} ({name})"
+
+
+def _agent_refusal_in(output: list[str]) -> str | None:
+    """The reason the run itself refused an agent-started launch (E5), as it printed it, so the
+    launch shows that rather than a bare exit code; ``None`` when the output holds none."""
+    for i, line in enumerate(output):
+        if REFUSAL_PROBLEM in line:
+            reason = line.removeprefix("ERROR:").strip()
+            fix = output[i + 1].strip() if i + 1 < len(output) else ""
+            if fix.startswith("Fix:"):
+                reason = f"{reason} {fix}"
+            return f"launch ended before a run started: {reason}"
+    return None
 
 
 _KEEP_ENDED = 50  # ended launches the runner keeps track of
@@ -101,6 +246,7 @@ class RunInfo:
     started_at: datetime = field(default_factory=lambda: datetime.now(UTC))
     ended_at: datetime | None = None
     message: str | None = None  # why the launch ended without a run
+    inline_env: dict[str, str] = field(default_factory=dict)  # E1: paths of the inline files
     record: RunStatus | None = None  # the ended record, kept: an ended run never changes
 
 
@@ -129,12 +275,24 @@ class TestRunner:
             raise NotADirectoryError(f"Project folder '{project_root}' does not exist")
         data_dir = self.data_dir or project_data_dir(project_root)
         run_id = str(uuid.uuid4())
-        _check_inputs(request, project_root)
+        project = load_project_config(project_root)
+        _check_test_path(request)
+        _check_station_host(request, project_root)
+        _check_inputs(request, project)
+        _check_agent_launch(request, project)
+        if request.inline_sequence is not None:
+            check_inline_sequence(request.inline_sequence)
         run_info = RunInfo(
             run_id=run_id,
             request=request,
             project_root=project_root,
             data_dir=data_dir,
+            inline_env=write_inline_files(
+                run_id,
+                data_dir,
+                sequence=request.inline_sequence,
+                profile=request.inline_profile,
+            ),
         )
         self._prune()
         self.runs[run_id] = run_info
@@ -143,7 +301,7 @@ class TestRunner:
         # can be garbage-collected mid-run, and the MCP server's loop has no other holder.
         run_info.task = asyncio.create_task(self._run_tests(run_info))
 
-        return RunLaunchResponse(run_id=run_id, status=RUNNING)
+        return RunLaunchResponse(run_id=run_id, status=RUNNING, live_url=live_url(run_id))
 
     async def _run_tests(self, run_info: RunInfo) -> None:
         """Run pytest in the project; a launch that cannot be carried out ends with its
@@ -157,6 +315,12 @@ class TestRunner:
             run_info.message = f"The run could not be carried out: {exc}"
             run_info.ended_at = datetime.now(UTC)
             run_info.progress_pct = 100
+        finally:
+            # A launcher that stops mid-run leaves the files: the test process may still read
+            # them (`testerkit data prune` removes them later).
+            process = run_info.process
+            if run_info.inline_env and (process is None or process.returncode is not None):
+                remove_inline_files(run_info.run_id, run_info.data_dir)
 
     async def _run_pytest(self, run_info: RunInfo) -> None:
         """Execute pytest in a subprocess."""
@@ -164,7 +328,7 @@ class TestRunner:
 
         # pytest discovers tests in the requested path / node-id list. With no path, a run
         # follows the project's ``default_sequence`` (or ``--sequence``) like the CLI does.
-        test_targets = [req.test_path] if req.test_path else []
+        test_targets = _test_targets(req)
 
         # Use uv run to ensure pytest (dev dependency) is available
         cmd = [
@@ -201,6 +365,8 @@ class TestRunner:
             "--operator": req.operator_id,
         }
         cmd.extend(f"{flag}={value}" for flag, value in values.items() if value)
+        if req.keyword:
+            cmd.append(f"-k{req.keyword}")  # one token: an expression never reads as an option
         # A required input given here is not asked: it is the value of its own flag.
         cmd.extend(
             f"{required_input_key_to_cli_flag(key)}={value}"
@@ -222,6 +388,13 @@ class TestRunner:
         env["_TESTERKIT_RUN_ID"] = run_info.run_id
         # Pass session ID for multi-site coordination: every site shares the launch's session
         env["_TESTERKIT_SESSION_ID"] = run_info.run_id
+        # E1: the inline bodies ride as run-scoped files, found through these variables.
+        env.update(run_info.inline_env)
+        # The run applies the agent rule too (E5), to the settings pytest resolved.
+        if req.started_by == "agent":
+            env[STARTED_BY_ENV] = STARTED_BY_AGENT
+        else:
+            env.pop(STARTED_BY_ENV, None)
 
         proc = await asyncio.create_subprocess_exec(
             *cmd,
@@ -245,7 +418,9 @@ class TestRunner:
         await proc.wait()
         run_info.returncode = proc.returncode
         run_info.status = "ended"
-        run_info.message = _launch_ended_message(proc.returncode)
+        run_info.message = _agent_refusal_in(run_info.output_lines) or _launch_ended_message(
+            proc.returncode
+        )
         run_info.ended_at = datetime.now(UTC)
         run_info.progress_pct = 100
 

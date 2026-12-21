@@ -71,7 +71,7 @@ def dialogs_list(run_id: str | None, session_id: str | None, as_json: bool):
     "--as-agent",
     "as_agent",
     is_flag=True,
-    help="This is an agent's own answer (accepted only in development or with mocks)",
+    help="This is an agent's own answer (accepted only with mock instruments)",
 )
 def dialogs_answer(
     dialog_id: str,

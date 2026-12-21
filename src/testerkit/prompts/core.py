@@ -123,7 +123,7 @@ _agent_answers_allowed_var: ContextVar[Callable[[], bool] | None] = ContextVar(
 
 def set_agent_answers_allowed(check: Callable[[], bool] | None) -> Token:
     """Install the run's rule for whether an agent may answer its prompts itself (the
-    development phase or mock instruments, Y218 (86)); without one no agent's own answer is
+    mock instruments, E5 amending Y218 (86)); without one no agent's own answer is
     accepted. Returns the token to hand :func:`reset_agent_answers_allowed`."""
     return _agent_answers_allowed_var.set(check)
 
@@ -155,7 +155,12 @@ def auto_confirm_mode() -> str | None:
     answers every prompt with Cancel. Empty, ``0`` and ``false`` (any case) are off; any
     other value is ``confirm``.
     """
-    value = os.environ.get(TESTERKIT_AUTO_CONFIRM, "").strip().lower()
+    return auto_confirm_mode_of(os.environ.get(TESTERKIT_AUTO_CONFIRM))
+
+
+def auto_confirm_mode_of(value: str | None) -> str | None:
+    """:func:`auto_confirm_mode` for a value of the env var read earlier (``None``: not set)."""
+    value = (value or "").strip().lower()
     if value in ("", "0", "false"):
         return None
     return "cancel" if value == "cancel" else "confirm"

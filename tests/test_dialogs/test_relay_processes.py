@@ -106,8 +106,8 @@ def _launched(monkeypatch: pytest.MonkeyPatch) -> str:
     return session_id
 
 
-def _args(phase: str = "production") -> tuple[str, ...]:
-    return (f"--test-phase={phase}", f"--uut-serial=SN-{uuid.uuid4().hex[:12]}")
+def _args(phase: str = "production", *extra: str) -> tuple[str, ...]:
+    return (f"--test-phase={phase}", f"--uut-serial=SN-{uuid.uuid4().hex[:12]}", *extra)
 
 
 def _open_question(session_id: str, message: str, timeout: float = 60) -> OpenDialog:
@@ -229,7 +229,7 @@ def test_the_mcp_tool_answers_as_an_agent_where_the_run_allows_it(
         + "    answer, config = number('Read lux')\n"
         + "    record_answer('lux', config, answer, output=True)\n"
     )
-    run = _Run(project, *_args("development"))
+    run = _Run(project, *_args("development", "--mock-instruments"))
     try:
         dialog = _open_question(session, "Read lux")
         assert dialog.agent_answers_allowed is True
@@ -547,3 +547,30 @@ def test_in_ci_a_prompt_in_a_fixture_stops_the_whole_run(
     assert (
         "the run was stopped at a prompt" in interrupted and "has no timeout_seconds" in interrupted
     ), interrupted
+
+
+def test_the_development_phase_alone_does_not_allow_an_agent_answer(
+    project: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session = _launched(monkeypatch)
+    (project.path / "test_x.py").write_text(
+        _HEADER
+        + "\ndef test_asks(context):\n"
+        + "    answer, _ = number('Read lux')\n"
+        + "    assert answer == 9\n"
+    )
+    run = _Run(project, *_args("development", "--no-mock-instruments"))
+    try:
+        dialog = _open_question(session, "Read lux")
+        assert dialog.agent_answers_allowed is False
+        ack = dialogs_tool(
+            "respond", str(dialog.id), answer=DialogRespondRequest(value="7", answered_by="agent")
+        )
+        assert ack == {"status": "offered"}
+        _events(session, "dialog.answer_offered", want=1)
+        offer_answer(EventStore.get_shared(), dialog, DialogAnswer(value="9"))
+        run.finish().assert_outcomes(passed=1)
+    finally:
+        run.kill()
+    (responded,) = _events(session, "dialog.responded")
+    assert responded["value"] == "9.0", "the agent's refused 7 was never taken"

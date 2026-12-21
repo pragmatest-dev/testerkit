@@ -511,6 +511,7 @@ _FILE_ACCESS_ALLOWED: dict[str, str] = {
     "data/_event_reader.py": "tails one session's event file by path",
     "data/schema_migrate.py": "reads one file by path",
     "sbom.py": "reads one run file by path",
+    "pytest_plugin/run_records.py": "lists the machine lock directory's run records, not data",
     # Forwarder: reads the window of recent date folders (looked up by name from a
     # per-store watermark); the first pass, with no watermark, reconciles once.
     "replication.py": "forwarder readers over the date-folder window",
@@ -612,6 +613,11 @@ _PYTEST_PRIVATE_ALLOWED = {
     ("pytest_plugin/pytest_internals.py", "_fixturemanager"): (
         "whether a fixture is defined for a node, and a fixture's scope and arguments, "
         "while collecting (the early errors of Y21 and Y156)"
+    ),
+    ("pytest_plugin/pytest_internals.py", "_setupstate"): (
+        "keep the teardown of a fixture a rerun set up, when pytest-rerunfailures set the "
+        "failed attempt's aside (the reservation a test takes before its fixtures set up, "
+        "Y218 (200)); safe to lose: the merge then does nothing and that teardown can be missed"
     ),
     ("pytest_plugin/hooks.py", "_pytest.assertion"): (
         "recompile test files pytest cached before the assertion-pass hook was on"
@@ -775,7 +781,7 @@ def test_private_pytest_allow_list_has_no_stale_entries():
 
 # How many processes the suite's tests start, over every case. It only goes down: a process
 # costs a second or more where a check inside a run that already exists costs almost nothing.
-_PROCESS_STARTS = 638
+_PROCESS_STARTS = 85
 _STARTERS = {"runpytest_subprocess", "Popen", "popen", "get_context"}
 
 
@@ -805,6 +811,17 @@ def _cases(test) -> int:
         ):
             cases *= len(mark.args[1].elts)
     return cases
+
+
+def _is_shared_fixture(function) -> bool:
+    """*function* is a fixture that runs once for a class, a file or the session."""
+    import ast
+
+    return any(
+        isinstance(mark, ast.Call)
+        and any(k.arg == "scope" and ast.unparse(k.value) != "'function'" for k in mark.keywords)
+        for mark in function.decorator_list
+    )
 
 
 def _absolute(module: str, node) -> str:
@@ -842,6 +859,7 @@ def _process_starts(sources: dict[str, str]) -> dict[str, int]:
             for alias in node.names
         }
     known: dict[tuple[str, str], int] = {}
+    shared: dict[tuple[str, str], int] = {}  # wider fixtures: counted once, not per test
 
     def starts(module: str, name: str) -> int:
         if name not in functions[module]:
@@ -864,10 +882,12 @@ def _process_starts(sources: dict[str, str]) -> dict[str, int]:
                     node.func.value, "id", None
                 ) in ("self", "cls"):
                     total += starts(module, node.func.attr)
+            if _is_shared_fixture(function):
+                shared[module, name], total = total, 0
             known[module, name] = total
         return known[module, name]
 
-    return {
+    per_test = {
         module: sum(
             starts(module, node.name) * _cases(node)
             for node in ast.walk(tree)
@@ -876,6 +896,9 @@ def _process_starts(sources: dict[str, str]) -> dict[str, int]:
         )
         for module, tree in trees.items()
     }
+    for (module, _), count in shared.items():
+        per_test[module] += count
+    return per_test
 
 
 def test_the_suite_starts_no_more_processes():
@@ -921,7 +944,13 @@ def test_the_process_count_follows_helpers_imports_fixtures_and_cases():
         def test_cases(case, pytester):
             _twice(pytester)
 
-        def test_fixture(server): ...
+        @pytest.fixture(scope="module")
+        def station():
+            go()
+
+        def test_fixture(server, station): ...
+
+        def test_shared_fixture(station): ...
 
         def test_in_process(pytester):
             pytester.runpytest()
@@ -929,5 +958,5 @@ def test_the_process_count_follows_helpers_imports_fixtures_and_cases():
     )
     assert _process_starts({"tests.shared": shared, "tests.test_x": tests}) == {
         "tests.shared": 0,
-        "tests.test_x": 7,
+        "tests.test_x": 8,
     }

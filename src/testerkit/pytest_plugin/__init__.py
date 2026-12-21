@@ -17,7 +17,6 @@ from testerkit.execution._state import (
     get_collected_items,
     get_current_context,
     get_current_step,
-    get_event_store,
     get_instrument_pool,
     get_instrument_records,
     get_session_inputs,
@@ -39,6 +38,7 @@ from testerkit.execution.connections import ConnectionIterator
 from testerkit.execution.harness import Context, _ScopedContext
 from testerkit.execution.instrument_events import emit_instrument_events
 from testerkit.execution.metadata import build_run_metadata
+from testerkit.execution.run_config import write_run_config
 from testerkit.execution.run_scope import RunScope
 from testerkit.execution.verify import (
     LimitsFn,
@@ -52,23 +52,20 @@ from testerkit.instruments.pool import InstrumentPool, served_roles
 from testerkit.instruments.route_manager import RouteManager
 from testerkit.models.instrument import InstrumentRecord
 from testerkit.models.part import PartDefinition
+from testerkit.models.run_config import RunConfigManifest
 from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import FixtureDefinition, PromptConfig
 from testerkit.parts.context import PartContext
 from testerkit.prompts import NO_STAND_IN, record_answer
 from testerkit.prompts import ask as ask_prompt
 from testerkit.prompts.core import resolve_stand_in
-
-# Pytest discovers fixtures by attribute lookup on the plugin module —
-# importing them here makes them attributes of ``testerkit.pytest_plugin``
-# without exposing them via ``__all__`` (they are framework internals,
-# named with leading ``_``).
 from testerkit.pytest_plugin.autouse import (
     _reseat_current_run_scope,  # noqa: F401
     _route_cleanup,  # noqa: F401
     _testerkit_apply_mocks,  # noqa: F401
     _testerkit_push_limits,  # noqa: F401
     _testerkit_push_params,  # noqa: F401
+    _testerkit_reservation_failed,  # noqa: F401
     _testerkit_resolve_connections,  # noqa: F401
 )
 from testerkit.pytest_plugin.helpers import (
@@ -128,13 +125,23 @@ from testerkit.pytest_plugin.hooks import (
     pytest_report_collectionfinish,
     pytest_report_header,
     pytest_runtest_call,
+    pytest_runtest_logfinish,
+    pytest_runtest_logreport,
     pytest_runtest_makereport,
+    pytest_runtest_protocol,
     pytest_runtest_setup,
+    pytest_runtest_teardown,
     pytest_runtestloop,
     pytest_sessionfinish,
     pytest_sessionstart,
     pytest_unconfigure,
 )
+
+# Pytest discovers fixtures by attribute lookup on the plugin module —
+# importing them here makes them attributes of ``testerkit.pytest_plugin``
+# without exposing them via ``__all__`` (they are framework internals,
+# named with leading ``_``).
+from testerkit.pytest_plugin.run_config import build_run_config
 from testerkit.pytest_plugin.run_instruments import RunRoles, build_instrument_records
 
 # Pytest discovers hooks and fixtures by attribute lookup on this
@@ -158,8 +165,12 @@ __all__ = [
     "pytest_report_collectionfinish",
     "pytest_report_header",
     "pytest_runtest_call",
+    "pytest_runtest_logfinish",
+    "pytest_runtest_logreport",
     "pytest_runtest_makereport",
+    "pytest_runtest_protocol",
     "pytest_runtest_setup",
+    "pytest_runtest_teardown",
     "pytest_runtestloop",
     "pytest_sessionfinish",
     "pytest_sessionstart",
@@ -220,6 +231,20 @@ def _build_run_metadata(config: pytest.Config, get: Callable[[str], Any]) -> dic
     )
 
 
+def _build_run_config(config: pytest.Config, get: Callable[[str], Any]) -> RunConfigManifest:
+    """The manifest of the config this run used (station, part, fixture and the instrument
+    definitions its roles name come from the same session fixtures the metadata reads)."""
+    records = get("instrument_records") or {}
+    return build_run_config(
+        config,
+        project_dir=config.rootpath,
+        station_config=get("station_config"),
+        fixture_config=get("fixture_config"),
+        part=get("part"),
+        instrument_definitions=[r.definition for r in records.values() if r.definition],
+    )
+
+
 # The run opened for a session whose every test is skipped by config.
 _SKIPPED_RUN_KEY: pytest.StashKey[RunScope] = pytest.StashKey()
 
@@ -255,6 +280,7 @@ def _emit_run_start_events(run_scope: RunScope, connected: Collection[str] = ())
             station_utc_offset_minutes=run_scope.test_run.station_utc_offset_minutes,
             station_timezone=run_scope.test_run.station_timezone,
             machine_id=run_scope.test_run.machine_id,
+            config_hash=run_scope.test_run.config_hash,
             uut_serial_number=run_scope.test_run.uut.serial,
             uut_part_number=run_scope.test_run.uut.part_number,
             uut_revision=run_scope.test_run.uut.revision,
@@ -341,6 +367,8 @@ def _open_run(session: pytest.Session, get: Callable[[str], Any]) -> RunScope:
     from testerkit.pytest_plugin.hooks import _RUN_SCOPE_KEY, _config_errors_as_usage
 
     meta = _build_run_metadata(session.config, get)
+    manifest = _build_run_config(session.config, get)
+    meta["config_hash"] = manifest.config_hash()
     data_dir = meta["data_dir"]
     if not data_dir:
         with _config_errors_as_usage():
@@ -376,6 +404,7 @@ def _open_run(session: pytest.Session, get: Callable[[str], Any]) -> RunScope:
 
     if scope is not None:
         run_scope.event_log = scope.event_log
+        write_run_config(manifest, run_id=run_scope.test_run.id, session_id=session_id)
         run_pool = session.config.stash.get(RUN_POOL_KEY, None)
         _emit_run_start_events(run_scope, run_pool.active.keys() if run_pool else ())
 
@@ -703,7 +732,9 @@ def _route_manager(
         yield None
         return
 
-    session_id = _run_scope._session_id if _run_scope else None
+    # The pool's own session: the channels a test reserved and the routes that close them must
+    # name one holder, or a route would wait on its own test.
+    session_id = pool.session_id
     event_log = _run_scope.event_log if _run_scope else None
     station_definition = _run_scope.test_run.station_definition or "" if _run_scope else ""
 
@@ -798,39 +829,6 @@ def fixture_manager(request, fixture_config, _route_manager) -> FixtureManager:
     roles = RunRoles(request.config)
     _require_fixture_and_instruments(fixture_config, roles, "fixture_manager")
     return FixtureManager(fixture_config, roles, route_manager=_route_manager)
-
-
-# ---------------------------------------------------------------------------
-# Worker-mode fixtures
-# ---------------------------------------------------------------------------
-
-
-@pytest.fixture(scope="session")
-def sync(_run_scope):
-    """Provide sync point for multi-UUT test coordination.
-
-    In worker mode (_TESTERKIT_SITE_INDEX set), returns a SyncPoint that
-    blocks until all sites arrive. In single-site mode, returns None.
-
-    Usage:
-        def test_measure_hot(dmm, sync):
-            if sync:
-                sync.wait("thermal_soak", timeout=300)
-            v = dmm.measure_voltage()
-            assert v > 3.0
-    """
-    del _run_scope  # dependency-only: forces the session EventStore to exist
-    from testerkit.execution.site_runner import is_worker_mode  # checks _TESTERKIT_SITE_INDEX
-
-    if not is_worker_mode():
-        yield None
-        return
-
-    from testerkit.execution.sync import get_sync
-
-    event_store = get_event_store()
-    sync_point = get_sync(event_store)
-    yield sync_point
 
 
 # Late import — Vector is used by the ``vectors`` fixture below.

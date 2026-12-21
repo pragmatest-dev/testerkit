@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import subprocess
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -188,3 +189,38 @@ def is_git_clean(cwd: Path | str | None = None) -> bool:
         return result.returncode == 0 and not result.stdout.strip()
     except (subprocess.TimeoutExpired, FileNotFoundError):
         return False
+
+
+def file_source_kinds(files: Sequence[Path], project_dir: Path) -> dict[Path, str]:
+    """Whether each config file's content is the one committed at ``HEAD``.
+
+    ``committed``: the file's git blob hash equals the blob at ``HEAD``. ``modified``: it
+    differs, or the file is not in git (untracked, or no commit yet). ``unknown``: git is
+    unavailable or the file is not inside a repository. Read through *project_dir* (a file
+    outside it through its own folder), never the process working directory.
+    """
+    result: dict[Path, str] = {}
+    for file in files:
+        result[file] = _file_source_kind(file, project_dir)
+    return result
+
+
+def _file_source_kind(file: Path, project_dir: Path) -> str:
+    resolved = file.resolve()
+    project = project_dir.resolve()
+    if resolved.is_relative_to(project):
+        cwd, spec = project, resolved.relative_to(project).as_posix()
+    else:
+        cwd, spec = resolved.parent, resolved.name
+    try:
+        if _run_git("rev-parse", "--git-dir", cwd=cwd).returncode != 0:
+            return "unknown"
+        working = _run_git("hash-object", "--", spec, cwd=cwd)
+        if working.returncode != 0:
+            return "unknown"
+        head = _run_git("rev-parse", f"HEAD:./{spec}", cwd=cwd)
+    except (subprocess.TimeoutExpired, FileNotFoundError):
+        return "unknown"
+    if head.returncode == 0 and head.stdout.strip() == working.stdout.strip():
+        return "committed"
+    return "modified"

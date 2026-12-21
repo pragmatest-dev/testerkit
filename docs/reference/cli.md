@@ -203,7 +203,7 @@ Offer an answer to an open question (an id, or the start of one).
 | `--choice` | `integer` | Answer a choice question: its index |
 | `--value` | `text` | Answer an input question: the text or number |
 | `--cancel` | `flag` | Cancel the question (ends the run) |
-| `--as-agent` | `flag` | This is an agent's own answer (accepted only in development or with mocks) |
+| `--as-agent` | `flag` | This is an agent's own answer (accepted only with mock instruments) |
 
 #### `testerkit dialogs list`
 

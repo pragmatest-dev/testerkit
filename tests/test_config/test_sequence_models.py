@@ -202,6 +202,25 @@ class TestSkip:
         assert ProfileStep.model_validate({"skip": False}).skip is False
 
 
+class TestReserve:
+    def test_a_sequence_names_the_roles_it_keeps(self):
+        sequence = SequenceConfig.model_validate(
+            {"id": "s", "roles": ["dmm", "psu"], "reserve": ["psu"]}
+        )
+        assert sequence.reserve == ["psu"]
+
+    def test_a_role_outside_the_listed_roles_is_refused(self):
+        assert "not one of the sequence's `roles:`" in _fail(
+            SequenceConfig, {"id": "s", "roles": ["dmm"], "reserve": ["psu"]}
+        )
+
+    def test_a_role_listed_twice_is_refused(self):
+        assert "listed twice" in _fail(SequenceConfig, {"id": "s", "reserve": ["psu", "psu"]})
+
+    def test_without_roles_any_name_loads(self):
+        assert SequenceConfig.model_validate({"id": "s", "reserve": ["psu"]}).reserve == ["psu"]
+
+
 class TestParamsAndSweeps:
     def test_same_name_in_both_on_a_step_loads(self):
         step = _step(params={"vin": 5}, sweeps=[{"vin": [1, 2]}])

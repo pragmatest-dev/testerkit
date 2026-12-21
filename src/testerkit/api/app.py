@@ -52,6 +52,7 @@ from testerkit.api.responses import (
     FixtureResponse,
     FixturesListResponse,
     GenericObjectResponse,
+    InputSetCellsBatchResponse,
     InputSetCellsResponse,
     InputSetDaysResponse,
     InputSetsResponse,
@@ -88,9 +89,17 @@ from testerkit.data.backends.parquet import ParquetBackend, is_file_reference, l
 from testerkit.data.data_dir import project_data_dir, resolve_data_dir
 from testerkit.data.models import Waveform
 from testerkit.data.read_models import (
+    InputSetCell,
+    InputSetCellsBatchRequest,
     InputSetCellsRequest,
     InputSetValuesRequest,
     MeasurementIdentity,
+    batch_limit,
+    batch_limit_refusal,
+    cell_limit,
+    cells_limit_refusal,
+    trend_codes_refusal,
+    trend_limit,
 )
 from testerkit.data.ref import LinkNotice
 from testerkit.data.refused_runs import (
@@ -271,6 +280,13 @@ def _tool_reply(result: Any) -> Any:
 
 API_PREFIX = "/api"
 """The URL prefix of every JSON API route; the problem-object handlers apply under it only."""
+
+
+def _refusal_response(body: dict[str, Any] | None) -> JSONResponse | None:
+    """A chart-limit refusal (a 422 problem object), or none when the request is within it."""
+    if body is None:
+        return None
+    return JSONResponse(body, status_code=422, media_type="application/problem+json")
 
 
 def _request_not_valid_response(body: RequestNotValidResponse) -> JSONResponse:
@@ -693,7 +709,7 @@ def create_api_router() -> APIRouter:
             },
         )
 
-    @router.post("/runs", response_model=RunLaunchResponse)
+    @router.post("/runs", response_model=RunLaunchResponse, response_model_exclude_none=True)
     async def start_run(request: LaunchRequest):
         """Start a new test run."""
         return await get_runner().start(request, served_project_root())
@@ -1196,11 +1212,42 @@ def create_api_router() -> APIRouter:
         unless ``include_retried``): one row per input set, scope, outcome, attempt and limit
         set, from the local measurements day summary. A station day is the local calendar date
         at the station that ran it; ``since`` and ``until`` are those dates, passed through
-        unconverted."""
+        unconverted. ``input_set_codes`` keeps only those input sets. Past the cell limit
+        (``TESTERKIT_MEASUREMENTS_CELL_LIMIT``, 5,000 by default) the request is refused with
+        a 422, never answered with a partial set: narrow it."""
         with _measurements_query() as q:
-            return {
-                "data": [c.model_dump(mode="json") for c in q.input_set_cells(request)],
-            }
+            cells = q.input_set_cells(request)
+        refusal = _refusal_response(cells_limit_refusal(len(cells)))
+        if refusal is not None:
+            return refusal
+        return {"data": [c.model_dump(mode="json") for c in cells]}
+
+    @router.post(
+        "/metrics/input-set-cells/batch",
+        response_model=InputSetCellsBatchResponse,
+        response_class=ORJSONResponse,
+    )
+    def metrics_input_set_cells_batch(batch: InputSetCellsBatchRequest):
+        """Several ``/metrics/input-set-cells`` requests in one call: ``{"requests": [...]}``,
+        answered as ``{"data": [...]}`` with one element per request in the same order, each
+        exactly the single route's response. A batch holds at most the batch limit
+        (``TESTERKIT_MEASUREMENTS_BATCH_LIMIT``, 150 by default) requests, checked before any
+        query (a 422 otherwise). The cell limit applies to each request; one request over it
+        refuses the whole call (422), never a partial answer."""
+        too_many = _refusal_response(batch_limit_refusal(len(batch.requests)))
+        if too_many is not None:
+            return too_many
+        answers: list[list[InputSetCell]] = []
+        with _measurements_query() as q:
+            for index, request in enumerate(batch.requests):
+                cells = q.input_set_cells(request)
+                refusal = _refusal_response(
+                    cells_limit_refusal(len(cells), ("requests", str(index)))
+                )
+                if refusal is not None:
+                    return refusal
+                answers.append(cells)
+        return {"data": [{"data": [c.model_dump(mode="json") for c in cells]} for cells in answers]}
 
     @router.post(
         "/metrics/input-set-days",
@@ -1210,9 +1257,20 @@ def create_api_router() -> APIRouter:
     def metrics_input_set_days(request: InputSetCellsRequest):
         """The cells of ``/metrics/input-set-cells`` one station day at a time (same request and
         filters, no cross-day fold), oldest day first: a cell's trend is its rows across
-        the days."""
+        the days. ``input_set_codes`` is required, one to the trend limit
+        (``TESTERKIT_MEASUREMENTS_TREND_LIMIT``, 10 by default) entries (a 422 otherwise).
+        That bounds the input sets, not the rows (a day row is one per input set, part,
+        station, phase, sequence, outcome, attempt, limit set and day), so past the cell limit
+        in rows the request is refused too (a 422, never a partial answer)."""
+        refusal = _refusal_response(trend_codes_refusal(request.input_set_codes))
+        if refusal is not None:
+            return refusal
         with _measurements_query() as q:
-            return {"data": [d.model_dump(mode="json") for d in q.input_set_days(request)]}
+            days = q.input_set_days(request)
+        refusal = _refusal_response(cells_limit_refusal(len(days)))
+        if refusal is not None:
+            return refusal
+        return {"data": [d.model_dump(mode="json") for d in days]}
 
     @router.post(
         "/metrics/input-sets",
@@ -1281,7 +1339,7 @@ def create_api_router() -> APIRouter:
         (``{role, name}`` objects, role ``input`` or ``output``) adds those values of each row's
         vector to its ``inputs`` / ``outputs``. Give ``cell`` (a cells row as returned) instead
         of the separate filters to match every key field of that cell exactly, including its
-        attempt."""
+        attempt. ``input_set_codes`` is not accepted here: name one ``input_set_code``."""
         with _measurements_query() as q:
             try:
                 rows = q.input_set_values(request)
@@ -1446,6 +1504,11 @@ def create_api_router() -> APIRouter:
 
 def create_app():
     """Create the combined FastAPI + NiceGUI application."""
+    # A bad chart-limit setting stops the app here, not as a 500 on every chart request.
+    cell_limit()
+    trend_limit()
+    batch_limit()
+
     from nicegui import app
 
     # Import UI pages (registers routes)

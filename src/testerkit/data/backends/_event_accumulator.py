@@ -12,6 +12,7 @@ the full parquet/subscribers/exporters stack.
 
 from __future__ import annotations
 
+import copy
 from collections.abc import Iterable
 from datetime import datetime
 from typing import Any
@@ -402,6 +403,7 @@ class EventAccumulator:
             "station_manufacturer": s.station_manufacturer,
             "station_model": s.station_model,
             "machine_id": s.machine_id,
+            "config_hash": s.config_hash,
             "station_utc_offset_minutes": s.station_utc_offset_minutes,
             "station_timezone": s.station_timezone,
             "station_location": s.station_location,
@@ -606,6 +608,68 @@ class EventAccumulator:
                     row["step_ended_at"] = _to_datetime(step_entry.get("ended_at"))
             rows.append(row)
         return rows
+
+    def paths_changed_by(self, event: Any) -> set[str] | None:
+        """The step paths whose rows ``event`` (already folded in) can change; ``None`` when it
+        can change any row of the run. A run-level observation or a reservation changes no
+        step's live rows."""
+        if isinstance(event, InstrumentReserved) or (
+            isinstance(event, Observation) and event.level == "run"
+        ):
+            return set()
+        of_one_step = isinstance(
+            event,
+            (StepStarted, StepEnded, VectorStarted, VectorEnded, MeasurementRecorded, Observation),
+        )
+        if not of_one_step or not event.step_path:
+            return None
+        path = str(event.step_path)
+        paths = {path}
+        if isinstance(event, (StepStarted, StepEnded)):
+            start = self._step_starts.get(_step_key(event))
+            if start is not None and start.step_type == "sequence":
+                # The steps of a call that never ran carry the call's own message.
+                inside = path + "/"
+                planned = (str(ci.get("step_path") or "") for ci in self._collected_items)
+                paths.update(p for p in planned if p.startswith(inside))
+        return paths
+
+    def snapshot_rows_of(
+        self, paths: set[str]
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        """The ``(step, measurement)`` rows :meth:`snapshot_step_rows` and
+        :meth:`snapshot_measurement_rows` give for ``paths``, built by them from those steps'
+        events alone, so the cost follows the steps asked for and not the size of the run."""
+        # A step inside a call takes its not-started reason from the calls around it.
+        context = {
+            "/".join(parts[:depth])
+            for parts in (path.split("/") for path in paths)
+            for depth in range(1, len(parts) + 1)
+        }
+
+        def keyed(cache: dict[Any, Any]) -> dict[Any, Any]:
+            return {key: value for key, value in cache.items() if key[0] in context}
+
+        def of_paths(events: list[Any]) -> list[Any]:
+            return [e for e in events if (e.step_path or e.step_name or "") in paths]
+
+        part = copy.copy(self)
+        part._step_starts = keyed(self._step_starts)
+        part._step_ends = keyed(self._step_ends)
+        part._vector_starts = keyed(self._vector_starts)
+        part._vector_ends = keyed(self._vector_ends)
+        part._measurement_events = of_paths(self._measurement_events)
+        part._observation_events = of_paths(self._observation_events)
+        part._collected_items = [
+            # An entry with no index of its own is numbered by its place in the whole plan.
+            ci if isinstance(ci.get("step_index"), int) else {**ci, "step_index": position}
+            for position, ci in enumerate(self._collected_items)
+            if str(ci.get("step_path") or "") in context
+        ]
+        return (
+            [row for row in part.snapshot_step_rows() if row["step_path"] in paths],
+            [row for row in part.snapshot_measurement_rows() if row["step_path"] in paths],
+        )
 
     # ------------------------------------------------------------------
     # Pure projection helpers — used by both snapshot and parquet write

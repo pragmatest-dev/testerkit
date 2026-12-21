@@ -3657,7 +3657,7 @@ def forward(  # noqa: PLR0913
     files_dir = resolved / "files"
     files_cursor_path = files_dir / "_forward_cursor.json"
     # ParquetBackend nests its own "runs" under the passed data_dir (see
-    # `RunArtifact`/`retention._referenced_file_keys`'s identical convention)
+    # `RunArtifact`/the retention scan's identical convention)
     # — the runs daemon's own data dir is `resolved/"runs"`, so finished run
     # Parquet actually lands at `resolved/"runs"/"runs"/<date>/*.parquet`.
     runs_dir = resolved / "runs" / "runs"

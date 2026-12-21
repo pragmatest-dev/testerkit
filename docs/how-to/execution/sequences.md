@@ -457,6 +457,10 @@ The call step can pass values in and loop the called sequence:
 
 A test step takes an earlier prompt step's answer as a param with `{output: step_name}`, as a whole value of its `params:`; it implies `requires:` on that step, so the step is skipped when the prompt did not answer. See [Hand an answer to a test](operator-prompts.md#hand-an-answer-to-a-test).
 
+## Run a sequence that is not saved
+
+`POST /api/runs` and the MCP `testerkit_run` tool take an `inline_sequence`: the body of a sequence file without an id, validated against the sequence schema and run in place of a saved sequence. It cannot be combined with `sequence` or `no_sequence`, or with a profile that names a `sequence:`. Nothing is written to `sequences/`; the run records the body as an `inline` section of its config manifest and runs as `sequence_id` `inline`. The project needs no station, part or fixture files. A call step is refused (a call resolves its sequence beside the calling file, and an inline sequence has none): write the called steps into the inline body. `marks:` (at the top level or on any step) is refused with a 422: marks are not accepted in inline bodies for now, so use a sequence file. A `callable:` limit may name a function (`my_limits.vout`); Python text in it is refused with a 422, because a launch can name code that is already on the machine but cannot contain code. A `mocks:` entry in the body is allowed, and the run is stamped `development` when a production-class phase was requested (reason `inline mocks` in the manifest's phase reasons). See [MCP integration](../overview/mcp-integration.md#testerkit_run).
+
 ## Fixtures
 
 A step whose `test:` is a file path sees the fixtures defined in that test file, in its test class when the step names a class method, and in the `conftest.py` files from the project root down to the file's folder. A step whose `test:` is `package.module::function` sees the module's own fixtures, the project's root `conftest.py` and plugins.

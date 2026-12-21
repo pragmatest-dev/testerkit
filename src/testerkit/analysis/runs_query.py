@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field
 
 from testerkit.analysis.measurement_facets import ColumnSchema, FixedColumnDescriptor
 from testerkit.analysis.measurements_query import other_phase_in_view
-from testerkit.data import runs_duckdb_manager
+from testerkit.data import _index_epoch, runs_duckdb_manager
 from testerkit.data._flight_query import FlightQueryClient
 from testerkit.data._run_refusals import LIST_REFUSED_COMMAND, TRY_AGAIN_COMMAND, RefusalReason
 from testerkit.data._sql_helpers import multi_filter_clauses, phase_clauses, sql_escape
@@ -112,6 +112,7 @@ class RunRow(BaseModel):
     station_utc_offset_minutes: int | None = None
     station_timezone: str | None = None
     machine_id: str | None = None
+    config_hash: str | None = None
     fixture_definition: str | None = None
     fixture_serial_number: str | None = None
     fixture_manufacturer: str | None = None
@@ -289,6 +290,14 @@ class RunsQuery:
 
     def __exit__(self, *_: object) -> None:
         self.close()
+
+    def index_built(self) -> bool:
+        """Whether the index has read every run file once. Until then a list can be missing
+        runs, or be empty, while the files are still being read."""
+        rows = self._query_dicts(
+            f"SELECT 1 FROM _index_meta WHERE key = '{_index_epoch.SCAN_WATERMARK_KEY}'"
+        )
+        return bool(rows)
 
     def list_recent(
         self,

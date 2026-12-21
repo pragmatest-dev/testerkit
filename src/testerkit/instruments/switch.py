@@ -7,13 +7,16 @@ Channel-list style (not IviSwtch connect/disconnect) because:
 
 A switch is protected across processes by lock keys named after its resource
 name (never a role name): one per closed channel, one command gate, and one
-whole-switch key taken by a step that uses the switch role directly.
+whole-switch key taken by a step that uses the switch role directly. A test that will route
+through channels reserves each one before it starts, under a reservation key of its own (one per
+channel), so the route finds its channels already held when it closes its relays.
 """
 
 from __future__ import annotations
 
 import os
 import time
+from collections.abc import Iterable
 from datetime import UTC, datetime
 from typing import Any, Protocol, runtime_checkable
 from uuid import UUID
@@ -50,6 +53,11 @@ def whole_switch_key(resource_name: str) -> str:
     return f"{resource_name}#all"
 
 
+def reserve_key(resource_name: str, channel: str) -> str:
+    """The lock key a test holds from before its setup until after its teardown for *channel*."""
+    return f"{resource_name}#res#{channel}"
+
+
 def drop_key(key: str, lock: BaseFileLock) -> None:
     """Release a key; its final release erases the holder details."""
     release_resource(key, lock)
@@ -63,7 +71,23 @@ def other_route_owners(resource_name: str) -> list[ResourceMeta]:
 
 def other_whole_switch_holders(resource_name: str) -> list[ResourceMeta]:
     """Holder details of the whole-switch key when another process holds it."""
-    return [m for m in owned_keys(whole_switch_key(resource_name)) if m.pid != os.getpid()]
+    key = whole_switch_key(resource_name)
+    return [m for m in owned_keys(key) if m.key == key and m.pid != os.getpid()]
+
+
+def other_reservations(resource_name: str) -> list[ResourceMeta]:
+    """Holder details of every channel on the switch reserved by another process, by channel."""
+    held = [m for m in owned_keys(f"{resource_name}#res#") if m.pid != os.getpid()]
+    return sorted(held, key=lambda m: m.channel)
+
+
+def other_reservation_of(resource_name: str, channel: str) -> ResourceMeta | None:
+    """Holder details of *channel*'s reservation when another process holds it."""
+    key = reserve_key(resource_name, channel)
+    for meta in owned_keys(key):
+        if meta.key == key and meta.pid != os.getpid():
+            return meta
+    return None
 
 
 def open_all_refused_message(resource_name: str, role: str, owners: list[ResourceMeta]) -> str:
@@ -105,6 +129,24 @@ def _take_gate(resource_name: str, meta: ResourceMeta, timeout: float) -> BaseFi
         ) from exc
 
 
+_RETRY_SECONDS = 0.05
+_GATE_POLL_SECONDS = 0.25
+
+
+def _take_gate_for(resource_name: str, meta: ResourceMeta, timeout: float) -> BaseFileLock:
+    """The command gate for a take with the caller's *timeout*. The gate guards one short
+    command and is not a reservation: a positive timeout waits that long, ``0`` and a negative
+    one wait for it as long as it is held (the channel check that follows is still answered
+    at once for ``0``)."""
+    if timeout > 0:
+        return _take_gate(resource_name, meta, timeout)
+    while True:
+        try:
+            return _take_gate(resource_name, meta, _GATE_POLL_SECONDS)
+        except RouteConflictError:
+            continue
+
+
 def take_whole_switch(
     resource_name: str,
     role: str,
@@ -113,29 +155,102 @@ def take_whole_switch(
     session_id: UUID | None = None,
     timeout: float = 30.0,
 ) -> BaseFileLock:
-    """Take the whole-switch key, refusing while another process owns any channel.
+    """Take the whole-switch key.
 
-    The check and the take happen under the command gate, so no route can close
-    between them; a route that closes later waits for the key.
+    With ``timeout >= 0`` it refuses at once while another process owns or has reserved any
+    channel (the gate waits ``timeout``; with 0 it waits for the gate as long as it is held). With
+    ``timeout < 0`` it waits, without limit, until no other process owns or has reserved a
+    channel or holds the whole switch.
+    The check and the take happen under the command gate, so no route can close between
+    them; a route that closes later waits for the key.
 
     Raises:
-        RouteConflictError: With the open_all refusal text when channels are owned elsewhere.
+        RouteConflictError: With the open_all refusal text when channels are owned elsewhere
+            (``timeout >= 0`` only).
     """
     meta = _holder_meta(role, station_definition, session_id, _KEY_SESSION)
-    gate = _take_gate(resource_name, meta, timeout)
-    try:
-        owners = other_route_owners(resource_name)
-        if owners:
-            raise RouteConflictError(open_all_refused_message(resource_name, role, owners))
+    waiting = timeout < 0
+    while True:
+        gate = _take_gate_for(resource_name, meta, timeout)
         try:
-            return acquire_resource(whole_switch_key(resource_name), meta, timeout=0)
-        except ResourceInUse as exc:
+            owners = other_route_owners(resource_name) + other_reservations(resource_name)
+            if owners and not waiting:
+                raise RouteConflictError(
+                    open_all_refused_message(
+                        resource_name, role, sorted(owners, key=lambda m: m.channel)
+                    )
+                )
+            if not owners:
+                try:
+                    return acquire_resource(whole_switch_key(resource_name), meta, timeout=0)
+                except ResourceInUse as exc:
+                    if not waiting:
+                        raise RouteConflictError(
+                            f"switch {resource_name} (role '{role}') is already in use as a "
+                            "whole by another process."
+                        ) from exc
+        finally:
+            drop_key(gate_key(resource_name), gate)
+        time.sleep(_RETRY_SECONDS)
+
+
+def take_channels(
+    resource_name: str,
+    role: str,
+    channels: Iterable[str],
+    *,
+    station_definition: str = "",
+    session_id: UUID | None = None,
+    timeout: float = -1,
+) -> list[tuple[str, BaseFileLock]]:
+    """Reserve *channels* of a switch, all or none, waiting for other processes.
+
+    Waits (``timeout < 0``: without limit) while another process has the whole switch or has
+    reserved one of the channels. Nothing is held while it waits. Re-taking a channel this
+    process already holds never waits. Returns the keys taken, to hand to :func:`drop_key`.
+
+    Raises:
+        RouteConflictError: A bounded ``timeout`` ran out.
+    """
+    wanted = sorted(set(channels))
+    meta = _holder_meta(role, station_definition, session_id, _KEY_SESSION)
+    deadline = None if timeout < 0 else time.monotonic() + timeout
+    while True:
+        gate = _take_gate_for(resource_name, meta, timeout)
+        taken: list[tuple[str, BaseFileLock]] = []
+        blocked = ""
+        try:
+            if other_whole_switch_holders(resource_name):
+                blocked = f"switch {resource_name} is in use as a whole by another process"
+            else:
+                for channel in wanted:
+                    key = reserve_key(resource_name, channel)
+                    try:
+                        lock = acquire_resource(
+                            key, meta.model_copy(update={"channel": channel}), timeout=0
+                        )
+                    except ResourceInUse as exc:
+                        holder = (
+                            "another process" if exc.holder is None else describe_holder(exc.holder)
+                        )
+                        blocked = f"channel {channel} on switch {resource_name} is held by {holder}"
+                        break
+                    taken.append((key, lock))
+            if not blocked:
+                return taken
+            for key, lock in reversed(taken):
+                drop_key(key, lock)
+        except BaseException:
+            for key, lock in reversed(taken):
+                drop_key(key, lock)
+            raise
+        finally:
+            drop_key(gate_key(resource_name), gate)
+        if deadline is not None and time.monotonic() >= deadline:
             raise RouteConflictError(
-                f"switch {resource_name} (role '{role}') is already in use as a whole by "
-                "another process."
-            ) from exc
-    finally:
-        drop_key(gate_key(resource_name), gate)
+                f"cannot reserve switch {resource_name} (role '{role}'): {blocked}"
+            )
+        time.sleep(_RETRY_SECONDS)
 
 
 _KEY_SESSION = UUID(int=0)
@@ -240,3 +355,33 @@ class SwitchGuard:
             self._switch.open_all()
         finally:
             drop_key(gate_key(self._resource_name), gate)
+
+
+class TurnSwitchGuard:
+    """Wraps a mocked switch's own stand-in that takes turns through the instrument server.
+
+    The server holds the switch's reservation and its channel owners; ``open_all`` is asked of
+    it first, so it is refused while another site owns a channel, as for a real switch. Every
+    other attribute is the stand-in's.
+    """
+
+    def __init__(self, stand_in: Any, turns: Any) -> None:
+        object.__setattr__(self, "_stand_in", stand_in)
+        object.__setattr__(self, "_turns", turns)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._stand_in, name)
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        setattr(self._stand_in, name, value)
+
+    def __delattr__(self, name: str) -> None:
+        delattr(self._stand_in, name)
+
+    def __repr__(self) -> str:
+        return f"TurnSwitchGuard({self._stand_in!r})"
+
+    def open_all(self) -> None:
+        """Open every channel of this site's stand-in, unless another site owns one."""
+        self._turns.open_all()
+        self._stand_in.open_all()

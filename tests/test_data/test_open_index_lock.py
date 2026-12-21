@@ -59,6 +59,7 @@ def test_lock_conflict_raises_and_keeps_the_index(
         with pytest.raises(duckdb.IOException):
             _open(idx)
     finally:
+        proc.kill()  # the holder has served; do not wait out its sleep
         _release(proc)
     c = duckdb.connect(str(idx))
     assert c.execute("SELECT count(*) FROM t").fetchone() == (1,)

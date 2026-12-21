@@ -1066,9 +1066,6 @@ def data_index_list(stores: tuple[str, ...], data_dir: str | None) -> None:
     )
 
 
-_BUILD_WARM_TIMEOUT_S = 120.0  # hard ceiling for a huge corpus still making progress
-
-
 def _ingest_counts(client: FlightQueryClient) -> tuple[int, int]:
     """``(reconciled, ok)`` from the daemon's ``_ingested`` ledger.
 
@@ -1083,45 +1080,6 @@ def _ingest_counts(client: FlightQueryClient) -> tuple[int, int]:
     if not rows:
         return 0, 0
     return int(rows[0]["reconciled"]), int(rows[0]["ok"])
-
-
-def _poll_until_warm(
-    client: FlightQueryClient,
-    disk_count: int,
-    *,
-    timeout_s: float = _BUILD_WARM_TIMEOUT_S,
-    stall_s: float = 15.0,
-    poll_interval_s: float = 0.5,
-) -> tuple[int, int, bool]:
-    """Poll ``_ingested`` until warm, stalled, or timed out. Returns
-    ``(reconciled, ingested_ok, timed_out)``.
-
-    Exits when: reconciled >= ``disk_count`` (fully warm); OR no new file
-    reconciles for ``stall_s`` (settled — the remaining files aren't ingestable
-    by this version, e.g. a parquet from a NEWER testerkit version is *deferred*
-    with no ``_ingested`` row, which would otherwise spin to the ceiling); OR
-    ``timeout_s`` (still-progressing huge corpus). A false early stall-stop is
-    harmless — the daemon keeps ingesting in the background, so the index still
-    completes; the caller just reports progress so far.
-    """
-    now = time.monotonic()
-    deadline = now + timeout_s
-    last_progress = now
-    reconciled, ingested_ok = _ingest_counts(client)
-    timed_out = False
-    while reconciled < disk_count:
-        now = time.monotonic()
-        if now >= deadline:
-            timed_out = True
-            break
-        if now - last_progress >= stall_s:
-            break  # settled — remaining files aren't ingestable by this version
-        time.sleep(poll_interval_s)
-        prev = reconciled
-        reconciled, ingested_ok = _ingest_counts(client)
-        if reconciled > prev:
-            last_progress = time.monotonic()
-    return reconciled, ingested_ok, timed_out
 
 
 @data_index.command("build")
@@ -1142,8 +1100,9 @@ def data_index_build(
 ) -> None:
     """Eagerly build the CURRENT index epoch of every store (or those named by --store).
 
-    The runs index builds first and the command blocks until it is warm; the events, channels
-    and files daemons start and build their indexes in the background.
+    The runs index builds first and the command blocks until it is warm: the runs daemon reads
+    every date folder, so a run file copied into an older one is indexed too. The events,
+    channels and files daemons start and build their indexes in the background.
 
     ``--rebuild`` discards the current index of each store first and needs ``--store`` to say
     which (runs, events, channels, files or all).
@@ -1209,12 +1168,34 @@ def data_index_build(
 
 def _build_runs_index(runs_dir: Path, fp12: str, discard_runs: bool, schema_version: str) -> None:
     """Warm the current runs index and report what it built (blocks until warm)."""
+    from pyarrow import flight
+
+    from testerkit.data import runs_duckdb_manager
+    from testerkit.data._flight_query import _get_pooled_client
+    from testerkit.data._runs_prune import RUNS_SCAN_ACTION
+    from testerkit.data.runs_duckdb_manager import RunsDuckDBManager
+
     disk_count = sum(1 for p in runs_dir.rglob("*.parquet") if not p.name.endswith(".tmp.parquet"))
     started = time.monotonic()
     client = _flight_client_for_runs(runs_dir, "testerkit data index build")
     initial_reconciled, initial_ok = _ingest_counts(client)
     already_warm = initial_reconciled >= disk_count
-    reconciled, ingested_ok, timed_out = _poll_until_warm(client, disk_count)
+
+    # The service reads every date folder, so a run copied into an older one is indexed too,
+    # and answers when it is done: however long the history, there is nothing to guess.
+    def scan_every_folder() -> None:
+        location = runs_duckdb_manager.acquire(runs_dir)
+        list(_get_pooled_client(location).do_action(flight.Action(RUNS_SCAN_ACTION, b"")))
+
+    try:
+        scan_every_folder()
+    except flight.FlightServerError as exc:
+        if RUNS_SCAN_ACTION not in str(exc):
+            raise
+        # A service started by an older TesterKit does not know the request: replace it.
+        RunsDuckDBManager(runs_dir).force_restart()
+        scan_every_folder()
+    reconciled, ingested_ok = _ingest_counts(client)
 
     elapsed = time.monotonic() - started
     quarantined = max(reconciled - ingested_ok, 0)
@@ -1229,17 +1210,11 @@ def _build_runs_index(runs_dir: Path, fp12: str, discard_runs: bool, schema_vers
     else:
         new_files = max(ingested_ok - initial_ok, 0)
         click.echo(f"{new_files} new file(s) indexed this run.")
-    if quarantined or (unreconciled and not timed_out):
+    if quarantined or unreconciled:
         # The same one-sentence-per-reason notice `testerkit runs` prints.
         fallback = [f"{quarantined or unreconciled} file(s) not indexed."]
         for line in _refusal_notice(runs_dir) or fallback:
             click.echo(line)
-    if timed_out:
-        click.echo(
-            f"Warning: did not finish warming within {_BUILD_WARM_TIMEOUT_S:.0f}s "
-            f"({reconciled}/{disk_count} parquet files reconciled so far) — "
-            "the daemon continues warming in the background."
-        )
 
 
 @data_index.command("rm")

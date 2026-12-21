@@ -52,6 +52,7 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import os
 import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -69,6 +70,7 @@ from testerkit.data import measurement_projection as mp
 from testerkit.data import run_projection as rp
 from testerkit.data.schema_versions import CURRENT_SCHEMA_VERSION, SchemaStore
 from testerkit.data.schemas import _SCHEMA_DICT, ADDITIVE_RUN_COLUMNS
+from testerkit.models.config_problem import RequestNotValidResponse
 
 # A read-model column's declared type: either a scalar BigQuery type name
 # (e.g. "STRING", "INTEGER" — every column so far), or — for a nested
@@ -111,6 +113,7 @@ RUNS_COLUMNS: tuple[tuple[str, str], ...] = (
     ("station_utc_offset_minutes", "INTEGER"),
     ("station_timezone", "STRING"),
     ("machine_id", "STRING"),
+    ("config_hash", "STRING"),
     ("fixture_definition", "STRING"),
     ("fixture_serial_number", "STRING"),
     ("fixture_manufacturer", "STRING"),
@@ -141,10 +144,15 @@ RUNS_COLUMNS: tuple[tuple[str, str], ...] = (
 )
 
 
-def runs_select(source_sql: str) -> str:
+def runs_select(source_sql: str, *, config_hash: bool = True) -> str:
     """The `runs` projection: `runs_projection_select` + `DURATION_S_EXPR`
     (one row per run — `source_sql` is expected to expose exactly one run)."""
-    return f"SELECT *, {rp.DURATION_S_EXPR} FROM ({rp.runs_projection_select(source_sql)})"
+    projection = (
+        rp.runs_projection_with_config_select(source_sql)
+        if config_hash
+        else rp.runs_projection_select(source_sql)
+    )
+    return f"SELECT *, {rp.DURATION_S_EXPR} FROM ({projection})"
 
 
 # --------------------------------------------------------------------------- #
@@ -205,7 +213,7 @@ def runs_slim_select(source_sql: str) -> str:
     `started_at`/`ended_at` the same way `metrics_service.py` and the bench
     already do)."""
     cols = ", ".join(_RUNS_SLIM_NAMES)
-    return f"SELECT {cols} FROM ({runs_select(source_sql)})"
+    return f"SELECT {cols} FROM ({runs_select(source_sql, config_hash=False)})"
 
 
 # --------------------------------------------------------------------------- #
@@ -689,13 +697,14 @@ _IDENTITY_COLUMNS: tuple[str, ...] = (
     "characteristic",
     "uut_pin",
 )
-# The summary key after the identity and the input-set code: scope (part, station, phase),
-# outcome, attempt (final | retried), and the limit set. The limits stay FLOAT64 columns, so
-# grouping on them is lossless (no rounded string key).
+# The summary key after the identity and the input-set code: scope (part, station, phase,
+# sequence), outcome, attempt (final | retried), and the limit set. The limits stay FLOAT64
+# columns, so grouping on them is lossless (no rounded string key).
 _SUMMARY_KEY_TAIL: tuple[str, ...] = (
     "uut_part_number",
     "station_hostname",
     "test_phase",
+    "sequence_id",
     "measurement_outcome",
     "attempt",
     "limit_low",
@@ -718,6 +727,7 @@ MEASUREMENTS_RUN_SUMMARY_COLUMNS: tuple[tuple[str, str], ...] = (
     ("uut_part_number", "STRING"),
     ("station_hostname", "STRING"),
     ("test_phase", "STRING"),
+    ("sequence_id", "STRING"),
     ("measurement_outcome", "STRING"),
     ("attempt", "STRING"),
     ("limit_low", "FLOAT64"),
@@ -760,6 +770,14 @@ MEASUREMENT_COMBINATIONS_CATALOG_COLUMNS: tuple[tuple[str, str], ...] = (
     ("uut_pin", "STRING"),
     ("uut_part_number", "STRING"),
     ("station_hostname", "STRING"),
+)
+
+STATION_DAYS_CATALOG_COLUMNS: tuple[tuple[str, str], ...] = (
+    ("uut_part_number", "STRING"),
+    ("station_hostname", "STRING"),
+    ("day", "DATE"),
+    ("station_utc_offset_minutes", "INTEGER"),
+    ("station_timezone", "STRING"),
 )
 
 
@@ -845,7 +863,7 @@ def measurements_run_summary_over(rows_sql: str, vectors_sql: str) -> str:
     `input_set` text and `input_set_code` (see :func:`with_input_set`; DuckDB), ranked against
     `vectors_sql`, the run's vector records (:func:`vector_attempts_select`). One row per key —
     the measurement identity, the input set (as its short code), station day (see
-    :func:`station_day_expr`), part, station, phase,
+    :func:`station_day_expr`), part, station, phase, sequence,
     outcome, attempt (`final` or `retried`) and limit set — with the run's `row_count`, `n`,
     `mean`, `m2`, `vmin` and `vmax`. NULL, NaN and infinite values stay out of the statistics.
     `m2` is the sum of squared deviations from the key's mean (two passes, in DOUBLE), so a
@@ -864,7 +882,8 @@ def measurements_run_summary_over(rows_sql: str, vectors_sql: str) -> str:
                 {station_day_expr("r.run_started_at", "r.station_utc_offset_minutes")} AS day,
                 r.step_path, r.measurement_name, r.characteristic, r.uut_pin,
                 r.input_set_code,
-                r.uut_part_number, r.station_hostname, r.test_phase, r.measurement_outcome,
+                r.uut_part_number, r.station_hostname, r.test_phase, r.sequence_id,
+                r.measurement_outcome,
                 CASE WHEN b.best IS NOT NULL AND {_attempt_rank("r.")} < b.best
                     THEN 'retried' ELSE 'final' END AS attempt,
                 r.limit_low, r.limit_high, r.limit_comparator, r.measurement_unit,
@@ -928,6 +947,19 @@ def measurement_combinations_catalog_select(source_sql: str) -> str:
     """Distinct (measurement identity, part, station) — serves the part- and station-filtered
     measurement picker without scanning measurement rows (docs/48 D28). Count-free."""
     return measurement_combinations_catalog_over(mp.measurements_projection_select(source_sql))
+
+
+def station_days_catalog_select(source_sql: str) -> str:
+    """Distinct (part, station, station day, UTC offset, zone name) of the runs in `source_sql`
+    (one run's Parquet in the derive): the station days the day-axis label is worked out from
+    (docs/48 D28). The day is :func:`station_day_expr`, the cut every station-day read uses.
+    Count-free."""
+    day = station_day_expr("started_at", "station_utc_offset_minutes")
+    return (
+        f"SELECT DISTINCT uut_part_number, station_hostname, {day} AS day, "
+        "station_utc_offset_minutes, station_timezone "
+        f"FROM ({runs_select(source_sql, config_hash=False)}) WHERE started_at IS NOT NULL"
+    )
 
 
 _IDENT_PATTERN = re.compile(r"^[A-Za-z0-9_.\-]+$")
@@ -1126,9 +1158,11 @@ def merge_stats(parts: Sequence[StatsPart]) -> StatsPart:
 class InputSetCellsRequest(BaseModel):
     """Which cells to read: one measurement identity over a window of station days (`since` and
     `until` are the stations' local dates, not converted), optionally
-    narrowed to a part, station and a list of phases (a cell folded across phases drills down
-    with exactly those phases; an empty list or none is every phase). Final attempts only
-    unless `include_retried`."""
+    narrowed to a part, station, a list of phases (a cell folded across phases drills down
+    with exactly those phases; an empty list or none is every phase) and a sequence. Final
+    attempts only unless `include_retried`. `input_set_codes` keeps only those input sets (their
+    `input_set_code`) in the cells and in the day rows; none or an empty list is every input
+    set."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -1141,7 +1175,125 @@ class InputSetCellsRequest(BaseModel):
     uut_part_number: str | None = None
     station_hostname: str | None = None
     test_phase: list[str] | None = None
+    sequence_id: str | None = None
+    input_set_codes: list[str] | None = None
     include_retried: bool = False
+
+
+class InputSetCellsBatchRequest(BaseModel):
+    """Several cells requests in one call (`POST /metrics/input-set-cells/batch`): each entry is
+    exactly the single route's request, `input_set_codes` per entry."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    requests: list[InputSetCellsRequest]
+
+
+# The chart limits (docs/48 D26, D28 P3a). One home for both the local and the cloud route; the
+# settings are read at call time, and both apps check them at startup.
+CELL_LIMIT_ENV = "TESTERKIT_MEASUREMENTS_CELL_LIMIT"
+# Past this many cells a chart asks to narrow instead of drawing a partial one. 5,000 is what a
+# browser draws in about 0.14 s (the P0 gate, 2026-11-19); more is slower than it is readable.
+CELL_LIMIT_DEFAULT = 5000
+TREND_LIMIT_ENV = "TESTERKIT_MEASUREMENTS_TREND_LIMIT"
+# A trend draws at most this many input sets (one line each). Ten stay readable, and it bounds
+# the sets (not the rows: a day row is one per input set x part x station x phase x sequence x
+# outcome x attempt x limit set x day).
+TREND_LIMIT_DEFAULT = 10
+BATCH_LIMIT_ENV = "TESTERKIT_MEASUREMENTS_BATCH_LIMIT"
+# A batch request holds at most this many cells requests. Measured on the cloud's generated
+# BigQuery statement (one UNION ALL branch per request, `batch_cells_sql`): about 1.8 KB for a
+# typical request (short step path, up to 10 input sets) and 2.4 KB for a worst realistic one
+# (a 200-character step path, four phases, ten input sets, every filter set). 150 of the worst
+# are about 360 KB, 2.9x under BigQuery's 1 MB query-text limit (150 typical ones, 3.9x).
+BATCH_LIMIT_DEFAULT = 150
+
+
+def _limit_setting(env: str, default: int) -> int:
+    raw = os.environ.get(env, "").strip()
+    if not raw:
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        value = 0
+    if value < 1:
+        raise ValueError(f"{env} must be a whole number of at least 1, got {raw!r}")
+    return value
+
+
+def cell_limit() -> int:
+    """The most cells one cells request may return: `TESTERKIT_MEASUREMENTS_CELL_LIMIT`, else
+    :data:`CELL_LIMIT_DEFAULT`."""
+    return _limit_setting(CELL_LIMIT_ENV, CELL_LIMIT_DEFAULT)
+
+
+def trend_limit() -> int:
+    """The most input sets one per-day (trend) request may name:
+    `TESTERKIT_MEASUREMENTS_TREND_LIMIT`, else :data:`TREND_LIMIT_DEFAULT`."""
+    return _limit_setting(TREND_LIMIT_ENV, TREND_LIMIT_DEFAULT)
+
+
+def batch_limit() -> int:
+    """The most cells requests one batch call may hold: `TESTERKIT_MEASUREMENTS_BATCH_LIMIT`,
+    else :data:`BATCH_LIMIT_DEFAULT`."""
+    return _limit_setting(BATCH_LIMIT_ENV, BATCH_LIMIT_DEFAULT)
+
+
+def _refusal(path: Sequence[str], message: str) -> dict[str, Any]:
+    """The 422 `request-not-valid` problem body naming one field (the same on the local and
+    the cloud routes, and the MCP tools' error result)."""
+    prefix = None if path else "Request not valid"
+    return RequestNotValidResponse.from_errors([(path, message)], detail_prefix=prefix).model_dump(
+        mode="json"
+    )
+
+
+_NARROW = (
+    "Narrow it with input_set_codes (the measurement's input sets, from the input-sets list), "
+    "a part, a station, a phase or a shorter window."
+)
+
+
+def cells_limit_refusal(count: int, path: Sequence[str] = ()) -> dict[str, Any] | None:
+    """The refusal when `count` cells (or, for the per-day route, day rows) are more than
+    :func:`cell_limit`, else none. The answer is never cut to the limit. `path` names the
+    request in a batch. The message does not give `count`, so a cloud route that stops reading
+    one row past the limit answers with the same body."""
+    limit = cell_limit()
+    if count <= limit:
+        return None
+    return _refusal(
+        path,
+        f"the request matches more than {limit:,} rows, the most one request returns. {_NARROW}",
+    )
+
+
+def trend_codes_refusal(
+    input_set_codes: list[str] | None, path: Sequence[str] = ("input_set_codes",)
+) -> dict[str, Any] | None:
+    """The refusal unless a per-day request names 1 to :func:`trend_limit` input sets."""
+    limit = trend_limit()
+    count = len(input_set_codes or [])
+    if 1 <= count <= limit:
+        return None
+    return _refusal(
+        path,
+        f"a trend names 1 to {limit} input sets; this request names {count}. Pass "
+        "input_set_codes from the measurement's input-sets list.",
+    )
+
+
+def batch_limit_refusal(count: int) -> dict[str, Any] | None:
+    """The refusal when a batch holds more than :func:`batch_limit` requests, else none."""
+    limit = batch_limit()
+    if count <= limit:
+        return None
+    return _refusal(
+        ("requests",),
+        f"a batch holds at most {limit:,} requests; this one holds {count:,}. "
+        "Split it into several batch calls.",
+    )
 
 
 def _phase_in(column: str, phases: list[str], dialect: Dialect) -> str:
@@ -1195,8 +1347,11 @@ def local_measurement_combinations_select(
     )
 
 
-def _cells_source(request: InputSetCellsRequest, source_table: str, dialect: Dialect) -> str:
-    """The day rows of `source_table` that `request` names, as a parenthesized subquery."""
+def _cells_source(
+    request: InputSetCellsRequest, source_table: str, dialect: Dialect, org_id: str | None = None
+) -> str:
+    """The day rows of `source_table` that `request` names (and, given `org_id`, that one
+    org's), as a parenthesized subquery."""
     table = _table_ref(source_table, dialect, what="source_table")
     where = [
         f"step_path = {_string_literal(request.step_path, dialect)}",
@@ -1205,6 +1360,8 @@ def _cells_source(request: InputSetCellsRequest, source_table: str, dialect: Dia
         f"uut_pin IS NOT DISTINCT FROM {_nullable_literal(request.uut_pin, dialect)}",
         f"day >= {_date_literal(request.since)}",
     ]
+    if org_id is not None:
+        where.append(f"org_id = {_string_literal(org_id, dialect)}")
     if request.until is not None:
         where.append(f"day <= {_date_literal(request.until)}")
     for column in ("uut_part_number", "station_hostname"):
@@ -1213,28 +1370,46 @@ def _cells_source(request: InputSetCellsRequest, source_table: str, dialect: Dia
             where.append(f"{column} = {_string_literal(value, dialect)}")
     if request.test_phase:
         where.append(_phase_in("test_phase", request.test_phase, dialect))
+    if request.sequence_id is not None:
+        where.append(f"sequence_id = {_string_literal(request.sequence_id, dialect)}")
+    if request.input_set_codes:
+        codes = ", ".join(_string_literal(code, dialect) for code in request.input_set_codes)
+        where.append(f"input_set_code IN ({codes})")
     if not request.include_retried:
         where.append("attempt = 'final'")
     return f"(SELECT * FROM {table} WHERE {' AND '.join(where)})"
 
 
 def input_set_cells_select(
-    request: InputSetCellsRequest, source_table: str, *, dialect: Dialect = "duckdb"
+    request: InputSetCellsRequest,
+    source_table: str,
+    *,
+    dialect: Dialect = "duckdb",
+    org_id: str | None = None,
 ) -> str:
     """The cell query: `source_table` (day rows: the local `measurements_day_summary` view, or
     the cloud day table) filtered by `request` and folded across days into one row per cell.
-    Values are literals, so the date filter prunes a day-partitioned table."""
-    return measurements_cells_fold_select(_cells_source(request, source_table, dialect), dialect)
+    Values are literals, so the date filter prunes a day-partitioned table. `org_id` (the
+    multi-tenant cloud day table) adds `org_id = '…'` to the filters; none (local) leaves the
+    SQL as it was."""
+    return measurements_cells_fold_select(
+        _cells_source(request, source_table, dialect, org_id), dialect
+    )
 
 
 def input_set_days_select(
-    request: InputSetCellsRequest, source_table: str, *, dialect: Dialect = "duckdb"
+    request: InputSetCellsRequest,
+    source_table: str,
+    *,
+    dialect: Dialect = "duckdb",
+    org_id: str | None = None,
 ) -> str:
     """The per-day query: the day rows `input_set_cells_select` folds, unfolded, ordered by
-    day (the same filters as the cells query)."""
-    order = "day, input_set_code, uut_part_number, station_hostname, test_phase, attempt"
+    day (the same filters as the cells query, `org_id` included)."""
+    order = "day, input_set_code, uut_part_number, station_hostname, test_phase, sequence_id"
+    order += ", attempt"
     order += ", measurement_outcome, limit_low, limit_high, limit_comparator"
-    return f"SELECT * FROM {_cells_source(request, source_table, dialect)} ORDER BY {order}"
+    return f"SELECT * FROM {_cells_source(request, source_table, dialect, org_id)} ORDER BY {order}"
 
 
 class InputSetValuesRequest(InputSetCellsRequest):
@@ -1250,7 +1425,7 @@ class InputSetValuesRequest(InputSetCellsRequest):
     `include_retried` (final attempts only, by default) and each row says which it is.
 
     Or give `cell`, a row of the cells call exactly as it returned it: every key field of the
-    cell (part, station, phase, outcome, attempt, limit set) is then matched exactly, null
+    cell (part, station, phase, sequence, outcome, attempt, limit set) is then matched exactly, null
     matching null, and only that attempt's rows come back. `cell` replaces the separate
     filters above, so naming any of them with it is an error, and its identity fields
     (`step_path`, `measurement_name`, `characteristic`, `uut_pin`, `input_set_code`) must
@@ -1271,6 +1446,12 @@ class InputSetValuesRequest(InputSetCellsRequest):
         return bool(self.model_fields_set & {"limit_low", "limit_high", "limit_comparator"})
 
     @model_validator(mode="after")
+    def _one_input_set_only(self) -> InputSetValuesRequest:
+        if self.input_set_codes is not None:
+            raise ValueError("input_set_codes is not a drill-down field; name one input_set_code")
+        return self
+
+    @model_validator(mode="after")
     def _cell_replaces_the_separate_filters(self) -> InputSetValuesRequest:
         cell = self.cell
         if cell is None:
@@ -1281,6 +1462,7 @@ class InputSetValuesRequest(InputSetCellsRequest):
                 ("uut_part_number", self.uut_part_number is not None),
                 ("station_hostname", self.station_hostname is not None),
                 ("test_phase", self.test_phase is not None),
+                ("sequence_id", self.sequence_id is not None),
                 ("include_retried", self.include_retried),
                 ("outcome", self.outcome is not None),
                 ("limit_low / limit_high / limit_comparator", self.filters_limit_set),
@@ -1400,6 +1582,7 @@ def _input_set_picked_ctes(request: InputSetValuesRequest) -> str:
             ("r.uut_part_number", cell.uut_part_number),
             ("r.station_hostname", cell.station_hostname),
             ("r.test_phase", cell.test_phase),
+            ("r.sequence_id", cell.sequence_id),
             ("mm.measurement_outcome", cell.measurement_outcome),
             ("mm.limit_comparator", cell.limit_comparator),
         ):
@@ -1419,6 +1602,8 @@ def _input_set_picked_ctes(request: InputSetValuesRequest) -> str:
                 where.append(f"r.{column} = {_string_literal(value, 'duckdb')}")
         if request.test_phase:
             where.append(_phase_in("r.test_phase", request.test_phase, "duckdb"))
+        if request.sequence_id is not None:
+            where.append(f"r.sequence_id = {_string_literal(request.sequence_id, 'duckdb')}")
         if request.outcome is not None:
             where.append(f"mm.measurement_outcome = {_string_literal(request.outcome, 'duckdb')}")
         if request.filters_limit_set:
@@ -1520,7 +1705,7 @@ def local_measurement_rows_select(*, measurements: str, runs: str) -> str:
     Finalized rows only (the tables are the ingested index)."""
     return f"""
         SELECT m.run_id, r.started_at AS run_started_at, r.station_utc_offset_minutes,
-            r.uut_part_number, r.station_hostname, r.test_phase,
+            r.uut_part_number, r.station_hostname, r.test_phase, r.sequence_id,
             m.step_path, m.step_index, m.step_retry,
             m.vector_index, m.vector_outer_index, m.vector_retry,
             m.measurement_name, m.measurement_value, m.measurement_outcome,
@@ -1573,6 +1758,7 @@ class RunRow(BaseModel):
     station_utc_offset_minutes: int | None = None
     station_timezone: str | None = None
     machine_id: str | None = None
+    config_hash: str | None = None
     fixture_definition: str | None = None
     fixture_serial_number: str | None = None
     fixture_manufacturer: str | None = None
@@ -1984,6 +2170,7 @@ class RunAtRestRow(BaseModel):
     station_utc_offset_minutes: int | None = None
     station_timezone: str | None = None
     machine_id: str | None = None
+    config_hash: str | None = None
     fixture_definition: str | None = None
     fixture_serial_number: str | None = None
     fixture_manufacturer: str | None = None
@@ -2235,6 +2422,20 @@ class MeasurementCombinationsCatalogRow(BaseModel):
     station_hostname: str | None = None
 
 
+class StationDaysCatalogRow(BaseModel):
+    """One row of :data:`STATION_DAYS_CATALOG_COLUMNS`: a station day on which a part ran at a
+    station, with the UTC offset and zone name the runs recorded (both NULL for a run that
+    recorded none, which sits on its UTC day). Count-free."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    uut_part_number: str | None = None
+    station_hostname: str | None = None
+    day: date
+    station_utc_offset_minutes: int | None = None
+    station_timezone: str | None = None
+
+
 class MeasurementDaySummaryRow(BaseModel):
     """One row of :data:`MEASUREMENTS_DAY_SUMMARY_COLUMNS`: the statistics of one key (a
     measurement identity, input set, scope, outcome, attempt and limit set) on one station day."""
@@ -2250,6 +2451,7 @@ class MeasurementDaySummaryRow(BaseModel):
     uut_part_number: str | None = None
     station_hostname: str | None = None
     test_phase: str | None = None
+    sequence_id: str | None = None
     measurement_outcome: str | None = None
     attempt: Literal["final", "retried"]
     limit_low: float | None = None
@@ -2279,6 +2481,7 @@ class MeasurementRunSummaryRow(BaseModel):
     uut_part_number: str | None = None
     station_hostname: str | None = None
     test_phase: str | None = None
+    sequence_id: str | None = None
     measurement_outcome: str | None = None
     attempt: Literal["final", "retried"]
     limit_low: float | None = None
@@ -2307,6 +2510,7 @@ class InputSetCell(BaseModel):
     uut_part_number: str | None = None
     station_hostname: str | None = None
     test_phase: str | None = None
+    sequence_id: str | None = None
     measurement_outcome: str | None = None
     attempt: Literal["final", "retried"]
     limit_low: float | None = None
@@ -2377,7 +2581,7 @@ def _utc_offset_text(minutes: int) -> str:
     return f"UTC{sign}{hours:02d}:{rest:02d}"
 
 
-def station_day_label(rows: Sequence[StationTimeRow]) -> StationDayLabel:
+def station_day_label(rows: Sequence[StationTimeRow | StationDaysCatalogRow]) -> StationDayLabel:
     """The day label of a view whose runs are `rows`.
 
     With no run that has a recorded offset: `UTC day`. Otherwise the label describes the runs
@@ -2397,7 +2601,39 @@ def station_day_label(rows: Sequence[StationTimeRow]) -> StationDayLabel:
     return StationDayLabel(label=f"Day ({text})")
 
 
-def _station_time_text(recorded: Sequence[StationTimeRow]) -> str:
+def station_day_label_for_view(
+    days: Sequence[StationDaysCatalogRow],
+    *,
+    part: str | list[str] | None = None,
+    station: str | list[str] | None = None,
+    since: str | None = None,
+    until: str | None = None,
+) -> StationDayLabel:
+    """The day label of the station days in `days` (the station-days catalog) that fall in the
+    view: the same narrowing as the local read (`part` and `station` each a value or a list,
+    exact match, each narrowing when given and non-empty; `since` and `until`, `YYYY-MM-DD`,
+    inclusive, bound the station day), then :func:`station_day_label`."""
+    parts = _selected(part)
+    stations = _selected(station)
+    first = date.fromisoformat(since) if since is not None else None
+    last = date.fromisoformat(until) if until is not None else None
+    in_view = [
+        row
+        for row in days
+        if (not parts or row.uut_part_number in parts)
+        and (not stations or row.station_hostname in stations)
+        and (first is None or row.day >= first)
+        and (last is None or row.day <= last)
+    ]
+    return station_day_label(in_view)
+
+
+def _selected(selected: str | list[str] | None) -> set[str]:
+    values = [selected] if isinstance(selected, str) else (selected or [])
+    return {v for v in values if v}
+
+
+def _station_time_text(recorded: Sequence[StationTimeRow | StationDaysCatalogRow]) -> str:
     """The text inside the parentheses of the day label for runs that all have an offset."""
     names = {row.station_timezone for row in recorded if row.station_timezone}
     offsets = {row.station_utc_offset_minutes for row in recorded}
@@ -2433,6 +2669,7 @@ class CatalogDelta(BaseModel):
     inputs_measurements: list[InputsMeasurementsCatalogRow]
     input_sets: list[InputSetsCatalogRow]
     measurement_combinations: list[MeasurementCombinationsCatalogRow]
+    station_days: list[StationDaysCatalogRow]
 
 
 class RunDetail(BaseModel):
@@ -2558,7 +2795,12 @@ def run_detail(source: pa.Table | str | Path, *, file_path: str | None = None) -
     omitted it defaults to `source`'s own path, or `""` for an in-memory
     table with no path of its own.
     """
-    parts = run_detail_parts(source, file_path=file_path)
+    return detail_from_parts(run_detail_parts(source, file_path=file_path))
+
+
+def detail_from_parts(parts: RunDetailParts) -> RunDetail:
+    """One run's :class:`RunDetail` from its projected lists; raises unless they hold
+    exactly one run."""
     run_rows = parts.runs
     if len(run_rows) != 1:
         raise ValueError(f"expected exactly one run in the source, found {len(run_rows)}")
@@ -2692,6 +2934,7 @@ def derive_run(source: pa.Table | str | Path, *, file_path: str | None = None) -
                 measurement_combinations_catalog_over(summary_rows),
                 MeasurementCombinationsCatalogRow,
             ),
+            station_days=_rows(con, station_days_catalog_select(src), StationDaysCatalogRow),
         )
         return DerivedRun(
             run=run_rows[0],
@@ -2842,6 +3085,12 @@ READ_MODELS: dict[str, ReadModelSpec] = {
         name="measurement_combinations_catalog",
         builder=measurement_combinations_catalog_select,
         columns=MEASUREMENT_COMBINATIONS_CATALOG_COLUMNS,
+        mapping_version="1",
+    ),
+    "station_days_catalog": ReadModelSpec(
+        name="station_days_catalog",
+        builder=station_days_catalog_select,
+        columns=STATION_DAYS_CATALOG_COLUMNS,
         mapping_version="1",
     ),
     "measurements_catalog": ReadModelSpec(

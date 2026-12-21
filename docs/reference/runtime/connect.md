@@ -78,7 +78,7 @@ Constructor: `StationConnection(station_config: StationDefinition, *, data_dir: 
 | `instrument(role, timeout: float = 0)` | proxied driver | Connect and lock a single instrument by role. Raises `ResourceInUse` if the underlying resource address is locked. |
 | `disconnect(role)` | `None` | Disconnect and unlock a single instrument. |
 | `configure(role, method, **parameters)` | `None` | Emit an `InstrumentConfigure` event — for UI-initiated operations the user needs in the event log. |
-| `start_instrument_server(roles: set[str] \| None = None)` | `str` (`host:port`) | Start the instrument server so external processes can share these instruments. Each role is connected and identity-checked first; a mismatch raises before the server starts. A served switch is protected as a local one is, and routes a client leaves closed are opened when it disconnects or the server stops. |
+| `start_instrument_server(roles: set[str] \| None = None)` | `str` (`host:port`) | Start the instrument server so external processes can share these instruments. Each role is connected and identity-checked first; a mismatch raises before the server starts. The addresses of the served instruments, and a served switch as a whole, stay locked for other processes for as long as the server runs. A served switch is protected as a local one is, and routes a client leaves closed are opened when it disconnects or the server stops. |
 
 ### Events + observations
 
@@ -87,7 +87,6 @@ Constructor: `StationConnection(station_config: StationDefinition, *, data_dir: 
 | `events(*, event_type=None, role=None)` | `list[dict]` | Read events from this session's log. Both filters are optional. |
 | `on_event(callback, *, event_type=None, role=None, since=None)` | `Callable[[], None]` (unsubscribe) | Subscribe to events. Replays matching past events first, then pushes new ones as they arrive. |
 | `observe(key, value, *, unit=None, sample_interval=None)` | `str` (`channel://` URI) | Append a sample to the `ChannelStore`. Returns the `channel://` URI other events can reference. |
-| `sync(name, timeout: float \| None = None)` | `None` | Wait at a named sync point. Used for multi-UUT site coordination. |
 
 ### Context-manager protocol
 

@@ -28,21 +28,26 @@ from testerkit.copies import (
     choose_station,
 )
 from testerkit.data._process import site_count as launch_site_count
-from testerkit.execution import _git
 from testerkit.execution._state import (
     get_active_profile,
     get_active_profile_name,
     get_current_site_index,
     get_current_site_name,
 )
+from testerkit.execution.inline import (
+    inline_has_mocks,
+    inline_sequence_path,
+    load_inline_bodies,
+)
 from testerkit.execution.profiles import (
+    decide_test_phase,
     load_project_defaults,
     mock_instruments_default,
-    resolve_test_phase,
 )
 from testerkit.execution.site_runner import is_worker_mode
 from testerkit.execution.sites import site_label
 from testerkit.models.project import ProjectConfig
+from testerkit.models.run_config import PhaseDecision
 from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import FixtureDefinition, PromptConfig
 from testerkit.prompts import (
@@ -302,7 +307,7 @@ def _choose_station(config) -> tuple[tuple[Path, str] | None, StationCopy]:
 
 
 _PART_CHOICE_KEY: pytest.StashKey[tuple[Path, str] | None] = pytest.StashKey()
-_TEST_PHASE_KEY: pytest.StashKey[str] = pytest.StashKey()
+_TEST_PHASE_KEY: pytest.StashKey[PhaseDecision] = pytest.StashKey()
 
 # The unit's connected driver (made at session start, yielded by the ``uut`` fixture and
 # disconnected at session end) and how the unit's identity was obtained.
@@ -513,6 +518,9 @@ def select_sequence(config) -> tuple[Path, str] | None:
 
 
 def _choose_sequence(config) -> tuple[Path, str] | None:
+    inline = inline_sequence_path()
+    if inline is not None:
+        return _choose_inline_sequence(config, inline)
     sequence_id = config.getoption("--sequence")
     if sequence_id and config.getoption("--no-sequence"):
         raise ConfigError(
@@ -561,6 +569,27 @@ def _choose_sequence(config) -> tuple[Path, str] | None:
     if default and not plain_steps and not command_line_test_paths(config):
         return _sequence_file(config, "default_sequence", default), "default_sequence"
     return None
+
+
+def _choose_inline_sequence(config, inline: Path) -> tuple[Path, str]:
+    """The sequence the launch carried inline (E1); it excludes every named source."""
+    profile = get_active_profile()
+    if config.getoption("--sequence") or config.getoption("--no-sequence"):
+        raise ConfigError(
+            field="--sequence",
+            problem="an inline sequence cannot be combined with --sequence or --no-sequence",
+            fix="give one of them",
+        )
+    if profile is not None and profile.sequence:
+        raise ConfigError(
+            field="sequence",
+            problem=(
+                f"profile {get_active_profile_name()!r} runs sequence {profile.sequence!r}; "
+                "an inline sequence cannot be combined with it"
+            ),
+            fix="drop the profile's `sequence:`, or run the sequence without the inline one",
+        )
+    return inline, "inline"
 
 
 def _sequence_file(config, selector: str, sequence_id: str) -> Path:
@@ -996,41 +1025,39 @@ def requested_test_phase(config: pytest.Config) -> str | None:
     return chosen
 
 
-def current_test_phase(config: pytest.Config) -> str:
-    """The phase the run is stamped with: the requested one after demotion to ``development``.
-
-    Decided once, at the first call (session start, Y152), and kept on ``config.stash``: a
-    later change to the working tree or the environment does not move the stamp."""
+def current_phase_decision(config: pytest.Config) -> PhaseDecision:
+    """The phase decision (stamp and reasons), made once at the first call (session start, Y152)
+    and kept on ``config.stash``: a later change to the working tree or the environment does
+    not move it."""
     stash = getattr(config, "stash", None)
     if stash is not None and _TEST_PHASE_KEY in stash:
         return stash[_TEST_PHASE_KEY]
-    phase = resolve_test_phase(
+    decision = decide_test_phase(
         requested_test_phase(config),
         mocks_active=mocks_active(config),
         auto_confirm=auto_confirm_active(),
+        inline_mocks=inline_has_mocks(*load_inline_bodies()),
     )
     if stash is not None:
-        stash[_TEST_PHASE_KEY] = phase
-    return phase
+        stash[_TEST_PHASE_KEY] = decision
+    return decision
+
+
+def current_test_phase(config: pytest.Config) -> str:
+    """The phase the run is stamped with: the requested one after demotion to ``development``."""
+    return current_phase_decision(config).phase
 
 
 def phase_demotion_line(config: pytest.Config) -> str | None:
-    """One line saying why a requested phase is stamped ``development``; ``None`` when it is not."""
-    requested = requested_test_phase(config)
-    if requested in (None, "development"):
-        return None
-    reasons: list[str] = []
-    if mocks_active(config):
-        reasons.append("mock instruments are on")
-    if auto_confirm_active():
-        reasons.append("auto-confirm is on")
-    if not _git.is_git_clean():
-        reasons.append("the working tree is not committed")
-    if not reasons:
+    """One line saying why a requested phase is stamped ``development``; ``None`` when it is not.
+
+    Reads the reasons off the stamped decision; it does not look at git again."""
+    decision = current_phase_decision(config)
+    if not decision.reasons:
         return None
     return (
-        f"testerkit: phase {requested!r} requested, run stamped 'development' "
-        f"({'; '.join(reasons)}); {requested} requirements do not apply"
+        f"testerkit: phase {decision.requested!r} requested, run stamped 'development' "
+        f"({'; '.join(decision.reasons)}); {decision.requested} requirements do not apply"
     )
 
 

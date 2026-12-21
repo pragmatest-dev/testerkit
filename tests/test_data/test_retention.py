@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import time
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from urllib.parse import quote
@@ -283,6 +285,39 @@ class TestFilesRefAware:
         assert not tdms.exists()  # matched the type filter → pruned
         assert png.exists()  # other type → kept (tiered retention)
         assert tdms in result["files"]
+
+
+class TestInlineLeftovers:
+    """Launch-carried files a stopped launcher left behind age out with the files store."""
+
+    @staticmethod
+    def _leftover(data_dir: Path, run_id: str, days_old: int) -> Path:
+        folder = data_dir / "files" / "_inline" / run_id
+        folder.mkdir(parents=True)
+        body = folder / "inline.yaml"
+        body.write_text("steps: []\n")
+        stamp = time.time() - days_old * 86400
+        os.utime(folder, (stamp, stamp))
+        return body
+
+    @pytest.fixture
+    def project_dir(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+        (tmp_path / "testerkit.yaml").write_text("name: t\ndata_dir: data\n")
+        monkeypatch.chdir(tmp_path)
+        return tmp_path / "data"
+
+    def test_old_leftovers_go_and_recent_ones_stay(self, project_dir: Path) -> None:
+        old = self._leftover(project_dir, "old", 60)
+        recent = self._leftover(project_dir, "recent", 1)
+        assert prune_all(project_dir, "30d", data_types=("files",))["files"] == [old]
+        assert not old.parent.exists() and recent.exists()
+
+    def test_dry_run_and_a_type_filter_delete_nothing(self, project_dir: Path) -> None:
+        old = self._leftover(project_dir, "old", 60)
+        assert prune_all(project_dir, "30d", data_types=("files",), dry_run=True)["files"] == [old]
+        only_tdms = frozenset({"tdms"})
+        assert prune_all(project_dir, "30d", data_types=("files",), exts=only_tdms)["files"] == []
+        assert old.exists()
 
 
 class TestEventsForwardAwareRetention:

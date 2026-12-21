@@ -14,11 +14,21 @@ from pathlib import Path
 import pytest
 
 from testerkit.config_errors import ConfigError
+from testerkit.execution._state import set_active_part_context
 from testerkit.execution.harness import TestHarness
 from testerkit.execution.vectors import Vector
 from testerkit.parts.context import PartContext
 
 pytest_plugins = ["pytester"]
+
+
+@pytest.fixture(autouse=True)
+def _no_part_left_behind():
+    """The in-process sessions publish their part as the active one; leave none behind for the
+    tests that run after this file in the same worker."""
+    yield
+    set_active_part_context(None)
+
 
 _INI = textwrap.dedent(
     """

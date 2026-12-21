@@ -9,6 +9,7 @@ import pytest
 from testerkit.config_errors import ConfigError
 from testerkit.execution.connections import ConnectionIterator
 from testerkit.pytest_plugin.helpers import unique_fixture_files
+from tests.test_execution.inner_run import run_pytest
 
 pytest_plugins = ["pytester"]
 
@@ -94,7 +95,7 @@ def test_a_fixture_built_in_role_of_the_same_model_counts(pytester: pytest.Pytes
         _FIXTURE + "instruments:\n  mux: {definition: acme_b, driver: x.Y}\n"
     )
 
-    result = pytester.runpytest_subprocess()
+    result = run_pytest(pytester)
 
     output = _output(result)
     assert result.ret == pytest.ExitCode.USAGE_ERROR, output
@@ -130,7 +131,7 @@ def test_two_fitting_fixtures_in_ci_fail_at_once_naming_auto_confirm(
         "import testerkit.execution._git as git\ngit.is_git_clean = lambda: True\n"
     )
 
-    result = pytester.runpytest_subprocess("--test-phase=production", "--uut-serial=S1")
+    result = run_pytest(pytester, "--test-phase=production", "--uut-serial=S1")
 
     output = _output(result)
     assert result.ret == pytest.ExitCode.USAGE_ERROR, output
@@ -264,7 +265,7 @@ def test_headless_non_development_phase_with_two_fits_is_the_same_error(
     _project(pytester, _PINS, "bench", "bench_hv")
     pytester.runpytest_subprocess  # noqa: B018 - asking needs a tty; headless must fail alike
 
-    result = pytester.runpytest_subprocess("--test-phase=production", "--uut-serial=S1")
+    result = run_pytest(pytester, "--test-phase=production", "--uut-serial=S1")
 
     output = _output(result)
     assert result.ret != pytest.ExitCode.OK

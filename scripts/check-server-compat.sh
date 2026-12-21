@@ -94,6 +94,11 @@ unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_COMMON_DIR GIT_PREFIX GIT_OBJECT_
 # An inherited VIRTUAL_ENV (another project's venv) would send `uv pip install`
 # below into THAT venv while `uv sync`/`uv run` use this project's .venv.
 unset VIRTUAL_ENV
+# The check installs this tree's testerkit into the environment it runs in. That must never be
+# the server checkout's own .venv: whoever works in that checkout would find it pointing at
+# this tree afterwards. Each testerkit checkout keeps its own (uv links packages from its
+# cache, so the copy costs little disk).
+export UV_PROJECT_ENVIRONMENT="${REPO_ROOT}/.tmp/server-compat-venv"
 uv sync --quiet --extra dev
 
 # The server's pyproject.toml resolves testerkit via `path = "../testerkit"`,
@@ -106,7 +111,7 @@ uv sync --quiet --extra dev
 # refuses to touch the venv at all.
 # With deps: a tk change can add a runtime dependency (e.g. tzlocal) that the server's lock
 # does not have yet; uv installs only what is missing.
-uv pip install --quiet -e "${REPO_ROOT}"
+uv pip install --quiet --python "${UV_PROJECT_ENVIRONMENT}/bin/python" -e "${REPO_ROOT}"
 
 # Same list as testerkit-server's scripts/deploy-cloudrun.sh TARGETED_TESTS
 # (the server's own deploy gate) — keep the two in step.
@@ -137,9 +142,25 @@ TARGETED_TESTS=(
 # budget — otherwise a busy machine times the gate out (exit 124) after the testerkit suite
 # already passed. The env var tells the server conftest the lock is already held.
 lock_path="${TESTERKIT_TEST_SESSION_LOCK:-${TMPDIR:-/tmp}/testerkit-test-session.lock}"
-exec 9>>"${lock_path}"
+exec 9<>"${lock_path}"
+lock_started=$(date +%s)
+lock_holder="-"
 if ! flock --nonblock 9; then
+  lock_holder="$(head -c 1024 "${lock_path}" | tr '\n' ' ')"
   echo "server-compat: another test session holds ${lock_path}; waiting…" >&2
   flock 9
 fi
-TESTERKIT_TEST_SESSION_LOCK_HELD=1 TK_REQUIRE_MINIO=1 timeout 300 uv run --no-sync pytest -q "${TARGETED_TESTS[@]}"
+# Same record as the test sessions write (tests/conftest.py): who waited, how long, behind whom.
+me="pid=$$ cwd=${REPO_ROOT} args=server-compat"
+printf '%s' "${me}" > "${lock_path}"
+echo "$(date +%Y-%m-%dT%H:%M:%S) waited=$(( $(date +%s) - lock_started )).0s ${me} | behind: ${lock_holder}" \
+  >> "${TMPDIR:-/tmp}/testerkit-test-lock-waits.log" || true
+# The server's tests run outside any TesterKit project, so TesterKit would store their runs,
+# events and lock files in the user's own folder. Give each check a folder of its own.
+check_home="$(mktemp -d "${TMPDIR:-/tmp}/testerkit-server-compat.XXXXXX")"
+trap 'rm -rf "${check_home}"' EXIT
+export TESTERKIT_HOME="${check_home}"
+# Four workers, the same limit as the testerkit suite (110 s on one, 49 s on four). `--with`
+# brings xdist in for this command only, so the server's own venv is left as it is.
+TESTERKIT_TEST_SESSION_LOCK_HELD=1 TK_REQUIRE_MINIO=1 timeout 300 \
+  uv run --no-sync --with "pytest-xdist>=3.8" pytest -q -n 4 "${TARGETED_TESTS[@]}"

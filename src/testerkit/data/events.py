@@ -334,6 +334,10 @@ class RunStarted(EventBase):
     # machine-id.
     machine_id: str | None = None
 
+    # SHA-256 of the run's config manifest (the config sections the run used). ``None`` when
+    # no manifest was written. Run-scoped.
+    config_hash: str | None = None
+
     # Process
     pid: int | None = None
     client: str = Field(default_factory=_detect_client)
@@ -449,7 +453,7 @@ class SiteCompleted(EventBase):
 
 
 class SyncArrived(EventBase):
-    """Emitted by a child process when it reaches a named sync point."""
+    """Nothing emits this any more; it exists only to read older event logs."""
 
     event_type: Literal["sync.arrived"] = "sync.arrived"
     site_index: int
@@ -457,7 +461,7 @@ class SyncArrived(EventBase):
 
 
 class SyncRelease(EventBase):
-    """Emitted by the orchestrator to unblock all sites at a sync point."""
+    """Nothing emits this any more; it exists only to read older event logs."""
 
     event_type: Literal["sync.release"] = "sync.release"
     name: str  # Sync point name

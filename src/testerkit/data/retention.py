@@ -399,6 +399,21 @@ def _prune_channels_ref_aware(
     return removed
 
 
+def _prune_inline_leftovers(files_dir: Path, cutoff: date, *, dry_run: bool) -> list[Path]:
+    """Prune launch-carried sequence/profile files older than *cutoff*.
+
+    The launcher deletes them when the run ends; one that stopped mid-run left them behind.
+    """
+    removed: list[Path] = []
+    for folder in sorted((files_dir / "_inline").glob("*")):
+        if datetime.fromtimestamp(folder.stat().st_mtime, UTC).date() >= cutoff:
+            continue
+        removed += sorted(p for p in folder.rglob("*") if p.is_file())
+        if not dry_run:
+            shutil.rmtree(folder, ignore_errors=True)
+    return removed
+
+
 def _prune_files_ref_aware(
     data_dir: Path,
     cutoff: date,
@@ -433,6 +448,8 @@ def _prune_files_ref_aware(
     refs = (scan or _RunRefsScan(data_dir)).get()
     if _blocked_by_unreadable_runs(refs, notes):
         return removed
+    if exts is None:
+        removed += _prune_inline_leftovers(files_dir, cutoff, dry_run=dry_run)
     referenced = refs.files
 
     for date_dir in sorted(files_dir.iterdir()):

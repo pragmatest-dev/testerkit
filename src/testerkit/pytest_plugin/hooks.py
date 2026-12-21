@@ -17,12 +17,13 @@ import importlib
 import importlib.util
 import inspect
 import os
+import shlex
 import sys
 import textwrap
 import threading
 import warnings
 from collections import Counter
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager, suppress
 from contextvars import Token
 from dataclasses import dataclass
@@ -74,6 +75,11 @@ from testerkit.execution._state import (
     set_session_scope,
     set_test_node_aliases,
     set_test_node_configs,
+)
+from testerkit.execution.agent_launch import (
+    STARTED_BY_AGENT,
+    STARTED_BY_ENV,
+    agent_auto_confirm_refusal,
 )
 from testerkit.execution.audit import audit_traceability
 from testerkit.execution.identity import (
@@ -146,6 +152,8 @@ from testerkit.execution.sites import site_label
 from testerkit.execution.vectors import Vector
 from testerkit.execution.verify import LimitFailure, exception_message
 from testerkit.instruments.loader import check_identical_models_are_pinned
+from testerkit.instruments.locks import ReservationError, ResourceInUse
+from testerkit.instruments.pool import Held
 from testerkit.models.names_and_units import (
     find_project_root,
     reset_project_root,
@@ -172,15 +180,18 @@ from testerkit.prompts import ask as ask_prompt
 from testerkit.prompts.core import (
     TESTERKIT_AUTO_CONFIRM,
     auto_confirm_mode,
+    auto_confirm_mode_of,
     reset_agent_answers_allowed,
     resolve_stand_in,
     set_agent_answers_allowed,
     set_terminal_scope,
 )
+from testerkit.pytest_plugin import nesting, run_records
 from testerkit.pytest_plugin.helpers import (
     FIXTURE_DRIVER_KEY,
     PROJECT_FILE_KEY,
     PROJECT_KEY,
+    RUN_POOL_KEY,
     SESSION_ID_KEY,
     SESSION_SCOPE_KEY,
     STEP_INHERITED_MARKS,
@@ -230,9 +241,23 @@ from testerkit.pytest_plugin.markers import (
     enforce_no_inline_stacking,
     mock_entries,
 )
-from testerkit.pytest_plugin.pytest_internals import fixture_is_defined, wider_requesters
+from testerkit.pytest_plugin.pytest_internals import (
+    fixture_is_defined,
+    merge_suspended_finalizers,
+    wider_requesters,
+)
+from testerkit.pytest_plugin.reservation import (
+    RESERVATION_FAILED_FIXTURE,
+    RESERVATION_FAILURE,
+    Take,
+    class_fixture_take,
+    guard_role_requests,
+    item_take,
+    release_role_requests,
+    wired_as_site,
+)
 from testerkit.pytest_plugin.retry import retry_config_to_flaky_kwargs
-from testerkit.pytest_plugin.run_instruments import RunRoles, connect_before_step_one, item_roles
+from testerkit.pytest_plugin.run_instruments import RunRoles, connect_before_step_one
 from testerkit.pytest_plugin.step_code import code_layers, entries_from_marks, marks_of
 from testerkit.pytest_plugin.sweeps import (
     parametrize_call_rows,
@@ -491,10 +516,11 @@ def _restore_env(name: str, value: str | None) -> None:
 
 
 def _agent_answers_allowed(config: pytest.Config) -> bool:
-    """Whether an agent may answer this run's prompts itself: the run is in the development
-    phase or uses mock instruments (Y218 (86)). A phase that cannot be resolved allows none."""
+    """Whether an agent may answer this run's prompts itself: the run uses mock instruments
+    (E5, amending Y218 (86): the development phase alone no longer allows it). A run whose
+    configuration cannot be resolved allows none."""
     try:
-        return current_test_phase(config) == "development" or mocks_active(config)
+        return mocks_active(config)
     except ConfigError:
         return False
 
@@ -502,14 +528,17 @@ def _agent_answers_allowed(config: pytest.Config) -> bool:
 def pytest_configure(config):
     """Register TesterKit markers and auto-register instrument role fixtures."""
     clear_selection_lines()
+    # What the process inherited, before the flag or the profile switch auto-confirm on below.
+    inherited_auto_confirm = os.environ.get(TESTERKIT_AUTO_CONFIRM)
     config.stash[_PROJECT_ROOT_TOKEN] = set_project_root(
         find_project_root(config.rootpath) or find_project_root(Path(config.invocation_params.dir))
     )
-    # The run's prompts are relayed on the event log: an agent may answer one itself only in
-    # the development phase or with mock instruments (Y218 (86)).
+    # The run's prompts are relayed on the event log: an agent may answer one itself only with
+    # mock instruments (E5).
     config.stash[_AGENT_ANSWERS_TOKEN] = set_agent_answers_allowed(
         lambda: _agent_answers_allowed(config)
     )
+    config.pluginmanager.register(_ReserveBeforeFixtures(), "testerkit-reserve-before-fixtures")
     if _kept_terminals:
         # Without one (the plugin was loaded after capture began) prompts stay as they are.
         terminal = config.stash[_TERMINAL_KEY] = _kept_terminals.pop()
@@ -575,6 +604,7 @@ def pytest_configure(config):
         config.stash[PROJECT_KEY] = load_project_defaults()
         config.stash[PROJECT_FILE_KEY] = project_file()
         _install_profile_checks(config)
+        _refuse_agent_auto_confirm(config, inherited_auto_confirm)
 
     # Auto-register instrument role fixtures from station config
     with _config_errors_as_usage():
@@ -648,6 +678,44 @@ def pytest_configure(config):
         setattr(_InstrumentFixtures, role, staticmethod(_make_owned()))
 
     config.pluginmanager.register(_InstrumentFixtures(), "testerkit_instrument_fixtures")
+
+
+def _refuse_agent_auto_confirm(config: pytest.Config, inherited: str | None) -> None:
+    """Stop a run an agent started that turns auto-confirm on with real instruments (E5).
+
+    The launch sets ``_TESTERKIT_STARTED_BY`` for an agent's run and refuses what it can see;
+    this applies the same rule (:func:`agent_auto_confirm_refusal`) to the settings as pytest
+    resolved them, ini ``addopts`` included, before anything connects or is reserved. The
+    orchestrator of a multi-site run checks once, before it starts any site; a site worker
+    does not repeat it. A run a person started is never checked.
+    """
+    if (
+        os.environ.get(STARTED_BY_ENV) != STARTED_BY_AGENT
+        or is_worker_mode()
+        or config.getoption("--collect-only", default=False)
+    ):
+        return
+    addopts = [
+        *_tokens(config.getini("addopts")),
+        *shlex.split(os.environ.get("PYTEST_ADDOPTS", "")),
+    ]
+    addopts_flag = "--auto-confirm" in addopts
+    profile = get_active_profile()
+    error = agent_auto_confirm_refusal(
+        mocked=mocks_active(config),
+        request_flag=bool(config.getoption("auto_confirm", default=False)) and not addopts_flag,
+        env_name=TESTERKIT_AUTO_CONFIRM if auto_confirm_mode_of(inherited) else None,
+        addopts_flag=addopts_flag,
+        profile_name=get_active_profile_name(),
+        profile_auto_confirm=bool(profile and profile.auto_confirm),
+    )
+    if error is not None:
+        raise error
+
+
+def _tokens(value: object) -> list[str]:
+    """The tokens of an ini ``addopts`` value (a list, or a string pytest has not split)."""
+    return list(value) if isinstance(value, list | tuple) else shlex.split(str(value or ""))
 
 
 def _install_profile_checks(config) -> None:
@@ -1223,6 +1291,7 @@ def pytest_collection_finish(session) -> None:
         if station_model is not None:
             check_identical_models_are_pinned(station_model, mocks_active(config))
     _resolve_serials(config)
+    _refuse_opposite_nesting(session)
     # Last: connects the run's instruments and runs the pre-run checks (calibration, bands,
     # orphaned routes) before the run opens.
     connect_before_step_one(session)
@@ -1723,7 +1792,14 @@ def _translate_retry_markers(items: list[pytest.Item]) -> None:
             retry_config = RetryConfig.model_validate(dict(marker.kwargs))
         except ValueError as exc:
             raise pytest.UsageError(f"{item.nodeid}: invalid testerkit_retry — {exc}") from exc
-        item.add_marker(pytest.mark.flaky(**retry_config_to_flaky_kwargs(retry_config)))
+        # A retry a sequence or profile states goes in front, so it beats a ``flaky`` in code
+        # (Y131). Between code markers the order stays as written.
+        from_file = any(marker is own for own in item.own_markers) and not any(
+            marker is code for code in marks_of(getattr(item, "obj", None))
+        )
+        item.add_marker(
+            pytest.mark.flaky(**retry_config_to_flaky_kwargs(retry_config)), append=not from_file
+        )
 
 
 def _warn_method_mocks_in_non_dev_phase(items: list[pytest.Item], config: pytest.Config) -> None:
@@ -1968,8 +2044,10 @@ def pytest_sessionfinish(session, exitstatus):  # noqa: ARG001
             # Close any open class container so its StepEnded reaches the event log,
             # then finalize the run (RunEnded) before the stores close below.
             _close_open_class_container(run)
+            _end_sequence_hold(session)
             run.finalize()
     finally:
+        _end_run_record(session)
         # The unit's driver was connected at session start; it goes away with the session.
         _disconnect_unit(session.config)
 
@@ -2239,17 +2317,475 @@ def _extract_code_identity(item: pytest.Item) -> dict[str, str | None]:
     }
 
 
-@pytest.hookimpl(tryfirst=True)
+@pytest.hookimpl(wrapper=True, tryfirst=True)
 def pytest_runtest_setup(item):
-    """Per-test setup: clear aliases/config, capture code identity, reset mocks."""
+    """Per-test setup: clear aliases/config, capture code identity.
+
+    What the test takes is reserved, and the stand-ins are reset, by
+    :class:`_ReserveBeforeFixtures`, between pytest's own skip evaluation and the setup of the
+    first fixture. :func:`pytest_runtest_teardown` gives it back after the teardown has finished.
+    """
     set_current_step_aliases(dict(item.stash.get(STEP_ROLES_KEY, {})))
     set_current_step_config({})
 
     set_current_code_identity(_extract_code_identity(item))
 
-    for inst in get_active_instruments().values():
-        if hasattr(inst, "reset_mock_state"):
-            inst.reset_mock_state()
+    return (yield)
+
+
+class _ReserveBeforeFixtures:
+    """Reserve what a test takes after pytest has decided not to skip it and before any of its
+    fixtures set up, with public hook ordering only.
+
+    pytest's skip evaluation (``skip``, ``skipif``, ``xfail(run=False)``) is a ``tryfirst`` setup
+    hook that raises, so a skipped test never reaches this one, and the answer it gave is the
+    one the test runs under. pytest sets the fixtures up in its own setup hook, which is
+    registered before every plugin's. This hook has no priority, so among those it runs after
+    the ``tryfirst`` ones and before a hook registered earlier: after the skip evaluation and
+    before the fixtures. ``tests/test_execution/test_reserve_order.py`` pins that order.
+    """
+
+    def pytest_runtest_setup(self, item: pytest.Item) -> None:
+        _reserve_before_setup(item)
+        # Reset the stand-ins once the test holds what it takes. A served instrument another site
+        # holds refuses the question; it is not this test's to reset.
+        for inst in get_active_instruments().values():
+            try:
+                if hasattr(inst, "reset_mock_state"):
+                    inst.reset_mock_state()
+            except ResourceInUse:
+                pass
+
+
+@pytest.hookimpl(wrapper=True, tryfirst=True)
+def pytest_runtest_teardown(item, nextitem):
+    """Give back what the test reserved once its teardown has finished, on every path."""
+    if item.stash.get(_RESERVATION_FAILED, False):
+        # A rerun after a failed reservation sets up wider fixtures the failed attempt did not;
+        # their teardown must survive the plugin's restore of the failed attempt's.
+        merge_suspended_finalizers(item.session)
+    try:
+        return (yield)
+    finally:
+        _release_after_teardown(item)
+
+
+def _run_pool(config: pytest.Config) -> Any:
+    """The run's instrument pool: published by the run fixture, held in the stash before."""
+    return get_instrument_pool() or config.stash.get(RUN_POOL_KEY, None)
+
+
+def _pending_container_takes(logger_inst: Any, item: pytest.Item) -> list[Take]:
+    """What each container *item* is about to open keeps, outermost first (one entry per
+    container, empty for one that keeps nothing). Empty when every container is already open.
+
+    A class keeps what it names; a called sequence keeps what its ``reserve:`` names.
+    """
+    stack = (getattr(logger_inst, _OPEN_CLASS_ATTR, None) or []) if logger_inst else []
+    wanted = _containers_for(item)
+    if len(stack) >= len(wanted):
+        return []
+    takes: list[Take] = []
+    for container in wanted[len(stack) :]:
+        group: _Group | None = container["group"]
+        if group is not None:
+            takes.append(Take(roles=frozenset(group.reserve)))
+        else:
+            cls = container["container"]
+            takes.append(_class_hold_take(item, cls if isinstance(cls, type) else None))
+    return takes
+
+
+def _nesting_paths(
+    session: pytest.Session, site: int
+) -> tuple[list[nesting.Path], dict[str, set[str]]]:
+    """Every selected test's levels, as fixture site *site* reads them: the launched
+    sequence's ``reserve:``, each class and called sequence around it, and its step. Also the
+    channels of each switch the run takes, so a whole switch holds all of them."""
+    config = session.config
+    station = load_run_station(config)
+    instruments = station.instruments if station is not None else {}
+    mocked = mocks_active(config)
+
+    def resource(role: str) -> str:
+        inst = instruments.get(role)
+        if inst is not None and (mocked or inst.mock):
+            return f"mock:{role}"
+        return (inst.resource_name if inst is not None else None) or role
+
+    channels: dict[str, set[str]] = {}
+
+    def level(place: str, take: Take) -> nesting.Level:
+        for switch, channel in take.channels:
+            channels.setdefault(resource(switch), set()).add(channel)
+        return nesting.Level(
+            place=place,
+            resources=frozenset(
+                [resource(role) for role in take.roles]
+                + [nesting.channel_node(resource(s), c) for s, c in take.channels]
+            ),
+            whole_switches=frozenset(resource(role) for role in take.switches),
+        )
+
+    launched = config.stash.get(_SEQUENCE_RESERVE, ())
+    steps: dict[int, Take] = {}
+    classes: dict[Any, Take] = {}
+    paths: dict[nesting.Path, None] = {}
+    with wired_as_site(config, site):
+        for item in session.items:
+            levels: list[nesting.Level] = []
+            if launched:
+                levels.append(level("the sequence's `reserve:`", Take(roles=frozenset(launched))))
+            for container in _containers_for(item):
+                group: _Group | None = container["group"]
+                if group is not None:
+                    place = f"the call `{group.path}`'s `reserve:`"
+                    levels.append(level(place, Take(roles=frozenset(group.reserve))))
+                    continue
+                cls = container["container"]
+                token = (cls, container["outer_values"])
+                if token not in classes:
+                    classes[token] = _class_hold_take(item, cls if isinstance(cls, type) else None)
+                name = getattr(cls, "__qualname__", str(cls))
+                levels.append(level(f"the class `{name}`", classes[token]))
+            key = item.stash.get(_MANIFEST_INDEX, None)
+            if key is None:
+                take = item_take(item)
+            else:
+                if key not in steps:
+                    steps[key] = _step_take(item, key)
+                take = steps[key]
+            levels.append(level(f"the test `{item.nodeid}`", take))
+            paths[nesting.Path(levels=tuple(levels))] = None
+    return list(paths), channels
+
+
+def _refuse_opposite_nesting(session: pytest.Session) -> None:
+    """Stop the run before anything connects or reserves when two places keep and take
+    resources in opposite orders, over every site of the fixture."""
+    config = session.config
+    if not session.items or not get_registered_instrument_roles():
+        return
+    fixture = load_chosen_fixture(config)
+    sites = range(len(fixture.sites)) if fixture is not None and fixture.sites else range(1)
+    paths: list[nesting.Path] = []
+    channels: dict[str, frozenset[str]] = {}
+    for site in sites:
+        site_paths, site_channels = _nesting_paths(session, site)
+        paths += site_paths
+        for switch, found in site_channels.items():
+            channels[switch] = channels.get(switch, frozenset()) | found
+    order = nesting.Nesting.of(paths, channels)
+    loop = order.cycle()
+    if loop is not None:
+        pytest.exit(nesting.message(loop), returncode=pytest.ExitCode.USAGE_ERROR)
+    _wait_for_conflicting_runs(session, order)
+
+
+# This run's record among the machine's running runs, kept until the session ends.
+_RUN_RECORD: pytest.StashKey[run_records.RunningRun] = pytest.StashKey()
+
+
+def _wait_for_conflicting_runs(session: pytest.Session, order: nesting.Nesting) -> None:
+    """Wait, before anything is taken, for every running run on this machine whose order of
+    keeping and taking would make a loop with this run's, then record this run.
+
+    Only the process that starts the run does it: not a site worker of a launch, and not a
+    run that only collects. A mocked resource is no instrument another run could reach, so
+    an order that names one is left out.
+    """
+    config = session.config
+    if os.environ.get("_TESTERKIT_SITE_INDEX") is not None or config.option.collectonly:
+        return
+    real = nesting.Nesting(
+        edges={
+            pair: edge
+            for pair, edge in order.edges.items()
+            if not any(name.startswith("mock:") for name in pair)
+        }
+    )
+    reporter = config.pluginmanager.get_plugin("terminalreporter")
+
+    def say(message: str) -> None:
+        if reporter is not None:
+            reporter.write_line(message, yellow=True)
+        else:
+            print(message)
+
+    station = load_run_station(config)
+    running = run_records.start_run(
+        real, station_definition=station.id if station is not None else "", say=say
+    )
+    if running is not None:
+        session.stash[_RUN_RECORD] = running
+
+
+def _end_run_record(session: pytest.Session) -> None:
+    """Take this run's record away once the run is over."""
+    running = session.stash.get(_RUN_RECORD, None)
+    if running is not None:
+        del session.stash[_RUN_RECORD]
+        running.end()
+
+
+# The item's reservation failed in an attempt (kept for its reruns).
+_RESERVATION_FAILED: pytest.StashKey[bool] = pytest.StashKey()
+# The fixture names an item had before a failed reservation or a skip cut them down.
+_FULL_FIXTURES: pytest.StashKey[list[str]] = pytest.StashKey()
+
+
+def _keep_fixtures(item: pytest.Item, also: Callable[[str], bool]) -> None:
+    """Set up only the run's recording fixtures (and those *also* names) for this item.
+
+    pytest shares one list of fixture names between every parameter value of a test and its
+    reruns, so the item gets a list of its own and :func:`_restore_fixtures` puts the full one
+    back after its teardown.
+    """
+    if not isinstance(item, pytest.Function):
+        return
+    full = item.stash.get(_FULL_FIXTURES, None)
+    if full is None:
+        full = item.stash[_FULL_FIXTURES] = list(item.fixturenames)
+    item.fixturenames = [n for n in full if n in _RECORDING_FIXTURES or also(n)]
+
+
+def _restore_fixtures(item: pytest.Item) -> None:
+    full = item.stash.get(_FULL_FIXTURES, None)
+    if full is not None and isinstance(item, pytest.Function):
+        item.fixturenames = full
+        del item.stash[_FULL_FIXTURES]
+
+
+def _skipped_before_setup(item: pytest.Item) -> bool:
+    """True when the item will be skipped before any fixture runs because a sequence step's
+    ``requires:`` is unmet: it reserves nothing and never waits. (``skip``, ``skipif`` and
+    ``xfail(run=False)`` never get here: pytest's own hook has raised before.)"""
+    gate = item.config.pluginmanager.get_plugin("testerkit-sequence-gate")
+    return isinstance(gate, _SequenceStepGate) and gate.settle_skip(item)
+
+
+@dataclass
+class _StepHold:
+    """What one step reserved for all its runs: its sweep values and its retries."""
+
+    key: int | None  # the step's place in the plan: its variants and retries share it
+    take: Take
+    held: Held
+    step_index: int | None
+    step_retry: int
+
+
+# The step hold of the item that runs now, on the session: at most one, since a step's runs
+# are the items that follow one another with the same plan entry.
+_STEP_HOLD: pytest.StashKey[_StepHold] = pytest.StashKey()
+
+
+def _step_take(item: pytest.Item, key: int | None) -> Take:
+    """What every selected run of *item*'s step takes, together.
+
+    A run pytest later skips counts: reserving for it costs time, never a wrong result.
+    """
+    take = item_take(item)
+    if key is None:
+        return take
+    for other in item.session.items:
+        if other is not item and other.stash.get(_MANIFEST_INDEX, None) == key:
+            take |= item_take(other)
+    return take
+
+
+def _reserve_step(
+    item: pytest.Item, pool: Any, take: Take, step_idx: int | None, step_retry: int
+) -> None:
+    """Reserve *take* for *item*'s whole step, unless an earlier run of the step has.
+
+    The first run of a step that reaches setup (so not one pytest skips) takes what every
+    selected run of the step takes, all together, and keeps it until the last run's teardown
+    has finished (:func:`_end_step_hold`). A later run or retry of the step finds it reserved.
+    A run that still takes more (not from the plan) reserves that all together for itself.
+    """
+    key = item.stash.get(_MANIFEST_INDEX, None)
+    hold = item.session.stash.get(_STEP_HOLD, None)
+    if hold is not None and (key is None or hold.key != key):
+        _end_step_hold(item.session)
+        hold = None
+    if hold is None:
+        held = pool.reserve_all(
+            take.roles,
+            take.switches,
+            take.channels,
+            step_index=step_idx,
+            step_retry=step_retry,
+        )
+        hold = item.session.stash[_STEP_HOLD] = _StepHold(key, take, held, step_idx, step_retry)
+    if not hold.take.covers(take):
+        item.stash[_ITEM_HOLD] = pool.reserve_all(
+            take.roles,
+            take.switches,
+            take.channels,
+            step_index=step_idx,
+            step_retry=step_retry,
+        )
+
+
+def _end_step_hold(session: pytest.Session) -> None:
+    """Give back the step hold, once its last run is over."""
+    hold = session.stash.get(_STEP_HOLD, None)
+    if hold is None:
+        return
+    del session.stash[_STEP_HOLD]
+    pool = _run_pool(session.config)
+    if pool is not None:
+        pool.release_all(hold.held, step_index=hold.step_index, step_retry=hold.step_retry)
+
+
+def _continues_step(item: pytest.Item, nextitem: pytest.Item | None) -> bool:
+    """True when the run that follows *item* is another run of the same step and nothing
+    stops the session first."""
+    session = item.session
+    if nextitem is None or session.shouldstop or session.shouldfail:
+        return False
+    key = item.stash.get(_MANIFEST_INDEX, None)
+    return key is not None and nextitem.stash.get(_MANIFEST_INDEX, None) == key
+
+
+# The runs that have started and not yet been over: node id -> (the run, the run after it).
+_RUNNING: dict[str, tuple[pytest.Item, pytest.Item | None]] = {}
+
+
+def _run_over(nodeid: str, *, completed: bool) -> None:
+    """A run is over (every retry of it included): keep its step's reservation for the run
+    that follows when that is another run of the same step, else give it back."""
+    pending = _RUNNING.pop(nodeid, None)
+    if pending is None:
+        return
+    item, nextitem = pending
+    # A run cut short (a stop) keeps what it reserved, as a run's reservation always did: its
+    # fixtures are torn down at the end of the session and may still use the instrument.
+    if completed and not _continues_step(item, nextitem):
+        _end_step_hold(item.session)
+
+
+@pytest.hookimpl(wrapper=True, tryfirst=True)
+def pytest_runtest_protocol(item, nextitem):
+    """Remember which run is going, and give its step's reservation back when it is over
+    (every retry of a run is inside this one call)."""
+    _RUNNING[item.nodeid] = (item, nextitem)
+    completed = False
+    try:
+        result = yield
+        completed = True
+        return result
+    finally:
+        _run_over(item.nodeid, completed=completed)
+
+
+# The runs whose last attempt failed and will be tried again (pytest-rerunfailures reports it).
+_RETRYING: set[str] = set()
+
+
+def pytest_runtest_logreport(report: pytest.TestReport) -> None:
+    if report.outcome == "rerun":
+        _RETRYING.add(report.nodeid)
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_runtest_logfinish(nodeid, location):  # noqa: ARG001
+    """An attempt's teardown is finished: when no retry follows, decide about the step's
+    reservation before the other end-of-run hooks, so what they do does not keep another site
+    waiting."""
+    if nodeid in _RETRYING:
+        _RETRYING.discard(nodeid)
+        return
+    _run_over(nodeid, completed=True)
+
+
+# What the launched sequence keeps for the whole run, taken by its first step.
+_SEQUENCE_HOLD: pytest.StashKey[Held] = pytest.StashKey()
+
+
+def _reserve_sequence(item: pytest.Item, pool: Any, step_retry: int) -> None:
+    """Take what the launched sequence's ``reserve:`` names, once, before its first step."""
+    session = item.session
+    roles = item.config.stash.get(_SEQUENCE_RESERVE, ())
+    if not roles or _SEQUENCE_HOLD in session.stash:
+        return
+    session.stash[_SEQUENCE_HOLD] = pool.reserve_all(frozenset(roles), step_retry=step_retry)
+
+
+def _end_sequence_hold(session: pytest.Session) -> None:
+    """Give back what the launched sequence kept, after its last step and its containers."""
+    held = session.stash.get(_SEQUENCE_HOLD, None)
+    if held is None:
+        return
+    del session.stash[_SEQUENCE_HOLD]
+    pool = _run_pool(session.config)
+    if pool is not None:
+        pool.release_all(held)
+
+
+def _reserve_before_setup(item: pytest.Item) -> None:
+    """Reserve, before the test's setup fixtures run, everything its step takes and, when its
+    class container is about to open, what the class keeps (no time limit).
+
+    A test that will be skipped reserves nothing. A reservation that fails, whatever the
+    error, gives the test one setup error recorded as the step's "resource unavailable": no
+    fixture of the test runs, and the error is raised by the first fixture after the run's, where
+    the step can be recorded.
+    """
+    pool = _run_pool(item.config)
+    if pool is None or _skipped_before_setup(item):
+        return
+    take = item_take(item)
+    logger_inst = get_current_run_scope()
+    if logger_inst is not None:
+        _close_left_containers(logger_inst, item)
+    step_idx, _vec_idx, _inputs = _step_vector_for_item(item)
+    step_retry = getattr(item, "execution_count", 1) - 1
+    try:
+        _reserve_sequence(item, pool, step_retry)
+        holds: list[Held] = []
+        item.stash[_CLASS_HOLD] = holds
+        for container_take in _pending_container_takes(logger_inst, item):
+            holds.append(
+                pool.reserve_all(
+                    container_take.roles,
+                    container_take.switches,
+                    container_take.channels,
+                    step_retry=step_retry,
+                )
+                if container_take
+                else Held()
+            )
+        if take:
+            _reserve_step(item, pool, take, step_idx, step_retry)
+    except Exception as exc:
+        failure = ReservationError(f"resource unavailable: {exc or type(exc).__name__}")
+        failure.__cause__ = exc
+        item.stash[RESERVATION_FAILURE] = failure
+        item.stash[_RESERVATION_FAILED] = True
+        _keep_fixtures(item, lambda name: name == RESERVATION_FAILED_FIXTURE)
+        return
+    guard_role_requests(item, pool)
+
+
+def _release_after_teardown(item: pytest.Item) -> None:
+    """Give back the test's reservation, and a class hold no container took over."""
+    release_role_requests(item.config)
+    _restore_fixtures(item)
+    pool = _run_pool(item.config)
+    if pool is None:
+        return
+    step_idx, _vec_idx, _inputs = _step_vector_for_item(item)
+    step_retry = getattr(item, "execution_count", 1) - 1
+    held = item.stash.get(_ITEM_HOLD, None)
+    if held is not None:
+        del item.stash[_ITEM_HOLD]
+        pool.release_all(held, step_index=step_idx, step_retry=step_retry)
+    for held in reversed(item.stash.get(_CLASS_HOLD, [])):
+        pool.release_all(held, step_retry=step_retry)
+    if _CLASS_HOLD in item.stash:
+        del item.stash[_CLASS_HOLD]
 
 
 def _step_vector_for_item(
@@ -2309,7 +2845,7 @@ def _class_scoped_instrument_roles(cls: type | None) -> list[str]:
     **container step** rather than cycled per method. A role requested as a
     method parameter (``def test_x(self, dmm)``) is NOT a class marker and keeps
     its per-step grain. Returned sorted so multi-role acquisition uses a
-    canonical order (deadlock avoidance), matching the per-step reserve loop.
+    canonical order, matching the per-step reserve loop.
     """
     if cls is None:
         return []
@@ -2323,22 +2859,37 @@ def _class_scoped_instrument_roles(cls: type | None) -> list[str]:
     return sorted(roles)
 
 
-def _release_container_reservations(open_state: dict[str, Any]) -> None:
-    """Release the class-scoped reservations taken when the container opened.
+def _class_hold_take(item: pytest.Item, cls: type | None) -> Take:
+    """What a class keeps from its first test to its last teardown, taken when its container
+    opens.
 
-    Drops the container's outer refcount for each class-held role. The flock
-    is freed only when every method's per-step refcount has also unwound, so
-    this is what ends the cross-sequence hold. Best-effort at teardown/session
-    end: a missing pool or already-released role is a no-op.
+    The roles the class names with ``@pytest.mark.usefixtures`` and what the ``scope="class"``
+    fixtures of yours that its selected tests use take. Nothing else: its tests reserve what
+    they take themselves. Empty when the class names nothing, so it reserves nothing of its own.
     """
-    roles = open_state.get("reserved_roles") or []
-    if not roles:
+    if cls is None:
+        return Take()
+    take = Take(roles=frozenset(_class_scoped_instrument_roles(cls)))
+    outer_values = _outer_values_for(item)
+    for other in item.session.items:
+        if getattr(other, "cls", None) is cls and _outer_values_for(other) == outer_values:
+            take |= class_fixture_take(other)
+    return take
+
+
+def _release_container_reservations(open_state: dict[str, Any]) -> None:
+    """Release the class hold taken when the container's first test began to set up.
+
+    Drops the container's own share of each reservation; a resource is freed only when every
+    test's share has also unwound, so this is what ends the hold across the class.
+    """
+    held = open_state.get("held")
+    if not held:
         return
     pool = get_instrument_pool()
     if pool is None:
         return
-    for role in reversed(roles):
-        pool.release_reservation(role)
+    pool.release_all(held)
 
 
 def _containers_for(item: pytest.Item) -> list[dict[str, Any]]:
@@ -2386,6 +2937,25 @@ def _close_container(logger_inst: Any, open_state: dict[str, Any]) -> None:
     _release_container_reservations(open_state)
 
 
+def _close_left_containers(
+    logger_inst: Any, item: pytest.Item
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], int]:
+    """Close the open containers *item* has left, innermost first, releasing their class holds.
+
+    Returns the open stack, the containers *item* wants (outermost first) and how many of
+    them are already open.
+    """
+    stack: list[dict[str, Any]] = getattr(logger_inst, _OPEN_CLASS_ATTR, None) or []
+    wanted = _containers_for(item)
+    keep = 0
+    while keep < min(len(stack), len(wanted)) and _same_container(stack[keep], wanted[keep]):
+        keep += 1
+    while len(stack) > keep:
+        _close_container(logger_inst, stack.pop())
+    setattr(logger_inst, _OPEN_CLASS_ATTR, stack)
+    return stack, wanted, keep
+
+
 def _ensure_class_container(logger_inst: Any, item: pytest.Item) -> None:
     """Open the containers an item runs inside, closing those it has left.
 
@@ -2407,52 +2977,35 @@ def _ensure_class_container(logger_inst: Any, item: pytest.Item) -> None:
     ``pytest_runtest_makereport`` so a setup-phase failure also closes the
     container instead of leaving it dangling until session end.
     """
-    stack: list[dict[str, Any]] = getattr(logger_inst, _OPEN_CLASS_ATTR, None) or []
-    wanted = _containers_for(item)
-    keep = 0
-    while keep < min(len(stack), len(wanted)) and _same_container(stack[keep], wanted[keep]):
-        keep += 1
+    stack, wanted, keep = _close_left_containers(logger_inst, item)
     if keep == len(stack) == len(wanted):
         return  # same iteration of every container — still inside; nothing to do
 
-    while len(stack) > keep:
-        _close_container(logger_inst, stack.pop())
-    setattr(logger_inst, _OPEN_CLASS_ATTR, stack)
-
-    for want in wanted[keep:]:
+    holds: list[Held] = item.stash.get(_CLASS_HOLD, [])  # each container owns its own from here
+    if _CLASS_HOLD in item.stash:
+        del item.stash[_CLASS_HOLD]
+    for position, want in enumerate(wanted[keep:]):
         identity = want["container"]
         outer_values = want["outer_values"]
         group: _Group | None = want["group"]
-        cls = identity if isinstance(identity, type) else None
         container_name = group.name if group is not None else identity.__name__
         counter_key = group.path if group is not None else container_name
+
+        # A class that hoists instruments to class scope took them (its own and its tests',
+        # in one go) when its first test began to set up (``_reserve_before_setup``); the
+        # container owns that hold for its whole lifetime. Each test's own reservation is a
+        # share of the same reservations, so the resources are held continuously across the
+        # class. A refused class hold leaves the container open holding nothing, so the
+        # test's "resource unavailable" step record lands under the class path.
+        container_retry = getattr(item, "execution_count", 1) - 1
+        container_held = holds[position] if position < len(holds) else Held()
+
         counters: dict[str, int] | None = getattr(logger_inst, _CLASS_ITERATION_COUNTERS_ATTR, None)
         if counters is None:
             counters = {}
             setattr(logger_inst, _CLASS_ITERATION_COUNTERS_ATTR, counters)
         vi = counters.get(counter_key, 0)
         counters[counter_key] = vi + 1
-
-        # Reserve the instruments the class hoists to class scope, held for the
-        # container's whole lifetime. ``reserve`` is reentrant per (pid, session,
-        # role), so each method's own per-step reserve for the same role is a
-        # refcount increment — the flock never drops between methods and the
-        # instrument is held continuously across the sequence. Reserve BEFORE
-        # opening the container step (mirrors the per-method path) so a
-        # ResourceInUse fails setup cleanly without a dangling container.
-        container_retry = getattr(item, "execution_count", 1) - 1
-        class_roles = _class_scoped_instrument_roles(cls)
-        pool = get_instrument_pool()
-        reserved_roles: list[str] = []
-        if pool is not None and class_roles:
-            try:
-                for role in class_roles:
-                    pool.reserve(role, step_retry=container_retry)
-                    reserved_roles.append(role)
-            except BaseException:
-                for r in reversed(reserved_roles):
-                    pool.release_reservation(r, step_retry=container_retry)
-                raise
 
         # ``first_step_index`` is the position where the container's TestStep
         # is about to be appended (``len(steps)`` before append).  Children
@@ -2499,7 +3052,7 @@ def _ensure_class_container(logger_inst: Any, item: pytest.Item) -> None:
                 "vector_index": vi,
                 "first_step_index": first_step_index,
                 "vector": c_vec,
-                "reserved_roles": reserved_roles,
+                "held": container_held,
             }
         )
 
@@ -2594,15 +3147,28 @@ def _start_item_step(
     )
 
 
+# The class hold taken for an item whose class container is about to open; the container
+# takes it over when it opens.
+_CLASS_HOLD: pytest.StashKey[list[Held]] = pytest.StashKey()
+# What the item itself reserved before its setup, given back after its teardown.
+_ITEM_HOLD: pytest.StashKey[Held] = pytest.StashKey()
+
+
 def _record_setup_failure_step(
-    logger_inst: Any, item: pytest.Item, message: str | None, outcome: Outcome = Outcome.ERRORED
+    logger_inst: Any,
+    item: pytest.Item,
+    message: str | None,
+    outcome: Outcome = Outcome.ERRORED,
+    *,
+    ensure_container: bool = True,
 ) -> None:
     """Give an item whose setup failed its own step record carrying *outcome* (it never
     reached the call)."""
     func = getattr(item, "function", None)
     func_name = _step_function_name(item, func, item.name)
     step_idx, _vec_idx, _inputs = _step_vector_for_item(item)
-    _ensure_class_container(logger_inst, item)
+    if ensure_container:
+        _ensure_class_container(logger_inst, item)
     _start_item_step(
         logger_inst, item, func, func_name, step_idx, getattr(item, "execution_count", 1) - 1
     )
@@ -2650,28 +3216,8 @@ def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
             **inputs,
         }
         # Open the class container if we just transitioned to a new class.
-        _ensure_class_container(logger_inst, item)
-        roles = sorted(item_roles(item))
-        pool = get_instrument_pool()
         step_retry = getattr(item, "execution_count", 1) - 1
-        reserved: list[str] = []
-        if pool is not None:
-            try:
-                for role in roles:
-                    pool.reserve(
-                        role,
-                        step_index=step_idx,
-                        step_retry=step_retry,
-                    )
-                    reserved.append(role)
-            except BaseException:
-                for r in reserved:
-                    pool.release_reservation(
-                        r,
-                        step_index=step_idx,
-                        step_retry=step_retry,
-                    )
-                raise
+        _ensure_class_container(logger_inst, item)
         _start_item_step(logger_inst, item, func, func_name, step_idx, step_retry)
         outer_keys = frozenset(k for k, _ in _outer_values_for(item))
         inner_inputs = {k: v for k, v in inputs.items() if k not in outer_keys}
@@ -2700,13 +3246,6 @@ def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
             logger_inst.end_step()
             logger_inst._step_seen_names.clear()
             logger_inst._step_seen_repeatable.clear()
-            if pool is not None:
-                for role in reserved:
-                    pool.release_reservation(
-                        role,
-                        step_index=step_idx,
-                        step_retry=step_retry,
-                    )
         return
 
     yield
@@ -3330,6 +3869,35 @@ _RECORDING_FIXTURES = frozenset({"_run_scope", "_reseat_current_run_scope"})
 _STEP_KEY: pytest.StashKey[str] = pytest.StashKey()
 
 
+# What the launched sequence's own ``reserve:`` keeps, as station roles, for the whole run.
+_SEQUENCE_RESERVE: pytest.StashKey[tuple[str, ...]] = pytest.StashKey()
+
+
+def _reserved_roles(
+    sequence: Any, role_maps: Sequence[Mapping[str, str]], file: Path
+) -> tuple[str, ...]:
+    """The station roles a sequence's ``reserve:`` names, taken through the ``roles:`` of the
+    calls around it (innermost first); a role no call mentions keeps its name."""
+    station_roles = get_registered_instrument_roles()
+    found: list[str] = []
+    for role in sequence.reserve:
+        target = role
+        for role_map in role_maps:
+            target = role_map.get(target, target)
+        if station_roles is not None and target not in station_roles:
+            raise ConfigError(
+                file=file,
+                field="reserve",
+                problem=f"`{role}` -> `{target}` is not a role of the station",
+                fix=(
+                    "name a role of the station under `reserve:`, or map it with `roles:` on "
+                    "the call"
+                ),
+            )
+        found.append(target)
+    return tuple(dict.fromkeys(found))
+
+
 class _Group:
     """A container step that sequence steps record inside.
 
@@ -3362,6 +3930,8 @@ class _Group:
         self.params = params or {}
         # The reason a ``skip:`` of the call itself gives, once the sequence's choices are known.
         self.skip: str | None = None
+        # The station roles the called sequence's ``reserve:`` keeps for each row of the call.
+        self.reserve: tuple[str, ...] = ()
 
 
 @dataclass
@@ -3900,6 +4470,7 @@ class SequenceFile(pytest.File):
             check_requires(sequence, self.path)
             # A param the sequence itself loops never held for the whole run: each pass records it.
             looped = {name for entry in sequence_loop(sequence, self.path) for name in entry.root}
+            config.stash[_SEQUENCE_RESERVE] = _reserved_roles(sequence, profile_roles, self.path)
             config.stash[SEQUENCE_PARAMS_KEY] = {
                 name: value for name, value in sequence.params.items() if name not in looped
             }
@@ -4247,6 +4818,7 @@ class SequenceFile(pytest.File):
             sweeps=sweep_definitions(call.sweeps, {**sequence.params, **values}),
             params={name: effective.params[name] for name in call.params},
         )
+        group.reserve = _reserved_roles(callee, role_maps, self.path)
         # The call's own ``requires:`` are among the caller's steps and gate everything inside.
         above = f"{parent_path}/" if parent_path else ""
         call_requires = [
@@ -4796,12 +5368,20 @@ class _SequenceStepGate:
 
     @pytest.hookimpl(tryfirst=True)
     def pytest_runtest_setup(self, item: pytest.Item) -> None:
+        self.settle_skip(item)
+
+    def settle_skip(self, item: pytest.Item) -> bool:
+        """Decide now whether *item* is skipped (a step whose ``requires:`` is unmet is), and
+        when it is, keep only the recording fixtures. True when the step is skipped.
+
+        Safe to call again: the test's reservation asks first, so a skipped step reserves nothing.
+        """
         if not isinstance(item, SequenceStepItem):
-            return
+            return False
         # A `skip:` of the sequence or profile carries pytest's skip mark: it skips before
         # any fixture runs.
         if _CONFIG_SKIP in item.stash:
-            return
+            return True
         if _SKIP_REASON not in item.stash:
             instance = item.stash[_STEP_INSTANCE]
             scopes = item.stash[_STEP_REQ_SCOPES]
@@ -4810,10 +5390,11 @@ class _SequenceStepGate:
                 lambda name: self._outcome_of(name, instance[: scopes.get(name, len(instance))]),
             )
             if why is None:
-                return
+                return False
             item.stash[_SKIP_REASON] = f"step {_step_key(item)!r} {why}"
-        item.fixturenames[:] = [n for n in item.fixturenames if n in _RECORDING_FIXTURES]
+        _keep_fixtures(item, lambda _name: False)
         item.stash[STEP_ROLE_ARGS_KEY] = []
+        return True
 
     def in_ended_call(self, item: pytest.Item) -> bool:
         """Whether *item* is a step of a call that a ``stop`` inside has ended."""

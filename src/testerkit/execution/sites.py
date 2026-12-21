@@ -9,10 +9,12 @@ implicit site at index 0.
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Mapping
 
 from pydantic import BaseModel, Field
 
 from testerkit.config_errors import ConfigError
+from testerkit.models.station import StationInstrumentConfig
 from testerkit.models.test_config import FixtureConnection, FixtureDefinition
 
 
@@ -176,6 +178,48 @@ def detect_shared_instruments(sites: list[ResolvedSite]) -> set[str]:
     for site in sites:
         counts.update(site.instrument_roles)
     return {role for role, count in counts.items() if count >= 2}
+
+
+def roles_to_serve(
+    shared: set[str], station_instruments: Mapping[str, StationInstrumentConfig]
+) -> set[str]:
+    """*shared* plus every station role at the address of one of them: an address is reached
+    through the instrument server by all its roles or by none."""
+    served = {
+        config.resource_name
+        for role in shared
+        if (config := station_instruments.get(role)) and config.resource_name and not config.mock
+    }
+    return shared | {
+        role
+        for role, config in station_instruments.items()
+        if config.resource_name in served and not config.mock
+    }
+
+
+def roles_sharing_resources(
+    sites: list[ResolvedSite], station_instruments: Mapping[str, StationInstrumentConfig]
+) -> set[str]:
+    """Roles whose instrument more than one site reaches, under any role names.
+
+    Two sites share an instrument when their roles name the same ``resource_name``, even if the
+    roles are called differently; a role no other site uses by that name is still included.
+    This is wider than :func:`detect_shared_instruments`, which is by role name and decides
+    which instruments are served.
+    """
+    users: dict[str, dict[str, set[int]]] = {}
+    for site in sites:
+        for role in site.instrument_roles:
+            config = station_instruments.get(role)
+            if config is not None and config.resource_name:
+                users.setdefault(config.resource_name, {}).setdefault(role, set()).add(
+                    site.site_index
+                )
+    shared: set[str] = set()
+    for roles in users.values():
+        if len(set().union(*roles.values())) >= 2:
+            shared |= set(roles)
+    return shared
 
 
 def _validate_instrument_refs(

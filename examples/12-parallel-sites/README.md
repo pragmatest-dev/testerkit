@@ -125,8 +125,8 @@ single-process, even against a multi-site fixture; pair it with
 ## Why this matters
 
 A shared instrument (`psu`, `dmm`) is one physical box in this example
-(and would be one physical box on a real 2-up bench too) — TesterKit
-runs calls to it one at a time so `left` and `right` never collide mid-measurement,
+(and would be one physical box on a real 2-up bench too) — a step on one site
+waits until the other site's step releases it, so `left` and `right` never collide mid-measurement,
 without either test author writing a lock. Under `--mock-instruments`
 each site additionally gets its **own** mock state, so a fault injected on
 one site's `dmm` never leaks into the other's.

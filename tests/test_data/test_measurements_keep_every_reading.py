@@ -17,15 +17,9 @@ from pathlib import Path
 from uuid import UUID, uuid4
 
 import duckdb
-import pyarrow as pa
 import pytest
 
 from testerkit.data import _runs_duckdb_daemon as daemon
-from testerkit.data._accumulator_pool import (
-    INFLIGHT_MEASUREMENTS_SCHEMA,
-    INFLIGHT_RUNS_SCHEMA,
-    INFLIGHT_STEPS_SCHEMA,
-)
 from testerkit.data.backends._event_accumulator import EventAccumulator
 from testerkit.data.backends.parquet import materialize_run_to_parquet
 from testerkit.data.events import (
@@ -134,15 +128,11 @@ def test_live_run_counts_every_reading(
 ) -> None:
     run_id = uuid4()
     acc = _build(run_id, timestamp)
-    for rows, schema, tbl in (
-        ([acc.snapshot_run_row() or {}], INFLIGHT_RUNS_SCHEMA, "overlay.inflight_runs"),
-        (acc.snapshot_step_rows(), INFLIGHT_STEPS_SCHEMA, "overlay.inflight_steps"),
-        (
-            acc.snapshot_measurement_rows(),
-            INFLIGHT_MEASUREMENTS_SCHEMA,
-            "overlay.inflight_measurements",
-        ),
-    ):
-        conn.from_arrow(pa.Table.from_pylist(rows, schema=schema)).insert_into(tbl)
+    daemon.insert_live_rows(
+        conn,
+        runs=[acc.snapshot_run_row() or {}],
+        steps=acc.snapshot_step_rows(),
+        measurements=acc.snapshot_measurement_rows(),
+    )
     for view in _VIEWS:
         assert _n(conn, view, run_id) == (2, 2), view

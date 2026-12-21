@@ -48,7 +48,7 @@ logger = logging.getLogger(__name__)
 # ``vectors`` VIEW carries the inflight ``inputs_map`` / ``outputs_map``
 # inline. ``_STEP_IO_SELECT`` COALESCEs the join (finalized) over the view
 # column (live), so exactly one is non-empty per row.
-def _step_io_join(alias: str, table: str) -> str:
+def _step_io_join(alias: str, table: str, where: str) -> str:
     """LEFT JOIN clause aggregating ``table`` (``inputs``/``outputs``) into
     ``{alias}.io_map`` per (run_id, step_path, step_retry, vector_index,
     vector_outer_index, vector_retry), joined onto the ``s`` alias. A vector's
@@ -60,7 +60,7 @@ def _step_io_join(alias: str, table: str) -> str:
     than its vector row."""
     keys = "run_id, step_path, step_retry, vector_index, vector_outer_index, vector_retry"
     return f"""
-        LEFT JOIN ({io_map_select(table, keys, "io_map")}) AS {alias}
+        LEFT JOIN ({io_map_select(table, keys, "io_map", where)}) AS {alias}
             ON {alias}.run_id = s.run_id
             AND {alias}.step_path IS NOT DISTINCT FROM s.step_path
             AND {alias}.step_retry = s.step_retry
@@ -70,7 +70,13 @@ def _step_io_join(alias: str, table: str) -> str:
     """
 
 
-_STEP_IO_JOINS = _step_io_join("inputs_agg", "inputs") + _step_io_join("outputs_agg", "outputs")
+def _step_io_joins(where: str) -> str:
+    """The inputs and outputs joins, reading only the rows *where* selects (a condition on
+    ``run_id``, the same runs the query asks for)."""
+    return _step_io_join("inputs_agg", "inputs", where) + _step_io_join(
+        "outputs_agg", "outputs", where
+    )
+
 
 # SELECT list for step reads: every ``s`` column except the two view-carried
 # maps (live side), replaced by a COALESCE that prefers the finalized join
@@ -206,7 +212,7 @@ class StepsQuery:
         Shared by the logical-step (``steps``) and condition-point
         (``vectors``) reads — both surfaces share the row shape. ``sql``
         is expected to select from the table aliased ``s`` plus
-        ``_STEP_IO_JOINS`` (``inputs_map``/``outputs_map``).
+        ``_step_io_joins`` (``inputs_map``/``outputs_map``).
         """
         step_rows: list[StepRow] = []
         for r in self._query_dicts(sql):
@@ -237,12 +243,13 @@ class StepsQuery:
                 ``True`` to surface in-flight steps.
         """
         prefix = run_id[:8] if len(run_id) >= 8 else run_id
+        in_run = f"run_id LIKE '{sql_escape(prefix)}%'"
         ended_clause = "" if include_incomplete else _FINALIZED_CLAUSE
         return self._rows_from(f"""
             SELECT {_STEP_IO_SELECT}
             FROM steps AS s
-            {_STEP_IO_JOINS}
-            WHERE s.run_id LIKE '{sql_escape(prefix)}%'
+            {_step_io_joins(in_run)}
+            WHERE s.{in_run}
             {ended_clause}
             -- Logical-step grain: no vector dimension to order on (a step's own
             -- vector_index is NULL). Its condition points are ordered in
@@ -264,12 +271,13 @@ class StepsQuery:
         Ordered so each step's vectors read in execution order.
         """
         prefix = run_id[:8] if len(run_id) >= 8 else run_id
+        in_run = f"run_id LIKE '{sql_escape(prefix)}%'"
         ended_clause = "" if include_incomplete else _FINALIZED_CLAUSE
         return self._rows_from(f"""
             SELECT {_STEP_IO_SELECT}
             FROM vectors AS s
-            {_STEP_IO_JOINS}
-            WHERE s.run_id LIKE '{sql_escape(prefix)}%'
+            {_step_io_joins(in_run)}
+            WHERE s.{in_run}
             {ended_clause}
             ORDER BY s.step_index, s.step_retry, s.vector_outer_index, s.vector_index
         """)
@@ -372,12 +380,13 @@ class StepsQuery:
         Default excludes in-flight rows; pass ``include_incomplete=True``
         for the live timeline view.
         """
+        in_session = f"session_id = '{sql_escape(session_id)}'"
         ended_clause = "" if include_incomplete else _FINALIZED_CLAUSE
         return self._rows_from(f"""
             SELECT {_STEP_IO_SELECT}
             FROM steps AS s
-            {_STEP_IO_JOINS}
-            WHERE s.session_id = '{sql_escape(session_id)}'
+            {_step_io_joins(f"run_id IN (SELECT run_id FROM runs WHERE {in_session})")}
+            WHERE s.{in_session}
             {ended_clause}
             ORDER BY s.site_index, s.step_index, s.step_retry, s.vector_index
         """)

@@ -49,7 +49,7 @@ class TestWorkersCarryTheLaunchSession:
 
         runner = SiteRunner(_make_sites(), _make_uuts(), session_id=session_id)
         script = "import os, json; print(json.dumps(os.environ.get('_TESTERKIT_SESSION_ID')))"
-        results = runner.run([sys.executable, "-c", script], sync=False)
+        results = runner.run([sys.executable, "-c", script])
         for site_index in (0, 1):
             assert json.loads(results[site_index].output_lines[0]) == str(launch)
 
@@ -75,7 +75,7 @@ class TestSiteRunnerExecution:
         runner = SiteRunner(sites, uuts)
 
         cmd = [sys.executable, "-c", "import os; print(os.environ.get('_TESTERKIT_SITE_INDEX'))"]
-        results = runner.run(cmd, sync=False)
+        results = runner.run(cmd)
 
         assert len(results) == 2
         assert results[0].outcome == "passed"
@@ -95,7 +95,7 @@ class TestSiteRunnerExecution:
             "}))"
         )
         cmd = [sys.executable, "-c", script]
-        results = runner.run(cmd, sync=False)
+        results = runner.run(cmd)
 
         import json
 
@@ -117,7 +117,7 @@ class TestSiteRunnerExecution:
 
         script = "import os; print(os.environ.get('_TESTERKIT_SESSION_ID'))"
         cmd = [sys.executable, "-c", script]
-        results = runner.run(cmd, sync=False)
+        results = runner.run(cmd)
 
         for site_index in (0, 1):
             assert results[site_index].output_lines[0] == str(session_id)
@@ -128,7 +128,7 @@ class TestSiteRunnerExecution:
         runner = SiteRunner(sites, uuts)
 
         cmd = [sys.executable, "-c", "pass"]
-        results = runner.run(cmd, sync=False)
+        results = runner.run(cmd)
 
         assert results[0].outcome == "passed"
         assert results[0].returncode == 0
@@ -143,7 +143,7 @@ class TestSiteRunnerExecution:
             "import os, sys; sys.exit(1 if os.environ.get('_TESTERKIT_SITE_INDEX') == '1' else 0)"
         )
         cmd = [sys.executable, "-c", script]
-        results = runner.run(cmd, sync=False)
+        results = runner.run(cmd)
 
         assert results[0].outcome == "passed"
         assert results[1].outcome == "failed"
@@ -155,7 +155,7 @@ class TestSiteRunnerExecution:
         runner = SiteRunner(sites, uuts)
 
         cmd = [sys.executable, "-c", "print('hello from site')"]
-        results = runner.run(cmd, sync=False)
+        results = runner.run(cmd)
 
         assert "hello from site" in results[0].output_lines
 
@@ -182,7 +182,7 @@ class TestSiteRunnerValidation:
 
         script = "import os; print(os.environ.get('MY_CUSTOM_VAR', 'not_set'))"
         cmd = [sys.executable, "-c", script]
-        results = runner.run(cmd, sync=False, env={"MY_CUSTOM_VAR": "hello"})
+        results = runner.run(cmd, env={"MY_CUSTOM_VAR": "hello"})
 
         assert results[0].output_lines[0] == "hello"
 

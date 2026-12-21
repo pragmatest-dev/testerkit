@@ -196,7 +196,7 @@ class RunStore:
         FK, matching historical behavior exactly). ``None`` when a run has no
         materialized rows for that (role, coordinate) — decodes to ``{}``.
         """
-        prefix = self._id_prefix(run_id)
+        in_run = f"run_id LIKE '{_sql_escape(self._id_prefix(run_id))}%'"
         io_join = """
             LEFT JOIN ({io_select}) AS {alias} ON {alias}.run_id = m.run_id
                 AND {alias}.step_index = m.step_index
@@ -212,7 +212,7 @@ class RunStore:
         )
 
         def io_select(table: str, map_col: str) -> str:
-            return io_map_select(table, keys, map_col)
+            return io_map_select(table, keys, map_col, in_run)
 
         try:
             rows = self._flight_query(f"""
@@ -220,7 +220,7 @@ class RunStore:
                 FROM measurements m
                 {io_join.format(alias="inputs_agg", io_select=io_select("inputs", "inputs_map"))}
                 {io_join.format(alias="outputs_agg", io_select=io_select("outputs", "outputs_map"))}
-                WHERE m.run_id LIKE '{_sql_escape(prefix)}%'
+                WHERE m.{in_run}
                 ORDER BY m.step_index, m.measurement_name
             """)
         except Exception as exc:

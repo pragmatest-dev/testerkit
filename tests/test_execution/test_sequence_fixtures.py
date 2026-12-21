@@ -6,6 +6,7 @@ import textwrap
 
 import pytest
 
+from tests.test_execution.inner_run import run_pytest
 from tests.test_execution.test_sequence_run import run_sequence, write_project
 
 pytest_plugins = ["pytester"]
@@ -75,7 +76,7 @@ def test_k_matches_the_step_name_not_the_test_file_or_its_folder(
 ) -> None:
     """The module and folder nodes add no ``-k`` names: narrowing reads as before."""
     write_project(pytester, SEQUENCE)
-    result = pytester.runpytest_subprocess("--sequence", "buck", "-k", "tests or test_rail")
+    result = run_pytest(pytester, "--sequence", "buck", "-k", "tests or test_rail")
     result.assert_outcomes(deselected=1)
 
 
@@ -217,7 +218,7 @@ steps:
             """
         ),
     )
-    result = pytester.runpytest_subprocess("--sequence", "buck")
+    result = run_pytest(pytester, "--sequence", "buck")
     out = "\n".join(result.outlines + result.errlines)
     assert result.ret != 0
     assert "1 passed" not in out

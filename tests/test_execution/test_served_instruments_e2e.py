@@ -18,6 +18,7 @@ import pytest
 from testerkit.analysis.runs_query import RunsQuery
 from testerkit.analysis.steps_query import StepsQuery
 from tests.polling import wait_until
+from tests.test_execution.inner_run import run_pytest
 
 pytest_plugins = ["pytester"]
 
@@ -138,6 +139,21 @@ def _run(pytester: pytest.Pytester) -> tuple[pytest.RunResult, str, str]:
     return result, first, second
 
 
+def _run_here(pytester: pytest.Pytester) -> tuple[pytest.RunResult, str, str]:
+    """The same run, for one the orchestrator refuses before it starts a site: it needs no
+    process of its own."""
+    first, second = uuid.uuid4().hex, uuid.uuid4().hex
+    result = run_pytest(
+        pytester,
+        "--fixture=two",
+        "--station=bench",
+        f"--uut-serials={first},{second}",
+        "-p",
+        "no:randomly",
+    )
+    return result, first, second
+
+
 def _text(result: pytest.RunResult) -> str:
     return "\n".join(result.outlines + result.errlines)
 
@@ -196,67 +212,91 @@ def test_the_orchestrator_connects_only_shared_roles_the_selected_tests_take(
     assert "Failed to connect shared instrument 'psu'" not in text
 
 
-def test_a_shared_role_reached_only_by_name_is_connected_once_by_the_server(
+def test_a_test_that_takes_instrument_is_refused_when_sites_share_one(
     pytester: pytest.Pytester,
 ) -> None:
+    """`instrument` reaches any instrument at run time, so nothing can be reserved for it:
+    the run is refused before any site starts, naming every such test, the shared role and
+    the fix."""
     _project(
         pytester,
         _DMM,
         """
-        import os
-        import time
         from pathlib import Path
 
-        def test_x(instrument):
-            Path(f"asked_{os.getpid()}.txt").write_text(str(time.time()))
-            assert instrument("dmm").read() == 1.0
+        def test_by_name(instrument):
+            Path("ran_by_name.txt").write_text("x")
+
+        def test_all(instruments):
+            Path("ran_all.txt").write_text("x")
+
+        def test_fine(dmm):
+            Path("ran_fine.txt").write_text("x")
         """,
     )
-    result, _, _ = _run(pytester)
+    result, first, second = _run_here(pytester)
     text = _text(result)
-    assert result.ret == 0, text
-    connected = list(Path(pytester.path).glob("connected_*.txt"))
-    assert len(connected) == 1  # once, for both sites
-    # Lazy: the server connected it after a site asked, not before the sites started.
-    first_ask = min(float(p.read_text()) for p in Path(pytester.path).glob("asked_*.txt"))
-    assert float(connected[0].read_text()) >= first_ask
+    assert result.ret == 4, text  # a usage error: the run did not start
+    assert "the sites share the instruments dmm" in text, text
+    assert "test_x.py::test_by_name  (takes `instrument`)" in text, text
+    assert "test_x.py::test_all  (takes `instruments`)" in text, text
+    assert "test_fine" not in text.split("Fix:")[0].split("take `instrument`")[-1], text
+    assert "take the instruments the test uses by name" in text, text
+    # Nothing started: no site ran a test, the server connected nothing, no run was recorded.
+    assert not list(Path(pytester.path).glob("ran_*.txt"))
+    assert not list(Path(pytester.path).glob("connected_*.txt"))
+    with RunsQuery() as rq:
+        assert rq.list_recent(serial=[first, second], include_incomplete=True) == []
 
 
-def test_a_served_by_name_mismatch_errors_that_step_in_each_site(pytester: pytest.Pytester) -> None:
+def test_a_single_site_run_may_take_instrument(pytester: pytest.Pytester) -> None:
+    """Nothing is shared with one site, so the refusal does not apply."""
     _project(
         pytester,
-        _DMM.replace("drivers.Dmm", "drivers.OtherDmm"),
+        _DMM,
+        """
+        def test_x(instrument):
+            assert instrument("dmm").read() == 1.0
+        """,
+        fixture=_FIXTURE.replace("sites:\n  - name: left\n  - name: right\n", ""),
+    )
+    result = run_pytest(
+        pytester, "--fixture=two", "--station=bench", f"--uut-serial={uuid.uuid4().hex}"
+    )
+    assert result.ret == 0, _text(result)
+
+
+def test_getfixturevalue_of_an_unreserved_shared_role_fails_at_once(
+    pytester: pytest.Pytester,
+) -> None:
+    """A role asked for while the test runs was not reserved for it: it fails with the advice."""
+    _project(
+        pytester,
+        _DMM,
         """
         from pathlib import Path
 
-        def test_first(instrument):
-            instrument("dmm")
+        def test_first(request):
+            request.getfixturevalue("dmm")
 
         def test_second():
             Path("ran_second.txt").write_text("x")
         """,
     )
-    result, first, second = _run(pytester)
+    result, first, _ = _run(pytester)
     text = _text(result)
     assert result.ret != 0
     for site in ("[site:0]", "[site:1]"):
         assert any(
-            site in line and "is not the one the role declares" in line
-            for line in text.splitlines()
+            site in line and "this test did not take it" in line for line in text.splitlines()
         ), text
-    # The step errored and the run stopped before the next step, in each site.
-    assert not (Path(pytester.path) / "ran_second.txt").exists()
-    for serial in (first, second):
-        run_id = wait_until(
-            lambda s=serial: _run_id(s), timeout=30.0, what=f"a run for serial {serial}"
-        )
-        with StepsQuery() as sq:
-            rows = {
-                r.step_name or "": r for r in sq.list_for_run(str(run_id), include_incomplete=True)
-            }
-        errored = next(r for name, r in rows.items() if name.endswith("test_first"))
-        assert errored.outcome == "errored"
-        assert "is not the one the role declares" in (errored.message or "")
+    assert "add `dmm` to the test's arguments" in text, text
+    run_id = wait_until(lambda: _run_id(first), timeout=30.0, what=f"a run for serial {first}")
+    with StepsQuery() as sq:
+        rows = {r.step_name or "": r for r in sq.list_for_run(str(run_id), include_incomplete=True)}
+    failed = next(r for name, r in rows.items() if name.endswith("test_first"))
+    assert failed.outcome == "errored"
+    assert (Path(pytester.path) / "ran_second.txt").exists()  # the run went on
 
 
 def test_one_site_finishing_does_not_disconnect_the_instrument_another_site_uses(
@@ -306,7 +346,9 @@ def test_one_site_finishing_does_not_disconnect_the_instrument_another_site_uses
     assert "site[0]: PASS" in text and "site[1]: PASS" in text
 
 
-def test_sites_route_through_a_served_switch_without_file_keys(pytester: pytest.Pytester) -> None:
+def test_sites_route_through_a_served_switch_holding_its_channel_files(
+    pytester: pytest.Pytester,
+) -> None:
     resource = f"FAKE::{uuid.uuid4().hex}::INSTR"
     fixture = textwrap.dedent(
         """
@@ -338,7 +380,7 @@ def test_sites_route_through_a_served_switch_without_file_keys(pytester: pytest.
         def test_x(context, routes):
             for _ in context.connections:
                 with routes.for_pin("TP1"):
-                    assert owned_keys("{resource}#ch#") == []
+                    assert len(owned_keys("{resource}#ch#")) >= 1
                     Path(f"closed_{{os.getpid()}}.txt").write_text("x")
         """,
         fixture=fixture,
@@ -352,3 +394,23 @@ def test_sites_route_through_a_served_switch_without_file_keys(pytester: pytest.
     body = "\n".join(lines)
     for channel in ("101", "102"):
         assert f"close ['{channel}']" in body and f"open ['{channel}']" in body
+
+
+def test_a_second_test_on_a_shared_instrument_runs_in_each_site(pytester: pytest.Pytester) -> None:
+    # The driver has no ``reset_mock_state``: setup of the second test asks for it with
+    # ``hasattr``, which must see False, not an error.
+    _project(
+        pytester,
+        _DMM,
+        """
+        def test_one(dmm):
+            assert dmm.read() == 1.0
+
+        def test_two(dmm):
+            assert dmm.read() == 1.0
+        """,
+    )
+    result, _, _ = _run(pytester)
+    text = _text(result)
+    assert result.ret == 0, text
+    assert "site[0]: PASS" in text and "site[1]: PASS" in text

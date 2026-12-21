@@ -70,9 +70,9 @@ def respond_to_dialog(
     """Offer an answer to an open question.
 
     The asking run decides: it takes the first valid offer. An agent's own answer
-    (``answered_by="agent"``) is refused by the run unless it allows one (the development
-    phase or mock instruments); the question then stays open for a person. List the open
-    questions again to see whether the offer was taken.
+    (``answered_by="agent"``) is refused by the run unless it allows one (mock instruments);
+    the question then stays open for a person. List the open questions again to see whether
+    the offer was taken.
 
     Raises:
         DialogError: no open question has that id (404), or the answer does not answer this

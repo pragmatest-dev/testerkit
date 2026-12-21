@@ -7,6 +7,7 @@ Storage: the canonical singleton runs daemon, isolated by a unique ``uut_part_nu
 from __future__ import annotations
 
 import asyncio
+import json
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -19,7 +20,7 @@ from fastmcp import Client
 from fastmcp.exceptions import ToolError
 
 from testerkit.analysis.measurements_query import MeasurementsQuery
-from testerkit.api.app import create_api_router, register_problem_handlers
+from testerkit.api.app import create_api_router, create_app, register_problem_handlers
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.read_models import (
     InputSetCell,
@@ -76,6 +77,28 @@ def phased() -> str:
             part=name,
             started=_DAY1,
             phase=phase,
+            output_dir=runs_dir,
+        )
+        notifier = RunStore()
+        try:
+            notifier.notify_new_run(path)
+        finally:
+            notifier.close()
+    return name
+
+
+@pytest.fixture(scope="session")
+def sequenced() -> str:
+    """One part, the same measurement in sequence A, sequence B and no sequence."""
+    name = f"PN-ENDPOINTS-SEQ-{uuid4().hex[:8]}"
+    for sequence_id in ("seq-a", "seq-b", None):
+        runs_dir = resolve_data_dir() / "runs" / "test-input-set-endpoints"
+        path, _ = _synthetic_run(
+            Path("."),
+            [_Meas(value=3.0, vector_index=0, inputs={"vin": 5.0})],
+            part=name,
+            started=_DAY1,
+            sequence_id=sequence_id,
             output_dir=runs_dir,
         )
         notifier = RunStore()
@@ -354,12 +377,12 @@ def test_input_sets_route_returns_the_catalog_rows(client: TestClient, endpoint_
     assert any('"vin"' in r.input_set for r in got)
     with MeasurementsQuery() as q:
         expected = q.input_sets(MeasurementIdentity.model_validate(_IDENTITY))
-    assert sorted(got, key=lambda r: r.input_set_code) == sorted(
-        expected, key=lambda r: r.input_set_code
-    )
+    # Another test can add an input set to the shared store between two reads: compare this
+    # part's own.
+    mine = lambda rows: {r.input_set_code: r for r in rows if r.input_set_code in codes}  # noqa: E731
+    assert mine(got) == mine(expected)
     mcp = _call_registered_tool("testerkit_input_sets", _IDENTITY)
-    by_code = lambda body: sorted(body["data"], key=lambda r: r["input_set_code"])  # noqa: E731
-    assert by_code(mcp) == by_code(resp.json())
+    assert mine(InputSetsCatalogRow.model_validate(r) for r in mcp["data"]) == mine(got)
 
 
 def test_input_sets_route_rejects_an_unknown_field(client: TestClient) -> None:
@@ -392,10 +415,20 @@ def test_measurement_identities_route_narrows_by_part_and_station(
     assert mcp == resp.json()
 
 
+def _codes(client: TestClient, part: str) -> list[str]:
+    cells = client.post("/api/metrics/input-set-cells", json=_cells_body(part)).json()["data"]
+    return sorted({c["input_set_code"] for c in cells})
+
+
+def _days_body(client: TestClient, part: str, **kw: object) -> dict:
+    return {**_cells_body(part), "input_set_codes": _codes(client, part), **kw}
+
+
 def test_input_set_days_are_the_cells_before_the_day_fold(
     client: TestClient, endpoint_part: str
 ) -> None:
-    resp = client.post("/api/metrics/input-set-days", json=_cells_body(endpoint_part))
+    body = _days_body(client, endpoint_part)
+    resp = client.post("/api/metrics/input-set-days", json=body)
     assert resp.status_code == 200
     got = [MeasurementDaySummaryRow.model_validate(r) for r in resp.json()["data"]]
     assert len(got) == 6  # three input sets on two days (final attempts)
@@ -412,26 +445,268 @@ def test_input_set_days_are_the_cells_before_the_day_fold(
         assert sum(r.n for r in days) == cell["n"]
         assert sum(r.row_count for r in days) == cell["row_count"]
     with MeasurementsQuery() as q:
-        expected = q.input_set_days(InputSetCellsRequest.model_validate(_cells_body(endpoint_part)))
+        expected = q.input_set_days(InputSetCellsRequest.model_validate(body))
     assert got == expected
-    mcp = _call_registered_tool("testerkit_input_set_days", _cells_body(endpoint_part))
+    mcp = _call_registered_tool("testerkit_input_set_days", body)
     assert mcp == resp.json()
 
 
 def test_input_set_days_take_the_cells_filters(client: TestClient, endpoint_part: str) -> None:
-    body = {**_cells_body(endpoint_part), "until": "2026-09-26"}
+    body = _days_body(client, endpoint_part, until="2026-09-26")
     days = client.post("/api/metrics/input-set-days", json=body).json()["data"]
     assert {r["day"] for r in days} == {"2026-09-26"}
-    retried = {**_cells_body(endpoint_part), "include_retried": True}
+    retried = _days_body(client, endpoint_part, include_retried=True)
     more = client.post("/api/metrics/input-set-days", json=retried).json()["data"]
     assert {r["attempt"] for r in more} == {"final", "retried"}
     wrong = client.post(
-        "/api/metrics/input-set-days", json={**_cells_body(endpoint_part), "test_phase": ["x"]}
+        "/api/metrics/input-set-days", json=_days_body(client, endpoint_part, test_phase=["x"])
     )
     assert wrong.json()["data"] == []
+
+
+def test_input_set_days_narrow_to_the_named_input_sets(
+    client: TestClient, endpoint_part: str
+) -> None:
+    code = _codes(client, endpoint_part)[0]
+    body = {**_cells_body(endpoint_part), "input_set_codes": [code]}
+    days = client.post("/api/metrics/input-set-days", json=body).json()["data"]
+    assert {r["input_set_code"] for r in days} == {code}
+
+
+def test_input_set_days_require_one_to_trend_limit_codes(
+    client: TestClient, endpoint_part: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for body in (
+        _cells_body(endpoint_part),
+        {**_cells_body(endpoint_part), "input_set_codes": []},
+        {**_cells_body(endpoint_part), "input_set_codes": None},
+    ):
+        resp = client.post("/api/metrics/input-set-days", json=body)
+        assert resp.status_code == 422, body
+        assert "input_set_codes" in resp.text
+    codes = _codes(client, endpoint_part)
+    assert len(codes) == 3
+    monkeypatch.setenv("TESTERKIT_MEASUREMENTS_TREND_LIMIT", "2")
+    over = client.post(
+        "/api/metrics/input-set-days", json={**_cells_body(endpoint_part), "input_set_codes": codes}
+    )
+    assert over.status_code == 422 and "input_set_codes" in over.text
+    ok = client.post(
+        "/api/metrics/input-set-days",
+        json={**_cells_body(endpoint_part), "input_set_codes": codes[:2]},
+    )
+    assert ok.status_code == 200
+
+
+def test_the_query_api_stays_general_for_days(endpoint_part: str) -> None:
+    with MeasurementsQuery() as q:
+        assert q.input_set_days(InputSetCellsRequest.model_validate(_cells_body(endpoint_part)))
+
+
+def test_cells_route_refuses_past_the_cell_limit_never_partial(
+    client: TestClient, endpoint_part: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TESTERKIT_MEASUREMENTS_CELL_LIMIT", "3")
+    ok = client.post("/api/metrics/input-set-cells", json=_cells_body(endpoint_part))
+    assert ok.status_code == 200 and len(ok.json()["data"]) == 3
+    monkeypatch.setenv("TESTERKIT_MEASUREMENTS_CELL_LIMIT", "2")
+    resp = client.post("/api/metrics/input-set-cells", json=_cells_body(endpoint_part))
+    assert resp.status_code == 422
+    assert "data" not in resp.json()
+    assert "more than 2 rows" in resp.json()["detail"]
+    assert resp.json()["errors"][0]["pointer"] == "#"
+    with MeasurementsQuery() as q:  # the in-process API stays general
+        request = InputSetCellsRequest.model_validate(_cells_body(endpoint_part))
+        assert len(q.input_set_cells(request)) == 3
+
+
+def test_cells_batch_aligns_with_requests_and_each_is_the_single_response(
+    client: TestClient, endpoint_part: str, phased: str
+) -> None:
+    code = _codes(client, endpoint_part)[0]
+    requests = [
+        _cells_body(endpoint_part),
+        {**_cells_body(endpoint_part), "input_set_codes": [code]},
+        _cells_body(phased),
+    ]
+    resp = client.post("/api/metrics/input-set-cells/batch", json={"requests": requests})
+    assert resp.status_code == 200
+
+    def ordered(answer: dict) -> list[dict]:
+        return sorted(answer["data"], key=lambda c: json.dumps(c, sort_keys=True))
+
+    singles = [client.post("/api/metrics/input-set-cells", json=r).json() for r in requests]
+    assert len(resp.json()["data"]) == 3
+    for got, single in zip(resp.json()["data"], singles, strict=True):
+        assert set(got) == {"data"}
+        assert ordered(got) == ordered(single)
+    empty = client.post("/api/metrics/input-set-cells/batch", json={"requests": []})
+    assert empty.status_code == 200 and empty.json() == {"data": []}
+
+
+def test_cells_batch_applies_the_cell_limit_per_request(
+    client: TestClient, endpoint_part: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    code = _codes(client, endpoint_part)[0]
+    monkeypatch.setenv("TESTERKIT_MEASUREMENTS_CELL_LIMIT", "2")
+    narrow = {**_cells_body(endpoint_part), "input_set_codes": [code]}
+    ok = client.post("/api/metrics/input-set-cells/batch", json={"requests": [narrow, narrow]})
+    assert ok.status_code == 200 and len(ok.json()["data"]) == 2
+    over = client.post(
+        "/api/metrics/input-set-cells/batch",
+        json={"requests": [narrow, _cells_body(endpoint_part)]},
+    )
+    assert over.status_code == 422
+    assert "data" not in over.json()
+
+
+def test_days_route_refuses_past_the_cell_limit_never_partial(
+    client: TestClient, endpoint_part: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    body = _days_body(client, endpoint_part)  # 6 day rows
+    monkeypatch.setenv("TESTERKIT_MEASUREMENTS_CELL_LIMIT", "6")
+    assert client.post("/api/metrics/input-set-days", json=body).status_code == 200
+    monkeypatch.setenv("TESTERKIT_MEASUREMENTS_CELL_LIMIT", "5")
+    resp = client.post("/api/metrics/input-set-days", json=body)
+    assert resp.status_code == 422
+    assert "data" not in resp.json()
+    assert "5" in resp.json()["detail"] and "narrow" in resp.json()["detail"].lower()
+
+
+def test_cells_batch_refuses_past_the_batch_limit_before_any_query(
+    client: TestClient, endpoint_part: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TESTERKIT_MEASUREMENTS_BATCH_LIMIT", "2")
+    one = _cells_body(endpoint_part)
+    ok = client.post("/api/metrics/input-set-cells/batch", json={"requests": [one, one]})
+    assert ok.status_code == 200
+    over = client.post("/api/metrics/input-set-cells/batch", json={"requests": [one, one, one]})
+    assert over.status_code == 422
+    assert over.json()["errors"][0]["pointer"] == "#/requests"
+    assert "2" in over.json()["detail"] and "3" in over.json()["detail"]
+
+
+def test_cells_batch_rejects_an_unknown_field(client: TestClient, endpoint_part: str) -> None:
+    resp = client.post(
+        "/api/metrics/input-set-cells/batch",
+        json={"requests": [_cells_body(endpoint_part)], "bogus": 1},
+    )
+    assert resp.status_code == 422
+
+
+def test_values_route_rejects_input_set_codes(client: TestClient, endpoint_part: str) -> None:
+    code = _codes(client, endpoint_part)[0]
+    body = {**_cells_body(endpoint_part), "input_set_code": code, "input_set_codes": [code]}
+    resp = client.post("/api/metrics/input-set-values", json=body)
+    assert resp.status_code == 422
 
 
 def test_every_mcp_tool_error_is_marked() -> None:
     """A problem object leaves a registered tool as a tool error, not a plain result."""
     with pytest.raises(ToolError, match="Unknown action 'bogus'"):
         _call_registered_tool("testerkit_runs", {"action": "bogus"})
+
+
+def test_sequence_id_reaches_both_surfaces(client: TestClient, sequenced: str) -> None:
+    every = client.post("/api/metrics/input-set-cells", json=_cells_body(sequenced)).json()["data"]
+    assert sorted(c["sequence_id"] or "" for c in every) == ["", "seq-a", "seq-b"]
+    body = {**_cells_body(sequenced), "sequence_id": "seq-a"}
+    http = client.post("/api/metrics/input-set-cells", json=body).json()["data"]
+    assert [c["sequence_id"] for c in http] == ["seq-a"]
+    assert _call_registered_tool("testerkit_input_set_cells", body)["data"] == http
+    days_body = {**body, "input_set_codes": [http[0]["input_set_code"]]}
+    http_days = client.post("/api/metrics/input-set-days", json=days_body).json()["data"]
+    assert [d["sequence_id"] for d in http_days] == ["seq-a"]
+    assert _call_registered_tool("testerkit_input_set_days", days_body)["data"] == http_days
+    values = {**body, "input_set_code": http[0]["input_set_code"]}
+    http_values = client.post("/api/metrics/input-set-values", json=values).json()["data"]
+    assert {r["sequence_id"] for r in http_values} == {"seq-a"}
+    assert _call_registered_tool("testerkit_input_set_values", values)["data"] == http_values
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "TESTERKIT_MEASUREMENTS_CELL_LIMIT",
+        "TESTERKIT_MEASUREMENTS_TREND_LIMIT",
+        "TESTERKIT_MEASUREMENTS_BATCH_LIMIT",
+    ],
+)
+def test_a_bad_limit_setting_stops_the_app_at_startup(
+    monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    monkeypatch.setenv(name, "lots")
+
+    with pytest.raises(ValueError, match=name):
+        create_app()
+
+
+# -- MCP chart tools match their HTTP routes (limits, input_set_codes, refusals) --------------
+
+
+def _call_tool_raw(name: str, arguments: dict):
+    """The registered tool's whole result (isError included), not just its data."""
+
+    async def call():
+        async with Client(create_mcp_server()) as mcp_client:
+            return await mcp_client.call_tool(name, arguments, raise_on_error=False)
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        return pool.submit(asyncio.run, call()).result()
+
+
+def test_mcp_tools_take_every_cells_request_field() -> None:
+    async def schemas() -> dict[str, set[str]]:
+        async with Client(create_mcp_server()) as mcp_client:
+            tools = {t.name: t for t in await mcp_client.list_tools()}
+            return {
+                name: set(tools[name].inputSchema["properties"])
+                for name in ("testerkit_input_set_cells", "testerkit_input_set_days")
+            }
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        got = pool.submit(asyncio.run, schemas()).result()
+    fields = set(InputSetCellsRequest.model_fields)
+    assert fields  # the parity check is not vacuous
+    for name, params in got.items():
+        assert fields <= params, f"{name} lacks {sorted(fields - params)}"
+
+
+def test_mcp_cells_tool_narrows_by_input_set_codes(client: TestClient, endpoint_part: str) -> None:
+    code = _codes(client, endpoint_part)[0]
+    body = {**_cells_body(endpoint_part), "input_set_codes": [code]}
+    http = client.post("/api/metrics/input-set-cells", json=body).json()
+    assert [c["input_set_code"] for c in http["data"]] == [code]
+    assert _call_registered_tool("testerkit_input_set_cells", body) == http
+
+
+def test_mcp_cells_tool_refuses_past_the_cell_limit_as_a_tool_error(
+    client: TestClient, endpoint_part: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TESTERKIT_MEASUREMENTS_CELL_LIMIT", "2")
+    result = _call_tool_raw("testerkit_input_set_cells", _cells_body(endpoint_part))
+    assert result.is_error
+    http = client.post("/api/metrics/input-set-cells", json=_cells_body(endpoint_part))
+    assert result.structured_content == http.json()
+    detail = http.json()["detail"]
+    assert "input_set_codes" in detail and "part" in detail and "window" in detail
+
+
+def test_mcp_days_tool_enforces_trend_codes_and_day_rows(
+    client: TestClient, endpoint_part: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    none = _call_tool_raw("testerkit_input_set_days", _cells_body(endpoint_part))
+    assert none.is_error and none.structured_content is not None
+    assert "input_set_codes" in none.structured_content["detail"]
+    body = _days_body(client, endpoint_part)
+    monkeypatch.setenv("TESTERKIT_MEASUREMENTS_TREND_LIMIT", "2")
+    too_many = _call_tool_raw("testerkit_input_set_days", body)
+    assert too_many.is_error
+    assert (
+        too_many.structured_content == client.post("/api/metrics/input-set-days", json=body).json()
+    )
+    monkeypatch.delenv("TESTERKIT_MEASUREMENTS_TREND_LIMIT")
+    monkeypatch.setenv("TESTERKIT_MEASUREMENTS_CELL_LIMIT", "5")
+    rows = _call_tool_raw("testerkit_input_set_days", body)
+    assert rows.is_error
+    assert rows.structured_content == client.post("/api/metrics/input-set-days", json=body).json()

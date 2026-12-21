@@ -2,13 +2,19 @@
 
 from __future__ import annotations
 
-from types import SimpleNamespace
+import sys
+from types import ModuleType, SimpleNamespace
 from typing import Any
 
 import pytest
 
 from testerkit.pytest_plugin.hooks import pytest_load_initial_conftests
-from testerkit.pytest_plugin.pytest_internals import fixture_is_defined, wider_requesters
+from testerkit.pytest_plugin.pytest_internals import (
+    fixture_is_defined,
+    long_lived_fixtures_taking,
+    merge_suspended_finalizers,
+    wider_requesters,
+)
 
 pytest_plugins = ["pytester"]
 
@@ -59,6 +65,53 @@ def test_wider_requesters_lists_the_fixtures_that_outlive_a_test(
     item = pytester.getitem("def test_x(helper, rig): pass", "test_x")
     assert isinstance(item, pytest.Function)
     assert wider_requesters(item, "who") == ["rig"]
+
+
+def test_long_lived_fixtures_taking_follows_other_fixtures(pytester: pytest.Pytester) -> None:
+    pytester.makeini(INI)
+    pytester.makeconftest(
+        """
+import pytest
+
+@pytest.fixture(scope="session")
+def role():
+    return 1
+
+@pytest.fixture(scope="module")
+def middle(role):
+    return role
+
+@pytest.fixture(scope="class")
+def top(middle):
+    return middle
+
+@pytest.fixture
+def per_test(role):
+    return role
+"""
+    )
+    item = pytester.getitem("def test_x(top, per_test): pass", "test_x")
+    found = long_lived_fixtures_taking(item, {"role"}, ("class", "module", "session"))
+    assert sorted(found) == [
+        ("middle", "module", frozenset({"role"})),
+        ("top", "class", frozenset({"role"})),
+    ]
+
+
+def test_merge_suspended_finalizers_adds_what_the_attempt_registered(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def own() -> None: ...
+    def fixture() -> None: ...
+
+    old = [own]
+    new = [own, fixture]
+    plugin = ModuleType("pytest_rerunfailures")
+    plugin.suspended_finalizers = {"node": (old, None)}  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "pytest_rerunfailures", plugin)
+    session = SimpleNamespace(_setupstate=SimpleNamespace(stack={"node": (new, None)}))
+    merge_suspended_finalizers(session)  # type: ignore[arg-type]
+    assert old == [own, fixture]
 
 
 def test_without_the_fixture_lookup_the_early_checks_pass_everything() -> None:

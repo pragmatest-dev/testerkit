@@ -10,6 +10,8 @@ import textwrap
 
 import pytest
 
+from tests.test_execution.inner_run import run_pytest
+
 pytest_plugins = ["pytester"]
 
 _INI = textwrap.dedent(
@@ -46,7 +48,7 @@ def _project(pytester: pytest.Pytester, test_src: str, sequence: str, conftest: 
 
 
 def _run(pytester: pytest.Pytester) -> pytest.RunResult:
-    return pytester.runpytest_subprocess("--sequence", "seq", "-v")
+    return run_pytest(pytester, "--sequence", "seq", "-v")
 
 
 def test_a_step_with_no_sweeps_uses_the_tests_own_sweeps_marker(
@@ -349,3 +351,30 @@ def test_a_merge_error_names_the_step(pytester: pytest.Pytester) -> None:
     assert result.ret != 0
     assert "steps.rail.limits" in out
     assert "removes an entry but the base has no 'nope'" in out
+
+
+def test_a_sequence_retry_beats_the_flaky_mark_in_code(pytester: pytest.Pytester) -> None:
+    """Files beat code (Y131): ``retry:`` decides, however the code marks the test."""
+    _project(
+        pytester,
+        """
+        import pytest
+
+        @pytest.mark.flaky(reruns=3)
+        def test_never_again():
+            assert False
+
+        @pytest.mark.flaky(reruns=0)
+        def test_again():
+            assert False
+        """,
+        """
+        steps:
+          - {name: never_again, test: "test_seq.py::test_never_again", retry: {max_retries: 0}}
+          - {name: again, test: "test_seq.py::test_again", retry: {max_retries: 2}}
+        """,
+    )
+    result = _run(pytester)
+    assert result.parseoutcomes() == {"failed": 2, "rerun": 2}
+    result.stdout.fnmatch_lines(["*::again RERUN*"])
+    result.stdout.no_fnmatch_line("*::never_again RERUN*")

@@ -144,6 +144,16 @@ Mock instruments are decided by, in order: `--mock-instruments` /
 `mock_instruments`, `testerkit.yaml`, then off. Auto-confirm is decided by
 `--auto-confirm`, `TESTERKIT_AUTO_CONFIRM`, then the profile's `auto_confirm`.
 
+A run an AI agent starts through the MCP `testerkit_run` tool (or an HTTP call declaring
+`started_by: "agent"`) with real instruments is refused if auto-confirm is on from any source: `--auto-confirm` (the request's `auto_confirm`, or in pytest's `addopts` / `PYTEST_ADDOPTS`),
+`TESTERKIT_AUTO_CONFIRM`, or the profile's `auto_confirm` (the profile named by the request, `addopts`, `TESTERKIT_TEST_PROFILE` or `default_profile`). Mock instruments lift the refusal.
+Launches a person starts are unchanged. An agent that runs the command line from its own
+shell is not covered; the AI host's permission rules govern that.
+
+## Run a profile that is not saved
+
+`POST /api/runs` and the MCP `testerkit_run` tool take an `inline_profile`: the body of a profile file, validated against the profile schema, used for that one run in place of a named profile. It cannot be combined with `test_profile` or `no_test_profile`, and it replaces the project's `default_profile`. Nothing is written to `profiles/`; the run records the body as an `inline` section of its config manifest and runs as `profile_id` `inline`. Its `auto_confirm` and `mock_instruments` are read exactly as a named profile's. Use it to run a profile an agent just wrote; save it with the `testerkit` tool (`action="save"`) to keep it. See [MCP integration](../overview/mcp-integration.md#testerkit_run). `marks:` on a profile step is refused with a 422: marks are not accepted in inline bodies for now, so use a profile file. A `callable:` limit may name a function (`my_limits.vout`); Python text in it is refused with a 422, because a launch can name code that is already on the machine but cannot contain code. A step's `mocks:` is allowed, and the run is stamped `development` when a production-class phase was requested (reason `inline mocks` in the manifest's phase reasons).
+
 ## Inspect a profile
 
 ```bash

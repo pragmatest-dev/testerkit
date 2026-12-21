@@ -81,7 +81,7 @@ See the [Python client reference](../../reference/runtime/client.md) for the ful
 TesterKit exposes its platform services via MCP (Model Context Protocol). Five of the tools read a measurement by its test conditions, using two terms:
 
 - An **input set** is the test conditions a measurement ran at: the input values (such as `vin=5 V, load=1 A`) of the [vector](../../how-to/execution/vector-expansion.md) (one swept combination of inputs) or step that recorded it. A step with no sweep of its own and no configured inputs, outside any outer sweep, records an empty input set.
-- A **cell** is an input set split further by part, station, test phase, outcome, attempt (the final attempt or a retried one) and limit set (the low and high limits and their comparator).
+- A **cell** is an input set split further by part, station, test phase, sequence, outcome, attempt (the final attempt or a retried one) and limit set (the low and high limits and their comparator).
 
 ```mermaid
 flowchart TB

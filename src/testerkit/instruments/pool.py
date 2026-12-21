@@ -10,6 +10,8 @@ from __future__ import annotations
 import functools
 import os
 import time
+from collections.abc import Iterable
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
@@ -38,16 +40,22 @@ from testerkit.instruments.lifecycle import (
 )
 from testerkit.instruments.loader import apply_asset_calibration
 from testerkit.instruments.locks import (
+    ReservationError,
+    ResourceInUse,
     ResourceMeta,
     acquire_resource,
+    disown,
     release_resource,
 )
 from testerkit.instruments.observer import DriverObserver, InstrumentEventBuilder
 from testerkit.instruments.observers import detect_driver_library, get_observer_class
 from testerkit.instruments.server import RemoteInstrumentProxy, connect_to_server
 from testerkit.instruments.switch import (
+    RouteConflictError,
     SwitchGuard,
+    TurnSwitchGuard,
     drop_key,
+    take_channels,
     take_whole_switch,
     whole_switch_key,
 )
@@ -69,6 +77,26 @@ SHARED_ROLES_ENV = "_TESTERKIT_SHARED_ROLES"
 SHARED_IDENTITY_ENV = "_TESTERKIT_SHARED_IDENTITY"
 
 
+@dataclass
+class Held:
+    """What one :meth:`InstrumentPool.reserve_all` took, in the order it took it.
+
+    Each entry is ``(role, channels)``: a role reserved as an instrument (or a whole switch)
+    has no channels, a switch's channels come with its role. :meth:`InstrumentPool.release_all`
+    gives them back in the reverse order.
+    """
+
+    taken: list[tuple[str, tuple[str, ...]]] = field(default_factory=list)
+
+    @property
+    def roles(self) -> list[str]:
+        """The roles reserved as instruments or whole switches, in the order taken."""
+        return [role for role, channels in self.taken if not channels]
+
+    def __bool__(self) -> bool:
+        return bool(self.taken)
+
+
 class InstrumentPool:
     """Manages instrument lifecycle: lock, connect, verify, wrap, disconnect.
 
@@ -83,8 +111,16 @@ class InstrumentPool:
         mock_all: bool = False,
         station_definition: str = "",
         run_id: UUID | None = None,
+        defer_reservation_events: bool = False,
     ) -> None:
         self._session_id = session_id or UUID(int=0)
+        # A test reserves before its setup, which for the first test is before the run opens:
+        # its reservation events wait here for the run id (the pytest plugin's pool).
+        self._defer_reservation_events = defer_reservation_events
+        self._deferred_events: list[InstrumentReserved | InstrumentReleased] = []
+        # While a take that needs several things tries them, its events wait here: they go out
+        # only when everything was taken, so a try that gives back leaves no trace.
+        self._captured: list[InstrumentReserved | InstrumentReleased] | None = None
         self._event_log = event_log
         self._channel_store = channel_store
         self._mock_all = mock_all
@@ -94,9 +130,25 @@ class InstrumentPool:
         self._records: dict[str, InstrumentRecord] = {}
         self._locks: dict[str, BaseFileLock] = {}
         self._remote_proxies: dict[str, Any] = {}
+        # Mocked roles that take turns through the server: they keep their own stand-in, and
+        # the server only grants the turns (so they are in ``_remote_proxies`` for reserving,
+        # but never reached through it).
+        self._turn_roles: set[str] = set()
         self._reservation_counts: dict[str, int] = {}
+        # Each role's own share of its file lock's refcount: two roles on one resource share
+        # one lock, and neither may release the other's share.
+        self._lock_counts: dict[str, int] = {}
         self._switch_roles: dict[str, str] = {}  # guarded switch role → resource name
         self._whole_switch_locks: dict[str, tuple[BaseFileLock, int]] = {}
+        # Channels reserved on a local switch: (resource, channel) → the keys taken, one per hold.
+        self._channel_holds: dict[tuple[str, str], list[tuple[str, BaseFileLock]]] = {}
+        # Channels this pool reserved by (resource, channel), served or not: how often.
+        self._channel_counts: dict[tuple[str, str], int] = {}
+
+    @property
+    def session_id(self) -> UUID:
+        """The session this pool's reservations belong to."""
+        return self._session_id
 
     @property
     def active(self) -> dict[str, Any]:
@@ -112,14 +164,35 @@ class InstrumentPool:
         return dict(self._switch_roles)
 
     def bind_run(self, run_id: UUID) -> None:
-        """Events from here on carry the run id; connects before the run carried none."""
+        """Events from here on carry the run id; connects before the run carried none.
+
+        Reservation events held back until now go out with it.
+        """
         self._run_id = run_id
+        held, self._deferred_events = self._deferred_events, []
+        for event in held:
+            self._emit_reservation(event.model_copy(update={"run_id": run_id}))
+
+    def _emit_reservation(self, event: InstrumentReserved | InstrumentReleased) -> None:
+        """Emit a reservation event, or hold it back until the run opens when the pool defers."""
+        if self._event_log is None:
+            return
+        if self._captured is not None:
+            self._captured.append(event)
+            return
+        if self._defer_reservation_events and self._run_id is None:
+            self._deferred_events.append(event)
+            return
+        self._event_log.emit(event)
 
     def remote_proxy(self, role: str) -> Any | None:
         """The raw instrument-server proxy of a served *role*, or ``None``.
 
         Raw, so a call through it is not recorded as a driver command by the observer wrapper.
+        A mocked role that only takes turns has none: its calls go to its own stand-in.
         """
+        if role in self._turn_roles:
+            return None
         return self._remote_proxies.get(role)
 
     def connect(
@@ -143,10 +216,9 @@ class InstrumentPool:
         if role in self._active:
             return self._active[role]
 
-        if role in served_roles():
-            return self._acquire_remote(role, record, os.environ[SERVER_ENV])
-
         use_mock = self._mock_all or record.mocked
+        if role in served_roles() and not use_mock:
+            return self._acquire_remote(role, record, os.environ[SERVER_ENV])
         record.mocked = use_mock
         mock_config = (inst_config.mock_config if inst_config else None) or {}
 
@@ -195,10 +267,354 @@ class InstrumentPool:
             )
             self._switch_roles[role] = record.resource_name
 
+        if use_mock and role in served_roles():
+            inst = self._take_turns_through_server(role, inst, inst_config)
+
         self._active[role] = inst
         self._records[role] = record
         self._emit_connected(role, record)
         return inst
+
+    def _take_turns_through_server(
+        self, role: str, stand_in: Any, inst_config: StationInstrumentConfig | None
+    ) -> Any:
+        """Reserve a mocked, shared role through the server like a real one, and keep using this
+        site's own stand-in.
+
+        The server holds the role's own reservation (`mock:<role>`, no lock file); a switch's
+        ``open_all`` is first asked of the server, which refuses it while another site owns a
+        channel, as for a real switch.
+        """
+        proxy = RemoteInstrumentProxy(connect_to_server(os.environ[SERVER_ENV]), role)
+        try:
+            proxy.connect(self._holder_meta(role))
+        except BaseException:
+            proxy.disconnect()
+            raise
+        self._remote_proxies[role] = proxy
+        self._turn_roles.add(role)
+        if _is_switch_role(inst_config):
+            return TurnSwitchGuard(stand_in, proxy)
+        return stand_in
+
+    def reservation_order_key(self, role: str) -> tuple[str, str]:
+        """The sort key that orders roles by the resource they reserve, then by name.
+
+        Every step acquires its roles in this order, so two steps that need the same pair of
+        resources never wait on each other.
+        """
+        record = self._records.get(role)
+        resource = record.resource_name if record is not None else None
+        return (resource or role, role)
+
+    def _resource_of(self, role: str) -> str:
+        record = self._records.get(role)
+        return (record.resource_name if record is not None else "") or role
+
+    def _is_channel_keyed(self, role: str) -> bool:
+        """True when a reservation of channels on *role* takes a key or asks the server."""
+        record = self._records.get(role)
+        if record is None:
+            return False
+        return role in self._remote_proxies or not (record.mocked or not record.resource_name)
+
+    def reserve_all(
+        self,
+        roles: Iterable[str],
+        switches: Iterable[str] = (),
+        channels: Iterable[tuple[str, str]] = (),
+        *,
+        step_index: int | None = None,
+        step_retry: int | None = None,
+    ) -> Held:
+        """Reserve everything a step takes before it starts: all together, waiting without limit.
+
+        *roles* are reserved as instruments, *switches* as whole switches, *channels*
+        (``(switch_role, channel)``) one switch's channels at a time. Channels of a switch taken
+        whole, or of a switch whose resource another role of this pool already names, are not
+        taken twice.
+
+        Re-taking something this pool holds never waits. Of what is left, the step takes either
+        all or none: when something is held by another, what was already taken is given back,
+        and the step waits for that one holding none of them (it keeps only what this pool held
+        before). The entries are tried instruments by resource, then switches by address, a whole
+        switch before the channels of the same switch, channels sorted.
+
+        On a failure what was already taken is released and the error propagates.
+        """
+        plan: list[tuple[tuple[Any, ...], str, tuple[str, ...]]] = []
+        for role in set(roles):
+            plan.append(((0, self._resource_of(role), 0, "", role), role, ()))
+        whole_resources = set()
+        for role in set(switches):
+            whole_resources.add(self._resource_of(role))
+            plan.append(((1, self._resource_of(role), 0, "", role), role, ()))
+        by_resource: dict[str, tuple[str, set[str]]] = {}
+        for switch_role, channel in sorted(set(channels)):
+            resource = self._resource_of(switch_role)
+            if resource in whole_resources or not self._is_channel_keyed(switch_role):
+                continue
+            by_resource.setdefault(resource, (switch_role, set()))[1].add(channel)
+        for resource, (switch_role, group) in by_resource.items():
+            plan.append(((1, resource, 1, "", switch_role), switch_role, tuple(sorted(group))))
+        entries = [(role, group) for _, role, group in sorted(plan, key=lambda entry: entry[0])]
+        held = Held()
+        try:
+            # What this pool holds already is taken again first: it never waits.
+            again = [entry for entry in entries if self._holds_entry(*entry)]
+            lacking = [entry for entry in entries if not self._holds_entry(*entry)]
+            for role, group in again:
+                self._take_entry(role, group, -1, step_index, step_retry)
+                held.taken.append((role, group))
+            if len(lacking) <= 1:
+                for role, group in lacking:
+                    self._take_entry(role, group, -1, step_index, step_retry)
+                    held.taken.append((role, group))
+            else:
+                self._take_together(lacking, held, step_index, step_retry)
+        except BaseException:
+            self.release_all(held, step_index=step_index, step_retry=step_retry)
+            raise
+        return held
+
+    def _holds_entry(self, role: str, group: tuple[str, ...]) -> bool:
+        """True when this pool holds *role* (or *group* of its channels) already."""
+        if group:
+            return all(
+                self._channel_counts.get((self._resource_of(role), channel), 0) > 0
+                for channel in group
+            )
+        if role in self._switch_roles:
+            return self._reservation_counts.get(role, 0) > 0
+        return self.holds_resource(role)
+
+    def _take_entry(
+        self,
+        role: str,
+        group: tuple[str, ...],
+        timeout: float,
+        step_index: int | None,
+        step_retry: int | None,
+    ) -> None:
+        if group:
+            self.reserve_channels(role, group, timeout)
+        else:
+            self.reserve(role, timeout, step_index=step_index, step_retry=step_retry)
+
+    def _take_together(
+        self,
+        entries: list[tuple[str, tuple[str, ...]]],
+        held: Held,
+        step_index: int | None,
+        step_retry: int | None,
+    ) -> None:
+        """Take every one of *entries* or wait holding none of them.
+
+        Each try takes them in order without waiting. When one is held by another, everything
+        taken is given back and this waits for that one alone. Once it is free it is kept,
+        not given back, while the others are tried again, so a step that waited for it is not
+        passed by a site that needs only that one. Reservation events go out once, when all
+        were taken, and the wait is charged to the entry that blocked last.
+        """
+        blocker: str | None = None
+        waited_since = 0.0
+        carry: tuple[str, tuple[str, ...]] | None = None
+        taken = Held()
+        try:
+            self._captured = []
+            while True:
+                if carry is not None:
+                    taken.taken.append(carry)
+                    carry = None
+                blocked: tuple[str, tuple[str, ...]] | None = None
+                for entry in entries:
+                    if entry in taken.taken:
+                        continue
+                    try:
+                        self._take_entry(*entry, 0, step_index, step_retry)
+                    except (ResourceInUse, RouteConflictError):
+                        blocked = entry
+                        break
+                    taken.taken.append(entry)
+                if blocked is None:
+                    events, self._captured = self._captured, None
+                    held.taken.extend(entry for entry in entries if entry in taken.taken)
+                    taken.taken.clear()
+                    waited_ms = (time.monotonic() - waited_since) * 1000.0 if blocker else 0.0
+                    for event in events:
+                        if isinstance(event, InstrumentReserved) and event.role == blocker:
+                            event = event.model_copy(update={"waited_ms": waited_ms})
+                        self._emit_reservation(event)
+                    return
+                self.release_all(taken, step_index=step_index, step_retry=step_retry)
+                self._captured = []
+                if blocker is None:
+                    waited_since = time.monotonic()
+                blocker = blocked[0]
+                self._take_entry(*blocked, -1, step_index, step_retry)
+                carry = blocked
+        finally:
+            self._captured = None
+            if carry is not None:
+                taken.taken.append(carry)
+            self.release_all(taken, step_index=step_index, step_retry=step_retry)
+
+    def release_all(
+        self, held: Held, *, step_index: int | None = None, step_retry: int | None = None
+    ) -> None:
+        """Give back what :meth:`reserve_all` took, last taken first, and empty *held*.
+
+        Each entry is released even when one before it raised; the first error propagates.
+        """
+        failure: BaseException | None = None
+        while held.taken:
+            role, group = held.taken.pop()
+            try:
+                if group:
+                    self.release_channels(role, group)
+                else:
+                    self.release_reservation(role, step_index=step_index, step_retry=step_retry)
+            except Exception as exc:
+                failure = failure or exc
+        if failure is not None:
+            raise failure
+
+    def reserve_channels(
+        self, switch_role: str, channels: Iterable[str], timeout: float = -1
+    ) -> None:
+        """Reserve *channels* of a switch for the holder's test; waits without limit by default.
+
+        A switch with no resource (mocked) has nothing to reserve. A served switch is asked of
+        its server, which holds the channels for this client.
+        """
+        wanted = sorted(set(channels))
+        record = self._records.get(switch_role)
+        if record is None or not wanted:
+            return
+        if switch_role in self._remote_proxies:
+            raw = self._remote_proxies.get(switch_role)
+            if raw is not None:
+                raw.reserve_channels(wanted, self._holder_meta(switch_role), timeout)
+                self._count_channels(switch_role, wanted, 1)
+            return
+        if record.mocked or not record.resource_name:
+            return
+        keys = take_channels(
+            record.resource_name,
+            switch_role,
+            wanted,
+            station_definition=self._station_definition,
+            session_id=self._session_id,
+            timeout=timeout,
+        )
+        for channel, taken in zip(wanted, keys, strict=True):
+            self._channel_holds.setdefault((record.resource_name, channel), []).append(taken)
+        self._count_channels(switch_role, wanted, 1)
+
+    def _count_channels(self, switch_role: str, channels: Iterable[str], step: int) -> None:
+        for channel in channels:
+            key = (self._resource_of(switch_role), channel)
+            count = self._channel_counts.get(key, 0) + step
+            if count > 0:
+                self._channel_counts[key] = count
+            else:
+                self._channel_counts.pop(key, None)
+
+    def holds_channel(self, switch_role: str, channel: str) -> bool:
+        """True when this pool has *channel* of *switch_role* reserved, or the switch has
+        nothing to reserve (mocked or without a resource)."""
+        return not self._is_channel_keyed(switch_role) or (
+            self._channel_counts.get((self._resource_of(switch_role), channel), 0) > 0
+        )
+
+    def holds_resource(self, role: str, resource: str | None = None) -> bool:
+        """True when this pool holds a reservation of *role* or of any role that names the
+        same resource. A role the pool has no record of yet is looked up by its *resource*."""
+        resource = resource or self._resource_of(role)
+        return any(
+            count > 0 and self._resource_of(other) == resource
+            for other, count in self._reservation_counts.items()
+        )
+
+    def release_channels(self, switch_role: str, channels: Iterable[str]) -> None:
+        """Give back one reservation of each of *channels* of a switch."""
+        wanted = sorted(set(channels))
+        record = self._records.get(switch_role)
+        if record is None:
+            return
+        if switch_role in self._remote_proxies:
+            raw = self._remote_proxies.get(switch_role)
+            if raw is not None:
+                self._count_channels(
+                    switch_role, wanted, -1
+                )  # first: an interrupted release is sent
+                raw.release_channels(wanted)
+            return
+        for channel in reversed(wanted):
+            holds = self._channel_holds.get((record.resource_name, channel))
+            if holds:
+                key, lock = holds.pop()
+                drop_key(key, lock)
+                if not holds:
+                    del self._channel_holds[(record.resource_name, channel)]
+        self._count_channels(switch_role, wanted, -1)
+
+    def own_locks(self, roles: Iterable[str]) -> dict[str, BaseFileLock]:
+        """The lock files this pool holds for *roles*, by key: addresses and whole switches."""
+        found: dict[str, BaseFileLock] = {}
+        for role in roles:
+            if role in self._locks:
+                found[self._resource_of(role)] = self._locks[role]
+            if role in self._whole_switch_locks:
+                found[whole_switch_key(self._switch_roles[role])] = self._whole_switch_locks[role][
+                    0
+                ]
+        return found
+
+    def lend_locks(self, roles: Iterable[str]) -> None:
+        """An instrument server holds these roles' lock files from now on: this pool no longer
+        does, and counts no reservation of them (it reserves through the server instead)."""
+        roles = list(roles)
+        for lock in self.own_locks(roles).values():
+            disown(lock)
+        for role in roles:
+            for table in (self._locks, self._lock_counts, self._whole_switch_locks):
+                table.pop(role, None)
+            self._reservation_counts.pop(role, None)
+
+    def connect_proxies(
+        self, roles: Iterable[str], address: tuple[str, int]
+    ) -> dict[str, RemoteInstrumentProxy]:
+        """This session's own connections to the server it starts, one per role; each tells the
+        server who this client is, as a site's does."""
+        proxies: dict[str, RemoteInstrumentProxy] = {}
+        try:
+            for role in roles:
+                proxies[role] = RemoteInstrumentProxy(address, role)
+                proxies[role].connect(self._holder_meta(role))
+        except BaseException:
+            for proxy in proxies.values():
+                proxy.disconnect()
+            raise
+        return proxies
+
+    def hand_over(self, proxies: dict[str, RemoteInstrumentProxy]) -> None:
+        """This process serves these roles now: it reserves them through the server like any
+        other client, and the server holds their lock files. The drivers stay connected here."""
+        self._remote_proxies.update(proxies)
+        self.lend_locks(proxies)
+        for role in proxies:
+            self._switch_roles.pop(role, None)
+
+    def _holder_meta(self, role: str) -> ResourceMeta:
+        return ResourceMeta(
+            pid=os.getpid(),
+            session_id=self._session_id,
+            station_definition=self._station_definition,
+            role=role,
+            acquired_at=datetime.now(UTC),
+            site=get_current_site_name() or "",
+        )
 
     def holds_reservation(self, role: str) -> bool:
         """True while this process holds a reservation of *role* (any number of counts).
@@ -239,7 +655,7 @@ class InstrumentPool:
             role,
             station_definition=self._station_definition,
             session_id=self._session_id,
-            timeout=timeout if timeout > 0 else 30.0,
+            timeout=timeout,
         )
         _, count = self._whole_switch_locks.get(role, (lock, 0))
         self._whole_switch_locks[role] = (lock, count + 1)
@@ -268,34 +684,44 @@ class InstrumentPool:
         the refcount without contending. Each call requires a matching
         ``release_reservation``.
 
-        For remote/shared roles the server owns arbitration; this is a no-op
-        at the client (server leases are Phase 2b). For mocked or resource-less
+        For remote/shared roles the server owns arbitration: the client asks the server
+        for the lease and waits there. For mocked or resource-less
         roles, no lock is taken but an event is still emitted.
 
         Raises:
             ResourceInUse: If the resource is held by a different process and
                 ``timeout`` expires (``0`` = fail immediately; ``-1`` = wait
                 forever for a live holder).
+            ReservationError: If the instrument server answers with an error or goes
+                away, or the lock library refuses the acquisition.
         """
-        if role in served_roles():
+        if role in self._remote_proxies:
             raw = self._remote_proxies.get(role)
             if raw is not None:
                 t0 = time.monotonic()
-                raw.reserve(
-                    timeout,
-                    holder=ResourceMeta(
-                        pid=os.getpid(),
-                        session_id=self._session_id,
-                        station_definition=self._station_definition,
-                        role=role,
-                        acquired_at=datetime.now(UTC),
-                        site=get_current_site_name() or "",
-                    ),
-                )
+                try:
+                    raw.reserve(
+                        timeout,
+                        holder=ResourceMeta(
+                            pid=os.getpid(),
+                            session_id=self._session_id,
+                            station_definition=self._station_definition,
+                            role=role,
+                            acquired_at=datetime.now(UTC),
+                            site=get_current_site_name() or "",
+                        ),
+                    )
+                except (RuntimeError, EOFError, ConnectionError) as exc:
+                    # The server answered with an error (a served switch's gate timeout)
+                    # or went away mid-wait.
+                    raise ReservationError(
+                        f"instrument server could not reserve role {role!r}: "
+                        f"{exc or type(exc).__name__}"
+                    ) from exc
                 waited_ms = (time.monotonic() - t0) * 1000.0
                 record = self._records.get(role)
                 if self._event_log is not None and record is not None:
-                    self._event_log.emit(
+                    self._emit_reservation(
                         InstrumentReserved(
                             session_id=self._session_id,
                             run_id=self._run_id,
@@ -314,7 +740,7 @@ class InstrumentPool:
 
         if record.mocked or not record.resource_name:
             if self._event_log is not None:
-                self._event_log.emit(
+                self._emit_reservation(
                     InstrumentReserved(
                         session_id=self._session_id,
                         run_id=self._run_id,
@@ -338,8 +764,9 @@ class InstrumentPool:
         lock = acquire_resource(record.resource_name, meta, timeout=timeout)
         waited_ms = (time.monotonic() - t0) * 1000.0
         self._locks[role] = lock
+        self._lock_counts[role] = self._lock_counts.get(role, 0) + 1
         if self._event_log is not None:
-            self._event_log.emit(
+            self._emit_reservation(
                 InstrumentReserved(
                     session_id=self._session_id,
                     run_id=self._run_id,
@@ -359,11 +786,11 @@ class InstrumentPool:
         step_retry: int | None = None,
     ) -> None:
         """Release one reservation of *role*, leaving the driver attached."""
+        if self._reservation_counts.get(role, 0) > 0:
+            self._reservation_counts[role] -= 1  # first: an interrupted release is still sent
         if role in self._whole_switch_locks:
             self._release_whole_switch(role)
         self._unlock_role(role, step_index=step_index, step_retry=step_retry)
-        if self._reservation_counts.get(role, 0) > 0:
-            self._reservation_counts[role] -= 1
 
     def _unlock_role(
         self,
@@ -377,13 +804,13 @@ class InstrumentPool:
         The underlying flock is freed only when all outstanding ``reserve``
         refcounts have been released. A no-op if no reservation is held.
         """
-        if role in served_roles():
+        if role in self._remote_proxies:
             raw = self._remote_proxies.get(role)
             if raw is not None:
                 raw.release_reservation()
                 record = self._records.get(role)
                 if self._event_log is not None and record is not None:
-                    self._event_log.emit(
+                    self._emit_reservation(
                         InstrumentReleased(
                             session_id=self._session_id,
                             run_id=self._run_id,
@@ -401,7 +828,7 @@ class InstrumentPool:
 
         if record.mocked or not record.resource_name:
             if self._event_log is not None:
-                self._event_log.emit(
+                self._emit_reservation(
                     InstrumentReleased(
                         session_id=self._session_id,
                         run_id=self._run_id,
@@ -414,11 +841,12 @@ class InstrumentPool:
             return
 
         lock = self._locks.get(role)
-        if lock is None:
+        if lock is None or self._lock_counts.get(role, 0) <= 0:
             return
         release_resource(record.resource_name, lock)
+        self._lock_counts[role] -= 1
         if self._event_log is not None:
-            self._event_log.emit(
+            self._emit_reservation(
                 InstrumentReleased(
                     session_id=self._session_id,
                     run_id=self._run_id,
@@ -428,8 +856,9 @@ class InstrumentPool:
                     step_retry=step_retry,
                 )
             )
-        if not lock.is_locked:
+        if self._lock_counts[role] == 0:
             del self._locks[role]
+            del self._lock_counts[role]
 
     def acquire(
         self,
@@ -470,7 +899,9 @@ class InstrumentPool:
         # A role connected before the sites started travels in the environment; a role the
         # server connects on its first ask answers with the check it made then.
         try:
-            identity = _served_identity(role) or proxy.connect()
+            # The connect also tells the server who this client is (see ConnectRequest).
+            asked = proxy.connect(self._holder_meta(role))
+            identity = _served_identity(role) or asked
             if identity is not None:
                 record.info = identity.actual.model_copy()
                 record.identity_reported = identity.reported
@@ -532,7 +963,10 @@ class InstrumentPool:
         """Emit InstrumentDisconnected → disconnect → drain all lock refcounts."""
         inst = self._active.pop(role, None)
         record = self._records.pop(role, None)
-        self._remote_proxies.pop(role, None)
+        proxy = self._remote_proxies.pop(role, None)
+        self._turn_roles.discard(role)
+        if proxy is not None:
+            proxy.disconnect()
 
         if inst is not None:
             if self._event_log and record:
@@ -548,15 +982,23 @@ class InstrumentPool:
             disconnect(inst, role)
 
         lock = self._locks.pop(role, None)
+        held = self._lock_counts.pop(role, 0)
         if lock is not None and record and record.resource_name:
-            while lock.is_locked:
+            for _ in range(held):
                 release_resource(record.resource_name, lock)
 
         whole = self._whole_switch_locks.pop(role, None)
         if whole is not None:
             drop_key(whole_switch_key(self._switch_roles[role]), whole[0])
+        if record is not None and record.resource_name:
+            for key in [k for k in self._channel_holds if k[0] == record.resource_name]:
+                for lock_key, lock in reversed(self._channel_holds.pop(key)):
+                    drop_key(lock_key, lock)
         self._switch_roles.pop(role, None)
         self._reservation_counts.pop(role, None)
+        if record is not None and record.resource_name:
+            for key in [k for k in self._channel_counts if k[0] == record.resource_name]:
+                del self._channel_counts[key]
 
     def disconnect_all(self) -> None:
         """Disconnect all instruments in reverse acquisition order."""

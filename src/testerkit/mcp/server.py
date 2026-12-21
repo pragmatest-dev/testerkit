@@ -65,14 +65,14 @@ from typing import Any, Literal, TypeVar
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
 from fastmcp.server.middleware import Middleware, MiddlewareContext
-from mcp.types import CallToolResult
+from mcp.types import CallToolResult, ToolAnnotations
 
 try:
     from fastmcp.tools.tool import ToolResult
 except ImportError:  # FastMCP 4 has it only here; FastMCP 2 has it only in the submodule
     from fastmcp.tools import ToolResult  # type: ignore[attr-defined, no-redef]
 
-from testerkit.api.models import DialogRespondRequest
+from testerkit.api.models import DialogRespondRequest, InlineSequence
 from testerkit.config_errors import ConfigError
 from testerkit.mcp.tools import (
     channels_tool,
@@ -99,6 +99,7 @@ from testerkit.mcp.tools import (
     testerkit_tool,
 )
 from testerkit.models.config_problem import is_problem, problem
+from testerkit.models.project import ProfileConfig
 from testerkit.schema_export import SCHEMA_MAP
 
 
@@ -242,7 +243,7 @@ Do NOT guess field names — if the schema doesn't have it, don't use it.
   run and returns `{{run_id, status}}`; poll `testerkit_run_status(run_id=...)`
 - `testerkit_dialogs(action="list"|"get"|"respond")` — The operator questions a running run
   waits on: relay each to the user and respond with their answer (`answered_by="agent"` only
-  for an answer you chose yourself, accepted in development or with mocks)
+  for an answer you chose yourself, accepted only with mock instruments)
 - `testerkit_project(action="lookup_enum", id="FRES")` — Resolve datasheet abbreviation
 - `testerkit_project(action="enum_reference")` — Full enum abbreviation table
 - `testerkit_open(type="part|station|run", id="...")` — Get UI URL
@@ -455,9 +456,14 @@ def create_mcp_server() -> FastMCP:
     # Tool 4: testerkit_run
     # -------------------------------------------------------------------------
 
-    @mcp.tool(name="testerkit_run")
+    @mcp.tool(
+        name="testerkit_run",
+        meta={"anthropic/requiresUserInteraction": True},
+        annotations=ToolAnnotations(destructiveHint=True, openWorldHint=False),
+    )
     async def run(
         project: str,
+        mock_instruments: bool | None = None,
         uut_part_number: str | None = None,
         uut_revision: str | None = None,
         uut_serial_number: str | None = None,
@@ -468,18 +474,27 @@ def create_mcp_server() -> FastMCP:
         fixture_definition: str | None = None,
         fixture_serial_number: str | None = None,
         site: str | None = None,
-        test_path: str | None = None,
+        test_path: str | list[str] | None = None,
+        keyword: str | None = None,
         sequence: str | None = None,
         no_sequence: bool = False,
         test_profile: str | None = None,
         no_test_profile: bool = False,
         test_phase: str | None = None,
         operator_id: str | None = None,
-        mock_instruments: bool | None = None,
         auto_confirm: bool = False,
         inputs: dict[str, str] | None = None,
+        inline_sequence: InlineSequence | None = None,
+        inline_profile: ProfileConfig | None = None,
     ) -> dict[str, Any] | ToolResult:
         """Start a run and return at once with `{run_id, status}`.
+
+        The user approves every call of this tool before it runs. The approval shows the
+        run's content, which is these arguments: `test_path` (what runs), `sequence` and
+        `test_profile` (the names of the sequence and profile that apply), `inline_sequence` and
+        `inline_profile` (a whole sequence or profile given in the call, shown to the user in full)
+        and `mock_instruments` (simulated or real hardware). Set them explicitly so the user sees
+        what will run.
 
         Poll `testerkit_run_status` for progress; read results with `testerkit_runs`.
         Arguments are the launch fields the HTTP `POST /api/runs` takes.
@@ -500,7 +515,9 @@ def create_mcp_server() -> FastMCP:
             fixture_definition: Fixture id (`--fixture`)
             fixture_serial_number: Fixture serial number (`--fixture-serial`)
             site: Site index or name (`--site`)
-            test_path: pytest target, a directory or node ids; none = no path
+            test_path: pytest target (a directory, file or node id) or a list of them;
+                none = no path
+            keyword: pytest `-k` expression, passed as one argument
             sequence: Sequence id from `sequences/<id>.yaml` (`--sequence`); none = the
                 project's `default_sequence`
             no_sequence: Run without a sequence (`--no-sequence`)
@@ -508,12 +525,22 @@ def create_mcp_server() -> FastMCP:
             no_test_profile: Run without a profile (`--no-test-profile`)
             test_phase: Test phase (`--test-phase`)
             operator_id: Operator (`--operator`)
-            mock_instruments: true or false passes `--mock-instruments` or
-                `--no-mock-instruments`; left out, the run decides as `pytest` does
-                (environment variable, profile, `testerkit.yaml`, else off)
-            auto_confirm: Answer operator prompts automatically (`--auto-confirm`)
+            mock_instruments: true passes `--mock-instruments` (simulated instruments);
+                false passes `--no-mock-instruments` (real hardware); left out sends
+                neither and the run decides as `pytest` does (the environment variable,
+                then the profile, then `testerkit.yaml`, else off)
+            auto_confirm: Answer operator prompts automatically (`--auto-confirm`); refused
+                on a run with real instruments (use `mock_instruments=true`)
             inputs: Values for the project's `required_inputs:`, name to value (each is the
                 value of that input's `--<name>` flag); a value given is not asked
+            inline_sequence: A sequence given in the call (the `sequences/<id>.yaml` schema,
+                without an id): its order, steps and `requires:`. Nothing is saved to the project;
+                the run records it. Cannot be combined with `sequence` or `no_sequence`, and
+                cannot have a call step. The project needs no station, part or fixture files
+            inline_profile: A profile given in the call (the `profiles/<name>.yaml` schema).
+                Nothing is saved; the run records it. Cannot be combined with `test_profile` or
+                `no_test_profile`. Its `auto_confirm` and `mock_instruments` count as a named
+                profile's do
 
         Returns:
             `{run_id, status}`.
@@ -530,6 +557,7 @@ def create_mcp_server() -> FastMCP:
             "fixture_serial_number": fixture_serial_number,
             "site": site,
             "test_path": test_path,
+            "keyword": keyword,
             "sequence": sequence,
             "no_sequence": no_sequence,
             "test_profile": test_profile,
@@ -539,6 +567,8 @@ def create_mcp_server() -> FastMCP:
             "mock_instruments": mock_instruments,
             "auto_confirm": auto_confirm,
             "inputs": inputs,
+            "inline_sequence": inline_sequence,
+            "inline_profile": inline_profile,
         }
         return _marked(await run_tool(project, fields))
 
@@ -546,7 +576,7 @@ def create_mcp_server() -> FastMCP:
     # Tool 4b: testerkit_run_status
     # -------------------------------------------------------------------------
 
-    @mcp.tool(name="testerkit_run_status")
+    @mcp.tool(name="testerkit_run_status", annotations=ToolAnnotations(readOnlyHint=True))
     def run_status(run_id: str, project: str | None = None) -> dict[str, Any] | ToolResult:
         """Status of any run in the project, however it was started (this server, `testerkit
         serve`, a terminal, CI), read from the event log: `status` (pending, running or ended,
@@ -601,8 +631,8 @@ def create_mcp_server() -> FastMCP:
 
         Who answers: ask the user and respond with their answer, leaving `answered_by` as
         `operator` (it is recorded as the operator's). Send `answered_by="agent"` only when
-        you chose the answer yourself; the run takes it only in the development phase or
-        with mock instruments (`agent_answers_allowed`); otherwise the offer is left
+        you chose the answer yourself; the run takes it only with mock instruments
+        (`agent_answers_allowed`); otherwise the offer is left
         unmatched and the question stays open for the user.
 
         Args:
@@ -854,15 +884,17 @@ def create_mcp_server() -> FastMCP:
         uut_part_number: str | None = None,
         station_hostname: str | None = None,
         test_phase: list[str] | None = None,
+        sequence_id: str | None = None,
+        input_set_codes: list[str] | None = None,
         include_retried: bool = False,
         project: str | None = None,
     ) -> dict[str, Any] | ToolResult:
         """Cells of one measurement over a window of station days (each station's local
         calendar date; ``since`` and ``until`` are those dates, passed through unconverted).
 
-        A cell is the measurements sharing one input set, scope (part, station, phase),
-        outcome, attempt and limit set; it carries its ``input_set_code`` and statistics
-        (n, mean, m2, min, max). No default phase filter. ``characteristic`` and
+        A cell is the measurements sharing one input set, scope (part, station, phase,
+        sequence), outcome, attempt and limit set; it carries its ``input_set_code`` and
+        statistics (n, mean, m2, min, max). No default phase filter. ``characteristic`` and
         ``uut_pin`` match exactly: leave them out to match measurements that have none.
 
         Args:
@@ -876,6 +908,9 @@ def create_mcp_server() -> FastMCP:
             station_hostname: Narrow to one station hostname.
             test_phase: Narrow to these test phases, a list (an empty list or none means
                 every phase).
+            sequence_id: Narrow to one sequence.
+            input_set_codes: Keep only these input sets (their ``input_set_code``, from
+                ``testerkit_input_sets``).
             include_retried: Also return retried (superseded) attempts.
             project: Project root path.
         """
@@ -890,6 +925,8 @@ def create_mcp_server() -> FastMCP:
                 uut_part_number=uut_part_number,
                 station_hostname=station_hostname,
                 test_phase=test_phase,
+                sequence_id=sequence_id,
+                input_set_codes=input_set_codes,
                 include_retried=include_retried,
                 project=project,
             )
@@ -906,14 +943,18 @@ def create_mcp_server() -> FastMCP:
         uut_part_number: str | None = None,
         station_hostname: str | None = None,
         test_phase: list[str] | None = None,
+        sequence_id: str | None = None,
+        input_set_codes: list[str] | None = None,
         include_retried: bool = False,
         project: str | None = None,
     ) -> dict[str, Any] | ToolResult:
         """The cells of ``testerkit_input_set_cells`` one station day at a time, oldest first.
 
         The same arguments and filters (no default phase filter); a cell's trend is its rows
-        across the days. ``characteristic`` and ``uut_pin`` match exactly: leave them out
-        to match measurements that have none.
+        across the days. ``input_set_codes`` is required: name one to ten input sets (the
+        trend limit). A window with more day rows than the cell limit is refused.
+        ``characteristic`` and ``uut_pin`` match exactly: leave them out to match
+        measurements that have none.
 
         Args:
             step_path: Step path of the measurement.
@@ -926,6 +967,9 @@ def create_mcp_server() -> FastMCP:
             station_hostname: Narrow to one station hostname.
             test_phase: Narrow to these test phases, a list (an empty list or none means
                 every phase).
+            sequence_id: Narrow to one sequence.
+            input_set_codes: Keep only these input sets (their ``input_set_code``, from
+                ``testerkit_input_sets``).
             include_retried: Also return retried (superseded) attempts.
             project: Project root path.
         """
@@ -940,6 +984,8 @@ def create_mcp_server() -> FastMCP:
                 uut_part_number=uut_part_number,
                 station_hostname=station_hostname,
                 test_phase=test_phase,
+                sequence_id=sequence_id,
+                input_set_codes=input_set_codes,
                 include_retried=include_retried,
                 project=project,
             )
@@ -1049,6 +1095,7 @@ def create_mcp_server() -> FastMCP:
         uut_part_number: str | None = None,
         station_hostname: str | None = None,
         test_phase: list[str] | None = None,
+        sequence_id: str | None = None,
         include_retried: bool = False,
         include: list[dict[str, str]] | None = None,
         outcome: str | None = None,
@@ -1080,6 +1127,7 @@ def create_mcp_server() -> FastMCP:
             station_hostname: Narrow to one station hostname.
             test_phase: Narrow to these test phases, a list (an empty list or none means
                 every phase).
+            sequence_id: Narrow to one sequence.
             include_retried: Also return retried (superseded) attempts.
             include: Input / output fields to read back per row, as ``{"role": "output" |
                 "input", "name": ...}`` objects; values land in each row's ``outputs`` /
@@ -1092,8 +1140,8 @@ def create_mcp_server() -> FastMCP:
             limit_comparator: The cell's limit comparator (see ``limit_low``).
             cell: One row of ``testerkit_input_set_cells`` exactly as returned. Replaces
                 ``uut_part_number``, ``station_hostname``, ``test_phase``,
-                ``include_retried``, ``outcome`` and the limit fields, which must then be
-                left out; its identity fields must equal this call's ``step_path``,
+                ``sequence_id``, ``include_retried``, ``outcome`` and the limit fields, which must
+                then be left out; its identity fields must equal this call's ``step_path``,
                 ``measurement_name``, ``characteristic``, ``uut_pin`` and
                 ``input_set_code``.
             project: Project root path.
@@ -1111,6 +1159,7 @@ def create_mcp_server() -> FastMCP:
                 uut_part_number=uut_part_number,
                 station_hostname=station_hostname,
                 test_phase=test_phase,
+                sequence_id=sequence_id,
                 include_retried=include_retried,
                 include=include,
                 outcome=outcome,

@@ -6,17 +6,17 @@ vector rows keep the variant (their own ``step_target``, when present, is not as
 
 from __future__ import annotations
 
-import os
-import subprocess
-import sys
 import time
-from pathlib import Path
 from uuid import uuid4
 
 import pyarrow.parquet as pq
+import pytest
 
 from testerkit.analysis.runs_query import RunsQuery
+from tests.test_execution.inner_run import run_file
 from tests.test_execution.test_sequence_run import wait_for_file_path
+
+pytest_plugins = ["pytester"]
 
 _BODY = """\
 import pytest
@@ -34,18 +34,12 @@ class TestGroup:
 """
 
 
-def test_step_rows_carry_the_variant_less_step_target(tmp_path: Path) -> None:
+def test_step_rows_carry_the_variant_less_step_target(pytester: pytest.Pytester) -> None:
     session_id = str(uuid4())
-    test_file = tmp_path / "test_sweep_target.py"
+    test_file = pytester.path / "test_sweep_target.py"
     test_file.write_text(_BODY)
-    result = subprocess.run(
-        [sys.executable, "-m", "pytest", str(test_file), "-p", "no:cacheprovider"],
-        capture_output=True,
-        text=True,
-        timeout=120,
-        env={**os.environ, "_TESTERKIT_SESSION_ID": session_id},
-    )
-    assert result.returncode == 0, result.stdout + result.stderr
+    result = run_file(pytester, test_file, session_id=session_id)
+    assert result.ret == 0, result.stdout.str() + result.stderr.str()
 
     runs_q = RunsQuery()
     try:
