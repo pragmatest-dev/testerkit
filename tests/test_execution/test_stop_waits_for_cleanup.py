@@ -402,32 +402,26 @@ class TestFirstStopWaits:
         assert (project.path / "cleaned_0.txt").exists(), run.text
         assert (project.path / "cleaned_1.txt").exists(), run.text
         assert code == 2, run.text
-        _assert_terminated(run)
+        # the waiting site never began a run, so only the stopped site's run is recorded
+        assert set(run.outcomes().values()) == {"terminated"}, run.text
 
     def test_it_says_what_each_site_is_doing_and_how_to_end_the_run(self, project: Project) -> None:
-        run = _slow(project, seconds=6)
+        run = _launch(project, _SLOW_TEARDOWN.format(seconds=6), verbose=False)
         run.wait_for("ready_0.txt", "ready_1.txt")
         run.stop(signal.SIGTERM)
         run.finish()
         text = run.text
         assert text.count("Waiting for cleanup") >= 1, text
         assert "Ctrl-\\" in text, text
-        assert "test_waits_for_stop" in text.split("Waiting for cleanup", 1)[1], text
+        after = text.split("Waiting for cleanup", 1)[1]
+        assert "test_waits_for_stop" in after, text
+        named = [
+            x
+            for x in after.splitlines()
+            if "site " in x and "test_body.py::test_waits_for_stop" in x
+        ]
+        assert len(named) >= 2, text  # one line per site, naming its test, without -v
 
-    def test_it_names_each_sites_test_without_verbose_output(self, project: Project) -> None:
-        run = _launch(project, _SLOW_TEARDOWN.format(seconds=6), verbose=False)
-        run.wait_for("ready_0.txt", "ready_1.txt")
-        run.stop(signal.SIGTERM)
-        run.finish()
-        lines = run.text.split("Waiting for cleanup", 1)[1].splitlines()
-        named = [x for x in lines if "site " in x and "test_body.py::test_waits_for_stop" in x]
-        assert len(named) >= 2, run.text  # one line per site, naming its test
-
-    @pytest.mark.xfail(
-        reason="RemoteInstrumentProxy (instruments/server.py) leaves the reply to an "
-        "interrupted call owed, so the next call reads it as its own; the fix is in that file",
-        strict=True,
-    )
     def test_a_site_stopped_in_a_shared_instrument_call_still_uses_it_for_its_teardown(
         self, project: Project
     ) -> None:
@@ -440,9 +434,16 @@ class TestFirstStopWaits:
         time.sleep(1)  # inside the driver call, the other site waiting for the instrument
         run.stop(signal.SIGTERM)
         code = run.finish()
-        assert (project.path / "read_back_0.txt").exists(), run.text
-        assert (project.path / "read_back_1.txt").exists(), run.text
+        # The site stopped inside the shared-instrument call holds the step's reservation; its
+        # teardown calls the instrument again (read_back is written only once that read returned
+        # the right value). The other site waits for the reservation, so it has no teardown.
+        holder = [i for i in (0, 1) if (project.path / f"holding_{i}.txt").exists()]
+        assert len(holder) == 1, run.text
+        assert (project.path / f"read_back_{holder[0]}.txt").exists(), run.text
+        assert not (project.path / f"read_back_{1 - holder[0]}.txt").exists(), run.text
         assert code == 2, run.text
+        # the waiting site never began a run, so only the stopped site's run is recorded
+        assert set(run.outcomes().values()) == {"terminated"}, run.text
 
 
 class TestFurtherStopsOnlyReportStatus:
@@ -1627,7 +1628,11 @@ class TestSeveralSessionsInOneProcess:
 
 
 @pytest.mark.skipif(shutil.which("uv") is None, reason="uv is not installed")
-@pytest.mark.parametrize("wrapper", [[], ["uv", "run"]], ids=["plain", "uv_run"])
+@pytest.mark.parametrize(
+    "wrapper",
+    [[], ["uv", "run", "--no-project", "--python", sys.executable]],  # the testerkit under test
+    ids=["plain", "uv_run"],
+)
 def test_one_ctrl_typed_in_a_terminal_counts_once(project: Project, wrapper: list[str]) -> None:
     """The character a terminal turns into Ctrl-C, typed once, with and without `uv run`."""
     project.write("test_body.py", _SLOW_TEARDOWN.format(seconds=8))

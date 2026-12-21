@@ -784,7 +784,7 @@ def test_private_pytest_allow_list_has_no_stale_entries():
 # Raised from 85 to 137 (owner, docs/48 2026-12-21, "B"): the stop tests of
 # test_stop_waits_for_cleanup.py (Ctrl-C, SIGTERM, Ctrl-\\ and multi-site stops) need a real
 # process each, because a stop ends its process; they start 52. It only goes down from here.
-_PROCESS_STARTS = 137
+_PROCESS_STARTS = 136
 _STARTERS = {"runpytest_subprocess", "Popen", "popen", "get_context"}
 
 

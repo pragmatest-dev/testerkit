@@ -112,20 +112,12 @@ def _build_site_env(
 
 
 def _leases_held(server: InstrumentServer) -> dict[str, int]:
-    """The process that holds each shared instrument's lease now (resource -> pid).
-
-    Read from the server's lease table, which has no public reader; the server file is not
-    touched for this.
-
-    TODO(merge): the `served-lock-files` branch adds a public `holders()` on the server; use
-    that and drop the private reads here once it is merged.
-    """
-    with server._lease_condition:  # noqa: SLF001
-        return {
-            resource: owner[0]
-            for resource, (_count, owner) in server._leases.items()  # noqa: SLF001
-            if isinstance(owner, tuple)
-        }
+    """The process that holds each shared instrument now (role -> pid)."""
+    return {
+        role: found.holder.pid
+        for role, found in server.holders().items()
+        if found.holder is not None
+    }
 
 
 def _pieces(pipe: IO[str], proc: subprocess.Popen | None = None) -> Iterator[str]:
