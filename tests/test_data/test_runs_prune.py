@@ -1,0 +1,574 @@
+"""``testerkit data prune`` on runs (decision 179).
+
+Runs are written by the real writer into both run folders. A bench that never uploads prunes by
+age; a bench that uploads deletes only a run it can show reached the server.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import threading
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
+
+import duckdb
+import pyarrow.parquet as pq
+import pytest
+from click.testing import CliRunner
+
+from testerkit.cli import data_cmd, forward_cmd, main
+from testerkit.data import _index_epoch, retention
+from testerkit.data import _runs_duckdb_daemon as daemon
+from testerkit.data._runs_prune import prune_runs_index, stale_run_paths
+from testerkit.data.backends.parquet import RunFileUnreadable, extract_refs
+from testerkit.data.retention import (
+    KEPT_CLIENT,
+    KEPT_DAMAGED,
+    KEPT_SET_ASIDE,
+    KEPT_WAITING,
+    PruneNotes,
+    prune_all,
+    request_full_forward_check,
+)
+from tests.test_data.real_run import write_run
+
+_OLD_DAYS = 60
+
+
+@pytest.fixture
+def data(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A project whose data dir is ``<tmp>/data`` (so prune sees it as project-owned)."""
+    (tmp_path / "testerkit.yaml").write_text(f"name: test\ndata_dir: {tmp_path / 'data'}\n")
+    monkeypatch.chdir(tmp_path)
+    return tmp_path / "data"
+
+
+def _old() -> datetime:
+    return datetime.now(UTC) - timedelta(days=_OLD_DAYS)
+
+
+def _daemon_run(data: Path, started: datetime | None = None) -> Path:
+    """A run where the daemon writes it: ``<data>/runs/runs/<date>``."""
+    return write_run(data / "runs", {}, started=started or _old())
+
+
+def _client_run(data: Path, started: datetime | None = None) -> Path:
+    """A run where ``TesterKitClient`` writes it: ``<data>/runs/<date>``."""
+    return write_run(data, {}, started=started or _old())
+
+
+def _run_id(path: Path) -> str:
+    return str(pq.read_table(path, columns=["run_id"]).column("run_id")[0])
+
+
+def _hash(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _uploader_sent(data: Path, *runs: Path) -> None:
+    """The uploader's sent list, as it writes it."""
+    cursor = {"sent_runs": [[_run_id(r), _hash(r)] for r in runs], "run_dates": {}}
+    (data / "runs").mkdir(parents=True, exist_ok=True)
+    (data / "runs" / "_forward_cursor.json").write_text(json.dumps(cursor))
+
+
+def _watermark(data: Path, day: date) -> None:
+    (data / "events").mkdir(parents=True, exist_ok=True)
+    (data / "events" / "_forward_watermarks.json").write_text(json.dumps({"runs": day.isoformat()}))
+
+
+def _set_aside(data: Path, run: Path) -> None:
+    record = {"ts": "2026-01-01T00:00:00Z", "run_id": _run_id(run), "disposition": "conflict"}
+    (data / "runs").mkdir(parents=True, exist_ok=True)
+    (data / "runs" / "_forward_conflicts.jsonl").write_text(json.dumps(record) + "\n")
+
+
+def _full_check(data: Path) -> None:
+    request_full_forward_check(data)
+
+
+def _prune(data: Path) -> tuple[dict[str, list[Path]], PruneNotes]:
+    notes = PruneNotes()
+    result = prune_all(data, "30d", data_types=("runs",), notes=notes)
+    return result, notes
+
+
+def test_a_bench_that_never_uploads_prunes_both_run_folders_by_age(data: Path) -> None:
+    old_daemon, old_client = _daemon_run(data), _client_run(data)
+    new_daemon = _daemon_run(data, datetime.now(UTC))
+    result, notes = _prune(data)
+    assert sorted(result["runs"]) == sorted([old_daemon, old_client])
+    assert not old_daemon.exists() and not old_client.exists()
+    assert new_daemon.exists()
+    assert notes.kept_runs == {}
+
+
+def test_removed_runs_leave_the_runs_index(data: Path) -> None:
+    gone, other = _daemon_run(data), _client_run(data, datetime.now(UTC))
+    runs_dir = (data / "runs").resolve()
+    index_path = runs_dir / _index_epoch.index_file_name(daemon._projection_fingerprint())
+    conn, _fresh = daemon._open_index(index_path)
+    daemon._create_inflight_tables(conn)
+    daemon._create_views(conn)
+    daemon._ingest_parquet_files(conn, runs_dir, threading.Lock(), None)
+    assert conn.execute("SELECT count(*) FROM runs_materialized").fetchone() == (2,)
+    conn.close()
+
+    prune_all(data, "30d", data_types=("runs",))
+
+    assert not gone.exists() and other.exists()
+    check = duckdb.connect(str(index_path), read_only=True)
+    try:
+        assert check.execute("SELECT count(*) FROM runs_materialized").fetchone() == (1,)
+        assert check.execute("SELECT count(*) FROM _ingested").fetchone() == (1,)
+    finally:
+        check.close()
+
+
+def test_uploading_bench_keeps_a_run_waiting_to_upload(data: Path) -> None:
+    waiting = _daemon_run(data)
+    _uploader_sent(data)
+    result, notes = _prune(data)
+    assert result["runs"] == [] and waiting.exists()
+    assert notes.kept_runs == {KEPT_WAITING: [waiting]}
+
+
+def test_uploading_bench_deletes_a_run_in_the_sent_list_with_the_same_hash(data: Path) -> None:
+    sent, waiting = _daemon_run(data), _daemon_run(data)
+    _uploader_sent(data, sent)
+    result, notes = _prune(data)
+    assert result["runs"] == [sent]
+    assert waiting.exists()
+    assert notes.kept_runs == {KEPT_WAITING: [waiting]}
+
+
+def test_a_sent_run_rewritten_since_is_waiting_again(data: Path) -> None:
+    run = _daemon_run(data)
+    _uploader_sent(data, run)
+    pq.write_table(pq.read_table(run).replace_schema_metadata({"changed": "yes"}), run)
+    _result, notes = _prune(data)
+    assert run.exists() and notes.kept_runs == {KEPT_WAITING: [run]}
+
+
+def test_a_run_in_a_folder_the_uploader_has_passed_is_kept_unless_it_is_listed(
+    data: Path,
+) -> None:
+    late = _daemon_run(data, datetime.now(UTC) - timedelta(days=50))
+    _watermark(data, date.today() - timedelta(days=5))  # the uploader is far past the folder
+    result, notes = _prune(data)
+    assert result["runs"] == [] and late.exists()
+    assert notes.kept_runs == {KEPT_WAITING: [late]}
+
+
+def test_a_watermark_alone_marks_the_bench_as_uploading(data: Path) -> None:
+    run = _daemon_run(data)
+    _watermark(data, date.today() - timedelta(days=_OLD_DAYS))  # the run's folder is not finished
+    _result, notes = _prune(data)
+    assert run.exists() and notes.kept_runs == {KEPT_WAITING: [run]}
+
+
+def test_a_run_the_server_set_aside_is_kept_even_though_the_sent_list_holds_it(
+    data: Path,
+) -> None:
+    aside = _daemon_run(data)
+    _uploader_sent(data, aside)
+    _set_aside(data, aside)
+    result, notes = _prune(data)
+    assert result["runs"] == [] and aside.exists()
+    assert notes.kept_runs == {KEPT_SET_ASIDE: [aside]}
+
+
+def test_a_set_aside_run_is_kept_in_a_finished_folder_too(data: Path) -> None:
+    aside = _daemon_run(data)
+    _watermark(data, date.today())
+    _set_aside(data, aside)
+    _result, notes = _prune(data)
+    assert aside.exists() and notes.kept_runs == {KEPT_SET_ASIDE: [aside]}
+
+
+def test_uploading_bench_keeps_runs_saved_through_the_python_client(data: Path) -> None:
+    client = _client_run(data)
+    _uploader_sent(data)
+    _watermark(data, date.today())
+    result, notes = _prune(data)
+    assert result["runs"] == [] and client.exists()
+    assert notes.kept_runs == {KEPT_CLIENT: [client]}
+
+
+def test_uploading_bench_keeps_a_damaged_run_file(data: Path) -> None:
+    damaged = _daemon_run(data)
+    damaged.write_bytes(b"not a parquet file")
+    _uploader_sent(data)
+    _watermark(data, date.today())
+    result, notes = _prune(data)
+    assert result["runs"] == [] and damaged.exists()
+    assert notes.kept_runs == {KEPT_DAMAGED: [damaged]}
+
+
+def test_extract_refs_reports_an_unreadable_run(data: Path) -> None:
+    damaged = _daemon_run(data)
+    damaged.write_bytes(b"not a parquet file")
+    with pytest.raises(RunFileUnreadable) as err:
+        extract_refs(damaged)
+    assert err.value.path == damaged
+
+
+def test_an_unreadable_run_file_stops_files_pruning_and_is_named(data: Path) -> None:
+    old = (date.today() - timedelta(days=_OLD_DAYS)).isoformat()
+    orphan = data / "files" / old / "sess" / "orphan.bin"
+    orphan.parent.mkdir(parents=True)
+    orphan.write_bytes(b"x")
+    damaged = _daemon_run(data, datetime.now(UTC))
+    damaged.write_bytes(b"not a parquet file")
+
+    notes = PruneNotes()
+    result = prune_all(data, "30d", data_types=("files",), notes=notes)
+
+    assert orphan.exists() and result["files"] == []
+    assert notes.unreadable_runs == [damaged]
+
+
+def test_files_pruning_without_a_damaged_run_still_deletes_unreferenced_files(
+    data: Path,
+) -> None:
+    old = (date.today() - timedelta(days=_OLD_DAYS)).isoformat()
+    orphan = data / "files" / old / "sess" / "orphan.bin"
+    orphan.parent.mkdir(parents=True)
+    orphan.write_bytes(b"x")
+    _daemon_run(data, datetime.now(UTC))
+    result = prune_all(data, "30d", data_types=("files",))
+    assert result["files"] == [orphan] and not orphan.exists()
+
+
+def test_cli_prints_what_it_kept_and_names_unreadable_runs(data: Path) -> None:
+    orphan = data / "files" / (date.today() - timedelta(days=_OLD_DAYS)).isoformat() / "s" / "o.bin"
+    orphan.parent.mkdir(parents=True)
+    orphan.write_bytes(b"x")
+    waiting = _daemon_run(data)
+    client = _client_run(data)
+    _uploader_sent(data)
+    damaged = _daemon_run(data, datetime.now(UTC))
+    damaged.write_bytes(b"not a parquet file")
+
+    result = CliRunner().invoke(
+        main,
+        ["data", "prune", "--older-than", "30d", "--store", "runs", "--store", "files"]
+        + ["--data-dir", str(data)],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert f"Kept 1 run(s) older than 30d: {KEPT_WAITING}." in result.output
+    assert f"Kept 1 run(s) older than 30d: {KEPT_CLIENT}." in result.output
+    assert "Files and channels were not pruned: 1 run file(s) cannot be read" in result.output
+    assert str(damaged) in result.output
+    assert waiting.exists() and client.exists() and orphan.exists()
+
+
+def test_a_runs_dry_run_deletes_nothing(data: Path) -> None:
+    old = _daemon_run(data)
+    result = CliRunner().invoke(
+        main,
+        ["data", "prune", "--older-than", "30d", "--store", "runs", "--dry-run"]
+        + ["--data-dir", str(data)],
+    )
+    assert result.exit_code == 0, result.output
+    assert old.exists() and f"[dry-run] Removed runs/{old.name}" in result.output
+
+
+def test_the_daemon_action_deletes_the_named_runs_from_its_index(data: Path) -> None:
+    gone, other = _daemon_run(data), _client_run(data, datetime.now(UTC))
+    runs_dir = (data / "runs").resolve()
+    conn = duckdb.connect()
+    daemon._ensure_schema(conn)
+    daemon._create_inflight_tables(conn)
+    daemon._create_views(conn)
+    daemon._ingest_parquet_files(conn, runs_dir, threading.Lock(), None)
+    assert conn.execute("SELECT count(*) FROM runs_materialized").fetchone() == (2,)
+
+    body = json.dumps({"paths": [str(gone.resolve())]}).encode()
+    reply = json.loads(daemon._run_prune_action(conn, threading.Lock(), body))
+
+    assert reply == {"runs_removed": 1}
+    rows = conn.execute("SELECT file_path FROM runs_materialized").fetchall()
+    assert rows == [(str(other.resolve()),)]
+    conn.close()
+
+
+def _index_runs(data: Path) -> Path:
+    runs_dir = (data / "runs").resolve()
+    index_path = runs_dir / _index_epoch.index_file_name(daemon._projection_fingerprint())
+    conn, _fresh = daemon._open_index(index_path)
+    daemon._create_inflight_tables(conn)
+    daemon._create_views(conn)
+    daemon._ingest_parquet_files(conn, runs_dir, threading.Lock(), None)
+    conn.close()
+    return index_path
+
+
+def _listed(index_path: Path) -> int:
+    check = duckdb.connect(str(index_path), read_only=True)
+    try:
+        row = check.execute("SELECT count(*) FROM runs_materialized").fetchone()
+        assert row is not None
+        return int(row[0])
+    finally:
+        check.close()
+
+
+def test_a_prune_drops_index_rows_for_runs_an_earlier_killed_prune_deleted(data: Path) -> None:
+    killed, kept = _daemon_run(data), _client_run(data, datetime.now(UTC))
+    index_path = _index_runs(data)
+    assert _listed(index_path) == 2
+    killed.unlink()  # the earlier prune deleted the file, then died before the index step
+
+    result, _ = _prune(data)  # this prune finds nothing to delete
+
+    assert result["runs"] == [] and kept.exists()
+    assert _listed(index_path) == 1
+
+
+def test_a_missing_runs_folder_drops_no_index_rows(data: Path) -> None:
+    _daemon_run(data)
+    index_path = _index_runs(data)
+    conn = duckdb.connect(str(index_path))
+    try:
+        assert stale_run_paths(conn, data / "elsewhere") == []
+        assert len(stale_run_paths(conn, (data / "runs").resolve())) == 0
+    finally:
+        conn.close()
+
+
+def test_a_failed_deletion_still_tells_the_index_what_was_removed(
+    data: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = _daemon_run(data, datetime.now(UTC) - timedelta(days=90))
+    second = _daemon_run(data, datetime.now(UTC) - timedelta(days=80))
+    calls: list[list[Path]] = []
+    monkeypatch.setattr(retention, "prune_runs_index", lambda d, files: calls.append(list(files)))
+    real_unlink = Path.unlink
+
+    def flaky(self: Path, missing_ok: bool = False) -> None:
+        if self == second:
+            raise PermissionError("file in use")
+        real_unlink(self, missing_ok=missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", flaky)
+
+    with pytest.raises(PermissionError, match="file in use"):
+        _prune(data)
+
+    assert not first.exists() and second.exists()
+    assert calls == [[first]]
+
+
+def test_a_bench_that_never_uploads_keeps_a_damaged_run_and_reads_only_its_footer(
+    data: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    damaged, good = _daemon_run(data), _client_run(data)
+    damaged.write_bytes(b"not a parquet file")
+
+    def no_body_reads(*args: object, **kwargs: object) -> None:
+        raise AssertionError("a run file was read beyond its footer")
+
+    monkeypatch.setattr(retention.pq, "read_table", no_body_reads)
+    result, notes = _prune(data)
+
+    assert damaged.exists() and not good.exists()
+    assert result["runs"] == [good]
+    assert notes.kept_runs == {KEPT_DAMAGED: [damaged]}
+
+
+@pytest.mark.parametrize(
+    "uploader_file",
+    [
+        "events/_forward_cursor.json",
+        "channels/_forward_cursor.json",
+        "files/_forward_cursor.json",
+        "runs/_forward_conflicts.jsonl",
+    ],
+)
+def test_any_uploader_file_means_the_bench_uploads_so_a_waiting_run_is_kept(
+    data: Path, uploader_file: str
+) -> None:
+    waiting = _daemon_run(data)
+    path = data / uploader_file
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("{}" if path.suffix == ".json" else "")
+    result, notes = _prune(data)
+    assert result["runs"] == [] and waiting.exists()
+    assert notes.kept_runs == {KEPT_WAITING: [waiting]}
+
+
+def _duplicate_pair(data: Path) -> tuple[Path, Path]:
+    """The same run in both run folders, indexed: one copy stored, the other refused as a
+    duplicate. Returns (stored copy, refused copy)."""
+    first = _daemon_run(data)
+    second = data / "runs" / first.parent.name / first.name
+    second.parent.mkdir(parents=True, exist_ok=True)
+    second.write_bytes(first.read_bytes())
+    index_path = _index_runs(data)
+    check = duckdb.connect(str(index_path), read_only=True)
+    try:
+        row = check.execute("SELECT file_path FROM runs_materialized").fetchone()
+        assert row is not None
+        stored = Path(row[0])
+    finally:
+        check.close()
+    return stored, (second if stored == first.resolve() else first)
+
+
+def test_the_daemon_action_gives_the_refused_duplicate_its_turn(data: Path) -> None:
+    stored, other = _duplicate_pair(data)
+    index_path = _index_runs(data)
+    conn = duckdb.connect(str(index_path))
+    daemon._create_inflight_tables(conn)
+    daemon._create_views(conn)
+    stored.unlink()
+    body = json.dumps({"paths": [str(stored)]}).encode()
+
+    daemon._run_prune_action(conn, threading.Lock(), body)
+
+    rows = conn.execute("SELECT file_path FROM runs_materialized").fetchall()
+    conn.close()
+    assert rows == [(str(other.resolve()),)]
+
+
+def test_the_offline_prune_gives_the_refused_duplicate_its_turn(data: Path) -> None:
+    stored, other = _duplicate_pair(data)
+    stored.unlink()
+
+    prune_runs_index((data / "runs").resolve(), [stored])
+
+    check = duckdb.connect(
+        str(
+            (data / "runs").resolve()
+            / _index_epoch.index_file_name(daemon._projection_fingerprint())
+        ),
+        read_only=True,
+    )
+    try:
+        rows = check.execute("SELECT file_path FROM runs_materialized").fetchall()
+    finally:
+        check.close()
+    assert rows == [(str(other.resolve()),)]
+
+
+def test_a_bench_with_watermarks_but_no_cursor_still_uploads_after_a_full_check(
+    data: Path,
+) -> None:
+    run = _daemon_run(data)
+    _watermark(data, date.today())
+    _full_check(data)
+    _result, notes = _prune(data)
+    assert run.exists() and notes.kept_runs == {KEPT_WAITING: [run]}
+
+
+def test_a_full_check_does_not_make_a_never_uploaded_bench_an_uploading_one(data: Path) -> None:
+    run = _daemon_run(data)
+    _full_check(data)
+    result, notes = _prune(data)
+    assert result["runs"] == [run] and not run.exists()
+    assert notes.kept_runs == {}
+
+
+def _import(data: Path, source: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(data_cmd, "_drop_indexes", lambda *a, **k: None)
+    return CliRunner().invoke(main, ["data", "import", str(source)])
+
+
+def _pass_once(data: Path, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """One runs pass as the forwarder takes it; returns the run ids it posts."""
+    runs_dir = data / "runs" / "runs"
+    cursor = data / "runs" / "_forward_cursor.json"
+    marks = data / "events" / forward_cmd._WATERMARKS_FILE
+    posted: list[str] = []
+    monkeypatch.setattr(
+        forward_cmd,
+        "_post_run_parquet",
+        lambda url, token, art, *, timeout: (
+            posted.append(art.run_id) or {"disposition": "accepted"}
+        ),
+    )
+    token = forward_cmd._check_token(marks)
+    win = forward_cmd._window(runs_dir, marks, "runs", use_cursor=True)
+    forward_cmd._forward_runs_once(runs_dir, cursor, "http://x", "t", timeout=5, window=win)
+    forward_cmd._advance_window(marks, "runs", win, runs_dir, token)
+    return posted
+
+
+def test_a_late_run_copied_in_by_import_is_sent_by_the_next_pass_then_prune_may_delete_it(
+    data: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    listed = _daemon_run(data)
+    _pass_once(data, monkeypatch)  # lists it and moves the watermark to today
+    source = tmp_path / "src"
+    late = _daemon_run(source)  # same old date folder
+    assert _import(data, source, monkeypatch).exit_code == 0
+    copied = data / "runs" / "runs" / late.parent.name / late.name
+    assert copied.exists()
+
+    first, notes = _prune(data)
+    assert first["runs"] == [listed]  # listed: deleted
+    assert notes.kept_runs == {KEPT_WAITING: [copied]}  # not listed yet: kept, never guessed
+
+    assert _pass_once(data, monkeypatch) == [_run_id(late)]  # only what is not listed
+    assert _pass_once(data, monkeypatch) == []
+    result, _notes = _prune(data)
+    assert result["runs"] == [copied]
+
+
+def test_a_pass_running_during_the_import_does_not_hide_the_copied_runs(
+    data: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runs_dir = data / "runs" / "runs"
+    marks = data / "events" / forward_cmd._WATERMARKS_FILE
+    first = _daemon_run(data)
+    # A first-ever pass takes its window (no watermark yet), then the import lands.
+    token = forward_cmd._check_token(marks)
+    win = forward_cmd._window(runs_dir, marks, "runs", use_cursor=True)
+    source = tmp_path / "src"
+    _daemon_run(source)
+    assert _import(data, source, monkeypatch).exit_code == 0
+    forward_cmd._advance_window(marks, "runs", win, runs_dir, token)
+    assert first.exists()
+    assert forward_cmd._window(runs_dir, marks, "runs", use_cursor=True).folders is None
+
+
+def test_import_does_not_copy_the_sources_uploader_records_or_start_an_upload_record(
+    data: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = tmp_path / "src"
+    run = _daemon_run(source)
+    _uploader_sent(source, run)
+    _watermark(source, date.today())
+    _set_aside(source, run)
+    for store in ("events", "channels", "files"):
+        (source / store).mkdir(exist_ok=True)
+        (source / store / "_forward_cursor.json").write_text("{}")
+        (source / store / "._fwd-abc.json").write_text("{}")
+    (source / "events" / "_forward_watermarks.json.lock").write_text("source")
+    assert _import(data, source, monkeypatch).exit_code == 0
+
+    names = {p.name for p in data.rglob("*") if p.is_file()}
+    assert "_forward_cursor.json" not in names and "_forward_conflicts.jsonl" not in names
+    assert "._fwd-abc.json" not in names
+    # The destination may have a lock file of its own (newer filelock leaves it behind).
+    lock = data / "events" / "_forward_watermarks.json.lock"
+    assert not lock.exists() or lock.read_text() != "source"
+    assert (data / "runs" / "runs" / run.parent.name / run.name).exists()  # data is copied
+    # The destination never uploaded, so it still prunes by age.
+    result, notes = _prune(data)
+    assert len(result["runs"]) == 1 and notes.kept_runs == {}
+
+
+def test_a_dry_run_promote_does_not_ask_for_a_full_check(
+    data: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked: list[Path] = []
+    monkeypatch.setattr(data_cmd, "request_full_forward_check", asked.append)
+    monkeypatch.setattr(data_cmd, "global_data_dir", lambda: tmp_path / "global")
+    _daemon_run(data)
+    result = CliRunner().invoke(main, ["data", "promote", "--dry-run"])
+    assert result.exit_code == 0, result.output
+    assert asked == []

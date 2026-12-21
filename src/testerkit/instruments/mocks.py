@@ -32,6 +32,8 @@ Example usage:
 import random
 from typing import Any, Protocol, TypeVar, cast, runtime_checkable
 
+from testerkit.instruments.proxy import InstrumentProxy
+
 T = TypeVar("T")
 
 
@@ -105,6 +107,19 @@ def _make_mock_method(value: Any):
         return lambda *args, **kwargs: value
 
 
+def stand_in_values(instrument: object) -> dict[str, Any] | None:
+    """The configured values of a TesterKit stand-in, or ``None`` for anything else.
+
+    Looks through the instrument proxy. A real driver is never asked for an attribute: it may
+    answer from the instrument, or from a server.
+    """
+    if type(instrument) is InstrumentProxy:
+        instrument = object.__getattribute__(instrument, "_driver")
+    if getattr(type(instrument), "_testerkit_stand_in", False) is True:
+        return object.__getattribute__(instrument, "_mock_values")
+    return None
+
+
 def Mock(cls: type[T], **values: Any) -> T:
     """Create a mock of any class.
 
@@ -171,6 +186,8 @@ def Mock(cls: type[T], **values: Any) -> T:
     _PASSTHROUGH = frozenset({"set_mock_value", "mock_values", "connect", "disconnect"})
 
     class MockClass(cls):  # type: ignore[valid-type,misc]
+        _testerkit_stand_in = True
+
         def __init__(self) -> None:
             # Don't call parent __init__ - no hardware
             self._mock_values = dict(mock_values)

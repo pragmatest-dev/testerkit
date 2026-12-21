@@ -276,3 +276,54 @@ def test_sequence_less_profile_lists_keys_only(client: TestClient) -> None:
 
 def test_unknown_is_404(client: TestClient) -> None:
     assert client.get("/api/profiles/nope").status_code == 404
+
+
+_CODE_TESTS = """\
+import pathlib
+
+import pytest
+
+pathlib.Path(__file__).with_name("imported").write_text("yes")
+
+
+@pytest.mark.testerkit_limits(v_code={"low": 1, "high": 2, "unit": "V"})
+@pytest.mark.testerkit_prompts(ask={"message": "which", "prompt_type": "text"})
+def test_coded():
+    pass
+"""
+
+
+def _code_project(project: Path, profile: str) -> None:
+    (project / "tests" / "test_coded.py").write_text(_CODE_TESTS)
+    (project / "sequences" / "coded.yaml").write_text(
+        "steps:\n  - {name: a, test: tests/test_coded.py::test_coded}\n"
+    )
+    (project / "profiles" / "coded.yaml").write_text(profile)
+
+
+def test_a_profile_removing_a_limit_only_the_code_defines_shows(
+    client: TestClient, project: Path
+) -> None:
+    _code_project(project, "sequence: coded\nsteps:\n  a:\n    limits:\n      v_code: null\n")
+
+    response = client.get("/api/profiles/coded")
+
+    assert response.status_code == 200, response.text
+    step = response.json()["steps"][0]
+    assert step["limits"] == [{"name": "v_code", "origin": "removed by profile", "value": None}]
+    cli = CliRunner().invoke(main, ["profile", "show", "coded", "--json"])
+    assert cli.exit_code == 0, cli.output
+    assert not (project / "tests" / "imported").exists()  # looking never runs the test's code
+
+
+def test_a_profile_answering_a_prompt_only_the_code_defines_shows(
+    client: TestClient, project: Path
+) -> None:
+    _code_project(project, "sequence: coded\nsteps:\n  a:\n    auto_answers: {ask: yes}\n")
+
+    response = client.get("/api/profiles/coded")
+
+    assert response.status_code == 200, response.text
+    cli = CliRunner().invoke(main, ["profile", "show", "coded", "--json"])
+    assert cli.exit_code == 0, cli.output
+    assert not (project / "tests" / "imported").exists()  # looking never runs the test's code

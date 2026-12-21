@@ -102,6 +102,12 @@ from testerkit.data.read_models import (
     trend_limit,
 )
 from testerkit.data.ref import LinkNotice
+from testerkit.data.refused_runs import (
+    RefusedRunsReport,
+    TryAddingAgainResult,
+    refused_runs_report,
+    try_adding_refused_runs_again,
+)
 from testerkit.matching.service import MatchAllResponse, MatchSingleResponse
 from testerkit.models.config_problem import (
     DefinitionProblemResponse,
@@ -481,6 +487,23 @@ def create_api_router() -> APIRouter:
         finally:
             q.close()
         return {"runs": [r.model_dump(exclude={"file_path"}) for r in rows]}
+
+    @router.get("/runs/refused", response_model=RefusedRunsReport, response_class=ORJSONResponse)
+    def list_refused_runs():
+        """List the runs the index could not show, with the reason each was refused."""
+        return refused_runs_report(data_dir=data_dir)
+
+    @router.post(
+        "/runs/refused/try-adding-again",
+        response_model=TryAddingAgainResult,
+        response_class=ORJSONResponse,
+    )
+    def try_adding_refused_runs_again_route():
+        """Re-read every refused run file once and report what happened to each run.
+
+        Only re-reads the files; never deletes one.
+        """
+        return try_adding_refused_runs_again(data_dir=data_dir)
 
     @router.get("/runs/{run_id}", response_model=RunView, response_class=ORJSONResponse)
     def get_run(run_id: str):

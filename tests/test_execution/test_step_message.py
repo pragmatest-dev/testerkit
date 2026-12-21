@@ -8,9 +8,6 @@ keeps why in ``run_message``; a normal run has none.
 
 from __future__ import annotations
 
-import os
-import subprocess
-import sys
 import textwrap
 import time
 from pathlib import Path
@@ -18,18 +15,22 @@ from typing import Any
 from uuid import uuid4
 
 import pyarrow.parquet as pq
+import pytest
 
 from testerkit.analysis.runs_query import RunsQuery
 from testerkit.analysis.steps_query import StepsQuery
 from testerkit.client import TesterKitClient
 from testerkit.data.backends.parquet import ParquetBackend
 from testerkit.data.data_dir import resolve_data_dir
+from tests.test_execution.inner_run import run_file
 from tests.test_execution.test_sequence_run import wait_for_file_path
 
 _BODY = """\
 import pytest
 
 from testerkit.prompts import PromptCancelledError
+
+pytest_plugins = ["pytester"]
 
 
 def test_skipped():
@@ -67,17 +68,13 @@ def test_stopped():
 """
 
 
-def _run(tmp_path: Path, tail: str) -> tuple[list[dict[str, Any]], dict[str, str | None]]:
+def _run(
+    pytester: pytest.Pytester, tail: str
+) -> tuple[list[dict[str, Any]], dict[str, str | None]]:
     session_id = str(uuid4())
-    test_file = tmp_path / "test_msg.py"
+    test_file = pytester.path / "test_msg.py"
     test_file.write_text(_BODY.replace("{tail}", textwrap.dedent(tail)))
-    subprocess.run(
-        [sys.executable, "-m", "pytest", str(test_file), "-p", "no:cacheprovider"],
-        capture_output=True,
-        text=True,
-        timeout=120,
-        env={**os.environ, "_TESTERKIT_SESSION_ID": session_id},
-    )
+    run_file(pytester, test_file, session_id=session_id)
     runs_q = RunsQuery()
     try:
         deadline = time.monotonic() + 20.0
@@ -97,8 +94,8 @@ def _run(tmp_path: Path, tail: str) -> tuple[list[dict[str, Any]], dict[str, str
     return pq.read_table(file_path).to_pylist(), steps
 
 
-def test_messages_at_rest_and_in_steps_query(tmp_path: Path) -> None:
-    rows, steps = _run(tmp_path, "")
+def test_messages_at_rest_and_in_steps_query(pytester: pytest.Pytester) -> None:
+    rows, steps = _run(pytester, "")
     step_rows = {r["step_path"]: r for r in rows if r["record_type"] == "step"}
 
     assert step_rows["test_skipped"]["step_message"] == "bench is down"
@@ -123,8 +120,8 @@ def test_messages_at_rest_and_in_steps_query(tmp_path: Path) -> None:
     assert run_row["run_message"] is None
 
 
-def test_an_operator_stop_is_kept_on_the_step_and_the_run(tmp_path: Path) -> None:
-    rows, steps = _run(tmp_path, _STOP)
+def test_an_operator_stop_is_kept_on_the_step_and_the_run(pytester: pytest.Pytester) -> None:
+    rows, steps = _run(pytester, _STOP)
     assert steps["test_stopped"] == "operator pressed Stop"
     (run_row,) = [r for r in rows if r["record_type"] == "run"]
     assert run_row["run_message"] == "operator pressed Stop"
@@ -148,8 +145,8 @@ def test_after():
 """
 
 
-def test_a_setup_error_marks_its_step_not_the_run(tmp_path: Path) -> None:
-    rows, steps = _run(tmp_path, _SETUP_ERROR)
+def test_a_setup_error_marks_its_step_not_the_run(pytester: pytest.Pytester) -> None:
+    rows, steps = _run(pytester, _SETUP_ERROR)
     step_rows = {r["step_path"]: r for r in rows if r["record_type"] == "step"}
     assert step_rows["test_setup_error"]["step_message"] == "ValueError: rig missing"
     assert step_rows["test_setup_error"]["step_outcome"] == "errored"

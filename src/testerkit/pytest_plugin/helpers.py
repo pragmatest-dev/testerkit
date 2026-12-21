@@ -984,10 +984,21 @@ def node_cls_func(node: pytest.Item) -> tuple[str | None, str | None]:
     siblings — needed for profile cascade lookups and for
     stable code-identity stamping.
     """
-    cls = getattr(node, "cls", None)
+    home = getattr(node, "home", None)
+    if home is not None:
+        # A sequence step: the class of its test, whatever class node sits above the item.
+        cls = home.obj if isinstance(home, pytest.Class) else None
+    else:
+        cls = getattr(node, "cls", None)
     cls_name = cls.__name__ if cls is not None else None
     func_name = getattr(node, "originalname", None) or node.name.split("[")[0]
     return cls_name, func_name
+
+
+def state_node(node: pytest.Item) -> Any:
+    """The node an item's per-function state is kept on: the module or class node of a
+    sequence step's test, else the item's parent."""
+    return getattr(node, "home", None) or node.parent
 
 
 def requested_test_phase(config: pytest.Config) -> str | None:

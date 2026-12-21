@@ -12,6 +12,10 @@ from testerkit.api.models import LaunchRequest
 from testerkit.api.runner import TestRunner
 from testerkit.config_errors import ConfigError
 from testerkit.data.data_dir import resolve_data_dir
+from testerkit.execution.agent_launch import STARTED_BY_ENV
+
+#: The environment of each launched process, in order.
+_ENVS: list[dict[str, str]] = []
 
 
 class _FakeProcess:
@@ -26,9 +30,11 @@ class _FakeProcess:
 def launched(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, ...]]:
     """Every command a launch would run, with no process started."""
     commands: list[tuple[str, ...]] = []
+    _ENVS.clear()
 
     async def fake_exec(*cmd: str, **kwargs: Any) -> _FakeProcess:
         commands.append(cmd)
+        _ENVS.append(kwargs.get("env", {}))
         return _FakeProcess()
 
     monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
@@ -68,7 +74,7 @@ def test_an_agent_cannot_auto_confirm_by_the_request(
     tmp_path: Path, launched: list[tuple[str, ...]]
 ) -> None:
     with pytest.raises(ConfigError, match=r"(?s)request's `auto_confirm`.*mock_instruments"):
-        _start(_project(tmp_path), started_by="agent", auto_confirm=True)
+        _start(_project(tmp_path), started_by="agent", auto_confirm=True, mock_instruments=False)
     assert launched == []
 
 
@@ -77,16 +83,42 @@ def test_an_agent_cannot_auto_confirm_by_the_inherited_env(
 ) -> None:
     monkeypatch.setenv("TESTERKIT_AUTO_CONFIRM", "confirm")
     with pytest.raises(ConfigError, match="TESTERKIT_AUTO_CONFIRM"):
-        _start(_project(tmp_path), started_by="agent")
+        _start(_project(tmp_path), started_by="agent", mock_instruments=False)
     assert launched == []
 
 
-def test_an_agent_cannot_auto_confirm_by_the_profile(
+def test_an_agent_cannot_auto_confirm_by_the_requested_profile(
     tmp_path: Path, launched: list[tuple[str, ...]]
 ) -> None:
     with pytest.raises(ConfigError, match="profile's `auto_confirm`"):
-        _start(_project(tmp_path, profile_auto_confirm=True), started_by="agent")
+        _start(
+            _project(tmp_path, profile_auto_confirm=True),
+            started_by="agent",
+            test_profile="bench",
+            mock_instruments=False,
+        )
     assert launched == []
+
+
+def test_what_the_launch_cannot_see_is_left_to_the_run(
+    tmp_path: Path, launched: list[tuple[str, ...]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Whether the instruments are mocked, and the profile, may come from pytest's ini
+    ``addopts``, which the launch does not read: it launches, and the run decides."""
+    monkeypatch.setenv("TESTERKIT_AUTO_CONFIRM", "confirm")
+    _start(_project(tmp_path, profile_auto_confirm=True), started_by="agent", auto_confirm=True)
+    assert launched and "--auto-confirm" in launched[0]
+    assert _ENVS[0][STARTED_BY_ENV] == "agent"
+
+
+def test_the_launch_marks_an_agents_run_and_not_a_persons(
+    tmp_path: Path, launched: list[tuple[str, ...]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(STARTED_BY_ENV, "agent")  # an inherited mark is not a person's
+    _start(_project(tmp_path))
+    assert STARTED_BY_ENV not in _ENVS[0]
+    _start(_project(tmp_path), started_by="agent")
+    assert _ENVS[1][STARTED_BY_ENV] == "agent"
 
 
 def test_an_agent_may_auto_confirm_with_mock_instruments(
@@ -136,6 +168,7 @@ def test_a_mocking_profile_with_auto_confirm_is_refused_when_the_request_says_re
         _start(
             _project(tmp_path, profile_auto_confirm=True, mock=True),
             started_by="agent",
+            test_profile="bench",
             mock_instruments=False,
         )
     assert launched == []
@@ -176,42 +209,22 @@ def test_a_test_path_is_otherwise_unchanged(
     assert "tests/test_a.py::test_x" in launched[0]
 
 
-def test_the_inherited_test_profile_env_is_the_profile_the_run_uses(
+def test_addopts_env_auto_confirm_is_refused_when_the_instruments_are_real(
+    tmp_path: Path, launched: list[tuple[str, ...]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PYTEST_ADDOPTS", "--auto-confirm --no-mock-instruments")
+    with pytest.raises(ConfigError, match="addopts"):
+        _start(_project(tmp_path), started_by="agent")
+    assert launched == []
+
+
+def test_addopts_env_test_profile_selects_the_profile_checked(
     tmp_path: Path, launched: list[tuple[str, ...]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     project = _project(tmp_path)
     (project / "profiles").mkdir()
     (project / "profiles" / "bench.yaml").write_text("auto_confirm: true\n")
-    monkeypatch.setenv("TESTERKIT_TEST_PROFILE", "bench")
-    with pytest.raises(ConfigError, match="profile 'bench'"):
-        _start(project, started_by="agent")
-    assert launched == []
-
-
-@pytest.mark.parametrize("where", ["ini", "env"])
-def test_addopts_auto_confirm_is_refused(
-    tmp_path: Path,
-    launched: list[tuple[str, ...]],
-    monkeypatch: pytest.MonkeyPatch,
-    where: str,
-) -> None:
-    project = _project(tmp_path)
-    if where == "ini":
-        (project / "pytest.ini").write_text("[pytest]\naddopts = -q --auto-confirm\n")
-    else:
-        monkeypatch.setenv("PYTEST_ADDOPTS", "--auto-confirm")
-    with pytest.raises(ConfigError, match="addopts"):
-        _start(project, started_by="agent")
-    assert launched == []
-
-
-def test_addopts_test_profile_selects_the_profile_checked(
-    tmp_path: Path, launched: list[tuple[str, ...]]
-) -> None:
-    project = _project(tmp_path)
-    (project / "profiles").mkdir()
-    (project / "profiles" / "bench.yaml").write_text("auto_confirm: true\n")
-    (project / "pytest.ini").write_text("[pytest]\naddopts = --test-profile=bench\n")
+    monkeypatch.setenv("PYTEST_ADDOPTS", "--test-profile=bench --no-mock-instruments")
     with pytest.raises(ConfigError, match="profile 'bench'"):
         _start(project, started_by="agent")
     assert launched == []

@@ -34,6 +34,6 @@ from testerkit.grafana.cli import grafana  # noqa: E402
 main.add_command(grafana)
 
 # Re-exported for tests that import these helpers directly.
-from testerkit.cli.data_cmd import _copy_run_references, _merge_data_dir  # noqa: F401,E402
+from testerkit.cli.data_cmd import _merge_data_dir  # noqa: F401,E402
 
 __all__ = ["main"]

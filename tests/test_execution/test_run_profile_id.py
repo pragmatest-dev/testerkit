@@ -12,6 +12,7 @@ from uuid import uuid4
 import pytest
 
 from testerkit.analysis.runs_query import RunRow, RunsQuery
+from tests.test_execution.inner_run import run_pytest
 
 pytest_plugins = ["pytester"]
 
@@ -44,8 +45,12 @@ def test_profile_name_reads_back_as_profile_id(
     )
     session_id = str(uuid4())
     monkeypatch.setenv("_TESTERKIT_SESSION_ID", session_id)
-    result = pytester.runpytest_subprocess(
-        f"--uut-serial=SN-{uuid4().hex[:8]}", "--test-profile=bench_a", "--mock-instruments", "-q"
+    result = run_pytest(
+        pytester,
+        f"--uut-serial=SN-{uuid4().hex[:8]}",
+        "--test-profile=bench_a",
+        "--mock-instruments",
+        "-q",
     )
     result.assert_outcomes(passed=1)
 
@@ -69,9 +74,7 @@ def test_default_profile_reads_back_as_profile_id(
     )
     session_id = str(uuid4())
     monkeypatch.setenv("_TESTERKIT_SESSION_ID", session_id)
-    result = pytester.runpytest_subprocess(
-        f"--uut-serial=SN-{uuid4().hex[:8]}", "--mock-instruments", "-q"
-    )
+    result = run_pytest(pytester, f"--uut-serial=SN-{uuid4().hex[:8]}", "--mock-instruments", "-q")
     result.assert_outcomes(passed=1)
 
     run = _run_for_session(session_id)

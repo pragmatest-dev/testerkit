@@ -1,8 +1,8 @@
 """ACCEPTANCE / VERIFICATION — step/vector grain model at-rest, real end-to-end.
 
-Every permutation here is a REAL pytest subprocess run through the real
+Every permutation here is a REAL pytest run through the real
 testerkit plugin (same harness as ``test_class_step_containers.py``'s
-``_run_pytest``), materialized through the REAL runs daemon, then read
+``run_file``), materialized through the REAL runs daemon, then read
 back by globbing the actual parquet files on disk and querying them with
 DuckDB directly — the at-rest ground truth. No ``_FakeLog``, no hand-built
 ``TestStep``/``TestVector``/``RunParquetRow``, no monkeypatched query.
@@ -25,9 +25,6 @@ model doc (``docs/_internal/explorations/step-vector-grain-reshape.md``).
 from __future__ import annotations
 
 import json
-import os
-import subprocess
-import sys
 import textwrap
 import time
 from pathlib import Path
@@ -35,25 +32,18 @@ from typing import Any
 from uuid import uuid4
 
 import duckdb
+import pytest
 
 from testerkit.analysis.runs_query import RunsQuery
 from testerkit.data.backends._row_helpers import decode_io_structs
+from tests.test_execution.inner_run import run_file
 from tests.test_execution.run_file_support import wait_for_run_file
+
+pytest_plugins = ["pytester"]
 
 
 def _write_test(path: Path, body: str) -> None:
     path.write_text(textwrap.dedent(body))
-
-
-def _run_pytest(test_file: Path, *, session_id: str) -> subprocess.CompletedProcess:
-    env = {**os.environ, "_TESTERKIT_SESSION_ID": session_id}
-    return subprocess.run(
-        [sys.executable, "-m", "pytest", str(test_file), "-v"],
-        capture_output=True,
-        text=True,
-        timeout=60,
-        env=env,
-    )
 
 
 def _wait_for_run(session_id: str, *, timeout: float = 15.0) -> str:
@@ -153,9 +143,9 @@ def _by_kind(rows: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
 # ---------------------------------------------------------------------------
 
 
-def test_p1_plain_nonswept_step(tmp_path: Path) -> None:
+def test_p1_plain_nonswept_step(pytester: pytest.Pytester) -> None:
     session_id = str(uuid4())
-    test_file = tmp_path / "test_p1.py"
+    test_file = pytester.path / "test_p1.py"
     _write_test(
         test_file,
         """\
@@ -163,8 +153,8 @@ def test_p1_plain_nonswept_step(tmp_path: Path) -> None:
             measure("vout", 3.3)
         """,
     )
-    result = _run_pytest(test_file, session_id=session_id)
-    assert result.returncode == 0, result.stdout + result.stderr
+    result = run_file(pytester, test_file, session_id=session_id)
+    assert result.ret == 0, result.stdout.str() + result.stderr.str()
 
     rows = _read_raw_rows(session_id)
     _print_rows("P1 plain non-swept step", rows)
@@ -184,9 +174,9 @@ def test_p1_plain_nonswept_step(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_p3_mode1_leaf_parametrize(tmp_path: Path) -> None:
+def test_p3_mode1_leaf_parametrize(pytester: pytest.Pytester) -> None:
     session_id = str(uuid4())
-    test_file = tmp_path / "test_p3m1.py"
+    test_file = pytester.path / "test_p3m1.py"
     _write_test(
         test_file,
         """\
@@ -197,8 +187,8 @@ def test_p3_mode1_leaf_parametrize(tmp_path: Path) -> None:
             measure("vout", vin)
         """,
     )
-    result = _run_pytest(test_file, session_id=session_id)
-    assert result.returncode == 0, result.stdout + result.stderr
+    result = run_file(pytester, test_file, session_id=session_id)
+    assert result.ret == 0, result.stdout.str() + result.stderr.str()
 
     rows = _read_raw_rows(session_id)
     _print_rows("P3-Mode1 leaf @parametrize (headline: fused step + N vectors)", rows)
@@ -235,9 +225,9 @@ def test_p3_mode1_leaf_parametrize(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_p3_mode2_inbody_loop_pure(tmp_path: Path) -> None:
+def test_p3_mode2_inbody_loop_pure(pytester: pytest.Pytester) -> None:
     session_id = str(uuid4())
-    test_file = tmp_path / "test_p3m2_pure.py"
+    test_file = pytester.path / "test_p3m2_pure.py"
     _write_test(
         test_file,
         """\
@@ -249,8 +239,8 @@ def test_p3_mode2_inbody_loop_pure(tmp_path: Path) -> None:
                 measure("vout", v["vin"])
         """,
     )
-    result = _run_pytest(test_file, session_id=session_id)
-    assert result.returncode == 0, result.stdout + result.stderr
+    result = run_file(pytester, test_file, session_id=session_id)
+    assert result.ret == 0, result.stdout.str() + result.stderr.str()
 
     rows = _read_raw_rows(session_id)
     _print_rows("P3-Mode2 in-body loop (pure, no pre-loop data)", rows)
@@ -269,9 +259,9 @@ def test_p3_mode2_inbody_loop_pure(tmp_path: Path) -> None:
         assert [m["name"] for m in v["measurements"]] == ["vout"]
 
 
-def test_p3_mode2_inbody_loop_with_preloop_ambient(tmp_path: Path) -> None:
+def test_p3_mode2_inbody_loop_with_preloop_ambient(pytester: pytest.Pytester) -> None:
     session_id = str(uuid4())
-    test_file = tmp_path / "test_p3m2_ambient.py"
+    test_file = pytester.path / "test_p3m2_ambient.py"
     _write_test(
         test_file,
         """\
@@ -285,8 +275,8 @@ def test_p3_mode2_inbody_loop_with_preloop_ambient(tmp_path: Path) -> None:
                 measure("vout", v["vin"])
         """,
     )
-    result = _run_pytest(test_file, session_id=session_id)
-    assert result.returncode == 0, result.stdout + result.stderr
+    result = run_file(pytester, test_file, session_id=session_id)
+    assert result.ret == 0, result.stdout.str() + result.stderr.str()
 
     rows = _read_raw_rows(session_id)
     _print_rows("P3-Mode2 in-body loop (pre-loop configure()+measure() ambient)", rows)
@@ -310,7 +300,7 @@ def test_p3_mode2_inbody_loop_with_preloop_ambient(tmp_path: Path) -> None:
         assert [m["name"] for m in v["measurements"]] == ["vout"]
 
 
-def test_p3_mode2_inbody_loop_with_preloop_observe_ambient(tmp_path: Path) -> None:
+def test_p3_mode2_inbody_loop_with_preloop_observe_ambient(pytester: pytest.Pytester) -> None:
     """observe() analog of the pre-loop-ambient case (Bug 3 for observe).
 
     A pre-loop observe() is ambient (no active vector) → its output must land
@@ -318,7 +308,7 @@ def test_p3_mode2_inbody_loop_with_preloop_observe_ambient(tmp_path: Path) -> No
     per-iteration observe()s land on their own vector rows.
     """
     session_id = str(uuid4())
-    test_file = tmp_path / "test_p3m2_obs.py"
+    test_file = pytester.path / "test_p3m2_obs.py"
     _write_test(
         test_file,
         """\
@@ -331,8 +321,8 @@ def test_p3_mode2_inbody_loop_with_preloop_observe_ambient(tmp_path: Path) -> No
                 observe("vout", v["vin"] * 10)
         """,
     )
-    result = _run_pytest(test_file, session_id=session_id)
-    assert result.returncode == 0, result.stdout + result.stderr
+    result = run_file(pytester, test_file, session_id=session_id)
+    assert result.ret == 0, result.stdout.str() + result.stderr.str()
 
     rows = _read_raw_rows(session_id)
     _print_rows("P3-Mode2 in-body loop (pre-loop observe() ambient)", rows)
@@ -362,9 +352,9 @@ def test_p3_mode2_inbody_loop_with_preloop_observe_ambient(tmp_path: Path) -> No
 # ---------------------------------------------------------------------------
 
 
-def test_p4_mode1_plain_class_parametrized_method(tmp_path: Path) -> None:
+def test_p4_mode1_plain_class_parametrized_method(pytester: pytest.Pytester) -> None:
     session_id = str(uuid4())
-    test_file = tmp_path / "test_p4m1.py"
+    test_file = pytester.path / "test_p4m1.py"
     _write_test(
         test_file,
         """\
@@ -376,8 +366,8 @@ def test_p4_mode1_plain_class_parametrized_method(tmp_path: Path) -> None:
                 measure("vout", vin)
         """,
     )
-    result = _run_pytest(test_file, session_id=session_id)
-    assert result.returncode == 0, result.stdout + result.stderr
+    result = run_file(pytester, test_file, session_id=session_id)
+    assert result.ret == 0, result.stdout.str() + result.stderr.str()
 
     rows = _read_raw_rows(session_id)
     _print_rows("P4-Mode1 plain class + parametrized method", rows)
@@ -409,9 +399,9 @@ def test_p4_mode1_plain_class_parametrized_method(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_p5_swept_class_plain_method(tmp_path: Path) -> None:
+def test_p5_swept_class_plain_method(pytester: pytest.Pytester) -> None:
     session_id = str(uuid4())
-    test_file = tmp_path / "test_p5.py"
+    test_file = pytester.path / "test_p5.py"
     _write_test(
         test_file,
         """\
@@ -423,8 +413,8 @@ def test_p5_swept_class_plain_method(tmp_path: Path) -> None:
                 measure("vout", voltage)
         """,
     )
-    result = _run_pytest(test_file, session_id=session_id)
-    assert result.returncode == 0, result.stdout + result.stderr
+    result = run_file(pytester, test_file, session_id=session_id)
+    assert result.ret == 0, result.stdout.str() + result.stderr.str()
 
     rows = _read_raw_rows(session_id)
     _print_rows("P5 swept class (outer) + plain method (NOT fused)", rows)
@@ -465,9 +455,9 @@ def test_p5_swept_class_plain_method(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_p6_swept_class_parametrized_method_mode1(tmp_path: Path) -> None:
+def test_p6_swept_class_parametrized_method_mode1(pytester: pytest.Pytester) -> None:
     session_id = str(uuid4())
-    test_file = tmp_path / "test_p6m1.py"
+    test_file = pytester.path / "test_p6m1.py"
     _write_test(
         test_file,
         """\
@@ -480,8 +470,8 @@ def test_p6_swept_class_parametrized_method_mode1(tmp_path: Path) -> None:
                 measure("vout", voltage * current)
         """,
     )
-    result = _run_pytest(test_file, session_id=session_id)
-    assert result.returncode == 0, result.stdout + result.stderr
+    result = run_file(pytester, test_file, session_id=session_id)
+    assert result.ret == 0, result.stdout.str() + result.stderr.str()
 
     rows = _read_raw_rows(session_id)
     _print_rows("P6 swept class + Mode1 (@testerkit_sweeps) inner method", rows)
@@ -513,9 +503,9 @@ def test_p6_swept_class_parametrized_method_mode1(tmp_path: Path) -> None:
     assert pairs == {(v, c) for v in (1, 2, 3) for c in (4, 5)}, pairs
 
 
-def test_p6_swept_class_vectors_fixture_inner_mode2(tmp_path: Path) -> None:
+def test_p6_swept_class_vectors_fixture_inner_mode2(pytester: pytest.Pytester) -> None:
     session_id = str(uuid4())
-    test_file = tmp_path / "test_p6m2.py"
+    test_file = pytester.path / "test_p6m2.py"
     _write_test(
         test_file,
         """\
@@ -529,8 +519,8 @@ def test_p6_swept_class_vectors_fixture_inner_mode2(tmp_path: Path) -> None:
                     measure("vout", voltage * v["current"])
         """,
     )
-    result = _run_pytest(test_file, session_id=session_id)
-    assert result.returncode == 0, result.stdout + result.stderr
+    result = run_file(pytester, test_file, session_id=session_id)
+    assert result.ret == 0, result.stdout.str() + result.stderr.str()
 
     rows = _read_raw_rows(session_id)
     _print_rows("P6 swept class + Mode2 (vectors fixture) inner in-body loop", rows)
@@ -565,9 +555,9 @@ def test_p6_swept_class_vectors_fixture_inner_mode2(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_configure_io_lands_on_step_row(tmp_path: Path) -> None:
+def test_configure_io_lands_on_step_row(pytester: pytest.Pytester) -> None:
     session_id = str(uuid4())
-    test_file = tmp_path / "test_cfg_io.py"
+    test_file = pytester.path / "test_cfg_io.py"
     _write_test(
         test_file,
         """\
@@ -576,8 +566,8 @@ def test_configure_io_lands_on_step_row(tmp_path: Path) -> None:
             measure("vout", 3.3)
         """,
     )
-    result = _run_pytest(test_file, session_id=session_id)
-    assert result.returncode == 0, result.stdout + result.stderr
+    result = run_file(pytester, test_file, session_id=session_id)
+    assert result.ret == 0, result.stdout.str() + result.stderr.str()
 
     rows = _read_raw_rows(session_id)
     _print_rows("configure() I/O check (no sweep -> step-scope)", rows)
@@ -590,13 +580,13 @@ def test_configure_io_lands_on_step_row(tmp_path: Path) -> None:
     assert [m["name"] for m in step["measurements"]] == ["vout"]
 
 
-def test_configure_io_lands_on_vector_row_when_swept(tmp_path: Path) -> None:
+def test_configure_io_lands_on_vector_row_when_swept(pytester: pytest.Pytester) -> None:
     """Same check, but under a parametrize sweep — configure() sets a NEW key
     (not the swept one) inside the parametrized body; the per-vector
     configure() lands on the leaf vector row, not the fused step row.
     """
     session_id = str(uuid4())
-    test_file = tmp_path / "test_cfg_io_swept.py"
+    test_file = pytester.path / "test_cfg_io_swept.py"
     _write_test(
         test_file,
         """\
@@ -608,8 +598,8 @@ def test_configure_io_lands_on_vector_row_when_swept(tmp_path: Path) -> None:
             measure("vout", vin)
         """,
     )
-    result = _run_pytest(test_file, session_id=session_id)
-    assert result.returncode == 0, result.stdout + result.stderr
+    result = run_file(pytester, test_file, session_id=session_id)
+    assert result.ret == 0, result.stdout.str() + result.stderr.str()
 
     rows = _read_raw_rows(session_id)
     _print_rows("configure() I/O check (swept -> vector-scope)", rows)
@@ -636,11 +626,11 @@ def test_configure_io_lands_on_vector_row_when_swept(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_swept_vectors_visible_through_stepsquery(tmp_path: Path) -> None:
+def test_swept_vectors_visible_through_stepsquery(pytester: pytest.Pytester) -> None:
     from testerkit.analysis.steps_query import StepsQuery
 
     session_id = str(uuid4())
-    test_file = tmp_path / "test_sq_sweep.py"
+    test_file = pytester.path / "test_sq_sweep.py"
     _write_test(
         test_file,
         """\
@@ -651,8 +641,8 @@ def test_swept_vectors_visible_through_stepsquery(tmp_path: Path) -> None:
             measure("vout", vin)
         """,
     )
-    result = _run_pytest(test_file, session_id=session_id)
-    assert result.returncode == 0, result.stdout + result.stderr
+    result = run_file(pytester, test_file, session_id=session_id)
+    assert result.ret == 0, result.stdout.str() + result.stderr.str()
 
     run_id = _wait_for_run(session_id)
     with StepsQuery() as q:
@@ -679,9 +669,9 @@ def test_swept_vectors_visible_through_stepsquery(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_inloop_context_configure_lands_on_vector(tmp_path: Path) -> None:
+def test_inloop_context_configure_lands_on_vector(pytester: pytest.Pytester) -> None:
     session_id = str(uuid4())
-    test_file = tmp_path / "test_inloop_cfg.py"
+    test_file = pytester.path / "test_inloop_cfg.py"
     _write_test(
         test_file,
         """\
@@ -694,8 +684,8 @@ def test_inloop_context_configure_lands_on_vector(tmp_path: Path) -> None:
                 measure("vout", v["vin"])
         """,
     )
-    result = _run_pytest(test_file, session_id=session_id)
-    assert result.returncode == 0, result.stdout + result.stderr
+    result = run_file(pytester, test_file, session_id=session_id)
+    assert result.ret == 0, result.stdout.str() + result.stderr.str()
 
     rows = _read_raw_rows(session_id)
     _print_rows("in-loop context.configure() → vector", rows)
@@ -715,9 +705,9 @@ def test_inloop_context_configure_lands_on_vector(tmp_path: Path) -> None:
         assert inp.get("trim") == expected_vin + 100, inp
 
 
-def test_inloop_context_get_param_reads_iteration_value(tmp_path: Path) -> None:
+def test_inloop_context_get_param_reads_iteration_value(pytester: pytest.Pytester) -> None:
     session_id = str(uuid4())
-    test_file = tmp_path / "test_inloop_getparam.py"
+    test_file = pytester.path / "test_inloop_getparam.py"
     _write_test(
         test_file,
         """\
@@ -730,8 +720,8 @@ def test_inloop_context_get_param_reads_iteration_value(tmp_path: Path) -> None:
                 measure("echo", context.get_param("vin"))
         """,
     )
-    result = _run_pytest(test_file, session_id=session_id)
-    assert result.returncode == 0, result.stdout + result.stderr
+    result = run_file(pytester, test_file, session_id=session_id)
+    assert result.ret == 0, result.stdout.str() + result.stderr.str()
 
     rows = _read_raw_rows(session_id)
     _print_rows("in-loop context.get_param() → iteration value", rows)

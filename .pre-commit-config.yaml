@@ -43,7 +43,9 @@ repos:
 
       - id: pytest
         name: pytest
-        entry: uv run pytest -q --benchmark-disable -n 4 --dist loadgroup
+        # Shown on every commit (verbose), so a slow new test is seen when it is added.
+        entry: uv run pytest -q --benchmark-disable -n 4 --dist loadgroup --durations=10
+        verbose: true
         language: system
         types: [python]
         pass_filenames: false

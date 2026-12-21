@@ -23,7 +23,7 @@ Usage::
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -226,21 +226,20 @@ class StationConnection:
             mocked_roles=mocked_roles,
             standing_roles=serve_roles - mocked_roles,
         )
-        # The server keeps the addresses locked for itself: what this session reserved goes back
-        # first, and returns when the server cannot start.
-        given_back = {role: self._pool.release_role(role) for role in serve_roles}
+        # The lock files this session holds are never let go: the server takes them over, and
+        # when it cannot start the session still has them.
+        held = self._pool.own_locks(serve_roles)
+        server.start(held)
         try:
-            server.start()
+            assert server.address is not None
+            proxies = self._pool.connect_proxies(serve_roles, server.address)
         except BaseException:
-            for role, count in given_back.items():
-                for _ in range(count):
-                    with suppress(Exception):
-                        self._pool.reserve(role, 0)
+            server.give_back(held)
             raise
-        assert server.address is not None
+        # From here only assignments. Interrupted between them, a role still reserves either
+        # through the server or with the lock this session has.
         self._instrument_server = server
-        for role in serve_roles:
-            self._pool.hand_over(role, server.address)
+        self._pool.hand_over(proxies)
         return server.address_str
 
     def stop(self, outcome: str = "passed") -> None:

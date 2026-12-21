@@ -810,11 +810,15 @@ _MOVED_FINGERPRINTS: dict[str, str] = {
 # (owner ruling, docs/48 2026-12-11), so `measurements_run_summary` and
 # `measurements_day_summary` moved on purpose (before: run summary f7dacb71..., day summary
 # bf4f9c73...). Each forks its server store (`X__{fp8}`).
+# The summaries moved a second time in 0.7.1: the input-set text and the fold SQL spell their
+# lambdas `lambda e: ...` instead of `e -> ...`, so their SQL text, and with it
+# `input_sets_catalog` (before: 338ce895..., which only the lambda spelling moved), changed.
+# 0.7.1's pins were b11a824b... / efaebd20... / 16f09102...; the summaries here carry both changes.
 # D28 P1's new models, pinned in full.
 _D28_MODELS: dict[str, str] = {
-    "measurements_run_summary": "e6c666ad7554506e4d4fd9b6f97251507ab6c5a88c7306f4bc489e938571d65e",
-    "measurements_day_summary": "532cc3822390eb4d0beb094bef71a64ae36edb8439828724db311577aff76aea",
-    "input_sets_catalog": "338ce8957b55c0cb4d2b38dddf5f3722bbf44338b0a130bab9384936200c788d",
+    "measurements_run_summary": "3ee3a12400ed03d99a3b4a05f6a3d6f227a6f0ac11623497029f2c180b4fbe6c",
+    "measurements_day_summary": "8062d40b29937b748f150dbb4f808aefc402977e938ae061b1bd02ed5b712e01",
+    "input_sets_catalog": "16f09102c5e9ae0b7b07cd4b887749fa9e42ae90c4d4f17bd0a69da5fc76306d",
     "measurement_combinations_catalog": (
         "799997f826144f59dbe96b2ab833d87fb8b1fce79e2acd2ed29947b6868fa528"
     ),

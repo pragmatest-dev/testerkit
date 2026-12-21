@@ -223,15 +223,25 @@ def test_forward_runs_once_does_not_advance_ledger_on_post_failure(
     assert sent_runs == set()
 
 
-def test_forward_runs_once_persists_ledger_per_run(tmp_path: Path, monkeypatch) -> None:
-    """The second of two runs fails to POST -- the first must already be
-    durably recorded (persist-per-run, not batched at the end)."""
+def test_forward_runs_once_saves_once_per_pass_even_when_the_pass_fails(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """The second of three runs fails to POST -- the first is still recorded, by one save at
+    the end of the pass (not one per run)."""
     runs_root = tmp_path / "runs"
     r1, s1 = uuid.uuid4(), uuid.uuid4()
     r2, s2 = uuid.uuid4(), uuid.uuid4()
     _materialize_one_run(runs_root, run_id=r1, session_id=s1)
     _materialize_one_run(runs_root, run_id=r2, session_id=s2)
+    _materialize_one_run(runs_root, run_id=uuid.uuid4(), session_id=uuid.uuid4())
 
+    saves: list[int] = []
+    real_save = forward_cmd._save_runs_cursor
+    monkeypatch.setattr(
+        forward_cmd,
+        "_save_runs_cursor",
+        lambda path, sent, dates=None: (saves.append(len(sent)), real_save(path, sent, dates)),
+    )
     calls: list[str] = []
 
     def _flaky_post(url, token, art, *, timeout):
@@ -250,6 +260,7 @@ def test_forward_runs_once_persists_ledger_per_run(tmp_path: Path, monkeypatch) 
 
     sent_runs = forward_cmd._load_runs_cursor(cursor_path)
     assert len(sent_runs) == 1  # only the first (successful) run was recorded
+    assert saves == [1]  # one save for the whole pass
 
 
 # --------------------------------------------------------------------------- #
@@ -506,3 +517,36 @@ def test_forward_runs_once_non_conflict_disposition_is_unchanged(
 
     sent_runs = forward_cmd._load_runs_cursor(cursor_path)
     assert sent_runs == {(str(run_id), expected_hash)}
+
+
+def test_forward_all_once_sends_the_auth_token_not_the_check_token(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """A pass reads a change token from the watermarks file; the store passes still get the
+    bearer token the caller gave."""
+    events_dir = tmp_path / "events"
+    events_dir.mkdir()
+    (events_dir / forward_cmd._WATERMARKS_FILE).write_text('{"check_token": "abc"}')
+    seen: list[str] = []
+
+    def _runs(runs_dir, cursor, url, token, **k):
+        seen.append(token)
+        return {"runs": 1}
+
+    monkeypatch.setattr(forward_cmd, "_forward_runs_once", _runs)
+    forward_cmd._forward_all_once(
+        events_dir,
+        events_dir / "_forward_cursor.json",
+        tmp_path / "channels",
+        tmp_path / "c.json",
+        tmp_path / "files",
+        tmp_path / "f.json",
+        tmp_path / "runs",
+        tmp_path / "r.json",
+        "http://x",
+        "tk",
+        timeout=5.0,
+        channels=False,
+        files=False,
+    )
+    assert seen == ["tk"]

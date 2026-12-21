@@ -18,7 +18,7 @@ import collections
 import logging
 import threading
 import warnings
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 from urllib.parse import parse_qs
@@ -472,6 +472,7 @@ class DuckDBFlightServer(flight.FlightServerBase):
         self._tls = threading.local()
         self._put_hooks: dict[str, Callable[[pa.Table], pa.Table | None | PutResult]] = {}
         self._query_hooks: dict[str, Callable[[str], pa.Table]] = {}
+        self._actions: dict[str, Callable[[bytes], bytes]] = {}
         # Live push: per-db subscriber queues + the Arrow schema each
         # subscription stream yields. A ``do_get`` with the
         # ``__SUBSCRIBE__`` ticket registers a queue here; ``_publish``
@@ -578,6 +579,22 @@ class DuckDBFlightServer(flight.FlightServerBase):
         """
         self._query_hooks[db_name] = hook
 
+    def register_action(self, name: str, handler: Callable[[bytes], bytes]) -> None:
+        """Register a maintenance ``do_action`` (body bytes in, result bytes out).
+
+        Runs on the daemon, so the daemon stays the single writer of its index.
+        """
+        self._actions[name] = handler
+
+    def do_action(
+        self, _context: flight.ServerCallContext, action: flight.Action
+    ) -> Iterator[flight.Result]:
+        """Run a registered maintenance action and return its one result."""
+        handler = self._actions.get(action.type)
+        if handler is None:
+            raise flight.FlightServerError(f"Unknown action: {action.type!r}")
+        yield flight.Result(pa.py_buffer(handler(action.body.to_pybytes())))
+
     def _cursor_for(self, conn: duckdb.DuckDBPyConnection) -> duckdb.DuckDBPyConnection:
         """Return this thread's cursor on ``conn``, creating one on first touch.
 
@@ -636,11 +653,11 @@ class DuckDBFlightServer(flight.FlightServerBase):
             # Lock-free: per-thread cursor reads an MVCC snapshot,
             # unaffected by a concurrent write on another cursor.
             cursor = self._cursor_for(conn)
-            result = cursor.execute(sql).to_arrow_table()
+            result = cursor.sql(sql).to_arrow_table()
             return flight.RecordBatchStream(result)
 
         with self._lock:
-            result = conn.execute(sql).to_arrow_table()
+            result = conn.sql(sql).to_arrow_table()
 
         return flight.RecordBatchStream(result)
 
@@ -694,7 +711,7 @@ class DuckDBFlightServer(flight.FlightServerBase):
                         # whole result — replay memory stays flat no matter
                         # how far behind the cursor is (scale-to-full-disk).
                         rcur = self._cursor_for(conn) if self._parallel else conn
-                        reader = rcur.execute(sql).fetch_record_batch()
+                        reader = rcur.sql(sql).to_arrow_reader()
                         while True:
                             try:
                                 replayed = reader.read_next_batch()

@@ -10,6 +10,7 @@ import pytest
 
 from testerkit.analysis.runs_query import RunsQuery
 from testerkit.analysis.steps_query import StepsQuery
+from tests.test_execution.inner_run import run_pytest
 from tests.test_execution.test_sequence_roles import ARGS, CONFTEST, ROLE_TEST, STATION
 from tests.test_execution.test_sequence_run import write_project
 from tests.test_execution.test_sequence_sweeps import DEFAULTS
@@ -68,7 +69,7 @@ def test_refused_reservation_is_a_step_error(pytester: pytest.Pytester) -> None:
     (pytester.path / "stations" / "bench.yaml").write_text(STATION)
     pytester.makeconftest(CONFTEST + REFUSE)
     serial = uuid.uuid4().hex
-    pytester.runpytest_subprocess(*ARGS, f"--uut-serial={serial}")
+    run_pytest(pytester, *ARGS, f"--uut-serial={serial}")
     run, rows = _run_rows(serial)
     by_name = {r.step_path: r for r in rows}
     refused = by_name["meter_a"]
@@ -125,8 +126,8 @@ def test_reservations_are_released_when_step_setup_raises(
     pytester.makeconftest(RELEASES)
     release_file = pytester.path / "released.txt"
     monkeypatch.setenv("RELEASE_FILE", str(release_file))
-    pytester.runpytest_subprocess(
-        "--station=release", "--mock-instruments", f"--uut-serial={uuid.uuid4().hex}"
+    run_pytest(
+        pytester, "--station=release", "--mock-instruments", f"--uut-serial={uuid.uuid4().hex}"
     )
     assert release_file.read_text().split() == ["dmm"]
 
@@ -176,8 +177,8 @@ def test_step_reserves_roles_in_resource_order(
     pytester.makeconftest(ORDER)
     order_file = pytester.path / "order.txt"
     monkeypatch.setenv("ORDER_FILE", str(order_file))
-    pytester.runpytest_subprocess(
-        "--station=order", "--mock-instruments", f"--uut-serial={uuid.uuid4().hex}"
+    run_pytest(
+        pytester, "--station=order", "--mock-instruments", f"--uut-serial={uuid.uuid4().hex}"
     )
     taken = [line.split() for line in order_file.read_text().splitlines()]
     assert [role for role, _ in taken] == ["b_second", "a_first"]
@@ -247,8 +248,13 @@ def test_every_reservation_failure_is_one_errored_step(
     pytester.makeconftest(FAILS)
     monkeypatch.setenv("REFUSE_KIND", kind)
     serial = uuid.uuid4().hex
-    result = pytester.runpytest_subprocess(
-        "--station=refuse", "--mock-instruments", f"--uut-serial={serial}", "-p", "no:randomly"
+    result = run_pytest(
+        pytester,
+        "--station=refuse",
+        "--mock-instruments",
+        f"--uut-serial={serial}",
+        "-p",
+        "no:randomly",
     )
     result.assert_outcomes(passed=2 if not first else 1, errors=1)
     output = result.stdout.str()
@@ -286,7 +292,8 @@ def _failing_once(pytester: pytest.Pytester, tests: str) -> pytest.RunResult:
     (pytester.path / "stations").mkdir()
     (pytester.path / "stations" / "refuse.yaml").write_text(FAIL_STATION)
     pytester.makeconftest(FAIL_ONCE)
-    return pytester.runpytest_subprocess(
+    return run_pytest(
+        pytester,
         "--station=refuse",
         "--mock-instruments",
         f"--uut-serial={uuid.uuid4().hex}",
@@ -376,7 +383,8 @@ def test_every_fixture_the_rerun_sets_up_is_torn_down(pytester: pytest.Pytester)
     (pytester.path / "stations").mkdir()
     (pytester.path / "stations" / "refuse.yaml").write_text(FAIL_STATION)
     pytester.makeconftest(FAIL_ONCE)
-    result = pytester.runpytest_subprocess(
+    result = run_pytest(
+        pytester,
         "--station=refuse",
         "--mock-instruments",
         f"--uut-serial={uuid.uuid4().hex}",

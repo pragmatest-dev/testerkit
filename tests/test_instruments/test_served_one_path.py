@@ -10,9 +10,6 @@ from __future__ import annotations
 import os
 import random
 import signal
-import subprocess
-import sys
-import textwrap
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -229,31 +226,11 @@ def test_f1_a_client_of_start_instrument_server_gets_the_instrument(
     )
     with StationConnection(station, data_dir=resolve_data_dir(), mock=False) as conn:
         host, port = conn.start_instrument_server({"dmm"}).rsplit(":", 1)
-        # The client is another process (a launched site), as it is in a real run.
-        client = subprocess.run(
-            [
-                sys.executable,
-                "-c",
-                textwrap.dedent(
-                    f"""
-                    import os
-                    from datetime import UTC, datetime
-                    from uuid import uuid4
-                    from testerkit.instruments.locks import ResourceMeta
-                    from testerkit.instruments.server import RemoteInstrumentProxy
-                    x = RemoteInstrumentProxy(({host!r}, {int(port)}), "dmm")
-                    x.reserve(timeout=3, holder=ResourceMeta(pid=os.getpid(), session_id=uuid4(),
-                        station_definition="b", role="dmm", acquired_at=datetime.now(UTC)))
-                    x.release_reservation()
-                    print("granted")
-                    """
-                ),
-            ],
-            capture_output=True,
-            text=True,
-            timeout=60,
-        )
-        assert "granted" in client.stdout, client.stderr[-400:]
+        # The client is another site: another session, as in a real run.
+        client = RemoteInstrumentProxy((host, int(port)), "dmm")
+        client.reserve(timeout=3, holder=_meta("dmm"))
+        client.release_reservation()
+        client.disconnect()
         # Main's behaviour stays: other processes are kept out for as long as the server runs.
         assert not _is_free(resource)
     assert _is_free(resource)
@@ -332,33 +309,15 @@ def test_f3_two_roles_on_one_switch_never_make_a_client_wait_for_itself(
 
 
 def test_f4_a_dead_sites_cleanup_does_not_open_the_next_sites_relay(
-    rigs: Callable[..., _Rig], tmp_path: Path
+    rigs: Callable[..., _Rig],
 ) -> None:
     """Depends on three short pauses (the order of a separate run, a death and a wait)."""
     resource = f"R6::{uuid4().hex}"
     rig = rigs({"sw": (resource, "sw")}, {"sw"})
     mux: _Mux = rig.drivers["sw"]
     host, port = rig.server.address_str.rsplit(":", 1)
-    script = tmp_path / "site_a.py"
-    script.write_text(
-        textwrap.dedent(
-            f"""
-            import os, time
-            from datetime import UTC, datetime
-            from uuid import uuid4
-            from testerkit.instruments.locks import ResourceMeta
-            from testerkit.instruments.server import RemoteInstrumentProxy
-            x = RemoteInstrumentProxy(({host!r}, {int(port)}), "sw")
-            meta = ResourceMeta(pid=os.getpid(), session_id=uuid4(), station_definition="b",
-                role="sw", acquired_at=datetime.now(UTC), site="A")
-            print(x.close_route(["1"], meta, 5), flush=True)
-            time.sleep(60)
-            """
-        )
-    )
-    site_a = subprocess.Popen([sys.executable, str(script)], stdout=subprocess.PIPE, text=True)
-    assert site_a.stdout is not None
-    site_a.stdout.readline()
+    site_a = RemoteInstrumentProxy((host, int(port)), "sw")
+    assert site_a.close_route(["1"], _meta("sw", "A"), 5) is None
     gate = acquire_resource(gate_key(resource), _meta("sep"), timeout=5)
     proxy_b = RemoteInstrumentProxy(_addr(rig.server), "sw")
     answer: dict[str, Any] = {}
@@ -367,9 +326,7 @@ def test_f4_a_dead_sites_cleanup_does_not_open_the_next_sites_relay(
     )
     thread.start()
     time.sleep(0.5)
-    site_a.kill()
-    site_a.wait()
-    site_a.stdout.close()
+    site_a.disconnect()  # the site dies: the server sees its connection end
     time.sleep(0.5)
     release_resource(gate_key(resource), gate)
     thread.join(10)
@@ -488,36 +445,24 @@ def test_f7_every_reply_belongs_to_its_request_across_many_interrupts(
 # -- F8: a forced stop never frees the file while a driver call is running ----------------------
 
 
-def test_f8_the_file_stays_held_while_a_driver_call_runs_after_a_forced_stop(
-    tmp_path: Path,
-) -> None:
+def _quietly(call: Callable[..., Any], *args: Any) -> None:
+    try:
+        call(*args)
+    except Exception:  # the connection was cut under the call: that is the case
+        pass
+
+
+def test_f8_the_file_stays_held_while_a_driver_call_runs_after_a_forced_stop() -> None:
     resource = f"R13::{uuid4().hex}"
     driver = _Dmm()
     server = InstrumentServer({"dmm": driver}, resources={"dmm": resource})
     server.start()
     host, port = server.address_str.rsplit(":", 1)
-    client = subprocess.Popen(
-        [
-            sys.executable,
-            "-c",
-            textwrap.dedent(
-                f"""
-                import os
-                from datetime import UTC, datetime
-                from uuid import uuid4
-                from testerkit.instruments.locks import ResourceMeta
-                from testerkit.instruments.server import RemoteInstrumentProxy
-                x = RemoteInstrumentProxy(({host!r}, {int(port)}), "dmm")
-                x.reserve(0, holder=ResourceMeta(pid=os.getpid(), session_id=uuid4(),
-                    station_definition="b", role="dmm", acquired_at=datetime.now(UTC)))
-                x.slow(3)
-                """
-            ),
-        ]
-    )
+    client = RemoteInstrumentProxy((host, int(port)), "dmm")
+    client.reserve(0, holder=_meta("dmm"))
+    threading.Thread(target=lambda: _quietly(client.slow, 3), daemon=True).start()
     wait_until(lambda: driver.in_call, timeout=30, what="the call to start")
-    client.kill()
-    client.wait()
+    client.disconnect()  # the site is stopped: the server sees its connection end
     bad: list[int] = []
     done = threading.Event()
 
@@ -607,7 +552,7 @@ def test_a_call_through_the_other_name_of_a_held_address_is_not_refused() -> Non
             proxy.connect(holder)
         a1.reserve(0, holder=site_a)
         assert a2.echo(7) == 7, "refused: the same site holds the address under another name"
-        with pytest.raises(RuntimeError, match="reserved by another client"):
+        with pytest.raises(ResourceInUse):
             b2.echo(1)
     finally:
         server.stop(force=True)

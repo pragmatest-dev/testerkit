@@ -384,6 +384,7 @@ class TestAgentChecks:
                 _bare_project(tmp_path),
                 started_by="agent",
                 inline_profile={"auto_confirm": True},
+                mock_instruments=False,
             )
         assert launched == []
 
@@ -419,6 +420,7 @@ class TestInlineMocksKeepE5:
                 started_by="agent",
                 inline_sequence=body,
                 inline_profile={"auto_confirm": True},
+                mock_instruments=False,
             )
         assert launched == []
 

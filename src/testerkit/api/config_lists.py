@@ -42,11 +42,11 @@ from testerkit.execution.profile_steps import (
     skip_effects,
     static_tests,
 )
-from testerkit.execution.sequence import SkipChoice, effective_step, load_called
+from testerkit.execution.sequence import CodeLayers, SkipChoice, effective_step, load_called
 from testerkit.models.asset import Asset, kind_of_asset
 from testerkit.models.project import ProfileConfig, ProfileEntry, ProfileStep
 from testerkit.models.sequence import CallStep, SequenceConfig, SequenceStep, Step
-from testerkit.models.test_config import MeasurementLimitConfig
+from testerkit.models.test_config import MeasurementLimitConfig, PromptConfig
 from testerkit.store import (
     scan_assets,
     scan_catalog_entries,
@@ -203,6 +203,43 @@ def _layer(field: str, entry: ProfileStep | None, step: Step) -> SettingLayer:
     return "sequence default"
 
 
+def _assume_code(
+    owner: SequenceConfig, step: SequenceStep
+) -> tuple[SequenceConfig, SequenceStep, CodeLayers]:
+    """*owner* and *step* with what only the test's code can answer stood in for.
+
+    The view never runs the test's code. A ``name: null`` that removes a limit, prompt or param
+    no file defines is taken to remove one the code defines; an ``auto_answers`` entry for a
+    prompt no file defines is left to the run, which loads the code and checks it.
+    """
+    code = CodeLayers()
+    for layer in (owner, step):
+        for name, limit in layer.limits.items():
+            if limit is None:
+                code.limits[name] = MeasurementLimitConfig(low=0)
+        for name, prompt in layer.prompts.items():
+            if prompt is None:
+                code.prompts[name] = PromptConfig(message="")
+    for name, value in step.params.items():
+        if value is None:
+            code.params[name] = None
+    known = {
+        name
+        for layer in (owner, step)
+        for name, prompt in layer.prompts.items()
+        if prompt is not None
+    }
+
+    def answers(layer: SequenceConfig | SequenceStep) -> dict[str, Any]:
+        return {k: v for k, v in layer.auto_answers.items() if v is not None and k in known}
+
+    return (
+        owner.model_copy(update={"auto_answers": answers(owner)}),
+        step.model_copy(update={"auto_answers": answers(step)}),
+        code,
+    )
+
+
 def _step_view(
     path: str,
     original: Step,
@@ -222,7 +259,8 @@ def _step_view(
     marks: list[str] = []
     settings: list[SettingView] = []
     if isinstance(step, SequenceStep) and isinstance(original, SequenceStep):
-        effective = effective_step(owner, step)
+        assumed_owner, assumed_step, code = _assume_code(owner, step)
+        effective = effective_step(assumed_owner, assumed_step, code)
         for name in sorted({*effective.entry.limits, *effective.removed_limits}):
             limit = effective.entry.limits.get(name)
             limit_origin: LimitLayer

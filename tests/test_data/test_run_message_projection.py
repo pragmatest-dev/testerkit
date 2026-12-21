@@ -52,9 +52,11 @@ def test_runs_projection_is_one_row_with_the_message(tmp_path: Path) -> None:
     path = materialize_run_to_parquet(_terminated_with_message(), tmp_path, outcome="terminated")
     assert path is not None
     source = daemon._runs_parquet_source([str(path)], filename=True)
-    rows = duckdb.sql(
-        f"SELECT run_id, message, num_steps FROM ({runs_projection_select(source)})"
-    ).fetchall()
+    rows = (
+        duckdb.connect()
+        .sql(f"SELECT run_id, message, num_steps FROM ({runs_projection_select(source)})")
+        .fetchall()
+    )
     assert len(rows) == 1
     assert rows[0][1] == MESSAGE
     assert rows[0][2] == 1

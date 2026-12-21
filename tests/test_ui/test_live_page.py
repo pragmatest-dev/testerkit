@@ -10,7 +10,7 @@ from unittest.mock import create_autospec
 from uuid import uuid4
 
 import pytest
-from nicegui import events, ui
+from nicegui import ElementFilter, events, ui
 from nicegui.testing.user_simulation import user_simulation
 
 from testerkit.api.runner import get_runner
@@ -180,7 +180,8 @@ async def test_a_one_site_launch_has_no_site_filter_or_column(
         await user.should_see(kind=ui.table, retries=50)
         table = next(iter(user.find(ui.table).elements))
         assert [c["name"] for c in table.columns][0] == "serial"
-        select = next(iter(user.find(ui.select).elements))
+        with user:  # ``user.find`` skips hidden elements in newer NiceGUI
+            select = next(iter(ElementFilter(kind=ui.select)))
         assert select.parent_slot is not None and not select.parent_slot.parent.visible
 
 

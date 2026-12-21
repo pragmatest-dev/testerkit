@@ -20,8 +20,7 @@ from pathlib import Path
 from uuid import UUID
 
 import platformdirs
-from filelock import FileLock, Timeout
-from filelock._api import BaseFileLock
+from filelock import BaseFileLock, FileLock, Timeout
 from pydantic import AliasChoices, BaseModel, Field
 
 
@@ -150,7 +149,7 @@ def acquire_resource(key: str, meta: ResourceMeta, timeout: float = 0) -> BaseFi
             return existing_lock
 
     lock_path = _lock_dir() / f"{_sanitize_resource(key)}.lock"
-    lock = FileLock(lock_path)
+    lock = FileLock(lock_path, thread_local=False)  # a server may take it over
     turn = FileLock(_turn_path(key))
     deadline = time.monotonic() + timeout
     try:
@@ -220,6 +219,16 @@ class ServedKeys:
         with self._mutex:
             self._held[key] = lock
 
+    def adopt(self, key: str, lock: BaseFileLock) -> None:
+        """Go on holding *key* with the lock this process already has, so it is never free."""
+        with self._mutex:
+            self._held[key] = lock
+
+    def forget(self, key: str) -> None:
+        """Undo :meth:`adopt`: whoever lent the lock still has it."""
+        with self._mutex:
+            self._held.pop(key, None)
+
     def take_in_turn(self, key: str, meta: ResourceMeta) -> None:
         """One attempt at *key*, in turn. Refused, the turn is kept: no other process can take
         the key before this server does, until :meth:`give_up_turn`."""
@@ -259,6 +268,14 @@ class ServedKeys:
         if not keep_holder:
             clear_holder(key)
         lock.release()
+
+
+def disown(lock: BaseFileLock) -> None:
+    """The registry forgets *lock*, still locked: an instrument server goes on holding it."""
+    with _registry_lock:
+        key = _lock_to_key.pop(id(lock), None)
+        if key is not None:
+            del _registry[key]
 
 
 def release_resource(resource: str, lock: BaseFileLock, *, keep_holder: bool = False) -> None:

@@ -8,6 +8,7 @@ must rejoin to the whole-run ``run_detail``.
 
 from __future__ import annotations
 
+import functools
 import random
 from typing import Any
 
@@ -61,10 +62,18 @@ from tests.test_data.live_streams import (
 RID = str(RUN_ID)
 
 
+@functools.cache
+def _con() -> duckdb.DuckDBPyConnection:
+    """One connection for every refresh here, as the live pusher has; opening one costs more
+    than a projection query. One thread: the queries are tiny, and more threads only take CPU
+    from the other test workers."""
+    return duckdb.connect(":memory:", config={"threads": 1})
+
+
 def _assert_equivalent(
     acc: EventAccumulator, proj: LiveRunProjection, where: str, *, rejoined: bool = True
 ) -> None:
-    full = project_run(acc)
+    full = project_run(acc, con=_con())
     assert full is not None
     docset = to_live_docs(full, vector_bucket_width=proj._width)
     assert {r: content_hash(d) for r, d in docset.docs.items()} == proj.hashes, where
@@ -99,7 +108,7 @@ def _replay(
         assert acc is not None
         if acc._run_started is None:
             continue
-        proj.refresh(acc)
+        proj.refresh(acc, con=_con())
         where = f"after batch {n} (event {i}: {dicts[i - 1]['event_type']})"
         _assert_equivalent(acc, proj, where, rejoined=rejoined)
     assert i == len(dicts) or batches is not None
@@ -139,7 +148,7 @@ def test_the_vector_bucket_width_changes_the_layout_not_the_projection(width: in
         pool.dispatch(evt)
     acc = pool.get(RID)
     assert acc is not None
-    full = project_run(acc)
+    full = project_run(acc, con=_con())
     assert full is not None
     docs = to_live_docs(full, vector_bucket_width=width).docs.values()
     buckets = {d.bucket for d in docs if d.kind == "chunk" and d.key.step_path == "s"}
@@ -426,8 +435,8 @@ def _lockstep(
         cold_acc = cold_pool.get(RID)
         assert cold_acc is not None
         cold = LiveRunProjection(width)
-        warm.refresh(acc)
-        cold.refresh(cold_acc)
+        warm.refresh(acc, con=_con())
+        cold.refresh(cold_acc, con=_con())
         where = f"after {end} events ({dicts[end - 1]['event_type']})"
         assert warm.header is not None and cold.header is not None
         assert list(warm.docs) == list(cold.docs), where
@@ -529,7 +538,7 @@ def test_a_never_ran_row_differs_between_indexes_only_in_step_index() -> None:
     def project(entry: dict[str, Any]) -> dict[str, Any]:
         row = _build_step_row_from_acc(acc, entry, run_ended_at=None, run_outcome=None)
         assert row is not None
-        (step,) = run_detail_parts(_table([row]), only=frozenset({"steps"})).steps
+        (step,) = run_detail_parts(_table([row]), only=frozenset({"steps"}), con=_con()).steps
         assert step.step_index == entry["index"]
         return step.model_dump(mode="json")
 
@@ -546,7 +555,7 @@ def test_a_never_ran_row_differs_between_indexes_only_in_step_index() -> None:
     ]
     together = {
         (s.step_index, s.step_name): s
-        for s in run_detail_parts(_table(batch), only=frozenset({"steps"})).steps
+        for s in run_detail_parts(_table(batch), only=frozenset({"steps"}), con=_con()).steps
     }
     assert {k: s.model_dump(mode="json") for k, s in together.items()} == {
         (e["index"], e["name"]): project(e) for e in entries

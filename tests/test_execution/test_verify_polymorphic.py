@@ -20,6 +20,7 @@ from uuid import uuid4
 import numpy as np
 import pytest
 
+from testerkit.config_errors import ConfigWarning
 from testerkit.data.channels.store import ChannelStore
 from testerkit.data.models import Outcome, Waveform
 from testerkit.execution._state import (
@@ -309,3 +310,27 @@ class TestObserveChannelUnit:
         wf = Waveform(Y=[1.0], dt=0.001, attributes={"unit": "A"})
         with pytest.raises(ValueError, match="conflicts"):
             session.ctx.observe("scope.z", wf, unit="V")
+
+
+class TestLimitUnit:
+    """A limit's unit is optional, and an unknown unit in test code only warns."""
+
+    @pytest.mark.parametrize("limit", [{"low": 0, "high": 2}, Limit(low=0, high=2)])
+    def test_a_limit_without_a_unit_judges(self, session: Any, limit: Any) -> None:
+        m = _perform_verify("ratio", 1.0, limit=limit)
+        assert (m.outcome, m.unit) == (Outcome.PASSED, "")
+
+    def test_the_limit_takes_the_unit_of_the_call(self, session: Any) -> None:
+        from testerkit.execution.verify import LimitFailure
+
+        assert _perform_verify("vin", 1.0, limit={"low": 0, "high": 2}, unit="V").unit == "V"
+        with pytest.raises(LimitFailure, match="3.0 V fails limit .* 2 V"):
+            _perform_verify("vout", 3.0, limit={"low": 0, "high": 2}, unit="V")
+
+    @pytest.mark.parametrize("verb", ["verify", "measure"])
+    def test_an_unknown_unit_warns_at_the_call_and_is_recorded(
+        self, session: Any, verb: str
+    ) -> None:
+        with pytest.warns(ConfigWarning, match=f"{verb}.*unknown unit 'banana'") as caught:
+            m = getattr(session.ctx, verb)("v1", 1.0, {"low": 0, "high": 2, "unit": "banana"})
+        assert (m.unit, caught[0].filename) == ("banana", __file__)

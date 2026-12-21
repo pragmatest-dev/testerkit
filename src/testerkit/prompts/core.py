@@ -32,7 +32,7 @@ from contextvars import ContextVar, Token
 from datetime import UTC, datetime
 from enum import Enum
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 from uuid import UUID, uuid4
 
 from testerkit.config_errors import ConfigError
@@ -155,7 +155,12 @@ def auto_confirm_mode() -> str | None:
     answers every prompt with Cancel. Empty, ``0`` and ``false`` (any case) are off; any
     other value is ``confirm``.
     """
-    value = os.environ.get(TESTERKIT_AUTO_CONFIRM, "").strip().lower()
+    return auto_confirm_mode_of(os.environ.get(TESTERKIT_AUTO_CONFIRM))
+
+
+def auto_confirm_mode_of(value: str | None) -> str | None:
+    """:func:`auto_confirm_mode` for a value of the env var read earlier (``None``: not set)."""
+    value = (value or "").strip().lower()
     if value in ("", "0", "false"):
         return None
     return "cancel" if value == "cancel" else "confirm"
@@ -356,6 +361,13 @@ class _Read(Enum):
     END = "end"  # end of input
 
 
+class _Opened(NamedTuple):
+    """One prompt's opening at the keyboard."""
+
+    at: float  # when it opened: a line that arrived before is typed ahead
+    taken: int  # how many questions another answerer had taken by then
+
+
 class _Keyboard:
     """The terminal's typed lines, read by a background thread into a queue while a prompt is
     open (Y218 (114), (119)).
@@ -402,9 +414,19 @@ class _Keyboard:
             self._lines.put((time.monotonic(), text.rstrip("\r\n")))
 
     def _take_available(self, wait: float) -> _Read:
-        """Read what the terminal holds (waiting up to *wait* s)."""
+        """Read what the terminal holds (waiting up to *wait* s).
+
+        The wait is outside ``_read_lock``: a thread that waits while it holds the lock, again
+        and again, keeps a prompt that opens or shows itself again out for seconds."""
+        assert self._fd is not None
+        try:
+            ready, _, _ = select.select([self._fd], [], [], wait)
+        except (OSError, ValueError):  # the stream was closed: the read below says so
+            ready = [self._fd]
+        if not ready:
+            return _Read.NOTHING
         with self._read_lock:
-            return self._read_held(wait)
+            return self._read_held(0)
 
     def _read_held(self, wait: float) -> _Read:
         """:meth:`_take_available` for a caller that already holds ``_read_lock``."""
@@ -486,9 +508,9 @@ class _Keyboard:
 
     # -- one prompt ------------------------------------------------------------------------
 
-    def open(self) -> float:
-        """A prompt opens: what is already typed is typed-ahead; reading starts. Returns when
-        the prompt opened, to hand :meth:`reader` and :meth:`close`.
+    def open(self) -> _Opened:
+        """A prompt opens: what is already typed is typed-ahead; reading starts. Returns the
+        opening, to hand :meth:`reader` and :meth:`close`.
 
         Lock order everywhere: ``_read_lock`` before ``_lock`` (the reader thread, this method,
         :meth:`taken_elsewhere` and :meth:`_show_again` all take them so)."""
@@ -498,7 +520,7 @@ class _Keyboard:
             self._open += 1
             self._drain()  # still discarding after a taken question: what was typed since goes
             self._discarding = False
-            opened = time.monotonic()
+            opened = _Opened(time.monotonic(), self._taken)
             if self._eof or self._thread is not None:
                 return opened
             target = self._poll_loop if self._fd is not None else self._block_loop
@@ -506,8 +528,8 @@ class _Keyboard:
             self._thread.start()
             return opened
 
-    def close(self, opened: float) -> None:
-        """The prompt that opened at *opened* is over."""
+    def close(self, opened: _Opened) -> None:
+        """The prompt of *opened* is over."""
         with self._lock:
             self._open -= 1
             last = self._open == 0
@@ -576,19 +598,22 @@ class _Keyboard:
         watch: OfferWatch | None,
         deadline: float | None,
         *,
-        opened: float,
+        opened: _Opened,
         typed_ahead: bool,
         message: str = "",
     ) -> Callable[[str], str]:
         """``input`` that gives way to an offer taken from another process or to the
         prompt's timeout; without *typed_ahead* it skips lines typed before the prompt opened
-        (at *opened*). When another question is taken while this one stays open it shows
-        *message* again ("still waiting") with its prompt (Y218 (132))."""
+        (*opened*). When another question is taken while this one stays open it shows
+        *message* again ("still waiting") with its prompt (Y218 (132)). That counts from the
+        opening, not from the first read: a take in between has already started discarding what
+        is typed, and only the re-show ends that."""
+        seen = opened.taken
 
         def read(prompt: str = "") -> str:
+            nonlocal seen
             sys.stdout.write(prompt)
             sys.stdout.flush()
-            seen = self._taken_count()
             while True:
                 if watch is not None and watch.taken.is_set():
                     sys.stdout.write("\n")
@@ -622,7 +647,7 @@ class _Keyboard:
                     self._say_answered_elsewhere()
                     raise _OfferTaken(watch)
                 arrived, text = item
-                if arrived < opened and not typed_ahead:
+                if arrived < opened.at and not typed_ahead:
                     continue  # typed before this confirm appeared
                 return str(text)
 
@@ -723,7 +748,7 @@ def _ask_at_terminal_or_relay(config: PromptConfig, recent: list[str]) -> Any:
         raise _unavailable(config)
     # The keyboard opens before the question is published, so a line typed once another process
     # can see the question always counts as typed after it appeared.
-    opened = keyboard.open() if keyboard is not None else 0.0
+    opened = keyboard.open() if keyboard is not None else None
     try:
         with _recorded(config, automatic=False, relayed=relay is not None) as record:
             watch = (
@@ -746,7 +771,7 @@ def _ask_at_terminal_or_relay(config: PromptConfig, recent: list[str]) -> Any:
             )
             with watch if watch is not None else nullcontext():
                 try:
-                    if keyboard is not None:
+                    if keyboard is not None and opened is not None:
                         read = keyboard.reader(
                             watch,
                             deadline,
@@ -773,7 +798,7 @@ def _ask_at_terminal_or_relay(config: PromptConfig, recent: list[str]) -> Any:
             record.answer = answer
             return answer
     finally:
-        if keyboard is not None:
+        if keyboard is not None and opened is not None:
             keyboard.close(opened)
 
 

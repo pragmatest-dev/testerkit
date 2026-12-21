@@ -367,7 +367,7 @@ def _check_text_nominal(nominal: float | str | None, comparator: Comparator | No
 
 
 class Limit(BaseModel):
-    """A test limit with unit and optional spec reference.
+    """A test limit with optional unit and spec reference.
 
     The comparator field (per ATML/IEEE 1671) defines how the measured
     value is compared against the limits:
@@ -386,7 +386,7 @@ class Limit(BaseModel):
     high: float | None = None
     # A text nominal is the stated answer of a text prompt: only EQ / NE compare it.
     nominal: float | str | None = None
-    unit: str
+    unit: str = ""  # Left out: the limit has no unit, or takes the ``unit=`` of the verify call.
     characteristic: str | None = None  # Characteristic ID for structured traceability
     spec_ref: str | None = None  # Human-readable spec reference with conditions
     comparator: Comparator = Comparator.GELE

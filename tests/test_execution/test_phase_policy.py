@@ -16,6 +16,7 @@ from testerkit.execution.phase_policy import (
 )
 from testerkit.models.project import ProjectConfig
 from testerkit.store import load_project
+from tests.test_execution.inner_run import run_pytest
 
 pytest_plugins = ["pytester"]
 
@@ -168,7 +169,7 @@ class TestHeader:
             testerkit="name: p\nphases:\n  development:\n    require: [unit_serial_recorded]\n",
         )
         pytester.makepyfile("def test_x():\n    pass\n")
-        result = pytester.runpytest_subprocess("--collect-only")
+        result = run_pytest(pytester, "--collect-only")
         result.stdout.fnmatch_lines(
             [
                 "*testerkit: requires unit_serial_recorded (testerkit.yaml:4)*",

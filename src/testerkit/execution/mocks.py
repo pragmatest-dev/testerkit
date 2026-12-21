@@ -24,6 +24,7 @@ import warnings
 from collections.abc import Callable
 from typing import Any
 
+from testerkit.instruments.mocks import stand_in_values
 from testerkit.models.test_config import MockEntry
 
 
@@ -58,6 +59,23 @@ def install_mocks(
                 stacklevel=2,
             )
             continue
+        # A stand-in keeps its station value in a table the patch's undo only deletes from.
+        held = stand_in_values(fixture_value)
+        had = held is not None and attr in held
+        before = held[attr] if held is not None and had else None
         patcher = _patch.object(fixture_value, attr, **entry.patch_kwargs())
         patcher.start()
-        register_cleanup(patcher.stop)
+        register_cleanup(_undo(patcher, held, attr, had, before))
+
+
+def _undo(
+    patcher: Any, held: dict[str, Any] | None, attr: str, had: bool, before: Any
+) -> Callable[[], None]:
+    """Stop *patcher*, then put back what the stand-in's table held for *attr*, if it held one."""
+
+    def undo() -> None:
+        patcher.stop()
+        if held is not None and had:
+            held[attr] = before
+
+    return undo

@@ -10,6 +10,8 @@ import textwrap
 
 import pytest
 
+from tests.test_execution.inner_run import run_pytest
+
 pytest_plugins = ["pytester"]
 
 _INI = textwrap.dedent(
@@ -49,7 +51,7 @@ def test_two_files_with_one_id_fail_the_session_start(
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)
 
-    result = pytester.runpytest_subprocess()
+    result = run_pytest(pytester)
 
     assert result.ret == 4
     output = result.stderr.str() + result.stdout.str()

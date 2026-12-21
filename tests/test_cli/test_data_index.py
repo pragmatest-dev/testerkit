@@ -20,9 +20,11 @@ from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 import duckdb
+import pytest
+from click import testing as click_testing
 from click.testing import CliRunner
 
-from testerkit.cli import main
+from testerkit.cli import data_cmd, main
 from testerkit.cli.data_cmd import (
     _epoch_size_bytes,
     _format_bytes,
@@ -32,7 +34,9 @@ from testerkit.cli.data_cmd import (
     _poll_until_warm,
     old_epoch_hint,
 )
+from testerkit.data import _duckdb_daemon as events_daemon
 from testerkit.data import _runs_duckdb_daemon as daemon
+from testerkit.data import runs_duckdb_manager
 from testerkit.data.schema_versions import CURRENT_SCHEMA_VERSION, SchemaStore
 
 if TYPE_CHECKING:
@@ -576,6 +580,125 @@ def test_rm_force_removes_current(tmp_path: Path) -> None:
     assert not (runs_dir / f"_index.{current_fp12}.duckdb").exists()
 
 
+# ── events store (Y218 (172): same commands, same policy) ──────────────────
+
+
+def _write_events_epoch(
+    path: Path, *, fingerprint: str, n_events: int, table: str = "events"
+) -> None:
+    conn = duckdb.connect(str(path))
+    try:
+        conn.execute("CREATE TABLE _index_meta (key VARCHAR PRIMARY KEY, value VARCHAR)")
+        conn.execute(
+            "INSERT INTO _index_meta VALUES (?, ?), (?, ?), (?, ?)",
+            [
+                "testerkit_version",
+                "0.7.0",
+                "schema_version",
+                "0.1",
+                "projection_fingerprint",
+                fingerprint,
+            ],
+        )
+        conn.execute(f"CREATE TABLE {table} (id VARCHAR)")
+        for i in range(n_events):
+            conn.execute(f"INSERT INTO {table} VALUES (?)", [f"e-{i}"])
+    finally:
+        conn.close()
+
+
+def _events_fixture(tmp_path: Path) -> tuple[Path, str]:
+    """Events dir: current epoch (ancient last_seen) + one 90-day-old + one 5-day-old epoch."""
+    events_dir = tmp_path / "events"
+    events_dir.mkdir(parents=True)
+    cur = events_daemon._projection_fingerprint()[:12]
+    for fp12 in (cur, _OTHER_FP12, _OTHER_FP12_2):
+        _write_events_epoch(
+            events_dir / f"_index.{fp12}.duckdb", fingerprint=fp12 + "0" * 52, n_events=2
+        )
+    _write_ledger(
+        events_dir,
+        {
+            cur: {"seen_by": ["0.7.0"], "last_seen": _iso(timedelta(days=400))},
+            _OTHER_FP12: {"seen_by": ["0.6.0"], "last_seen": _iso(timedelta(days=90))},
+            _OTHER_FP12_2: {"seen_by": ["0.6.1"], "last_seen": _iso(timedelta(days=5))},
+        },
+    )
+    return events_dir, cur
+
+
+def test_list_shows_runs_and_events_epochs(tmp_path: Path) -> None:
+    runs_dir = tmp_path / "runs"
+    runs_dir.mkdir(parents=True)
+    _write_epoch_file(
+        runs_dir / f"_index.{_OTHER_FP12}.duckdb",
+        testerkit_version="0.3.0",
+        schema_version="0.1",
+        fingerprint=_OTHER_FP12 + "0" * 52,
+        n_runs=1,
+    )
+    events_dir, cur = _events_fixture(tmp_path)
+    result = CliRunner().invoke(main, ["data", "index", "list", "--data-dir", str(tmp_path)])
+    assert result.exit_code == 0, result.output
+    lines = result.output.splitlines()
+    assert any("runs" in ln and _OTHER_FP12 in ln for ln in lines)
+    events_cur = next(ln for ln in lines if "events" in ln and cur in ln)
+    assert events_cur.lstrip().startswith("*")
+    assert any("events" in ln and _OTHER_FP12_2 in ln for ln in lines)
+    assert f"events current = {cur}" in result.output
+    assert "4 index files" in result.output
+
+
+def test_rm_events_current_refused(tmp_path: Path) -> None:
+    events_dir, cur = _events_fixture(tmp_path)
+    result = CliRunner().invoke(main, ["data", "index", "rm", cur, "--data-dir", str(tmp_path)])
+    assert result.exit_code != 0
+    assert "CURRENT epoch" in result.output
+    assert (events_dir / f"_index.{cur}.duckdb").exists()
+
+
+def test_rm_events_noncurrent(tmp_path: Path) -> None:
+    events_dir, _cur = _events_fixture(tmp_path)
+    result = CliRunner().invoke(
+        main, ["data", "index", "rm", _OTHER_FP12, "--data-dir", str(tmp_path)]
+    )
+    assert result.exit_code == 0, result.output
+    assert f"events/{_OTHER_FP12}" in result.output
+    assert not (events_dir / f"_index.{_OTHER_FP12}.duckdb").exists()
+    assert _OTHER_FP12 not in json.loads((events_dir / "_epochs.json").read_text())
+
+
+def test_prune_events_respects_dormancy_and_current(tmp_path: Path) -> None:
+    events_dir, cur = _events_fixture(tmp_path)
+    result = CliRunner().invoke(
+        main,
+        ["data", "index", "prune", "--data-dir", str(tmp_path), "--keep-last", "0"],
+    )
+    assert result.exit_code == 0, result.output
+    assert "Removed 1 epoch(s)" in result.output
+    assert (events_dir / f"_index.{cur}.duckdb").exists()  # current, though ancient
+    assert (events_dir / f"_index.{_OTHER_FP12_2}.duckdb").exists()  # 5d < 30d dormancy
+    assert not (events_dir / f"_index.{_OTHER_FP12}.duckdb").exists()  # 90d dormant
+
+
+def test_prune_dry_run_events_deletes_nothing(tmp_path: Path) -> None:
+    events_dir, _cur = _events_fixture(tmp_path)
+    result = CliRunner().invoke(
+        main,
+        ["data", "index", "prune", "--data-dir", str(tmp_path), "--keep-last", "0", "--dry-run"],
+    )
+    assert result.exit_code == 0, result.output
+    assert f"events/{_OTHER_FP12}" in result.output
+    assert (events_dir / f"_index.{_OTHER_FP12}.duckdb").exists()
+
+
+def test_old_epoch_hint_counts_events(tmp_path: Path) -> None:
+    events_dir, _cur = _events_fixture(tmp_path)
+    hint = old_epoch_hint(str(tmp_path), min_bytes=0)
+    assert hint is not None
+    assert "2 older index epoch" in hint
+
+
 # ── build (integration — the one command that must spawn/warm a daemon) ──
 
 
@@ -623,3 +746,177 @@ def test_build_warms_the_canonical_runs_index() -> None:
     assert "runs index from" in result.output
     assert "(fp " in result.output
     assert "schema" in result.output
+
+
+_NEW_STORE_TABLES = {"channels": "channel_index", "files": "file_catalog"}
+
+
+def _store_epochs_fixture(tmp_path: Path, store: str) -> tuple[Path, str]:
+    """A channels/files dir: its current epoch (ancient last_seen) + a 90-day-old one."""
+    store_dir = tmp_path / store
+    store_dir.mkdir(parents=True)
+    cur = data_cmd._INDEX_STORES[[s.name for s in data_cmd._INDEX_STORES].index(store)]
+    cur_fp = cur.current_fp12()
+    for fp12 in (cur_fp, _OTHER_FP12):
+        _write_events_epoch(
+            store_dir / f"_index.{fp12}.duckdb",
+            fingerprint=fp12 + "0" * 52,
+            n_events=3,
+            table=_NEW_STORE_TABLES[store],
+        )
+    _write_ledger(
+        store_dir,
+        {
+            cur_fp: {"seen_by": ["0.7.0"], "last_seen": _iso(timedelta(days=400))},
+            _OTHER_FP12: {"seen_by": ["0.6.0"], "last_seen": _iso(timedelta(days=90))},
+        },
+    )
+    return store_dir, cur_fp
+
+
+def test_list_shows_channels_and_files_epochs(tmp_path: Path) -> None:
+    _store_epochs_fixture(tmp_path, "channels")
+    _store_epochs_fixture(tmp_path, "files")
+    result = CliRunner().invoke(main, ["data", "index", "list", "--data-dir", str(tmp_path)])
+    assert result.exit_code == 0, result.output
+    for store in ("channels", "files"):
+        assert store in result.output
+        assert f"{store} current = " in result.output
+    assert "4 index files" in result.output
+
+
+def test_rm_and_prune_cover_channels_and_files(tmp_path: Path) -> None:
+    ch_dir, ch_cur = _store_epochs_fixture(tmp_path, "channels")
+    files_dir, files_cur = _store_epochs_fixture(tmp_path, "files")
+    runner = CliRunner()
+
+    refused = runner.invoke(
+        main, ["data", "index", "rm", ch_cur, "--data-dir", str(tmp_path)]
+    )  # current epoch is never removable without --force
+    assert refused.exit_code != 0
+    assert "CURRENT epoch" in refused.output
+    assert (ch_dir / f"_index.{ch_cur}.duckdb").exists()
+
+    removed = runner.invoke(main, ["data", "index", "rm", _OTHER_FP12, "--data-dir", str(tmp_path)])
+    assert removed.exit_code != 0  # prefix matches in both stores: ambiguous
+    assert "ambiguous" in removed.output
+
+    pruned = runner.invoke(
+        main,
+        ["data", "index", "prune", "--data-dir", str(tmp_path), "--keep-last", "0"],
+    )
+    assert pruned.exit_code == 0, pruned.output
+    for store_dir, cur in ((ch_dir, ch_cur), (files_dir, files_cur)):
+        assert (store_dir / f"_index.{cur}.duckdb").exists()
+        assert not (store_dir / f"_index.{_OTHER_FP12}.duckdb").exists()
+
+
+def test_old_epoch_hint_counts_channels_and_files(tmp_path: Path) -> None:
+    _store_epochs_fixture(tmp_path, "channels")
+    _store_epochs_fixture(tmp_path, "files")
+    hint = old_epoch_hint(str(tmp_path), min_bytes=0)
+    assert hint is not None
+    assert "2 older index epoch" in hint
+
+
+def _rebuild_fixture(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, Path]:
+    """Current epoch files for all four stores under *tmp_path*, daemons stubbed out."""
+    current: dict[str, Path] = {}
+    runs_dir = tmp_path / "runs"
+    runs_dir.mkdir(parents=True)
+    current["runs"] = runs_dir / f"_index.{data_cmd._RUNS_STORE.current_fp12()}.duckdb"
+    current["runs"].write_bytes(b"x")
+    events_dir, events_fp = _events_fixture(tmp_path)
+    current["events"] = events_dir / f"_index.{events_fp}.duckdb"
+    for store in ("channels", "files"):
+        store_dir, fp = _store_epochs_fixture(tmp_path, store)
+        current[store] = store_dir / f"_index.{fp}.duckdb"
+    monkeypatch.setattr(runs_duckdb_manager.RunsDuckDBManager, "force_restart", lambda self: None)
+    monkeypatch.setattr(data_cmd._IndexStore, "force_restart", lambda self, d: None)
+    monkeypatch.setattr(data_cmd._IndexStore, "start_daemon", lambda self, d: True)
+    monkeypatch.setattr(runs_duckdb_manager, "acquire", lambda d: None)
+    return current
+
+
+def _rebuild(tmp_path: Path, *args: str) -> click_testing.Result:
+    return CliRunner().invoke(
+        main,
+        ["data", "index", "build", "--rebuild", "--background", "--data-dir", str(tmp_path), *args],
+    )
+
+
+def test_rebuild_without_store_lists_the_choices_with_file_counts(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    current = _rebuild_fixture(monkeypatch, tmp_path)
+    day = tmp_path / "channels" / "2026-01-01"
+    day.mkdir()
+    (day / "scope.ch1_abcdef12.arrow").write_bytes(b"seg")
+    result = _rebuild(tmp_path)
+    assert result.exit_code != 0
+    for store in ("runs", "events", "channels", "files", "all"):
+        assert f"--store {store}" in result.output
+    assert "rebuilds from 1 channel segment" in result.output
+    assert all(path.exists() for path in current.values())  # nothing discarded
+
+
+@pytest.mark.parametrize("store", ["runs", "events", "channels", "files"])
+def test_rebuild_store_discards_only_that_store(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, store: str
+) -> None:
+    current = _rebuild_fixture(monkeypatch, tmp_path)
+    result = _rebuild(tmp_path, "--store", store)
+    assert result.exit_code == 0, result.output
+    for name, path in current.items():
+        assert path.exists() is (name != store)
+
+
+def test_rebuild_store_all_discards_all_four(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    current = _rebuild_fixture(monkeypatch, tmp_path)
+    result = _rebuild(tmp_path, "--store", "all")
+    assert result.exit_code == 0, result.output
+    assert not any(path.exists() for path in current.values())
+
+
+def test_prune_requires_store(tmp_path: Path) -> None:
+    result = CliRunner().invoke(
+        main, ["data", "prune", "--older-than", "30d", "--data-dir", str(tmp_path)]
+    )
+    assert result.exit_code != 0
+    assert "--store" in result.output
+    for choice in ("channels", "files", "events", "runs", "all"):
+        assert choice in result.output
+
+
+def test_prune_store_all_covers_four_stores_and_repeats(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    seen: list[tuple[str, ...]] = []
+
+    def fake_prune_all(
+        data_dir: Path, older_than: str, *, data_types: tuple[str, ...], **kw: object
+    ):
+        seen.append(data_types)
+        return {}
+
+    monkeypatch.setattr("testerkit.data.retention.prune_all", fake_prune_all)
+    runner = CliRunner()
+    base = ["data", "prune", "--older-than", "30d", "--data-dir", str(tmp_path)]
+    assert runner.invoke(main, [*base, "--store", "all"]).exit_code == 0
+    assert runner.invoke(main, [*base, "--store", "files", "--store", "events"]).exit_code == 0
+    assert seen == [("runs", "events", "channels", "files"), ("files", "events")]
+
+
+def test_reindex_covers_channels_and_files(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    current = _rebuild_fixture(monkeypatch, tmp_path)
+    from testerkit.data.channels.flight_manager import FlightDaemonManager
+    from testerkit.data.duckdb_manager import DuckDBDaemonManager
+    from testerkit.data.files.catalog_manager import FilesCatalogManager
+
+    for cls in (FlightDaemonManager, DuckDBDaemonManager, FilesCatalogManager):
+        monkeypatch.setattr(cls, "force_restart", lambda self: None)
+    result = CliRunner().invoke(main, ["data", "reindex", "--data-dir", str(tmp_path)])
+    assert result.exit_code == 0, result.output
+    assert not any(path.exists() for path in current.values())

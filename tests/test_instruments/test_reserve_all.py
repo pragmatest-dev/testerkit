@@ -26,7 +26,8 @@ from testerkit.instruments.server import InstrumentServer, RemoteInstrumentProxy
 from testerkit.instruments.switch import other_reservation_of
 from testerkit.models.instrument import InstrumentRecord
 from testerkit.models.test_config import FixtureConnection, SwitchRoute
-from tests.polling import wait_until
+
+_HoldInChild = Callable[..., Callable[[], None]]
 
 
 class _Switch:
@@ -86,62 +87,60 @@ def _waits_until(work: Callable[[], object], release: Callable[[], None]) -> Non
     assert done.wait(5.0), "it kept waiting after the other holder let go"
 
 
-def _hold_in_child(
-    tmp_path: Path, resource: str, *, channels: tuple[str, ...] = (), whole: bool = False
-) -> Callable[[], None]:
+@pytest.fixture(scope="module")
+def _holder_process() -> Iterator[Any]:
+    """One process for the module that holds what a test tells it to, one case at a time."""
+    spawned = multiprocessing.get_context("spawn")
+    parent, child_end = spawned.Pipe()
+    child = spawned.Process(target=_hold_child, args=(child_end,))
+    child.start()
+    yield parent
+    parent.send(None)
+    child.join(30)
+
+
+@pytest.fixture
+def _hold_in_child(_holder_process: Any) -> Callable[..., Callable[[], None]]:
     """Another process reserves what it is told and holds it until the returned function runs.
 
     A reservation is another site's only when another process holds it, so the file-lock path
-    needs a real second process.
+    needs a real second process. The process lives for the whole module: each case hands it
+    its own resource and this case's lock directory.
     """
-    ready, release = tmp_path / f"ready_{uuid4().hex}", tmp_path / f"release_{uuid4().hex}"
-    child = multiprocessing.get_context("spawn").Process(
-        target=_hold_child, args=(resource, channels, whole, str(ready), str(release))
-    )
-    child.start()
-    wait_until(ready.exists, timeout=30.0, what="the other process to hold its reservation")
 
-    def let_go() -> None:
-        release.write_text("x")
-        child.join(30)
+    def hold(
+        resource: str, *, channels: tuple[str, ...] = (), whole: bool = False, plain: bool = False
+    ) -> Callable[[], None]:
+        _holder_process.send((os.environ["TESTERKIT_HOME"], resource, channels, whole, plain))
+        assert _holder_process.poll(30), "the other process did not hold its reservation"
+        assert _holder_process.recv() == "held"
 
-    return let_go
+        def let_go() -> None:
+            _holder_process.send("release")
+            assert _holder_process.poll(30), "the other process did not let go"
+            assert _holder_process.recv() == "released"
 
+        return let_go
 
-def _hold_instrument_in_child(tmp_path: Path, resource: str) -> Callable[[], None]:
-    """Another process reserves the instrument *resource* until the returned function runs."""
-    ready, release = tmp_path / f"ready_{uuid4().hex}", tmp_path / f"release_{uuid4().hex}"
-    child = multiprocessing.get_context("spawn").Process(
-        target=_hold_instrument_child, args=(resource, str(ready), str(release))
-    )
-    child.start()
-    wait_until(ready.exists, timeout=30.0, what="the other process to hold its reservation")
-
-    def let_go() -> None:
-        release.write_text("x")
-        child.join(30)
-
-    return let_go
+    return hold
 
 
-def _hold_instrument_child(resource: str, ready: str, release: str) -> None:
-    pool = _pool(psu=resource)
-    held = pool.reserve_all({"psu"})
-    Path(ready).write_text("x")
-    wait_until(Path(release).exists, timeout=60.0, what="the release")
-    pool.release_all(held)
-
-
-def _hold_child(
-    resource: str, channels: tuple[str, ...], whole: bool, ready: str, release: str
-) -> None:
-    pool = _pool(mux=resource)
-    held = pool.reserve_all(
-        set(), switches={"mux"} if whole else (), channels={("mux", ch) for ch in channels}
-    )
-    Path(ready).write_text("x")
-    wait_until(Path(release).exists, timeout=60.0, what="the release")
-    pool.release_all(held)
+def _hold_child(pipe: Any) -> None:
+    while (job := pipe.recv()) is not None:
+        home, resource, channels, whole, plain = job
+        os.environ["TESTERKIT_HOME"] = home
+        if plain:
+            pool = _pool(psu=resource)
+            held = pool.reserve_all({"psu"})
+        else:
+            pool = _pool(mux=resource)
+            held = pool.reserve_all(
+                set(), switches={"mux"} if whole else (), channels={("mux", ch) for ch in channels}
+            )
+        pipe.send("held")
+        pipe.recv()
+        pool.release_all(held)
+        pipe.send("released")
 
 
 class TestOneOrder:
@@ -205,9 +204,11 @@ class TestAllTogether:
     """A step takes everything it lacks or waits holding none of it, and what it already holds
     never waits."""
 
-    def test_a_step_waiting_for_one_instrument_keeps_the_others_free(self, tmp_path: Path) -> None:
+    def test_a_step_waiting_for_one_instrument_keeps_the_others_free(
+        self, _hold_in_child: _HoldInChild
+    ) -> None:
         free, busy = f"AAA::{uuid4().hex}", f"ZZZ::{uuid4().hex}"
-        let_go = _hold_instrument_in_child(tmp_path, busy)
+        let_go = _hold_in_child(busy, plain=True)
         pool = _pool(dmm=free, psu=busy)
         contender = _pool(dmm=free)
         done = threading.Event()
@@ -226,9 +227,11 @@ class TestAllTogether:
         assert done.wait(10.0)
         assert pool.holds_reservation("dmm") and pool.holds_reservation("psu")
 
-    def test_what_an_outer_level_holds_stays_and_is_not_waited_for(self, tmp_path: Path) -> None:
+    def test_what_an_outer_level_holds_stays_and_is_not_waited_for(
+        self, _hold_in_child: _HoldInChild
+    ) -> None:
         outer, free, busy = (f"{n}::{uuid4().hex}" for n in ("MMM", "AAA", "ZZZ"))
-        let_go = _hold_instrument_in_child(tmp_path, busy)
+        let_go = _hold_in_child(busy, plain=True)
         pool = _pool(scope=outer, dmm=free, psu=busy)
         pool.reserve_all({"scope"})
         contender = _pool(scope=outer, dmm=free)
@@ -249,10 +252,10 @@ class TestAllTogether:
         assert done.wait(10.0)
 
     def test_an_interrupted_wait_leaves_only_the_outer_levels_held(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+        self, _hold_in_child: _HoldInChild, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         outer, free, busy = (f"{n}::{uuid4().hex}" for n in ("MMM", "AAA", "ZZZ"))
-        let_go = _hold_instrument_in_child(tmp_path, busy)
+        let_go = _hold_in_child(busy, plain=True)
         pool = _pool(scope=outer, dmm=free, psu=busy)
         pool.reserve_all({"scope"})
         real = pool._take_entry
@@ -273,9 +276,11 @@ class TestAllTogether:
         finally:
             let_go()
 
-    def test_events_go_out_once_when_everything_was_taken(self, tmp_path: Path) -> None:
+    def test_events_go_out_once_when_everything_was_taken(
+        self, _hold_in_child: _HoldInChild
+    ) -> None:
         free, busy = f"AAA::{uuid4().hex}", f"ZZZ::{uuid4().hex}"
-        let_go = _hold_instrument_in_child(tmp_path, busy)
+        let_go = _hold_in_child(busy, plain=True)
         log = _Log()
         pool = _pool(dmm=free, psu=busy)
         pool._event_log = log  # type: ignore[assignment]
@@ -306,39 +311,43 @@ class TestFileLockPath:
         assert _finishes(lambda: pool.reserve_all(set(), switches={"mux_a", "mux_b"}))
         assert _finishes(lambda: pool.reserve_all(set(), channels={("mux_a", "1")}))
 
-    def test_a_whole_switch_waits_for_another_sites_channel_then_runs(self, tmp_path: Path) -> None:
+    def test_a_whole_switch_waits_for_another_sites_channel_then_runs(
+        self, _hold_in_child: Any
+    ) -> None:
         resource = f"FAKE::{uuid4().hex}::INSTR"
-        let_go = _hold_in_child(tmp_path, resource, channels=("7",))
+        let_go = _hold_in_child(resource, channels=("7",))
         whole = _pool(mux=resource)
         _waits_until(lambda: whole.reserve_all(set(), switches={"mux"}), let_go)
         assert whole.holds_reservation("mux")
 
-    def test_channels_wait_for_another_sites_whole_switch(self, tmp_path: Path) -> None:
+    def test_channels_wait_for_another_sites_whole_switch(self, _hold_in_child: Any) -> None:
         resource = f"FAKE::{uuid4().hex}::INSTR"
-        let_go = _hold_in_child(tmp_path, resource, whole=True)
+        let_go = _hold_in_child(resource, whole=True)
         routed = _pool(mux=resource)
         _waits_until(lambda: routed.reserve_all(set(), channels={("mux", "7")}), let_go)
 
-    def test_routes_that_do_not_overlap_are_held_side_by_side(self, tmp_path: Path) -> None:
+    def test_routes_that_do_not_overlap_are_held_side_by_side(self, _hold_in_child: Any) -> None:
         resource = f"FAKE::{uuid4().hex}::INSTR"
-        let_go = _hold_in_child(tmp_path, resource, channels=("101",))
+        let_go = _hold_in_child(resource, channels=("101",))
         right = _pool(mux=resource)
         try:
             assert _finishes(lambda: right.reserve_all(set(), channels={("mux", "102")}))
         finally:
             let_go()
 
-    def test_overlapping_channels_wait_for_the_other_holder(self, tmp_path: Path) -> None:
+    def test_overlapping_channels_wait_for_the_other_holder(self, _hold_in_child: Any) -> None:
         resource = f"FAKE::{uuid4().hex}::INSTR"
-        let_go = _hold_in_child(tmp_path, resource, channels=("101", "102"))
+        let_go = _hold_in_child(resource, channels=("101", "102"))
         right = _pool(mux=resource)
         _waits_until(
             lambda: right.reserve_all(set(), channels={("mux", "102"), ("mux", "103")}), let_go
         )
 
-    def test_a_channel_is_never_taken_for_one_whose_name_it_begins(self, tmp_path: Path) -> None:
+    def test_a_channel_is_never_taken_for_one_whose_name_it_begins(
+        self, _hold_in_child: Any
+    ) -> None:
         resource = f"FAKE::{uuid4().hex}::INSTR"
-        let_go = _hold_in_child(tmp_path, resource, channels=("10", "1A"))
+        let_go = _hold_in_child(resource, channels=("10", "1A"))
         try:
             assert other_reservation_of(resource, "1") is None
             assert other_reservation_of(resource, "10") is not None
@@ -392,10 +401,10 @@ class TestFileLockPath:
         assert switch.calls == [("close", ["101"]), ("open", ["101"])]
 
     def test_a_script_closing_a_channel_another_site_reserved_still_waits_then_errors(
-        self, tmp_path: Path
+        self, _hold_in_child: Any
     ) -> None:
         resource = f"FAKE::{uuid4().hex}::INSTR"
-        let_go = _hold_in_child(tmp_path, resource, channels=("101",))
+        let_go = _hold_in_child(resource, channels=("101",))
         script = _pool(dmm="AAA::1", mux=resource)
         manager = RouteManager(
             connections={

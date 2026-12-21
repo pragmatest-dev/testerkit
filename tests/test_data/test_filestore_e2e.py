@@ -153,7 +153,7 @@ class TestMaterializeAndLoadBack:
         # already stamped the URI string; that's what the logger reads).
         run = _make_run_with_observations(session_id, {"screenshot": uri})
 
-        backend = ParquetBackend(data_dir=resolve_data_dir())
+        backend = ParquetBackend(data_dir=tmp_path)
         parquet_path = backend.save_test_run(run)
 
         # Parquet's outputs IO entry carries the URI verbatim — ParquetBackend's
@@ -186,7 +186,7 @@ class TestMaterializeAndLoadBack:
             session_id, {"raw_blob": b"\x00\x01\x02not-yet-claim-checked"}
         )
 
-        backend = ParquetBackend(data_dir=resolve_data_dir())
+        backend = ParquetBackend(data_dir=tmp_path)
         parquet_path = backend.save_test_run(run)
 
         import pyarrow.parquet as pq

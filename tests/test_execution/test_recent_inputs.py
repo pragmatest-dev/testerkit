@@ -16,7 +16,7 @@ import pytest
 from pydantic import ValidationError
 
 import testerkit.prompts.core as prompts_core
-from testerkit.execution._git import is_git_clean
+from testerkit.execution._git import file_source_kinds, is_git_clean
 from testerkit.execution.profiles import resolve_required_inputs
 from testerkit.init import init_project
 from testerkit.models.local_state import RECENT_LIMIT, LocalState
@@ -234,33 +234,71 @@ class TestInit:
         assert "\n.testerkit/\n" in (tmp_path / ".gitignore").read_text()
 
 
+def _git(cwd: Path, *args: str) -> str:
+    # Under pre-commit GIT_DIR / GIT_INDEX_FILE point at the repo being committed.
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    return subprocess.run(
+        ["git", "-c", "user.email=t@t", "-c", "user.name=t", *args],
+        cwd=cwd,
+        env=env,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+
+
+@pytest.fixture(scope="module")
+def committed_project(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """A project in a git repo with its files committed, made once for the module."""
+    path = tmp_path_factory.mktemp("committed_project")
+    _git(path, "init", "-q")
+    (path / "testerkit.yaml").write_text("name: demo\n")
+    (path / "stations").mkdir()
+    (path / "stations" / "a.yaml").write_text("id: a\n")
+    (path / "stations" / "b.yaml").write_text("id: b\n")
+    (path / "p.yaml").write_text("id: p\n")
+    _git(path, "add", ".")
+    _git(path, "commit", "-qm", "project")
+    return path
+
+
+def test_a_config_file_is_committed_modified_or_untracked_in_its_project_dir(
+    committed_project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Under pre-commit GIT_DIR / GIT_INDEX_FILE point at the repo being committed.
+    for name in [k for k in os.environ if k.startswith("GIT_")]:
+        monkeypatch.delenv(name)
+    committed = committed_project / "stations" / "a.yaml"
+    edited = committed_project / "stations" / "b.yaml"
+    alone = committed_project / "p.yaml"
+    untracked = committed_project / "stations" / "c.yaml"
+    # Read through the project dir, not the process's cwd.
+    elsewhere = committed_project.parent / "not-a-repo-cwd"
+    elsewhere.mkdir(exist_ok=True)
+    with monkeypatch.context() as m:
+        m.chdir(elsewhere)
+        assert file_source_kinds([alone], committed_project) == {alone: "committed"}
+    try:
+        edited.write_text("id: b\nname: changed\n")
+        untracked.write_text("id: c\n")
+        kinds = file_source_kinds([committed, edited, untracked], committed_project)
+        assert kinds == {committed: "committed", edited: "modified", untracked: "modified"}
+    finally:
+        edited.write_text("id: b\n")
+        untracked.unlink(missing_ok=True)
+
+
 @pytest.mark.usefixtures("stop_scratch_project_daemons")
 class TestStateFolderIgnoresItself:
     """An existing project has no ``.testerkit/`` line in its ``.gitignore``; the state folder
     must never be an untracked file, or every later production run is demoted."""
 
     def test_the_folder_ignores_itself_and_the_tree_stays_clean(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+        self, committed_project: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        # Under pre-commit GIT_DIR / GIT_INDEX_FILE point at the repo being committed.
+        tmp_path = committed_project
         for name in [k for k in os.environ if k.startswith("GIT_")]:
             monkeypatch.delenv(name)
-        env = dict(os.environ)
-
-        def git(*args: str) -> str:
-            return subprocess.run(
-                ["git", "-c", "user.email=t@t", "-c", "user.name=t", *args],
-                cwd=tmp_path,
-                env=env,
-                check=True,
-                capture_output=True,
-                text=True,
-            ).stdout
-
-        git("init", "-q")
-        (tmp_path / "testerkit.yaml").write_text("name: demo\n")
-        git("add", ".")
-        git("commit", "-qm", "project")
         assert is_git_clean(tmp_path)
 
         state = LocalState()
@@ -268,5 +306,4 @@ class TestStateFolderIgnoresItself:
         save_local_state(tmp_path, state)
 
         assert (tmp_path / ".testerkit" / ".gitignore").read_text() == "*\n"
-        assert git("status", "--porcelain") == ""
         assert is_git_clean(tmp_path)

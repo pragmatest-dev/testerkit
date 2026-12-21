@@ -7,9 +7,6 @@ from __future__ import annotations
 
 import os
 import signal
-import subprocess
-import sys
-import textwrap
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -37,6 +34,7 @@ from testerkit.instruments.server import InstrumentServer, RemoteInstrumentProxy
 from testerkit.instruments.switch import (
     RouteConflictError,
     gate_key,
+    take_channels,
     take_whole_switch,
 )
 from testerkit.models.instrument import InstrumentRecord
@@ -237,21 +235,19 @@ def test_s2_a_server_that_cannot_start_keeps_the_session_able_to_try_again(
 # -- S3: a serving session keeps others off its switch --
 
 
-def _channel_taken_by_another_process(resource: str) -> str:
-    """What a separate process gets when it reserves channel 1 of *resource* without waiting."""
-    code = textwrap.dedent(
-        f"""
-        from uuid import uuid4
-        from testerkit.instruments.switch import RouteConflictError, take_channels
+def _channel_taken_by_another_process(resource: str, monkeypatch: pytest.MonkeyPatch) -> str:
+    """What another process gets when it reserves channel 1 of *resource* without waiting.
+
+    The other process is another pid: the check tells a process's own keys from the others'.
+    """
+    pid = os.getpid() + 1
+    with monkeypatch.context() as other:
+        other.setattr("testerkit.instruments.switch.os.getpid", lambda: pid)
         try:
-            take_channels({resource!r}, "other", ["1"], session_id=uuid4(), timeout=0)
-            print("reserved")
+            take_channels(resource, "other", ["1"], session_id=uuid4(), timeout=0)
         except RouteConflictError:
-            print("refused")
-        """
-    )
-    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
-    return done.stdout.strip() or done.stderr[-300:]
+            return "refused"
+    return "reserved"
 
 
 def test_s3_a_separate_process_cannot_reserve_a_channel_of_a_served_switch(
@@ -261,8 +257,8 @@ def test_s3_a_separate_process_cannot_reserve_a_channel_of_a_served_switch(
     resource = f"S3::{uuid4().hex}"
     with StationConnection(_station(resource, "switch"), data_dir=resolve_data_dir()) as conn:
         assert conn.start_instrument_server({"x"})
-        assert _channel_taken_by_another_process(resource) == "refused"
-    assert _channel_taken_by_another_process(resource) == "reserved"
+        assert _channel_taken_by_another_process(resource, monkeypatch) == "refused"
+    assert _channel_taken_by_another_process(resource, monkeypatch) == "reserved"
 
 
 # -- S4: a release interrupted while queued behind a stuck call is not lost --
@@ -294,30 +290,57 @@ def test_s4_a_release_interrupted_behind_a_stuck_call_still_frees_the_instrument
 # -- S5: a whole-switch take with a busy gate --
 
 
-def test_s5_a_served_whole_switch_take_with_no_wait_refuses_at_once_on_a_busy_gate(
+def _hold_gate_briefly(resource: str, seconds: float) -> threading.Thread:
+    """Another process in one short command: the gate is held, then let go."""
+    taken = threading.Event()
+
+    def hold() -> None:
+        gate = acquire_resource(gate_key(resource), _meta("sep"), timeout=0)
+        taken.set()
+        time.sleep(seconds)
+        release_resource(gate_key(resource), gate)
+
+    thread = threading.Thread(target=hold)
+    thread.start()
+    assert taken.wait(10)
+    return thread
+
+
+def test_s5_a_served_whole_switch_take_with_no_wait_waits_for_a_busy_gate(
     served: Callable[..., InstrumentServer],
 ) -> None:
+    """Depends on the gate being held for 0.5 s while the take starts at once."""
     resource = f"S5::{uuid4().hex}"
     server = served({"sw": (_Mux(), resource)}, concurrent_roles={"sw"})
     proxy = RemoteInstrumentProxy(_addr(server), "sw")
-    gate = acquire_resource(gate_key(resource), _meta("sep"), timeout=0)
-    try:
-        ended, error = _within(5, lambda: proxy.reserve(0, holder=_meta()))
-    finally:
-        release_resource(gate_key(resource), gate)
-    assert ended, "waited for the gate"
-    assert isinstance(error, RouteConflictError), error
+    thread = _hold_gate_briefly(resource, 0.5)
+    ended, error = _within(10, lambda: proxy.reserve(0, holder=_meta()))
+    thread.join()
+    assert ended and error is None, error  # a busy gate is not a taken switch
 
 
-def test_s5_a_local_whole_switch_take_with_no_wait_refuses_at_once_on_a_busy_gate() -> None:
+def test_s5_a_local_whole_switch_take_with_no_wait_waits_for_a_busy_gate() -> None:
+    """Depends on the gate being held for 0.5 s while the take starts at once."""
     resource = f"S5L::{uuid4().hex}"
-    gate = acquire_resource(gate_key(resource), _meta("sep"), timeout=0)
-    try:
-        ended, error = _within(5, lambda: take_whole_switch(resource, "sw", timeout=0))
-    finally:
-        release_resource(gate_key(resource), gate)
-    assert ended, "waited for the gate"
-    assert isinstance(error, RouteConflictError), error
+    thread = _hold_gate_briefly(resource, 0.5)
+    result: list[Any] = []
+    ended, error = _within(10, lambda: result.append(take_whole_switch(resource, "sw", timeout=0)))
+    thread.join()
+    assert ended and error is None, error
+    release_resource(switch_module.whole_switch_key(resource), result[0])
+
+
+def test_s5_a_local_channel_take_with_no_wait_is_not_refused_for_a_busy_gate() -> None:
+    """Depends on the gate being held for 0.5 s while the take starts at once."""
+    resource = f"S5C::{uuid4().hex}"
+    thread = _hold_gate_briefly(resource, 0.5)
+    result: list[Any] = []
+    ended, error = _within(
+        10,
+        lambda: result.append(take_channels(resource, "sw", ["2"], session_id=uuid4(), timeout=0)),
+    )
+    thread.join()
+    assert ended and error is None, error
 
 
 def test_s5_a_waiting_local_take_keeps_waiting_for_a_busy_gate(
@@ -360,7 +383,7 @@ def test_s6_a_handed_over_role_is_not_refused_through_another_name_of_its_addres
             InstrumentRecord(role=role, resource_name=resource, driver="x.Y"),
             StationInstrumentConfig(type="psu", driver="x.Y", resource_name=resource),
         )
-        pool.hand_over(role, _addr(server))
+    pool.hand_over(pool.connect_proxies(["r1", "r2"], _addr(server)))
     try:
         pool.reserve("r1", 0)
         assert pool._remote_proxies["r2"].echo(5) == 5  # the same client, the other name

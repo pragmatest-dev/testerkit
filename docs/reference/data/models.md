@@ -531,14 +531,14 @@ The TesterKit-marker fields one test carries once its layers are merged.
 
 #### `Limit`
 
-A test limit with unit and optional spec reference.
+A test limit with optional unit and spec reference.
 
 | Field | Type | Default |
 |---|---|---|
 | `low` | `float \| None` | `None` |
 | `high` | `float \| None` | `None` |
 | `nominal` | `float \| str \| None` | `None` |
-| `unit` | `str` | *required* |
+| `unit` | `str` | `''` |
 | `characteristic` | `str \| None` | `None` |
 | `spec_ref` | `str \| None` | `None` |
 | `comparator` | `Comparator` | `Comparator.GELE` |
@@ -2088,13 +2088,33 @@ One row from the ``runs`` table — denormalized run-level summary.
 
 #### `RefusedRunFiles`
 
-Run files the index refused: written by an older TesterKit, or unreadable.
+Run files the index refused, counted by reason.
 
 | Field | Type | Default |
 |---|---|---|
 | `older_format` | `int` | `0` |
 | `older_versions` | `list[str]` | `[]` |
+| `newer_format` | `int` | `0` |
+| `newer_versions` | `list[str]` | `[]` |
 | `unreadable` | `int` | `0` |
+| `not_stored` | `int` | `0` |
+
+#### `RefusedRun`
+
+One run the index refused, as recorded at refusal.
+
+| Field | Type | Default |
+|---|---|---|
+| `run_id` | `str \| None` | `None` |
+| `started_at` | `datetime \| None` | `None` |
+| `uut_serial_number` | `str \| None` | `None` |
+| `project_name` | `str \| None` | `None` |
+| `station_name` | `str \| None` | `None` |
+| `reason` | `RefusalReason` | *required* |
+| `error` | `str \| None` | `None` |
+| `refused_version` | `str \| None` | `None` |
+| `last_attempt` | `datetime \| None` | `None` |
+| `file` | `str` | *required* |
 
 ### Query API row records (steps) — `testerkit.analysis.steps_query`
 

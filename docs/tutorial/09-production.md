@@ -402,14 +402,18 @@ testerkit data promote
 
 This:
 
-- Walks your project-local `data/runs/runs/*/*.parquet`
+- Walks your project-local `data/` folder: runs (both those pytest saved and those saved through the Python client), events, channels and files
 - **Skips** runs that match starter sentinels (`part_definition: example_part`, `station_definition: starter`, etc.) — the throwaway scaffolding you ran while learning
-- Copies the rest into the global store (`~/.local/share/testerkit/data/` on Linux; platformdirs equivalents on Mac/Windows)
+- **Skips** channel, file and event data that only those starter runs reference
+- **Leaves behind** any run this version of TesterKit cannot read (an older or newer data format, or a damaged file), with the data only those runs use, and prints how many and why
+- Copies the rest into the global store, including data no run references (`~/.local/share/testerkit/data/` on Linux; platformdirs equivalents on Mac/Windows), and rebuilds the global store's indexes on their next use
 - Removes the `data_dir:` override from your `testerkit.yaml` so future runs go straight to the global store
 
 Add `--dry-run` to preview without writing. Add `--include-starter` to bring the scaffolding runs along too if you happened to capture something worth keeping.
 
-The local `data/` directory stays in place after promote (the sandbox is still readable if you ever need it). When you're certain, `rm -rf data` to clean up.
+Promote copies and never deletes: the local `data/` directory stays in place. Promote runs once. Afterwards `data_dir:` is gone from `testerkit.yaml`, so the project already uses the global store and running it again stops with "nothing to promote". To bring the skipped starter runs in later, run `testerkit data import data`, which copies the whole folder (it skips what the global store already has). Import does not copy the source's upload records; after a promote or an import, the next `testerkit forward` pass checks every date folder and sends only what the global store's own records do not hold.
+
+If promote left runs behind because this version could not read them, its closing message names the folder and keeps the folder in place: once a TesterKit version can read those runs, `testerkit data import <folder>` brings them in, along with the starter runs. When no run was left behind, promote prints the folder to remove once you have checked the global store.
 
 ## Congratulations!
 

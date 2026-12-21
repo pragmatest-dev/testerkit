@@ -15,7 +15,9 @@ genuinely good reason (rare).
 from __future__ import annotations
 
 import re
+import textwrap
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -498,6 +500,7 @@ _FILE_ACCESS_ALLOWED: dict[str, str] = {
     "data/channels/index.py": "channels index builder",
     "data/files/catalog.py": "files catalog builder",
     "data/_index_epoch.py": "scan-watermark folder lookup for the builders",
+    "data/_run_refusals.py": "runs index builder: one refused file, by path, for its identity",
     "data/_ipc_writer.py": "reads one WAL segment by path",
     # One known file, named by the caller or the index; never a listing.
     "data/backends/parquet.py": "reads one run file by path",
@@ -514,6 +517,7 @@ _FILE_ACCESS_ALLOWED: dict[str, str] = {
     # Explicit operator commands: run when asked, never on a query or ingest path.
     "cli/data_cmd.py": "operator commands (promote, migrate, status, rebuild)",
     "data/retention.py": "operator-run retention (off by default)",
+    "data/_events_prune.py": "after a prune, lists the event files still at rest",
     "benchmark/runner.py": "benchmark storage footprint",
     # Not data folders: configuration, documentation, skills, dashboards, locks.
     "store.py": "YAML configuration folders",
@@ -598,3 +602,360 @@ def test_file_access_allow_list_has_no_stale_entries():
         if not (src / rel).exists() or not _file_access_calls(ast.parse((src / rel).read_text()))
     ]
     assert not stale, f"stale allow-list entries: {stale}"
+
+
+# Private pytest use that is still in ``src/``, kept by an owner decision (Y218 (196)):
+# pytest has no documented way to do what it does, and each has a fallback for when the name
+# is gone. ``(file, name)``; a name is a private attribute or an imported private module.
+# Nothing joins this without the owner's decision.
+_PYTEST_PRIVATE_ALLOWED = {
+    ("pytest_plugin/pytest_internals.py", "_fixturemanager"): (
+        "whether a fixture is defined for a node, and a fixture's scope and arguments, "
+        "while collecting (the early errors of Y21 and Y156)"
+    ),
+    ("pytest_plugin/pytest_internals.py", "_setupstate"): (
+        "keep the teardown of a fixture a rerun set up, when pytest-rerunfailures set the "
+        "failed attempt's aside (the reservation a test takes before its fixtures set up, "
+        "Y218 (200)); safe to lose: the merge then does nothing and that teardown can be missed"
+    ),
+    ("pytest_plugin/hooks.py", "_pytest.assertion"): (
+        "recompile test files pytest cached before the assertion-pass hook was on"
+    ),
+    ("pytest_plugin/hooks.py", "_inicache"): (
+        "turn `enable_assertion_pass_hook` on without a line in the project: pytest reads "
+        "the setting while it imports this plugin, before the plugin can declare anything"
+    ),
+}
+
+_PYTEST_PACKAGES = ("_pytest", "pluggy")
+_NAME_CALLS = {"getattr", "setattr", "hasattr", "delattr"}
+
+
+def _is_private(name: str) -> bool:
+    return name.startswith("_") and not (name.startswith("__") and name.endswith("__"))
+
+
+def _names_bound(tree) -> set[str]:
+    """Every name a module defines or assigns: functions, classes, variables, attributes."""
+    import ast
+
+    bound: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            bound.add(node.name)
+        elif isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Store):
+            bound.add(node.attr)
+        elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+            bound.add(node.id)
+    return bound
+
+
+def _pytest_private_names() -> set[str]:
+    """Every private name the installed pytest and pluggy define."""
+    import ast
+    import importlib
+
+    names: set[str] = set()
+    for package in _PYTEST_PACKAGES:
+        module_file = importlib.import_module(package).__file__
+        assert module_file is not None
+        for path in Path(module_file).parent.rglob("*.py"):
+            names |= {
+                name for name in _names_bound(ast.parse(path.read_text())) if _is_private(name)
+            }
+    return names
+
+
+def _pytest_private_uses(tree, private_names: set[str]) -> list[tuple[int, str]]:
+    """``(line, name)`` for every private pytest module imported and every private pytest
+    name read or set on an object other than the module's own."""
+    import ast
+
+    own = _names_bound(tree)
+    found: list[tuple[int, str]] = []
+    for node in ast.walk(tree):
+        line = getattr(node, "lineno", 0)
+        if isinstance(node, ast.Import):
+            modules = [alias.name for alias in node.names]
+        elif isinstance(node, ast.ImportFrom):
+            modules = [node.module or ""]
+            if node.module in ("pytest", "pluggy"):
+                found += [(line, a.name) for a in node.names if _is_private(a.name)]
+        else:
+            modules = []
+        for module in modules:
+            parts = module.split(".")
+            if parts[0] in ("pytest", "pluggy", "_pytest") and any(map(_is_private, parts)):
+                found.append((line, ".".join(parts[:2])))
+        name = None
+        if isinstance(node, ast.Attribute):
+            name = node.attr
+        elif (
+            isinstance(node, ast.Call)
+            and getattr(node.func, "id", None) in _NAME_CALLS
+            and len(node.args) >= 2
+            and isinstance(node.args[1], ast.Constant)
+            and isinstance(node.args[1].value, str)
+        ):
+            name = node.args[1].value
+        if name in private_names and name not in own:
+            found.append((line, name))
+    return found
+
+
+def test_src_uses_no_private_pytest_names():
+    """``src/`` imports no private pytest module and touches no private pytest attribute.
+
+    pytest changes its private parts in any release (9.1 changed how fixtures are matched
+    to nodes, 9.2 how a node's id is built), so TesterKit may rely only on what pytest's
+    reference and how-to pages document. A private name is one that the installed pytest
+    or pluggy defines with a leading underscore; a module's own names do not count.
+    """
+    import ast
+
+    src = _REPO_ROOT / "src" / "testerkit"
+    private_names = _pytest_private_names()
+    offenders: list[str] = []
+    for path in sorted(src.rglob("*.py")):
+        rel = path.relative_to(src).as_posix()
+        for line, name in _pytest_private_uses(ast.parse(path.read_text()), private_names):
+            if (rel, name) not in _PYTEST_PRIVATE_ALLOWED:
+                offenders.append(f"src/testerkit/{rel}:{line}  {name}")
+    if offenders:
+        pytest.fail(
+            "These lines use a private part of pytest, which any pytest release may change. "
+            "Use a hook or object from pytest's reference pages (if the name is this "
+            "module's own and only shares a private pytest name, rename it):\n  "
+            + "\n  ".join(offenders)
+        )
+
+
+def test_the_private_pytest_check_flags_each_kind_of_use():
+    import ast
+
+    source = textwrap.dedent(
+        """
+        import _pytest.fixtures
+        from _pytest import nodes
+        from pytest import _version
+        from _pytest.assertion import rewrite
+
+        class Mine:
+            def __init__(self):
+                self._own = 1
+
+        def use(config, item, mine):
+            config._inicache["x"] = True
+            getattr(item, "_fixtureinfo")
+            return mine._own, item.name
+        """
+    )
+    found = _pytest_private_uses(ast.parse(source), {"_inicache", "_fixtureinfo", "_own"})
+    assert sorted(name for _, name in found) == [
+        "_fixtureinfo",
+        "_inicache",
+        "_pytest",
+        "_pytest.assertion",
+        "_pytest.fixtures",
+        "_version",
+    ]
+
+
+def test_private_pytest_allow_list_has_no_stale_entries():
+    import ast
+
+    src = _REPO_ROOT / "src" / "testerkit"
+    private_names = _pytest_private_names()
+    stale = [
+        (rel, name)
+        for rel, name in _PYTEST_PRIVATE_ALLOWED
+        if not (src / rel).exists()
+        or name
+        not in {
+            n for _, n in _pytest_private_uses(ast.parse((src / rel).read_text()), private_names)
+        }
+    ]
+    assert not stale, f"stale allow-list entries: {stale}"
+
+
+# How many processes the suite's tests start, over every case. It only goes down: a process
+# costs a second or more where a check inside a run that already exists costs almost nothing.
+_PROCESS_STARTS = 111
+_STARTERS = {"runpytest_subprocess", "Popen", "popen", "get_context"}
+
+
+def _starts_process(call) -> bool:
+    """*call* itself starts a process."""
+    import ast
+
+    func = call.func
+    if isinstance(func, ast.Attribute):
+        owner = func.value.id if isinstance(func.value, ast.Name) else ""
+        return func.attr in _STARTERS or (owner == "subprocess" and func.attr != "CompletedProcess")
+    return isinstance(func, ast.Name) and func.id in _STARTERS
+
+
+def _cases(test) -> int:
+    """How many times pytest runs *test*, as far as its ``parametrize`` lists are written out."""
+    import ast
+
+    cases = 1
+    for mark in test.decorator_list:
+        if (
+            isinstance(mark, ast.Call)
+            and isinstance(mark.func, ast.Attribute)
+            and mark.func.attr == "parametrize"
+            and len(mark.args) > 1
+            and isinstance(mark.args[1], ast.List | ast.Tuple)
+        ):
+            cases *= len(mark.args[1].elts)
+    return cases
+
+
+def _is_shared_fixture(function) -> bool:
+    """*function* is a fixture that runs once for a class, a file or the session."""
+    import ast
+
+    return any(
+        isinstance(mark, ast.Call)
+        and any(k.arg == "scope" and ast.unparse(k.value) != "'function'" for k in mark.keywords)
+        for mark in function.decorator_list
+    )
+
+
+def _absolute(module: str, node) -> str:
+    """The module an ``import from`` in *module* names, with its leading dots resolved."""
+    if not node.level:
+        return node.module or ""
+    return ".".join([*module.split(".")[: -node.level], *filter(None, [node.module])])
+
+
+def _process_starts(sources: dict[str, str]) -> dict[str, int]:
+    """Processes started by each test file in *sources* (module name -> text).
+
+    Counts the calls written in each test, in the helpers it calls and the fixtures it asks
+    for, in its own file or imported from another test file, once per parametrized case.
+    """
+    import ast
+
+    functions: dict[str, dict[str, ast.AST]] = {}
+    imported: dict[str, dict[str, tuple[str, str]]] = {}
+    # Parse only files that start a process or import from a test file; the rest start none.
+    words = re.compile(r"subprocess|[Pp]open|get_context|from (tests)?\.")
+    trees = {module: ast.parse(text) for module, text in sources.items() if words.search(text)}
+    for module, tree in trees.items():
+        functions[module] = {
+            node.name: node
+            for node in ast.walk(tree)
+            if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
+        }
+        imported[module] = {
+            alias.asname or alias.name: (source, alias.name)
+            for node in ast.walk(tree)
+            if isinstance(node, ast.ImportFrom)
+            for source in [_absolute(module, node)]
+            if source in trees
+            for alias in node.names
+        }
+    known: dict[tuple[str, str], int] = {}
+    shared: dict[tuple[str, str], int] = {}  # wider fixtures: counted once, not per test
+
+    def starts(module: str, name: str) -> int:
+        if name not in functions[module]:
+            if name not in imported[module]:
+                return 0
+            module, name = imported[module][name]
+            return starts(module, name)
+        if (module, name) not in known:
+            known[module, name] = 0  # a helper that calls itself counts once
+            function: Any = functions[module][name]
+            total = sum(starts(module, arg.arg) for arg in function.args.args)
+            for node in ast.walk(function):
+                if not isinstance(node, ast.Call):
+                    continue
+                if _starts_process(node):
+                    total += 1
+                elif isinstance(node.func, ast.Name):
+                    total += starts(module, node.func.id)
+                elif isinstance(node.func, ast.Attribute) and getattr(
+                    node.func.value, "id", None
+                ) in ("self", "cls"):
+                    total += starts(module, node.func.attr)
+            if _is_shared_fixture(function):
+                shared[module, name], total = total, 0
+            known[module, name] = total
+        return known[module, name]
+
+    per_test = {
+        module: sum(
+            starts(module, node.name) * _cases(node)
+            for node in ast.walk(tree)
+            if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
+            and node.name.startswith("test_")
+        )
+        for module, tree in trees.items()
+    }
+    for (module, _), count in shared.items():
+        per_test[module] += count
+    return per_test
+
+
+def test_the_suite_starts_no_more_processes():
+    """Adding tests must not add processes: they are what makes the suite slow."""
+    starts = _process_starts(
+        {
+            ".".join(path.relative_to(_REPO_ROOT).with_suffix("").parts): path.read_text()
+            for path in _TESTS_DIR.rglob("*.py")
+            if "test_e2e" not in path.parts
+        }
+    )
+    total = sum(starts.values())
+    most = "\n".join(
+        f"  {count:4} {module}"
+        for module, count in sorted(starts.items(), key=lambda item: -item[1])[:10]
+    )
+    assert total <= _PROCESS_STARTS, (
+        f"tests start {total} processes; the ceiling is {_PROCESS_STARTS}. Put the new cases in "
+        "a run another test already starts, check them in this process, or remove another "
+        f"process. Do not raise the ceiling. Files that start the most:\n{most}"
+    )
+    assert total == _PROCESS_STARTS, (
+        f"tests now start {total} processes: lower _PROCESS_STARTS to {total} to keep the gain"
+    )
+
+
+def test_the_process_count_follows_helpers_imports_fixtures_and_cases():
+    shared = "import subprocess\ndef run():\n    subprocess.run(['x'])\n"
+    tests = textwrap.dedent(
+        """
+        from tests.shared import run as go
+        import pytest
+
+        def _twice(pytester):
+            go()
+            pytester.runpytest_subprocess()
+
+        @pytest.fixture
+        def server():
+            return subprocess.Popen(["x"])
+
+        @pytest.mark.parametrize("case", [1, 2, 3])
+        def test_cases(case, pytester):
+            _twice(pytester)
+
+        @pytest.fixture(scope="module")
+        def station():
+            go()
+
+        def test_fixture(server, station): ...
+
+        def test_shared_fixture(station): ...
+
+        def test_in_process(pytester):
+            pytester.runpytest()
+        """
+    )
+    assert _process_starts({"tests.shared": shared, "tests.test_x": tests}) == {
+        "tests.shared": 0,
+        "tests.test_x": 8,
+    }

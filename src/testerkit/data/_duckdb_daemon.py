@@ -23,6 +23,7 @@ import sys
 import threading
 import time
 import warnings
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -40,6 +41,7 @@ from testerkit.data._duckdb_flight_server import (
     shutdown_flight_server_in_daemon,
     start_flight_server_in_daemon,
 )
+from testerkit.data._events_prune import PRUNE_ACTION, run_prune_action
 from testerkit.data._ipc_writer import read_ipc_batches
 from testerkit.data._session_reaper import _GRACE_FLOOR, _LEASE_FLOOR, reap_abandoned_sessions
 from testerkit.data.duckdb_manager import DuckDBDaemonManager
@@ -267,7 +269,7 @@ def _many(cur: duckdb.DuckDBPyConnection, sql: str, rows: list[list[Any]]) -> No
 
 def _maintain_derived_state(cur: duckdb.DuckDBPyConnection, table: pa.Table) -> None:
     """Fold one inserted batch into ``open_sessions`` / ``sealed_sessions`` /
-    ``unmaterialized_runs``. Cost follows the batch, never the history."""
+    ``unmaterialized_runs`` / ``open_dialogs``. Cost follows the batch, never the history."""
     if table.num_rows == 0:
         return
     ets = table.column("event_type")
@@ -339,6 +341,66 @@ def _maintain_derived_state(cur: duckdb.DuckDBPyConnection, table: pa.Table) -> 
         )
     if materialized:
         _many(cur, "DELETE FROM unmaterialized_runs WHERE run_id = ?", [[r] for r in materialized])
+
+    _maintain_open_dialogs(cur, table)
+
+
+def _maintain_open_dialogs(cur: duckdb.DuckDBPyConnection, table: pa.Table) -> None:
+    """Fold one batch into ``open_dialogs``: add each ``dialog.opened`` that is not already
+    answered or ended (judged against the whole log, so an out-of-order arrival is still
+    right), then drop the dialogs this batch answers or whose run / session it ends."""
+    ets = table.column("event_type")
+
+    def _rows(event_type: str, *cols: str) -> list[tuple[Any, ...]]:
+        sel = table.filter(pc.equal(ets, event_type)).select(list(cols))  # type: ignore[attr-defined]  # pyarrow.compute stubs omit these
+        return list(zip(*(sel.column(c).to_pylist() for c in cols), strict=True))
+
+    opened = _rows("dialog.opened", "id", "dialog_id", "session_id", "run_id")
+    if opened:
+        dialog_ids = [d for _, d, _, _ in opened if d]
+        run_ids = [r for _, _, _, r in opened if r]
+        session_ids = [s for _, _, s, _ in opened if s]
+        answered = _members(
+            cur,
+            "SELECT dialog_id FROM events WHERE event_type = 'dialog.responded' "
+            "AND dialog_id IN ({ph})",
+            dialog_ids,
+        )
+        run_ended = _members(
+            cur,
+            "SELECT run_id FROM events WHERE event_type = 'run.ended' AND run_id IN ({ph})",
+            run_ids,
+        )
+        session_ended = _members(
+            cur,
+            "SELECT session_id FROM events WHERE event_type = 'session.ended' "
+            "AND session_id IN ({ph})",
+            session_ids,
+        )
+        _many(
+            cur,
+            "INSERT INTO open_dialogs VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING",
+            [
+                [i, d, s, r]
+                for i, d, s, r in opened
+                if d not in answered and r not in run_ended and s not in session_ended
+            ],
+        )
+    _many(
+        cur,
+        "DELETE FROM open_dialogs WHERE dialog_id = ?",
+        [[d] for (d,) in _rows("dialog.responded", "dialog_id") if d],
+    )
+    _many(
+        cur,
+        "DELETE FROM open_dialogs WHERE run_id = ?",
+        [[r] for (r,) in _rows("run.ended", "run_id") if r],
+    )
+    _many(
+        cur,
+        "DELETE FROM open_dialogs WHERE session_id = ?",
+        [[x] for (x,) in _rows("session.ended", "session_id") if x],
+    )
 
 
 def _apply_batch(cur: duckdb.DuckDBPyConnection, table: pa.Table) -> int:
@@ -471,6 +533,11 @@ def _stamp_index_meta(conn: duckdb.DuckDBPyConnection) -> None:
     )
 
 
+# New events indexes use DuckDB's newer storage format so the ``json`` column can be
+# zstd-compressed (``_ensure_schema``); the older format ignores the column option.
+_INDEX_CONFIG: dict[str, Any] = {"storage_compatibility_version": "v1.2.0"}
+
+
 def _open_index(index_path: Path) -> tuple[duckdb.DuckDBPyConnection, bool]:
     """Open the content-addressed derived index at *index_path* (named
     ``_index.<fp>.duckdb`` by the caller, see :func:`_index_epoch.index_file_name`)
@@ -490,6 +557,7 @@ def _open_index(index_path: Path) -> tuple[duckdb.DuckDBPyConnection, bool]:
         ensure_schema=_ensure_schema,
         stamp_meta=_stamp_index_meta,
         index_file_is_the_cause=_index_epoch.index_file_is_the_cause,
+        extra_config=_INDEX_CONFIG,
     )
 
 
@@ -513,7 +581,7 @@ def _ensure_schema(conn: duckdb.DuckDBPyConnection) -> None:
             run_id VARCHAR,
             writer_key VARCHAR,
             event_offset BIGINT,
-            json VARCHAR
+            json VARCHAR USING COMPRESSION zstd
         )
     """)
     for col, sql_type in _EVENTS_COLUMNS:
@@ -556,26 +624,16 @@ def _ensure_schema(conn: duckdb.DuckDBPyConnection) -> None:
     """)
     conn.execute("CREATE TABLE IF NOT EXISTS sealed_sessions (session_id VARCHAR PRIMARY KEY)")
     conn.execute("CREATE TABLE IF NOT EXISTS unmaterialized_runs (run_id VARCHAR PRIMARY KEY)")
-    for index_sql in (
-        "CREATE INDEX IF NOT EXISTS idx_events_received_at ON events(received_at)",
-        "CREATE INDEX IF NOT EXISTS idx_events_number ON events(event_number)",
-        "CREATE INDEX IF NOT EXISTS idx_events_event_type ON events(event_type)",
-        "CREATE INDEX IF NOT EXISTS idx_events_session_id ON events(session_id)",
-        "CREATE INDEX IF NOT EXISTS idx_events_run_id ON events(run_id)",
-        # Typed-payload-column indexes. Cover the high-traffic filters
-        # (operator pages, role-scoped queries, pass/fail dashboards).
-        # Low-cardinality enums (reason, format, dialog_type,
-        # response_type) skip the index — DuckDB columnar scans are
-        # cheap on them.
-        "CREATE INDEX IF NOT EXISTS idx_events_channel_id ON events(channel_id)",
-        "CREATE INDEX IF NOT EXISTS idx_events_outcome ON events(outcome)",
-        "CREATE INDEX IF NOT EXISTS idx_events_uut_serial_number ON events(uut_serial_number)",
-        "CREATE INDEX IF NOT EXISTS idx_events_role ON events(role)",
-        "CREATE INDEX IF NOT EXISTS idx_events_instrument_role ON events(instrument_role)",
-        "CREATE INDEX IF NOT EXISTS idx_events_step_name ON events(step_name)",
-        "CREATE INDEX IF NOT EXISTS idx_events_measurement_name ON events(measurement_name)",
-    ):
-        conn.execute(index_sql)
+    #   open_dialogs        — a dialog.opened with no dialog.responded, whose run and
+    #                         session have not ended. ``id`` is the opened event's id.
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS open_dialogs (
+            id VARCHAR PRIMARY KEY,
+            dialog_id VARCHAR,
+            session_id VARCHAR,
+            run_id VARCHAR
+        )
+    """)
 
 
 # Columns that should exist on ``events`` regardless of when the
@@ -642,43 +700,165 @@ def _ingest_ipc_files(
                 continue
         with lock:
             known = _index_epoch.ledger_rows(conn, "_ingested", list(entries), "mtime, size")
-        for path_str, stat in entries.items():
-            if known.get(path_str) == (stat.st_mtime, stat.st_size):
-                continue
-            try:
-                with lock:
-                    _ingest_one_file(conn, Path(path_str), stat)
-            except Exception as exc:  # noqa: BLE001
-                warnings.warn(f"Ingest skipped {path_str}: {exc}", stacklevel=2)
+        new = [
+            (Path(path_str), stat)
+            for path_str, stat in entries.items()
+            if known.get(path_str) != (stat.st_mtime, stat.st_size)
+        ]
+        _ingest_new_files(conn, new, lock)
     with lock:
         _index_epoch.bump_after_scan(conn, folders)
 
 
-def _ingest_one_file(
+@dataclass(frozen=True)
+class _EventFile:
+    """One IPC file read and accepted for ingest."""
+
+    path: Path
+    stat: os.stat_result
+    table: pa.Table
+
+
+# A group is one insert plus one ledger write, whatever it holds. The row cap keeps
+# a group's rows in one DuckDB row group, so they are numbered in file order.
+_GROUP_FILES = 500
+_GROUP_ROWS = 50_000
+
+
+def _ingest_new_files(
+    conn: duckdb.DuckDBPyConnection,
+    files: list[tuple[Path, os.stat_result]],
+    lock: threading.Lock,
+) -> None:
+    """Ingest ``files`` in order, in groups, with the result of one at a time.
+
+    The terminal fence looks a file's sessions up before the file lands, so a group
+    closes before any file whose session an earlier file in it ended. A group that
+    fails is ingested again file by file, which leaves the fault on its own file.
+    """
+    group: list[_EventFile] = []
+    rows = 0
+    ended: set[str] = set()
+
+    def _flush() -> None:
+        nonlocal rows
+        if not group:
+            return
+        try:
+            with lock:
+                _ingest_group(conn, group)
+        except Exception:  # noqa: BLE001 — the file-by-file pass names the bad file
+            for f in group:
+                try:
+                    with lock:
+                        _ingest_one_file(conn, f.path, f.stat)
+                except Exception as exc:  # noqa: BLE001
+                    warnings.warn(f"Ingest skipped {f.path}: {exc}", stacklevel=2)
+        group.clear()
+        ended.clear()
+        rows = 0
+
+    for fpath, stat in files:
+        try:
+            with lock:
+                table = _read_event_file(conn, fpath, stat)
+            if table is None:
+                continue
+            sessions = table.column("session_id").to_pylist()
+            types = table.column("event_type").to_pylist()
+        except Exception as exc:  # noqa: BLE001
+            warnings.warn(f"Ingest skipped {fpath}: {exc}", stacklevel=2)
+            continue
+        if (
+            len(group) >= _GROUP_FILES
+            or rows + table.num_rows > _GROUP_ROWS
+            or not ended.isdisjoint(sessions)
+        ):
+            _flush()
+        group.append(_EventFile(fpath, stat, table))
+        rows += table.num_rows
+        ended.update(
+            s for s, kind in zip(sessions, types, strict=True) if kind == "session.ended" and s
+        )
+    _flush()
+
+
+def _ingest_group(conn: duckdb.DuckDBPyConnection, group: list[_EventFile]) -> None:
+    """Fence, insert and ledger ``group`` as one batch. Raises with nothing ledgered."""
+    sealed = _sealed_among(conn, pa.concat_tables([f.table.select(["session_id"]) for f in group]))
+    kept = [_fence_file(f.table, sealed, f.path) for f in group]
+    table = pa.concat_tables(kept).combine_chunks()
+    if table.num_rows:
+        _apply_batch(conn, table)
+    ledger = pa.table(
+        {
+            "path": [str(f.path) for f in group],
+            "mtime": [f.stat.st_mtime for f in group],
+            "size": [f.stat.st_size for f in group],
+            "row_count": [t.num_rows for t in kept],
+        }
+    )
+    conn.register("_group_ledger", ledger)
+    try:
+        conn.execute(
+            "INSERT INTO _ingested (path, mtime, size, row_count, status, error, last_attempt) "
+            "SELECT path, mtime, size, row_count, 'ok', NULL, now() FROM _group_ledger "
+            f"{_LEDGER_UPSERT}"
+        )
+    finally:
+        conn.unregister("_group_ledger")
+
+
+_LEDGER_UPSERT = (
+    "ON CONFLICT (path) DO UPDATE SET "
+    "mtime=excluded.mtime, size=excluded.size, row_count=excluded.row_count, "
+    "status=excluded.status, error=excluded.error, last_attempt=now()"
+)
+
+
+def _mark_file(
     conn: duckdb.DuckDBPyConnection,
     fpath: Path,
     stat: os.stat_result,
+    status: str,
+    error: str | None = None,
+    row_count: int = 0,
 ) -> None:
-    """Ingest a single IPC file. Records status in _ingested. Applies the SAME
-    terminal fence as the live put-hook (#63 parity) and seals the session of any
-    ``session.ended`` it ingests, via the index's derived state."""
-    path_str = str(fpath)
+    """Record one file's ingest status in ``_ingested``."""
+    conn.execute(
+        "INSERT INTO _ingested (path, mtime, size, row_count, status, error, last_attempt) "
+        f"VALUES (?, ?, ?, ?, ?, ?, now()) {_LEDGER_UPSERT}",
+        [str(fpath), stat.st_mtime, stat.st_size, row_count, status, error],
+    )
 
-    def _mark(status: str, error: str | None = None, row_count: int = 0) -> None:
-        conn.execute(
-            "INSERT INTO _ingested (path, mtime, size, row_count, status, error, last_attempt) "
-            "VALUES (?, ?, ?, ?, ?, ?, now()) "
-            "ON CONFLICT (path) DO UPDATE SET "
-            "mtime=excluded.mtime, size=excluded.size, row_count=excluded.row_count, "
-            "status=excluded.status, error=excluded.error, last_attempt=now()",
-            [path_str, stat.st_mtime, stat.st_size, row_count, status, error],
+
+def _fence_file(table: pa.Table, sealed: set[str], fpath: Path) -> pa.Table:
+    """Terminal fence — identical to the live put-hook (#63 parity): drop post-seal
+    producer revival that reached this file, so a re-derive can't resurrect it."""
+    kept, rejected_ids = _fence_post_seal(table, sealed)
+    if rejected_ids:
+        logger.info(
+            "Terminal fence rejected %d post-seal event(s) on ingest of %s",
+            len(rejected_ids),
+            fpath.name,
         )
+    return kept
+
+
+def _read_event_file(
+    conn: duckdb.DuckDBPyConnection, fpath: Path, stat: os.stat_result
+) -> pa.Table | None:
+    """The events of one IPC file, or ``None`` when it is refused — quarantined in
+    ``_ingested``, or left unledgered for a newer daemon."""
+
+    def _mark(status: str, error: str) -> None:
+        _mark_file(conn, fpath, stat, status, error)
 
     table = read_ipc_batches(fpath)
     if table is None:
         warnings.warn(f"Skipping unreadable IPC file: {fpath.name}", stacklevel=2)
         _mark("quarantined", "no valid batches")
-        return
+        return None
 
     # Whitelist-dispatch both of events' coordinates (§1/§3) before ingest. Read
     # the stamps off the file's schema metadata (present on the table returned by
@@ -696,35 +876,39 @@ def _ingest_one_file(
         if exc.deferrable:
             # Newer than this daemon — leave UNLEDGERED so the next (newer) daemon
             # re-reads and ingests it, instead of a permanent skip (#43).
-            return
+            return None
         _mark("quarantined", str(exc))
-        return
+        return None
 
     try:
-        table = table.select(_EVENT_COLUMNS_FROM_IPC)
+        return table.select(_EVENT_COLUMNS_FROM_IPC)
     except (KeyError, pa.ArrowInvalid) as exc:
         warnings.warn(f"Skipping bad schema in {fpath.name}: {exc}", stacklevel=2)
         _mark("quarantined", str(exc))
         return
+        return None
 
-    # Terminal fence — identical to the live put-hook (#63 parity): drop post-seal
-    # producer revival that reached this file, so a re-derive can't resurrect it.
-    sealed = _sealed_among(conn, table)
-    if sealed:
-        table, rejected_ids = _fence_post_seal(table, sealed)
-        if rejected_ids:
-            logger.info(
-                "Terminal fence rejected %d post-seal event(s) on ingest of %s",
-                len(rejected_ids),
-                fpath.name,
-            )
-        if table.num_rows == 0:
-            _mark("ok", row_count=0)
-            return
+
+def _ingest_one_file(
+    conn: duckdb.DuckDBPyConnection,
+    fpath: Path,
+    stat: os.stat_result,
+) -> None:
+    """Ingest a single IPC file. Records status in _ingested. Applies the SAME
+    terminal fence as the live put-hook (#63 parity) and seals the session of any
+    ``session.ended`` it ingests, via the index's derived state."""
+    table = _read_event_file(conn, fpath, stat)
+    if table is None:
+        return
+    rows = table.num_rows
+    table = _fence_file(table, _sealed_among(conn, table), fpath)
+    if rows and table.num_rows == 0:
+        _mark_file(conn, fpath, stat, "ok")
+        return
 
     try:
         _apply_batch(conn, table)
-        _mark("ok", row_count=table.num_rows)
+        _mark_file(conn, fpath, stat, "ok", row_count=table.num_rows)
     except (duckdb.Error, UnicodeDecodeError, pa.ArrowException, ValueError) as exc:
         # ``UnicodeDecodeError`` happens when an IPC file has a torn /
         # partial string buffer (mid-write crash, FS bit-flip).
@@ -735,7 +919,7 @@ def _ingest_one_file(
         # thread died on first 0xff byte, runs daemon's subscriber
         # then saw zero new events for the rest of the session).
         warnings.warn(f"Skipping bad data in {fpath.name}: {exc}", stacklevel=2)
-        _mark("quarantined", str(exc))
+        _mark_file(conn, fpath, stat, "quarantined", str(exc))
 
 
 # ── Daemon entry point ───────────────────────────────────────────────
@@ -808,7 +992,7 @@ def daemon_run(events_dir: Path) -> None:
         # gap-free and the client's reconnect cursor advances.
         view = f"_pub_ids_{threading.get_ident()}"
         cur.register(view, table.select(["id"]))
-        canonical = cur.execute(
+        canonical = cur.sql(
             f"SELECT e.* FROM events e WHERE e.id IN (SELECT id FROM {view}) "
             "ORDER BY e.event_number"
         ).to_arrow_table()
@@ -822,12 +1006,14 @@ def daemon_run(events_dir: Path) -> None:
         # Registered via extra_setup so the subscribe surface is live BEFORE
         # the daemon accepts connections — a subscriber that connects the
         # instant it's ready must not race the registration.
-        sub_schema = conn.execute("SELECT * FROM events LIMIT 0").to_arrow_table().schema
+        sub_schema = conn.sql("SELECT * FROM events LIMIT 0").to_arrow_table().schema
         server.register_subscribe_schema(
             "events",
             sub_schema,
             replay_sql="SELECT * FROM events WHERE event_number > {cursor} ORDER BY event_number",
         )
+        # ``testerkit data prune`` asks this daemon to drop the pruned sessions' rows.
+        server.register_action(PRUNE_ACTION, lambda body: run_prune_action(_events_cursor(), body))
 
     server, port_file, _location = start_flight_server_in_daemon(
         mgr=mgr,
