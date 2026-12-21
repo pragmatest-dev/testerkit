@@ -28,6 +28,9 @@ from tests.test_execution.test_reserve_before_setup import (
     _serials,
 )
 
+# Every test here reads the two module-wide runs below (~45 s each): one worker builds them once.
+pytestmark = pytest.mark.xdist_group("step_reservation")
+
 _TWO = """
 connections:
   v1: {instrument_role: dmm, instrument_channel: "1", uut_pin: TP1}
