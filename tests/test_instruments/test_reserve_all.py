@@ -1,5 +1,5 @@
-"""What a test reserves before it starts: instruments, whole switches and switch channels,
-in one fixed order, waiting for other sites without limit (owner ruling 2026-12-18).
+"""What a step reserves before it starts: instruments, whole switches and switch channels,
+all together, waiting for other sites without limit (owner ruling 2026-12-18).
 
 Both protection paths are covered: the file-lock path (separate processes on one machine,
 here two pools with their own session ids) and the served path (one ``InstrumentServer`` and a
@@ -11,21 +11,34 @@ from __future__ import annotations
 import multiprocessing
 import os
 import threading
+import time
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from unittest.mock import Mock
 from uuid import UUID, uuid4
 
 import pytest
+from filelock import FileLock, Timeout
 
-from testerkit.instruments.locks import ResourceInUse, ResourceMeta
+from testerkit.instruments.locks import (
+    ResourceInUse,
+    ResourceMeta,
+    _lock_dir,
+    _sanitize_resource,
+    acquire_resource,
+    release_resource,
+)
 from testerkit.instruments.pool import InstrumentPool
 from testerkit.instruments.route_manager import RouteConflictError, RouteManager
 from testerkit.instruments.server import InstrumentServer, RemoteInstrumentProxy
 from testerkit.instruments.switch import other_reservation_of
 from testerkit.models.instrument import InstrumentRecord
+from testerkit.models.station import StationInstrumentConfig
 from testerkit.models.test_config import FixtureConnection, SwitchRoute
+
+_HoldInChild = Callable[..., Callable[[], None]]
 
 
 class _Switch:
@@ -85,16 +98,34 @@ def _waits_until(work: Callable[[], object], release: Callable[[], None]) -> Non
     assert done.wait(5.0), "it kept waiting after the other holder let go"
 
 
+class _Holder:
+    """The module's other process and the pipe to it; ``kill`` ends it and starts the next."""
+
+    def __init__(self, context: Any) -> None:
+        self._context = context
+        self._start()
+
+    def _start(self) -> None:
+        self.pipe, child_end = self._context.Pipe()
+        self.child = self._context.Process(target=_hold_child, args=(child_end,))
+        self.child.start()
+
+    def kill(self) -> None:
+        self.child.kill()
+        self.child.join(30)
+        self._start()
+
+    def stop(self) -> None:
+        self.pipe.send(None)
+        self.child.join(30)
+
+
 @pytest.fixture(scope="module")
-def _holder_process() -> Iterator[Any]:
+def _holder_process() -> Iterator[_Holder]:
     """One process for the module that holds what a test tells it to, one case at a time."""
-    spawned = multiprocessing.get_context("spawn")
-    parent, child_end = spawned.Pipe()
-    child = spawned.Process(target=_hold_child, args=(child_end,))
-    child.start()
-    yield parent
-    parent.send(None)
-    child.join(30)
+    holder = _Holder(multiprocessing.get_context("spawn"))
+    yield holder
+    holder.stop()
 
 
 @pytest.fixture
@@ -107,16 +138,17 @@ def _hold_in_child(_holder_process: Any) -> Callable[..., Callable[[], None]]:
     """
 
     def hold(
-        resource: str, *, channels: tuple[str, ...] = (), whole: bool = False
+        resource: str, *, channels: tuple[str, ...] = (), whole: bool = False, plain: bool = False
     ) -> Callable[[], None]:
-        _holder_process.send((os.environ["TESTERKIT_HOME"], resource, channels, whole))
-        assert _holder_process.poll(30), "the other process did not hold its reservation"
-        assert _holder_process.recv() == "held"
+        pipe = _holder_process.pipe
+        pipe.send((os.environ["TESTERKIT_HOME"], resource, channels, whole, plain))
+        assert pipe.poll(30), "the other process did not hold its reservation"
+        assert pipe.recv() == "held"
 
         def let_go() -> None:
-            _holder_process.send("release")
-            assert _holder_process.poll(30), "the other process did not let go"
-            assert _holder_process.recv() == "released"
+            pipe.send("release")
+            assert pipe.poll(30), "the other process did not let go"
+            assert pipe.recv() == "released"
 
         return let_go
 
@@ -125,16 +157,37 @@ def _hold_in_child(_holder_process: Any) -> Callable[..., Callable[[], None]]:
 
 def _hold_child(pipe: Any) -> None:
     while (job := pipe.recv()) is not None:
-        home, resource, channels, whole = job
+        if job[0] == "wait":
+            # Wait for a key without limit, as a site does; the test ends this process there.
+            os.environ["TESTERKIT_HOME"] = job[1]
+            acquire_resource(job[2], _holder(uuid4()), timeout=-1)
+            pipe.send("got")
+            pipe.recv()
+            continue
+        home, resource, channels, whole, plain = job
         os.environ["TESTERKIT_HOME"] = home
-        pool = _pool(mux=resource)
-        held = pool.reserve_all(
-            set(), switches={"mux"} if whole else (), channels={("mux", ch) for ch in channels}
-        )
+        if plain:
+            pool = _pool(psu=resource)
+            held = pool.reserve_all({"psu"})
+        else:
+            pool = _pool(mux=resource)
+            held = pool.reserve_all(
+                set(), switches={"mux"} if whole else (), channels={("mux", ch) for ch in channels}
+            )
         pipe.send("held")
         pipe.recv()
         pool.release_all(held)
         pipe.send("released")
+
+
+def _turn_held(key: str) -> bool:
+    lock = FileLock(_lock_dir() / f"{_sanitize_resource(key)}.turn.lock")
+    try:
+        lock.acquire(timeout=0)
+    except Timeout:
+        return True
+    lock.release()
+    return False
 
 
 class TestOneOrder:
@@ -161,9 +214,9 @@ class TestOneOrder:
         # mux1 is taken whole, so its channel 5 is not taken again; mux2 and mux3 are one
         # switch (one resource) named by two roles, and its channels are taken once, sorted.
         assert taken == [
-            ("role", "dmm", "-1"),
-            ("role", "psu", "-1"),
-            ("role", "mux1", "-1"),
+            ("role", "dmm", "0"),
+            ("role", "psu", "0"),
+            ("role", "mux1", "0"),
             ("channels", "mux2", "1", "3"),
         ]
         assert held.taken[-1] == ("mux2", ("1", "3"))
@@ -184,6 +237,114 @@ class TestOneOrder:
             pool.reserve_all({"dmm", "psu"})
         assert not pool.holds_reservation("dmm")
         contender.reserve("dmm", 0)  # dmm was given back
+
+
+class _Log:
+    def __init__(self) -> None:
+        self.events: list[Any] = []
+
+    def emit(self, event: Any) -> None:
+        self.events.append(event)
+
+
+class TestAllTogether:
+    """A step takes everything it lacks or waits holding none of it, and what it already holds
+    never waits."""
+
+    def test_a_step_waiting_for_one_instrument_keeps_the_others_free(
+        self, _hold_in_child: _HoldInChild
+    ) -> None:
+        free, busy = f"AAA::{uuid4().hex}", f"ZZZ::{uuid4().hex}"
+        let_go = _hold_in_child(busy, plain=True)
+        pool = _pool(dmm=free, psu=busy)
+        contender = _pool(dmm=free)
+        done = threading.Event()
+
+        def take() -> None:
+            pool.reserve_all({"dmm", "psu"})
+            done.set()
+
+        threading.Thread(target=take, daemon=True).start()
+        assert not done.wait(0.5), "it did not wait"
+        # The dmm sorts before the psu, and the step is not holding it while it waits.
+        assert _finishes(
+            lambda: (contender.reserve("dmm", 0), contender.release_reservation("dmm"))
+        )
+        let_go()
+        assert done.wait(10.0)
+        assert pool.holds_reservation("dmm") and pool.holds_reservation("psu")
+
+    def test_what_an_outer_level_holds_stays_and_is_not_waited_for(
+        self, _hold_in_child: _HoldInChild
+    ) -> None:
+        outer, free, busy = (f"{n}::{uuid4().hex}" for n in ("MMM", "AAA", "ZZZ"))
+        let_go = _hold_in_child(busy, plain=True)
+        pool = _pool(scope=outer, dmm=free, psu=busy)
+        pool.reserve_all({"scope"})
+        contender = _pool(scope=outer, dmm=free)
+        done = threading.Event()
+
+        def take() -> None:
+            pool.reserve_all({"scope", "dmm", "psu"})  # re-taking the scope never waits
+            done.set()
+
+        threading.Thread(target=take, daemon=True).start()
+        assert not done.wait(0.5), "it did not wait"
+        with pytest.raises(ResourceInUse):
+            contender.reserve("scope", 0)  # the outer level still keeps it
+        assert _finishes(
+            lambda: (contender.reserve("dmm", 0), contender.release_reservation("dmm"))
+        )
+        let_go()
+        assert done.wait(10.0)
+
+    def test_an_interrupted_wait_leaves_only_the_outer_levels_held(
+        self, _hold_in_child: _HoldInChild, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        outer, free, busy = (f"{n}::{uuid4().hex}" for n in ("MMM", "AAA", "ZZZ"))
+        let_go = _hold_in_child(busy, plain=True)
+        pool = _pool(scope=outer, dmm=free, psu=busy)
+        pool.reserve_all({"scope"})
+        real = pool._take_entry
+
+        def take(role: str, group: tuple[str, ...], timeout: float, *rest: Any) -> None:
+            if timeout < 0:
+                raise KeyboardInterrupt  # Ctrl-C while it waits for the psu
+            real(role, group, timeout, *rest)
+
+        monkeypatch.setattr(pool, "_take_entry", take)
+        try:
+            with pytest.raises(KeyboardInterrupt):
+                pool.reserve_all({"scope", "dmm", "psu"})
+            assert pool.holds_reservation("scope")
+            assert not pool.holds_reservation("dmm") and not pool.holds_reservation("psu")
+            other = _pool(dmm=free)
+            assert _finishes(lambda: (other.reserve("dmm", 0), other.release_reservation("dmm")))
+        finally:
+            let_go()
+
+    def test_events_go_out_once_when_everything_was_taken(
+        self, _hold_in_child: _HoldInChild
+    ) -> None:
+        free, busy = f"AAA::{uuid4().hex}", f"ZZZ::{uuid4().hex}"
+        let_go = _hold_in_child(busy, plain=True)
+        log = _Log()
+        pool = _pool(dmm=free, psu=busy)
+        pool._event_log = log  # type: ignore[assignment]
+        done = threading.Event()
+
+        def take() -> None:
+            pool.reserve_all({"dmm", "psu"})
+            done.set()
+
+        threading.Thread(target=take, daemon=True).start()
+        assert not done.wait(0.5)
+        assert log.events == []
+        let_go()
+        assert done.wait(10.0)
+        assert sorted(e.event_type for e in log.events) == ["instrument.reserved"] * 2
+        waited = {e.role: e.waited_ms for e in log.events}
+        assert waited["psu"] > 400 and waited["dmm"] < 50
 
 
 class TestFileLockPath:
@@ -327,9 +488,10 @@ def _holder(session: UUID, pid: int | None = None) -> ResourceMeta:
 
 @pytest.fixture
 def served() -> Iterator[InstrumentServer]:
+    unique = uuid4().hex  # a served resource holds the machine's lock file
     server = InstrumentServer(
         {"mux_a": _Switch(), "mux_b": _Switch(), "dmm": object()},
-        resources={"mux_a": "M1", "mux_b": "M1", "dmm": "AAA::1"},
+        resources={"mux_a": f"M1-{unique}", "mux_b": f"M1-{unique}", "dmm": f"AAA-{unique}"},
         concurrent_roles={"mux_a", "mux_b"},
     )
     server.start()
@@ -340,6 +502,93 @@ def served() -> Iterator[InstrumentServer]:
 def _proxy(server: InstrumentServer, role: str) -> RemoteInstrumentProxy:
     assert server.address is not None
     return RemoteInstrumentProxy(server.address, role)
+
+
+@pytest.fixture
+def served_pair() -> Iterator[InstrumentServer]:
+    unique = uuid4().hex
+    server = InstrumentServer(
+        {"dmm": object(), "psu": object()},
+        resources={"dmm": f"AAA-{unique}", "psu": f"ZZZ-{unique}"},
+    )
+    server.start()
+    yield server
+    server.stop(force=True)
+
+
+class TestAStepNeedingTwoIsNotStarved:
+    """A step that needs two instruments, against sites that each need one and take it again at
+    once after every use, so the instrument is never free for long. Measured: the step gets both
+    within a second or two (see the printed waits); the bound here is generous."""
+
+    def test_the_step_gets_both_while_each_is_taken_again_at_once(self) -> None:
+        dmm, psu = f"AAA::{uuid4().hex}", f"ZZZ::{uuid4().hex}"
+        stop = threading.Event()
+
+        def cycle(role: str, pool: InstrumentPool) -> None:
+            while not stop.is_set():
+                held = pool.reserve_all({role})
+                time.sleep(0.02)
+                pool.release_all(held)
+
+        users = [
+            threading.Thread(target=cycle, args=(role, pool), daemon=True)
+            for role, pool in (("dmm", _pool(dmm=dmm)), ("psu", _pool(psu=psu)))
+        ]
+        for user in users:
+            user.start()
+        step = _pool(dmm=dmm, psu=psu)
+        waits: list[float] = []
+        outcome: list[BaseException] = []
+
+        def run_step() -> None:
+            try:
+                for _ in range(10):
+                    started = time.monotonic()
+                    held = step.reserve_all({"dmm", "psu"})
+                    waits.append(time.monotonic() - started)
+                    step.release_all(held)
+                    time.sleep(0.02)
+            except BaseException as exc:  # noqa: BLE001
+                outcome.append(exc)
+
+        worker = threading.Thread(target=run_step, daemon=True)
+        worker.start()
+        worker.join(60)
+        stop.set()
+        print(f"waits for both: max {max(waits, default=-1):.2f}s, all {waits}")
+        assert not worker.is_alive(), f"the step never got both: {waits}"
+        assert not outcome, outcome
+        assert len(waits) == 10
+
+
+class TestServedPathAllTogether:
+    def test_a_step_waiting_for_one_instrument_keeps_the_others_free(
+        self, served_pair: InstrumentServer
+    ) -> None:
+        pool = InstrumentPool(session_id=uuid4(), event_log=None, channel_store=None)
+        for role in ("dmm", "psu"):
+            pool._records[role] = InstrumentRecord(role=role, resource_name=role.upper())
+            pool._remote_proxies[role] = _proxy(served_pair, role)
+        other = _proxy(served_pair, "psu")
+        other.reserve(-1, holder=_holder(uuid4()))
+        done = threading.Event()
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setenv("_TESTERKIT_INSTRUMENT_SERVER", "127.0.0.1:1")
+            patch.setenv("_TESTERKIT_SHARED_ROLES", "dmm,psu")
+
+            def take() -> None:
+                pool.reserve_all({"dmm", "psu"})
+                done.set()
+
+            threading.Thread(target=take, daemon=True).start()
+            assert not done.wait(0.5), "it did not wait"
+            stranger = _proxy(served_pair, "dmm")
+            assert _finishes(lambda: stranger.reserve(0, holder=_holder(uuid4())))
+            stranger.release_reservation()
+            other.release_reservation()
+            assert done.wait(10.0)
+            assert pool.holds_reservation("dmm") and pool.holds_reservation("psu")
 
 
 class TestServedPath:
@@ -420,3 +669,89 @@ class TestServedPath:
             assert rival.close_route(["5"], _holder(uuid4()), 0.1) is not None
             pool.release_all(held)
             assert rival.close_route(["5"], _holder(uuid4()), 0.1) is None
+
+
+class TestAKilledWaiter:
+    def test_a_killed_waiter_frees_its_turn(self, _holder_process: _Holder) -> None:
+        key = f"KW::{uuid4().hex}"
+        holder = acquire_resource(key, _holder(uuid4()), timeout=0)
+        _holder_process.pipe.send(("wait", os.environ["TESTERKIT_HOME"], key))
+        deadline = time.monotonic() + 30
+        while not _turn_held(key):
+            assert time.monotonic() < deadline, "the other process never waited for its turn"
+            time.sleep(0.05)
+        _holder_process.kill()  # the other process dies while it waits
+        deadline = time.monotonic() + 10
+        while _turn_held(key):
+            assert time.monotonic() < deadline, "the dead waiter kept its turn"
+            time.sleep(0.05)
+        release_resource(key, holder)
+        release_resource(key, acquire_resource(key, _holder(uuid4()), timeout=0))
+
+
+class TestMockedRolesTakeTurnsThroughTheServer:
+    """Two sites with the same mocked roles: the server grants the turns (`mock:<role>`, no lock
+    file, no driver), and each site keeps its own stand-in."""
+
+    @pytest.fixture
+    def sites(self) -> Iterator[tuple[InstrumentPool, InstrumentPool, InstrumentServer]]:
+        server = InstrumentServer(
+            {"dmm": Mock(), "mux": Mock()},
+            resources={"dmm": f"AAA-{uuid4().hex}", "mux": f"MMM-{uuid4().hex}"},
+            concurrent_roles={"mux"},
+            mocked_roles={"dmm", "mux"},
+        )
+        server.start()
+        configs = {
+            "dmm": StationInstrumentConfig(type="dmm", mock=True),
+            "mux": StationInstrumentConfig(type="switch", mock=True),
+        }
+        pools: list[InstrumentPool] = []
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setenv("_TESTERKIT_INSTRUMENT_SERVER", server.address_str)
+            patch.setenv("_TESTERKIT_SHARED_ROLES", "dmm,mux")
+            for _ in range(2):
+                pool = InstrumentPool(session_id=uuid4(), event_log=None, channel_store=None)
+                for role, config in configs.items():
+                    record = InstrumentRecord(
+                        role=role, resource_name=f"{role.upper()}::1", mocked=True
+                    )
+                    pool.connect(role, record, config)
+                pools.append(pool)
+            yield pools[0], pools[1], server
+            for pool in pools:
+                for role in configs:
+                    pool.disconnect(role)
+        server.stop(force=True)
+
+    def test_a_mocked_role_is_held_by_one_site_at_a_time_without_a_lock_file(
+        self, sites: tuple[InstrumentPool, InstrumentPool, InstrumentServer]
+    ) -> None:
+        first, second, _ = sites
+        before = sorted(p.name for p in _lock_dir().iterdir())
+        first.reserve("dmm")
+        with pytest.raises(ResourceInUse):
+            second.reserve("dmm", timeout=0)
+        assert sorted(p.name for p in _lock_dir().iterdir()) == before
+        first.release_reservation("dmm")
+        second.reserve("dmm", timeout=0)
+        second.release_reservation("dmm")
+
+    def test_each_site_keeps_its_own_stand_in(
+        self, sites: tuple[InstrumentPool, InstrumentPool, InstrumentServer]
+    ) -> None:
+        first, second, _ = sites
+        assert first._active["dmm"] is not second._active["dmm"]
+        first._active["dmm"].fetch = lambda: 1.0  # a faked method on this site only
+        assert first._active["dmm"].fetch() == 1.0
+        assert second._active["dmm"].fetch() != 1.0
+
+    def test_opening_all_routes_of_a_mocked_switch_is_refused_while_another_site_uses_one(
+        self, sites: tuple[InstrumentPool, InstrumentPool, InstrumentServer]
+    ) -> None:
+        first, second, _ = sites
+        first.reserve_channels("mux", ["1"])
+        with pytest.raises(RouteConflictError):
+            second._active["mux"].open_all()
+        first.release_channels("mux", ["1"])
+        second._active["mux"].open_all()

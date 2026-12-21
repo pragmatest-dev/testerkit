@@ -180,6 +180,23 @@ def detect_shared_instruments(sites: list[ResolvedSite]) -> set[str]:
     return {role for role, count in counts.items() if count >= 2}
 
 
+def roles_to_serve(
+    shared: set[str], station_instruments: Mapping[str, StationInstrumentConfig]
+) -> set[str]:
+    """*shared* plus every station role at the address of one of them: an address is reached
+    through the instrument server by all its roles or by none."""
+    served = {
+        config.resource_name
+        for role in shared
+        if (config := station_instruments.get(role)) and config.resource_name and not config.mock
+    }
+    return shared | {
+        role
+        for role, config in station_instruments.items()
+        if config.resource_name in served and not config.mock
+    }
+
+
 def roles_sharing_resources(
     sites: list[ResolvedSite], station_instruments: Mapping[str, StationInstrumentConfig]
 ) -> set[str]:

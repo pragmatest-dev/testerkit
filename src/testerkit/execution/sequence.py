@@ -1189,15 +1189,16 @@ def check_declared_roles(
     if station_roles is None:
         return
     mapping = profile_roles or {}
-    for role in sequence.roles:
+    for role in (*sequence.roles, *(r for r in sequence.reserve if r not in sequence.roles)):
         target = mapping.get(role, role)
+        key = "roles" if role in sequence.roles else "reserve"
         if target in station_roles:
             continue
         has = ", ".join(sorted(station_roles))
         if role in mapping:
             raise ConfigError(
                 file=file,
-                field="roles",
+                field=key,
                 problem=(
                     f"`{role}` -> `{target}` (profile `{profile}` `roles:`) is not a role of "
                     f"station {station!r}"
@@ -1209,11 +1210,11 @@ def check_declared_roles(
             )
         raise ConfigError(
             file=file,
-            field="roles",
+            field=key,
             problem=f"`{role}` is not a role of station {station!r}",
             fix=(
                 f"add `{role}` to the station's instruments, or remove it from the "
-                f"sequence's `roles:` (the station has: {has})"
+                f"sequence's `{key}:` (the station has: {has})"
             ),
         )
 

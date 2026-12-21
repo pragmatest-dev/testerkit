@@ -130,6 +130,21 @@ def _take_gate(resource_name: str, meta: ResourceMeta, timeout: float) -> BaseFi
 
 
 _RETRY_SECONDS = 0.05
+_GATE_POLL_SECONDS = 0.25
+
+
+def _take_gate_for(resource_name: str, meta: ResourceMeta, timeout: float) -> BaseFileLock:
+    """The command gate for a take with the caller's *timeout*. The gate guards one short
+    command and is not a reservation: a positive timeout waits that long, ``0`` and a negative
+    one wait for it as long as it is held (the channel check that follows is still answered
+    at once for ``0``)."""
+    if timeout > 0:
+        return _take_gate(resource_name, meta, timeout)
+    while True:
+        try:
+            return _take_gate(resource_name, meta, _GATE_POLL_SECONDS)
+        except RouteConflictError:
+            continue
 
 
 def take_whole_switch(
@@ -143,8 +158,9 @@ def take_whole_switch(
     """Take the whole-switch key.
 
     With ``timeout >= 0`` it refuses at once while another process owns or has reserved any
-    channel (the gate waits ``timeout``, 30 s when 0). With ``timeout < 0`` it waits, without
-    limit, until no other process owns or has reserved a channel or holds the whole switch.
+    channel (the gate waits ``timeout``; with 0 it waits for the gate as long as it is held). With
+    ``timeout < 0`` it waits, without limit, until no other process owns or has reserved a
+    channel or holds the whole switch.
     The check and the take happen under the command gate, so no route can close between
     them; a route that closes later waits for the key.
 
@@ -155,7 +171,7 @@ def take_whole_switch(
     meta = _holder_meta(role, station_definition, session_id, _KEY_SESSION)
     waiting = timeout < 0
     while True:
-        gate = _take_gate(resource_name, meta, timeout if timeout > 0 else 30.0)
+        gate = _take_gate_for(resource_name, meta, timeout)
         try:
             owners = other_route_owners(resource_name) + other_reservations(resource_name)
             if owners and not waiting:
@@ -200,7 +216,7 @@ def take_channels(
     meta = _holder_meta(role, station_definition, session_id, _KEY_SESSION)
     deadline = None if timeout < 0 else time.monotonic() + timeout
     while True:
-        gate = _take_gate(resource_name, meta, timeout if timeout > 0 else 30.0)
+        gate = _take_gate_for(resource_name, meta, timeout)
         taken: list[tuple[str, BaseFileLock]] = []
         blocked = ""
         try:
@@ -339,3 +355,33 @@ class SwitchGuard:
             self._switch.open_all()
         finally:
             drop_key(gate_key(self._resource_name), gate)
+
+
+class TurnSwitchGuard:
+    """Wraps a mocked switch's own stand-in that takes turns through the instrument server.
+
+    The server holds the switch's reservation and its channel owners; ``open_all`` is asked of
+    it first, so it is refused while another site owns a channel, as for a real switch. Every
+    other attribute is the stand-in's.
+    """
+
+    def __init__(self, stand_in: Any, turns: Any) -> None:
+        object.__setattr__(self, "_stand_in", stand_in)
+        object.__setattr__(self, "_turns", turns)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._stand_in, name)
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        setattr(self._stand_in, name, value)
+
+    def __delattr__(self, name: str) -> None:
+        delattr(self._stand_in, name)
+
+    def __repr__(self) -> str:
+        return f"TurnSwitchGuard({self._stand_in!r})"
+
+    def open_all(self) -> None:
+        """Open every channel of this site's stand-in, unless another site owns one."""
+        self._turns.open_all()
+        self._stand_in.open_all()

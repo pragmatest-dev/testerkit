@@ -576,6 +576,25 @@ def test_a_repointed_role(dmm):
     assert dmm.read() == 1.0
 
 
+@pytest.fixture(scope="class")
+def held(dmm):
+    yield dmm
+    assert get_instrument_pool().holds_reservation("dmm"), "the class fixture's teardown lost it"
+
+
+@pytest.fixture(scope="class")
+def held_pins(pins):
+    return pins
+
+
+class TestAClassFixtureTakesAnInstrument:
+    def test_one(self, held):
+        assert held.read() == 1.0
+
+    def test_two(self, held, held_pins):
+        assert held_pins["TP1"].read() == 1.0
+
+
 """
 _EVERY_SEQUENCE = """
 steps:

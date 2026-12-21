@@ -2,12 +2,15 @@
 
 pytest has no public way to ask, while collecting, whether a fixture of some name is defined
 for a node, or what scope and arguments a fixture has. Two load-time checks of a sequence
-need that, so both read ``session._fixturemanager.getfixturedefs`` here and nowhere else:
+need that, and so does a class's reservation, so all read
+``session._fixturemanager.getfixturedefs`` here and nowhere else:
 
 * :func:`fixture_is_defined` - an argument of a step's test that gets no value must be a
   fixture, checked before any step runs (Y21).
 * :func:`wider_requesters` - a fixture that lives longer than one test cannot follow a role
   the step re-points (Y156).
+* :func:`long_lived_fixtures_taking` - which of the user's fixtures that live longer than one
+  test take a given fixture (a role), directly or through other fixtures.
 
 One more reads a private pytest name, for the reservation a test takes before its fixtures
 set up:
@@ -33,6 +36,7 @@ or session fixture its attempt set up without a teardown.
 from __future__ import annotations
 
 import sys
+from collections.abc import Collection
 from typing import Any
 
 import pytest
@@ -112,6 +116,51 @@ def make_output_tolerant(config: pytest.Config) -> None:
 
     writer.write = quiet_write  # type: ignore[method-assign]
     writer.flush = quiet_flush  # type: ignore[method-assign]
+
+
+def _is_testerkits(definition: Any) -> bool:
+    """True for a fixture TesterKit's own plugin defines (the role fixtures, ``pins``, the run)."""
+    return str(getattr(definition.func, "__module__", "")).startswith("testerkit.")
+
+
+def long_lived_fixtures_taking(
+    item: pytest.Item, wanted: Collection[str], scopes: Collection[str]
+) -> list[tuple[str, str, frozenset[str]]]:
+    """The user's fixtures of *item* in one of *scopes* that take any of *wanted*.
+
+    Returns ``(fixture name, scope, the wanted names it takes)``. A fixture takes a name when it
+    requests it, or requests another fixture (of any scope) that takes it. TesterKit's own
+    fixtures never count by themselves: only a user's fixture that takes one of *wanted*.
+    """
+
+    def active(name: str) -> Any:
+        definitions = _definitions(item, name)
+        return definitions[-1] if definitions else None
+
+    def takes(name: str, seen: set[str]) -> set[str]:
+        definition = active(name)
+        if definition is None or name in seen or _is_testerkits(definition):
+            return set()
+        seen.add(name)
+        found: set[str] = set()
+        for arg in definition.argnames:
+            if arg in wanted:
+                found.add(arg)
+            else:
+                found |= takes(arg, seen)
+        return found
+
+    result: list[tuple[str, str, frozenset[str]]] = []
+    if not isinstance(item, pytest.Function):
+        return result
+    for name in item.fixturenames:
+        definition = active(name)
+        if definition is None or _is_testerkits(definition) or definition.scope not in scopes:
+            continue
+        found = takes(name, set())
+        if found:
+            result.append((name, definition.scope, frozenset(found)))
+    return result
 
 
 def merge_suspended_finalizers(session: pytest.Session) -> None:

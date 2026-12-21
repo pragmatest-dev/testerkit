@@ -548,6 +548,10 @@ class SequenceConfig(BaseModel):
     # Optional text shown where config is viewed; never in run data (like a step's).
     description: str | None = None
     roles: list[str] = Field(default_factory=list)
+    # The instruments the sequence keeps for all its steps, from before its first step until
+    # after its last (launched: the whole run; called: the call, once per pass). Nothing is
+    # added automatically.
+    reserve: list[str] = Field(default_factory=list)
     params: dict[str, Any] = Field(default_factory=dict)
     sweeps: list[SequenceSweepEntry] = Field(default_factory=list)
     limits: dict[str, SequenceLimit | None] = Field(default_factory=dict)
@@ -606,6 +610,25 @@ class SequenceConfig(BaseModel):
     @model_validator(mode="after")
     def _check_judged_once(self) -> Self:
         check_prompt_limits(self.prompts, self.limits)
+        return self
+
+    @model_validator(mode="after")
+    def _check_reserve(self) -> Self:
+        seen: set[str] = set()
+        for role in self.reserve:
+            if role in seen:
+                raise ConfigError(
+                    field="reserve",
+                    problem=f"`{role}` is listed twice",
+                    fix="list each role once under `reserve:`",
+                )
+            seen.add(role)
+            if self.roles and role not in self.roles:
+                raise ConfigError(
+                    field="reserve",
+                    problem=f"`{role}` is not one of the sequence's `roles:`",
+                    fix=f"add `{role}` to `roles:`, or remove it from `reserve:`",
+                )
         return self
 
     @model_validator(mode="after")

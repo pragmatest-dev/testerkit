@@ -1291,29 +1291,6 @@ def test_a_stop_with_clean_cleanup_keeps_its_message(bench: Bench) -> None:
     assert "cleanup did not finish cleanly" not in bench.text()
 
 
-def test_a_stop_while_a_rerun_waits_for_its_instrument_still_runs_cleanup(bench: Bench) -> None:
-    holder = _holder(bench, 8, after="at_pwr_0")
-    (bench.path / "wait_for_held").touch()
-    try:
-        bench.start(
-            main=seq(step("a"), step("pwr", what="flaky_mark", retry="{max_retries: 1}")),
-            scripted=True,
-        )
-        bench.reached("pwr")
-        bench.reached_file("held")
-        bench.wait(2.5)  # the retry of pwr waits for the instrument the holder has
-        bench.send(signal.SIGINT)
-        assert bench.finish() == 2, bench.text()
-        log = bench.log()
-        assert "run off1" in log and "run off2" in log, log
-        assert log.count("bench down") == log.count("bench up") == 1, log
-        assert log.count("dmm disconnect") == 1, log
-        assert bench.records()[0][0] == "terminated"
-    finally:
-        holder.terminate()
-        holder.wait()
-
-
 def test_a_stop_while_step_one_waits_disconnects_the_instruments(bench: Bench) -> None:
     holder = _holder(bench, 25)
     try:
@@ -1445,20 +1422,16 @@ def test_two_sites_ctrl_backslash_ends_both_without_cleanup(bench: Bench) -> Non
         assert "run off2" not in log, (site, " | ".join(log))
 
 
-def test_ctrl_backslash_while_a_rerun_waits_for_its_instrument(bench: Bench) -> None:
-    holder = _holder(bench, 8, after="at_pwr_0")
-    (bench.path / "wait_for_held").touch()
+def test_ctrl_backslash_while_a_later_step_waits_for_its_instrument(bench: Bench) -> None:
+    holder = _holder(bench, 8, after="at_a_0")
     try:
-        bench.start(
-            main=seq(step("a"), step("pwr", what="flaky_mark", retry="{max_retries: 1}")),
-            process=True,
-        )
-        bench.reached("pwr")
+        bench.start(main=seq(step("a", "idle") + step("b")), process=True)
+        bench.reached("a")
         deadline = time.monotonic() + 30
         while not (bench.path / "held").exists():
             assert time.monotonic() < deadline, bench.text()
             time.sleep(0.02)
-        time.sleep(2.5)
+        time.sleep(2.5)  # step a is over; step b waits for the instrument the holder has
         bench.send(signal.SIGQUIT)
         assert bench.finish() == 2, bench.text()
         run_outcome, _ = bench.records()[0]

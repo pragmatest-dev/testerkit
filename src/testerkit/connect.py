@@ -190,6 +190,7 @@ class StationConnection:
 
         assert self._pool is not None
 
+        from testerkit.execution.sites import roles_to_serve
         from testerkit.instruments.server import InstrumentServer
 
         inst_configs = self._config.instruments or {}
@@ -202,25 +203,44 @@ class StationConnection:
         drivers: dict[str, Any] = {}
         resources: dict[str, str] = {}
         concurrent_roles: set[str] = set()
+        mocked_roles: set[str] = set()
+        serve_roles = roles_to_serve(serve_roles, inst_configs)
         for role in serve_roles:
-            inst = self.instrument(role)
+            inst = self.instrument(role, reserve=False)
             # Unwrap proxy to get the raw driver for the server
             raw = getattr(inst, "_driver", inst)
             drivers[role] = raw
             cfg = inst_configs.get(role)
+            if self._mock or (cfg and cfg.mock):
+                mocked_roles.add(role)
             if cfg:
                 if cfg.resource_name:
                     resources[role] = cfg.resource_name
                 if cfg.type == "switch":
                     concurrent_roles.add(role)
 
-        self._instrument_server = InstrumentServer(
+        server = InstrumentServer(
             drivers,
             resources=resources,
             concurrent_roles=concurrent_roles,
+            mocked_roles=mocked_roles,
+            standing_roles=serve_roles - mocked_roles,
         )
-        self._instrument_server.start()
-        return self._instrument_server.address_str
+        # The lock files this session holds are never let go: the server takes them over, and
+        # when it cannot start the session still has them.
+        held = self._pool.own_locks(serve_roles)
+        server.start(held)
+        try:
+            assert server.address is not None
+            proxies = self._pool.connect_proxies(serve_roles, server.address)
+        except BaseException:
+            server.give_back(held)
+            raise
+        # From here only assignments. Interrupted between them, a role still reserves either
+        # through the server or with the lock this session has.
+        self._instrument_server = server
+        self._pool.hand_over(proxies)
+        return server.address_str
 
     def stop(self, outcome: str = "passed") -> None:
         """Release instruments, then close the session (SessionEnded + store teardown)."""

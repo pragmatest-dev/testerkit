@@ -8,6 +8,7 @@ import threading
 import time
 import uuid
 from datetime import UTC, datetime
+from multiprocessing.connection import Client
 
 import pytest
 
@@ -29,7 +30,9 @@ from testerkit.instruments.server import (
 )
 from testerkit.models.instrument import InstrumentRecord
 
-RES = "TCPIP::10.9.9.9::INSTR"
+# Unique per process: a served resource now holds the machine's lock file, which a test in
+# another worker must not meet.
+RES = f"TCPIP::{uuid.uuid4().hex}::INSTR"
 
 
 class FakeDriver:
@@ -256,10 +259,9 @@ class TestWaitingReserve:
 
     def test_server_wait_of_a_vanished_client_takes_nothing(self, two_role_server):
         holder = RemoteInstrumentProxy(two_role_server.address, "dmm")
-        waiter = RemoteInstrumentProxy(two_role_server.address, "scope")
         holder.reserve(0, holder=_meta("dmm", uuid.uuid4()))
         grants = _record_grants(two_role_server)
-        conn = waiter._conn
+        conn = Client(two_role_server.address, family="AF_INET")
         conn.send(
             (
                 _RESERVE,

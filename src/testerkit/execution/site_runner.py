@@ -34,6 +34,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from io import BufferedReader, TextIOWrapper
 from typing import IO, TYPE_CHECKING, Any, cast
+from unittest.mock import Mock
 from uuid import UUID, uuid4
 
 from testerkit.config_errors import ConfigError
@@ -988,10 +989,11 @@ def _run_subprocess_mode(
     shared_roles = shared_roles or set()
     station_instruments = station_instruments or {}
 
-    # Only serve non-mocked shared instruments through the server.
-    # Mocked instruments get independent instances per worker so each
-    # worker has its own mock state (per-test mock values don't leak).
+    # A mocked shared role is served too, but only for its turns: the server holds its own
+    # reservation (`mock:<role>`), the sites take turns on it as on a real instrument, and each
+    # site keeps its own stand-in, so a faked method never leaves its site.
     served_roles: set[str] = set()
+    turn_stand_ins: dict[str, Any] = {}
     identities: dict[str, ServedIdentity] = {}
     up_front_roles = shared_roles if up_front_roles is None else up_front_roles
     if shared_roles:
@@ -1004,7 +1006,11 @@ def _run_subprocess_mode(
             if inst_cfg is None:
                 continue
             if mock_all or inst_cfg.mock:
-                continue  # Workers get independent mocks
+                turn_stand_ins[role] = Mock()  # never called: a site uses its own stand-in
+                served_roles.add(role)
+                if inst_cfg.type == "switch":
+                    concurrent_roles.add(role)
+                continue
 
             try:
                 if role in up_front_roles:
@@ -1037,12 +1043,13 @@ def _run_subprocess_mode(
                 shared_drivers, station_instruments, session_id, station_definition
             )
 
-        if shared_drivers or connectors:
+        if shared_drivers or connectors or turn_stand_ins:
             server = InstrumentServer(
-                shared_drivers,
+                {**shared_drivers, **turn_stand_ins},
                 resources=resources,
                 concurrent_roles=concurrent_roles,
                 connectors=connectors,
+                mocked_roles=set(turn_stand_ins),
             )
             server.start()
 
@@ -1209,10 +1216,12 @@ def run_multi_site_session(
         detect_shared_instruments,
         resolve_fixture_sites,
         roles_sharing_resources,
+        roles_to_serve,
     )
     from testerkit.execution.uut_provider import CLIUUTProvider
     from testerkit.pytest_plugin import _mocks_active
     from testerkit.pytest_plugin.helpers import find_fixture_file
+    from testerkit.pytest_plugin.hooks import warn_unreserved_support_roles
     from testerkit.pytest_plugin.reservation import refuse_unnamed_access
     from testerkit.pytest_plugin.run_instruments import run_roles
     from testerkit.store import load_fixture, load_project_config
@@ -1229,12 +1238,19 @@ def run_multi_site_session(
     station_instruments = station_config.instruments if station_config else {}
     # Every shared role is served; only those the selected tests take or their steps name are
     # connected and checked before the sites start (Y218 (43)(d), (64)).
-    shared_roles = detect_shared_instruments(sites)
-    # Before anything starts: a test that reaches instruments by name at run time cannot reserve
-    # what the other sites share.
+    shared_roles = roles_to_serve(detect_shared_instruments(sites), station_instruments)
+    # Before anything starts: refuse what cannot be reserved for the other sites' sake: a test that
+    # reaches instruments by name at run time, and a module, package or session fixture that
+    # keeps a shared instrument between tests.
     # (sites share an instrument when their roles name the same resource, whatever the role
     # names are; only the roles named alike are served.)
     refuse_unnamed_access(
+        session,
+        shared_roles | roles_sharing_resources(sites, station_instruments),
+        roles=station_instruments.keys(),
+        site_roles=set().union(*(site.instrument_roles for site in sites)),
+    )
+    warn_unreserved_support_roles(
         session, shared_roles | roles_sharing_resources(sites, station_instruments)
     )
     up_front_roles = shared_roles & run_roles(session, station_instruments.keys(), fixture_config)

@@ -110,7 +110,7 @@ def test_everything_together() -> None:
     )
 
 
-def test_a_class_that_holds_an_instrument_takes_its_tests_full_set(
+def test_a_class_takes_what_it_names_and_not_what_its_tests_take(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(hooks, "_outer_values_for", lambda item: ())
@@ -122,9 +122,7 @@ def test_a_class_that_holds_an_instrument_takes_its_tests_full_set(
     first, second = _item("scope", cls=Holds), _item("pins", cls=Holds)
     first.session.items = second.session.items = [first, second]
     take = hooks._class_hold_take(first, Holds)
-    assert take.roles == {"psu", "scope", "dmm"}
-    assert take.channels == {("mux", "1"), ("mux", "2"), ("mux", "3")}
-    assert take.switches == frozenset()
+    assert take == Take(roles=frozenset({"psu"}))
 
 
 def test_a_class_that_holds_nothing_takes_nothing() -> None:

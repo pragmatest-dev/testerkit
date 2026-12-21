@@ -344,6 +344,8 @@ def test_rail(dmm, psu, verify):
 
 These names are not hard-coded — they come from your station YAML at session start.
 
+A role fixture is session-scoped, but a test reserves its instrument only for itself: when the sites of a run share an instrument, the test reserves it before its setup and releases it after its teardown, once for the whole step (every sweep value and retry). A test class keeps, from before its first test until after its last teardown, only the roles it names with `usefixtures` and what its `scope="class"` fixtures of yours take (as an argument, through `usefixtures`, `autouse`, another fixture, or `pins` / `fixture_manager`); its tests reserve the rest themselves. A fixture of yours with `module`, `package` or `session` scope that takes a shared instrument is refused before any site starts. See [Reservation](../../concepts/configuration/fixtures.md) and [Multi-UUT testing](../../how-to/execution/multi-uut-testing.md).
+
 ### Re-pointing a role in a sequence step
 
 A sequence step's `roles:` points a role name the test uses at a different role of the station:

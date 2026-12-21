@@ -278,6 +278,7 @@ Three ordered lists of steps (`setup:`, `steps:` and `cleanup:`), plus defaults 
 # sequences/buck.yaml
 description: Buck converter rail checks   # optional free text
 roles: [dmm, psu, psu_aux]            # optional — the station roles this sequence uses
+reserve: [psu]                        # optional — keep these for every step (see the table)
 params:                               # the sequence's interface: names and defaults
   vin_max: 5.5
   v_min: 3.28
@@ -356,6 +357,7 @@ Top-level keys of a sequence file:
 |---|---|
 | `description` | Free text shown where the sequence is viewed. |
 | `roles` | The station roles the sequence uses. Each must be a role of the active station, or the load fails. When listed, the targets of a step's `roles:` and the values of a call's `roles:` must be among them. |
+| `reserve` | The station roles the sequence keeps for all its steps, from before its first step until after its last: for a launched sequence the whole run, for a called one each pass of the call. Nothing is added automatically. Each name must be a role of the active station, and when `roles:` is listed, one of them; a call's `roles:` maps the names the same way as for its steps. A role that no step of the run uses is not connected, so it reserves nothing. See [Multi-UUT testing](../how-to/execution/multi-uut-testing.md#sharing-one-instrument-across-sites). |
 | `params` | The sequence's interface: names with default values. A step receives one only through `{param: name}`. |
 | `sweeps` | Loops the whole sequence, one pass per row. Every key must be declared under `params:`. |
 | `limits`, `prompts` | Defaults for every step; merge by name with the step's own. |

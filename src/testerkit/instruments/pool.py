@@ -41,15 +41,19 @@ from testerkit.instruments.lifecycle import (
 from testerkit.instruments.loader import apply_asset_calibration
 from testerkit.instruments.locks import (
     ReservationError,
+    ResourceInUse,
     ResourceMeta,
     acquire_resource,
+    disown,
     release_resource,
 )
 from testerkit.instruments.observer import DriverObserver, InstrumentEventBuilder
 from testerkit.instruments.observers import detect_driver_library, get_observer_class
 from testerkit.instruments.server import RemoteInstrumentProxy, connect_to_server
 from testerkit.instruments.switch import (
+    RouteConflictError,
     SwitchGuard,
+    TurnSwitchGuard,
     drop_key,
     take_channels,
     take_whole_switch,
@@ -114,6 +118,9 @@ class InstrumentPool:
         # its reservation events wait here for the run id (the pytest plugin's pool).
         self._defer_reservation_events = defer_reservation_events
         self._deferred_events: list[InstrumentReserved | InstrumentReleased] = []
+        # While a take that needs several things tries them, its events wait here: they go out
+        # only when everything was taken, so a try that gives back leaves no trace.
+        self._captured: list[InstrumentReserved | InstrumentReleased] | None = None
         self._event_log = event_log
         self._channel_store = channel_store
         self._mock_all = mock_all
@@ -124,6 +131,10 @@ class InstrumentPool:
         self._records: dict[str, InstrumentRecord] = {}
         self._locks: dict[str, BaseFileLock] = {}
         self._remote_proxies: dict[str, Any] = {}
+        # Mocked roles that take turns through the server: they keep their own stand-in, and
+        # the server only grants the turns (so they are in ``_remote_proxies`` for reserving,
+        # but never reached through it).
+        self._turn_roles: set[str] = set()
         self._reservation_counts: dict[str, int] = {}
         # Each role's own share of its file lock's refcount: two roles on one resource share
         # one lock, and neither may release the other's share.
@@ -171,6 +182,9 @@ class InstrumentPool:
         """Emit a reservation event, or hold it back until the run opens when the pool defers."""
         if self._event_log is None:
             return
+        if self._captured is not None:
+            self._captured.append(event)
+            return
         if self._defer_reservation_events and self._run_id is None:
             self._deferred_events.append(event)
             return
@@ -180,7 +194,10 @@ class InstrumentPool:
         """The raw instrument-server proxy of a served *role*, or ``None``.
 
         Raw, so a call through it is not recorded as a driver command by the observer wrapper.
+        A mocked role that only takes turns has none: its calls go to its own stand-in.
         """
+        if role in self._turn_roles:
+            return None
         return self._remote_proxies.get(role)
 
     def connect(
@@ -206,10 +223,9 @@ class InstrumentPool:
         if self._ended:
             raise RuntimeError(f"the run is being ended: instrument {role!r} does not connect")
 
-        if role in served_roles():
-            return self._acquire_remote(role, record, os.environ[SERVER_ENV])
-
         use_mock = self._mock_all or record.mocked
+        if role in served_roles() and not use_mock:
+            return self._acquire_remote(role, record, os.environ[SERVER_ENV])
         record.mocked = use_mock
         mock_config = (inst_config.mock_config if inst_config else None) or {}
 
@@ -258,6 +274,9 @@ class InstrumentPool:
             )
             self._switch_roles[role] = record.resource_name
 
+        if use_mock and role in served_roles():
+            inst = self._take_turns_through_server(role, inst, inst_config)
+
         self._active[role] = inst
         self._records[role] = record
         self._emit_connected(role, record)
@@ -265,6 +284,28 @@ class InstrumentPool:
             self.disconnect(role)
             raise RuntimeError(f"the run is being ended: instrument {role!r} was disconnected")
         return inst
+
+    def _take_turns_through_server(
+        self, role: str, stand_in: Any, inst_config: StationInstrumentConfig | None
+    ) -> Any:
+        """Reserve a mocked, shared role through the server like a real one, and keep using this
+        site's own stand-in.
+
+        The server holds the role's own reservation (`mock:<role>`, no lock file); a switch's
+        ``open_all`` is first asked of the server, which refuses it while another site owns a
+        channel, as for a real switch.
+        """
+        proxy = RemoteInstrumentProxy(connect_to_server(os.environ[SERVER_ENV]), role)
+        try:
+            proxy.connect(self._holder_meta(role))
+        except BaseException:
+            proxy.disconnect()
+            raise
+        self._remote_proxies[role] = proxy
+        self._turn_roles.add(role)
+        if _is_switch_role(inst_config):
+            return TurnSwitchGuard(stand_in, proxy)
+        return stand_in
 
     def reservation_order_key(self, role: str) -> tuple[str, str]:
         """The sort key that orders roles by the resource they reserve, then by name.
@@ -285,7 +326,7 @@ class InstrumentPool:
         record = self._records.get(role)
         if record is None:
             return False
-        return role in served_roles() or not (record.mocked or not record.resource_name)
+        return role in self._remote_proxies or not (record.mocked or not record.resource_name)
 
     def reserve_all(
         self,
@@ -296,15 +337,18 @@ class InstrumentPool:
         step_index: int | None = None,
         step_retry: int | None = None,
     ) -> Held:
-        """Reserve everything a test takes before it starts, in one fixed order, waiting
-        without limit.
+        """Reserve everything a step takes before it starts: all together, waiting without limit.
 
         *roles* are reserved as instruments, *switches* as whole switches, *channels*
-        (``(switch_role, channel)``) one switch's channels at a time. The order is: instruments
-        by resource, then switches by address, a whole switch before the channels of the same
-        switch, channels sorted. Channels of a switch taken whole, or of a switch whose
-        resource another role of this pool already names, are not taken twice. Re-taking
-        something this pool holds never waits.
+        (``(switch_role, channel)``) one switch's channels at a time. Channels of a switch taken
+        whole, or of a switch whose resource another role of this pool already names, are not
+        taken twice.
+
+        Re-taking something this pool holds never waits. Of what is left, the step takes either
+        all or none: when something is held by another, what was already taken is given back,
+        and the step waits for that one holding none of them (it keeps only what this pool held
+        before). The entries are tried instruments by resource, then switches by address, a whole
+        switch before the channels of the same switch, channels sorted.
 
         On a failure what was already taken is released and the error propagates.
         """
@@ -323,18 +367,107 @@ class InstrumentPool:
             by_resource.setdefault(resource, (switch_role, set()))[1].add(channel)
         for resource, (switch_role, group) in by_resource.items():
             plan.append(((1, resource, 1, "", switch_role), switch_role, tuple(sorted(group))))
+        entries = [(role, group) for _, role, group in sorted(plan, key=lambda entry: entry[0])]
         held = Held()
         try:
-            for _, role, group in sorted(plan, key=lambda entry: entry[0]):
-                if group:
-                    self.reserve_channels(role, group)
-                else:
-                    self.reserve(role, -1, step_index=step_index, step_retry=step_retry)
+            # What this pool holds already is taken again first: it never waits.
+            again = [entry for entry in entries if self._holds_entry(*entry)]
+            lacking = [entry for entry in entries if not self._holds_entry(*entry)]
+            for role, group in again:
+                self._take_entry(role, group, -1, step_index, step_retry)
                 held.taken.append((role, group))
+            if len(lacking) <= 1:
+                for role, group in lacking:
+                    self._take_entry(role, group, -1, step_index, step_retry)
+                    held.taken.append((role, group))
+            else:
+                self._take_together(lacking, held, step_index, step_retry)
         except BaseException:
             self.release_all(held, step_index=step_index, step_retry=step_retry)
             raise
         return held
+
+    def _holds_entry(self, role: str, group: tuple[str, ...]) -> bool:
+        """True when this pool holds *role* (or *group* of its channels) already."""
+        if group:
+            return all(
+                self._channel_counts.get((self._resource_of(role), channel), 0) > 0
+                for channel in group
+            )
+        if role in self._switch_roles:
+            return self._reservation_counts.get(role, 0) > 0
+        return self.holds_resource(role)
+
+    def _take_entry(
+        self,
+        role: str,
+        group: tuple[str, ...],
+        timeout: float,
+        step_index: int | None,
+        step_retry: int | None,
+    ) -> None:
+        if group:
+            self.reserve_channels(role, group, timeout)
+        else:
+            self.reserve(role, timeout, step_index=step_index, step_retry=step_retry)
+
+    def _take_together(
+        self,
+        entries: list[tuple[str, tuple[str, ...]]],
+        held: Held,
+        step_index: int | None,
+        step_retry: int | None,
+    ) -> None:
+        """Take every one of *entries* or wait holding none of them.
+
+        Each try takes them in order without waiting. When one is held by another, everything
+        taken is given back and this waits for that one alone. Once it is free it is kept,
+        not given back, while the others are tried again, so a step that waited for it is not
+        passed by a site that needs only that one. Reservation events go out once, when all
+        were taken, and the wait is charged to the entry that blocked last.
+        """
+        blocker: str | None = None
+        waited_since = 0.0
+        carry: tuple[str, tuple[str, ...]] | None = None
+        taken = Held()
+        try:
+            self._captured = []
+            while True:
+                if carry is not None:
+                    taken.taken.append(carry)
+                    carry = None
+                blocked: tuple[str, tuple[str, ...]] | None = None
+                for entry in entries:
+                    if entry in taken.taken:
+                        continue
+                    try:
+                        self._take_entry(*entry, 0, step_index, step_retry)
+                    except (ResourceInUse, RouteConflictError):
+                        blocked = entry
+                        break
+                    taken.taken.append(entry)
+                if blocked is None:
+                    events, self._captured = self._captured, None
+                    held.taken.extend(entry for entry in entries if entry in taken.taken)
+                    taken.taken.clear()
+                    waited_ms = (time.monotonic() - waited_since) * 1000.0 if blocker else 0.0
+                    for event in events:
+                        if isinstance(event, InstrumentReserved) and event.role == blocker:
+                            event = event.model_copy(update={"waited_ms": waited_ms})
+                        self._emit_reservation(event)
+                    return
+                self.release_all(taken, step_index=step_index, step_retry=step_retry)
+                self._captured = []
+                if blocker is None:
+                    waited_since = time.monotonic()
+                blocker = blocked[0]
+                self._take_entry(*blocked, -1, step_index, step_retry)
+                carry = blocked
+        finally:
+            self._captured = None
+            if carry is not None:
+                taken.taken.append(carry)
+            self.release_all(taken, step_index=step_index, step_retry=step_retry)
 
     def release_all(
         self, held: Held, *, step_index: int | None = None, step_retry: int | None = None
@@ -368,7 +501,7 @@ class InstrumentPool:
         record = self._records.get(switch_role)
         if record is None or not wanted:
             return
-        if switch_role in served_roles():
+        if switch_role in self._remote_proxies:
             raw = self._remote_proxies.get(switch_role)
             if raw is not None:
                 raw.reserve_channels(wanted, self._holder_meta(switch_role), timeout)
@@ -419,11 +552,13 @@ class InstrumentPool:
         record = self._records.get(switch_role)
         if record is None:
             return
-        if switch_role in served_roles():
+        if switch_role in self._remote_proxies:
             raw = self._remote_proxies.get(switch_role)
             if raw is not None:
+                self._count_channels(
+                    switch_role, wanted, -1
+                )  # first: an interrupted release is sent
                 raw.release_channels(wanted)
-                self._count_channels(switch_role, wanted, -1)
             return
         for channel in reversed(wanted):
             holds = self._channel_holds.get((record.resource_name, channel))
@@ -433,6 +568,53 @@ class InstrumentPool:
                 if not holds:
                     del self._channel_holds[(record.resource_name, channel)]
         self._count_channels(switch_role, wanted, -1)
+
+    def own_locks(self, roles: Iterable[str]) -> dict[str, BaseFileLock]:
+        """The lock files this pool holds for *roles*, by key: addresses and whole switches."""
+        found: dict[str, BaseFileLock] = {}
+        for role in roles:
+            if role in self._locks:
+                found[self._resource_of(role)] = self._locks[role]
+            if role in self._whole_switch_locks:
+                found[whole_switch_key(self._switch_roles[role])] = self._whole_switch_locks[role][
+                    0
+                ]
+        return found
+
+    def lend_locks(self, roles: Iterable[str]) -> None:
+        """An instrument server holds these roles' lock files from now on: this pool no longer
+        does, and counts no reservation of them (it reserves through the server instead)."""
+        roles = list(roles)
+        for lock in self.own_locks(roles).values():
+            disown(lock)
+        for role in roles:
+            for table in (self._locks, self._lock_counts, self._whole_switch_locks):
+                table.pop(role, None)
+            self._reservation_counts.pop(role, None)
+
+    def connect_proxies(
+        self, roles: Iterable[str], address: tuple[str, int]
+    ) -> dict[str, RemoteInstrumentProxy]:
+        """This session's own connections to the server it starts, one per role; each tells the
+        server who this client is, as a site's does."""
+        proxies: dict[str, RemoteInstrumentProxy] = {}
+        try:
+            for role in roles:
+                proxies[role] = RemoteInstrumentProxy(address, role)
+                proxies[role].connect(self._holder_meta(role))
+        except BaseException:
+            for proxy in proxies.values():
+                proxy.disconnect()
+            raise
+        return proxies
+
+    def hand_over(self, proxies: dict[str, RemoteInstrumentProxy]) -> None:
+        """This process serves these roles now: it reserves them through the server like any
+        other client, and the server holds their lock files. The drivers stay connected here."""
+        self._remote_proxies.update(proxies)
+        self.lend_locks(proxies)
+        for role in proxies:
+            self._switch_roles.pop(role, None)
 
     def _holder_meta(self, role: str) -> ResourceMeta:
         return ResourceMeta(
@@ -523,7 +705,7 @@ class InstrumentPool:
             ReservationError: If the instrument server answers with an error or goes
                 away, or the lock library refuses the acquisition.
         """
-        if role in served_roles():
+        if role in self._remote_proxies:
             raw = self._remote_proxies.get(role)
             if raw is not None:
                 t0 = time.monotonic()
@@ -614,11 +796,11 @@ class InstrumentPool:
         step_retry: int | None = None,
     ) -> None:
         """Release one reservation of *role*, leaving the driver attached."""
+        if self._reservation_counts.get(role, 0) > 0:
+            self._reservation_counts[role] -= 1  # first: an interrupted release is still sent
         if role in self._whole_switch_locks:
             self._release_whole_switch(role)
         self._unlock_role(role, step_index=step_index, step_retry=step_retry)
-        if self._reservation_counts.get(role, 0) > 0:
-            self._reservation_counts[role] -= 1
 
     def _unlock_role(
         self,
@@ -632,7 +814,7 @@ class InstrumentPool:
         The underlying flock is freed only when all outstanding ``reserve``
         refcounts have been released. A no-op if no reservation is held.
         """
-        if role in served_roles():
+        if role in self._remote_proxies:
             raw = self._remote_proxies.get(role)
             if raw is not None:
                 raw.release_reservation()
@@ -727,7 +909,9 @@ class InstrumentPool:
         # A role connected before the sites started travels in the environment; a role the
         # server connects on its first ask answers with the check it made then.
         try:
-            identity = _served_identity(role) or proxy.connect()
+            # The connect also tells the server who this client is (see ConnectRequest).
+            asked = proxy.connect(self._holder_meta(role))
+            identity = _served_identity(role) or asked
             if identity is not None:
                 record.info = identity.actual.model_copy()
                 record.identity_reported = identity.reported
@@ -789,7 +973,10 @@ class InstrumentPool:
         """Emit InstrumentDisconnected → disconnect → drain all lock refcounts."""
         inst = self._active.pop(role, None)
         record = self._records.pop(role, None)
-        self._remote_proxies.pop(role, None)
+        proxy = self._remote_proxies.pop(role, None)
+        self._turn_roles.discard(role)
+        if proxy is not None:
+            proxy.disconnect()
 
         if inst is not None:
             if self._event_log and record:

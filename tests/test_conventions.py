@@ -511,6 +511,7 @@ _FILE_ACCESS_ALLOWED: dict[str, str] = {
     "data/_event_reader.py": "tails one session's event file by path",
     "data/schema_migrate.py": "reads one file by path",
     "sbom.py": "reads one run file by path",
+    "pytest_plugin/run_records.py": "lists the machine lock directory's run records, not data",
     # Forwarder: reads the window of recent date folders (looked up by name from a
     # per-store watermark); the first pass, with no watermark, reconciles once.
     "replication.py": "forwarder readers over the date-folder window",
@@ -780,7 +781,10 @@ def test_private_pytest_allow_list_has_no_stale_entries():
 
 # How many processes the suite's tests start, over every case. It only goes down: a process
 # costs a second or more where a check inside a run that already exists costs almost nothing.
-_PROCESS_STARTS = 111
+# Raised from 85 to 137 (owner, docs/48 2026-12-21, "B"): the stop tests of
+# test_stop_waits_for_cleanup.py (Ctrl-C, SIGTERM, Ctrl-\\ and multi-site stops) need a real
+# process each, because a stop ends its process; they start 52. It only goes down from here.
+_PROCESS_STARTS = 137
 _STARTERS = {"runpytest_subprocess", "Popen", "popen", "get_context"}
 
 

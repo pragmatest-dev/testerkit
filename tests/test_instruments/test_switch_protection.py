@@ -56,6 +56,7 @@ from tests.test_instruments.switch_children import (
 )
 
 pytest_plugins = ["pytester"]
+pytestmark = pytest.mark.usefixtures("route_workers")
 
 
 def _resource() -> str:

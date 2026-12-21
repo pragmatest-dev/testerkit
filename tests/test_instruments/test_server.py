@@ -3,6 +3,7 @@
 import os
 import threading
 import time
+from multiprocessing.connection import Client
 
 import pytest
 
@@ -169,14 +170,13 @@ class TestRemoteInstrumentProxy:
 
     def test_missing_method_on_the_call_path_is_attribute_error(self, server_and_driver):
         server, _ = server_and_driver
-        proxy = RemoteInstrumentProxy(_addr(server), "dmm")
+        conn = Client(_addr(server), family="AF_INET")
         try:
-            conn = object.__getattribute__(proxy, "_conn")
             conn.send(("dmm", "no_such_thing", (), {}))
             status, _ = conn.recv()
             assert status == "attribute_error"
         finally:
-            proxy._disconnect()
+            conn.close()
 
     def test_other_driver_errors_stay_runtime_errors(self, server_and_driver):
         server, driver = server_and_driver
@@ -378,14 +378,12 @@ class TestPoolIntegration:
                 session_id=uuid4(),
                 event_log=None,
                 channel_store=None,
-                mock_all=True,
             )
             record = InstrumentRecord(
                 role="dmm",
                 driver="examples.drivers.DMM",
                 resource_name="",
                 protocol="visa",
-                mocked=True,
             )
 
             inst = pool.acquire("dmm", record)
@@ -616,7 +614,7 @@ class TestServerLeases:
             server.stop(force=True)
 
     def test_operation_refused_while_different_client_holds_lease(self):
-        """B RPC on a leased resource raises RuntimeError(ResourceInUse) while A holds."""
+        """B RPC on a leased resource raises ResourceInUse while A holds."""
         driver = FakeDriver()
         server = InstrumentServer({"dmm": driver})
         server.start()
@@ -625,7 +623,7 @@ class TestServerLeases:
             proxy_b = RemoteInstrumentProxy(_addr(server), "dmm")
             try:
                 proxy_a.reserve(timeout=0)
-                with pytest.raises(RuntimeError, match="ResourceInUse"):
+                with pytest.raises(ResourceInUse):
                     proxy_b.measure_voltage()
             finally:
                 proxy_a.release_reservation()
