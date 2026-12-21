@@ -38,6 +38,12 @@ Source: `testerkit.analysis.runs_query`. Import: `from testerkit.queries import 
 
 Release daemon ref and close Flight client.
 
+### `RunsQuery.index_built`
+
+`index_built() → bool`
+
+Whether the index has read every run file once. Until then a list can be missing runs, or be empty, while the files are still being read.
+
 ### `RunsQuery.list_recent`
 
 `list_recent(limit: int = 50, *, offset: int = 0, include_incomplete: bool = False, phase: str | list[str] | None = None, part: str | list[str] | None = None, station: str | list[str] | None = None, lot: str | list[str] | None = None, outcome: str | list[str] | None = None, serial: str | list[str] | None = None, since: str | None = None, until: str | None = None) → list[RunRow]`

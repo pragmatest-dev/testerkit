@@ -55,3 +55,20 @@ def test_json_output_stays_valid_json(monkeypatch: pytest.MonkeyPatch) -> None:
     assert result.exit_code == 0
     assert result.stdout.lstrip().startswith(("[", "{"))
     assert "older TesterKit" not in result.stdout
+
+
+def test_runs_waits_for_a_new_index_instead_of_listing_too_few(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    answers = iter([False, False, True])
+    listed: list[bool] = []
+    monkeypatch.setattr(RunsQuery, "index_built", lambda self: next(answers))
+    monkeypatch.setattr(RunsQuery, "list_recent", lambda self, **_kw: listed.append(True) or [])
+    monkeypatch.setattr("testerkit.cli.runs.time.sleep", lambda _s: None)
+
+    result = CliRunner().invoke(main, ["runs", "--json"])
+
+    assert result.exit_code == 0
+    assert "Reading the run files into a new index" in result.stderr
+    assert result.stdout.strip() == "[]"
+    assert listed == [True]  # listed once, after the index was built

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 from typing import Any
 
@@ -117,6 +118,12 @@ def runs(
 
     try:
         with RunsQuery(_data_dir=data_dir) as q:
+            if not q.index_built():
+                # A new or rebuilt index lists runs only as it reads their files: wait, so an
+                # unfinished index never reads as missing runs.
+                click.echo("Reading the run files into a new index...", err=True)
+                while not q.index_built():
+                    time.sleep(0.25)
             test_runs = q.list_recent(
                 limit=limit, since=since_utc, until=until_utc, include_incomplete=True
             )
