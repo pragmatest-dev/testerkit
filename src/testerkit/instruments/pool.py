@@ -450,15 +450,29 @@ class InstrumentPool:
                 table.pop(role, None)
             self._reservation_counts.pop(role, None)
 
-    def hand_over(self, role: str, address: tuple[str, int]) -> None:
-        """This process starts serving *role*: give up its own lock files for it, and reserve it
-        from now on through the server like any other client. The driver stays connected here."""
-        while self._reservation_counts.get(role, 0) > 0:
-            self.release_reservation(role)
-        self._switch_roles.pop(role, None)
-        proxy = RemoteInstrumentProxy(address, role)
-        proxy.connect(self._holder_meta(role))  # the server knows this client, as it does a site
-        self._remote_proxies[role] = proxy
+    def connect_proxies(
+        self, roles: Iterable[str], address: tuple[str, int]
+    ) -> dict[str, RemoteInstrumentProxy]:
+        """This session's own connections to the server it starts, one per role; each tells the
+        server who this client is, as a site's does."""
+        proxies: dict[str, RemoteInstrumentProxy] = {}
+        try:
+            for role in roles:
+                proxies[role] = RemoteInstrumentProxy(address, role)
+                proxies[role].connect(self._holder_meta(role))
+        except BaseException:
+            for proxy in proxies.values():
+                proxy.disconnect()
+            raise
+        return proxies
+
+    def hand_over(self, proxies: dict[str, RemoteInstrumentProxy]) -> None:
+        """This process serves these roles now: it reserves them through the server like any
+        other client, and the server holds their lock files. The drivers stay connected here."""
+        self._remote_proxies.update(proxies)
+        self.lend_locks(proxies)
+        for role in proxies:
+            self._switch_roles.pop(role, None)
 
     def _holder_meta(self, role: str) -> ResourceMeta:
         return ResourceMeta(

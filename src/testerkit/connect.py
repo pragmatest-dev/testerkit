@@ -228,12 +228,18 @@ class StationConnection:
         )
         # The lock files this session holds are never let go: the server takes them over, and
         # when it cannot start the session still has them.
-        server.start(self._pool.own_locks(serve_roles))
-        self._pool.lend_locks(serve_roles)
-        assert server.address is not None
+        held = self._pool.own_locks(serve_roles)
+        server.start(held)
+        try:
+            assert server.address is not None
+            proxies = self._pool.connect_proxies(serve_roles, server.address)
+        except BaseException:
+            server.give_back(held)
+            raise
+        # From here only assignments. Interrupted between them, a role still reserves either
+        # through the server or with the lock this session has.
         self._instrument_server = server
-        for role in serve_roles:
-            self._pool.hand_over(role, server.address)
+        self._pool.hand_over(proxies)
         return server.address_str
 
     def stop(self, outcome: str = "passed") -> None:

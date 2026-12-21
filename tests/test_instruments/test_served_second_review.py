@@ -388,7 +388,7 @@ def test_s6_a_handed_over_role_is_not_refused_through_another_name_of_its_addres
             InstrumentRecord(role=role, resource_name=resource, driver="x.Y"),
             StationInstrumentConfig(type="psu", driver="x.Y", resource_name=resource),
         )
-        pool.hand_over(role, _addr(server))
+    pool.hand_over(pool.connect_proxies(["r1", "r2"], _addr(server)))
     try:
         pool.reserve("r1", 0)
         assert pool._remote_proxies["r2"].echo(5) == 5  # the same client, the other name

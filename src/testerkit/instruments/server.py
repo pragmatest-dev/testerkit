@@ -443,6 +443,12 @@ class InstrumentServer:
         finally:
             release_resource(gate_key(resource), gate)
 
+    def give_back(self, held: dict[str, BaseFileLock]) -> None:
+        """Stop, and leave the lock files in *held* to the process that lent them."""
+        for key in held:
+            self._file_keys.forget(key)
+        self._shutdown()
+
     def stop(self, *, force: bool = False) -> None:
         """Unregister the owner. Server shuts down when ref_count hits 0.
 

@@ -42,6 +42,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Fixed
 
+- An interrupt while `start_instrument_server()` hands the roles over is undone: the server stops and the session keeps its lock files, so it can still reserve its own instrument.
 - `start_instrument_server()` never lets go of what the session holds (the server takes over the lock files it already has, so another run cannot slip in and a failed or interrupted start leaves the session holding), refuses to start over a channel another run reserved, and `holds_reservation` is right after an interrupted release.
 - On a served instrument or switch: a call with an argument that cannot be sent raises in the caller and keeps the reservation, a release interrupted behind a stuck call is still sent, `start_instrument_server()` works after the session reserved the instrument and keeps other processes off a served switch as a whole, a take without a wait no longer gives up on a busy command gate, which guards one short command and not a reservation (and a waiting take no longer gives up after 30 s), and a handed-over role is not refused through another name of its address.
 - A site that holds a shared address under one role name can call through another role name for the same address without being refused (a client now identifies itself when it connects).

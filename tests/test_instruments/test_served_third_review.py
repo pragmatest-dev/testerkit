@@ -25,7 +25,7 @@ from testerkit.instruments.locks import (
     _sanitize_resource,
 )
 from testerkit.instruments.pool import InstrumentPool
-from testerkit.instruments.server import InstrumentServer
+from testerkit.instruments.server import InstrumentServer, RemoteInstrumentProxy
 from testerkit.instruments.switch import RouteConflictError, reserve_key
 from testerkit.models.instrument import InstrumentRecord
 from testerkit.models.station import StationDefinition, StationInstrumentConfig
@@ -181,6 +181,28 @@ def test_t1_an_interrupted_start_leaves_the_session_holding_and_nothing_leaked(
     assert _is_free(resource_a) and _is_free(resource_b)
 
 
+def test_u1_an_interrupt_while_the_roles_are_handed_over_is_undone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_drivers(monkeypatch)
+    resource = f"U1::{uuid4().hex}"
+    with StationConnection(_station(a=(resource, "psu")), data_dir=resolve_data_dir()) as conn:
+        conn.instrument("a")  # reserves by default
+
+        def stop_pressed(*_: Any, **__: Any) -> Any:
+            raise KeyboardInterrupt
+
+        with monkeypatch.context() as patch:
+            patch.setattr(RemoteInstrumentProxy, "connect", stop_pressed)
+            with pytest.raises(KeyboardInterrupt):
+                conn.start_instrument_server({"a"})
+        assert conn._pool is not None
+        conn._pool.reserve("a", 0)  # the session still has its own lock: no "in use by itself"
+        assert not _is_free(resource)
+        assert conn.start_instrument_server({"a"})  # and the start can be tried again
+    assert _is_free(resource)
+
+
 # -- T2: the server does not start over a channel another run has reserved ------------------------
 
 
@@ -219,7 +241,7 @@ def test_t4_the_pool_does_not_count_a_reservation_the_server_already_gave_back(
             InstrumentRecord(role="r", resource_name=resource, driver="x.Y"),
             StationInstrumentConfig(type="psu", driver="x.Y", resource_name=resource),
         )
-        pool.hand_over("r", server.address)
+        pool.hand_over(pool.connect_proxies(["r"], server.address))
         pool.reserve("r", 0)
         pool.reserve("r", 0)
         proxy = pool._remote_proxies["r"]
