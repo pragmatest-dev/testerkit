@@ -22,8 +22,10 @@ from testerkit.execution._state import (
     get_session_inputs,
     push_current_context,
     push_current_vector,
+    push_limit_failures,
     reset_current_context,
     reset_current_vector,
+    reset_limit_failures,
     set_active_instruments,
     set_active_part_context,
     set_active_vector_index,
@@ -109,6 +111,7 @@ from testerkit.pytest_plugin.hooks import (
     SEQUENCE_PARAMS_KEY,
     VECTORS_MATRIX_KEY,
     _close_open_class_container,
+    loop_limit_failures,
     pytest_addoption,
     pytest_assertion_pass,
     pytest_collect_file,
@@ -1048,9 +1051,13 @@ class _VectorIterator:
     the test body iterated zero times, the fixture fails the test.
     """
 
-    def __init__(self, matrix: list[Vector], ctx: Context) -> None:
+    def __init__(
+        self, matrix: list[Vector], ctx: Context, limit_failures: list[Any] | None = None
+    ) -> None:
         self._matrix = matrix
         self._ctx = ctx
+        # Where a failing ``verify`` goes so the loop carries on; ``None`` when it raises.
+        self._limit_failures = limit_failures
         self._consumed = 0
 
     def __len__(self) -> int:
@@ -1081,6 +1088,7 @@ class _VectorIterator:
             prev_snapshot = snapshot
 
             ctx_token = push_current_context(child_ctx)
+            failures_token = push_limit_failures(self._limit_failures)
 
             # Fresh TestVector per iteration so vector_index / params
             # stamp distinctly. Only push when a step already exists
@@ -1110,6 +1118,7 @@ class _VectorIterator:
                         self._ctx._defer_vector_end(child_ctx, new_vector)
                     else:
                         child_ctx._emit_vector_ended()
+                    reset_limit_failures(failures_token)
                     reset_current_vector(token)
                     reset_current_context(ctx_token)
             else:
@@ -1117,6 +1126,7 @@ class _VectorIterator:
                 try:
                     yield vec
                 finally:
+                    reset_limit_failures(failures_token)
                     reset_current_context(ctx_token)
 
     @property
@@ -1144,6 +1154,10 @@ def vectors(request: pytest.FixtureRequest) -> Iterator[_VectorIterator]:
     active-vector state, so ``logger.measure`` / ``verify`` / ``spec``
     see the same row-scoped context they would in normal mode.
 
+    A failing ``verify`` in the loop follows the step's ``on_fail``. With ``continue`` (the
+    default) it is recorded, the loop goes on, and the test fails when its body ends. With
+    ``stop``, or under pytest's ``-x``, it raises and ends the loop.
+
     Fails the test at teardown if the matrix is non-empty but the body
     iterated zero times — silent skips hide bugs.
     """
@@ -1156,7 +1170,7 @@ def vectors(request: pytest.FixtureRequest) -> Iterator[_VectorIterator]:
     request.getfixturevalue("_test_context")
     base = get_current_context()
     assert base is not None, "the context fixture must have pushed a base context"
-    it = _VectorIterator(matrix=matrix, ctx=base)
+    it = _VectorIterator(matrix=matrix, ctx=base, limit_failures=loop_limit_failures(request.node))
     try:
         yield it
     finally:

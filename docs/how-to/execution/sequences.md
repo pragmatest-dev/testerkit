@@ -402,6 +402,8 @@ steps:
 
 `stop` acts after the step's retries are used up. It behaves like `pytest -x`: the failing step stops at its first failing vector (a swept step's remaining vectors do not run), its teardown runs, and the run records the steps that had not started as not started, so it still shows the whole sequence. They show as "Never Ran" in the operator UI ([Work that did not run](../../concepts/execution/outcomes.md#work-that-did-not-run)). A call step with its own `sweeps:` ([Call another sequence](#call-another-sequence)) and `on_fail: stop` stops at the first row whose call fails; the run records its remaining rows as not started. pytest exits with a failure and the run's outcome is FAILED or ERRORED. A skipped or expected-failure step does not stop the run.
 
+A test that loops over its own vectors follows the same rule: see [When a limit fails in the loop](vector-expansion.md#when-a-limit-fails-in-the-loop).
+
 It applies to every kind of step, including prompt steps and call steps. When a step inside a call fails, the stop ends the run unless the call step says `on_fail: continue`; see [Call another sequence](#call-another-sequence). An operator Stop, cancel or timeout at a prompt ends the run whatever `on_fail` says, and a step with `retry:` is not retried after it.
 
 ### Answer prompts without an operator

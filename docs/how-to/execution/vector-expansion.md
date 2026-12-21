@@ -323,6 +323,31 @@ def test_sweep(vectors, psu, dmm, verify):
 `context.changed`, `verify`, and the run record all behave the same
 as in normal parametrized mode.
 
+### When a limit fails in the loop
+
+A failing `verify` follows the step's [`on_fail`](sequences.md#on_fail-stops-the-run-at-the-first-failure-that-matters):
+
+| `on_fail` | What the loop does |
+|---|---|
+| `continue` (the default, and the rule in a plain pytest run) | Records the failure and goes on. The test fails when its body ends and lists every failed limit. |
+| `stop`, or pytest's `-x` | Ends at the first failure. The later vectors do not run. |
+
+With `continue`, the lines after a failing `verify` run too. When they
+are only safe or useful after a pass, check the result and move on to
+the next vector:
+
+```python
+for v in vectors:
+    psu.set_voltage(v["vin"])
+    if verify("output_voltage", dmm.measure_dc_voltage()).outcome == "failed":
+        continue
+    eload.set_current(2.0)
+    verify("loaded_voltage", dmm.measure_dc_voltage())
+```
+
+An `assert` that fails, or any other error, ends the loop whatever
+`on_fail` says.
+
 ### `vectors` fixture inside a swept class
 
 When the method using `vectors` lives inside a class that's also
