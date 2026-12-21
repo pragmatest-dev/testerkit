@@ -170,6 +170,22 @@ else:
         mark("cls:x")
 
 
+# One class whose methods take different instruments, against a second site that takes them in
+# the opposite order. A class keeps only what it names (nothing here), and each method is its own
+# step, so neither site holds one instrument while it waits for the other.
+class TestMix:
+    if SIDE == "0":
+        def test_a(self, dmm):
+            mark("mix:a0"); time.sleep(0.3)
+        def test_b(self, psu):
+            mark("mix:b0"); time.sleep(0.3)
+    else:
+        def test_a(self, psu):
+            mark("mix:a1"); time.sleep(0.3)
+        def test_b(self, dmm):
+            mark("mix:b1"); time.sleep(0.3)
+
+
 # Last: a stop in the middle of site 0's sweep must not leave site 1 waiting.
 @pytest.mark.parametrize("v", [1, 2, 3])
 def test_z_stop(dmm, v):
@@ -335,6 +351,13 @@ class TestWhatEndsASweepReleases:
 
 
 class TestAClassKeepsOnlyWhatItNames:
+    def test_methods_taking_opposite_instruments_do_not_wait_on_each_other(
+        self, run: Traced
+    ) -> None:
+        assert sorted(line.split()[1] for line in run.of("mix")) == ["a0", "a1", "b0", "b1"], (
+            run.lines
+        )
+
     def test_named_in_usefixtures(self, run: Traced) -> None:
         assert [line.split()[1] for line in run.of("named")] == ["a", "x", "b", "p"], run.lines
 

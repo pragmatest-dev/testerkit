@@ -2435,15 +2435,29 @@ class _StepHold:
 _STEP_HOLD: pytest.StashKey[_StepHold] = pytest.StashKey()
 
 
+def _step_take(item: pytest.Item, key: int | None) -> Take:
+    """What every selected run of *item*'s step takes, together.
+
+    A run pytest later skips counts: reserving for it costs time, never a wrong result.
+    """
+    take = item_take(item)
+    if key is None:
+        return take
+    for other in item.session.items:
+        if other is not item and other.stash.get(_MANIFEST_INDEX, None) == key:
+            take |= item_take(other)
+    return take
+
+
 def _reserve_step(
     item: pytest.Item, pool: Any, take: Take, step_idx: int | None, step_retry: int
 ) -> None:
     """Reserve *take* for *item*'s whole step, unless an earlier run of the step has.
 
-    The first run of a step that reaches setup (so not one pytest skips) takes what it takes,
-    all together, and keeps it until the last run's teardown has finished
-    (:func:`_end_step_hold`). A later run or retry of the step finds it reserved. What a run
-    takes beyond that, it reserves for itself and gives back after its own teardown.
+    The first run of a step that reaches setup (so not one pytest skips) takes what every
+    selected run of the step takes, all together, and keeps it until the last run's teardown
+    has finished (:func:`_end_step_hold`). A later run or retry of the step finds it reserved.
+    A run that still takes more (not from the plan) reserves that all together for itself.
     """
     key = item.stash.get(_MANIFEST_INDEX, None)
     hold = item.session.stash.get(_STEP_HOLD, None)

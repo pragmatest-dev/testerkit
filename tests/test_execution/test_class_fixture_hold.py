@@ -128,23 +128,23 @@ class TestHold:
         mark("b")
 """,
 }
-_NO_FIXTURE = """
-class TestHold:
+# Two classes in one run: one with no class fixture, one whose class fixture takes no instrument.
+_NO_INSTRUMENT_KEPT = """
+class TestNoFixture:
     def test_a(self, dmm):
-        mark("a"); time.sleep(0.7)
+        mark("plain:a"); time.sleep(0.7)
     def test_b(self, dmm):
-        mark("b")
-"""
-_MODULE_FIXTURE_NO_INSTRUMENT = """
+        mark("plain:b")
+
 @pytest.fixture(scope="class")
 def label():
     return "x"
 
-class TestHold:
+class TestLabelled:
     def test_a(self, dmm, label):
-        mark("a"); time.sleep(0.7)
+        mark("label:a"); time.sleep(0.7)
     def test_b(self, dmm, label):
-        mark("b")
+        mark("label:b")
 """
 
 
@@ -215,13 +215,16 @@ class TestAClassFixtureHoldsTheInstrument:
 
 
 class TestAClassWithoutOneKeepsPerTestReservations:
-    def test_sites(self, project: Project) -> None:
-        lines = _run_sites(project, _NO_FIXTURE)
+    @pytest.mark.parametrize("kind", ["plain", "label"])
+    def test_sites(self, kind: str, _no_instrument_kept: list[str]) -> None:
+        lines = [line for line in _no_instrument_kept if line.split()[1].startswith(f"{kind}:")]
         assert len(_blocks(lines)) > 2, f"the sites did not alternate between tests: {lines}"
 
-    def test_a_class_fixture_that_takes_no_instrument(self, project: Project) -> None:
-        lines = _run_sites(project, _MODULE_FIXTURE_NO_INSTRUMENT)
-        assert len(_blocks(lines)) > 2, f"the sites did not alternate between tests: {lines}"
+
+@pytest.fixture(scope="module")
+def _no_instrument_kept(tmp_path_factory: pytest.TempPathFactory) -> list[str]:
+    project = Project(tmp_path_factory.mktemp("kept"), uuid4().hex[:8])
+    return _run_sites(project, _NO_INSTRUMENT_KEPT)
 
 
 _LONG_LIVED = """
