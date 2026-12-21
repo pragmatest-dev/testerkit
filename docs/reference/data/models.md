@@ -1334,6 +1334,7 @@ A sequence given in the launch: the ``sequences/<id>.yaml`` schema, with no id (
 | `id` | `str` | `'inline'` |
 | `description` | `str \| None` | `None` |
 | `roles` | `list[str]` | `[]` |
+| `reserve` | `list[str]` | `[]` |
 | `params` | `dict[str, Any]` | `{}` |
 | `sweeps` | `list[SequenceSweepEntry]` | `[]` |
 | `limits` | `dict[str, SequenceLimit \| None]` | `{}` |
@@ -1556,6 +1557,7 @@ Request body for saving an entity via the unified save endpoint.
 | `id` | `str` | *required* |
 | `description` | `str \| None` | `None` |
 | `roles` | `list[str]` | `[]` |
+| `reserve` | `list[str]` | `[]` |
 | `params` | `dict[str, Any]` | `{}` |
 | `sweeps` | `list[SequenceSweepEntry]` | `[]` |
 | `limits` | `dict[str, SequenceLimit \| None]` | `{}` |

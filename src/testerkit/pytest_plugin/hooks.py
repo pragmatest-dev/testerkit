@@ -23,7 +23,7 @@ import textwrap
 import threading
 import warnings
 from collections import Counter
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager, suppress
 from contextvars import Token
 from dataclasses import dataclass
@@ -2041,6 +2041,7 @@ def pytest_sessionfinish(session, exitstatus):  # noqa: ARG001
             # Close any open class container so its StepEnded reaches the event log,
             # then finalize the run (RunEnded) before the stores close below.
             _close_open_class_container(run)
+            _end_sequence_hold(session)
             run.finalize()
     finally:
         # The unit's driver was connected at session start; it goes away with the session.
@@ -2370,17 +2371,25 @@ def _run_pool(config: pytest.Config) -> Any:
     return get_instrument_pool() or config.stash.get(RUN_POOL_KEY, None)
 
 
-def _pending_class_take(logger_inst: Any, item: pytest.Item) -> Take:
-    """What the class container *item* is about to open takes, empty when it is already open
-    (or the class holds no instrument)."""
-    if getattr(item, "cls", None) is None or isinstance(item, SequenceStepItem):
-        return Take()
+def _pending_container_takes(logger_inst: Any, item: pytest.Item) -> list[Take]:
+    """What each container *item* is about to open keeps, outermost first (one entry per
+    container, empty for one that keeps nothing). Empty when every container is already open.
+
+    A class keeps what it names; a called sequence keeps what its ``reserve:`` names.
+    """
     stack = (getattr(logger_inst, _OPEN_CLASS_ATTR, None) or []) if logger_inst else []
     wanted = _containers_for(item)
     if len(stack) >= len(wanted):
-        return Take()
-    cls = wanted[-1]["container"]
-    return _class_hold_take(item, cls if isinstance(cls, type) else None)
+        return []
+    takes: list[Take] = []
+    for container in wanted[len(stack) :]:
+        group: _Group | None = container["group"]
+        if group is not None:
+            takes.append(Take(roles=frozenset(group.reserve)))
+        else:
+            cls = container["container"]
+            takes.append(_class_hold_take(item, cls if isinstance(cls, type) else None))
+    return takes
 
 
 # The item's reservation failed in an attempt (kept for its reruns).
@@ -2555,6 +2564,30 @@ def pytest_runtest_logfinish(nodeid, location):  # noqa: ARG001
     _run_over(nodeid, completed=True)
 
 
+# What the launched sequence keeps for the whole run, taken by its first step.
+_SEQUENCE_HOLD: pytest.StashKey[Held] = pytest.StashKey()
+
+
+def _reserve_sequence(item: pytest.Item, pool: Any, step_retry: int) -> None:
+    """Take what the launched sequence's ``reserve:`` names, once, before its first step."""
+    session = item.session
+    roles = item.config.stash.get(_SEQUENCE_RESERVE, ())
+    if not roles or _SEQUENCE_HOLD in session.stash:
+        return
+    session.stash[_SEQUENCE_HOLD] = pool.reserve_all(frozenset(roles), step_retry=step_retry)
+
+
+def _end_sequence_hold(session: pytest.Session) -> None:
+    """Give back what the launched sequence kept, after its last step and its containers."""
+    held = session.stash.get(_SEQUENCE_HOLD, None)
+    if held is None:
+        return
+    del session.stash[_SEQUENCE_HOLD]
+    pool = _run_pool(session.config)
+    if pool is not None:
+        pool.release_all(held)
+
+
 def _reserve_before_setup(item: pytest.Item) -> None:
     """Reserve, before the test's setup fixtures run, everything its step takes and, when its
     class container is about to open, what the class keeps (no time limit).
@@ -2574,13 +2607,19 @@ def _reserve_before_setup(item: pytest.Item) -> None:
     step_idx, _vec_idx, _inputs = _step_vector_for_item(item)
     step_retry = getattr(item, "execution_count", 1) - 1
     try:
-        class_take = _pending_class_take(logger_inst, item)
-        if class_take:
-            item.stash[_CLASS_HOLD] = pool.reserve_all(
-                class_take.roles,
-                class_take.switches,
-                class_take.channels,
-                step_retry=step_retry,
+        _reserve_sequence(item, pool, step_retry)
+        holds: list[Held] = []
+        item.stash[_CLASS_HOLD] = holds
+        for container_take in _pending_container_takes(logger_inst, item):
+            holds.append(
+                pool.reserve_all(
+                    container_take.roles,
+                    container_take.switches,
+                    container_take.channels,
+                    step_retry=step_retry,
+                )
+                if container_take
+                else Held()
             )
         if take:
             _reserve_step(item, pool, take, step_idx, step_retry)
@@ -2603,12 +2642,14 @@ def _release_after_teardown(item: pytest.Item) -> None:
         return
     step_idx, _vec_idx, _inputs = _step_vector_for_item(item)
     step_retry = getattr(item, "execution_count", 1) - 1
-    for key in (_ITEM_HOLD, _CLASS_HOLD):
-        held = item.stash.get(key, None)
-        if held is None:
-            continue
-        del item.stash[key]
+    held = item.stash.get(_ITEM_HOLD, None)
+    if held is not None:
+        del item.stash[_ITEM_HOLD]
         pool.release_all(held, step_index=step_idx, step_retry=step_retry)
+    for held in reversed(item.stash.get(_CLASS_HOLD, [])):
+        pool.release_all(held, step_retry=step_retry)
+    if _CLASS_HOLD in item.stash:
+        del item.stash[_CLASS_HOLD]
 
 
 def _step_vector_for_item(
@@ -2804,10 +2845,10 @@ def _ensure_class_container(logger_inst: Any, item: pytest.Item) -> None:
     if keep == len(stack) == len(wanted):
         return  # same iteration of every container — still inside; nothing to do
 
-    held: Held | None = item.stash.get(_CLASS_HOLD, None)
-    if held is not None:
-        del item.stash[_CLASS_HOLD]  # the container owns it from here
-    for want in wanted[keep:]:
+    holds: list[Held] = item.stash.get(_CLASS_HOLD, [])  # each container owns its own from here
+    if _CLASS_HOLD in item.stash:
+        del item.stash[_CLASS_HOLD]
+    for position, want in enumerate(wanted[keep:]):
         identity = want["container"]
         outer_values = want["outer_values"]
         group: _Group | None = want["group"]
@@ -2821,7 +2862,7 @@ def _ensure_class_container(logger_inst: Any, item: pytest.Item) -> None:
         # class. A refused class hold leaves the container open holding nothing, so the
         # test's "resource unavailable" step record lands under the class path.
         container_retry = getattr(item, "execution_count", 1) - 1
-        container_held = held if held is not None else Held()
+        container_held = holds[position] if position < len(holds) else Held()
 
         counters: dict[str, int] | None = getattr(logger_inst, _CLASS_ITERATION_COUNTERS_ATTR, None)
         if counters is None:
@@ -2972,7 +3013,7 @@ def _start_item_step(
 
 # The class hold taken for an item whose class container is about to open; the container
 # takes it over when it opens.
-_CLASS_HOLD: pytest.StashKey[Held] = pytest.StashKey()
+_CLASS_HOLD: pytest.StashKey[list[Held]] = pytest.StashKey()
 # What the item itself reserved before its setup, given back after its teardown.
 _ITEM_HOLD: pytest.StashKey[Held] = pytest.StashKey()
 
@@ -3649,6 +3690,35 @@ _RECORDING_FIXTURES = frozenset({"_run_scope", "_reseat_current_run_scope"})
 _STEP_KEY: pytest.StashKey[str] = pytest.StashKey()
 
 
+# What the launched sequence's own ``reserve:`` keeps, as station roles, for the whole run.
+_SEQUENCE_RESERVE: pytest.StashKey[tuple[str, ...]] = pytest.StashKey()
+
+
+def _reserved_roles(
+    sequence: Any, role_maps: Sequence[Mapping[str, str]], file: Path
+) -> tuple[str, ...]:
+    """The station roles a sequence's ``reserve:`` names, taken through the ``roles:`` of the
+    calls around it (innermost first); a role no call mentions keeps its name."""
+    station_roles = get_registered_instrument_roles()
+    found: list[str] = []
+    for role in sequence.reserve:
+        target = role
+        for role_map in role_maps:
+            target = role_map.get(target, target)
+        if station_roles is not None and target not in station_roles:
+            raise ConfigError(
+                file=file,
+                field="reserve",
+                problem=f"`{role}` -> `{target}` is not a role of the station",
+                fix=(
+                    "name a role of the station under `reserve:`, or map it with `roles:` on "
+                    "the call"
+                ),
+            )
+        found.append(target)
+    return tuple(dict.fromkeys(found))
+
+
 class _Group:
     """A container step that sequence steps record inside.
 
@@ -3681,6 +3751,8 @@ class _Group:
         self.params = params or {}
         # The reason a ``skip:`` of the call itself gives, once the sequence's choices are known.
         self.skip: str | None = None
+        # The station roles the called sequence's ``reserve:`` keeps for each row of the call.
+        self.reserve: tuple[str, ...] = ()
 
 
 @dataclass
@@ -4219,6 +4291,7 @@ class SequenceFile(pytest.File):
             check_requires(sequence, self.path)
             # A param the sequence itself loops never held for the whole run: each pass records it.
             looped = {name for entry in sequence_loop(sequence, self.path) for name in entry.root}
+            config.stash[_SEQUENCE_RESERVE] = _reserved_roles(sequence, profile_roles, self.path)
             config.stash[SEQUENCE_PARAMS_KEY] = {
                 name: value for name, value in sequence.params.items() if name not in looped
             }
@@ -4566,6 +4639,7 @@ class SequenceFile(pytest.File):
             sweeps=sweep_definitions(call.sweeps, {**sequence.params, **values}),
             params={name: effective.params[name] for name in call.params},
         )
+        group.reserve = _reserved_roles(callee, role_maps, self.path)
         # The call's own ``requires:`` are among the caller's steps and gate everything inside.
         above = f"{parent_path}/" if parent_path else ""
         call_requires = [

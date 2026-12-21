@@ -44,6 +44,9 @@ TEST_B = textwrap.dedent(
 
     def test_plain(context, dmm):
         pass
+
+    def test_bare(context):
+        pass
     """
 )
 
@@ -60,11 +63,19 @@ CONFTEST = textwrap.dedent(
         item = request.node
         held = (
             item.stash.get(hooks._ITEM_HOLD, None) is not None
-            or item.stash.get(hooks._CLASS_HOLD, None) is not None
+            or any(h.taken for h in item.stash.get(hooks._CLASS_HOLD, []))
             or item.session.stash.get(hooks._STEP_HOLD, None) is not None
         )
         with open(os.environ["HOLD_LOG"], "a") as log:
             log.write(f"{item.name}:{held}\\n")
+        # Which of the roles the sequences reserve are held, by the step's path.
+        pool = hooks._run_pool(item.config)
+        path = hooks._step_key(item)
+        with open(os.environ["RESERVE_LOG"], "a") as log:
+            log.write(
+                f"{path}:dmm_b={pool.holds_reservation('dmm_b')}"
+                f":dmm={pool.holds_reservation('dmm')}\\n"
+            )
         yield
     """
 )
@@ -78,33 +89,63 @@ def _project(pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch, sequenc
     pytester.makeconftest(CONFTEST)
     log = pytester.path / "holds.log"
     monkeypatch.setenv("HOLD_LOG", str(log))
+    monkeypatch.setenv("RESERVE_LOG", str(pytester.path / "reserved.log"))
     return log
 
 
 def test_every_step_of_a_sequence_over_several_files_and_classes_reserves_before_setup(
     pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Also: what the launched sequence's `reserve:` names is kept for every step, and what a
+    called sequence's names is kept for its steps only (mapped through the call's `roles:`)."""
     log = _project(
         pytester,
         monkeypatch,
         f"""
 {DEFAULTS}
+reserve: [dmm_b]
 steps:
   - {{name: one, test: "tests/test_rail.py::TestHolds::test_one"}}
   - {{name: two, test: "tests/test_rail.py::TestHolds::test_two"}}
   - {{name: other, test: "tests/test_b.py::TestOther::test_x"}}
   - {{name: plain, test: "tests/test_b.py::test_plain"}}
+  - {{name: before, test: "tests/test_b.py::test_bare"}}
+  - {{name: inner, sequence: inner, roles: {{meter: dmm}}}}
+  - {{name: after, test: "tests/test_b.py::test_bare"}}
 """,
     )
-    result, _, rows = run_sequence(pytester, *ARGS, want=4)
-    result.assert_outcomes(passed=4)
-    assert [r.step_name for r in rows] == ["one", "two", "other", "plain"]
+    (pytester.path / "sequences" / "inner.yaml").write_text(
+        "reserve: [meter]\nsteps:\n  - {name: bare, test: 'tests/test_b.py::test_bare'}\n"
+        "  - {name: bare2, test: 'tests/test_b.py::test_bare'}\n"
+    )
+    result, _, rows = run_sequence(pytester, *ARGS, want=9)
+    result.assert_outcomes(passed=8)
+    assert [r.step_name for r in rows if "/" not in (r.step_path or "")][:4] == [
+        "one",
+        "two",
+        "other",
+        "plain",
+    ]
     assert sorted(log.read_text().split()) == [
+        "after:False",
+        "before:False",
+        "inner/bare2:False",
+        "inner/bare:True",
         "one:True",
         "other:True",
         "plain:True",
         "two:True",
     ]
+    reserved = dict(
+        line.split(":", 1) for line in (pytester.path / "reserved.log").read_text().split()
+    )
+    # dmm_b is held through the whole run; dmm is held only by the call's steps, and by the
+    # steps that take it themselves.
+    assert all("dmm_b=True" in value for value in reserved.values()), reserved
+    assert reserved["inner/bare"].endswith("dmm=True"), reserved
+    assert reserved["inner/bare2"].endswith("dmm=True"), reserved
+    assert reserved["before"].endswith("dmm=False"), reserved
+    assert reserved["after"].endswith("dmm=False"), reserved
 
 
 def test_tests_of_one_class_are_still_one_class_step(
@@ -120,8 +161,8 @@ def test_tests_of_one_class_are_still_one_class_step(
         "tests/test_rail.py",
         "tests/test_b.py",
     )
-    result.assert_outcomes(passed=4)
-    _, rows = read_back(serial, want=6)
+    result.assert_outcomes(passed=5)
+    _, rows = read_back(serial, want=7)
     paths = sorted(r.step_path or "" for r in rows)
     assert paths == [
         "TestHolds",
@@ -129,9 +170,11 @@ def test_tests_of_one_class_are_still_one_class_step(
         "TestHolds/test_two",
         "TestOther",
         "TestOther/test_x",
+        "test_bare",
         "test_plain",
     ]
     assert sorted(log.read_text().split()) == [
+        "test_bare:False",
         "test_one:True",
         "test_plain:True",
         "test_two:True",

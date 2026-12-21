@@ -23,7 +23,6 @@ from tests.test_execution.test_class_fixture_hold import (
     GAP_CONFTEST as _GAP,
 )
 from tests.test_execution.test_reserve_before_setup import (
-    _ONE_DMM,
     _SITES,
     Project,
     _serials,
@@ -287,6 +286,18 @@ def test_fails(dmm, v):
 
 def test_after(dmm):
     mark("after:x")
+
+
+def test_held_a(dmm):
+    mark("held:a"); time.sleep(0.3)
+
+
+def test_held_b(dmm):
+    mark("held:b"); time.sleep(0.3)
+
+
+def test_held_c(psu):
+    mark("held:c"); time.sleep(0.3)
 """
 
 
@@ -295,7 +306,7 @@ def sequence_run(tmp_path_factory: pytest.TempPathFactory) -> Traced:
     """Two sites run a sequence with a swept step, then a step that fails at its second value
     and stops the run (``-x``), then a step that must not run."""
     project = _project(tmp_path_factory)
-    project.write("fixture.yaml", _ONE_DMM + _SITES)
+    project.write("fixture.yaml", _TWO + _SITES)
     project.write("test_body.py", _PREAMBLE + _SEQUENCE_BODY)
     project.write("conftest.py", _GAP)
     (project.path / "sequences").mkdir()
@@ -303,8 +314,17 @@ def sequence_run(tmp_path_factory: pytest.TempPathFactory) -> Traced:
         "sequences/swept.yaml",
         "steps:\n"
         "  - name: swept\n    test: 'test_body.py::test_swept'\n    sweeps:\n      - v: [1, 2, 3]\n"
+        "  - name: held\n    sequence: held_calls\n"
         "  - name: fails\n    test: 'test_body.py::test_fails'\n    sweeps:\n      - v: [1, 2, 3]\n"
         "  - name: after\n    test: 'test_body.py::test_after'\n",
+    )
+    project.write(
+        "sequences/held_calls.yaml",
+        "reserve: [psu]\n"
+        "steps:\n"
+        "  - name: a\n    test: 'test_body.py::test_held_a'\n"
+        "  - name: b\n    test: 'test_body.py::test_held_b'\n"
+        "  - name: c\n    test: 'test_body.py::test_held_c'\n",
     )
     run = project.launch(
         None, "fixture.yaml", _serials(project, 2), args=("--sequence=swept", "-x")
@@ -338,6 +358,13 @@ class TestAStepIsContiguousPerSite:
 
     def test_a_sequence_sweep(self, sequence_run: Traced) -> None:
         _contiguous(sequence_run.of("swept"), 6)
+
+    def test_a_called_sequence_keeps_what_it_reserves_for_its_steps(
+        self, sequence_run: Traced
+    ) -> None:
+        # Two steps take only the dmm and a third the psu; the call reserves the psu, so the
+        # other site's call waits for the whole call instead of taking the dmm between steps.
+        _contiguous(sequence_run.of("held"), 6)
 
 
 class TestWhatEndsASweepReleases:
