@@ -139,3 +139,4 @@ others are the researchers' findings.
 | 2026-12-21 | Part chosen, facts re-read | A5 adopted | `b3bc875e` | two chips, two sets of limits |
 | 2026-12-21 | Research, five topics | done | — | findings above |
 | 2026-12-21 | Widget test | drawn in Claude Desktop and VS Code Copilot | `8fbd0a1b`, `0ff4abd0`, `ecdd488c` | results above |
+| 2026-12-22 | Dry run (A6) | all seven stages completed in 17 minutes; diagnosis correct | — | 24 issues in `agent-dry-run-issues.md` |

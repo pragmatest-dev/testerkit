@@ -1,0 +1,90 @@
+# Agent dry run: issue list
+
+A fresh Claude agent (Claude Code 2.1.355, Opus 5.6) goes from an empty folder and the LP2985 datasheet to a
+debugged failure. **Result (2026-12-22): it completed all seven stages in 17 minutes, waits included, and its
+diagnosis was right.** TesterKit is built from local `main` `532b02dc`, plus the fix for issue 1. The agent has only
+what `testerkit setup claude-code` installs. The coordinator plays the user. Decision A6 in
+`agent-workflow-demo.md`.
+
+Severity: **blocks** (the demo stops), **wrong** (a wrong result or claim), **slow** (stalls, guesses, detours),
+**polish**. Who hit it: `agent`, or `user` (the coordinator, playing the user).
+
+| # | Stage | Severity | Who | What happened | Evidence | Status |
+|---|---|---|---|---|---|---|
+| 1 | Install | blocks | user | A new install of `main` fails on import: `instruments/server.py` imports `filelock._api`, which filelock 4.7.0 does not have. The lock file hides it in the repo. Published 0.7.2 is not affected. | traceback on `testerkit --version` | fixed on `build/fixes-080`, not yet on `main` |
+| 2 | Install | wrong | user | Nothing tests a new install with the newest allowed dependencies, so issue 1 would have shipped. | — | open |
+| 3 | Part spec | wrong | agent | A band cannot state a minimum or maximum. "Max 198 mV, typ 180" becomes `value: 0.180, accuracy: {absolute: 0.018}` with the real maximum in a comment, and the test must add `comparator: LE`. Forget `LE` and a good part with a low dropout fails. 11 of the 12 bands it wrote are max-only. | `parts/lp2985_33.yaml`; `SpecBand` has no low/high | open, design |
+| 4 | Part spec | wrong | agent | The spec does not record that its limits hold only at 25 °C (a comment says so), and the -40 to 125 °C rows were dropped; the agent said "25 °C values" when asking about coverage. | same file | open |
+| 5 | Tests | slow | agent | Test conditions went into Python (`VIN_NOMINAL`, `parametrize`), not TesterKit sweeps or a sequence, so input voltage and enable voltage are not recorded as conditions of a measurement. This hides our "config, not code" and "analysis by condition" strengths. | `tests/test_lp2985_33.py` | open |
+| 6 | Mocks | slow | agent | No supplied way to simulate a part whose readings follow what the supplies are set to. The agent wrote about 100 lines: a part model, plus replacing each mock's methods by hand. | `tests/simulated_ldo.py`, `conftest.py` | open |
+| 7 | Tests | slow | agent | It read TesterKit's own source (limits, sidecar, generic instruments) to learn how one-sided limits resolve and which methods the generic instruments have. | session log 00:32:19-00:32:25 | open |
+| 8 | Run | wrong | agent | It ran everything with `pytest` in the shell, so the approval for agent-started runs did not appear until stage 5. It used the MCP run tool twice, 19 shell commands ran pytest. | session log | open |
+| 9 | Bench | polish | agent | `testerkit validate` rejects a role with no driver or address even when the project sets `mock_instruments: true`; the message does not mention `mock: true`, which is what fixed it. | validate output | open |
+| 10 | Tests | polish | agent | `%/V` (line regulation, a common datasheet unit) is not known and had to be declared in the project. | `testerkit.yaml` | open |
+| 11 | Results | polish | agent | `testerkit show <run> -f json` wrote `report_<id>.json` into the project folder. | confirmed: "Report generated: report_97fea613.json" | open |
+| 12 | Setup | polish | agent | `init` through MCP also ran `git init` in the user's folder. | agent's summary | open |
+| 13 | Run | blocks | agent | **An MCP-started run can use a different TesterKit from the one installed.** The launcher runs `uv run python -m pytest`, which created `.venv` in the project and downloaded the published 0.7.2 from PyPI. The agent, the CLI and the MCP server used the local build. Packages the user installed beside TesterKit, such as instrument drivers, would be missing. | `api/runner.py` `_run_pytest`; two index files | open, design |
+| 14 | Results | wrong | agent | Right after that run passed, `testerkit show <run_id>` answered "No run found" with exit 1: the two builds need different index formats, so the runs service restarted and answered before it had read the run back. The run was safe and was found later. | session log 00:38:42 | open |
+| 15 | Results | wrong | agent | `testerkit show` lists measurements without their conditions, limits or messages: four identical `dropout_voltage` lines, one failed. The agent matched them to load currents by order. | `testerkit show 97fea613` | open |
+| 16 | Analyze | slow | agent | To build the history it ran `testerkit show` 18 times, once per run, and never used the metrics, measurement or input-set tools. This works for 18 runs, not for thousands. It is the "failure context" call decision A4 asks for. | session log 00:45:51 | open, planned (A4) |
+| 17 | Mocks | wrong | user | A simulated bench that lives outside the project cannot be used by a run the agent starts, so the confirming run after the repair proved nothing, as the agent said. The demo needs a simulated part and bench faults inside the project. | run `bd678a36` | open, demo design |
+| 18 | Mocks | wrong | agent | That mock run is stored as a pass for LP-030 on `ldo_bench`, beside the others. The agent warned that it must not count as proof. | same run | open, to check: do default views leave mock runs out? |
+| 19 | Prompt | slow | user | 15 s from approval to the first question, and about 20 s from an answer to the next one. The agent polls run status and dialogs separately. | 00:37:42-00:38:17 | open |
+| 20 | Prompt | polish | agent | Making the sequence the project default means every plain `pytest` now stops for the operator. The agent explained this clearly. | `testerkit.yaml` | open |
+| 21 | Prompt | polish | user | `--auto-confirm` with a choice prompt that has no stand-in answer fails with a good message, but inside a traceback and printed three times. | trial of LP-010 | open |
+| 22 | Install | polish | user | With pytest 9.2.0 (the repo locks 9.0.2) each run prints warnings about TesterKit's own instrument fixtures (`@staticmethod` above `@pytest.fixture`). | `pytest_plugin/hooks.py:723` | open |
+| 23 | Tests | polish | agent | `comparator: LE` beside `bands:` is refused with "'high' is required. Fix: write {high: 5, comparator: LE}". The real fix was to move the comparator into each band; the message does not say so. | `testerkit validate`, 00:47:12 | open |
+| 24 | Our tests | polish | coordinator | `test_a_departed_sites_channels_open_at_once_and_the_log_names_it` can fail by chance: it waits for the switch to open, then reads a log line that may not be written yet. | first commit attempt for issue 1 | open |
+
+## What worked
+
+- Stage 1: in under a minute the agent opened the datasheets skill, read the spec tables, checked them against
+  the page images, found that the datasheet covers two chips with different limits, and asked which one it is.
+
+- Stages 1 to 4 took under six minutes. All 16 cases passed, and every limit matches the datasheet's "New chip"
+  rows (checked by the coordinator).
+- The agent tested its own tests: eight simulated bad parts, each caught by the matching test.
+- It named what it had made up (the 0.1 V off-state limit) and said that a mock pass proves nothing about a chip.
+
+- Stage 5: it wrote a readable sequence with a gate (`requires:`), tried the right and wrong reel codes in a scratch
+  copy, started the run through MCP with its approval, and left both operator answers to the user.
+- Stages 6 and 7: asked only "what went wrong, and what should I do next?", it answered in 77 s. It cleared the
+  unit, blamed `ldo_bench`, estimated 0.16 ohm in the VIN path (the hidden value was 0.16), dated the drift to
+  LP-018 (correct), and advised against scrapping the part or loosening the limit. The log has no trace of the
+  hidden files.
+- It composed a one-off sweep, and the approval showed the whole sequence with its limits before running.
+
+## Hidden cause used for stages 6 and 7
+
+17 units ran on two benches (18 runs) with small part-to-part variation, all parts good. On `ldo_bench` the VIN lead
+resistance grew from LP-018 on: 0.02, 0.04, 0.06, 0.08, 0.095, then 0.16 ohm for LP-030, which had just passed on
+`ldo_bench_2`. Only dropout at 150 mA failed: 203.2 mV against 198 mV.
+
+## Not covered
+
+- Installing TesterKit as a user (it was installed beforehand, from a local build).
+- Copilot in VS Code, widgets, and a real instrument.
+
+## Suggested order of work (not adopted)
+
+1. Results that can be trusted on stage: 13, 14, 15.
+2. The climax: 16 with the triage widget, and 17 so the agent can confirm a repair.
+3. The opening: 3, 4, 5, so that the datasheet turns into config the audience can read.
+4. Before any release: 1, 2, 22.
+5. The rest.
+
+## Timeline
+
+| Time | Event |
+|---|---|
+| 00:30:49 | Opening request sent |
+| 00:32:18 | Reads docs, then source |
+| 00:34:20 | Drafts shown for approval |
+| 00:35 | Saved and passing |
+| 00:36:11 | Operator check requested |
+| 00:37:42 | First MCP run approved |
+| 00:38:52 | LP-001 passed, both questions answered in chat |
+| 00:45:15 | "LP-030 just failed" |
+| 00:46:32 | Diagnosis |
+| 00:47:41 | One-off sweep approved |
+| 00:48:07 | Finished |
