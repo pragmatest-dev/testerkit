@@ -153,25 +153,44 @@ def acquire_resource(key: str, meta: ResourceMeta, timeout: float = 0) -> BaseFi
     turn = FileLock(_turn_path(key))
     deadline = time.monotonic() + timeout
     try:
-        turn.acquire(timeout=timeout)
         try:
+            turn.acquire(timeout=timeout)
             left = timeout if timeout < 0 else max(deadline - time.monotonic(), 0)
             lock.acquire(timeout=left)
-        finally:
             turn.release()
+            _write_holder(key, meta)
+            with _registry_lock:
+                _lock_to_key[id(lock)] = holder_key
+                _registry[holder_key] = (1, lock)
+        except BaseException:  # a Ctrl-C may land between any two of these
+            _abandon(holder_key, lock, turn)
+            raise
     except Timeout:
         holder = lock_holder(key)
         raise ResourceInUse(key, holder) from None
     except RuntimeError as exc:
         raise ReservationError(f"cannot lock {key!r}: {exc}") from exc
 
-    _write_holder(key, meta)
-
-    with _registry_lock:
-        _registry[holder_key] = (1, lock)
-        _lock_to_key[id(lock)] = holder_key
-
     return lock
+
+
+def _abandon(holder_key: tuple[str, int, UUID], lock: BaseFileLock, turn: BaseFileLock) -> None:
+    """Undo an acquisition that did not finish: nothing stays locked, recorded or noted.
+
+    ``force=True``: an interrupt inside ``filelock`` can leave its counter at zero with the
+    file still locked, which a plain release leaves locked.
+    """
+    turn.release(force=True)
+    with _registry_lock:
+        _registry.pop(holder_key, None)
+        _lock_to_key.pop(id(lock), None)
+    if lock.is_locked:
+        key, pid, session_id = holder_key
+        note = lock_holder(key)
+        # A dead holder's note stays: it says what to recover.
+        if note is not None and (note.pid, note.session_id) == (pid, session_id):
+            clear_holder(key)
+    lock.release(force=True)
 
 
 def _write_holder(key: str, meta: ResourceMeta) -> None:
