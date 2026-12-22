@@ -40,6 +40,7 @@ from testerkit.execution.instrument_events import emit_instrument_events
 from testerkit.execution.metadata import build_run_metadata
 from testerkit.execution.run_config import write_run_config
 from testerkit.execution.run_scope import RunScope
+from testerkit.execution.step_timeout import restart_step_timeout
 from testerkit.execution.verify import (
     LimitsFn,
     MeasureFn,
@@ -1075,6 +1076,7 @@ class _VectorIterator:
         prev_snapshot: Context | None = None
         for i, vec in enumerate(self._matrix):
             params = vec.params()
+            restart_step_timeout()
 
             set_active_vector_params(dict(params))
             set_active_vector_index(i)

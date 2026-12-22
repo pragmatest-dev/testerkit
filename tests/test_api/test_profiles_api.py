@@ -19,7 +19,7 @@ _SEQUENCE = """\
 limits:
   v_rail: {low: 3.2, high: 3.4, unit: V}
 marks:
-  - timeout: 600
+  - smoke: null
 steps:
   - name: rail
     description: Rail voltage
@@ -38,7 +38,7 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     (tmp_path / "profiles").mkdir()
     (tmp_path / "profiles" / "prod.yaml").write_text(
         "test_phase: production\nsequence: buck\nsteps:\n  rail:\n    limits:\n"
-        "      v_rail: null\n    marks:\n      - timeout: 60\n"
+        "      v_rail: null\n    marks:\n      - fast: null\n"
     )
     (tmp_path / "profiles" / "ghost.yaml").write_text(
         "sequence: buck\nsteps:\n  ghost: {skip: true}\n"
@@ -238,7 +238,7 @@ def test_an_un_skip_inside_a_skipped_call_shows_why_it_does_not_run(project: Pat
 def test_marks_are_the_effective_marks_each_layer_replacing_whole(client: TestClient) -> None:
     steps = {s["path"]: s for s in client.get("/api/profiles/prod").json()["steps"]}
     # The profile's marks replace the sequence default; the step's own replace it too.
-    assert steps["rail"]["marks"] == ["timeout: 60"]
+    assert steps["rail"]["marks"] == ["fast"]
     assert steps["other"]["marks"] == ["slow"]
 
 
@@ -327,3 +327,82 @@ def test_a_profile_answering_a_prompt_only_the_code_defines_shows(
     cli = CliRunner().invoke(main, ["profile", "show", "coded", "--json"])
     assert cli.exit_code == 0, cli.output
     assert not (project / "tests" / "imported").exists()  # looking never runs the test's code
+
+
+def test_on_error_shows_with_the_layer_it_comes_from(project: Path) -> None:
+    (project / "sequences" / "buck.yaml").write_text(
+        "on_error: continue\nsteps:\n"
+        "  - {name: rail, test: tests/test_rail.py::test_rail}\n"
+        "  - {name: other, test: tests/test_rail.py::test_rail, on_error: stop}\n"
+        "  - {name: third, test: tests/test_rail.py::test_rail, on_error: stop}\n"
+    )
+    (project / "profiles" / "tuned.yaml").write_text(
+        "sequence: buck\non_error: stop\nsteps:\n  third: {on_error: continue}\n"
+    )
+    (project / "profiles" / "plain_seq.yaml").write_text("sequence: buck\n")
+
+    detail = profile_detail("tuned")
+
+    assert detail is not None
+    shown = {s.path: {x.name: (x.value, x.origin) for x in s.settings} for s in detail.steps}
+    assert shown["rail"]["on_error"] == ("stop", "profile default")
+    assert shown["other"]["on_error"] == ("stop", "step")
+    assert shown["third"]["on_error"] == ("continue", "profile")
+    bare = profile_detail("plain_seq")
+    assert bare is not None
+    assert {
+        s.path: dict((x.name, x.origin) for x in s.settings)["on_error"] for s in bare.steps
+    } == {
+        "rail": "sequence default",
+        "other": "step",
+        "third": "step",
+    }
+
+
+def test_timeout_seconds_shows_with_the_layer_it_comes_from(project: Path) -> None:
+    (project / "sequences" / "buck.yaml").write_text(
+        "timeout_seconds: 90\nsteps:\n"
+        "  - {name: rail, test: tests/test_rail.py::test_rail, timeout_seconds: 30}\n"
+        "  - {name: other, test: tests/test_rail.py::test_rail}\n"
+        "  - {name: third, test: tests/test_rail.py::test_rail}\n"
+    )
+    (project / "profiles" / "tuned.yaml").write_text(
+        "sequence: buck\ntimeout_seconds: 10\nsteps:\n  third: {timeout_seconds: 5}\n"
+    )
+
+    detail = profile_detail("tuned")
+
+    assert detail is not None
+    shown = {s.path: {x.name: (x.value, x.origin) for x in s.settings} for s in detail.steps}
+    assert shown["rail"]["timeout_seconds"] == ("30", "step")
+    assert shown["other"]["timeout_seconds"] == ("10", "profile default")
+    assert shown["third"]["timeout_seconds"] == ("5", "profile")
+
+
+def test_settings_that_do_not_apply_to_a_step_are_not_shown(project: Path) -> None:
+    """A prompt or call step has no clock; a cleanup step never stops anything."""
+    (project / "sequences" / "kid.yaml").write_text(
+        "steps:\n  - {name: x, test: tests/test_rail.py::test_rail}\n"
+    )
+    (project / "sequences" / "buck.yaml").write_text(
+        "on_error: stop\non_fail: stop\ntimeout_seconds: 90\nsteps:\n"
+        "  - {name: rail, test: tests/test_rail.py::test_rail}\n"
+        "  - {name: ask, prompt: Connect it}\n"
+        "  - {name: kid, sequence: kid}\n"
+        "cleanup:\n"
+        "  - {name: power_off, test: tests/test_rail.py::test_rail}\n"
+    )
+    (project / "profiles" / "tuned.yaml").write_text(
+        "sequence: buck\non_error: stop\ntimeout_seconds: 10\n"
+    )
+
+    detail = profile_detail("tuned")
+
+    assert detail is not None
+    shown = {s.path: {x.name for x in s.settings} for s in detail.steps}
+    assert {"on_error", "on_fail", "timeout_seconds"} <= shown["rail"]
+    assert "timeout_seconds" not in shown["ask"]
+    assert "timeout_seconds" not in shown["kid"]
+    assert {"on_error", "on_fail"} <= shown["kid"]
+    assert not shown["power_off"] & {"on_error", "on_fail"}
+    assert "timeout_seconds" in shown["power_off"]
