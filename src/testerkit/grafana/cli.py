@@ -33,7 +33,8 @@ def _grafana_request(
         with urlopen(req) as resp:
             return json.loads(resp.read())
     except HTTPError as e:
-        body_text = e.read().decode()
+        with e:
+            body_text = e.read().decode()
         raise click.ClickException(
             f"Grafana API error {e.code} on {method} {path}: {body_text}"
         ) from e

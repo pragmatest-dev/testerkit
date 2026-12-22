@@ -837,8 +837,9 @@ def test_post_live_treats_409_as_a_finalized_response(monkeypatch: pytest.Monkey
         raise urllib.error.HTTPError(req.full_url, 500, "boom", {}, io.BytesIO(b""))  # type: ignore[arg-type]
 
     monkeypatch.setattr(forward_cmd.urllib.request, "urlopen", server_error)
-    with pytest.raises(urllib.error.HTTPError):
+    with pytest.raises(urllib.error.HTTPError) as raised:
         _post_live("https://srv", "t", LivePush(run_id=RID, seq=1), timeout=1)
+    raised.value.close()
 
 
 def test_forward_has_live_flag_default_on() -> None:
