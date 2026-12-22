@@ -51,14 +51,19 @@ Windows as an `.mcpb` that launches `wsl.exe`:
 | Where the same chat was opened | Tool call | Widget |
 |---|---|---|
 | Claude Desktop, Windows | works | drawn; its button reaches the WSL server |
+| VS Code 1.151 with Copilot, WSL window | works | drawn; its button reaches the WSL server in about 13 ms |
 | Phone app | works | text only |
 | claude.ai website | works | text only |
 
-- Source: owner's report for all three; the server log confirms the tool calls, the widget fetch and the
+- Source: owner's report for each, with a screenshot for VS Code; the server log confirms the tool calls, the widget fetch and the
   button calls.
 - The log shows repeated button round trips under about 0.25 s each, so a widget can poll a run in progress.
 - Claude Desktop started **two copies** of the server at once. TesterKit's MCP server has to allow that.
 - Every widget tool must also return a useful text result, for phone and web.
+- VS Code puts a widget's message (`ui/message`) in the chat input box, and the user presses send. A
+  widget button that must act at once should call a tool instead.
+- VS Code reads the workspace `.mcp.json`. Its chat column is narrow, so widgets must work at phone width.
+- The same server and widget ran in both apps with no change to either.
 - Not tested: whether a remotely hosted server's widget draws on the phone or website.
 
 ## Open questions
