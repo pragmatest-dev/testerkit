@@ -19,6 +19,7 @@ created. The agent builds, runs, prompts, analyzes and helps debug.
 | A2 | 2026-12-21 | **Bench.** A real part's public datasheet, with mock instruments. |
 | A3 | 2026-12-21 | **Staged.** The demo follows seven stages: (1) start from the part (datasheet to part spec), (2) set up the bench (station, instruments, mocks), (3) write the tests (limits from the spec), (4) run them, (5) prompt the operator, (6) analyze, (7) debug. |
 | A4 | 2026-12-21 | **Climax: failure triage.** When a failure happens, the agent pulls up history live and says what to do next (owner's friend's idea). Three histories, one question each: this serial's past runs (is it the unit?), this station's recent runs and its instruments' calibration (is it the station?), this measurement against the population at the same conditions (is it the spec or the design?). Two new pieces to build: an interactive widget in chat showing the triage (research gap 3, MCP App), and one "failure context" call that gathers all three histories for a failing step. The agent may then act adaptively (rerun or extend the failing corner) with the user's approval; the platform itself never calls a model. |
+| A5 | 2026-12-21 | **Part: TI LP2985** (150 mA LDO, 5 pins, 12 fixed-output versions; datasheet SLVS522S, https://www.ti.com/lit/ds/symlink/lp2985.pdf). Chosen for the richest electrical-characteristics table measurable with a supply, an electronic load and a DMM (about 30 rows with their own conditions: output tolerance, dropout, ground current, line regulation, UVLO, ON/OFF, peak current), two-condition graphs (dropout against load current at several temperatures), and an ON/OFF pin for an operator prompt. Shortlist with citations: `.tmp/agent-demo-part-shortlist.md`. |
 
 ## Differentiators the demo should show (candidates, not ruled)
 
@@ -37,8 +38,6 @@ Checked against TofuPilot's open-source framework and templates on 2026-12-21:
 
 ## Open questions
 
-- OPEN: which part (a small DC-DC regulator with a rich electrical-characteristics table was
-  proposed).
 - OPEN: the first build step (a scripted end-to-end dry run from an empty folder was proposed, to
   find where an agent stalls, guesses or calls an API wrongly).
 - OPEN: operator prompts through the agent are polled today (research gap 4); whether the demo
