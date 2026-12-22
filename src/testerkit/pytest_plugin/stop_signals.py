@@ -565,11 +565,10 @@ class StopSignals:
             self._mail = (text, done)
         self._mail_ready.set()
         if self._writer is None or not self._writer.is_alive():
-            writer = threading.Thread(
+            self._writer = threading.Thread(
                 target=self._write_mail, name="testerkit-stop-output", daemon=True
             )
-            writer.start()
-            self._writer = writer  # only once started: ``release`` joins it
+            self._writer.start()
         return done
 
     def _write_mail(self) -> None:
@@ -654,8 +653,6 @@ class StopSignals:
             self._wire = None
             self._owns_wakeup = False
         self._mail_ready.set()  # the writer thread ends
-        if self._writer is not None:
-            self._writer.join(0.3)  # a line being written gets out; an unread one is not awaited
         with self._mail_lock:
             self._close_stderr()
 
