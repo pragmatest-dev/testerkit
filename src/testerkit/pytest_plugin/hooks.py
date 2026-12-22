@@ -102,6 +102,7 @@ from testerkit.execution.phase_policy import (
     requirements_for,
 )
 from testerkit.execution.profile_steps import (
+    REPLACED_WHOLE,
     ambiguous_keys,
     apply_profile_interface,
     apply_profile_steps,
@@ -5278,10 +5279,6 @@ def _stamp_step_item(
     item.stash[STEP_VECTOR] = vector
 
 
-# Marker fields a layer replaces whole (Y79); ``limits`` / ``prompts`` merge by name.
-_REPLACED_WHOLE = ("sweeps", "mocks", "retry", "characteristics", "connections")
-
-
 def _apply_step_config(item: SequenceStepItem, effective: Any, stated: set[str]) -> None:
     """Attach the step's merged layers (code, sequence defaults, step) as markers.
 
@@ -5289,7 +5286,7 @@ def _apply_step_config(item: SequenceStepItem, effective: Any, stated: set[str])
     comes off the item. A field neither states keeps the test's marker, untouched.
     """
     entry = effective.entry
-    for field in _REPLACED_WHOLE:
+    for field in REPLACED_WHOLE:
         if field in stated:
             item.own_markers[:] = [m for m in item.own_markers if m.name != f"testerkit_{field}"]
         else:

@@ -535,7 +535,7 @@ def _discovered_fields(
 
 # The fields a layer replaces whole (Y79): an entry that states one replaces what the test's
 # code gives for it, ``[]`` included (Y218 (194)).
-_REPLACED_WHOLE = ("sweeps", "mocks", "retry", "characteristics", "connections")
+REPLACED_WHOLE = ("sweeps", "mocks", "retry", "characteristics", "connections")
 
 
 def discovered_replaced(
@@ -545,7 +545,7 @@ def discovered_replaced(
     if profile is None:
         return []
     fields = _discovered_fields(profile, cls_name, func_name, node_id)
-    return [name for name in _REPLACED_WHOLE if name in fields]
+    return [name for name in REPLACED_WHOLE if name in fields]
 
 
 def discovered_skip(
