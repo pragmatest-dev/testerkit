@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Docs widgets to try</title>
+<style>
+:root{--bg:#fff;--fg:#1f2937;--mut:#5b6472;--line:#d5dae1;--soft:#f4f6f8;--acc:#0f62ae;--ok:#17703a;--okbg:#e2f4e8;--bad:#a8201a;--badbg:#fbe6e4;--warn:#8a4b00;--warnbg:#fdeed3;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--bg:#0f141b;--fg:#e4e8ee;--mut:#a2acba;--line:#333d4a;--soft:#1a212b;--acc:#7ab8f5;--ok:#7fd6a0;--okbg:#17382a;--bad:#ff9d95;--badbg:#451f1e;--warn:#f5c06a;--warnbg:#43300f}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.6 system-ui,sans-serif}main{max-width:760px;margin:0 auto;padding:32px 16px 80px}
+h1{font-size:1.8rem;margin:0 0 8px}h2{font-size:1.25rem;margin:48px 0 4px}p{margin:6px 0 14px}.mut{color:var(--mut)}
+.w{border:1px solid var(--line);border-radius:8px;padding:16px}.tabs{padding:0;overflow:hidden}
+[role=tablist]{display:flex;overflow-x:auto;background:var(--soft);border-bottom:1px solid var(--line)}
+button{font:inherit;color:inherit;cursor:pointer;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 12px;min-height:40px}
+[role=tab]{border:0;border-radius:0;background:none;border-bottom:2px solid transparent;white-space:nowrap;font:13px/1.6 ui-monospace,monospace;color:var(--mut)}
+[aria-selected=true],[aria-pressed=true]{color:var(--acc);border-color:var(--acc)}
+:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
+.fname{font:13px ui-monospace,monospace;color:var(--mut);margin:0;padding:10px 16px 0}.js .fname{display:none}
+pre{margin:0;padding:14px 16px;overflow-x:auto;font:13.5px/1.6 ui-monospace,monospace}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+.band{position:relative;height:44px;background:var(--badbg);border-radius:6px;margin:22px 0 4px}.pass{position:absolute;top:0;bottom:0;background:var(--okbg);border-inline:2px solid var(--ok)}
+.mark{position:absolute;top:-8px;bottom:-8px;width:3px;margin-left:-1px;background:var(--fg)}
+.ends{display:flex;justify-content:space-between;font-size:13px;color:var(--mut)}
+label{display:grid;grid-template-columns:70px 1fr 64px;gap:10px;align-items:center;margin:6px 0}input[type=range]{width:100%;accent-color:var(--acc)}output{font-variant-numeric:tabular-nums}
+.v{font-weight:600;padding:2px 8px;border-radius:4px}.passed{color:var(--ok);background:var(--okbg)}.failed{color:var(--bad);background:var(--badbg)}
+table{border-collapse:collapse;width:100%;font-size:15px}th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line)}th{color:var(--mut);font-weight:500}
+.lose{color:var(--mut);text-decoration:line-through}.off{color:var(--mut);opacity:.6}button:disabled{opacity:.45;cursor:default}.say{margin:12px 0 0;min-height:3.2em}
+.set{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:6px 0}.set>span{width:92px;font:13px ui-monospace,monospace;color:var(--mut)}.seg{display:flex;flex-wrap:wrap;gap:4px}.seg button{padding:4px 11px;font-size:14px}.seg [aria-pressed=true]{background:var(--acc);color:var(--bg);border-color:var(--acc)}
+.att{list-style:none;padding:0;margin:8px 0}.att li:not([hidden]){display:grid;grid-template-columns:92px minmax(0,1fr) 88px;gap:4px 10px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}.att select{font:inherit;font-size:15px;min-width:0;min-height:40px;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:4px 6px}.why{grid-column:2/-1;font-size:14px;color:var(--mut)}.idle b,.idle .v{color:var(--mut);font-weight:400}.errored{color:var(--warn);background:var(--warnbg)}.att .v{justify-self:start}
+.big{font-size:17px}.file{border:1px solid var(--line);border-radius:8px;margin-bottom:12px;padding:10px 14px}.file pre{padding:6px 0 0}.fh{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}.fh code{font-size:13px}.tag{font-size:13px;color:var(--mut)}.win{border-color:var(--ok)}.win .tag{color:var(--ok);font-weight:600}.win .set-line{background:var(--okbg)}.over .set-line{text-decoration:line-through;color:var(--mut)}
+@media(max-width:480px){.att li:not([hidden]){grid-template-columns:1fr auto}.att select{grid-column:1/-1;grid-row:2}.why{grid-column:1/-1}}
+@media print{.panel[hidden]{display:block!important;content-visibility:visible!important}.fname,.js .fname{display:block}[role=tablist]{display:none}}
+</style></head><body><main>
+<h1>Docs widgets to try</h1><p class="mut">Four candidates for TesterKit pages. The rules in widgets 3 and 4 were compared with real TesterKit runs, every combination.</p>
+
+<h2>1. File tabs</h2><p>One example, spread across the files it needs.</p>
+<div class="w tabs" id="tabs"><section class="panel" data-name="tests/test_rail.py" id="p1"><p class="fname">tests/test_rail.py</p><pre tabindex="0"><code>import pytest
+
+@pytest.mark.testerkit_retry(max_retries=2, delay=0.5, on=["LimitFailure"])
+def test_rail(dmm, verify):
+    verify("v_rail", dmm.measure_dc_voltage(), limit={"low": 3.2, "high": 3.4, "unit": "V"})</code></pre></section><section class="panel" data-name="sequences/rail_check.yaml" id="p2"><p class="fname">sequences/rail_check.yaml</p><pre tabindex="0"><code>steps:
+  - name: rail
+    test: tests/test_rail.py::test_rail
+    retry: {max_retries: 2, delay: 0.5, "on": [LimitFailure]}</code></pre></section><section class="panel" data-name="profiles/slow_bench.yaml" id="p3"><p class="fname">profiles/slow_bench.yaml</p><pre tabindex="0"><code>description: Slow bench
+sequence: rail_check
+steps:
+  rail:
+    retry: {max_retries: 3, delay: 0.5, "on": [LimitFailure]}</code></pre></section></div>
+
+<h2>2. Limit slider</h2><p>Drag the reading to 3.40 V, then one step past it.</p>
+<div class="w" id="lim"><div class="band" aria-hidden="true"><div class="pass"></div><div class="mark"></div></div><div class="ends" aria-hidden="true"><span>3.00 V</span><span>3.60 V</span></div>
+<label>low <input type="range" min="3" max="3.6" step="0.01" value="3.2" id="lo"><output for="lo"></output></label>
+<label>high <input type="range" min="3" max="3.6" step="0.01" value="3.4" id="hi"><output for="hi"></output></label>
+<label>reading <input type="range" min="3" max="3.6" step="0.01" value="3.31" id="rd"><output for="rd"></output></label>
+<pre><code id="lcode"></code></pre><p class="say" role="status" id="lsay"></p></div>
+
+<h2>3. Will it retry?</h2><p>You decide what the bench does. <b>Try this:</b> make attempt 1 "No reply", then set <code>on</code> to LimitFailure.</p>
+<div class="w" id="ret"><div class="set"><span>max_retries</span><div class="seg" id="mr" role="group" aria-label="max_retries"></div></div>
+<div class="set"><span>on</span><div class="seg" id="on" role="group" aria-label="on"></div></div>
+<pre><code id="rcode"></code></pre><ol class="att" id="att"></ol><p class="say big" role="status" id="rsay"></p></div>
+
+<h2>4. Which setting wins?</h2><p>The same setting can be written in three files, or left out. <b>Try this:</b> set the profile to 0, then to "not set".</p>
+<div class="w" id="lay"><div id="files"></div><p class="say big" role="status" id="wsay"></p></div>
+</main><script>
+document.documentElement.classList.add('js');
+const $=s=>document.querySelector(s),mk=(t,p={})=>Object.assign(document.createElement(t),p);
+{const box=$('#tabs'),ps=[...box.querySelectorAll('.panel')],bar=mk('div');bar.setAttribute('role','tablist');bar.setAttribute('aria-label','Files');
+const bs=ps.map(p=>{const b=mk('button',{textContent:p.dataset.name,id:p.id+'t'});b.setAttribute('role','tab');b.setAttribute('aria-controls',p.id);p.setAttribute('role','tabpanel');p.setAttribute('aria-labelledby',b.id);bar.append(b);return b});box.prepend(bar);
+const show=i=>ps.forEach((p,j)=>{i===j?p.removeAttribute('hidden'):p.setAttribute('hidden','until-found');bs[j].setAttribute('aria-selected',i===j);bs[j].tabIndex=i===j?0:-1});
+bs.forEach((b,i)=>{b.onclick=()=>show(i);b.onkeydown=e=>{const d={ArrowRight:1,ArrowLeft:-1}[e.key];if(d){const n=(i+d+bs.length)%bs.length;show(n);bs[n].focus()}};ps[i].addEventListener('beforematch',()=>show(i))});show(0)}
+{const lo=$('#lo'),hi=$('#hi'),rd=$('#rd'),pc=v=>(v-3)/.6*100;const draw=e=>{if(+lo.value>+hi.value){e&&e.target===lo?hi.value=lo.value:lo.value=hi.value}
+const [a,b,r]=[lo,hi,rd].map(x=>{x.nextElementSibling.value=(+x.value).toFixed(2)+' V';return +x.value});const p=$('.pass');p.style.left=pc(a)+'%';p.style.width=pc(b)-pc(a)+'%';$('.mark').style.left=pc(r)+'%';
+$('#lcode').textContent='verify("v_rail", '+r.toFixed(2)+', limit={"low": '+a.toFixed(2)+', "high": '+b.toFixed(2)+', "unit": "V"})';
+const ok=r>=a&&r<=b,edge=r===a||r===b;$('#lsay').innerHTML='<span class="v '+(ok?'passed">passed':'failed">failed')+'</span> '+(ok?(edge?'A reading exactly on a limit passes.':'The reading is inside the limits.'):(r>b?'The reading is above high.':'The reading is below low.'))};
+[lo,hi,rd].forEach(x=>x.oninput=draw);draw()}
+const seg=(el,opts,get,set)=>{opts.forEach(([v,t])=>{const b=mk('button',{textContent:t,type:'button'});b.dataset.v=v;b.onclick=()=>set(v);el.append(b)});return()=>[...el.children].forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===String(get())))};
+{let mr=2,on='any';const plan=['l','l','p','p'],T={p:'Reads 3.31 V, inside the limits',l:'Reads 3.12 V, too low',t:'No reply from the meter'},O={p:'passed',l:'failed',t:'errored'},E={l:'LimitFailure',t:'TimeoutError'};
+const m1=seg($('#mr'),[0,1,2,3].map(n=>[n,n]),()=>mr,v=>{mr=+v;draw()}),m2=seg($('#on'),[['any','any error'],['LimitFailure','LimitFailure'],['TimeoutError','TimeoutError']],()=>on,v=>{on=v;draw()});
+const li=plan.map((k,i)=>{const e=mk('li');e.innerHTML='<b>Attempt '+(i+1)+'</b><select aria-label="What happens on attempt '+(i+1)+'">'+Object.keys(T).map(x=>'<option value="'+x+'"'+(x===k?' selected':'')+'>'+T[x]+'</option>').join('')+'</select><span class="v"></span><span class="why"></span>';e.querySelector('select').onchange=x=>{plan[i]=x.target.value;draw()};$('#att').append(e);return e});
+window.retryRule=(mr,on,plan)=>{const r=[];for(let i=0;i<=mr;i++){r.push(O[plan[i]]);if(plan[i]==='p'||on!=='any'&&on!==E[plan[i]])break}return r};
+const draw=()=>{m1();m2();$('#rcode').textContent='@pytest.mark.testerkit_retry(max_retries='+mr+(on==='any'?'':', on=["'+on+'"]')+')';const r=retryRule(mr,on,plan),n=r.length;
+li.forEach((e,i)=>{const s=e.querySelector('.v'),w=e.querySelector('.why'),ran=i<n;e.className=ran?'':'idle';e.hidden=i>mr;s.className='v '+(ran?r[i]:'');s.textContent=ran?r[i]:'not run';
+w.textContent=!ran?'':r[i]==='passed'?'Nothing to retry.':i<n-1?E[plan[i]]+(on==='any'?': any error is retried.':' matches on, so it retries.'):on!=='any'&&on!==E[plan[i]]?E[plan[i]]+' does not match on, so it stops here.':'No retries left.'});
+$('#rsay').innerHTML='The test <span class="v '+r[n-1]+'">'+r[n-1]+'</span> '+(n===1?'on the first attempt':'after '+(n-1)+(n===2?' retry':' retries'))+'. '+(n>1?'All '+n+' attempts are saved.':'')};draw()}
+{const L=[['the test','tests/test_rail.py',v=>(v==='n'?'':'@pytest.mark.testerkit_retry(max_retries='+v+')\n')+'def test_rail(dmm, verify): ...'],['the sequence step','sequences/rail_check.yaml',v=>'steps:\n  - name: rail\n    test: tests/test_rail.py::test_rail'+(v==='n'?'':'\n    retry: {max_retries: '+v+'}')],['the profile','profiles/slow_bench.yaml',v=>'sequence: rail_check'+(v==='n'?'':'\nsteps:\n  rail:\n    retry: {max_retries: '+v+'}')]],val=['1','2','n'];
+window.layerRule=v=>{const w=v.findLastIndex(x=>x!=='n');return[w,w<0?0:+v[w]]};
+const cs=L.map((l,i)=>{const e=mk('section',{className:'file'});e.innerHTML='<div class="fh"><code>'+l[1]+'</code><span class="tag"></span></div><div class="set"><span>max_retries</span><div class="seg" role="group" aria-label="max_retries in '+l[0]+'"></div></div><pre><code></code></pre>';$('#files').append(e);const m=seg(e.querySelector('.seg'),[['n','not set'],...[0,1,2,3].map(n=>[n,n])],()=>val[i],v=>{val[i]=String(v);draw()});return[e,m]});
+const draw=()=>{const[w,n]=layerRule(val);cs.forEach(([e,m],i)=>{m();const s=val[i]==='n'?'not set':i===w?'used':'replaced by '+L[w][0];e.className='file '+(i===w?'win':val[i]==='n'?'':'over');e.querySelector('.tag').textContent=s;
+const c=e.querySelector('pre code');c.innerHTML='';L[i][2](val[i]).split('\n').forEach(t=>c.append(mk('span',{textContent:t+'\n',className:/retr/.test(t)?'set-line':''})))});
+$('#wsay').textContent=w<0?'Nobody sets it, so the test runs once.':n===0?'Retries are off: '+L[w][0]+' says 0. '+(val.slice(0,w).some(x=>x!=='n')?'Choose "not set" there and the setting above it takes over.':''):'Up to '+n+(n===1?' retry':' retries')+', from '+L[w][0]+'.'};draw()}
+</script></body></html>

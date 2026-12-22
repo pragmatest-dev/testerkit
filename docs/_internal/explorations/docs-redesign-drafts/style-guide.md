@@ -1,0 +1,75 @@
+# Docs style guide
+
+Status: proposed 2026-12-21, waiting for owner approval. The Retries page is the worked example.
+
+The reader is a test engineer with a unit on the bench and a deadline. They know hardware well and read Python, but may never have written a pytest fixture.
+
+## Clarity
+
+1. **One page answers one question.** Write the question down first. Cut what doesn't answer it.
+2. **Every page has an intro.** It says what the thing is, what goes wrong without it, and when not to use it.
+3. **Every section starts with a reason,** one to three sentences on why a test engineer would want this. Then the example.
+4. **Say what happens, then the setting that causes it.** Leave out how the code does it.
+5. **Show the failure too.** A reader usually arrives because something failed.
+6. **Define a TesterKit word or link it** the first time it appears.
+7. **Put surprises in one list at the end,** each starting with the rule in bold.
+8. **Aim for about 400 to 550 words plus code.** Split a page that needs many more. Full field lists belong in Reference.
+
+## Tone
+
+1. **Talk to the reader as "you".** Use "we" only in Learn.
+2. **State facts flatly.** Drop "typically", "should be able to", "simple" and "powerful".
+3. **Give the reason when a rule looks odd.** "Keep the quotes: YAML reads a bare `on` as true."
+4. **Don't sell, and don't compare** with other tools, except on the page for people moving from one.
+5. **Don't explain the reader's own job.** They know what a limit and a serial number are.
+
+## Words
+
+| Use | Not | Because |
+|---|---|---|
+| UUT | DUT | The data and the command line say UUT |
+| vector | point, sweep point | One set of conditions a sweep produces |
+| sweep | vector | The loop you write, not what it produces |
+| passed, failed, errored, done | OK, NG, good | They are the recorded outcomes |
+| the name in the code | a friendlier synonym | The reader has to type it |
+
+## Layout
+
+1. **Headings say what the reader wants to do:** "Choose what to retry", not "The on parameter".
+2. **Use a table for settings and choices,** sentences for reasons.
+3. **Start each file's code block with its path as a comment.** Both viewers show it, and the website can turn it into a tab.
+4. **Use one example throughout a page,** with realistic names, values and units.
+
+## Motion
+
+1. **Motion shows what changed or where you are.** Nothing moves for decoration.
+2. **It follows the reader's own action,** a scroll, click or key press, and finishes within a fifth of a second.
+3. **Feedback appears where the reader is looking.** A copied link is confirmed on the link.
+4. **It switches off** for readers who ask their system for less motion.
+
+## Widgets
+
+1. **Tabs hold the files of one example.** Never put steps, or things to compare, in tabs.
+2. **An interactive widget needs a rule that surprises people.** One per page at most.
+3. **Give the reader something to try:** "Drag the reading to 3.40 V, then one step past it."
+4. **Let the reader change the inputs and see why the result changed.** Check the widget's rule against real TesterKit runs, every combination if possible.
+5. **Show the real file changing.** "Not set" and "set to 0" are different choices, so never use one on/off switch for both.
+6. **The page must make sense without it.** Put the same facts in a table or code block.
+
+## Proof
+
+1. Run every example as written, and paste its real output.
+2. Check every other claim against the code.
+3. Finish with a pass that only deletes.
+
+## Before and after
+
+From the current retry reference:
+
+> Regex patterns (`re.search`) matched against `"<ExceptionClassName>: <message>"`; a failure whose text matches any pattern is retried; chained exceptions (cause and context) are checked too, except the context of a `raise ... from None`
+
+On the new page:
+
+> `on` is matched against the error's name and message.
+
+The full rule stays in Reference.
