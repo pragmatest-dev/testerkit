@@ -3992,6 +3992,13 @@ def _find_step_for_item(logger_inst: Any, item: pytest.Item) -> Any | None:
     return None
 
 
+def _recorded_outcome(item: pytest.Item) -> Outcome | None:
+    """What the open run's record says the step for *item* came to."""
+    logger_inst = get_current_run_scope()
+    step = _find_step_for_item(logger_inst, item) if logger_inst is not None else None
+    return step.outcome if step is not None else None
+
+
 def pytest_keyboard_interrupt(excinfo: Any) -> None:
     """Stamp TERMINATED on any in-flight step + the active run on Ctrl-C.
 
@@ -6467,6 +6474,7 @@ def _install_sequence(config: pytest.Config, path: Path, why: str) -> None:
         ended=gate.in_ended_call,
         will_skip=_skipped_before_setup,
         on_stop=_record_interrupt,
+        recorded=_recorded_outcome,
     )
     gate.cleanup = cleanup
     config.pluginmanager.register(_SequenceStepTeardown(), "testerkit-sequence-setup-errors")

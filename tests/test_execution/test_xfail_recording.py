@@ -164,13 +164,16 @@ steps:
   - {{name: kid, sequence: child}}
   - {{name: fixed, test: "tests/test_rail.py::test_strict_passes"}}
   - {{name: never, test: "tests/test_rail.py::test_passes"}}
+cleanup:
+  - {{name: off_fixed, test: "tests/test_rail.py::test_strict_passes"}}
+  - {{name: off_other, test: "tests/test_rail.py::test_raises_mismatch"}}
 """,
         test_src=TESTS,
     )
     (pytester.path / "sequences" / "child.yaml").write_text(
         DEFAULTS + 'steps:\n  - {name: x, test: "tests/test_rail.py::test_missed_limit"}\n'
     )
-    _, run_row, rows = run_all_steps(pytester, "--sequence", "buck", want=8)
+    _, run_row, rows = run_all_steps(pytester, "--sequence", "buck", want=10)
     by_path: dict[str | None, StepRow] = {row.step_path: row for row in rows}
     assert {path: row.outcome for path, row in by_path.items()} == {
         "first": "skipped",
@@ -181,6 +184,12 @@ steps:
         "kid/x": "passed",
         "fixed": "failed",
         "never": None,
+        "off_fixed": "failed",
+        "off_other": "failed",
     }
     assert run_row.outcome == "failed"
-    assert run_row.message == "run stopped after `fixed` failed (on_fail: stop)"
+    # the cleanup note says what each step's record says
+    assert run_row.message == (
+        "run stopped after `fixed` failed (on_fail: stop); "
+        "cleanup step 'off_fixed' failed; cleanup step 'off_other' failed"
+    )

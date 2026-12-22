@@ -45,6 +45,9 @@ CLEANUP_PLUGIN = "testerkit-sequence-cleanup"
 # because a cleanup step would open a second run.
 _RUN_FIXTURES = ("_run_scope", "_run_instruments")
 
+# What the cleanup note calls a step's recorded outcome.
+_BROKE: dict[Outcome | None, str] = {Outcome.FAILED: "failed", Outcome.ERRORED: "errored"}
+
 
 class StopRequested(BaseException):
     """A stop interrupted the step: what ``KeyboardInterrupt`` becomes where a step's setup or
@@ -78,10 +81,12 @@ class SequenceCleanup:
         ended: Callable[[pytest.Item], bool],
         will_skip: Callable[[pytest.Item], bool],
         on_stop: Callable[[pytest.Item | None, BaseException], None],
+        recorded: Callable[[pytest.Item], Outcome | None],
     ) -> None:
         self._ended = ended
         self._will_skip = will_skip
         self._on_stop = on_stop
+        self._recorded = recorded
         # Whether this is a sequence run that acts: not one only listing its steps, nor the
         # orchestrator of several sites (each site's process runs the steps).
         self.active = False
@@ -352,9 +357,16 @@ class SequenceCleanup:
         if self.active:
             self._count_failures()
         made, self._made = self._made, None
-        if made is None or made[0] is not report or not report.failed or made[2] is None:
+        if made is None or made[0] is not report or not report.failed:
             return
-        item, how = made[1], made[2]
+        item = made[1]
+        if not _in_cleanup(item):
+            return
+        # The note says what the step's record says; a step a stop ended is recorded as neither,
+        # so its phase answers.
+        how = _BROKE.get(self._recorded(item), made[2])
+        if how is None:
+            return
         path = "/".join(level.name for level in levels_of(item))
         if self._broken.get(path) != "errored":
             self._broken[path] = how
