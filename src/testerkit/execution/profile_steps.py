@@ -32,6 +32,8 @@ from testerkit.execution.sequence import (
     check_calls,
     check_interface_value,
     load_called,
+    resolve_names,
+    step_level,
     step_requires,
     type_word,
     unmet_requirement,
@@ -58,8 +60,10 @@ __all__ = [
     "discovered_entry",
     "discovered_keys",
     "discovered_removals",
+    "discovered_replaced",
     "discovered_skip",
     "override_step",
+    "profile_replaced",
     "skip_choices",
     "skip_effects",
     "static_tests",
@@ -364,6 +368,10 @@ def override_step(step: Step, entry: ProfileStep, profile: str = "", key: str = 
     ``limits``, ``params``, ``prompts`` and ``auto_answers`` merge by key (an entry of the
     same name replaces the step's whole; a ``null`` stays, so the removal reaches the
     layers beneath); every other field replaces whole.
+
+    A fixed value against a sweep of the same name (Y218 (193)): the entry's value takes its
+    name out of the step's sweeps, the entry's sweep replaces the step's value, and within
+    the step or the entry the sweep wins.
     """
     update: dict[str, Any] = {}
     for field in entry.model_fields_set:
@@ -376,6 +384,13 @@ def override_step(step: Step, entry: ProfileStep, profile: str = "", key: str = 
         update[field] = value
     if not update:
         return step
+    if entry.model_fields_set & {"params", "sweeps"}:
+        names = resolve_names([step_level(step), step_level(entry)])
+        if "params" in step.model_fields_set | entry.model_fields_set:
+            params = {**getattr(step, "params", {}), **entry.params}
+            update["params"] = {n: v for n, v in params.items() if n not in names.lost}
+        if "sweeps" in entry.model_fields_set or names.replaced:
+            update["sweeps"] = names.sweeps
     try:
         return type(step).model_validate({**step.model_dump(exclude_unset=True), **update})
     except ValidationError as exc:
@@ -404,6 +419,20 @@ def apply_profile_steps(
             entry = profile.steps.get(key)
             steps.append(override_step(step, entry, name, key) if entry is not None else step)
     return sequence.model_copy(update=lists)
+
+
+def profile_replaced(
+    sequence: SequenceConfig, profile: ProfileConfig, prefix: str = ""
+) -> dict[str, set[str]]:
+    """By step path, the names a profile's fixed value takes out of the sweeps of *sequence*'s
+    steps. *sequence* is as written, before :func:`apply_profile_steps`."""
+    replaced: dict[str, set[str]] = {}
+    for step in sequence.all_steps:
+        key = f"{prefix}{step.name}"
+        entry = profile.steps.get(key)
+        if entry is not None:
+            replaced[key] = resolve_names([step_level(step), step_level(entry)]).replaced
+    return replaced
 
 
 def apply_profile_interface(
@@ -539,6 +568,21 @@ def _discovered_fields(
                 value = {**fields.get(field, {}), **value}
             fields[field] = value
     return fields
+
+
+# The fields a layer replaces whole (Y79): an entry that states one replaces what the test's
+# code gives for it, ``[]`` included (Y218 (194)).
+REPLACED_WHOLE = ("sweeps", "mocks", "retry", "characteristics", "connections")
+
+
+def discovered_replaced(
+    profile: ProfileConfig | None, cls_name: str | None, func_name: str, node_id: str
+) -> list[str]:
+    """The fields of one discovered test's code that the profile's entries replace."""
+    if profile is None:
+        return []
+    fields = _discovered_fields(profile, cls_name, func_name, node_id)
+    return [name for name in REPLACED_WHOLE if name in fields]
 
 
 def discovered_skip(

@@ -102,19 +102,13 @@ def test_class_and_method_vectors_mix(pytester: pytest.Pytester) -> None:
                 def test_only_class(self, temp, context):
                     assert context.get_param("temp") in (25, 55)
 
+                @pytest.mark.testerkit_sweeps([{"vin": [3.3, 5.0]}])
                 def test_sweep(self, temp, vin, context):
                     assert context.get_param("temp") in (25, 55)
                     assert context.get_param("vin") in (3.3, 5.0)
             """
         ),
-        profile_yaml=textwrap.dedent(
-            """
-            steps:
-              TestSeq/test_sweep:
-                sweeps:
-                  - vin: [3.3, 5.0]
-            """
-        ),
+        profile_yaml="steps: {}\n",
     )
 
     result = pytester.runpytest("-v")

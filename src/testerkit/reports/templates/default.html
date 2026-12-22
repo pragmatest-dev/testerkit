@@ -94,6 +94,7 @@
   <thead>
     <tr>
       <th>Step</th>
+      {% if data.measurements | selectattr('step_section') | list %}<th>Section</th>{% endif %}
       <th>Measurement</th>
       <th>Value</th>
       <th>Units</th>
@@ -106,6 +107,7 @@
     {% for m in data.measurements %}
     <tr>
       <td>{{ m.get('step_name', '') }}</td>
+      {% if data.measurements | selectattr('step_section') | list %}<td>{{ m.get('step_section') or '' }}</td>{% endif %}
       <td>{{ m.get('measurement_name', '') }}</td>
       <td>{{ m.get('value') | fmt_value }}</td>
       <td>{{ m.get('units', '') or '' }}</td>

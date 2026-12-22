@@ -386,6 +386,7 @@ class RunParquetRow(BaseModel):
     step_ended_at: datetime | None = None
     step_target: str | None = None
     step_type: str | None = None
+    step_section: str | None = None
     step_markers: str | None = None
     # 0-based outer (item) retry — pytest-rerunfailures rerun count of this
     # step. On step + scope-vector rows; NULL on run/measurement rows. The
@@ -897,6 +898,7 @@ def build_run_row(
         step_ended_at=None,
         step_target=None,
         step_type=None,
+        step_section=None,
         step_markers=None,
         step_outcome=None,
         vector_index=None,
@@ -960,6 +962,7 @@ def build_step_row(
         step_ended_at=_to_datetime(entry.get("ended_at")),
         step_target=entry.get("step_target"),
         step_type=entry.get("step_type"),
+        step_section=entry.get("step_section"),
         step_markers=entry.get("markers"),
         step_outcome=entry.get("outcome"),
         step_message=entry.get("message"),
@@ -1021,6 +1024,7 @@ def build_vector_row(
         step_ended_at=_to_datetime(entry.get("step_ended_at")),
         step_target=entry.get("step_target"),
         step_type=entry.get("step_type"),
+        step_section=entry.get("step_section"),
         step_markers=entry.get("markers"),
         step_outcome=None,
         step_retry=entry.get("step_retry") or 0,
@@ -1064,6 +1068,7 @@ def vector_entry_dict(
     vector_outer_index: int | None = None,
     retry: int,
     step_retry: int = 0,
+    step_section: str | None = None,
     outcome: str | None,
     message: str | None = None,
     started_at: datetime | None,
@@ -1090,6 +1095,7 @@ def vector_entry_dict(
         "name": name,
         "step_target": step_target,
         "step_type": step_type,
+        "step_section": step_section,
         "step_path": step_path,
         "markers": markers,
         "step_started_at": step_started_at.isoformat() if step_started_at else None,
@@ -1139,6 +1145,7 @@ def step_entry_dict(
     measurements: list[dict[str, Any]] | None = None,
     measurement_count: int,
     step_retry: int = 0,
+    step_section: str | None = None,
     instrument_records: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Single source of truth for one step manifest entry's shape.
@@ -1160,6 +1167,7 @@ def step_entry_dict(
         "name": name,
         "step_target": step_target,
         "step_type": step_type,
+        "step_section": step_section,
         "step_path": step_path,
         "description": description,
         "markers": markers,
@@ -1264,6 +1272,8 @@ def _append_not_started(
         step_path = raw_path if isinstance(raw_path, str) else ""
         raw_type = ci.get("step_type")
         step_type = raw_type if isinstance(raw_type, str) else "test"
+        raw_section = ci.get("step_section")
+        step_section = raw_section if isinstance(raw_section, str) else None
         raw_skip = ci.get("skip_reason")
         skip_reason = raw_skip if isinstance(raw_skip, str) else None
         for outer in planned_passes(ci):
@@ -1275,6 +1285,7 @@ def _append_not_started(
                     "name": _not_started_name(step_target, step_path),
                     "step_target": step_target,
                     "step_type": step_type,
+                    "step_section": step_section,
                     "step_path": step_path,
                     "description": None,
                     # No outcome stamped — the absence IS the receipt
@@ -1330,6 +1341,8 @@ def planned_vector_placeholders(
         step_target = raw_target if isinstance(raw_target, str) else ""
         raw_type = ci.get("step_type")
         step_type = raw_type if isinstance(raw_type, str) else "test"
+        raw_section = ci.get("step_section")
+        step_section = raw_section if isinstance(raw_section, str) else None
         points = _plan_sweep_rows([layer for layer in layers if isinstance(layer, dict)], ci)
         raw_outer = ci.get("outer_sweeps")
         outer_layers = (
@@ -1359,6 +1372,7 @@ def planned_vector_placeholders(
                         name=_not_started_name(step_target, step_path),
                         step_target=step_target,
                         step_type=step_type,
+                        step_section=step_section,
                         step_path=step_path,
                         markers=None,
                         step_started_at=None,

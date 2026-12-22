@@ -57,6 +57,7 @@ from testerkit.prompts import (
     ask,
     auto_confirm_active,
 )
+from testerkit.pytest_plugin.markers import field_markers
 from testerkit.store import (
     check_fixture_fit,
     find_definition_file,
@@ -87,6 +88,8 @@ STEP_VECTOR: pytest.StashKey[dict[str, Any]] = pytest.StashKey()
 # The values a sequence step's ``params:`` give its test: constants of the step, which a
 # limit's ``when:`` bands read like a vector's conditions.
 STEP_PARAMS: pytest.StashKey[dict[str, Any]] = pytest.StashKey()
+# The values that replace a swept name in every vector of a step that walks `vectors`.
+STEP_PINNED: pytest.StashKey[dict[str, Any]] = pytest.StashKey()
 # The markers a sequence step's test inherits from its module and class (outermost first).
 # They sit after the function's own on the item.
 STEP_INHERITED_MARKS: pytest.StashKey[list[pytest.Mark]] = pytest.StashKey()
@@ -772,7 +775,7 @@ def item_needs_fixture(item: pytest.Item) -> bool:
     """
     if {"pins", "fixture_manager"} & set(getattr(item, "fixturenames", ())):
         return True
-    for mark in item.iter_markers("testerkit_connections"):
+    for mark in field_markers(item, "testerkit_connections"):
         if mark.args or any(value == "all" for value in mark.kwargs.values()):
             return True
     return False

@@ -600,7 +600,7 @@ concepts:
     category: runtime
     summary: >
       One pytest test function invocation. Contains TestVectors expanded
-      from sweep/parametrize. Carries step_type, step_target
+      from sweep/parametrize. Carries step_type, step_section, step_target
       and markers, a stamped outcome and an optional message (why it ended
       as it did).
     model: testerkit.data.models.TestStep

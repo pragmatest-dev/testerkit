@@ -909,6 +909,7 @@ _STEPS_PERSISTED_COLUMNS: tuple[tuple[str, str], ...] = (
     ("measurement_count", "INTEGER"),
     ("markers", "VARCHAR"),
     ("step_type", "VARCHAR"),
+    ("step_section", "VARCHAR"),
     ("step_target", "VARCHAR"),
     ("message", "VARCHAR"),
 )
@@ -1787,6 +1788,7 @@ def _bulk_insert_steps(
                 CAST(COALESCE(SUM(len(measurements)), 0) AS INTEGER) AS own_measurement_count,
                 ANY_VALUE(step_markers) AS markers,
                 ANY_VALUE(step_type) AS step_type,
+                ANY_VALUE(step_section) AS step_section,
                 ANY_VALUE(step_target) AS step_target,
                 ANY_VALUE(step_message) AS message
             FROM {source}
@@ -1802,7 +1804,7 @@ def _bulk_insert_steps(
             {_DURATION_S_EXPR},
             g.own_measurement_count + COALESCE(vc.vector_measurement_count, 0)
                 AS measurement_count,
-            g.markers, g.step_type, g.step_target, g.message
+            g.markers, g.step_type, g.step_section, g.step_target, g.message
         FROM grain g
         LEFT JOIN vector_counts vc
             ON vc.run_id = g.run_id AND vc.step_path = g.step_path
@@ -1820,6 +1822,7 @@ def _bulk_insert_steps(
             measurement_count = excluded.measurement_count,
             markers = excluded.markers,
             step_type = excluded.step_type,
+            step_section = excluded.step_section,
             step_target = excluded.step_target,
             message = excluded.message
     """)
@@ -2772,7 +2775,7 @@ def _create_views(conn: duckdb.DuckDBPyConnection) -> None:
             r.project_name, r.operator_id, r.operator_name,
             r.git_commit, r.git_branch, r.git_remote,
             r.python_version, r.testerkit_version, r.env_fingerprint,
-            st.step_name, m.step_index, m.step_path, m.step_retry,
+            st.step_name, m.step_index, m.step_path, m.step_retry, st.step_section,
             CAST(st.outcome AS VARCHAR) AS step_outcome,
             st.started_at AS step_started_at, st.ended_at AS step_ended_at,
             m.vector_index, m.vector_outer_index, m.vector_retry,
@@ -2809,7 +2812,7 @@ def _create_views(conn: duckdb.DuckDBPyConnection) -> None:
             test_phase, sequence_id, profile_id, project_name, operator_id, operator_name,
             git_commit, git_branch, git_remote,
             python_version, testerkit_version, env_fingerprint,
-            step_name, step_index, step_path, step_retry,
+            step_name, step_index, step_path, step_retry, step_section,
             step_outcome, step_started_at, step_ended_at,
             vector_index, vector_outer_index, vector_retry, vector_outcome,
             CAST(NULL AS BIGINT) AS ordinal,
@@ -2949,7 +2952,7 @@ def _create_views(conn: duckdb.DuckDBPyConnection) -> None:
             r.session_id, r.site_index, r.site_name,
             sm.step_name, sm.outcome, sm.message, sm.started_at, sm.ended_at,
             sm.duration_s, sm.measurement_count, sm.markers,
-            sm.step_type, sm.step_target,
+            sm.step_type, sm.step_section, sm.step_target,
             r.uut_serial_number, r.station_definition,
             {_EMPTY_MAP} AS inputs_map, {_EMPTY_MAP} AS outputs_map
         FROM steps_materialized sm
@@ -2963,7 +2966,7 @@ def _create_views(conn: duckdb.DuckDBPyConnection) -> None:
             step_name,
             TRY_CAST(outcome AS outcome_kind) AS outcome, message,
             started_at, ended_at, duration_s, measurement_count,
-            markers, step_type, step_target,
+            markers, step_type, step_section, step_target,
             uut_serial_number, station_definition, inputs_map, outputs_map
         FROM overlay.inflight_steps i
         WHERE vector_index IS NULL
@@ -2978,7 +2981,8 @@ def _create_views(conn: duckdb.DuckDBPyConnection) -> None:
             r.session_id, r.site_index, r.site_name,
             s.step_name, vm.outcome, vm.message, vm.started_at, vm.ended_at,
             vm.duration_s, vm.measurement_count, CAST(NULL AS VARCHAR) AS markers,
-            CAST(NULL AS VARCHAR) AS step_type, CAST(NULL AS VARCHAR) AS step_target,
+            CAST(NULL AS VARCHAR) AS step_type, s.step_section,
+            CAST(NULL AS VARCHAR) AS step_target,
             r.uut_serial_number, r.station_definition,
             {_EMPTY_MAP} AS inputs_map, {_EMPTY_MAP} AS outputs_map
         FROM vectors_materialized vm
@@ -2996,7 +3000,7 @@ def _create_views(conn: duckdb.DuckDBPyConnection) -> None:
             step_name,
             TRY_CAST(outcome AS outcome_kind) AS outcome, message,
             started_at, ended_at, duration_s, measurement_count,
-            markers, step_type, step_target,
+            markers, step_type, step_section, step_target,
             uut_serial_number, station_definition, inputs_map, outputs_map
         FROM overlay.inflight_steps i
         WHERE vector_index IS NOT NULL

@@ -92,6 +92,8 @@ class StepView(BaseModel):
     step_name: str
     step_index: int
     step_path: str = ""
+    # "setup", "steps" or "cleanup" for a sequence run; None for plain pytest and older runs.
+    step_section: str | None = None
     started_at: datetime | None = None
     ended_at: datetime | None = None
     outcome: str | None = None
@@ -255,6 +257,7 @@ def build_run_view(
                 step_name=step.step_name or "",
                 step_index=step_idx,
                 step_path=step.step_path or "",
+                step_section=step.step_section,
                 started_at=step.started_at,
                 ended_at=step.ended_at,
                 outcome=step.outcome,
