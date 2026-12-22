@@ -29,6 +29,7 @@ from typing import Any, Protocol
 from testerkit.config_errors import ConfigError, ConfigWarning, ConnectFailure
 from testerkit.data.models import Measurement, Outcome
 from testerkit.execution.phase_policy import active_project, requirement_in_force
+from testerkit.execution.step_timeout import StepTimeout
 from testerkit.instruments.lifecycle import IdentityMismatch
 from testerkit.models.bounds import describe_bound
 from testerkit.models.names_and_units import project_names_and_units, resolve_unit
@@ -141,12 +142,15 @@ def exception_message(exc: BaseException) -> str | None:
 
     A failure judged by limits keeps none (its measurements explain it). An assertion's
     or a cancelled prompt's own text is kept as written, as is an instrument identity mismatch
-    or a failed instrument connect (the run message is the same text); any other exception reads
+    or a failed instrument connect (the run message is the same text), as is a step's time-out
+    text; any other exception reads
     ``ExcType: message`` (never the traceback).
     """
     if isinstance(exc, LimitFailure):
         return None
-    if isinstance(exc, (AssertionError, PromptCancelledError, IdentityMismatch, ConnectFailure)):
+    if isinstance(
+        exc, (AssertionError, PromptCancelledError, IdentityMismatch, ConnectFailure, StepTimeout)
+    ):
         return str(exc) or None
     text = str(exc)
     name = type(exc).__name__

@@ -580,7 +580,7 @@ class TestOnFailOfACall:
         )
         write(pytester, self._caller("stop"), callee)
         _, run, rows, _ = run_all(pytester, "--sequence", "buck", want=3)
-        assert run.message == "run stopped after `temp_points` errored (on_fail: stop)"
+        assert run.message == "run stopped after `temp_points` errored (on_error: stop)"
         assert outcomes(rows)["after"] is None
 
     def test_a_call_that_failed_stops_the_run_naming_failed(

@@ -262,6 +262,8 @@ One ``steps:`` entry of a profile: overrides for the step at one path.
 | `auto_answers` | `dict[str, Any]` | `{}` |
 | `marks` | `list[dict[str, Any]]` | `[]` |
 | `on_fail` | `Literal['continue', 'stop'] \| None` | `None` |
+| `on_error` | `Literal['continue', 'stop'] \| None` | `None` |
+| `timeout_seconds` | `float \| None` | `None` |
 | `skip` | `bool \| str \| None` | `None` |
 | `prompt` | `PromptConfig \| None` | `None` |
 | `auto_answer` | `Any` | `None` |
@@ -283,6 +285,8 @@ A profile: one flat file that picks a run's phase, fixture and sequence and over
 | `mock_instruments` | `bool \| None` | `None` |
 | `auto_confirm` | `bool \| None` | `None` |
 | `on_fail` | `Literal['continue', 'stop'] \| None` | `None` |
+| `on_error` | `Literal['continue', 'stop'] \| None` | `None` |
+| `timeout_seconds` | `float \| None` | `None` |
 
 #### `ProfileEntry`
 
@@ -1346,6 +1350,8 @@ A sequence given in the launch: the ``sequences/<id>.yaml`` schema, with no id (
 | `marks` | `list[dict[str, Any]]` | `[]` |
 | `auto_answers` | `dict[str, Any]` | `{}` |
 | `on_fail` | `Literal['continue', 'stop'] \| None` | `None` |
+| `on_error` | `Literal['continue', 'stop'] \| None` | `None` |
+| `timeout_seconds` | `float \| None` | `None` |
 | `setup` | `list[SequenceStep \| ActionStep \| CallStep \| PromptStep]` | `[]` |
 | `steps` | `list[SequenceStep \| ActionStep \| CallStep \| PromptStep]` | `[]` |
 | `cleanup` | `list[SequenceStep \| ActionStep \| CallStep \| PromptStep]` | `[]` |
@@ -1571,6 +1577,8 @@ Request body for saving an entity via the unified save endpoint.
 | `marks` | `list[dict[str, Any]]` | `[]` |
 | `auto_answers` | `dict[str, Any]` | `{}` |
 | `on_fail` | `Literal['continue', 'stop'] \| None` | `None` |
+| `on_error` | `Literal['continue', 'stop'] \| None` | `None` |
+| `timeout_seconds` | `float \| None` | `None` |
 | `setup` | `list[SequenceStep \| ActionStep \| CallStep \| PromptStep]` | `[]` |
 | `steps` | `list[SequenceStep \| ActionStep \| CallStep \| PromptStep]` | `[]` |
 | `cleanup` | `list[SequenceStep \| ActionStep \| CallStep \| PromptStep]` | `[]` |
@@ -1699,7 +1707,7 @@ One limit of a step and the layer it comes from.
 
 #### `SettingView`
 
-One resolved setting of a step (params, sweeps, retry, marks, on_fail) and its layer.
+One resolved setting of a step (params, sweeps, retry, marks, the stop and timeout settings) and its layer.
 
 | Field | Type | Default |
 |---|---|---|

@@ -54,6 +54,7 @@ from testerkit.execution.run_scope import mark_judged
 from testerkit.execution.sequence import _resolve as resolve_refs
 from testerkit.execution.sidecar import resolve_limit
 from testerkit.execution.sites import site_label
+from testerkit.execution.step_timeout import paused_step_timeout
 from testerkit.models.bounds import COMPARATOR_CHECKS
 from testerkit.models.names_and_units import get_project_root
 from testerkit.models.test_config import ParamRef, PromptConfig, is_param_ref
@@ -277,6 +278,12 @@ def ask(config: PromptConfig, stand_in: Any = NO_STAND_IN, *, field: str | None 
         - ``text``: the operator's typed string.
         - ``number``: the operator's typed number, as a ``float``.
     """
+    # The step's clock waits while a person does (a step's ``timeout_seconds``).
+    with paused_step_timeout():
+        return _ask_and_remember(config, stand_in, field)
+
+
+def _ask_and_remember(config: PromptConfig, stand_in: Any, field: str | None) -> Any:
     root = _remembered_root(config, field)
     recent = (
         _recent_values(root, field)
