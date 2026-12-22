@@ -5877,7 +5877,8 @@ class _SequenceStepGate:
         # The calls whose result was already weighed (call, iteration of the groups around it).
         self._closed: set[tuple[_Group, tuple[int, ...]]] = set()
         # What pytest reported of the item in the protocol now, once its retries ran out: a
-        # failure, a failed fixture (setup or teardown), a skip.
+        # failure, a failed fixture (setup or teardown), and whether any phase was other than a
+        # clean pass (a skip, an expected failure or an unexpected pass).
         self._current_failure: str | None = None
         self._phase_error = False
         self._skipped = False
@@ -6009,12 +6010,18 @@ class _SequenceStepGate:
             if _in_call_row(nextitem, group, position, row):
                 continue
             self._closed.add((group, row))
-            # A call is a step: it failed or errored if its steps' final attempts did (cleanup
-            # steps included), and stops its caller if either key says ``stop``. What is recorded
-            # for the call does not change.
+            # A call is a step: it failed or errored by what its steps' final attempts recorded
+            # (cleanup steps included), and stops its caller if either key says ``stop``. A step
+            # recorded ERRORED that was not itself an error (an expected failure) counts under
+            # ``on_fail``. What is recorded for the call does not change.
             finals = final_attempts(self._steps_of(group.path, row))
-            failed = any(s.outcome == Outcome.FAILED or _also_failed(s) for s in finals)
             errored = any(id(s) in self._errored for s in finals)
+            failed = any(
+                s.outcome == Outcome.FAILED
+                or (s.outcome == Outcome.ERRORED and id(s) not in self._errored)
+                or _also_failed(s)
+                for s in finals
+            )
             # A call that sits in ``setup:`` and errored skips what follows, whatever its
             # ``on_error`` says (the setup rule), so it does not stop the run.
             levels = levels_of(item)
@@ -6033,7 +6040,7 @@ class _SequenceStepGate:
             self._current_failure = "failed" if report.when == "call" else "errored"
         if report.failed and report.when != "call":
             self._phase_error = True
-        if report.skipped:
+        if report.skipped or hasattr(report, "wasxfail"):
             self._skipped = True
 
     @pytest.hookimpl(hookwrapper=True)
@@ -6049,16 +6056,18 @@ class _SequenceStepGate:
         leaving = outcome.excinfo is not None
         run_scope = get_current_run_scope()
         step = _find_step_for_item(run_scope, item) if run_scope is not None else None
-        # What the step came to once its retries ran out: a verdict that missed, or no verdict.
-        # The recorded outcome says which (an empty reading errors the step and raises nothing);
-        # a step pytest reports as skipped, and not failed, stops nothing.
+        # pytest's report says whether the step failed; the recorded outcome says which key
+        # answers. One thing pytest reports as a pass stops too: a step with no verdict (an empty
+        # reading errors it and raises nothing). A missed limit the test caught does not.
         failure, self._current_failure = self._current_failure, None
-        if step is not None and (failure is not None or not self._skipped):
-            failure = _FAILURE_OF.get(step.outcome, failure)
+        reported = failure is not None
+        if step is not None:
+            if reported:
+                failure = _FAILURE_OF.get(step.outcome, failure)
+            elif not self._skipped and step.outcome == Outcome.ERRORED:
+                failure = "errored"
         # A step that failed and also errored (or the other way round) did both.
-        failed = failure is not None and (
-            failure == "failed" or (step is not None and _also_failed(step))
-        )
+        failed = failure == "failed" or (reported and step is not None and _also_failed(step))
         errored = failure is not None and (failure == "errored" or self._phase_error)
         if step is not None and errored:
             self._errored.add(id(step))

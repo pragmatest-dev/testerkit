@@ -66,6 +66,19 @@ TESTS = textwrap.dedent(
     def test_xpass_strict(context):
         pass
 
+    def test_caught_miss(context, verify):
+        try:
+            verify("v_rail", 9.9)
+        except AssertionError:
+            pass
+
+    @pytest.mark.xfail(reason="known")
+    def test_xfail_caught_miss(context, verify):
+        try:
+            verify("v_rail", 9.9)
+        except AssertionError:
+            pass
+
     def test_exit(context):
         pytest.exit("the test left")
 
@@ -525,22 +538,41 @@ class TestACallsCleanup:
 
 
 @pytest.mark.parametrize("test", ["test_xfail_mark", "test_xfail_call"])
-def test_an_expected_failure_in_a_call_does_not_stop_the_caller(
-    pytester: pytest.Pytester, test: str
+@pytest.mark.parametrize(("keys", "stops"), [(", on_fail: stop", True), ("", False)])
+def test_an_expected_failure_in_a_call_stops_the_caller_only_on_on_fail_stop(
+    pytester: pytest.Pytester, test: str, keys: str, stops: bool
 ) -> None:
+    """The call reacts to what its steps recorded, under ``on_fail`` as before ``on_error``."""
     write(
         pytester,
-        "  - {name: kid, sequence: child, on_fail: stop, on_error: stop}\n"
+        f"  - {{name: kid, sequence: child{keys}}}\n"
         "  - {name: after, test: tests/test_rail.py::test_ok}\n",
     )
     (pytester.path / "sequences" / "child.yaml").write_text(
         DEFAULTS + f'steps:\n  - {{name: x, test: "tests/test_rail.py::{test}"}}\n'
     )
     _, run_row, rows = run(pytester, want=3)
-    # The step keeps what it recorded; the caller does not stop for it.
     assert by_path(rows)["kid/x"] == "errored"
+    assert by_path(rows)["after"] == (None if stops else "passed")
+    assert ("(on_fail: stop)" in (run_row.message or "")) == stops
+
+
+@pytest.mark.parametrize(
+    "test", ["test_caught_miss", "test_xfail_caught_miss"], ids=["plain", "xfail"]
+)
+def test_a_missed_limit_the_test_caught_does_not_stop_the_run(
+    pytester: pytest.Pytester, test: str
+) -> None:
+    write(
+        pytester,
+        f"""
+  - {{name: a, test: "tests/test_rail.py::{test}", on_fail: stop}}
+  - {{name: b, test: "tests/test_rail.py::test_ok"}}
+""",
+    )
+    _, run_row, rows = run(pytester, want=2)
+    assert outcomes(rows) == {"a": "failed", "b": "passed"}
     assert "stopped" not in (run_row.message or "")
-    assert by_path(rows)["after"] == "passed"
 
 
 @pytest.mark.parametrize(
@@ -625,7 +657,7 @@ class TestACallThatFailedAndErrored:
         assert by_path(rows)["after"] == (None if stops else "passed")
         assert ("stopped" in (run_row.message or "")) == stops
 
-    def test_an_expected_failure_is_not_a_failure_of_the_call(
+    def test_an_expected_failure_does_not_count_under_on_error(
         self, pytester: pytest.Pytester
     ) -> None:
         child = (
@@ -634,7 +666,7 @@ class TestACallThatFailedAndErrored:
         )
         self._write(pytester, child, "on_fail: continue, on_error: stop")
         _, _, rows = run(pytester, want=3)
-        # Only the real failure counts, so ``on_error: stop`` has nothing to stop for.
+        # Nothing here errored, so ``on_error: stop`` has nothing to stop for.
         assert by_path(rows)["after"] == "passed"
 
     def test_a_failure_a_retry_cured_is_not_one(self, pytester: pytest.Pytester) -> None:

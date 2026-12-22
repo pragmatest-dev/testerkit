@@ -1384,10 +1384,12 @@ def test_ctrl_c_pressed_in_bursts_between_steps_skips_no_cleanup(bench: Bench) -
 
 
 def test_two_sites_ctrl_c_many_times_clean_up_both(bench: Bench) -> None:
+    # Each site's first step runs out of its own time, in the same run.
+    slow = step("t", what="wait", timeout_seconds=1, on_error="continue")
     bench.start(
         sites=2,
         new_group=True,
-        main=seq(step("a", what="wait") + step("b"), cleanup=SLOW_OFF),
+        main=seq(slow + step("a", what="wait") + step("b"), cleanup=SLOW_OFF),
         process=True,
     )
     bench.reached("a", 0)
@@ -1403,6 +1405,7 @@ def test_two_sites_ctrl_c_many_times_clean_up_both(bench: Bench) -> None:
         outcome, rows = records[site]
         log = bench.log(site)
         assert outcome == "terminated", (site, outcome, log)
+        assert ("t", "errored") in rows, (site, rows)
         assert "run off1" in log and "run off2" in log, (site, " | ".join(log), rows)
 
 

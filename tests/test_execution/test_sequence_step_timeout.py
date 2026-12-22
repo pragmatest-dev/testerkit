@@ -94,6 +94,12 @@ TESTS = textwrap.dedent(
             time.sleep(0.2)
             open("off_reached", "w").write("x")
 
+    def test_hangs_the_first_time(context, verify):
+        if not os.path.exists("tried"):
+            open("tried", "w").write("x")
+            time.sleep(60)
+        verify("v_rail", 3.3)
+
     def test_stop_then_hangs(context):
         os.kill(os.getpid(), signal.SIGINT)
         time.sleep(4)
@@ -428,6 +434,44 @@ cleanup:
     assert "ran past its limit" in (
         [r for r in rows if r.step_path == "power_off"][0].message or ""
     )
+
+
+def test_a_setup_step_that_runs_out_of_time_skips_the_steps_and_cleans_up(
+    pytester: pytest.Pytester,
+) -> None:
+    write_project(
+        pytester,
+        f"""{DEFAULTS}
+setup:
+  - {{name: s, test: "tests/test_rail.py::test_hangs", timeout_seconds: 0.3}}
+steps:
+  - {{name: a, test: "tests/test_rail.py::test_ok"}}
+cleanup:
+  - {{name: power_off, test: "tests/test_rail.py::test_ok"}}
+""",
+        test_src=TESTS,
+    )
+    (pytester.path / "conftest.py").write_text(CONFTEST)
+    _, _, rows = run(pytester, want=3)
+    assert outcomes(rows) == {"s": "errored", "a": "skipped", "power_off": "passed"}
+    assert "ran past its limit" in next(r.message or "" for r in rows if r.step_name == "s")
+
+
+def test_a_step_that_ran_out_of_time_is_retried(pytester: pytest.Pytester) -> None:
+    write(
+        pytester,
+        """
+  - name: a
+    test: tests/test_rail.py::test_hangs_the_first_time
+    timeout_seconds: 0.5
+    retry: {max_retries: 1}
+  - {name: b, test: "tests/test_rail.py::test_ok"}
+""",
+    )
+    _, _, rows = run(pytester, want=3)
+    attempts = sorted((r.step_retry, r.outcome) for r in rows if r.step_name == "a")
+    assert attempts == [(0, "errored"), (1, "passed")]
+    assert outcomes(rows)["b"] == "passed"
 
 
 @pytest.mark.parametrize(
