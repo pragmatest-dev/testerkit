@@ -31,13 +31,17 @@ from testerkit.execution.sequence import (
     SkipChoice,
     check_calls,
     check_interface_value,
+    fixed_names,
     load_called,
+    params_beside,
     step_requires,
+    swept_names,
     type_word,
     unmet_requirement,
+    without_names,
 )
 from testerkit.models.project import ProfileConfig, ProfileStep
-from testerkit.models.sequence import CallStep, PromptStep, SequenceConfig, Step
+from testerkit.models.sequence import CallStep, PromptStep, SequenceConfig, SequenceStep, Step
 from testerkit.models.test_config import MeasurementLimitConfig, TestEntry
 from testerkit.store import find_sequence_file, load_sequence, load_strict, scan_sequences
 
@@ -51,6 +55,7 @@ __all__ = [
     "discovered_entry",
     "discovered_keys",
     "discovered_removals",
+    "discovered_replaced",
     "discovered_skip",
     "override_step",
     "skip_choices",
@@ -329,6 +334,10 @@ def override_step(step: Step, entry: ProfileStep, profile: str = "", key: str = 
     ``limits``, ``params``, ``prompts`` and ``auto_answers`` merge by key (an entry of the
     same name replaces the step's whole; a ``null`` stays, so the removal reaches the
     layers beneath); every other field replaces whole.
+
+    A fixed value against a sweep of the same name (Y218 (193)): the entry's value takes its
+    name out of the step's sweeps, the entry's sweep replaces the step's value, and within
+    the step or the entry the sweep wins.
     """
     update: dict[str, Any] = {}
     for field in entry.model_fields_set:
@@ -341,8 +350,20 @@ def override_step(step: Step, entry: ProfileStep, profile: str = "", key: str = 
         update[field] = value
     if not update:
         return step
+    replaced: set[str] = set()
+    if entry.model_fields_set & {"params", "sweeps"}:
+        entry_params = params_beside(entry.params, entry.sweeps)
+        own_params = params_beside(getattr(step, "params", {}), getattr(step, "sweeps", []))
+        params = {**params_beside(own_params, entry.sweeps), **entry_params}
+        if params or "params" in update:
+            update["params"] = params
+        if "sweeps" not in entry.model_fields_set:
+            fixed = fixed_names(entry_params)
+            replaced = fixed & swept_names(getattr(step, "sweeps", []))
+            if replaced:
+                update["sweeps"] = without_names(step.sweeps, replaced)
     try:
-        return type(step).model_validate({**step.model_dump(exclude_unset=True), **update})
+        made = type(step).model_validate({**step.model_dump(exclude_unset=True), **update})
     except ValidationError as exc:
         first = exc.errors()[0]
         where = ".".join(str(part) for part in first["loc"])
@@ -353,6 +374,9 @@ def override_step(step: Step, entry: ProfileStep, profile: str = "", key: str = 
             "fix the entry so the step it makes could have been written in the sequence file",
             field=f"steps.{key or step.name}.{where}" if where else None,
         ) from exc
+    if replaced and isinstance(made, SequenceStep):
+        made._replaced = replaced
+    return made
 
 
 def apply_profile_steps(
@@ -502,6 +526,21 @@ def _discovered_fields(
                 value = {**fields.get(field, {}), **value}
             fields[field] = value
     return fields
+
+
+# The fields a layer replaces whole (Y79): an entry that states one replaces what the test's
+# code gives for it, ``[]`` included (Y218 (194)).
+_REPLACED_WHOLE = ("sweeps", "mocks", "retry", "characteristics", "connections")
+
+
+def discovered_replaced(
+    profile: ProfileConfig | None, cls_name: str | None, func_name: str, node_id: str
+) -> list[str]:
+    """The fields of one discovered test's code that the profile's entries replace."""
+    if profile is None:
+        return []
+    fields = _discovered_fields(profile, cls_name, func_name, node_id)
+    return [name for name in _REPLACED_WHOLE if name in fields]
 
 
 def discovered_skip(

@@ -23,6 +23,16 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- **Breaking:** a fixed value now beats a weaker sweep of the same name, and only that name stops
+  sweeping. A value in a profile's `steps:` entry replaces a sweep in the sequence step or the code,
+  and a value in a sequence step replaces a sweep in the code, `@pytest.mark.parametrize`
+  included: `{vin: [5, 9, 12], load: [1, 2, 5]}` with `load: 2` runs 5/2, 9/2 and 12/2. Before,
+  the weaker sweep won, and a `@parametrize` naming the value was dropped whole. A sweep in a
+  stronger place still replaces a weaker value; where one place gives both, the sweep wins.
+- **Breaking:** in a plain pytest run a profile's `steps.<test>` entry combines with the code as in
+  a sequence run: its `mocks` and `sweeps` replace the code's, and `[]` clears them. Before, mocks
+  merged by target and sweeps multiplied. A profile that adds one mock to those in code must now
+  list them all.
 - A failing `verify` inside a `for v in vectors:` loop follows the step's `on_fail`, as vectors
   run as separate tests already do. With `continue` (the default, and the rule in a plain pytest
   run) the failure is recorded, the loop goes on to the next vector, and the test fails when its

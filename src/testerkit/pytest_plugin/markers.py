@@ -102,6 +102,28 @@ def apply_entry_markers(item: pytest.Item, entry: TestEntry) -> None:
             item.add_marker(marker(payload), append=False)
 
 
+# The markers a profile's ``steps:`` entry gives a plain test, by name, for each field it
+# replaces: the test's own, its class's and its module's markers of that name no longer apply.
+REPLACED_MARKS: pytest.StashKey[dict[str, list[pytest.Mark]]] = pytest.StashKey()
+
+
+def replace_code_markers(item: pytest.Item, entry: TestEntry, fields: list[str]) -> None:
+    """Apply *entry* to *item*, its *fields* replacing what the code gives for them."""
+    names = [f"testerkit_{field}" for field in fields]
+    item.own_markers[:] = [m for m in item.own_markers if m.name not in names]
+    apply_entry_markers(item, entry)
+    if names:
+        item.stash[REPLACED_MARKS] = {
+            name: [m for m in item.own_markers if m.name == name] for name in names
+        }
+
+
+def field_markers(node: Any, name: str) -> list[pytest.Mark]:
+    """The ``testerkit_<field>`` markers that apply to *node*, closest first."""
+    replaced = node.stash.get(REPLACED_MARKS, {})
+    return replaced[name] if name in replaced else list(node.iter_markers(name))
+
+
 def mock_entries(marker: Any) -> list[MockEntry]:
     """The typed entries a ``testerkit_mocks`` marker carries.
 

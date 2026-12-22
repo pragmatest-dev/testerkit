@@ -57,6 +57,7 @@ from testerkit.prompts import (
     ask,
     auto_confirm_active,
 )
+from testerkit.pytest_plugin.markers import field_markers
 from testerkit.store import (
     check_fixture_fit,
     find_definition_file,
@@ -772,7 +773,7 @@ def item_needs_fixture(item: pytest.Item) -> bool:
     """
     if {"pins", "fixture_manager"} & set(getattr(item, "fixturenames", ())):
         return True
-    for mark in item.iter_markers("testerkit_connections"):
+    for mark in field_markers(item, "testerkit_connections"):
         if mark.args or any(value == "all" for value in mark.kwargs.values()):
             return True
     return False

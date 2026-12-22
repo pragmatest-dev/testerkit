@@ -17,6 +17,7 @@ from pydantic import (
     ConfigDict,
     Discriminator,
     Field,
+    PrivateAttr,
     Tag,
     ValidationError,
     ValidatorFunctionWrapHandler,
@@ -226,6 +227,9 @@ class _StepFields(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     # ``name: null`` removes an entry inherited from the sequence or the test's code (Y79).
+    # The names a profile's fixed value took out of this step's sweeps.
+    _replaced: set[str] = PrivateAttr(default_factory=set)
+
     limits: dict[str, SequenceLimit | None] = Field(default_factory=dict)
     params: dict[str, Any] = Field(default_factory=dict)
     sweeps: list[SequenceSweepEntry] = Field(default_factory=list)

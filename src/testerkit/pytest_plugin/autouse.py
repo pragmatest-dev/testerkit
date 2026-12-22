@@ -49,7 +49,9 @@ from testerkit.pytest_plugin.helpers import (
     state_node,
 )
 from testerkit.pytest_plugin.markers import (
+    REPLACED_MARKS,
     extract_characteristic_marker_ids,
+    field_markers,
     mock_entries,
 )
 from testerkit.pytest_plugin.reservation import RESERVATION_FAILURE, requests_unguarded
@@ -68,7 +70,7 @@ def _extract_characteristic_marker_ids(node: pytest.Item) -> list[str]:
     (``[]`` when the marker is absent). Delegates to the runner-neutral
     helper for shape validation.
     """
-    marker = next(iter(node.iter_markers("testerkit_characteristics")), None)
+    marker = next(iter(field_markers(node, "testerkit_characteristics")), None)
     if marker is None:
         return []
     if marker.kwargs:
@@ -307,7 +309,7 @@ def _testerkit_resolve_connections(
     from testerkit.execution._state import get_active_test_characteristics
 
     test_chars = get_active_test_characteristics()
-    conn_marker = next(iter(request.node.iter_markers("testerkit_connections")), None)
+    conn_marker = next(iter(field_markers(request.node, "testerkit_connections")), None)
     if not test_chars and conn_marker is None:
         yield
         return
@@ -370,16 +372,21 @@ def _testerkit_apply_mocks(request: pytest.FixtureRequest) -> Iterator[None]:
     # overwrite earlier ones (by target) in ``by_target`` below. Within
     # a node, ``own_markers`` preserves insertion order.
     by_target: dict[str, MockEntry] = {}
-    for node in request.node.listchain():
-        for marker in node.own_markers:
-            if marker.name != "testerkit_mocks":
-                continue
-            try:
-                entries = mock_entries(marker)
-            except ValueError as exc:
-                raise pytest.UsageError(str(exc)) from exc
-            for entry in entries:
-                by_target[entry.target] = entry
+    replaced = request.node.stash.get(REPLACED_MARKS, {}).get("testerkit_mocks")
+    markers = (
+        replaced
+        if replaced is not None
+        else [m for node in request.node.listchain() for m in node.own_markers]
+    )
+    for marker in markers:
+        if marker.name != "testerkit_mocks":
+            continue
+        try:
+            entries = mock_entries(marker)
+        except ValueError as exc:
+            raise pytest.UsageError(str(exc)) from exc
+        for entry in entries:
+            by_target[entry.target] = entry
 
     if not by_target:
         yield
