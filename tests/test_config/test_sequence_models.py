@@ -427,7 +427,7 @@ class TestStepKinds:
     def test_none_or_two_keys_error_naming_the_step(self, step):
         msg = _fail(SequenceConfig, {"id": "s", "steps": [step]})
         assert "step 'x'" in msg
-        assert "`test:`, `sequence:` and `prompt:`" in msg
+        assert "`test:`" in msg and "`sequence:`" in msg and "`prompt:`" in msg
 
     def test_prompt_step_accepts_exactly_its_keys(self):
         _seq(

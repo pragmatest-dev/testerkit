@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import time
 from collections.abc import Generator
@@ -351,3 +352,20 @@ class TestLatestRowsWindow:
         store, seen = self._store({1, 2}, newest=2)
         assert len(store._latest_rows("event_number", [], 100)) == 2
         assert "event_number >" not in seen[-1]
+
+
+def test_a_flush_the_daemon_never_confirms_is_logged(monkeypatch, caplog) -> None:
+    """A process that attaches to a session relies on ``flush``: the session's owner seals it
+    afterwards, so a drain that failed must not pass silently."""
+    store = EventStore()
+    try:
+
+        def fails() -> None:
+            raise OSError("daemon gone")
+
+        monkeypatch.setattr(store._put_stream, "drain", fails)
+        with caplog.at_level(logging.WARNING, logger="testerkit.data.event_store"):
+            store.flush()
+        assert "did not acknowledge 0 event(s) (daemon gone)" in caplog.text
+    finally:
+        store.close()

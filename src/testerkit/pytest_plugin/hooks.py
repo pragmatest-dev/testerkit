@@ -18,13 +18,14 @@ import importlib.util
 import inspect
 import os
 import shlex
+import signal
 import sys
 import textwrap
 import threading
 import warnings
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from contextlib import AbstractContextManager, contextmanager, suppress
+from contextlib import AbstractContextManager, contextmanager, nullcontext, suppress
 from contextvars import Token
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
@@ -66,6 +67,7 @@ from testerkit.execution._state import (
     set_active_profile,
     set_collected_items,
     set_current_code_identity,
+    set_current_run_scope,
     set_current_site_index,
     set_current_site_name,
     set_current_step_aliases,
@@ -130,6 +132,7 @@ from testerkit.execution.profiles import (
 from testerkit.execution.sequence import (
     NameLevel,
     SkipChoice,
+    action_judges_text,
     called_sequence,
     check_auto_answer_names,
     check_calls,
@@ -167,7 +170,7 @@ from testerkit.models.names_and_units import (
     reset_project_root,
     set_project_root,
 )
-from testerkit.models.sequence import CallStep, PromptStep, SequenceStep
+from testerkit.models.sequence import ActionStep, CallStep, CodeStep, PromptStep
 from testerkit.models.test_config import (
     RetryConfig,
     SweepEntry,
@@ -194,7 +197,7 @@ from testerkit.prompts.core import (
     set_agent_answers_allowed,
     set_terminal_scope,
 )
-from testerkit.pytest_plugin import nesting, run_records
+from testerkit.pytest_plugin import nesting, run_records, xdist_workers
 from testerkit.pytest_plugin.helpers import (
     FIXTURE_DRIVER_KEY,
     PROJECT_FILE_KEY,
@@ -256,6 +259,7 @@ from testerkit.pytest_plugin.markers import (
 from testerkit.pytest_plugin.pytest_internals import (
     fixture_is_defined,
     merge_suspended_finalizers,
+    restore_suspended_finalizers,
     wider_requesters,
 )
 from testerkit.pytest_plugin.reservation import (
@@ -270,7 +274,24 @@ from testerkit.pytest_plugin.reservation import (
 )
 from testerkit.pytest_plugin.retry import retry_config_to_flaky_kwargs
 from testerkit.pytest_plugin.run_instruments import RunRoles, connect_before_step_one
+from testerkit.pytest_plugin.sequence_cleanup import (
+    CLEANUP_PLUGIN,
+    SequenceCleanup,
+    StopRequested,
+    request_stop,
+)
+from testerkit.pytest_plugin.sequence_levels import (
+    STEP_LEVELS,
+    StepLevel,
+    levels_of,
+    with_support,
+)
 from testerkit.pytest_plugin.step_code import code_layers, entries_from_marks, marks_of
+from testerkit.pytest_plugin.stop_signals import (
+    STOP_SIGNALS_KEY,
+    STOP_SIGNALS_PLUGIN,
+    StopSignals,
+)
 from testerkit.pytest_plugin.sweeps import (
     parametrize_argnames,
     parametrize_call_rows,
@@ -313,7 +334,35 @@ def mark_step_judgment_intent(step_id: str) -> None:
     _STEP_JUDGMENT_INTENT.add(step_id)
 
 
-def _install_termination_handler() -> None:
+def _abort_session(session: pytest.Session) -> None:
+    """Ctrl-\\: record the run ``ABORTED`` and close the session (RunEnded, SessionEnded)."""
+    run = session.stash.get(_RUN_SCOPE_KEY, None)
+    if run is not None:
+        run.record_external_outcome(Outcome.ABORTED)
+        run.record_run_message("the run was ended and its cleanup skipped (SIGQUIT)")
+        run.finalize()
+    scope = session.stash.get(SESSION_SCOPE_KEY, None)
+    if scope is not None:
+        scope.emit_ended()
+        scope.close_for_exit()
+
+
+def _disconnect_targets(session: pytest.Session) -> dict[str, Callable[[], None]]:
+    """What Ctrl-\\ disconnects, one entry per instrument: the run's pool roles, the unit's
+    driver and the fixture's driver."""
+    config = session.config
+    targets: dict[str, Callable[[], None]] = {}
+    pool = config.stash.get(RUN_POOL_KEY, None)
+    if pool is not None:
+        pool.refuse_connections()
+        for role in list(pool.active):
+            targets[f"instrument {role}"] = functools.partial(pool.disconnect, role)
+    for key, name in ((UNIT_DRIVER_KEY, "unit"), (FIXTURE_DRIVER_KEY, "fixture")):
+        targets[name] = functools.partial(_disconnect_driver, config, key)
+    return targets
+
+
+def _install_termination_handler(session: pytest.Session | None = None) -> None:
     """Convert SIGTERM into KeyboardInterrupt so pytest's existing
     keyboard-interrupt path runs full fixture teardown.
 
@@ -323,8 +372,8 @@ def _install_termination_handler() -> None:
        Python eval-loop tick.
     2. Pytest's runner catches it and fires our
        :func:`pytest_keyboard_interrupt` hook → step + run stamped
-       ``TERMINATED`` (cleanup-ran semantic).
-    3. Fixture teardowns run (instruments → safe state, channel /
+       ``TERMINATED`` (cleanup-attempted semantic).
+    3. Fixture teardowns run (instruments disconnect, channel /
        event store close, parquet finalize).
     4. Process exits cleanly.
 
@@ -343,7 +392,18 @@ def _install_termination_handler() -> None:
     We install only when no user handler is already registered, so
     operator scripts that wrap pytest don't get stomped on.
     """
-    import signal
+    if session is not None and threading.current_thread() is threading.main_thread():
+        from testerkit.execution.site_runner import is_worker_mode  # cycle at module level
+
+        signals = session.stash[STOP_SIGNALS_KEY] = StopSignals(
+            session,
+            end_run=functools.partial(_abort_session, session),
+            targets=functools.partial(_disconnect_targets, session),
+            grace=session.config.stash[PROJECT_KEY].multi_site.child_grace_seconds,
+            worker=is_worker_mode(),
+        )
+        signals.install()
+        return
 
     existing = signal.getsignal(signal.SIGTERM)
     # SIG_DFL is "default action" (terminate); SIG_IGN is ignore.
@@ -815,6 +875,9 @@ _RUN_SCOPE_KEY: pytest.StashKey = pytest.StashKey()
 # in-process pytester session must release its own acquire, not the
 # outer session's).
 _RUNS_DIR_KEY: pytest.StashKey = pytest.StashKey()
+# Set in a launched run's own process (never an xdist worker): the pytest session, for the
+# xdist hooks, which are handed only the config.
+_CONTROLLER_KEY: pytest.StashKey[pytest.Session] = pytest.StashKey()
 
 
 def _open_session_for_pytest(session) -> None:
@@ -834,6 +897,7 @@ def _open_session_for_pytest(session) -> None:
     from testerkit.execution.session_scope import build_session_started, open_session
     from testerkit.pytest_plugin.helpers import (
         is_multi_site_worker,
+        is_xdist_worker_of_launched_session,
         resolve_station_id,
         stream_site,
     )
@@ -864,7 +928,9 @@ def _open_session_for_pytest(session) -> None:
         session_id=session_id,
         data_dir=data_dir,
         reuse_existing=True,
-        emit_lifecycle=not is_multi_site_worker(),
+        # A site, or an xdist worker of a launched run, attaches to the session its
+        # orchestrator or controller opened and ends; it neither starts nor ends it.
+        emit_lifecycle=not (is_multi_site_worker() or is_xdist_worker_of_launched_session(config)),
     )
     channel_store = ChannelStore(
         data_dir,
@@ -899,7 +965,8 @@ def _open_session_for_pytest(session) -> None:
 
 def pytest_sessionstart(session):
     """Open the producer session + wire prompt routing + validate UUT serial."""
-    _install_termination_handler()
+    _install_termination_handler(session)
+    xdist_workers.write_down_worker(session.config)  # after the handlers: it may be signalled
     clear_answers()
 
     config = session.config
@@ -915,6 +982,8 @@ def pytest_sessionstart(session):
     if not config.getoption("--collect-only", default=False):
         try:
             _open_session_for_pytest(session)
+            if os.environ.get("_TESTERKIT_SESSION_ID") and not hasattr(config, "workerinput"):
+                config.stash[_CONTROLLER_KEY] = session  # its xdist workers, if any, attach
         except BaseException:
             # pytest never calls sessionfinish when sessionstart raises.
             _disconnect_unit(config)
@@ -924,6 +993,29 @@ def pytest_sessionstart(session):
     except BaseException:
         _close_session_after_failed_start(session)
         raise
+
+
+@pytest.hookimpl(optionalhook=True)
+def pytest_configure_node(node) -> None:
+    """The xdist controller of a launched run, before each worker starts: it ends the launched
+    session, so on Ctrl-\\ it ends its workers first (``xdist_workers``)."""
+    session = node.config.stash.get(_CONTROLLER_KEY, None)
+    if session is None or not xdist_workers.hand_directory(node.config, node.workerinput):
+        return
+    signals = session.stash.get(STOP_SIGNALS_KEY, None)
+    if signals is not None:
+        grace = node.config.stash[PROJECT_KEY].multi_site.child_grace_seconds
+        signals.end_children = functools.partial(xdist_workers.end_workers, node.config, grace)
+
+
+@pytest.hookimpl(optionalhook=True)
+def pytest_testnodedown(node, error) -> None:  # noqa: ARG001
+    """During Ctrl-\\ a worker that has ended is not replaced: the controller's main thread
+    waits here while the run ends, which ends the process."""
+    session = node.config.stash.get(_CONTROLLER_KEY, None)
+    signals = session.stash.get(STOP_SIGNALS_KEY, None) if session is not None else None
+    if signals is not None and signals.quit_pressed:
+        threading.Event().wait()
 
 
 def _close_session_after_failed_start(session) -> None:
@@ -1037,6 +1129,7 @@ def _connect_unit(config: pytest.Config) -> ReportedIdentity:
     if driver is None:
         return ReportedIdentity()
     config.stash[UNIT_DRIVER_KEY] = driver
+    _hold_if_ending(config, UNIT_DRIVER_KEY)
     reported = read_reported_identity(driver)
     check_reported_part(
         reported,
@@ -1052,15 +1145,29 @@ def _connect_unit(config: pytest.Config) -> ReportedIdentity:
 
 
 def _disconnect_unit(config: pytest.Config) -> None:
-    """Disconnect the unit's driver, once."""
-    driver = config.stash.get(UNIT_DRIVER_KEY, None)
+    """Disconnect the unit's driver and, if the pool has not taken it over, the fixture's."""
+    _disconnect_driver(config, UNIT_DRIVER_KEY)
+    _disconnect_driver(config, FIXTURE_DRIVER_KEY)
+
+
+def _disconnect_driver(config: pytest.Config, key: pytest.StashKey[Any]) -> None:
+    """Disconnect the driver held under *key*, once."""
+    driver = config.stash.get(key, None)
     if driver is not None:
-        del config.stash[UNIT_DRIVER_KEY]
+        try:
+            del config.stash[key]
+        except KeyError:  # another thread (Ctrl-\\) took it first
+            return
         disconnect_unit_driver(driver)
-    fixture_driver = config.stash.get(FIXTURE_DRIVER_KEY, None)
-    if fixture_driver is not None:  # the pool has not taken it over
-        del config.stash[FIXTURE_DRIVER_KEY]
-        disconnect_unit_driver(fixture_driver)
+
+
+def _hold_if_ending(config: pytest.Config, key: pytest.StashKey[Any]) -> None:
+    """A driver connected while Ctrl-\\ ends the run is disconnected at once and the main thread
+    waits for the process to end, so nothing connects after the end began."""
+    signals = config.pluginmanager.get_plugin(STOP_SIGNALS_PLUGIN)
+    if signals is not None and signals.skipping:
+        _disconnect_driver(config, key)
+        threading.Event().wait()
 
 
 def _resolve_fixture_serial(config: pytest.Config, required: RequirementInForce | None) -> None:
@@ -1082,6 +1189,7 @@ def _resolve_fixture_serial(config: pytest.Config, required: RequirementInForce 
         driver = connect_fixture_driver(fixture, mocked=mocks_active(config))
         if driver is not None:
             config.stash[FIXTURE_DRIVER_KEY] = driver
+            _hold_if_ending(config, FIXTURE_DRIVER_KEY)
             reported = read_fixture_reported_serial(fixture, driver)
     serial = resolve_fixture_serial(
         given=given,
@@ -2042,21 +2150,52 @@ def _apply_cascade_to_items(items: list[pytest.Item]) -> None:
                 item.stash[_CONFIG_SKIP] = config_skip.text
 
 
+@pytest.hookimpl(wrapper=True, trylast=True)
 def pytest_sessionfinish(session, exitstatus):  # noqa: ARG001
-    """Close the producer session + clean up session-scoped ContextVars.
+    """Close the producer session once pytest has torn down every fixture.
 
-    On a KeyboardInterrupt, pytest fires this hook BEFORE the session-scoped
-    run fixture's teardown, so finalize THIS session's run here (emit RunEnded)
-    while the event log is still open. ``finalize()`` is idempotent — the run
-    fixture's later teardown is then a no-op. We finalize the run from the
-    stash, NOT ``get_current_run_scope()``: a nested in-process pytester run
-    restores the ContextVar to the OUTER run on teardown, so finalizing the
-    current logger here would seal the outer run prematurely (mid-suite),
-    after which every later step re-triggers a failed materialize.
+    A run that ends by itself has no teardown left here (the last item tore down everything).
+    A run that was stopped by something other than a sequence's stop (``pytest.exit()``, a
+    foreign flag, a crash) still has its fixtures to tear down, and pytest does that in its own
+    ``pytest_sessionfinish``; this one wraps it, so the run ends (RunEnded) and the stores close
+    after the teardowns, which can still emit events, disconnect instruments and record
+    measurements. The run is finalised from the stash, NOT ``get_current_run_scope()``: a nested
+    in-process pytester run restores the ContextVar to the OUTER run on teardown, so finalizing
+    the current logger here would seal the outer run prematurely (mid-suite).
     """
-    from testerkit.pytest_plugin import close_skipped_run  # circular at module level
+    if hasattr(session.config, "workerinput") and exitstatus == pytest.ExitCode.INTERRUPTED:
+        # xdist ends a worker 10 s after the controller stops, whatever it is doing: the run
+        # closes now (before the fixtures come down) so it is recorded however long they take.
+        _close_session(session)
+        return (yield)
+    try:
+        return (yield)
+    finally:
+        _close_session(session)
+
+
+def _close_session(session: pytest.Session) -> None:
+    """Finalize the run, close the producer session and clear the session-scoped ContextVars."""
+    signals = session.stash.get(STOP_SIGNALS_KEY, None)
+    if signals is not None:
+        signals.enter("closing", "closing the run")
+        if not signals.ending.acquire(blocking=False):
+            threading.Event().wait()  # Ctrl-\\ is ending the run; it ends the process
+    try:
+        _end_session(session)
+    finally:
+        if signals is not None:
+            signals.closed()  # its handlers stay until pytest unconfigures: a late press is no stop
+
+
+def _end_session(session: pytest.Session) -> None:
+    from testerkit.pytest_plugin import (  # circular at module level
+        close_skipped_run,
+        release_run_pool,
+    )
 
     close_skipped_run(session)
+    release_run_pool(session)
     run = session.stash.get(_RUN_SCOPE_KEY, None)
     try:
         if run is not None:
@@ -2065,6 +2204,7 @@ def pytest_sessionfinish(session, exitstatus):  # noqa: ARG001
             _close_open_class_container(run)
             _end_sequence_hold(session)
             run.finalize()
+            set_current_run_scope(None)
     finally:
         _end_run_record(session)
         # The unit's driver was connected at session start; it goes away with the session.
@@ -2081,6 +2221,13 @@ def pytest_sessionfinish(session, exitstatus):  # noqa: ARG001
         if cs is not None:
             cs.close()
         scope.emit_ended()
+        if not scope.emit_lifecycle:
+            # An attached process (a site, an xdist worker) does not end the session. Its last
+            # events (RunEnded) are acknowledged by the events daemon here, before this
+            # process reports back and exits; the session's owner ends and seals the session
+            # only after that (an xdist controller once every worker has exited). Closing the
+            # store waits for the same acknowledgements, but says nothing when they fail.
+            scope.event_store.flush()
         scope.close_stores()
 
     # Release our runs-daemon ref acquired in _open_session_for_pytest. Never
@@ -2695,6 +2842,13 @@ def pytest_runtest_protocol(item, nextitem):
         result = yield
         completed = True
         return result
+    except (KeyboardInterrupt, pytest.exit.Exception):
+        # A stop in a rerun (pytest-rerunfailures) puts back the teardowns it set aside, so the
+        # session, module and class fixtures come down. A sequence holds its stop until the
+        # cleanup steps have run, so its rerun is passed over by its own skip.
+        if item.config.pluginmanager.get_plugin(CLEANUP_PLUGIN) is None:
+            restore_suspended_finalizers(item)
+        raise
     finally:
         _run_over(item.nodeid, completed=completed)
 
@@ -2717,6 +2871,34 @@ def pytest_runtest_logfinish(nodeid, location):  # noqa: ARG001
         _RETRYING.discard(nodeid)
         return
     _run_over(nodeid, completed=True)
+
+
+def warn_unreserved_support_roles(session: pytest.Session, shared: Iterable[str]) -> None:
+    """Warn, before the run, of a ``setup:`` or ``cleanup:`` step that uses an instrument the
+    sites share and that the ``reserve:`` of its sequence does not name: another site can use
+    the instrument between this sequence's setup, steps and cleanup. Nothing is added to
+    ``reserve:`` automatically."""
+    shared = set(shared)
+    launched = set(session.config.stash.get(_SEQUENCE_RESERVE, ()))
+    unnamed: dict[str, set[str]] = {}
+    for item in session.items:
+        levels = levels_of(item)
+        if not levels or levels[-1].section == "steps":
+            continue
+        groups = [c["group"] for c in _containers_for(item) if c["group"] is not None]
+        named = set(groups[-1].reserve) if groups else launched
+        take = item_take(item)
+        used = (set(take.roles) | set(take.switches) | {s for s, _ in take.channels}) & shared
+        for role in sorted(used - named):
+            unnamed.setdefault(role, set()).add(f"{levels[-1].section}: {levels[-1].name}")
+    for role, where in sorted(unnamed.items()):
+        warnings.warn(
+            f"the sites share `{role}`, and the {', '.join(sorted(where))} step(s) use it, but "
+            "the `reserve:` of their sequence does not name it, so another site can use it "
+            "between this sequence's setup, steps and cleanup. Fix: add it to `reserve:` at "
+            "the top of the sequence file.",
+            stacklevel=2,
+        )
 
 
 # What the launched sequence keeps for the whole run, taken by its first step.
@@ -2762,22 +2944,8 @@ def _reserve_before_setup(item: pytest.Item) -> None:
     step_idx, _vec_idx, _inputs = _step_vector_for_item(item)
     step_retry = getattr(item, "execution_count", 1) - 1
     try:
-        _reserve_sequence(item, pool, step_retry)
-        holds: list[Held] = []
-        item.stash[_CLASS_HOLD] = holds
-        for container_take in _pending_container_takes(logger_inst, item):
-            holds.append(
-                pool.reserve_all(
-                    container_take.roles,
-                    container_take.switches,
-                    container_take.channels,
-                    step_retry=step_retry,
-                )
-                if container_take
-                else Held()
-            )
-        if take:
-            _reserve_step(item, pool, take, step_idx, step_retry)
+        with _before_the_step(item):
+            _reserve_layers(item, pool, take, logger_inst, step_idx, step_retry)
     except Exception as exc:
         failure = ReservationError(f"resource unavailable: {exc or type(exc).__name__}")
         failure.__cause__ = exc
@@ -2786,6 +2954,41 @@ def _reserve_before_setup(item: pytest.Item) -> None:
         _keep_fixtures(item, lambda name: name == RESERVATION_FAILED_FIXTURE)
         return
     guard_role_requests(item, pool)
+
+
+def _before_the_step(item: pytest.Item) -> AbstractContextManager[None]:
+    """A stop while the step waits for its instruments comes before the step started: the
+    sequences around it run no cleanup for it."""
+    cleanup = item.config.pluginmanager.get_plugin(CLEANUP_PLUGIN)
+    return cleanup.reserving(item) if cleanup is not None else nullcontext()
+
+
+def _reserve_layers(
+    item: pytest.Item,
+    pool: Any,
+    take: Any,
+    logger_inst: Any,
+    step_idx: int | None,
+    step_retry: int,
+) -> None:
+    """Take the reservations of the sequence around the item, of the containers about to open,
+    and of the item."""
+    _reserve_sequence(item, pool, step_retry)
+    holds: list[Held] = []
+    item.stash[_CLASS_HOLD] = holds
+    for container_take in _pending_container_takes(logger_inst, item):
+        holds.append(
+            pool.reserve_all(
+                container_take.roles,
+                container_take.switches,
+                container_take.channels,
+                step_retry=step_retry,
+            )
+            if container_take
+            else Held()
+        )
+    if take:
+        _reserve_step(item, pool, take, step_idx, step_retry)
 
 
 def _release_after_teardown(item: pytest.Item) -> None:
@@ -3251,6 +3454,7 @@ def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
             _raise_loop_limit_failures(item, outcome_obj)
             with _resumed_loop_vector():
                 _stamp_step_from_call_outcome(logger_inst, outcome_obj)
+            _warn_if_action_judged(item, logger_inst)
             if outcome_obj.excinfo is None:
                 _audit_traceability(item, logger_inst)
             if outcome_obj.excinfo is not None and issubclass(
@@ -3258,7 +3462,7 @@ def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
             ):
                 # The operator stopped the run at a prompt: finish this step, run teardown,
                 # start nothing else.
-                item.session.shouldstop = _prompt_stop_reason(outcome_obj.excinfo[1])
+                request_stop(item.session, _prompt_stop_reason(outcome_obj.excinfo[1]))
         finally:
             if outer_vec is not None:
                 logger_inst.end_outer_vector(outer_vec)
@@ -3400,7 +3604,37 @@ def _stamp_step_from_subtest(item: pytest.Item, exc: BaseException) -> None:
     if isinstance(exc, PromptCancelledError):
         # The operator stopped the run at a prompt: pytest leaves the body at once (it does
         # not swallow the exception once the session is to fail).
-        item.session.shouldfail = _prompt_stop_reason(exc)
+        request_stop(item.session, _prompt_stop_reason(exc), fail=True)
+
+
+# The steps of this run whose "an action judged" warning was already given (by step path).
+_ACTION_WARNED: pytest.StashKey[set[str]] = pytest.StashKey()
+
+
+def warn_action_once(config: pytest.Config, key: str, text: str) -> None:
+    """Warn that action step *key* judges, once per step for the whole run."""
+    warned = config.stash.setdefault(_ACTION_WARNED, set())
+    if key not in warned:
+        warned.add(key)
+        try:
+            warnings.warn(text, ConfigWarning, stacklevel=1)
+        except ConfigWarning:
+            # Raised as an error (-W error) here, it would fail pytest's report of a step that
+            # is already recorded: it is only shown.
+            with warnings.catch_warnings():
+                warnings.simplefilter("always")
+                warnings.warn(text, ConfigWarning, stacklevel=1)
+
+
+def _warn_if_action_judged(item: pytest.Item, logger_inst: Any) -> None:
+    """An ``action:`` step is not meant to judge: when its code did (a passed or failed
+    ``assert`` or ``verify``), its verdict counts and a warning says to use ``test:``."""
+    if item.stash.get(_STEP_KIND, "test") != "action":
+        return
+    step = get_current_step()
+    if step is not None and step.outcome in (Outcome.PASSED, Outcome.FAILED):
+        key = _step_key(item)
+        warn_action_once(item.config, key, action_judges_text(key, takes_verify=False))
 
 
 def _stamp_step_from_call_outcome(logger_inst: Any, outcome_obj: Any) -> None:
@@ -3456,6 +3690,9 @@ def _stamp_step_from_exception(logger_inst: Any, exc: BaseException) -> None:
     elif isinstance(exc, PromptCancelledError):
         new_outcome = Outcome.TERMINATED
         logger_inst.record_run_message(exception_message(exc))
+    elif isinstance(exc, StopRequested | KeyboardInterrupt):
+        # A stop interrupted the step (the run's message and outcome were set when it came).
+        new_outcome = Outcome.TERMINATED
     else:
         new_outcome = Outcome.ERRORED
     message = _stated_reason(exc)
@@ -3503,18 +3740,25 @@ def pytest_runtest_makereport(item: pytest.Item, call: Any) -> Iterator[None]:
     # A prompt stopped in a fixture (an operator Stop, a timeout, an unanswerable CI prompt)
     # stops the whole run exactly as it does in the test body (Y218 (121)).
     stopped = issubclass(exc_type, PromptCancelledError)
+    interrupted = issubclass(exc_type, StopRequested | KeyboardInterrupt)
     if step is not None:
         _keep_message(step, message)
     elif not issubclass(exc_type, pytest.skip.Exception):
         # A setup error before the step opened: the item gets its own record carrying the
         # reason; the run carries on (unless a prompt stopped it), so its message stays empty.
         _record_setup_failure_step(
-            logger_inst, item, message, Outcome.TERMINATED if stopped else Outcome.ERRORED
+            logger_inst,
+            item,
+            message,
+            Outcome.TERMINATED if stopped or interrupted else Outcome.ERRORED,
         )
     if stopped:
         new_outcome = Outcome.TERMINATED
         logger_inst.record_run_message(exception_message(call.excinfo.value))
-        item.session.shouldstop = _prompt_stop_reason(call.excinfo.value)
+        request_stop(item.session, _prompt_stop_reason(call.excinfo.value))
+    elif interrupted:
+        # The stop that interrupted the step set the run's message and outcome when it came.
+        new_outcome = Outcome.TERMINATED
     elif issubclass(exc_type, pytest.skip.Exception):
         # Setup-phase skip is a normal control-flow case (``skipif``,
         # session-scoped fixture skipping). Find the step opened for
@@ -3547,7 +3791,7 @@ def pytest_keyboard_interrupt(excinfo: Any) -> None:
     teardowns — instruments get safe-stated, the parquet gets
     finalized via the logger fixture's teardown. TestStand
     semantics: Terminated = stopped with cleanup; Aborted is reserved
-    for the no-cleanup case.
+    for the no-cleanup case (Ctrl-\\: see ``stop_signals.StopSignals``).
 
     In orchestrator mode (the active :class:`SiteRunner` is exposed
     via ContextVar) the orchestrator forwards SIGTERM to every live
@@ -3568,6 +3812,9 @@ def pytest_keyboard_interrupt(excinfo: Any) -> None:
 
     runner = get_active_site_runner()
     if runner is not None:
+        if runner.quit_requested and logger_inst is not None:
+            # Ctrl-\\ ended the sites without their cleanup, so the run is aborted.
+            logger_inst.record_external_outcome(Outcome.ABORTED)
         runner._propagate_termination()
 
 
@@ -4110,6 +4357,12 @@ class SequenceStepItem(pytest.Function):
         super().runtest()
 
 
+def _on_fail_of(levels: tuple[StepLevel, ...], chosen: str) -> str:
+    """What a failing step does to its sequence: a cleanup step never stops anything, whatever
+    the sequence, the run or the profile say."""
+    return "continue" if levels[-1].section == "cleanup" else chosen
+
+
 def _item_name(step_name: str, ident: dict[str, Any]) -> str:
     """``step[k=v-k=v]`` for a step at some vector, the bare step name for one with none."""
     if not ident:
@@ -4197,7 +4450,7 @@ def _sequence_test_refs(sequence_path: Path) -> list[str]:
             return
         seen.add(path)
         sequence = load_strict(load_sequence, path)
-        for step in sequence.steps:
+        for step in sequence.all_steps:
             if isinstance(step, CallStep):
                 walk(load_called(step, path)[1])
             elif not isinstance(step, PromptStep):
@@ -4582,7 +4835,7 @@ class SequenceFile(pytest.File):
             }
             tests: list[tuple[Any, Callable[..., Any], Path, pytest.Collector]] = []
             callees: dict[str, _Callee] = {}
-            for step in sequence.steps:
+            for step in sequence.all_steps:
                 if isinstance(step, CallStep):
                     callees[step.name] = self._load_callee(step, self.path, "", profile)
                     tests.append((step, _prompt_step_body, self.path, self))
@@ -4606,6 +4859,14 @@ class SequenceFile(pytest.File):
             for pass_index, pass_row in enumerate(passes):
                 groups = [_GroupRef(loop, pass_index, pass_row)] if loop is not None else []
                 for step, func, module_file, home in tests:
+                    levels = (
+                        StepLevel(
+                            "",
+                            tuple(ref.index for ref in groups),
+                            sequence.section_of(step.name),
+                            step.name,
+                        ),
+                    )
                     if isinstance(step, CallStep):
                         plan.extend(
                             self._plan_call(
@@ -4617,6 +4878,7 @@ class SequenceFile(pytest.File):
                                 "",
                                 [],
                                 profile_roles,
+                                levels=levels,
                             )
                         )
                         continue
@@ -4633,12 +4895,21 @@ class SequenceFile(pytest.File):
                         groups,
                         step.name,
                         [(name, len(groups)) for name in step_requires(step)],
-                        step.on_fail or run_on_fail or sequence.on_fail or "continue",
+                        _on_fail_of(
+                            levels, step.on_fail or run_on_fail or sequence.on_fail or "continue"
+                        ),
                     )
+                    planned.levels = levels
                     plan.append(planned)
             for planned in plan:
                 if not isinstance(planned.step, PromptStep):
                     self._check_arguments(planned)
+                if isinstance(planned.step, ActionStep) and "verify" in planned.arguments:
+                    warn_action_once(
+                        self.config,
+                        planned.key,
+                        action_judges_text(planned.key, takes_verify=True),
+                    )
             check_auto_answer_names(
                 sequence,
                 self.path,
@@ -4681,7 +4952,7 @@ class SequenceFile(pytest.File):
                 )
             )
         }
-        graph = {s.name: step_requires(s) for s in sequence.steps}
+        graph = {s.name: step_requires(s) for s in sequence.all_steps}
         graph.update({p.key: p.requires for p in plan})
         runs = named | required_steps(graph, named)
         # A call's steps run when the call does, and a call that a step requires runs whole.
@@ -4693,6 +4964,15 @@ class SequenceFile(pytest.File):
         skips = {p.key: skipping[p.key] for p in plan if p.key in skipping}
         unskipped = {path for path, choice in skip_by_path.items() if not choice.skips}
         runs -= set(skips)
+        # Running one step runs the setup and cleanup steps of the sequences around it.
+        runs = {
+            plan[i].key
+            for i in with_support(
+                [i for i, p in enumerate(plan) if p.key in runs],
+                [p.levels for p in plan],
+                [i for i, p in enumerate(plan) if p.key in skips],
+            )
+        }
         # A call a `skip:` of its own skips records that reason on its row.
         for planned in plan:
             for ref in planned.groups:
@@ -4729,8 +5009,15 @@ class SequenceFile(pytest.File):
                     on_fail=planned.on_fail,
                     skip_reason=None if selected or config_skip is not None else not_selected,
                     key=planned.key,
-                    kind="prompt" if isinstance(step, PromptStep) else "test",
+                    kind=(
+                        "prompt"
+                        if isinstance(step, PromptStep)
+                        else "action"
+                        if isinstance(step, ActionStep)
+                        else "test"
+                    ),
                     sweeps=planned.layers,
+                    levels=planned.levels,
                 )
                 position += 1
                 headline = f"{self.headline_prefix}.{name}"
@@ -4845,7 +5132,7 @@ class SequenceFile(pytest.File):
         return holder
 
     def _resolve_test(
-        self, step: SequenceStep, where: str
+        self, step: CodeStep, where: str
     ) -> tuple[Callable[..., Any], Path, pytest.Collector]:
         """A test step's function, file and the node its items hang under."""
         try:
@@ -4885,7 +5172,7 @@ class SequenceFile(pytest.File):
         check_requires(callee, callee_path)
         check_declared_params(callee, callee_path)
         steps: list[tuple[Any, Callable[..., Any], Path, Any, _Callee | None]] = []
-        for child in callee.steps:
+        for child in callee.all_steps:
             if isinstance(child, CallStep):
                 nested = self._load_callee(child, callee_path, inner, profile)
                 steps.append((child, _prompt_step_body, callee_path, self, nested))
@@ -4905,6 +5192,7 @@ class SequenceFile(pytest.File):
         parent_path: str,
         inherited: list[tuple[str, int]],
         outer_roles: list[dict[str, str]] | None = None,
+        levels: tuple[StepLevel, ...] = (),
     ) -> list[_PlannedItem]:
         """The steps of a called sequence: one set per row of the call's own sweeps.
 
@@ -4924,7 +5212,10 @@ class SequenceFile(pytest.File):
             call.name,
             path,
             callee.id,
-            stops=(call.on_fail or _profile_on_fail() or sequence.on_fail or "continue") == "stop",
+            stops=_on_fail_of(
+                levels, call.on_fail or _profile_on_fail() or sequence.on_fail or "continue"
+            )
+            == "stop",
             sweeps=sweep_definitions(call.sweeps, {**sequence.params, **values}),
             params={
                 name: effective.params[name]
@@ -4959,6 +5250,15 @@ class SequenceFile(pytest.File):
                 if loop is not None:
                     groups.append(_GroupRef(loop, pass_index, pass_row))
                 for child, func, module_file, home, nested in info.steps:
+                    inner_levels = (
+                        *levels,
+                        StepLevel(
+                            path,
+                            tuple(ref.index for ref in groups),
+                            callee.section_of(child.name),
+                            child.name,
+                        ),
+                    )
                     if nested is not None:
                         out.extend(
                             self._plan_call(
@@ -4970,6 +5270,7 @@ class SequenceFile(pytest.File):
                                 path,
                                 call_requires,
                                 role_maps,
+                                levels=inner_levels,
                             )
                         )
                         continue
@@ -4996,8 +5297,12 @@ class SequenceFile(pytest.File):
                             *call_requires,
                             *((f"{path}/{name}", len(groups)) for name in step_requires(child)),
                         ],
-                        child.on_fail or _profile_on_fail() or callee.on_fail or "continue",
+                        _on_fail_of(
+                            inner_levels,
+                            child.on_fail or _profile_on_fail() or callee.on_fail or "continue",
+                        ),
                     )
+                    planned.levels = inner_levels
                     out.append(planned)
         return out
 
@@ -5177,6 +5482,8 @@ class _PlannedItem:
     # The values that took a name out of a sweep of a test that walks ``vectors``.
     pinned: dict[str, Any] = dataclass_field(default_factory=dict)
     outer: dict[str, Any] = dataclass_field(default_factory=dict)
+    # The sequences around the step, and which list of each it is in.
+    levels: tuple[StepLevel, ...] = ()
     # A prompt step's stand-in answer as configured (``NO_STAND_IN`` when it states none), and
     # the sequence's params and loop values it may take as ``{param: name}``.
     stand_in: Any = NO_STAND_IN
@@ -5260,8 +5567,12 @@ def _stamp_step_item(
     key: str | None = None,
     kind: str = "test",
     sweeps: SweepLayers | None = None,
+    levels: tuple[StepLevel, ...] = (),
 ) -> None:
     """Record on the item where it sits in the sequence and which vector it runs."""
+    item.stash[STEP_LEVELS] = levels
+    # Every step as collected, before a plugin such as --lf filters them away.
+    item.config.stash.setdefault(_ALL_STEP_ITEMS, []).append(item)
     item.stash[_STEP_KIND] = kind
     item.stash[_STEP_SWEEP_LAYERS] = sweeps or []
     if key is not None:
@@ -5368,6 +5679,20 @@ class _SequenceCollection:
         if report.failed:
             self._failed.add(report.nodeid)
 
+    @pytest.hookimpl(wrapper=True, tryfirst=True)
+    def pytest_make_collect_report(self, collector: pytest.Collector) -> Any:
+        """Keep the sequence file last: ``--lf`` sorts the files that failed first, and the
+        sequence file is one of them, but it needs the step files collected before it."""
+        report = yield
+        if isinstance(collector, pytest.Session):
+            report.result[:] = sorted(
+                report.result, key=lambda node: getattr(node, "path", None) == self._path
+            )
+        return report
+
+
+_ALL_STEP_ITEMS: pytest.StashKey[list[pytest.Item]] = pytest.StashKey()
+
 
 class _SequenceNarrowing:
     """Keeps steps that were narrowed away in the plan (Y137, Y138, Y149).
@@ -5385,10 +5710,25 @@ class _SequenceNarrowing:
     def pytest_deselected(self, items: list[pytest.Item]) -> None:
         self._deselected.extend(i for i in items if isinstance(i, SequenceStepItem))
 
-    @pytest.hookimpl(trylast=True)
-    def pytest_collection_modifyitems(
-        self, config: pytest.Config, items: list[pytest.Item]
-    ) -> None:
+    @pytest.hookimpl(wrapper=True, tryfirst=True)
+    def pytest_collection_modifyitems(self, config: pytest.Config, items: list[pytest.Item]) -> Any:
+        # After every other plugin: --lf and --ff narrow and reorder the items in a wrapper
+        # of their own, which runs after the plain implementations.
+        result = yield
+        self._narrow(config, items)
+        return result
+
+    def _narrow(self, config: pytest.Config, items: list[pytest.Item]) -> None:
+        # A plugin that reorders items (--ff) leaves the file's order; a plugin that filters
+        # them without a deselection (--lf) leaves steps out: they are narrowed away.
+        if items and all(isinstance(i, SequenceStepItem) for i in items):
+            items.sort(key=lambda i: i.stash[_STEP_POSITION])
+        present = {id(i) for i in items} | {id(i) for i in self._deselected}
+        self._deselected.extend(
+            i
+            for i in config.stash.get(_ALL_STEP_ITEMS, [])
+            if isinstance(i, SequenceStepItem) and id(i) not in present
+        )
         # Steps a test path narrowed away are collected as skipped steps; they leave the run.
         by_path = [i for i in items if isinstance(i, SequenceStepItem) and _SKIP_REASON in i.stash]
         if not self._deselected and not by_path:
@@ -5418,9 +5758,21 @@ class _SequenceNarrowing:
         needed |= {key for key, paths in calls.items() if needed.intersection(paths)}
         restored: list[pytest.Item] = []
         skipped: list[pytest.Item] = list(by_path)
+        not_run = [i for i, s in enumerate(everything) if _SKIP_REASON in s.stash]
+        not_run += [i for i, s in enumerate(everything) if _CONFIG_SKIP in s.stash]
+        support = with_support(
+            [
+                i
+                for i, s in enumerate(everything)
+                if i not in not_run and (s in items or _step_key(s) in needed)
+            ],
+            [levels_of(s) for s in everything],
+            not_run,
+        )
+        supporting = {everything[i] for i in support}
         for old in self._deselected:
             if (
-                _step_key(old) in needed
+                (_step_key(old) in needed or old in supporting)
                 and _SKIP_REASON not in old.stash
                 and _CONFIG_SKIP not in old.stash
             ):
@@ -5435,11 +5787,13 @@ class _SequenceNarrowing:
             self._deselected.clear()
         items[:] = sorted(
             [*(i for i in items if i not in by_path), *restored],
-            key=lambda i: i.stash[_STEP_POSITION],
+            key=lambda i: i.stash.get(_STEP_POSITION, len(everything)),
         )
         # The plan lists the restored and the skipped steps; rebuild it after the early
-        # snapshot.
-        set_collected_items(_build_collected_items(items, skipped))
+        # snapshot. What a conftest added is not a step: the plan has steps only.
+        set_collected_items(
+            _build_collected_items([i for i in items if _STEP_POSITION in i.stash], skipped)
+        )
 
 
 class _SequenceStepGate:
@@ -5452,6 +5806,8 @@ class _SequenceStepGate:
     """
 
     def __init__(self) -> None:
+        # What holds a stop back until the cleanup steps have run (set when installed).
+        self.cleanup: SequenceCleanup | None = None
         # The recorded steps of each (step name, iteration of its groups) so far, for later
         # steps' requirements.
         self._ran: dict[tuple[str, tuple[int, ...]], list[Any]] = {}
@@ -5515,6 +5871,9 @@ class _SequenceStepGate:
                 item.stash[_STEP_REQUIRES],
                 lambda name: self._outcome_of(name, instance[: scopes.get(name, len(instance))]),
             )
+            if why is None and self.cleanup is not None:
+                why = self.cleanup.setup_reason(item)
+                why = f"not run: {why}" if why is not None else None
             if why is None:
                 return False
             item.stash[_SKIP_REASON] = f"step {_step_key(item)!r} {why}"
@@ -5529,9 +5888,12 @@ class _SequenceStepGate:
         instance = item.stash[_STEP_INSTANCE]
         for position, ref in enumerate(item.stash[_STEP_GROUPS]):
             stopper = self.ended.get((ref.group, instance[:position]))
-            # Nothing more of an ended call runs, not even the stopping step's other vectors (Y214).
+            # Nothing more of an ended call runs, not even the stopping step's other vectors
+            # (Y214); its cleanup steps still do.
             if stopper is not None:
-                return True
+                depth = 1 + sum(r.group.kind == "call" for r in item.stash[_STEP_GROUPS][:position])
+                if not any(level.section == "cleanup" for level in levels_of(item)[depth:]):
+                    return True
         return False
 
     @staticmethod
@@ -5608,6 +5970,8 @@ class _SequenceStepGate:
         if not isinstance(item, SequenceStepItem):
             return
         failure, self._current_failure = self._current_failure, None
+        if failure is not None and self.cleanup is not None:
+            self.cleanup.note_failure(item, failure)
         if _CONFIG_SKIP in item.stash:
             self._config_skipped.add((_step_key(item), item.stash[_STEP_INSTANCE]))
         if (
@@ -5627,30 +5991,29 @@ class _SequenceStepGate:
             self._stop_failed_calls(item, nextitem)
         if self._stopped is not None:
             name, what = self._stopped
-            # Like ``-x``: teardown runs, nothing else starts (not even the stopping step's
-            # other vectors), and the manifest records the rest not-started (Y214).
-            item.session.shouldfail = f"step {name!r} {what} and its `on_fail` is `stop`"
+            # Like ``-x``: teardown runs, nothing else starts but the cleanup steps (not even the
+            # stopping step's other vectors), and the manifest records the rest not-started
+            # (Y214).
+            request_stop(
+                item.session, f"step {name!r} {what} and its `on_fail` is `stop`", fail=True
+            )
             stopping_scope = get_current_run_scope()
             if stopping_scope is not None:
                 stopping_scope.record_run_message(
                     f"run stopped after `{name}` {what} (on_fail: stop)"
                 )
+            if self.cleanup is not None and self.cleanup.active:
+                self._stopped = None  # held there; a call in cleanup can still end itself
 
 
-class _SequenceCallEnd:
-    """Does not start the steps of a call that a ``stop`` inside has ended.
-
-    Their manifest rows stay not-started; the sequence goes on with the step after the call.
-    """
-
-    def __init__(self, gate: _SequenceStepGate) -> None:
-        self._gate = gate
-
-    @pytest.hookimpl(tryfirst=True)
-    def pytest_runtest_protocol(
-        self, item: pytest.Item, nextitem: pytest.Item | None
-    ) -> bool | None:
-        return True if self._gate.in_ended_call(item) else None
+def _record_interrupt(item: pytest.Item | None, exc: BaseException) -> None:
+    """The run is stopped by the operator: stamp it TERMINATED when the stop comes, with its
+    message, for the run may close before pytest says so."""
+    scope = get_current_run_scope()
+    if scope is None:
+        return
+    scope.record_run_message(exception_message(exc))
+    scope.record_external_outcome(Outcome.TERMINATED)
 
 
 class _SequenceStepTeardown:
@@ -5683,5 +6046,11 @@ def _install_sequence(config: pytest.Config, path: Path, why: str) -> None:
     config.pluginmanager.register(_SequenceNarrowing(), "testerkit-sequence-narrowing")
     gate = _SequenceStepGate()
     config.pluginmanager.register(gate, "testerkit-sequence-gate")
-    config.pluginmanager.register(_SequenceCallEnd(gate), "testerkit-sequence-call-end")
+    cleanup = SequenceCleanup(
+        ended=gate.in_ended_call,
+        will_skip=_skipped_before_setup,
+        on_stop=_record_interrupt,
+    )
+    gate.cleanup = cleanup
     config.pluginmanager.register(_SequenceStepTeardown(), "testerkit-sequence-setup-errors")
+    config.pluginmanager.register(cleanup, CLEANUP_PLUGIN)

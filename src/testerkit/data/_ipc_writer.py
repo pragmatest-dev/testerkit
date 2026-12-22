@@ -7,12 +7,15 @@ extracts that pattern into a reusable base.
 
 from __future__ import annotations
 
+import logging
 import threading
 import warnings
 from pathlib import Path
 
 import pyarrow as pa
 import pyarrow.ipc as ipc
+
+logger = logging.getLogger(__name__)
 
 
 class BufferedIPCWriter:
@@ -29,6 +32,8 @@ class BufferedIPCWriter:
 
     __slots__ = (
         "_buffer",
+        "_dropped_warned",
+        "_closed",
         "_flush_interval",
         "_flush_threshold",
         "_lock",
@@ -55,6 +60,8 @@ class BufferedIPCWriter:
         self._row_count: int = 0
         self._lock = threading.Lock()
         self._timer: threading.Timer | None = None
+        self._closed = False
+        self._dropped_warned = False
 
     @property
     def path(self) -> Path:
@@ -74,7 +81,18 @@ class BufferedIPCWriter:
         with self._lock:
             return list(self._buffer)
 
+    def _warn_dropped(self, rows: int) -> None:
+        """Say once that rows written after the close were dropped (the file is complete)."""
+        if not self._dropped_warned:
+            self._dropped_warned = True
+            logger.warning(
+                "%s is closed: dropping %d row(s) written after the close", self._path, rows
+            )
+
     def _ensure_writer(self) -> ipc.RecordBatchStreamWriter:
+        if self._closed:
+            # Opening the file again with "wb" would empty everything written so far.
+            raise ValueError(f"the writer for {self._path} is closed")
         if self._writer is None:
             p = self.path  # Use property — subclasses may override (e.g. segments)
             p.parent.mkdir(parents=True, exist_ok=True)
@@ -100,8 +118,14 @@ class BufferedIPCWriter:
             self._flush_unlocked()
 
     def append(self, row: dict[str, object]) -> pa.RecordBatch | None:
-        """Buffer a row. Returns the flushed batch if threshold was hit."""
+        """Buffer a row. Returns the flushed batch if threshold was hit.
+
+        A closed writer takes nothing: its file is complete.
+        """
         with self._lock:
+            if self._closed:
+                self._warn_dropped(1)
+                return None
             self._buffer.append(row)
             if len(self._buffer) >= self._flush_threshold:
                 self._cancel_timer()
@@ -140,6 +164,9 @@ class BufferedIPCWriter:
         normal flush so segment rotation / push hooks still run.
         """
         with self._lock:
+            if self._closed:
+                self._warn_dropped(batch.num_rows)
+                return batch
             self._cancel_timer()
             self._flush_unlocked()
             writer = self._ensure_writer()
@@ -156,6 +183,7 @@ class BufferedIPCWriter:
         with self._lock:
             self._cancel_timer()
             self._flush_unlocked()
+            self._closed = True
         if self._writer is not None:
             try:
                 self._writer.close()

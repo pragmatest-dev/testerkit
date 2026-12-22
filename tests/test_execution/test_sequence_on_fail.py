@@ -125,7 +125,7 @@ def test_a_failed_step_with_stop_skips_the_steps_that_have_not_started(
 """,
     )
     result, _, rows = run_all_steps(pytester, "--sequence", "buck", want=4)
-    result.assert_outcomes(passed=1, failed=1)
+    result.assert_outcomes(passed=1, failed=1, skipped=2)
     # The steps after the stop are recorded not-started (no outcome), as an aborted run does.
     assert outcomes(rows) == {"a": "passed", "b": "failed", "c": None, "d": None}
     # The failed step's teardown ran; the unstarted steps ran no fixture at all.
@@ -143,7 +143,7 @@ def test_stop_at_the_sequence_level_applies_to_every_step(pytester: pytest.Pytes
         top="\non_fail: stop",
     )
     result, _, rows = run_all_steps(pytester, "--sequence", "buck", want=2)
-    result.assert_outcomes(failed=1)
+    result.assert_outcomes(failed=1, skipped=1)
     assert outcomes(rows) == {"a": "failed", "b": None}
 
 
@@ -158,7 +158,7 @@ def test_a_step_can_override_the_sequence_stop_with_continue(pytester: pytest.Py
         top="\non_fail: stop",
     )
     result, _, rows = run_all_steps(pytester, "--sequence", "buck", want=3)
-    result.assert_outcomes(failed=2)
+    result.assert_outcomes(failed=2, skipped=1)
     assert outcomes(rows) == {"a": "failed", "b": "failed", "c": None}
 
 
@@ -205,7 +205,7 @@ def test_stop_acts_after_the_last_retry(pytester: pytest.Pytester) -> None:
 """,
     )
     result, _, rows = run_all_steps(pytester, "--sequence", "buck", want=2)
-    result.assert_outcomes(failed=1)
+    result.assert_outcomes(failed=1, skipped=1)
     assert "2 rerun" in "\n".join(result.outlines)
     assert [(r.step_name, r.outcome) for r in rows if r.step_name == "b"] == [("b", None)]
     assert power_log(pytester).count("a") == 3
@@ -225,7 +225,7 @@ def test_a_swept_step_stops_at_its_first_failing_vector(pytester: pytest.Pyteste
 """,
     )
     result, run, rows = run_all_steps(pytester, "--sequence", "buck", want=2)
-    result.assert_outcomes(failed=1)
+    result.assert_outcomes(failed=1, skipped=2)
     assert outcomes(rows) == {"a": "failed", "b": None}
     with StepsQuery() as sq:
         vectors = sq.list_vectors_for_run(str(run.run_id), include_incomplete=True)

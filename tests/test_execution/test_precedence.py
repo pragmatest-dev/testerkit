@@ -6,7 +6,11 @@ import textwrap
 
 import pytest
 
-from testerkit.execution.profile_steps import discovered_replaced, override_step
+from testerkit.execution.profile_steps import (
+    discovered_replaced,
+    override_step,
+    profile_replaced,
+)
 from testerkit.execution.sequence import CodeLayers, effective_step
 from testerkit.models.project import ProfileConfig, ProfileStep
 from testerkit.models.sequence import SequenceConfig, SequenceStep
@@ -270,3 +274,19 @@ def test_an_empty_list_in_a_profile_replaces_the_codes_field() -> None:
         "mocks",
         "characteristics",
     ]
+
+
+def test_a_profile_value_counts_in_setup_and_cleanup_steps_too() -> None:
+    step = {"test": "t.py::test_s", "sweeps": [{"load": [1, 2]}]}
+    sequence = SequenceConfig.model_validate(
+        {
+            "id": "q",
+            "setup": [{"name": "a", **step}],
+            "steps": [{"name": "b", "test": "t.py::test_s"}],
+            "cleanup": [{"name": "c", **step}],
+        }
+    )
+    profile = ProfileConfig.model_validate(
+        {"steps": {name: {"params": {"load": 2}} for name in ("a", "c")}}
+    )
+    assert profile_replaced(sequence, profile) == {"a": {"load"}, "c": {"load"}}

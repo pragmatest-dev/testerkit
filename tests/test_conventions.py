@@ -531,6 +531,7 @@ _FILE_ACCESS_ALLOWED: dict[str, str] = {
     "execution/sequence.py": "YAML sequences",
     "grafana/cli.py": "shipped dashboard JSON",
     "instruments/locks.py": "instrument lock files",
+    "pytest_plugin/xdist_workers.py": "the controller's own temporary worker lock files",
     "mcp/tools.py": "project file browsing",
     "ui/pages/docs/page.py": "shipped docs",
     "ui/shared/services.py": "test source files",
@@ -781,7 +782,11 @@ def test_private_pytest_allow_list_has_no_stale_entries():
 
 # How many processes the suite's tests start, over every case. It only goes down: a process
 # costs a second or more where a check inside a run that already exists costs almost nothing.
-_PROCESS_STARTS = 85
+# Raised from 85 to 137 (owner, docs/48 2026-12-21, "B"): the stop tests of
+# test_stop_waits_for_cleanup.py (Ctrl-C, SIGTERM, Ctrl-\\ and multi-site stops) need a real
+# process each, because a stop ends its process; they start 52. 138: one launched xdist run that
+# finishes, which no run already started covers. It only goes down from here.
+_PROCESS_STARTS = 138
 _STARTERS = {"runpytest_subprocess", "Popen", "popen", "get_context"}
 
 

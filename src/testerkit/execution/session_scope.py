@@ -93,6 +93,15 @@ class SessionScope:
         if self.emit_lifecycle and self.event_log is not None:
             self.event_log.emit(SessionEnded(session_id=self.session_id))
 
+    def close_for_exit(self) -> None:
+        """Close the event log and the EventStore this scope owns, for a process about to exit:
+        the same as :meth:`close_stores` without resetting the ContextVars, so any thread may
+        call it."""
+        if self.event_log is not None:
+            self.event_log.close()
+        if self.owns_event_store and self.event_store is not None:
+            self.event_store.close()
+
     def close_stores(self) -> None:
         """Close the event log and, if this scope created it, the EventStore.
 
@@ -176,7 +185,8 @@ def open_session(
             (the pytest setup path); otherwise always create a fresh one (connect).
             Ownership — and thus who closes it — follows from whether we created it.
         emit_lifecycle: Emit ``SessionStarted``/``SessionEnded``. False for a
-            multi-site worker that attaches to the orchestrator's injected session.
+            multi-site worker that attaches to the orchestrator's injected session,
+            or an xdist worker of a launched run (its controller owns the session).
 
     Returns:
         A :class:`SessionScope` handle. Caller brackets the end with
