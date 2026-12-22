@@ -11,6 +11,20 @@ Branch: from `build/failure-history`. Scope: the LP2985 demo slice, in the gener
 | Simulated bench | instruments that share one part and its wiring | readings that follow from the settings; practise finding a fault |
 | Hardware | real instruments, including a HIL rig | real units |
 
+## Terms and the option (A10)
+
+`--simulate-uut`: see A10 for its behavior. The session header says `UUT and instruments: simulated`.
+
+- **Mock:** the driver is replaced; its methods return set answers. `--mock-instruments`, `mock:`, `mocks:`.
+- **Simulate:** the driver runs, and something answers it. `--simulate-uut`; a driver's own `simulate=True` fits.
+
+Text that calls a mock "simulated" today, to correct in this build: `mcp/server.py` (two descriptions of
+`mock_instruments`), `models/station.py` (error text for `mock: true`), `ui/pages/parts/stations.py` ("use
+simulation"), and in docs `overview.md`, `tutorial/index.md`, `tutorial/09-production.md`,
+`how-to/execution/writing-tests.md`, `how-to/instruments/datasheet-to-test.md`,
+`how-to/configuration/custom-drivers.md` (test marker comment), `integration/runtime/pytest-existing.md`.
+`docs/redesign` has its own copies.
+
 ## Who owns what
 
 | Piece | Owner |
@@ -71,7 +85,7 @@ non-SCPI driver.
 
 ## Open questions
 
-1. How a user chooses a simulated run.
+1. Answered: `--simulate-uut` (A10).
 2. Where the part model and the choice of simulated instruments are named.
 3. How a fault is set, and what keeps it between runs.
 4. How the record says "simulated" (today: `mocked` true or false per instrument).
