@@ -104,6 +104,7 @@ from testerkit.execution.phase_policy import (
     requirements_for,
 )
 from testerkit.execution.profile_steps import (
+    REPLACED_WHOLE,
     ambiguous_keys,
     apply_profile_interface,
     apply_profile_steps,
@@ -111,7 +112,9 @@ from testerkit.execution.profile_steps import (
     check_profile_steps,
     discovered_entry,
     discovered_removals,
+    discovered_replaced,
     discovered_skip,
+    profile_replaced,
     skip_choices,
     static_tests,
     unmatched_keys,
@@ -127,6 +130,7 @@ from testerkit.execution.profiles import (
     validate_phase_wiring,
 )
 from testerkit.execution.sequence import (
+    NameLevel,
     SkipChoice,
     action_judges_text,
     called_sequence,
@@ -140,13 +144,17 @@ from testerkit.execution.sequence import (
     load_called,
     plan_prompt_step,
     plan_step,
+    replaced_values,
     required_steps,
+    resolve_names,
     resolve_step_params,
     sequence_loop,
     sequence_passes,
     stated_fields,
+    step_level,
     step_requires,
     sweep_definitions,
+    swept_names,
     unmet_requirement,
     unused_params,
 )
@@ -200,6 +208,7 @@ from testerkit.pytest_plugin.helpers import (
     STEP_INHERITED_MARKS,
     STEP_OUTER,
     STEP_PARAMS,
+    STEP_PINNED,
     STEP_ROLE_ARGS_KEY,
     STEP_ROLES_KEY,
     STEP_VECTOR,
@@ -238,11 +247,14 @@ from testerkit.pytest_plugin.helpers import (
     store_answer,
 )
 from testerkit.pytest_plugin.markers import (
+    REPLACED_MARKS,
     TESTERKIT_MARKER_NAMES,
     StackedMarkersError,
     apply_entry_markers,
     enforce_no_inline_stacking,
+    field_markers,
     mock_entries,
+    replace_code_markers,
 )
 from testerkit.pytest_plugin.pytest_internals import (
     fixture_is_defined,
@@ -281,6 +293,7 @@ from testerkit.pytest_plugin.stop_signals import (
     StopSignals,
 )
 from testerkit.pytest_plugin.sweeps import (
+    parametrize_argnames,
     parametrize_call_rows,
     parametrize_calls_for_entry,
     sweep_to_parametrize_args,
@@ -1508,7 +1521,7 @@ def _resolve_sweep_dimensions(
     # A sequence step's outer params are the keys of its sequence's own loop.
     outer: set[str] = set(item.stash.get(STEP_OUTER, {}))
     cls = getattr(item, "cls", None)
-    if cls is not None:
+    if cls is not None and "testerkit_sweeps" not in item.stash.get(REPLACED_MARKS, {}):
         parent = getattr(item, "parent", None)
         while parent is not None:
             if getattr(parent, "obj", None) is cls:
@@ -1892,7 +1905,7 @@ def _translate_retry_markers(items: list[pytest.Item]) -> None:
     mapping is runner-neutral; only the destination marker is pytest's.
     """
     for item in items:
-        retry_markers = list(item.iter_markers("testerkit_retry"))
+        retry_markers = field_markers(item, "testerkit_retry")
         if not retry_markers:
             continue
         marker = retry_markers[0]
@@ -1931,7 +1944,7 @@ def _warn_method_mocks_in_non_dev_phase(items: list[pytest.Item], config: pytest
     for item in items:
         targets: list[str] = []
         seen: set[str] = set()
-        for marker in item.iter_markers("testerkit_mocks"):
+        for marker in field_markers(item, "testerkit_mocks"):
             try:
                 entries = mock_entries(marker)
             except ValueError:
@@ -2114,9 +2127,15 @@ def _apply_cascade_to_items(items: list[pytest.Item]) -> None:
             continue
         _enforce_no_inline_stacking(item)
         _enforce_judged_once(item)
-        apply_entry_markers(item, _entry_for_item(item))
-        config_skip = _skip_for_item(item)
         cls_name, func_name = node_cls_func(item)
+        replace_code_markers(
+            item,
+            _entry_for_item(item),
+            discovered_replaced(
+                get_active_profile(), cls_name, func_name or item.name, item.nodeid
+            ),
+        )
+        config_skip = _skip_for_item(item)
         limits, prompts = discovered_removals(
             get_active_profile(), cls_name, func_name or item.name, item.nodeid
         )
@@ -3852,15 +3871,73 @@ def pytest_runtestloop(session):
 VECTORS_MATRIX_KEY: pytest.StashKey[dict[str, list[Vector]]] = pytest.StashKey()
 
 
-def _cascade_parametrize_for_metafunc(
-    metafunc: pytest.Metafunc,
-) -> list[tuple[Any, list[Any], dict[str, Any]]]:
-    """Pytest adapter — look up the profile, delegate to runner-neutral parametrize calls."""
+def _profile_for_metafunc(metafunc: pytest.Metafunc) -> tuple[TestEntry, bool]:
+    """What the profile's ``steps:`` gives the test, and whether its ``sweeps`` replace the
+    code's ``testerkit_sweeps`` (``[]`` included)."""
     cls = metafunc.cls
-    cls_name = cls.__name__ if cls is not None else None
-    func_name = metafunc.function.__name__
-    entry = discovered_entry(get_active_profile(), cls_name, func_name, metafunc.definition.nodeid)
-    return parametrize_calls_for_entry(entry)
+    where = (cls.__name__ if cls is not None else None, metafunc.function.__name__)
+    node_id = metafunc.definition.nodeid
+    profile = get_active_profile()
+    return (
+        discovered_entry(profile, *where, node_id),
+        "sweeps" in discovered_replaced(profile, *where, node_id),
+    )
+
+
+def _argnames(mark: pytest.Mark) -> list[str]:
+    """The argument names of one ``@pytest.mark.parametrize``."""
+    return parametrize_argnames(mark.args[0] if mark.args else mark.kwargs.get("argnames", ()))
+
+
+def _parametrize_without(mark: pytest.Mark, names: set[str]) -> pytest.Mark | None:
+    """*mark* without the arguments *names*: its other arguments keep their rows, ids and
+    marks; ``None`` when none is left."""
+    argnames = _argnames(mark)
+    keep = [i for i, name in enumerate(argnames) if name not in names]
+    if len(keep) == len(argnames):
+        return mark
+    if not keep:
+        return None
+    argvalues = mark.args[1] if len(mark.args) > 1 else mark.kwargs["argvalues"]
+    rows = []
+    for raw in argvalues:
+        # A ``pytest.param`` carries its own id and marks.
+        values = getattr(raw, "values", raw)
+        rows.append(
+            pytest.param(
+                *(values[i] for i in keep),
+                marks=getattr(raw, "marks", ()),
+                id=getattr(raw, "id", None),
+            )
+        )
+    options = {k: v for k, v in mark.kwargs.items() if k not in ("argnames", "argvalues")}
+    if isinstance(options.get("indirect"), (list, tuple)):
+        options["indirect"] = [n for n in options["indirect"] if n not in names]
+    return pytest.mark.parametrize(
+        [argnames[i] for i in keep], rows, *mark.args[2:], **options
+    ).mark
+
+
+@pytest.hookimpl(specname="pytest_generate_tests", wrapper=True)
+def pytest_hide_replaced_parametrize(metafunc: pytest.Metafunc) -> Iterator[None]:
+    """A profile's sweep takes its names out of an ``@parametrize``, as a sequence step's
+    sweep does, while the test is parametrized."""
+    entry, _ = _profile_for_metafunc(metafunc)
+    swept = swept_names(entry.sweeps)
+    nodes = metafunc.definition.listchain() if swept else []
+    hidden = [(node, list(node.own_markers)) for node in nodes]
+    for node, marks in hidden:
+        rewritten = [
+            _parametrize_without(m, swept) if m.name == "parametrize" else m for m in marks
+        ]
+        node.own_markers[:] = [m for m in rewritten if m is not None]
+    try:
+        return (yield)
+    finally:
+        # The test's own node is done with; its class and module are shared with others.
+        for node, marks in hidden:
+            if node is not metafunc.definition:
+                node.own_markers[:] = marks
 
 
 @pytest.hookimpl(tryfirst=True)
@@ -3908,8 +3985,9 @@ def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
     # sweeps come first when present.
     parent_marks.reverse()
 
-    outer_sweeps = entries_from_marks(parent_marks)
-    inner_sweeps = entries_from_marks(own_marks)
+    profile_entry, replaced = _profile_for_metafunc(metafunc)
+    outer_sweeps = [] if replaced else entries_from_marks(parent_marks)
+    inner_sweeps = [] if replaced else entries_from_marks(own_marks)
 
     outer_calls: list[tuple[Any, list[Any], dict[str, Any]]] = []
     for entry in outer_sweeps:
@@ -3922,7 +4000,7 @@ def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
         inner_calls.append((argnames, argvalues, {}))
     # Profile parametrize is keyed by class.method, so all entries
     # are method-level → inner.
-    inner_calls.extend(_cascade_parametrize_for_metafunc(metafunc))
+    inner_calls.extend(parametrize_calls_for_entry(profile_entry))
     _stash_sweep_layers(metafunc, outer_calls, inner_calls + _parametrize_marker_calls(metafunc))
 
     if "vectors" in metafunc.fixturenames:
@@ -3972,11 +4050,7 @@ def _call_layers(calls: list[tuple[Any, list[Any], dict[str, Any]]]) -> SweepLay
     """Sweep layers (``{name: [values]}``) of parametrize calls; values made JSON-safe."""
     layers: SweepLayers = []
     for argnames, argvalues, _extra in calls:
-        names = (
-            [n.strip() for n in argnames.split(",")]
-            if isinstance(argnames, str)
-            else list(argnames)
-        )
+        names = parametrize_argnames(argnames)
         try:
             rows = parametrize_call_rows(argnames, argvalues)
         except ValueError:
@@ -4206,15 +4280,17 @@ def _prompt_step_body(context: Any) -> None:
     """The signature every prompt step's body has: the ``context`` fixture records its answer."""
 
 
-def _bound_answers(planned: _PlannedItem) -> dict[str, Any]:
-    """A step's params, with each ``{output: name}`` bound to the answer it will take."""
+def _bound_answers(
+    planned: _PlannedItem, params: Mapping[str, Any] | None = None
+) -> dict[str, Any]:
+    """A step's params (or *params* of its), each ``{output: name}`` bound to its answer."""
     prefix = planned.key.rpartition("/")[0]
     prefix = f"{prefix}/" if prefix else ""
     return {
         name: AnswerRef(prefix + value["output"], planned.instance)
         if is_output_ref(value)
         else value
-        for name, value in planned.params.items()
+        for name, value in (planned.params if params is None else params).items()
     }
 
 
@@ -4486,6 +4562,29 @@ _NODE_MARKS: pytest.StashKey[list[pytest.Mark]] = pytest.StashKey()
 _HOISTED_MARKS = (*TESTERKIT_MARKER_NAMES, "testerkit_params")
 
 
+def _params_not_swept(
+    collector: pytest.Module | pytest.Class,
+    name: str,
+    func: Callable[..., Any],
+    params: dict[str, Any],
+) -> dict[str, Any]:
+    """The test's own ``testerkit_params`` that no sweep takes (:func:`resolve_names`)."""
+    marks = [*(m for node in collector.listchain() for m in node.own_markers), *marks_of(func)]
+    parametrize = [
+        SweepEntry(root={n: [] for n in _argnames(m)}) for m in marks if m.name == "parametrize"
+    ]
+    sweeps = entries_from_marks(m for m in marks if m.name == "testerkit_sweeps")
+    cls_name = collector.obj.__name__ if isinstance(collector, pytest.Class) else None
+    node_id = f"{collector.nodeid}::{name}"
+    entry = discovered_entry(get_active_profile(), cls_name, name, node_id)
+    code = NameLevel(params, sweeps or None)
+    profile = NameLevel({}, entry.sweeps or None)
+    # A value the code's own sweep takes stays gone when a profile clears that sweep: whether
+    # it should come back is not ruled, and such a test is an error either way.
+    lost = resolve_names([code], parametrize).lost | resolve_names([code, profile]).lost
+    return {key: value for key, value in params.items() if key not in lost}
+
+
 def _hoist_testerkit_marks(node: pytest.Collector) -> None:
     """Take *node*'s TesterKit markers off it (its other markers keep driving ``-m``)."""
     node.stash[_NODE_MARKS] = [m for m in node.own_markers if m.name in _HOISTED_MARKS]
@@ -4675,7 +4774,10 @@ def pytest_pycollect_makeitem(
                     )
                 )
             )
-        applied = _with_params_applied(obj, params)
+        kept = _params_not_swept(collector, name, obj, params)
+        if not kept:
+            return None
+        applied = _with_params_applied(obj, kept)
         setattr(collector.obj, name, applied)
         # pytest reads the arguments to look up as fixtures from the callable it is handed.
         return collector.ihook.pytest_pycollect_makeitem(
@@ -4690,6 +4792,8 @@ class SequenceFile(pytest.File):
     # The names of the nodes from the session down to this file, joined: what pytest shows
     # before the name of a step that has no test file.
     headline_prefix: str = ""
+    # By step path, the names the profile's values take out of a step's sweeps.
+    replaced_by_profile: dict[str, set[str]]
 
     def collect(self) -> Iterator[pytest.Item | pytest.Collector]:
         config = self.config
@@ -4697,6 +4801,7 @@ class SequenceFile(pytest.File):
         if any(home.nodeid in failed for home in config.stash.get(_STEP_HOMES, {}).values()):
             return  # pytest reported the test file that did not import; no step can be made
         plan: list[_PlannedItem] = []
+        self.replaced_by_profile = {}
         try:
             sequence = load_strict(load_sequence, self.path)
             profile = get_active_profile()
@@ -4705,6 +4810,7 @@ class SequenceFile(pytest.File):
             if profile is not None:
                 check_profile_steps(profile_name, profile, sequence, self.path, load_called)
                 sequence = apply_profile_interface(profile_name, profile, sequence)
+                self.replaced_by_profile = profile_replaced(sequence, profile)
                 sequence = apply_profile_steps(sequence, profile, name=profile_name)
             profile_roles = [dict(profile.roles)] if profile is not None and profile.roles else []
             # What the sequence and the profile say about each step's skip (Y218 (60)).
@@ -4981,6 +5087,7 @@ class SequenceFile(pytest.File):
 
         def finish(node: _StepNode, item: SequenceStepItem) -> _StepNode:
             item.stash[STEP_PARAMS] = _bound_answers(planned)
+            item.stash[STEP_PINNED] = _bound_answers(planned, planned.pinned)
             item.stash[STEP_ROLES_KEY] = planned.roles
             item.stash[STEP_ROLE_ARGS_KEY] = [target for _, target in repointed]
             _enforce_no_inline_stacking(item)
@@ -5052,6 +5159,9 @@ class SequenceFile(pytest.File):
         """
         callee, callee_path = load_called(call, file)
         if profile is not None:
+            self.replaced_by_profile.update(
+                profile_replaced(callee, profile, f"{where}{call.name}/")
+            )
             callee = apply_profile_steps(
                 callee,
                 profile,
@@ -5107,7 +5217,11 @@ class SequenceFile(pytest.File):
             )
             == "stop",
             sweeps=sweep_definitions(call.sweeps, {**sequence.params, **values}),
-            params={name: effective.params[name] for name in call.params},
+            params={
+                name: effective.params[name]
+                for name in call.params
+                if name not in resolve_names([step_level(call)]).lost
+            },
         )
         group.reserve = _reserved_roles(callee, role_maps, self.path)
         # The call's own ``requires:`` are among the caller's steps and gate everything inside.
@@ -5166,7 +5280,14 @@ class SequenceFile(pytest.File):
                         )
                     else:
                         planned = self._plan(
-                            row_sequence, child, func, module_file, home, pass_row, role_maps
+                            row_sequence,
+                            child,
+                            func,
+                            module_file,
+                            home,
+                            pass_row,
+                            role_maps,
+                            f"{path}/{child.name}",
                         )
                     _place(
                         planned,
@@ -5271,6 +5392,7 @@ class SequenceFile(pytest.File):
         home: pytest.Collector,
         pass_row: dict[str, Any],
         role_maps: list[dict[str, str]] | None = None,
+        path: str | None = None,
     ) -> _PlannedItem:
         """One step in one pass: its params, effective config and the rows of its sweeps.
 
@@ -5286,8 +5408,13 @@ class SequenceFile(pytest.File):
                 problem=exc.problem,
                 fix=exc.fix,
             ) from exc
-        effective, rows = plan_step(sequence, step, code, pass_row, self.path, role_maps or [])
-        params = resolve_step_params(step, sequence, func, effective.params, self.path, pass_row)
+        replaced = self.replaced_by_profile.get(path or step.name, set())
+        effective, rows = plan_step(
+            sequence, step, code, pass_row, self.path, role_maps or [], replaced
+        )
+        params = resolve_step_params(
+            step, sequence, func, effective.params, self.path, pass_row, effective.replaced
+        )
         roles = effective.roles
         check_roles(sequence, step, roles, get_registered_instrument_roles(), self.path)
         walks_vectors = "vectors" in arguments
@@ -5318,6 +5445,7 @@ class SequenceFile(pytest.File):
             pass_row=pass_row,
             walks_vectors=walks_vectors,
             roles=roles,
+            pinned=replaced_values(effective, sequence, pass_row) if walks_vectors else {},
         )
 
 
@@ -5351,6 +5479,8 @@ class _PlannedItem:
     on_fail: str = "continue"
     groups: list[_GroupRef] = dataclass_field(default_factory=list)
     instance: tuple[int, ...] = ()
+    # The values that took a name out of a sweep of a test that walks ``vectors``.
+    pinned: dict[str, Any] = dataclass_field(default_factory=dict)
     outer: dict[str, Any] = dataclass_field(default_factory=dict)
     # The sequences around the step, and which list of each it is in.
     levels: tuple[StepLevel, ...] = ()
@@ -5460,10 +5590,6 @@ def _stamp_step_item(
     item.stash[STEP_VECTOR] = vector
 
 
-# Marker fields a layer replaces whole (Y79); ``limits`` / ``prompts`` merge by name.
-_REPLACED_WHOLE = ("sweeps", "mocks", "retry", "characteristics", "connections")
-
-
 def _apply_step_config(item: SequenceStepItem, effective: Any, stated: set[str]) -> None:
     """Attach the step's merged layers (code, sequence defaults, step) as markers.
 
@@ -5471,7 +5597,7 @@ def _apply_step_config(item: SequenceStepItem, effective: Any, stated: set[str])
     comes off the item. A field neither states keeps the test's marker, untouched.
     """
     entry = effective.entry
-    for field in _REPLACED_WHOLE:
+    for field in REPLACED_WHOLE:
         if field in stated:
             item.own_markers[:] = [m for m in item.own_markers if m.name != f"testerkit_{field}"]
         else:
