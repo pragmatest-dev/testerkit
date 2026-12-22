@@ -94,6 +94,9 @@ _active_profile_name_var: ContextVar[str | None] = ContextVar("_active_profile_n
 _session_inputs_var: ContextVar[dict[str, str]] = ContextVar("_session_inputs")
 _active_vector_params_var: ContextVar[dict[str, Any]] = ContextVar("_active_vector_params")
 _active_vector_index_var: ContextVar[int] = ContextVar("_active_vector_index")
+# Where a ``verify`` that fails puts its failure instead of raising it (see
+# ``push_limit_failures``); ``None`` when it raises.
+_limit_failures_var: ContextVar[list[Any] | None] = ContextVar("_limit_failures", default=None)
 _active_connection_var: ContextVar[FixtureConnection | None] = ContextVar("_active_connection")
 _site_index_var: ContextVar[int | None] = ContextVar("_site_index", default=None)
 _site_name_var: ContextVar[str | None] = ContextVar("_site_name", default=None)
@@ -521,6 +524,22 @@ def get_active_vector_index() -> int:
 def set_active_vector_index(value: int) -> None:
     """Set the active vector-index. Returns None."""
     _active_vector_index_var.set(value)
+
+
+def get_limit_failures() -> list[Any] | None:
+    """Return the list a failing ``verify`` adds ``(vector params, failure)`` to instead of
+    raising, or ``None``."""
+    return _limit_failures_var.get()
+
+
+def push_limit_failures(failures: list[Any] | None) -> Token[list[Any] | None]:
+    """Make a failing ``verify`` add to *failures* instead of raising (``None``: it raises)."""
+    return _limit_failures_var.set(failures)
+
+
+def reset_limit_failures(token: Token[list[Any] | None]) -> None:
+    """Restore what :func:`push_limit_failures` replaced."""
+    _limit_failures_var.reset(token)
 
 
 def get_active_connection() -> FixtureConnection | None:

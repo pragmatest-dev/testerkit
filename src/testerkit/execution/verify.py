@@ -23,6 +23,7 @@ from __future__ import annotations
 import inspect
 import warnings
 from collections.abc import Mapping
+from types import TracebackType
 from typing import Any, Protocol
 
 from testerkit.config_errors import ConfigError, ConfigWarning, ConnectFailure
@@ -304,7 +305,9 @@ def _perform_verify(
     from contextlib import nullcontext
 
     from testerkit.execution._state import (
+        get_active_vector_params,
         get_current_run_scope,
+        get_limit_failures,
         get_removed_limits,
         pushed_active_characteristic,
     )
@@ -381,14 +384,32 @@ def _perform_verify(
         measurement = run_scope.measure(name, value, limit=limit_obj, outcome=outcome, unit=unit)
 
     if outcome == Outcome.FAILED:
-        raise LimitFailure(
+        failure = LimitFailure(
             name=name,
             value=measurement.value,
             limit=effective_limit,
             uut_pin=measurement.uut_pin,
             spec_ref=measurement.spec_ref,
         )
+        collected = get_limit_failures()
+        if collected is None:
+            raise failure
+        # The runner raises it once the loop that collects failures is done.
+        collected.append(
+            (dict(get_active_vector_params()), failure.with_traceback(_traceback_to_here()))
+        )
     return measurement
+
+
+def _traceback_to_here() -> TracebackType | None:
+    """The traceback an exception raised by the caller would show, for one raised later."""
+    here = inspect.currentframe()
+    frame = here.f_back if here is not None else None
+    traceback: TracebackType | None = None
+    while frame is not None:
+        traceback = TracebackType(traceback, frame, frame.f_lasti, frame.f_lineno)
+        frame = frame.f_back
+    return traceback
 
 
 def build_verify_callable() -> VerifyFn:

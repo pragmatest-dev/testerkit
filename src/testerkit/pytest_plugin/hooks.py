@@ -153,7 +153,7 @@ from testerkit.execution.sequence import (
 from testerkit.execution.site_runner import is_orchestrator_mode, is_worker_mode
 from testerkit.execution.sites import site_label
 from testerkit.execution.vectors import Vector
-from testerkit.execution.verify import exception_message
+from testerkit.execution.verify import LimitFailure, exception_message
 from testerkit.instruments.loader import check_identical_models_are_pinned
 from testerkit.instruments.locks import ReservationError, ResourceInUse
 from testerkit.instruments.pool import Held
@@ -3432,6 +3432,7 @@ def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
         try:
             outcome_obj = yield
             item.stash[_BODY_RUNNING] = False
+            _raise_loop_limit_failures(item, outcome_obj)
             with _resumed_loop_vector():
                 _stamp_step_from_call_outcome(logger_inst, outcome_obj)
             _warn_if_action_judged(item, logger_inst)
@@ -3507,6 +3508,48 @@ def _keep_message(step: Any, message: str | None) -> None:
     """Keep *message* on *step* unless an earlier stated reason is already there."""
     if message and step is not None and step.message is None:
         step.message = message
+
+
+_LOOP_LIMIT_FAILURES: pytest.StashKey[list[tuple[dict[str, Any], LimitFailure]]] = pytest.StashKey()
+
+
+def loop_limit_failures(
+    item: pytest.Item,
+) -> list[tuple[dict[str, Any], LimitFailure]] | None:
+    """Where the failing ``verify`` calls of *item*'s ``vectors`` loop are kept.
+
+    ``None`` when the first one ends the loop: the step's ``on_fail`` is ``stop``, or pytest
+    stops at the first failure (``-x``). Each attempt of the test starts empty.
+    """
+    if item.stash.get(_STEP_ON_FAIL, "continue") == "stop" or item.config.getoption("maxfail") == 1:
+        return None
+    failures: list[tuple[dict[str, Any], LimitFailure]] = []
+    item.stash[_LOOP_LIMIT_FAILURES] = failures
+    return failures
+
+
+def _raise_loop_limit_failures(item: pytest.Item, outcome_obj: Any) -> None:
+    """Fail the test body with the limit failures its ``vectors`` loop went on after.
+
+    The first is the test's exception and lists them all. When the body ended with an error of
+    its own, that error stays the test's and lists them; a skip gives way to them.
+    """
+    failures = item.stash.get(_LOOP_LIMIT_FAILURES, [])
+    if not failures:
+        return
+    item.stash[_LOOP_LIMIT_FAILURES] = []
+    ended_by = outcome_obj.excinfo[1] if outcome_obj.excinfo is not None else None
+    first = failures[0][1]
+    raised: BaseException = first
+    if ended_by is not None and not isinstance(ended_by, pytest.skip.Exception):
+        raised = ended_by
+    if raised is not first or len(failures) > 1:
+        lines = [f"limits failed in the vectors loop: {len(failures)}"]
+        for params, failure in failures:
+            vector = ", ".join(f"{name}={value}" for name, value in params.items())
+            lines.append(f"  {vector}: {failure}")
+        raised.add_note("\n".join(lines))
+    outcome_obj.force_exception(raised)
 
 
 @contextmanager

@@ -19,6 +19,7 @@ storage; one canonical-singleton per project across outer + inner
 pytest = no per-test daemon spawning.
 """
 
+import contextlib
 import fcntl
 import io
 import os
@@ -57,19 +58,39 @@ _SESSION_LOCK_PATH = Path(
 )
 
 
+# Every session appends one line here: when it got the lock, how long it waited, who it is and
+# who held the lock before it. Shows whether the one-at-a-time rule still costs real time.
+_LOCK_WAIT_LOG = Path(tempfile.gettempdir()) / "testerkit-test-lock-waits.log"
+
+
+def _this_session() -> str:
+    args = " ".join(sys.argv[1:])
+    return f"pid={os.getpid()} cwd={os.getcwd()} args={args[:200]}"
+
+
 def pytest_configure(config: pytest.Config) -> None:
     if hasattr(config, "workerinput"):
         return
     fd = os.open(_SESSION_LOCK_PATH, os.O_CREAT | os.O_RDWR, 0o666)
+    started = time.monotonic()
+    holder = ""
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
+        holder = os.pread(fd, 1024, 0).decode(errors="replace").strip()
         print(
             f"testerkit tests: another test session holds {_SESSION_LOCK_PATH}; waiting…",
             file=sys.stderr,
             flush=True,
         )
         fcntl.flock(fd, fcntl.LOCK_EX)
+    waited = time.monotonic() - started
+    me = _this_session()
+    os.ftruncate(fd, 0)
+    os.pwrite(fd, me.encode(), 0)  # read by the next session that has to wait
+    with contextlib.suppress(OSError), open(_LOCK_WAIT_LOG, "a") as log:
+        stamp = time.strftime("%Y-%m-%dT%H:%M:%S")
+        log.write(f"{stamp} waited={waited:.1f}s {me} | behind: {holder or '-'}\n")
     config.stash[_SESSION_LOCK_KEY] = fd
 
 

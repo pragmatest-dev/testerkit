@@ -315,7 +315,7 @@ def test_sweep(vectors, psu, dmm, measure):
         measure("vout", dmm.measure_dc_voltage())
 ```
 
-Each `for` iteration pushes the row's params + index into active state so `measure`, `verify`, and `context` see the same row-scoped context they would in normal (one-case-per-row) mode. The fixture fails the test at teardown if the matrix is non-empty but the body iterated zero times.
+Each `for` iteration pushes the row's params + index into active state so `measure`, `verify`, and `context` see the same row-scoped context they would in normal (one-case-per-row) mode. A failing `verify` in the loop follows the step's `on_fail`: `continue` (the default) records it, goes on and fails the test when the body ends; `stop`, or pytest's `-x`, ends the loop. The fixture fails the test at teardown if the matrix is non-empty but the body iterated zero times.
 
 Choose self-loop mode when an outer setup (thermal soak, supply ramp) shouldn't repeat per row; choose normal parametrize mode when you want pytest to report one case per row.
 

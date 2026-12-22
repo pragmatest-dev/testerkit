@@ -38,6 +38,8 @@ from testerkit.models.instrument import InstrumentRecord
 from testerkit.models.station import StationInstrumentConfig
 from testerkit.models.test_config import FixtureConnection, SwitchRoute
 
+pytestmark = pytest.mark.xdist_group("test_reserve_all")
+
 _HoldInChild = Callable[..., Callable[[], None]]
 
 
