@@ -1439,6 +1439,10 @@ ontology_ignored:
     reason: "A sweep level as written in a sequence file; resolves to a SweepEntry."
   - model: testerkit.models.sequence.CallStep
     reason: "A sequence step that runs another sequence; it sets only the callee's params, sweeps and roles."
+  - model: testerkit.models.sequence.ActionStep
+    reason: "A sequence step that runs a function like a test step but is not meant to judge; it takes no limits of its own."
+  - model: testerkit.models.sequence._ActionKey
+    reason: "Private base: the action key of an action step."
   - model: testerkit.models.sequence.SequenceLimit
     reason: "A limit entry as written in a sequence file; its bounds may be {param: name}. Resolves to a MeasurementLimitConfig."
   - model: testerkit.models.sequence.PromptStep

@@ -2,11 +2,14 @@
 questions (Y218 (148), (149))."""
 
 import io
+import os
 import subprocess
 import sys
 import threading
+from types import SimpleNamespace
 from uuid import uuid4
 
+import pytest
 from rich.console import Console
 
 from testerkit.data.events import DialogAnswer
@@ -16,10 +19,11 @@ from testerkit.execution.site_console import (
     SiteProgress,
     failure_section,
 )
-from testerkit.execution.site_runner import SiteResult, SiteRunner
+from testerkit.execution.site_runner import SiteResult, SiteRunner, _pieces
 from testerkit.models.test_config import PromptConfig
 from testerkit.prompts.core import _tty_handler
 from testerkit.prompts.relay import OpenDialog
+from tests.high_fds import descriptors_past_1024
 
 
 class TestSiteProgress:
@@ -270,3 +274,14 @@ def test_an_ask_that_raises_is_logged_the_block_resumes_and_the_desk_goes_on():
     assert any("EOFError" in line and "testerkit dialogs" in line for line in logged)
     assert events[:3] == ["pause", "resume", "pause"]
     assert [d.message for d in dialogs] == ["First?"]  # still open for the UI / CLI
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX only waits on the pipe")
+def test_worker_output_is_read_from_a_pipe_numbered_past_1024():
+    with descriptors_past_1024():
+        read, write = os.pipe()
+        os.write(write, b"line\n")
+        os.close(write)
+        with os.fdopen(read, encoding="utf-8") as pipe:
+            exited = SimpleNamespace(poll=lambda: 0)
+            assert "".join(_pieces(pipe, exited)) == "line\n"  # type: ignore[arg-type]

@@ -45,7 +45,15 @@ from testerkit.execution.profile_steps import (
 from testerkit.execution.sequence import CodeLayers, SkipChoice, effective_step, load_called
 from testerkit.models.asset import Asset, kind_of_asset
 from testerkit.models.project import ProfileConfig, ProfileEntry, ProfileStep
-from testerkit.models.sequence import CallStep, SequenceConfig, SequenceStep, Step
+from testerkit.models.sequence import (
+    CODE_STEPS,
+    ActionStep,
+    CallStep,
+    CodeStep,
+    SequenceConfig,
+    SequenceStep,
+    Step,
+)
 from testerkit.models.test_config import MeasurementLimitConfig, PromptConfig
 from testerkit.store import (
     scan_assets,
@@ -73,7 +81,7 @@ def list_sequences_response(project_root: Path | None = None) -> SequencesListRe
                 id=s.id,
                 interface=sequence_interface(s),
                 description=s.description,
-                step_count=len(s.steps),
+                step_count=len(s.all_steps),
             )
             for s in sorted(scan.items, key=lambda s: s.id)
         ],
@@ -204,8 +212,8 @@ def _layer(field: str, entry: ProfileStep | None, step: Step) -> SettingLayer:
 
 
 def _assume_code(
-    owner: SequenceConfig, step: SequenceStep
-) -> tuple[SequenceConfig, SequenceStep, CodeLayers]:
+    owner: SequenceConfig, step: CodeStep
+) -> tuple[SequenceConfig, CodeStep, CodeLayers]:
     """*owner* and *step* with what only the test's code can answer stood in for.
 
     The view never runs the test's code. A ``name: null`` that removes a limit, prompt or param
@@ -230,7 +238,7 @@ def _assume_code(
         if prompt is not None
     }
 
-    def answers(layer: SequenceConfig | SequenceStep) -> dict[str, Any]:
+    def answers(layer: SequenceConfig | CodeStep) -> dict[str, Any]:
         return {k: v for k, v in layer.auto_answers.items() if v is not None and k in known}
 
     return (
@@ -258,7 +266,7 @@ def _step_view(
     limits: list[LimitOrigin] = []
     marks: list[str] = []
     settings: list[SettingView] = []
-    if isinstance(step, SequenceStep) and isinstance(original, SequenceStep):
+    if isinstance(step, CODE_STEPS) and isinstance(original, CODE_STEPS):
         assumed_owner, assumed_step, code = _assume_code(owner, step)
         effective = effective_step(assumed_owner, assumed_step, code)
         for name in sorted({*effective.entry.limits, *effective.removed_limits}):
@@ -336,7 +344,9 @@ def _step_view(
     elif knocked_on is not None:
         settings.append(SettingView(name="skip", value=knocked_on.why, origin=knocked_on.origin))
     kind = (
-        "test"
+        "action"
+        if isinstance(step, ActionStep)
+        else "test"
         if isinstance(step, SequenceStep)
         else "call"
         if isinstance(step, CallStep)
@@ -344,7 +354,7 @@ def _step_view(
     )
     target = (
         step.test
-        if isinstance(step, SequenceStep)
+        if isinstance(step, CODE_STEPS)
         else f"sequence {step.sequence}"
         if isinstance(step, CallStep)
         else "prompt"
@@ -374,7 +384,7 @@ def _views(
     """Every step of *sequence* (calls expanded) as *profile* leaves it."""
     applied = apply_profile_steps(sequence, profile, prefix, name)
     views: list[ProfileStepView] = []
-    for original, step in zip(sequence.steps, applied.steps, strict=True):
+    for original, step in zip(sequence.all_steps, applied.all_steps, strict=True):
         path = f"{prefix}{step.name}"
         views.append(
             _step_view(

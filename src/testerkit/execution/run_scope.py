@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import os
 import socket
@@ -548,6 +549,7 @@ class RunScope:
         self._external_run_outcome: Outcome | None = None
         # Why the run ended abnormally (the first stated reason), carried on RunEnded.
         self._run_message: str | None = None
+        self._cleanup_note: str | None = None
         # The run's own recorded values, held while the run is open and emitted on RunEnded.
         self._run_inputs: dict[str, Any] = {}
         self._run_outputs: dict[str, Any] = {}
@@ -599,6 +601,18 @@ class RunScope:
         step). The first stated reason wins; ``finalize()`` carries it on ``RunEnded``."""
         if message and self._run_message is None:
             self._run_message = message
+
+    def set_cleanup_note(self, note: str | None) -> None:
+        """What broke in the run's cleanup steps. It is kept apart from the reason the run
+        ended abnormally and joined after it when the run closes, so a stop that comes after a
+        broken step still has its place first."""
+        self._cleanup_note = note
+
+    @property
+    def run_message(self) -> str | None:
+        """The run's message: why it ended abnormally, then what broke in its cleanup."""
+        parts = [part for part in (self._run_message, self._cleanup_note) if part]
+        return "; ".join(parts) or None
 
     def record_run_input(
         self,
@@ -1406,6 +1420,20 @@ class RunScope:
             if allow_repeat:
                 self._step_seen_repeatable.add(key)
 
+    def _end_as_aborted(self) -> None:
+        """Record the run as ``ABORTED`` after :meth:`finalize` itself failed."""
+        self.test_run.outcome = Outcome.ABORTED
+        if self._event_log is not None:
+            with contextlib.suppress(Exception):
+                self._event_log.emit(
+                    RunEnded(
+                        session_id=self._session_id,
+                        run_id=self.test_run.id,
+                        outcome=Outcome.ABORTED.value,
+                        message="the run could not be finalized",
+                    )
+                )
+
     def finalize(self) -> TestRun:
         """Complete test run and return result.
 
@@ -1427,35 +1455,40 @@ class RunScope:
             return self.test_run
         self._finalized = True
 
-        # Close any unclosed step before finalizing
-        if get_current_step() is not None:
-            self.end_step()
+        try:
+            # Close any unclosed step before finalizing
+            if get_current_step() is not None:
+                self.end_step()
 
-        self.test_run.ended_at = _utcnow()
+            self.test_run.ended_at = _utcnow()
 
-        from testerkit.data.models import retry_aware_rollup
+            from testerkit.data.models import retry_aware_rollup
 
-        step_outcome = retry_aware_rollup(self.test_run.steps)
-        self.test_run.outcome = escalate_outcome(step_outcome, self._external_run_outcome)
-        self.test_run.message = self._run_message
-        self.test_run.inputs = coerce_dict(self._run_inputs)
-        self.test_run.outputs = coerce_dict(self._run_outputs)
+            step_outcome = retry_aware_rollup(self.test_run.steps)
+            self.test_run.outcome = escalate_outcome(step_outcome, self._external_run_outcome)
+            self.test_run.message = self.run_message
+            self.test_run.inputs = coerce_dict(self._run_inputs)
+            self.test_run.outputs = coerce_dict(self._run_outputs)
 
-        if self._event_log is not None:
-            self._event_log.emit(
-                RunEnded(
-                    session_id=self._session_id,
-                    run_id=self.test_run.id,
-                    outcome=self.test_run.outcome.value if self.test_run.outcome else None,
-                    message=self._run_message,
-                    inputs=coerce_dict(self._run_inputs),
-                    outputs=coerce_dict(self._run_outputs),
-                    input_units=dict(self._run_input_units),
-                    output_units=dict(self._run_output_units),
-                    output_pins=dict(self._run_output_pins),
-                    input_source_methods=dict(self._run_input_source_methods),
-                    output_source_methods=dict(self._run_output_source_methods),
+            if self._event_log is not None:
+                self._event_log.emit(
+                    RunEnded(
+                        session_id=self._session_id,
+                        run_id=self.test_run.id,
+                        outcome=self.test_run.outcome.value if self.test_run.outcome else None,
+                        message=self.run_message,
+                        inputs=coerce_dict(self._run_inputs),
+                        outputs=coerce_dict(self._run_outputs),
+                        input_units=dict(self._run_input_units),
+                        output_units=dict(self._run_output_units),
+                        output_pins=dict(self._run_output_pins),
+                        input_source_methods=dict(self._run_input_source_methods),
+                        output_source_methods=dict(self._run_output_source_methods),
+                    )
                 )
-            )
+        except BaseException:
+            # Finalizing failed or was interrupted: the run ends, and never as better than aborted.
+            self._end_as_aborted()
+            raise
 
         return self.test_run

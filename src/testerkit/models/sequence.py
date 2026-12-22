@@ -194,6 +194,20 @@ class _Name(BaseModel):
 
     name: str
 
+    @field_validator("name", mode="before")
+    @classmethod
+    def _not_a_yaml_boolean(cls, name: Any) -> Any:
+        if isinstance(name, bool):
+            raise ConfigError(
+                field="name",
+                problem=(
+                    f"a step name was read as the YAML boolean {name}: "
+                    "`on`, `off`, `yes` and `no` are booleans"
+                ),
+                fix='write the name in quotes (`name: "off"`) or choose another name',
+            )
+        return name
+
     @field_validator("name")
     @classmethod
     def _check_name(cls, name: str) -> str:
@@ -271,6 +285,49 @@ class SequenceStep(_StepFields, _TestKey, _Name):
     """One test step of a sequence."""
 
     on_fail: Literal["continue", "stop"] | None = None
+
+
+class _ActionKey(BaseModel):
+    action: str
+
+
+class ActionStep(_StepFields, _ActionKey, _Name):
+    """A step of code that does something and is not meant to judge.
+
+    It runs exactly like a ``test:`` step and takes the same keys, except ``limits:``: it
+    inherits the sequence's limits, and it records ``step_type`` ``action``. Code that judges
+    anyway (``verify``, a plain ``assert``) counts, and a warning says to use ``test:``.
+    """
+
+    # An action states no limits of its own: the key is refused when the file loads.
+    limits: SkipJsonSchema[dict[str, SequenceLimit | None]] = Field(
+        default_factory=dict, exclude=True
+    )
+    on_fail: Literal["continue", "stop"] | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _refuse_limits(cls, data: Any) -> Any:
+        if isinstance(data, dict) and "limits" in data:
+            raise ConfigError(
+                field="limits",
+                problem="an `action:` step takes no `limits:` (it is not meant to judge)",
+                fix=(
+                    "use `test:` for a step with limits, or remove `limits:` (the sequence's "
+                    "own `limits:` apply to the action)"
+                ),
+            )
+        return data
+
+    @property
+    def test(self) -> str:
+        """What the step runs, as a ``test:`` step names it."""
+        return self.action
+
+
+#: A step that runs code: a ``test:`` or an ``action:``. Everything but the verdict is shared.
+CodeStep = SequenceStep | ActionStep
+CODE_STEPS = (SequenceStep, ActionStep)
 
 
 class CallStep(_SequenceKey, _Name):
@@ -396,13 +453,19 @@ def check_stand_in(owner: str, prompt: PromptConfig, answer: Any) -> None:
 
 
 def _step_kind(value: Any) -> str:
-    """Which step type a step is: exactly one of ``test:``, ``sequence:`` or ``prompt:``."""
+    """Which step type a step is: exactly one of ``test:``, ``action:``, ``sequence:`` or
+    ``prompt:``."""
     if isinstance(value, BaseModel):
-        return {"SequenceStep": "test", "CallStep": "sequence", "PromptStep": "prompt"}[
-            type(value).__name__
-        ]
+        return {
+            "SequenceStep": "test",
+            "ActionStep": "action",
+            "CallStep": "sequence",
+            "PromptStep": "prompt",
+        }[type(value).__name__]
     present = [
-        key for key in ("test", "sequence", "prompt") if isinstance(value, dict) and key in value
+        key
+        for key in ("test", "action", "sequence", "prompt")
+        if isinstance(value, dict) and key in value
     ]
     if len(present) != 1:
         name = value.get("name", "<unnamed>") if isinstance(value, dict) else "<unnamed>"
@@ -411,15 +474,19 @@ def _step_kind(value: Any) -> str:
             problem=(
                 f"step {name!r} has "
                 + ("none of" if not present else f"more than one of ({', '.join(present)}) among")
-                + " `test:`, `sequence:` and `prompt:`"
+                + " `test:`, `action:`, `sequence:` and `prompt:`"
             ),
-            fix="a step is exactly one of `test:` (a test), `sequence:` (a call) or `prompt:`",
+            fix=(
+                "a step is exactly one of `test:` (a test), `action:` (code that does something "
+                "and does not judge), `sequence:` (a call) or `prompt:`"
+            ),
         )
     return present[0]
 
 
 Step = Annotated[
     Annotated[SequenceStep, Tag("test")]
+    | Annotated[ActionStep, Tag("action")]
     | Annotated[CallStep, Tag("sequence")]
     | Annotated[PromptStep, Tag("prompt")],
     Discriminator(_step_kind),
@@ -428,6 +495,7 @@ Step = Annotated[
 
 _STEP_CLASSES: dict[str, type[BaseModel]] = {
     "test": SequenceStep,
+    "action": ActionStep,
     "sequence": CallStep,
     "prompt": PromptStep,
 }
@@ -453,11 +521,22 @@ def _step_error(exc: ValidationError) -> ConfigError:
     problem = error["msg"].removeprefix("Value error, ")
     fix = "correct the value"
     if error["type"] == "extra_forbidden" and kind is not None:
-        allowed = ", ".join(f"`{name}`" for name in _STEP_CLASSES[kind].model_fields)
-        fix = f"remove `{loc[-1]}:` (or fix its spelling); a {kind} step takes: {allowed}"
+        fields = _STEP_CLASSES[kind].model_fields
+        allowed = ", ".join(f"`{name}`" for name, field in fields.items() if not field.exclude)
+        article = "an" if kind[0] in "aeiou" else "a"
+        fix = f"remove `{loc[-1]}:` (or fix its spelling); {article} {kind} step takes: {allowed}"
     elif error["type"] == "missing":
         fix = f"add `{loc[-1]}:`"
     return ConfigError(problem=problem, field=".".join(loc), fix=fix)
+
+
+CLEANUP_REQUIRES_FIX = (
+    "remove `requires:` (and any `{output: ...}`) from the cleanup step; to run steps only "
+    "together, put them in a sequence of their own and call it"
+)
+
+Section = Literal["setup", "steps", "cleanup"]
+SECTIONS: tuple[Section, ...] = ("setup", "steps", "cleanup")
 
 
 class SequenceConfig(BaseModel):
@@ -482,7 +561,30 @@ class SequenceConfig(BaseModel):
     marks: list[dict[str, Any]] = Field(default_factory=list)
     auto_answers: dict[str, Any] = Field(default_factory=dict)
     on_fail: Literal["continue", "stop"] | None = None
+    # Steps before and after ``steps:``. Every cleanup step runs, whatever happened before.
+    setup: list[Step] = Field(default_factory=list)
     steps: list[Step] = Field(default_factory=list)
+    cleanup: list[Step] = Field(default_factory=list)
+
+    @property
+    def all_steps(self) -> list[Step]:
+        """Every step in the order it runs: setup, steps, cleanup."""
+        return [*self.setup, *self.steps, *self.cleanup]
+
+    def section_of(self, name: str) -> Section:
+        """The list step *name* is in: ``setup``, ``steps`` or ``cleanup``."""
+        for section in ("setup", "cleanup"):
+            if any(step.name == name for step in getattr(self, section)):
+                return section  # type: ignore[return-value]
+        return "steps"
+
+    def listed_steps(self) -> list[tuple[Section, int, Step]]:
+        """Every step with the list it is in and its position there, in running order."""
+        return [
+            (section, index, step)
+            for section in SECTIONS
+            for index, step in enumerate(getattr(self, section))
+        ]
 
     @model_validator(mode="before")
     @classmethod
@@ -490,7 +592,7 @@ class SequenceConfig(BaseModel):
         _check_fields(data, old_keys=_OLD_KEYS, step_level=False)
         return data
 
-    @field_validator("steps", mode="wrap")
+    @field_validator("setup", "steps", "cleanup", mode="wrap")
     @classmethod
     def _locate_step_errors(cls, value: Any, handler: ValidatorFunctionWrapHandler) -> Any:
         """A step's error names its field without the step kind (``steps.0.limits``) and
@@ -532,12 +634,40 @@ class SequenceConfig(BaseModel):
     @model_validator(mode="after")
     def _check_unique_step_names(self) -> Self:
         seen: set[str] = set()
-        for step in self.steps:
+        for step in self.all_steps:
             if step.name in seen:
                 raise ConfigError(
                     field="steps",
                     problem=f"step name {step.name!r} is used twice",
-                    fix="give each step a different `name:`",
+                    fix=(
+                        "give each step a different `name:` (the names of `setup:`, `steps:` "
+                        "and `cleanup:` share one set)"
+                    ),
                 )
             seen.add(step.name)
+        return self
+
+    @model_validator(mode="after")
+    def _check_cleanup_steps(self) -> Self:
+        """Every cleanup step runs: none can stop the run or wait for another step."""
+        for step in self.cleanup:
+            if step.on_fail == "stop":
+                raise ConfigError(
+                    field=f"cleanup.{step.name}.on_fail",
+                    problem=(
+                        f"cleanup step {step.name!r} says `on_fail: stop`; every cleanup step "
+                        "runs, so one cannot stop the others"
+                    ),
+                    fix="remove `on_fail:` from the cleanup step",
+                )
+            if step.requires:
+                raise ConfigError(
+                    field=f"cleanup.{step.name}.requires",
+                    problem=(
+                        f"cleanup step {step.name!r} requires "
+                        f"{', '.join(repr(name) for name in step.requires)}; every cleanup "
+                        "step runs, whether or not another step did"
+                    ),
+                    fix=CLEANUP_REQUIRES_FIX,
+                )
         return self

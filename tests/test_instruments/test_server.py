@@ -14,6 +14,7 @@ from testerkit.instruments.server import (
     connect_to_server,
 )
 from testerkit.instruments.switch import RouteConflictError
+from tests.high_fds import descriptors_past_1024
 
 
 def _addr(server: InstrumentServer) -> tuple[str, int]:
@@ -804,3 +805,26 @@ class TestServerLeases:
             except RuntimeError:
                 pass
             server.stop(force=True)
+
+
+class TestLongLivedProcess:
+    """One process, many connections and many servers, as a long-lived one has."""
+
+    def test_the_connection_works_once_descriptors_pass_1024(self):
+        with descriptors_past_1024():
+            server = InstrumentServer({"dmm": FakeDriver()})
+            server.start()
+            try:
+                proxy = RemoteInstrumentProxy(_addr(server), "dmm")
+                assert proxy.measure_voltage() == pytest.approx(3.3)
+                proxy.disconnect()
+            finally:
+                server.stop(force=True)
+
+    def test_a_stopped_server_leaves_no_thread_waiting(self):
+        server = InstrumentServer({"dmm": FakeDriver()})
+        server.start()
+        accepting = server._serve_thread
+        assert accepting is not None
+        server.stop(force=True)
+        assert not accepting.is_alive()

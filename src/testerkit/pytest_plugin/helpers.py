@@ -1089,6 +1089,19 @@ def is_multi_site_worker() -> bool:
     return is_worker_mode() and launch_site_count() > 1
 
 
+def is_xdist_worker_of_launched_session(config: pytest.Config) -> bool:
+    """Return True in an xdist worker of a run that was launched with a session id.
+
+    The launcher (``_TESTERKIT_SESSION_ID``) opened that session in the controller process;
+    the workers attach to it, as the sites of a multi-site run attach to the orchestrator's.
+    A worker is told by xdist's documented ``config.workerinput``, which belongs to the
+    worker's own session (an inner pytester run or a child process started by a test does not
+    have it, though it inherits the ``PYTEST_XDIST_WORKER`` variable). Plain ``pytest -n`` has
+    no inherited id, and each of its processes keeps its own session.
+    """
+    return hasattr(config, "workerinput") and bool(os.environ.get("_TESTERKIT_SESSION_ID"))
+
+
 def stream_site(config: pytest.Config | None = None) -> str:
     """The site this process's channel streams carry (Y218 (104), (106)): the site's name when
     the fixture names its sites, else its index, in a multi-site launch's worker and in a

@@ -136,6 +136,16 @@ MARKS_BODIES = [
         {"steps": [{"name": "a", "test": "t.py::t", "marks": [{"xfail": "True"}]}]},
         "inline_sequence.steps.0.marks",
     ),
+    (
+        "inline_sequence",
+        {"setup": [{"name": "a", "test": "t.py::t", "marks": [{"xfail": "True"}]}]},
+        "inline_sequence.setup.0.marks",
+    ),
+    (
+        "inline_sequence",
+        {"cleanup": [{"name": "a", "action": "t.py::t", "marks": [{"xfail": "True"}]}]},
+        "inline_sequence.cleanup.0.marks",
+    ),
     ("inline_profile", {"steps": {"first": {"marks": [{"slow": None}]}}}, "steps.first.marks"),
 ]
 
@@ -193,6 +203,16 @@ def _limit_bodies(limit: dict[str, Any]) -> list[tuple[str, dict[str, Any], str]
             "inline_sequence",
             {"steps": [{"name": "a", "test": "t.py::t", **limits}]},
             "inline_sequence.steps.0.limits.v",
+        ),
+        (
+            "inline_sequence",
+            {"setup": [{"name": "a", "test": "t.py::t", **limits}]},
+            "inline_sequence.setup.0.limits.v",
+        ),
+        (
+            "inline_sequence",
+            {"cleanup": [{"name": "a", "test": "t.py::t", **limits}]},
+            "inline_sequence.cleanup.0.limits.v",
         ),
         ("inline_profile", {"steps": {"first": limits}}, "inline_profile.steps.first.limits.v"),
     ]

@@ -37,7 +37,14 @@ from testerkit.execution.sequence import (
     unmet_requirement,
 )
 from testerkit.models.project import ProfileConfig, ProfileStep
-from testerkit.models.sequence import CallStep, PromptStep, SequenceConfig, Step
+from testerkit.models.sequence import (
+    CLEANUP_REQUIRES_FIX,
+    ActionStep,
+    CallStep,
+    PromptStep,
+    SequenceConfig,
+    Step,
+)
 from testerkit.models.test_config import MeasurementLimitConfig, TestEntry
 from testerkit.store import find_sequence_file, load_sequence, load_strict, scan_sequences
 
@@ -70,6 +77,8 @@ _TEST_FIELDS = frozenset(
         "on_fail", "skip",
     }
 )  # fmt: skip
+# An action states no limits of its own.
+_ACTION_FIELDS = _TEST_FIELDS - {"limits"}
 _CALL_FIELDS = frozenset(
     {"params", "sweeps", "requires", "roles", "description", "on_fail", "skip"}
 )
@@ -90,6 +99,8 @@ def _kind(step: Step) -> tuple[str, frozenset[str]]:
         return "a call step", _CALL_FIELDS
     if isinstance(step, PromptStep):
         return "a prompt step", _PROMPT_FIELDS
+    if isinstance(step, ActionStep):
+        return "an action step", _ACTION_FIELDS
     return "a test step", _TEST_FIELDS
 
 
@@ -103,7 +114,7 @@ def _walk(
     sequence: SequenceConfig, file: Path, prefix: str, load_called: Callable[..., Any]
 ) -> Iterable[tuple[str, Step, SequenceConfig, Path]]:
     """Every step path of *sequence* (calls expanded) with its step and owning sequence."""
-    for step in sequence.steps:
+    for step in sequence.all_steps:
         path = f"{prefix}{step.name}"
         yield path, step, sequence, file
         if isinstance(step, CallStep):
@@ -145,7 +156,7 @@ def skip_choices(
     def visit(
         owner: SequenceConfig, owner_file: Path, prefix: str, inherited: SkipChoice | None
     ) -> None:
-        for step in owner.steps:
+        for step in owner.all_steps:
             path = f"{prefix}{step.name}"
             own = step_skip(path, step, owner.id, profile, name)
             effective = inherited if inherited is not None else own
@@ -208,11 +219,35 @@ def check_profile_steps(
                 f"allowed here: {', '.join(sorted(allowed))}",
                 field=f"steps.{key}.{field}",
             )
+        _, owner, owner_file = walked[key]
         if isinstance(step, CallStep):
             # The call step the entry makes is held to what the file's own call step is.
-            _, owner, owner_file = walked[key]
             made = override_step(step, entry, name, key)
             check_calls(owner.model_copy(update={"steps": [made]}), owner_file)
+        if owner.section_of(step.name) == "cleanup":
+            _check_cleanup_entry(name, key, entry)
+
+
+def _check_cleanup_entry(profile: str, key: str, entry: ProfileStep) -> None:
+    """A profile cannot make a cleanup step stop the run or wait for another step."""
+    if entry.on_fail == "stop":
+        raise _error(
+            profile,
+            key,
+            f"`steps.{key}` is a cleanup step, and every cleanup step runs: "
+            "it cannot say `on_fail: stop`",
+            "remove `on_fail:` from the entry",
+            field=f"steps.{key}.on_fail",
+        )
+    if entry.requires:
+        raise _error(
+            profile,
+            key,
+            f"`steps.{key}` is a cleanup step, and every cleanup step runs: it cannot "
+            "`requires:` another step",
+            CLEANUP_REQUIRES_FIX,
+            field=f"steps.{key}.requires",
+        )
 
 
 class KnockOn(NamedTuple):
@@ -283,7 +318,7 @@ def skip_effects(
     ) -> list[str]:
         applied = apply_profile_steps(owner, profile, prefix, name) if profile else owner
         beneath: list[str] = []
-        for original, step in zip(owner.steps, applied.steps, strict=True):
+        for original, step in zip(owner.all_steps, applied.all_steps, strict=True):
             path = f"{prefix}{step.name}"
             if path in dead:
                 own = step_skip(path, original, owner.id, profile, name)
@@ -361,12 +396,14 @@ def apply_profile_steps(
     """*sequence* with the profile's entries laid over its steps; *prefix* is the call path."""
     if not profile.steps:
         return sequence
-    steps: list[Step] = []
-    for step in sequence.steps:
-        key = f"{prefix}{step.name}"
-        entry = profile.steps.get(key)
-        steps.append(override_step(step, entry, name, key) if entry is not None else step)
-    return sequence.model_copy(update={"steps": steps})
+    lists: dict[str, list[Step]] = {}
+    for phase in ("setup", "steps", "cleanup"):
+        steps = lists[phase] = []
+        for step in getattr(sequence, phase):
+            key = f"{prefix}{step.name}"
+            entry = profile.steps.get(key)
+            steps.append(override_step(step, entry, name, key) if entry is not None else step)
+    return sequence.model_copy(update=lists)
 
 
 def apply_profile_interface(

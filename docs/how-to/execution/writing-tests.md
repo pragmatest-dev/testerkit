@@ -56,6 +56,123 @@ class TestPowerUp:
 
 `verify` resolves the limit from the part YAML (the part must define a characteristic of that name), writes a measurement row, and raises `AssertionError` on fail. Instrument fixtures (`psu`, `dmm`) are auto-registered from the station config — define a same-named `conftest.py` fixture only if you need custom setup/teardown.
 
+## Set up and clean up
+
+A test that powers something has to switch it off, whether the test passes, fails or is stopped. Four tools do that. Start with the first and move down when the test needs more.
+
+The examples print a line each time the supply switches (a stand-in `psu` driver does that), so you can see what ran. The meter reads 5.5 V against a limit of 4.9 to 5.1 V, so every check fails.
+
+**1. In the test.** Fine until the test can fail.
+
+```python
+# tests/test_one.py
+def test_output_voltage(psu, dmm, verify):
+    psu.set_voltage(5.0)
+    psu.enable_output()
+    verify("output_voltage", dmm.measure_dc_voltage(), limit={"low": 4.9, "high": 5.1, "unit": "V"})
+    psu.disable_output()
+```
+
+```text
+psu output on
+```
+
+`verify` raises on a failing value, so the last line never runs: the supply stays on.
+
+**2. A `yield` fixture.** Everything after `yield` runs when the test ends, however it ends.
+
+```python
+# tests/test_two.py
+import pytest
+
+
+@pytest.fixture
+def powered(psu):
+    psu.set_voltage(5.0)
+    psu.enable_output()
+    yield psu
+    psu.disable_output()
+
+
+def test_output_voltage(powered, dmm, verify):
+    verify("output_voltage", dmm.measure_dc_voltage(), limit={"low": 4.9, "high": 5.1, "unit": "V"})
+```
+
+```text
+psu output on
+psu output off
+```
+
+**3. A class with a class-scoped fixture.** Give the fixture `scope="class"` and every test of the class shares one power-up. Put the setup in `try` and the undo in `finally`: when the setup itself fails halfway (the voltage is set, then enabling the output raises), the code after a bare `yield` never runs, and the `finally` still does.
+
+```python
+# tests/test_three.py
+import pytest
+
+
+class TestRail:
+    @pytest.fixture(scope="class")
+    def powered(self, psu):
+        try:
+            psu.set_voltage(5.0)
+            psu.enable_output()
+            yield psu
+        finally:
+            psu.disable_output()
+
+    def test_output_voltage(self, powered, dmm, verify):
+        verify("output_voltage", dmm.measure_dc_voltage(), limit={"low": 4.9, "high": 5.1, "unit": "V"})
+
+    def test_load_step(self, powered, dmm, verify):
+        verify("load_voltage", dmm.measure_dc_voltage(), limit={"low": 4.8, "high": 5.2, "unit": "V"})
+```
+
+```text
+psu output on
+psu output off
+```
+
+The supply goes on once and off once, after both tests (both fail here, and it still goes off).
+
+**4. `setup:` and `cleanup:` in a sequence.** When the whole run needs the state, and you want the power-up and power-off recorded as steps with their own outcomes, write them as steps of a [sequence](sequences.md#set-up-and-clean-up). The functions are plain code; an `action:` step runs one without judging it.
+
+```python
+# tests/test_bench.py
+def power_on(psu):
+    psu.set_voltage(5.0)
+    psu.enable_output()
+
+
+def power_off(psu):
+    psu.disable_output()
+```
+
+```yaml
+# sequences/buck.yaml
+limits:
+  output_voltage: {low: 4.9, high: 5.1, unit: V}
+
+setup:
+  - {name: power_on, action: tests/test_bench.py::power_on}
+
+steps:
+  - {name: output_voltage, test: tests/test_rail.py::test_output_voltage}
+
+cleanup:
+  - {name: power_off, action: tests/test_bench.py::power_off}
+```
+
+```bash
+pytest --sequence buck
+```
+
+```text
+psu output on
+psu output off
+```
+
+`cleanup:` runs after a failing step, after `on_fail: stop` or `pytest -x`, and after an operator stop or Ctrl-C. A failed `power_on` skips the steps and still runs `power_off`. The fixture patterns above stay valid inside a sequence: use a fixture for what one test or class needs, and `setup:` and `cleanup:` for what the whole sequence needs.
+
 ## Test classes are sequences
 
 A pytest test class is a hardware-test **sequence** written in code — a named, ordered group of methods that run together. Each class run logs its own step start/end events, with the methods nested under it. The worst result wins: a failed measurement fails its test, which fails the class, which fails the run. The YAML form of the same idea is a sequence file; see [Concepts → Sequences](../../concepts/execution/sequences.md) for how the two relate.

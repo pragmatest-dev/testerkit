@@ -43,13 +43,16 @@ from testerkit.prompts import ask
 from testerkit.prompts.core import (
     PromptCancelledError,
     UnansweredInCIError,
+    _Keyboard,
     _keyboard_for,
+    _Read,
     answered_by,
     reset_agent_answers_allowed,
     set_agent_answers_allowed,
     set_terminal_scope,
 )
 from testerkit.prompts.relay import OpenDialogs, open_dialogs, watch_open_dialogs
+from tests.high_fds import descriptors_past_1024
 from tests.polling import wait_until
 
 
@@ -986,3 +989,14 @@ def test_an_answer_that_cannot_answer_the_question_is_refused_up_front_and_never
         assert [o["answer"]["value"] for o in offers] == ["2"]
     finally:
         _close_in_project_log(store, session, dialog_id)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows reads the keyboard with a blocked read")
+def test_the_keyboard_is_read_where_its_descriptor_is_past_1024() -> None:
+    with descriptors_past_1024():
+        read, write = os.pipe()
+        os.write(write, b"yes\n")
+        os.close(write)
+        with os.fdopen(read, encoding="utf-8") as stream:
+            keyboard = _Keyboard(stream)
+            assert keyboard._take_available(1.0) is _Read.LINES

@@ -31,11 +31,14 @@ from testerkit.config_errors import ConfigError
 from testerkit.data.models import Outcome
 from testerkit.models.capability import describe_values, describe_when, select_band
 from testerkit.models.sequence import (
+    CLEANUP_REQUIRES_FIX,
+    CODE_STEPS,
+    ActionStep,
     CallStep,
+    CodeStep,
     PromptStep,
     SequenceConfig,
     SequenceLimit,
-    SequenceStep,
     Step,
     check_stand_in,
 )
@@ -153,7 +156,7 @@ def _layer(model: BaseModel) -> dict[str, Any]:
     }
 
 
-def stated_fields(sequence: SequenceConfig, step: SequenceStep) -> set[str]:
+def stated_fields(sequence: SequenceConfig, step: CodeStep) -> set[str]:
     """The marker fields the sequence's defaults or *step* state.
 
     Each one replaces the test's own marker for that field.
@@ -181,7 +184,7 @@ def translate_roles(
     return translated
 
 
-def _nulled(sequence: SequenceConfig, step: SequenceStep, field_name: str) -> set[str]:
+def _nulled(sequence: SequenceConfig, step: CodeStep, field_name: str) -> set[str]:
     """Names a layer states as an explicit ``null`` in its *field_name* map."""
     names: set[str] = set()
     for model in (sequence, step):
@@ -192,7 +195,7 @@ def _nulled(sequence: SequenceConfig, step: SequenceStep, field_name: str) -> se
 
 def effective_step(
     sequence: SequenceConfig,
-    step: SequenceStep,
+    step: CodeStep,
     code: CodeLayers | None = None,
     values: Mapping[str, Any] | None = None,
     role_maps: Sequence[Mapping[str, str]] = (),
@@ -312,7 +315,7 @@ def _substitute(value: Any, defaults: Mapping[str, Any]) -> Any:
     return value
 
 
-def _check_auto_answers(step: SequenceStep, prompts: Mapping[str, PromptConfig]) -> None:
+def _check_auto_answers(step: CodeStep, prompts: Mapping[str, PromptConfig]) -> None:
     """Each stand-in the step states names a prompt the step has, and a choice among its choices."""
     for key, answer in step.auto_answers.items():
         prompt = prompts.get(key)
@@ -361,7 +364,7 @@ def _stand_in_refs(step: Step) -> Iterator[str]:
     """The names a step's stand-in answers (``auto_answer`` / ``auto_answers``) take as params."""
     if isinstance(step, PromptStep):
         yield from _walk_refs(step.auto_answer)
-    elif isinstance(step, SequenceStep):
+    elif isinstance(step, CODE_STEPS):
         yield from _walk_refs(step.auto_answers)
 
 
@@ -384,7 +387,7 @@ def check_declared_params(sequence: SequenceConfig, file: Path) -> None:
     layers: list[tuple[str, Iterator[str], set[str]]] = [
         (field, refs, set()) for field, refs in _sequence_refs(sequence).items()
     ]
-    for step in sequence.steps:
+    for step in sequence.all_steps:
         layers.append((f"steps.{step.name}", _step_refs(step), set()))
         own = {*step.params, *(key for layer in step.sweeps for key in layer.root)}
         if isinstance(step, PromptStep):
@@ -419,7 +422,7 @@ def check_auto_answer_names(
     sequence: SequenceConfig, file: Path, prompt_names: Collection[str]
 ) -> None:
     """Each sequence-level ``auto_answers:`` key names a prompt step or one of *prompt_names*."""
-    known = {step.name for step in sequence.steps if isinstance(step, PromptStep)}
+    known = {step.name for step in sequence.all_steps if isinstance(step, PromptStep)}
     known.update(prompt_names)
     for key in sequence.auto_answers:
         if key not in known:
@@ -434,7 +437,7 @@ def check_auto_answer_names(
 def unused_params(sequence: SequenceConfig) -> list[str]:
     """Declared sequence params that no step or field of the sequence itself references."""
     used = {name for refs in _sequence_refs(sequence).values() for name in refs}
-    for step in sequence.steps:
+    for step in sequence.all_steps:
         used.update(_step_refs(step))
         used.update(_stand_in_refs(step))
     return sorted(set(sequence.params) - used)
@@ -529,7 +532,7 @@ def check_when_names(
 
 def plan_step(
     sequence: SequenceConfig,
-    step: SequenceStep,
+    step: CodeStep,
     code: CodeLayers,
     values: Mapping[str, Any],
     file: Path,
@@ -593,10 +596,32 @@ def _resolved_params(
     return {name: _resolve(raw, defaults) for name, raw in params.items()}
 
 
+def _code_key(step: CodeStep) -> str:
+    """The key that names what a code step runs: ``test`` or ``action``."""
+    return "action" if isinstance(step, ActionStep) else "test"
+
+
+def takes_verify(func: Callable[..., Any]) -> bool:
+    """Whether a step's function asks for the ``verify`` fixture."""
+    try:
+        return "verify" in inspect.signature(func).parameters
+    except (TypeError, ValueError):
+        return False
+
+
+def action_judges_text(name: str, *, takes_verify: bool) -> str:
+    """The warning for an ``action:`` step whose code judges: its verdict counts."""
+    what = "takes `verify`, so it judges" if takes_verify else "judged (an `assert` or a `verify`)"
+    return (
+        f"action {name!r} {what}; the verdict counts. "
+        "Use `test:` for a step that judges, or remove the judging from the code"
+    )
+
+
 def check_sequence(
     sequence: SequenceConfig,
     file: Path,
-    load_test: Callable[[SequenceStep], tuple[Callable[..., Any], CodeLayers]] | None = None,
+    load_test: Callable[[CodeStep], tuple[Callable[..., Any], CodeLayers]] | None = None,
     station_roles: Collection[str] | None = None,
     station: str = "",
     profile_roles: Mapping[str, str] | None = None,
@@ -623,7 +648,7 @@ def check_sequence(
     loop_written = sweep_definitions(sequence.sweeps, None)
     previews: list[str] = []
     prompt_names: set[str] = set()
-    for step in sequence.steps:
+    for step in sequence.all_steps:
         if isinstance(step, PromptStep):
             plan_prompt_step(sequence, step, {}, file)
             previews.extend(
@@ -654,7 +679,7 @@ def check_sequence(
             except LookupError as exc:
                 raise ConfigError(
                     file=file,
-                    field=f"steps.{step.name}.test",
+                    field=f"steps.{step.name}.{_code_key(step)}",
                     problem=(
                         f"step {step.name!r} runs {step.test!r}, which does not resolve ({exc})"
                     ),
@@ -667,6 +692,8 @@ def check_sequence(
         except ConfigError as exc:
             raise _with_file(exc, file) from exc
         check_roles(sequence, step, effective.roles, station_roles, file)
+        if isinstance(step, ActionStep) and func is not None and takes_verify(func):
+            previews.append(f"warning: {action_judges_text(step.name, takes_verify=True)}")
         prompt_names.update(effective.entry.prompts)
         layers = [*loop, *effective.entry.sweeps]
         params = _resolved_params(effective.params, sequence, {})
@@ -681,7 +708,7 @@ def check_sequence(
 def _callee_previews(
     sequence: SequenceConfig,
     file: Path,
-    load_test: Callable[[SequenceStep], tuple[Callable[..., Any], CodeLayers]] | None,
+    load_test: Callable[[CodeStep], tuple[Callable[..., Any], CodeLayers]] | None,
     above: Sequence[SweepEntry],
     above_written: Sequence[Mapping[str, Any]],
     path: str,
@@ -695,7 +722,7 @@ def _callee_previews(
     loop = [*above, *sequence_loop(sequence, file)]
     loop_written = [*above_written, *sweep_definitions(sequence.sweeps, None)]
     previews: list[str] = []
-    for step in sequence.steps:
+    for step in sequence.all_steps:
         name = f"{path}/{step.name}"
         if isinstance(step, PromptStep):
             layers = [*loop, *_resolve_sweeps(step.sweeps, sequence.params)]
@@ -711,7 +738,9 @@ def _callee_previews(
             try:
                 code = CodeLayers()
                 if load_test is not None:
-                    _, code = load_test(step)
+                    func, code = load_test(step)
+                    if isinstance(step, ActionStep) and takes_verify(func):
+                        previews.append(f"warning: {action_judges_text(name, takes_verify=True)}")
                 effective = effective_step(sequence, step, code)
             except (ConfigError, LookupError):
                 continue
@@ -794,7 +823,7 @@ def _walk_outputs(value: Any) -> Iterator[str]:
 
 def output_refs(step: Step) -> list[str]:
     """The prompt steps a test step's ``params:`` take an answer from (``{output: name}``)."""
-    if not isinstance(step, SequenceStep):
+    if not isinstance(step, CODE_STEPS):
         return []
     return list(dict.fromkeys(_walk_outputs(step.params)))
 
@@ -807,7 +836,7 @@ def step_requires(step: Step) -> list[str]:
 def _check_output_places(step: Step, file: Path) -> None:
     """``{output: name}`` is a whole value of a test step's ``params:``, and nowhere else."""
     misplaced = [*_walk_outputs(step.sweeps)]
-    if isinstance(step, SequenceStep):
+    if isinstance(step, CODE_STEPS):
         for value in step.params.values():
             if not is_output_ref(value):
                 misplaced.extend(_walk_outputs(value))
@@ -828,10 +857,10 @@ def _check_output_places(step: Step, file: Path) -> None:
 
 def _check_outputs(sequence: SequenceConfig, file: Path) -> None:
     """Every ``{output: name}`` names an earlier prompt step that has no sweeps of its own."""
-    by_name = {step.name: step for step in sequence.steps}
-    for step in sequence.steps:
+    by_name = {step.name: step for step in sequence.all_steps}
+    for step in sequence.all_steps:
         _check_output_places(step, file)
-    for step in sequence.steps:
+    for step in sequence.all_steps:
         for name in output_refs(step):
             source = by_name.get(name)
             field = f"steps.{step.name}.params"
@@ -899,10 +928,22 @@ def check_requires(sequence: SequenceConfig, file: Path) -> None:
     ``{output: name}`` requires ``name`` as well. A required step that is skipped is not an
     error: the steps that require it are skipped at run time.
     """
-    names = [step.name for step in sequence.steps]
+    names = [step.name for step in sequence.all_steps]
     position = {name: i for i, name in enumerate(names)}
     _check_outputs(sequence, file)
-    for step in sequence.steps:
+    for step in sequence.cleanup:
+        if output_refs(step):
+            raise ConfigError(
+                file=file,
+                field=f"cleanup.{step.name}.params",
+                problem=(
+                    f"cleanup step {step.name!r} takes `{{output: {output_refs(step)[0]}}}`, "
+                    "which makes it wait for that step; every cleanup step runs, whether or "
+                    "not another step did"
+                ),
+                fix=CLEANUP_REQUIRES_FIX,
+            )
+    for step in sequence.all_steps:
         for required in step_requires(step):
             if required not in position:
                 raise ConfigError(
@@ -911,7 +952,7 @@ def check_requires(sequence: SequenceConfig, file: Path) -> None:
                     problem=f"step {step.name!r} requires {required!r}, which is not a step",
                     fix=f"name one of the sequence's steps: {', '.join(names)}",
                 )
-    graph = {step.name: step_requires(step) for step in sequence.steps}
+    graph = {step.name: step_requires(step) for step in sequence.all_steps}
     for name in names:
         cycle = _cycle_through(name, graph)
         if cycle:
@@ -921,7 +962,7 @@ def check_requires(sequence: SequenceConfig, file: Path) -> None:
                 problem=f"`requires:` forms a cycle: {' -> '.join(cycle)}",
                 fix="remove one of the requirements so the steps can run in order",
             )
-    for step in sequence.steps:
+    for step in sequence.all_steps:
         for required in step_requires(step):
             if position[required] > position[step.name]:
                 raise ConfigError(
@@ -963,7 +1004,7 @@ def check_calls(sequence: SequenceConfig, file: Path, chain: Sequence[str] = ())
     and no sequence calls itself, directly or through others.
     """
     chain = (*chain, sequence.id)
-    for step in sequence.steps:
+    for step in sequence.all_steps:
         if not isinstance(step, CallStep):
             continue
         if step.sequence in chain:
@@ -1104,7 +1145,7 @@ def unmet_requirement(
 
 def check_roles(
     sequence: SequenceConfig,
-    step: SequenceStep,
+    step: CodeStep,
     roles: Mapping[str, str],
     station_roles: Collection[str] | None,
     file: Path,
@@ -1299,7 +1340,7 @@ def _type_ok(value: Any, default: Any) -> bool:
 
 
 def resolve_step_params(
-    step: SequenceStep,
+    step: CodeStep,
     sequence: SequenceConfig,
     func: Callable[..., Any],
     params: Mapping[str, Any],

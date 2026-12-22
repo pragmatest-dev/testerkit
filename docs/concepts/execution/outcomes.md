@@ -10,8 +10,8 @@ Outcomes are ordered by severity. When a parent has multiple children, the paren
 
 | Severity | Value | One-liner |
 |---:|---|---|
-| 7 | `ABORTED` | Process died before cleanup; rig state is unknown. |
-| 6 | `TERMINATED` | Operator stopped the run; cleanup ran; rig is safe. |
+| 7 | `ABORTED` | Process died, or was ended with `Ctrl-\`, before cleanup; rig state is unknown. |
+| 6 | `TERMINATED` | Someone stopped the run; cleanup was attempted. It says nothing about whether cleanup worked. |
 | 5 | `ERRORED` | Code blew up (not an assertion). |
 | 4 | `FAILED` | A verdict ran and was violated. |
 | 3 | `PASSED` | A verdict ran and was satisfied. |
@@ -38,6 +38,8 @@ At step end, the plugin picks PASSED if the step had any verdict intent, DONE if
 
 A prompt step in a sequence follows the same rule: its `limit:` is the verdict. With a `limit:` the step is PASSED when the operator's answer meets it and FAILED when it misses; a number is judged against `low` and `high`, a text or choice answer against a text `nominal`. Without a `limit:` the step is DONE, because the answer was recorded and nothing judged it. An operator Stop, cancel or timeout at a prompt lands TERMINATED. A test step with `retry:` whose test asks a prompt is not retried after a Stop, cancel or timeout.
 
+An `action:` step in a sequence follows the same rule. It is not meant to judge, so it is DONE when nothing judged. When its code does judge (it takes `verify`, or an `assert` runs), the verdict counts as it does for a test step, and a warning, once per step, says to use `test:`.
+
 So:
 
 - Test body exits cleanly **with** verdict intent → **PASSED**.
@@ -45,6 +47,16 @@ So:
 - Test body raises `AssertionError` → **FAILED**.
 - Test body raises anything else → **ERRORED**.
 - Test body raises `pytest.skip.Exception` → **SKIPPED**.
+
+## Setup and cleanup steps
+
+The steps in a sequence's `setup:` and `cleanup:` lists get outcomes like any step, and they count in the run's outcome by the [severity ladder](#the-severity-ladder). A cleanup step that breaks makes the run ERRORED, and one that fails an assertion makes it FAILED.
+
+- A setup step that fails or errors skips the setup steps after it and every step in `steps:`; they are recorded SKIPPED with the reason. The failed setup step's own outcome is what the run shows.
+- Every cleanup step runs after a failure, an `on_fail: stop`, `pytest -x`, an operator stop or Ctrl-C, so a stopped run still records how its cleanup went. The steps in `steps:` that had not started stay not started.
+- A cleanup step cannot say `on_fail: stop` or `requires:`; the file does not load.
+
+How-to: [Set up and clean up](../../how-to/execution/sequences.md#set-up-and-clean-up).
 
 ## Three limit states for a `verify`
 
@@ -192,11 +204,11 @@ Exceptions do not produce ERRORED measurements — they produce a step-level ERR
 
 - **Run-level**: rolls up from any ERRORED step or measurement.
 
-### `TERMINATED` — operator stopped cleanly
+### `TERMINATED` — someone stopped the run
 
-The operator stopped the run (Ctrl-C or SIGTERM), or pressed Stop or Cancel on an operator prompt, or let a prompt's `timeout_seconds` run out. At a prompt, the step that asked is TERMINATED, its teardown runs, and nothing else starts. Cleanup ran to completion — fixture teardowns finished, instruments went to a safe state, and results were saved.
+The operator stopped the run (Ctrl-C or SIGTERM), or pressed Stop or Cancel on an operator prompt, or let a prompt's `timeout_seconds` run out. At a prompt, the step that asked is TERMINATED, its teardown runs, and nothing else starts. Cleanup was attempted: fixture teardowns ran and results were saved. A teardown that raised does not change the outcome. A multi-site run waits for every site's cleanup before it ends, however often Ctrl-C is pressed; `Ctrl-\` (not on Windows, where a stop already ends the sites without cleanup) ends the sites without it and records them `ABORTED`; under pytest-xdist a worker is ended 10 seconds after a stop and its run is recorded at the stop, see [Stopping a multi-site run](../../how-to/execution/multi-uut-testing.md#stopping-a-multi-site-run).
 
-The rig **is** in a known state. The run was stopped on purpose, with cleanup. Downstream tooling and operator runbooks can read TERMINATED as "intentional stop; rig safe."
+In a sequence with a `cleanup:` list, every cleanup step was attempted (a first stop that arrives during cleanup lets it finish). TERMINATED records that a person ended the run; it does not say the rig is safe. A cleanup step that errored or failed does not change it: TERMINATED outranks ERRORED and FAILED, so the run stays TERMINATED, the run's message names each cleanup step that broke after the reason for the stop (`KeyboardInterrupt; cleanup step 'power_off' errored`), and the end of the run prints them. Read whether cleanup worked from the cleanup steps' own outcomes, not from the run's. A run nobody stopped whose cleanup breaks is ERRORED, with the same message and printout.
 
 ### `ABORTED` — process died before cleanup
 
@@ -206,6 +218,8 @@ The runs daemon was asked to write a run that never saw a `RunEnded` event. The 
 - An exception bypassed teardown before finalization could run.
 
 The rig state is **unknown**. When a run is killed before it finalizes, TesterKit records the unfinished run as ABORTED automatically — so a process that dies mid-run is never silently lost. A non-pytest runner can also mark a run ABORTED through the results API; see the [client reference](../../reference/runtime/client.md).
+
+Ctrl-C and SIGTERM never skip a sequence's `cleanup:`, however often they come: each further one prints which cleanup step is running. A run whose cleanup was cut short is ABORTED, because the rig may not be safe. On Windows a multi-site run ends its sites without their cleanup on a stop.
 
 ABORTED on a parquet row means the run never closed cleanly — downstream tooling and operator runbooks should treat the rig as "physically inspect required."
 
