@@ -471,6 +471,12 @@ MEASUREMENT_FACETS: list[FacetSpec] = [
         description="Test step name",
     ),
     FacetSpec(
+        column="step_section",
+        kind=FacetKind.STRING,
+        label="Section",
+        description="Which list of its sequence the step sat in: setup, steps or cleanup",
+    ),
+    FacetSpec(
         column="measurement_name",
         kind=FacetKind.STRING,
         label="Measurement",

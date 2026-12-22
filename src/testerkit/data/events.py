@@ -565,6 +565,8 @@ class StepStarted(EventBase):
     input_units: dict[str, str] = Field(default_factory=dict)
 
     step_type: str | None = None
+    # "setup", "steps" or "cleanup": the list of its sequence the step sat in; None outside one.
+    step_section: str | None = None
     step_target: str | None = None
 
 
@@ -688,6 +690,8 @@ class StepEnded(EventBase):
     output_source_methods: dict[str, str] = Field(default_factory=dict)
 
     step_type: str | None = None
+    # "setup", "steps" or "cleanup": the list of its sequence the step sat in; None outside one.
+    step_section: str | None = None
     step_target: str | None = None
 
 
@@ -760,8 +764,8 @@ class StepsDiscovered(EventBase):
     """
 
     event_type: Literal["test.steps_discovered"] = "test.steps_discovered"
-    # Strings for step_target, step_path, step_type and markers; ints for step_index and
-    # vector_count_planned; nested lists for the sweep definitions.
+    # Strings for step_target, step_path, step_type, step_section and markers; ints for
+    # step_index and vector_count_planned; nested lists for the sweep definitions.
     items: list[dict[str, JsonValue]] = Field(default_factory=list)
 
 

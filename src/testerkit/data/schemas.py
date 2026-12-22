@@ -159,6 +159,9 @@ RUN_ROW_SCHEMA = pa.schema(
         ("step_ended_at", pa.timestamp("us", tz="UTC")),
         ("step_target", pa.string()),
         ("step_type", pa.string()),
+        # Which list of its sequence the step sat in: ``setup``, ``steps`` or ``cleanup``;
+        # NULL for a plain pytest run. Additive, nullable.
+        ("step_section", pa.string()),
         ("step_markers", pa.string()),
         # step_retry: 0-based outer (item) retry — pytest-rerunfailures rerun
         # count of this step. Distinct from vector_retry (the inner per-vector
@@ -263,6 +266,7 @@ ADDITIVE_RUN_COLUMNS: tuple[str, ...] = (
     "step_message",
     "vector_message",
     "run_message",
+    "step_section",
 )
 
 

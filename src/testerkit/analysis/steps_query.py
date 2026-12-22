@@ -86,6 +86,17 @@ def _step_io_joins(where: str) -> str:
 # the view's inflight map.
 # A finalized record has ended, or was recorded as skipped from the plan (a verdict, no times).
 _FINALIZED_CLAUSE = "AND (s.ended_at IS NOT NULL OR s.outcome = 'skipped')"
+
+
+def _section_clause(step_section: str | list[str] | None) -> str:
+    """``AND s.step_section IN (...)`` for one section or several; nothing for ``None``."""
+    if step_section is None:
+        return ""
+    values = [step_section] if isinstance(step_section, str) else list(step_section)
+    quoted = ", ".join(f"'{sql_escape(v)}'" for v in values) or "NULL"
+    return f"AND s.step_section IN ({quoted})"
+
+
 _STEP_IO_SELECT = (
     "s.* EXCLUDE (inputs_map, outputs_map), "
     "COALESCE(inputs_agg.io_map, s.inputs_map) AS inputs_map, "
@@ -135,6 +146,9 @@ class StepRow(BaseModel):
     step_retry: int | None = None
     markers: str | None = None
     step_type: str | None = None
+    # Which list of its sequence the step sat in: ``setup``, ``steps`` or ``cleanup``; None for
+    # a plain pytest run and for a run recorded before the column existed.
+    step_section: str | None = None
     step_target: str | None = None
     uut_serial_number: str | None = None
     station_definition: str | None = None
@@ -226,6 +240,7 @@ class StepsQuery:
         run_id: str,
         *,
         include_incomplete: bool = False,
+        step_section: str | list[str] | None = None,
     ) -> list[StepRow]:
         """Return the LOGICAL step rows for a run, ordered by ``step_index``.
 
@@ -241,6 +256,8 @@ class StepsQuery:
             include_incomplete: Default ``False`` — only finalized
                 steps (``ended_at IS NOT NULL``). UI live views pass
                 ``True`` to surface in-flight steps.
+            step_section: Only steps of this section (``setup``, ``steps`` or
+                ``cleanup``), or of any of a list of them.
         """
         prefix = run_id[:8] if len(run_id) >= 8 else run_id
         in_run = f"run_id LIKE '{sql_escape(prefix)}%'"
@@ -251,6 +268,7 @@ class StepsQuery:
             {_step_io_joins(in_run)}
             WHERE s.{in_run}
             {ended_clause}
+            {_section_clause(step_section)}
             -- Logical-step grain: no vector dimension to order on (a step's own
             -- vector_index is NULL). Its condition points are ordered in
             -- list_vectors_for_run, which adds vector_outer_index, vector_index.
@@ -262,13 +280,16 @@ class StepsQuery:
         run_id: str,
         *,
         include_incomplete: bool = False,
+        step_section: str | list[str] | None = None,
     ) -> list[StepRow]:
         """Return the condition-point (vector) rows for a run.
 
         The sub-grain companion to :meth:`list_for_run`: one row per
         sweep variant / in-body iteration (``vector_index`` 0..N), each
         with its own commanded ``inputs`` and recorded ``outputs``.
-        Ordered so each step's vectors read in execution order.
+        Ordered so each step's vectors read in execution order. A vector row
+        carries its step's ``step_section``; ``step_section`` keeps only those
+        of steps in that section.
         """
         prefix = run_id[:8] if len(run_id) >= 8 else run_id
         in_run = f"run_id LIKE '{sql_escape(prefix)}%'"
@@ -279,6 +300,7 @@ class StepsQuery:
             {_step_io_joins(in_run)}
             WHERE s.{in_run}
             {ended_clause}
+            {_section_clause(step_section)}
             ORDER BY s.step_index, s.step_retry, s.vector_outer_index, s.vector_index
         """)
 
@@ -369,6 +391,7 @@ class StepsQuery:
         session_id: str,
         *,
         include_incomplete: bool = False,
+        step_section: str | list[str] | None = None,
     ) -> list[StepRow]:
         """Return every step row across every run sharing a ``session_id``.
 
@@ -388,6 +411,7 @@ class StepsQuery:
             {_step_io_joins(f"run_id IN (SELECT run_id FROM runs WHERE {in_session})")}
             WHERE s.{in_session}
             {ended_clause}
+            {_section_clause(step_section)}
             ORDER BY s.site_index, s.step_index, s.step_retry, s.vector_index
         """)
 

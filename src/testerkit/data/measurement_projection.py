@@ -105,6 +105,7 @@ STEPS_COLUMNS: tuple[tuple[str, str], ...] = (
     ("measurement_count", "INTEGER"),
     ("markers", "STRING"),
     ("step_type", "STRING"),
+    ("step_section", "STRING"),
     ("step_target", "STRING"),
 )
 
@@ -153,6 +154,7 @@ MEASUREMENTS_COLUMNS: tuple[tuple[str, str], ...] = (
     ("step_path", "STRING"),
     ("step_retry", "INTEGER"),
     ("step_name", "STRING"),
+    ("step_section", "STRING"),
     ("step_outcome", "STRING"),
     ("step_started_at", "TIMESTAMP"),
     ("step_ended_at", "TIMESTAMP"),
@@ -320,6 +322,7 @@ def steps_projection_select(source_sql: str) -> str:
                 ANY_VALUE(step_message) AS message,
                 ANY_VALUE(step_markers) AS markers,
                 ANY_VALUE(step_type) AS step_type,
+                ANY_VALUE(step_section) AS step_section,
                 ANY_VALUE(step_target) AS step_target
             FROM {source_sql}
             WHERE run_id IS NOT NULL AND record_type = 'step'
@@ -339,7 +342,7 @@ def steps_projection_select(source_sql: str) -> str:
             {_duration_s_expr(started_at="g.step_started_at", ended_at="g.step_ended_at")},
             g.own_measurement_count + COALESCE(vc.vector_measurement_count, 0)
                 AS measurement_count,
-            g.markers, g.step_type, g.step_target
+            g.markers, g.step_type, g.step_section, g.step_target
         FROM grain g
         LEFT JOIN vector_measurement_counts vc
             ON vc.run_id = g.run_id AND vc.step_path = g.step_path
@@ -846,6 +849,7 @@ def measurements_projection_select(source_sql: str) -> str:
             CAST(v.run_outcome AS VARCHAR) AS run_outcome,
             v.step_index, v.step_path, COALESCE(v.step_retry, 0) AS step_retry,
             v.step_name,
+            v.step_section,
             so.outcome AS step_outcome,
             v.step_started_at, v.step_ended_at,
             {proj_vi} AS vector_index,

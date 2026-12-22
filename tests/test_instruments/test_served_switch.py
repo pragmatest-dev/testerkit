@@ -215,11 +215,14 @@ def test_a_departed_sites_channels_open_at_once_and_the_log_names_it(
     site_a, site_b = rig.site(), rig.site()
     assert site_a.close_route(["101"], _left(), 1.0) is None
     site_a.disconnect()
-    rig.wait_for(lambda: ("open", ["101"]) in rig.switch.calls)
+    # The line is written after the switch opened, on the server's thread: wait for the line.
+    rig.wait_for(lambda: any("which disconnected" in r.getMessage() for r in caplog.records))
+    assert ("open", ["101"]) in rig.switch.calls
     text = "\n".join(record.getMessage() for record in caplog.records)
     assert "101" in text and rig.resource in text
     assert "site left" in text and "which disconnected" in text
-    assert site_b.close_route(["101"], _right(), 0.0) is None
+    # The server may still hold the switch's gate just after the line: a route waits for it.
+    assert site_b.close_route(["101"], _right(), 1.0) is None
 
 
 def test_a_failed_automatic_open_stays_orphaned_and_the_next_route_retries_it(
