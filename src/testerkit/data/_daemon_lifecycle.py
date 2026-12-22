@@ -363,20 +363,19 @@ class DaemonManager:
                             self._register_cleanup()
                             return
                         else:
-                            warnings.warn(
-                                f"Restarting {type(self).__name__} daemon "
-                                "(running instance is incompatible with this client)",
-                                stacklevel=2,
+                            # Expected after an upgrade: a log line, not a warning, so a
+                            # project with ``filterwarnings = error`` still starts its run.
+                            logger.warning(
+                                "Restarting %s daemon (running instance is incompatible with "
+                                "this client)",
+                                type(self).__name__,
                             )
                             self._kill_daemon(data["pid"])
                             state.unlink(missing_ok=True)
                             (self._dir / self._ready_name).unlink(missing_ok=True)
                             (self._dir / self._pid_name).unlink(missing_ok=True)
                 except (json.JSONDecodeError, OSError, KeyError, TypeError) as exc:
-                    warnings.warn(
-                        f"Stale daemon state, respawning: {exc}",
-                        stacklevel=2,
-                    )
+                    logger.warning("Stale daemon state, respawning: %s", exc)
                 state.unlink(missing_ok=True)
 
             self._spawn()

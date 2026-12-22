@@ -7,6 +7,10 @@ state file. No daemon is spawned.
 
 from __future__ import annotations
 
+import json
+import logging
+import os
+import warnings
 from pathlib import Path
 
 import pytest
@@ -95,3 +99,27 @@ def test_runs_fingerprint_forks_on_the_schema_stamp(monkeypatch: pytest.MonkeyPa
     current = _runs_duckdb_daemon._projection_fingerprint()
     monkeypatch.setitem(schema_versions.KNOWN_SCHEMA_VERSIONS, SchemaStore.RUNS, frozenset({"0.1"}))
     assert _runs_duckdb_daemon._projection_fingerprint() != current
+
+
+def test_replacing_an_incompatible_daemon_is_logged_not_warned(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    # After an upgrade the running daemon is from the old version. Replacing it is expected,
+    # so it is a log line: a warning becomes an error under ``filterwarnings = error`` and
+    # would stop the run before its first test. No daemon is spawned.
+    manager = RunsDuckDBManager(tmp_path)
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    (tmp_path / manager._state_name).write_text(json.dumps({"pid": os.getpid(), "refs": []}))
+    killed: list[int] = []
+    monkeypatch.setattr(manager, "_can_reuse", lambda _state: False)
+    monkeypatch.setattr(manager, "_kill_daemon", killed.append)
+    monkeypatch.setattr(manager, "_spawn", lambda: None)
+    monkeypatch.setattr(manager, "_read_pid", lambda: 4242)
+    monkeypatch.setattr(manager, "_post_spawn_state", lambda: {})
+    monkeypatch.setattr(manager, "_register_cleanup", lambda: None)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        with caplog.at_level(logging.WARNING, logger="testerkit.data._daemon_lifecycle"):
+            manager.acquire()
+    assert killed == [os.getpid()]
+    assert "Restarting RunsDuckDBManager daemon" in caplog.text
