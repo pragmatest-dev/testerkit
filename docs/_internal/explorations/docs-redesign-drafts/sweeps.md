@@ -67,9 +67,9 @@ Three temperatures, three input voltages and five loads make 45 vectors in any o
 | First | 3 | 1 hour |
 | Last | 45 | 15 hours |
 
-### Change it only when it's new
+### Skip the wait when it's already there
 
-The right order only saves time if the test skips setup that's already done. `context.changed` tells you when a value differs from the vector before:
+The right order only saves time if the test doesn't set the chamber again for every load. Ask the chamber first:
 
 ```python
 # tests/test_rail_temp.py
@@ -80,17 +80,32 @@ import pytest
     {"temp": [25, 85]},
     {"load": [0.0, 1.0]},
 ])
-def test_rail(temp, load, context, chamber, eload, dmm, verify):
-    if context.changed("temp"):
+def test_rail(temp, load, chamber, eload, dmm, observe, verify):
+    if abs(chamber.read_temperature() - temp) > 2:
         chamber.set_temperature(temp)
+
     actual = chamber.read_temperature()
+    observe("chamber_temp", actual, unit="°C")
     if abs(actual - temp) > 2:
         raise RuntimeError(f"chamber is at {actual} °C, not {temp} °C")
+
     eload.set_current(load)
     verify("v_rail", dmm.measure_dc_voltage(), limit={"low": 3.2, "high": 3.4, "unit": "V"})
 ```
 
-> **Always read the condition back.** `context.changed` compares the values in the list. It doesn't know whether the chamber got there. If the change to 85 °C fails, a retry or the next vector sees "no change" and would measure at 25 °C. The check on `actual` stops it. It raises an error and doesn't use `verify`, because a chamber that's off isn't the unit's fault. The vector is saved as [errored](outcomes.md).
+- **`temp` is what you asked for, not what you got.** TesterKit saves the value from the list. The `observe` line saves the real one beside it.
+- **A chamber that's off isn't the unit's fault.** So the test raises an error and doesn't use `verify`. The vector is saved as [errored](outcomes.md).
+
+### When you can't ask
+
+Some settings can't be read back. For those, `context.changed` tells you when a value differs from the vector before:
+
+```python
+    if context.changed("load"):
+        relay_box.select(load)
+```
+
+It compares the values in the list and knows nothing about the hardware. If the change itself fails, a [retry](retries.md) or the next vector sees "no change" and skips it. When the instrument can answer, ask the instrument.
 
 ## Generate the values
 
@@ -144,6 +159,7 @@ This runs three vectors, one for each `vin`.
 ## Good to know
 
 - **Use one `testerkit_sweeps` per test.** Two of them stop the run with an error. Put both entries in one list.
-- **A sweep on a class repeats the whole class.** Every test runs at 25 °C, then every test runs at 85 °C. `context.changed` is true once for each test, not once for the class.
+- **A sweep on a class repeats the whole class.** Every test runs at 25 °C, then every test runs at 85 °C. Put only one entry on the class, and sweep the rest on the tests.
+- **If several boards share a chamber, keep it.** Otherwise one board can change the temperature between another board's tests. Add `@pytest.mark.usefixtures("chamber")` to the class, or `reserve: [chamber]` to the sequence. A single test keeps it for its whole sweep.
 - **A [retry](retries.md) repeats one vector,** not the sweep.
 - **You can write the loop yourself.** Take `vectors` as an argument and loop over it. A failed `verify` lets the loop go on unless the step says `on_fail: stop`. Any other error ends it, and the remaining vectors don't run. An empty reading is the exception: the loop finishes, then the step is errored. A retry starts the loop again from the beginning.

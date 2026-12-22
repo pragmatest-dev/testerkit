@@ -1604,9 +1604,9 @@ tests/test_rail.py::test_rail[5.0-0.0] PASSED
 </tbody>
 </table>
 
-<h3 id="change-it-only-when-its-new">Change it only when it's new</h3>
+<h3 id="skip-the-wait-when-its-already-there">Skip the wait when it's already there</h3>
 
-<p>The right order only saves time if the test skips setup that's already done. <code>context.changed</code> tells you when a value differs from the vector before:</p>
+<p>The right order only saves time if the test doesn't set the chamber again for every load. Ask the chamber first:</p>
 
 <div class="codehilite">
 <pre><span></span><code><span class="c1"># tests/test_rail_temp.py</span>
@@ -1617,20 +1617,36 @@ tests/test_rail.py::test_rail[5.0-0.0] PASSED
     <span class="p">{</span><span class="s2">&quot;temp&quot;</span><span class="p">:</span> <span class="p">[</span><span class="mi">25</span><span class="p">,</span> <span class="mi">85</span><span class="p">]},</span>
     <span class="p">{</span><span class="s2">&quot;load&quot;</span><span class="p">:</span> <span class="p">[</span><span class="mf">0.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">]},</span>
 <span class="p">])</span>
-<span class="k">def</span><span class="w"> </span><span class="nf">test_rail</span><span class="p">(</span><span class="n">temp</span><span class="p">,</span> <span class="n">load</span><span class="p">,</span> <span class="n">context</span><span class="p">,</span> <span class="n">chamber</span><span class="p">,</span> <span class="n">eload</span><span class="p">,</span> <span class="n">dmm</span><span class="p">,</span> <span class="n">verify</span><span class="p">):</span>
-    <span class="k">if</span> <span class="n">context</span><span class="o">.</span><span class="n">changed</span><span class="p">(</span><span class="s2">&quot;temp&quot;</span><span class="p">):</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">test_rail</span><span class="p">(</span><span class="n">temp</span><span class="p">,</span> <span class="n">load</span><span class="p">,</span> <span class="n">chamber</span><span class="p">,</span> <span class="n">eload</span><span class="p">,</span> <span class="n">dmm</span><span class="p">,</span> <span class="n">observe</span><span class="p">,</span> <span class="n">verify</span><span class="p">):</span>
+    <span class="k">if</span> <span class="nb">abs</span><span class="p">(</span><span class="n">chamber</span><span class="o">.</span><span class="n">read_temperature</span><span class="p">()</span> <span class="o">-</span> <span class="n">temp</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mi">2</span><span class="p">:</span>
         <span class="n">chamber</span><span class="o">.</span><span class="n">set_temperature</span><span class="p">(</span><span class="n">temp</span><span class="p">)</span>
+
     <span class="n">actual</span> <span class="o">=</span> <span class="n">chamber</span><span class="o">.</span><span class="n">read_temperature</span><span class="p">()</span>
+    <span class="n">observe</span><span class="p">(</span><span class="s2">&quot;chamber_temp&quot;</span><span class="p">,</span> <span class="n">actual</span><span class="p">,</span> <span class="n">unit</span><span class="o">=</span><span class="s2">&quot;°C&quot;</span><span class="p">)</span>
     <span class="k">if</span> <span class="nb">abs</span><span class="p">(</span><span class="n">actual</span> <span class="o">-</span> <span class="n">temp</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mi">2</span><span class="p">:</span>
         <span class="k">raise</span> <span class="ne">RuntimeError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;chamber is at </span><span class="si">{</span><span class="n">actual</span><span class="si">}</span><span class="s2"> °C, not </span><span class="si">{</span><span class="n">temp</span><span class="si">}</span><span class="s2"> °C&quot;</span><span class="p">)</span>
+
     <span class="n">eload</span><span class="o">.</span><span class="n">set_current</span><span class="p">(</span><span class="n">load</span><span class="p">)</span>
     <span class="n">verify</span><span class="p">(</span><span class="s2">&quot;v_rail&quot;</span><span class="p">,</span> <span class="n">dmm</span><span class="o">.</span><span class="n">measure_dc_voltage</span><span class="p">(),</span> <span class="n">limit</span><span class="o">=</span><span class="p">{</span><span class="s2">&quot;low&quot;</span><span class="p">:</span> <span class="mf">3.2</span><span class="p">,</span> <span class="s2">&quot;high&quot;</span><span class="p">:</span> <span class="mf">3.4</span><span class="p">,</span> <span class="s2">&quot;unit&quot;</span><span class="p">:</span> <span class="s2">&quot;V&quot;</span><span class="p">})</span>
 </code></pre>
 </div>
 
-<blockquote>
-  <p><strong>Always read the condition back.</strong> <code>context.changed</code> compares the values in the list. It doesn't know whether the chamber got there. If the change to 85 °C fails, a retry or the next vector sees "no change" and would measure at 25 °C. The check on <code>actual</code> stops it. It raises an error and doesn't use <code>verify</code>, because a chamber that's off isn't the unit's fault. The vector is saved as <a href="outcomes.md">errored</a>.</p>
-</blockquote>
+<ul>
+<li><strong><code>temp</code> is what you asked for, not what you got.</strong> TesterKit saves the value from the list. The <code>observe</code> line saves the real one beside it.</li>
+<li><strong>A chamber that's off isn't the unit's fault.</strong> So the test raises an error and doesn't use <code>verify</code>. The vector is saved as <a href="outcomes.md">errored</a>.</li>
+</ul>
+
+<h3 id="when-you-cant-ask">When you can't ask</h3>
+
+<p>Some settings can't be read back. For those, <code>context.changed</code> tells you when a value differs from the vector before:</p>
+
+<div class="codehilite">
+<pre><span></span><code>    <span class="k">if</span> <span class="n">context</span><span class="o">.</span><span class="n">changed</span><span class="p">(</span><span class="s2">&quot;load&quot;</span><span class="p">):</span>
+        <span class="n">relay_box</span><span class="o">.</span><span class="n">select</span><span class="p">(</span><span class="n">load</span><span class="p">)</span>
+</code></pre>
+</div>
+
+<p>It compares the values in the list and knows nothing about the hardware. If the change itself fails, a <a href="retries.md">retry</a> or the next vector sees "no change" and skips it. When the instrument can answer, ask the instrument.</p>
 
 <h2 id="generate-the-values">Generate the values</h2>
 
@@ -1689,7 +1705,8 @@ tests/test_rail.py::test_rail[5.0-0.0] PASSED
 
 <ul>
 <li><strong>Use one <code>testerkit_sweeps</code> per test.</strong> Two of them stop the run with an error. Put both entries in one list.</li>
-<li><strong>A sweep on a class repeats the whole class.</strong> Every test runs at 25 °C, then every test runs at 85 °C. <code>context.changed</code> is true once for each test, not once for the class.</li>
+<li><strong>A sweep on a class repeats the whole class.</strong> Every test runs at 25 °C, then every test runs at 85 °C. Put only one entry on the class, and sweep the rest on the tests.</li>
+<li><strong>If several boards share a chamber, keep it.</strong> Otherwise one board can change the temperature between another board's tests. Add <code>@pytest.mark.usefixtures("chamber")</code> to the class, or <code>reserve: [chamber]</code> to the sequence. A single test keeps it for its whole sweep.</li>
 <li><strong>A <a href="retries.md">retry</a> repeats one vector,</strong> not the sweep.</li>
 <li><strong>You can write the loop yourself.</strong> Take <code>vectors</code> as an argument and loop over it. A failed <code>verify</code> lets the loop go on unless the step says <code>on_fail: stop</code>. Any other error ends it, and the remaining vectors don't run. An empty reading is the exception: the loop finishes, then the step is errored. A retry starts the loop again from the beginning.</li>
 </ul></template>
