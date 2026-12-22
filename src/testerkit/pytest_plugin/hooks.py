@@ -37,7 +37,7 @@ import pytest
 import yaml
 from pydantic import ValidationError
 
-from testerkit.config_errors import ConfigError, ConfigWarning
+from testerkit.config_errors import ConfigError, ConfigWarning, did_you_mean
 from testerkit.data import runs_duckdb_manager
 from testerkit.data._collection_indices import StepKey, assign_indices
 from testerkit.data._json_safe import json_safe
@@ -251,6 +251,7 @@ from testerkit.pytest_plugin.helpers import (
     select_station,
     sequence_narrowing,
     skipped_finally_warning,
+    step_ids_given,
     store_answer,
 )
 from testerkit.pytest_plugin.markers import (
@@ -2412,7 +2413,7 @@ def pytest_addoption(parser):
     group.addoption(
         "--sequence",
         default=None,
-        help="Sequence id: run the steps of ``sequences/<id>.yaml``. Test paths, "
+        help="Sequence id: run the steps of ``sequences/<id>.yaml``. Test paths, step ids, "
         "``-k`` and ``-m`` narrow the run to the steps they match.",
     )
     group.addoption(
@@ -4789,6 +4790,105 @@ def _step_selected_by_paths(
     return False
 
 
+# The names of the step items a step id picked, when it picked single vectors (Y220).
+_PICKED_ITEMS: pytest.StashKey[set[str]] = pytest.StashKey()
+
+
+# Why the command line's selection cannot be run; the run ends with it as a usage error.
+_SELECTION_ERROR: pytest.StashKey[str] = pytest.StashKey()
+
+
+def _item_names(plan: list[_PlannedItem]) -> list[list[str]]:
+    """The names of the items each planned step makes, one per vector. Vectors with equal
+    values (``repeat``, ``[5, 5]``) get a counter, as pytest does."""
+    bases = [
+        [_item_name(p.key, {**p.outer, **row}) for row in ([{}] if p.walks_vectors else p.rows)]
+        for p in plan
+    ]
+    copies = Counter(base for names in bases for base in names)
+    seen: Counter[str] = Counter()
+
+    def numbered(base: str) -> str:
+        if copies[base] == 1:
+            return base
+        seen[base] += 1
+        return f"{base[:-1]}-{seen[base] - 1}]"
+
+    return [[numbered(base) for base in names] for names in bases]
+
+
+def _named_steps(
+    config: pytest.Config,
+    sequence_file: Path,
+    plan: list[_PlannedItem],
+    item_names: list[list[str]],
+) -> tuple[set[str], set[str] | None]:
+    """The keys of the steps the command line's test paths and step ids name, and the item
+    names to keep when a step id names a single vector (``None``: every vector runs).
+
+    A test path names every step that runs a test in it; a step id
+    (``sequences/buck.yaml::rail[vin=3.3]``) names one step, call or vector, and a sequence
+    file alone names every step (Y220).
+
+    Raises:
+        ConfigError: a step id names no step; or the run follows ``default_sequence`` and
+            nothing given names a step of it (Y219).
+    """
+    given = command_line_test_paths(config)
+    if not given:
+        return {p.key for p in plan}, None
+    step_ids = {arg: step for arg, _, step in step_ids_given(config)}
+    choice = select_sequence(config)
+    by_default = choice is not None and choice[1] == "default_sequence"
+    named: set[str] = set()
+    items: set[str] = set()
+    one_vector = False
+    for arg in given:
+        step = step_ids.get(arg)
+        if step is None:
+            hits = [
+                p
+                for p in plan
+                if not isinstance(p.step, PromptStep)
+                and _step_selected_by_paths(
+                    config, [arg], p.module_file, p.step.test.partition("::")[2]
+                )
+            ]
+        else:
+            hits = [p for p in plan if step in ("", p.key) or step in _call_paths(p)]
+        if hits:
+            keys = {p.key for p in hits}
+            items.update(
+                name
+                for p, names in zip(plan, item_names, strict=True)
+                if p.key in keys
+                for name in names
+            )
+        elif step is not None:
+            hits = [p for p, names in zip(plan, item_names, strict=True) if step in names]
+            if not hits:
+                close = did_you_mean(step, sorted({p.key for p in plan}))
+                raise ConfigError(
+                    file=sequence_file,
+                    field="test path",
+                    problem=f"sequence {sequence_file.stem!r} has no step {step!r}",
+                    fix=f"did you mean {close!r}?" if close else "name a step as pytest prints it",
+                )
+            items.add(step)
+            one_vector = True
+        named.update(p.key for p in hits)
+    if not named and by_default:
+        raise ConfigError(
+            field="test path",
+            problem=(
+                f"{', '.join(given)} names no step of sequence {sequence_file.stem!r}, "
+                "which this run follows (default_sequence)"
+            ),
+            fix="add a step for the test, or run it without the sequence (--no-sequence)",
+        )
+    return named, items if one_vector else None
+
+
 def _marker_params(func: Callable[..., Any]) -> dict[str, Any]:
     """The values a bare test's own ``testerkit_params`` marker gives its arguments."""
     params: dict[str, Any] = {}
@@ -5167,29 +5267,18 @@ class SequenceFile(pytest.File):
                 stacklevel=1,
             )
 
-        given = command_line_test_paths(config)
+        item_names = _item_names(plan)
+        try:
+            named, picked = _named_steps(config, self.path, plan, item_names)
+        except ConfigError as exc:
+            config.stash[_SELECTION_ERROR] = str(exc)
+            return
+        if picked is not None:
+            config.stash[_PICKED_ITEMS] = picked
         not_selected = f"not selected (narrowed by {sequence_narrowing(config) or 'deselection'})"
         position = 0
-        # Vectors with equal values (``repeat``, ``[5, 5]``) get a counter, as pytest does.
-        copies = Counter(
-            _item_name(p.key, {**p.outer, **row})
-            for p in plan
-            for row in ([{}] if p.walks_vectors else p.rows)
-        )
-        seen: Counter[str] = Counter()
-        # The steps the paths name (a step inside a call too), and everything those require
-        # (the call's own requirements included), run; the rest are skipped.
-        named = {
-            p.key
-            for p in plan
-            if not given
-            or (
-                not isinstance(p.step, PromptStep)
-                and _step_selected_by_paths(
-                    config, given, p.module_file, p.step.test.partition("::")[2]
-                )
-            )
-        }
+        # The named steps (a step inside a call too), and everything those require (the
+        # call's own requirements included), run; the rest are skipped.
         graph = {s.name: step_requires(s) for s in sequence.all_steps}
         graph.update({p.key: p.requires for p in plan})
         runs = named | required_steps(graph, named)
@@ -5216,7 +5305,7 @@ class SequenceFile(pytest.File):
             for ref in planned.groups:
                 if ref.group.kind == "call" and ref.group.path in skipping:
                     ref.group.skip = skipping[ref.group.path].text
-        for planned in plan:
+        for planned, names in zip(plan, item_names, strict=True):
             step, func = planned.step, planned.func
             selected = planned.key in runs
             config_skip = skips.get(planned.key)
@@ -5228,13 +5317,7 @@ class SequenceFile(pytest.File):
                 item_rows: list[dict[str, Any]] = [{}]
             else:
                 item_rows = planned.rows
-            for row in item_rows:
-                ident = {**planned.outer, **row}
-                base = _item_name(planned.key, ident)
-                name = base
-                if copies[base] > 1:
-                    name = f"{base[:-1]}-{seen[base]}]"
-                    seen[base] += 1
+            for row, name in zip(item_rows, names, strict=True):
                 stamp = functools.partial(
                     _stamp_step_item,
                     position=position,
@@ -5890,6 +5973,8 @@ class _SequenceCollection:
         config.stash[_STEP_HOMES] = {}
         config.stash[_STEP_HOME_ERRORS] = self._failed
         session.perform_collect([*(str(file) for file in files), str(self._path)])
+        if error := config.stash.get(_SELECTION_ERROR, None):
+            raise pytest.UsageError(error)
         return True
 
     def pytest_collectstart(self, collector: pytest.Collector) -> None:
@@ -5925,6 +6010,31 @@ class _SequenceCollection:
 _ALL_STEP_ITEMS: pytest.StashKey[list[pytest.Item]] = pytest.StashKey()
 
 
+def _required_items(
+    everything: list[SequenceStepItem], running: list[SequenceStepItem]
+) -> set[SequenceStepItem]:
+    """The items the *running* ones require, transitively, matched as the run matches them: a
+    requirement stands for the step, or for every step of the call, in the same pass of the
+    sweeps around both."""
+    by_name: dict[str, list[SequenceStepItem]] = {}
+    for item in everything:
+        parts = _step_key(item).split("/")
+        for end in range(1, len(parts) + 1):
+            by_name.setdefault("/".join(parts[:end]), []).append(item)
+    needed: set[SequenceStepItem] = set()
+    pending = list(running)
+    while pending:
+        item = pending.pop()
+        instance, scopes = item.stash[_STEP_INSTANCE], item.stash[_STEP_REQ_SCOPES]
+        for name in item.stash[_STEP_REQUIRES]:
+            scope = instance[: scopes.get(name, len(instance))]
+            for other in by_name.get(name, []):
+                if other not in needed and other.stash[_STEP_INSTANCE][: len(scope)] == scope:
+                    needed.add(other)
+                    pending.append(other)
+    return needed
+
+
 class _SequenceNarrowing:
     """Keeps steps that were narrowed away in the plan (Y137, Y138, Y149).
 
@@ -5954,6 +6064,21 @@ class _SequenceNarrowing:
         # them without a deselection (--lf) leaves steps out: they are narrowed away.
         if items and all(isinstance(i, SequenceStepItem) for i in items):
             items.sort(key=lambda i: i.stash[_STEP_POSITION])
+        # A step id that names one vector narrows as ``-k`` does: every other item leaves, and
+        # what the picked ones require, and the setup and cleanup around them, comes back below.
+        picked = config.stash.get(_PICKED_ITEMS, None)
+        left_out: list[SequenceStepItem] = []
+        if picked is not None:
+            left_out = [
+                i
+                for i in items
+                if isinstance(i, SequenceStepItem)
+                and _SKIP_REASON not in i.stash
+                and i.name not in picked
+            ]
+            leaving = set(left_out)
+            self._deselected.extend(left_out)
+            items[:] = [i for i in items if i not in leaving]
         present = {id(i) for i in items} | {id(i) for i in self._deselected}
         self._deselected.extend(
             i
@@ -5966,27 +6091,14 @@ class _SequenceNarrowing:
             return
         reason = f"not selected (narrowed by {sequence_narrowing(config) or 'deselection'})"
         everything = [i for i in (*items, *self._deselected) if isinstance(i, SequenceStepItem)]
-        graph = {_step_key(i): i.stash[_STEP_REQUIRES] for i in everything}
-        running = {
-            _step_key(i)
+        running = [
+            i
             for i in items
             if isinstance(i, SequenceStepItem)
             and _SKIP_REASON not in i.stash
             and _CONFIG_SKIP not in i.stash
-        }
-        # A required call runs whole: its steps count as required, and so do theirs.
-        calls = {
-            _step_key(i): [r.group.path for r in i.stash[_STEP_GROUPS] if r.group.kind == "call"]
-            for i in everything
-        }
-        needed = required_steps(graph, running)
-        while True:
-            inside = {key for key, paths in calls.items() if needed.intersection(paths)}
-            more = required_steps(graph, running | inside) | needed
-            if more == needed:
-                break
-            needed = more
-        needed |= {key for key, paths in calls.items() if needed.intersection(paths)}
+        ]
+        needed = _required_items(everything, running)
         restored: list[pytest.Item] = []
         skipped: list[pytest.Item] = list(by_path)
         not_run = [i for i, s in enumerate(everything) if _SKIP_REASON in s.stash]
@@ -5995,7 +6107,7 @@ class _SequenceNarrowing:
             [
                 i
                 for i, s in enumerate(everything)
-                if i not in not_run and (s in items or _step_key(s) in needed)
+                if i not in not_run and (s in items or s in needed)
             ],
             [levels_of(s) for s in everything],
             not_run,
@@ -6003,7 +6115,7 @@ class _SequenceNarrowing:
         supporting = {everything[i] for i in support}
         for old in self._deselected:
             if (
-                (_step_key(old) in needed or old in supporting)
+                (old in needed or old in supporting)
                 and _SKIP_REASON not in old.stash
                 and _CONFIG_SKIP not in old.stash
             ):
@@ -6012,9 +6124,11 @@ class _SequenceNarrowing:
             old.stash.setdefault(_SKIP_REASON, reason)
             skipped.append(old)
         self._deselected.clear()
-        if by_path:
+        came_back = set(restored)
+        unreported = [*by_path, *(i for i in left_out if i not in came_back)]
+        if unreported:
             # A skipped step does not run through pytest: it is reported as deselected.
-            config.hook.pytest_deselected(items=by_path)
+            config.hook.pytest_deselected(items=unreported)
             self._deselected.clear()
         items[:] = sorted(
             [*(i for i in items if i not in by_path), *restored],
