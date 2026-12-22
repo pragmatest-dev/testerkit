@@ -1,7 +1,8 @@
 """``xfail`` is recorded as pytest records it: the step's verdict is pytest's.
 
 Expected failure: PASSED "expected failure: <reason>". Strict pass: FAILED. Non-strict pass:
-PASSED. ``run=False``: SKIPPED. ``raises=`` mismatch: FAILED. A measurement keeps its own row.
+PASSED. ``run=False``: SKIPPED. A ``raises=`` mismatch is an error like any other. A measurement
+keeps its own row.
 """
 
 from __future__ import annotations
@@ -76,10 +77,6 @@ TESTS = textwrap.dedent(
     def test_raises_mismatch():
         raise RuntimeError("not the expected one")
 
-    @pytest.mark.xfail("sys.maxsize < 0", raises=ValueError, reason="never in force")
-    def test_mark_not_in_force():
-        raise RuntimeError("an ordinary error")
-
     @pytest.mark.parametrize("rail", [3.3, 9.9])
     @pytest.mark.xfail(reason="one rail low")
     def test_swept(verify, rail):
@@ -132,10 +129,9 @@ def test_a_plain_run_records_what_pytest_reports(pytester: pytest.Pytester) -> N
     # strict and passed; non-strict and passed (nothing judged)
     assert said("test_strict_passes") == ("failed", "[XPASS(strict)] fixed now")
     assert rows["test_passes"].outcome == "passed"
-    # raises= names another exception; a mark whose condition is false is no mark
-    assert rows["test_raises_mismatch"].outcome == "failed"
-    assert rows["test_mark_not_in_force"].outcome == "errored"
-    result.assert_outcomes(failed=3, xfailed=10, xpassed=3)
+    # raises= names another exception: an unexpected error, as anywhere else
+    assert rows["test_raises_mismatch"].outcome == "errored"
+    result.assert_outcomes(failed=2, xfailed=10, xpassed=3)
 
 
 def test_a_run_of_only_a_test_that_is_not_run_is_recorded_skipped(
@@ -185,11 +181,11 @@ cleanup:
         "fixed": "failed",
         "never": None,
         "off_fixed": "failed",
-        "off_other": "failed",
+        "off_other": "errored",
     }
-    assert run_row.outcome == "failed"
+    assert run_row.outcome == "errored"  # the worst step: off_other
     # the cleanup note says what each step's record says
     assert run_row.message == (
         "run stopped after `fixed` failed (on_fail: stop); "
-        "cleanup step 'off_fixed' failed; cleanup step 'off_other' failed"
+        "cleanup step 'off_fixed' failed; cleanup step 'off_other' errored"
     )

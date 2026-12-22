@@ -17,7 +17,6 @@ import importlib
 import importlib.util
 import inspect
 import os
-import platform
 import shlex
 import signal
 import sys
@@ -3670,39 +3669,6 @@ def _expected_failure(report: pytest.TestReport) -> tuple[Outcome, str] | None:
     return Outcome.PASSED, f"expected failure: {reason}" if reason else "expected failure"
 
 
-def _missed_xfail_raises(item: pytest.Item, exc: BaseException) -> bool:
-    """Whether *exc* is not what the ``raises=`` of the item's ``xfail`` mark in force names.
-
-    pytest reports that as a plain failure and keeps the mark it applied private, so the first
-    mark whose condition holds is found again here, as pytest documents conditions.
-    """
-    if item.config.getoption("runxfail"):
-        return False
-    for mark in item.iter_markers("xfail"):
-        conditions = (mark.kwargs["condition"],) if "condition" in mark.kwargs else mark.args
-        if conditions and not any(_condition_holds(item, c) for c in conditions):
-            continue
-        raises = mark.kwargs.get("raises")
-        if raises is None:
-            return False
-        if isinstance(raises, type | tuple):
-            return not isinstance(exc, raises)
-        return not raises.matches(exc)
-    return False
-
-
-def _condition_holds(item: pytest.Item, condition: object) -> bool:
-    """One ``xfail`` condition: a value, or an expression pytest evaluates as text."""
-    if not isinstance(condition, str):
-        return bool(condition)
-    names: dict[str, Any] = {"os": os, "sys": sys, "platform": platform, "config": item.config}
-    for extra in reversed(item.ihook.pytest_markeval_namespace(config=item.config)):
-        names.update(extra)
-    test = getattr(item, "obj", None)
-    names.update(getattr(test, "__globals__", {}))
-    return bool(eval(compile(condition, "<xfail condition>", "eval"), names))
-
-
 def _stamp_step_from_report(
     item: pytest.Item,
     logger_inst: Any,
@@ -3729,13 +3695,7 @@ def _stamp_step_from_report(
                 vector.message = vector.message or message
             step.message = message
         else:
-            missed = (
-                report is not None
-                and report.failed
-                and exc is not None
-                and _missed_xfail_raises(item, exc)
-            )
-            _stamp_step_from_call_outcome(logger_inst, outcome_obj, failed=missed)
+            _stamp_step_from_call_outcome(logger_inst, outcome_obj)
             if report is not None and exc is None:
                 if report.passed and hasattr(report, "wasxfail"):
                     verdict = Outcome.PASSED
@@ -3824,9 +3784,7 @@ def _warn_if_action_judged(item: pytest.Item, logger_inst: Any) -> None:
         warn_action_once(item.config, key, action_judges_text(key, takes_verify=False))
 
 
-def _stamp_step_from_call_outcome(
-    logger_inst: Any, outcome_obj: Any, *, failed: bool = False
-) -> None:
+def _stamp_step_from_call_outcome(logger_inst: Any, outcome_obj: Any) -> None:
     """Translate the pluggy outcome of pytest's call phase into ``step.outcome``.
 
     Called from inside the ``pytest_runtest_call`` wrapper while the
@@ -3842,8 +3800,7 @@ def _stamp_step_from_call_outcome(
           judgment; "recorded but unjudged" is the right semantic)
     * ``Skipped`` (``pytest.skip``, ``@pytest.mark.skip``, skipif) → SKIPPED
     * ``AssertionError`` (rewritten or bare) → FAILED
-    * Anything else → ERRORED, unless *failed* (pytest failed it for an exception its
-      ``xfail(raises=)`` does not name) → FAILED
+    * Anything else → ERRORED
 
     The PASSED-vs-DONE branch consults the runtime
     ``_STEP_JUDGMENT_INTENT`` set instead of guessing from the AST.
@@ -3860,15 +3817,13 @@ def _stamp_step_from_call_outcome(
     if step is None:
         return
     if outcome_obj.excinfo is not None:
-        _stamp_step_from_exception(logger_inst, outcome_obj.excinfo[1], failed=failed)
+        _stamp_step_from_exception(logger_inst, outcome_obj.excinfo[1])
         return
     judged = str(step.id) in _STEP_JUDGMENT_INTENT
     _escalate_step_and_run(logger_inst, step, Outcome.PASSED if judged else Outcome.DONE)
 
 
-def _stamp_step_from_exception(
-    logger_inst: Any, exc: BaseException, *, failed: bool = False
-) -> None:
+def _stamp_step_from_exception(logger_inst: Any, exc: BaseException) -> None:
     """Stamp the open step, and the vector it is running, with what *exc* means for them."""
     from testerkit.execution._state import get_current_step, get_current_vector
 
@@ -3877,7 +3832,7 @@ def _stamp_step_from_exception(
         return
     if isinstance(exc, pytest.skip.Exception):
         new_outcome = Outcome.SKIPPED
-    elif failed or isinstance(exc, AssertionError):
+    elif isinstance(exc, AssertionError):
         new_outcome = Outcome.FAILED
         _STEP_ASSERT_FAILED.add(str(step.id))
     elif isinstance(exc, PromptCancelledError):
