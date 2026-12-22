@@ -357,6 +357,9 @@ class TestStep(BaseModel):
     # What the step runs: ``step_type`` is "test", "action", "prompt" or "sequence";
     # ``step_target`` is the pytest node id (populated from pytest.Item when available).
     step_type: str | None = None
+    # Which list of its sequence the step sat in: "setup", "steps" or "cleanup"; None for a
+    # plain pytest run.
+    step_section: str | None = None
     step_target: str | None = None
     markers: str | None = None
     started_at: datetime = Field(default_factory=_utcnow)
@@ -421,6 +424,7 @@ class CollectedItem(BaseModel):
     step_path: str = ""
     step_index: int = 0
     step_type: str = "test"
+    step_section: str | None = None
     vector_count_planned: int = 1
     sweeps: list[dict[str, Any]] = Field(default_factory=list)
     outer_sweeps: list[dict[str, Any]] = Field(default_factory=list)
