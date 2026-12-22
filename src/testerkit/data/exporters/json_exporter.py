@@ -189,6 +189,8 @@ class JsonSubscriber(EventSubscriber):
                 step_dict["outcome"] = se.outcome
             if ss and ss.step_path:
                 step_dict["step_path"] = ss.step_path
+            if ss and ss.step_section:
+                step_dict["step_section"] = ss.step_section
             if ss and ss.description:
                 step_dict["description"] = ss.description
             if ss:

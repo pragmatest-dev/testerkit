@@ -447,18 +447,18 @@ CLI flags compose with these layers rather than overriding them wholesale. For e
 
 ### Other pytest marks
 
-`marks:` on a step or at the top of the sequence attaches pytest marks that have no key of their own, such as `timeout` from `pytest-timeout`. It is a list of single-key mappings; the key is the mark name and the value is its argument.
+`marks:` on a step or at the top of the sequence attaches pytest marks that have no key of their own, such as `flaky` from `pytest-rerunfailures`. It is a list of single-key mappings; the key is the mark name and the value is its argument.
 
 ```yaml
 # sequences/buck.yaml
 marks:
-  - timeout: 600            # every step
+  - flaky: {reruns: 2}      # every step
 
 steps:
   - name: soak
     test: tests/test_rail.py::test_soak
     marks:
-      - timeout: 3600       # replaces the sequence's marks for this step
+      - flaky: {reruns: 5}  # replaces the sequence's marks for this step
 ```
 
 A step that states `marks:` replaces the sequence's `marks:` whole. Four entries are load errors:

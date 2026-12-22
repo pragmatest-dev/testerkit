@@ -9,6 +9,7 @@ session fixtures defined in :mod:`testerkit.pytest_plugin.__init__`.
 from __future__ import annotations
 
 import os
+import sys
 import warnings
 from collections.abc import Mapping
 from contextvars import ContextVar
@@ -1155,6 +1156,18 @@ def phase_demotion_line(config: pytest.Config) -> str | None:
     return (
         f"testerkit: phase {decision.requested!r} requested, run stamped 'development' "
         f"({'; '.join(decision.reasons)}); {decision.requested} requirements do not apply"
+    )
+
+
+def skipped_finally_warning(version: tuple[object, ...] = sys.version_info) -> str | None:
+    """The run header's warning on an interpreter where an interruption can skip a ``finally``
+    (CPython issue #130279); ``None`` on any other. The one place that names the versions."""
+    if sys.implementation.name != "cpython" or version[:2] != (3, 13):
+        return None
+    return (
+        "testerkit: WARNING: on this Python an interruption (Ctrl-C, a step timeout) can skip a "
+        "`finally` / `with` in the same function as a `while` loop; put safe states in fixture "
+        "teardown or `cleanup:` steps; Python 3.12 or 3.14 avoid it"
     )
 
 

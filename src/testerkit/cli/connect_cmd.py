@@ -72,7 +72,8 @@ def _post_json(url: str, path: str, payload: dict, *, timeout: float) -> tuple[i
         with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310 — our own server URL
             return resp.status, json.loads(resp.read().decode("utf-8") or "{}")
     except urllib.error.HTTPError as exc:
-        raw = exc.read()
+        with exc:
+            raw = exc.read()
         try:
             parsed = json.loads(raw.decode("utf-8")) if raw else {}
         except ValueError:

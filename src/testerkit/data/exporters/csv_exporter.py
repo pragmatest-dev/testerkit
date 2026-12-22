@@ -16,6 +16,7 @@ from testerkit.data.events import (
     MeasurementRecorded,
     RunEnded,
     RunStarted,
+    StepStarted,
 )
 from testerkit.data.subscribers._output_file import OutputFile
 
@@ -24,6 +25,7 @@ from testerkit.data.subscribers._output_file import OutputFile
 _FIXED_COLUMNS = [
     "run_id",
     "step_name",
+    "step_section",
     "step_index",
     "vector_index",
     "retry",
@@ -54,7 +56,7 @@ class CsvSubscriber(EventSubscriber):
     """
 
     format_name = "csv"
-    event_types: set[type] = {RunStarted, MeasurementRecorded, RunEnded}
+    event_types: set[type] = {RunStarted, StepStarted, MeasurementRecorded, RunEnded}
 
     def __init__(
         self,
@@ -67,6 +69,8 @@ class CsvSubscriber(EventSubscriber):
         self._run_started: RunStarted | None = None
         self._run_ended: RunEnded | None = None
         self._measurements: list[MeasurementRecorded] = []
+        # The section (setup, steps or cleanup) each step path started in.
+        self._sections: dict[str, str] = {}
         self._written = False
 
     def open(self) -> None:
@@ -75,6 +79,9 @@ class CsvSubscriber(EventSubscriber):
     def on_event(self, event: Any) -> None:
         if isinstance(event, RunStarted):
             self._run_started = event
+        elif isinstance(event, StepStarted):
+            if event.step_section:
+                self._sections[event.step_path or event.step_name] = event.step_section
         elif isinstance(event, MeasurementRecorded):
             self._measurements.append(event)
         elif isinstance(event, RunEnded):
@@ -105,6 +112,7 @@ class CsvSubscriber(EventSubscriber):
             row: dict[str, Any] = {
                 "run_id": str(s.run_id) if s.run_id else "",
                 "step_name": m.step_name,
+                "step_section": self._sections.get(m.step_path or m.step_name, ""),
                 "step_index": m.step_index,
                 "vector_index": m.vector_index or 0,
                 "retry": m.retry,

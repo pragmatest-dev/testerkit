@@ -1275,13 +1275,20 @@ class _WireGate:
         self._refused = False
 
     def refused(self, exc: BaseException) -> bool:
-        """Whether *exc* is the server refusing this route's wire version."""
-        if not isinstance(exc, urllib.error.HTTPError) or exc.code != 422:
+        """Whether *exc* is the server refusing this route's wire version.
+
+        Closes an ``HTTPError``: this is the last reader of its response body.
+        """
+        if not isinstance(exc, urllib.error.HTTPError):
             return False
         try:
+            if exc.code != 422:
+                return False
             detail = exc.read().decode("utf-8", "replace")
         except Exception:  # noqa: BLE001 - an unreadable body is not a version refusal
             return False
+        finally:
+            exc.close()
         refusal = _WIRE_REFUSAL.search(detail)
         if refusal is None:
             return False
@@ -1475,7 +1482,8 @@ def _post_live(url: str, token: str, push: LivePush, *, timeout: float) -> LiveP
     except urllib.error.HTTPError as exc:
         if exc.code != 409:
             raise
-        body = exc.read()
+        with exc:
+            body = exc.read()
     return LivePushResponse.model_validate_json(body)
 
 
@@ -2315,6 +2323,7 @@ class FilesLivePusher:
                 resp = self._post(push)
             except urllib.error.HTTPError as exc:
                 if exc.code == 404:  # TK_LIVE is off server-side: nothing to tell
+                    exc.close()
                     log.warning("live files: server has no live route (404); updates dropped")
                     self._outbox.clear()
                     self._pending_since = None
@@ -2663,6 +2672,7 @@ class EventsLivePusher:
                 resp = self._post(push)
             except urllib.error.HTTPError as exc:
                 if exc.code == 404:  # the live route is off server-side: nothing to tell
+                    exc.close()
                     log.warning("live events: server has no live route (404); updates dropped")
                     self._outbox.clear()
                     self._pending_since = None
@@ -3142,6 +3152,7 @@ class ChannelsLivePusher:
                 resp = self._post(push)
             except urllib.error.HTTPError as exc:
                 if exc.code == 404:  # the live route is off server-side: nothing to tell
+                    exc.close()
                     log.warning("live channels: server has no live route (404); updates dropped")
                     self._outbox.clear()
                     self._held = []
@@ -3788,6 +3799,8 @@ def forward(  # noqa: PLR0913
             except (urllib.error.URLError, urllib.error.HTTPError, OSError, TimeoutError) as exc:
                 # Transient — the cursor did NOT advance, so the batch re-sends next pass.
                 log.warning("forward failed (will retry): %s", exc)
+                if isinstance(exc, urllib.error.HTTPError):
+                    exc.close()
                 if once:
                     raise click.ClickException(f"forward failed: {exc}") from exc
                 time.sleep(min(backoff, 60.0))

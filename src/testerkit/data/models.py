@@ -195,21 +195,15 @@ def _vector_identity(step: TestStep) -> int | None:
 _CODE_STEP_TYPES = ("test", "action")
 
 
-def retry_aware_rollup(steps: Iterable[TestStep]) -> Outcome | None:
-    """Roll up step outcomes for a parent container (class step / run).
+def final_attempts(steps: Iterable[TestStep]) -> list[TestStep]:
+    """The step records that count: the LAST attempt of each step and vector.
 
-    Groups steps by ``(step_path, step_target)`` and the vector they ran, so
-    multiple attempts of the same step (``testerkit_retry`` / ``pytest-rerunfailures``)
-    collapse to a single contribution. The LAST attempt's outcome wins per group — matching
-    pytest-rerunfailures' final-attempt-is-the-outcome semantics and
-    the STDF retest convention (retest count is metadata; the final
-    disposition is the disposition). After per-group reduction the
-    final attempts are escalated via the severity ladder.
-
-    Steps whose ``step_type`` is not ``"test"`` or ``"action"`` (container steps, autouse-wrapped
-    cleanup) are not collapsed — each gets its own group keyed by
-    object identity. Steps with ``outcome is None`` are skipped (they
-    haven't recorded a verdict yet).
+    Groups steps by ``(step_path, step_target)`` and the vector they ran, so multiple attempts
+    of the same step (``testerkit_retry`` / ``pytest-rerunfailures``) collapse to one. The last
+    attempt is the step's result, as pytest-rerunfailures and the STDF retest convention have
+    it. Steps whose ``step_type`` is not ``"test"`` or ``"action"`` (container steps,
+    autouse-wrapped cleanup) are not collapsed: each is its own group. Steps with
+    ``outcome is None`` (no verdict yet) are left out.
     """
     # Modern Python dicts preserve insertion order; a single dict is
     # enough to bucket-by-step AND remember which bucket came first.
@@ -223,11 +217,18 @@ def retry_aware_rollup(steps: Iterable[TestStep]) -> Outcome | None:
             else id(step)
         )
         groups.setdefault(key, []).append(step)
+    return [bucket[-1] for bucket in groups.values()]
 
+
+def retry_aware_rollup(steps: Iterable[TestStep]) -> Outcome | None:
+    """Roll up step outcomes for a parent container (class step / run).
+
+    Only each step's final attempt counts (see :func:`final_attempts`); the final attempts are
+    escalated via the severity ladder.
+    """
     result: Outcome | None = None
-    for bucket in groups.values():
-        # Last attempt's outcome is THE outcome for this step.
-        result = escalate_outcome(result, bucket[-1].outcome)
+    for step in final_attempts(steps):
+        result = escalate_outcome(result, step.outcome)
     return result
 
 
@@ -357,6 +358,9 @@ class TestStep(BaseModel):
     # What the step runs: ``step_type`` is "test", "action", "prompt" or "sequence";
     # ``step_target`` is the pytest node id (populated from pytest.Item when available).
     step_type: str | None = None
+    # Which list of its sequence the step sat in: "setup", "steps" or "cleanup"; None for a
+    # plain pytest run.
+    step_section: str | None = None
     step_target: str | None = None
     markers: str | None = None
     started_at: datetime = Field(default_factory=_utcnow)
@@ -421,6 +425,7 @@ class CollectedItem(BaseModel):
     step_path: str = ""
     step_index: int = 0
     step_type: str = "test"
+    step_section: str | None = None
     vector_count_planned: int = 1
     sweeps: list[dict[str, Any]] = Field(default_factory=list)
     outer_sweeps: list[dict[str, Any]] = Field(default_factory=list)

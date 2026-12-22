@@ -116,6 +116,7 @@ async def result_detail_page(run_id: str, tab: str = "", show: str = ""):
             )
 
         def refresh_steps_table() -> None:
+            steps_table.columns = _step_columns(state["steps"])
             steps_table.rows = steps_rows()
             _set_no_data(steps_table, state["show"])
             steps_table.update()
@@ -293,7 +294,10 @@ async def result_detail_page(run_id: str, tab: str = "", show: str = ""):
                         on_change=on_show_change,
                     ).props("dense outlined").classes("w-40").props('data-testid="steps-show"')
                 steps_table = _create_steps_table(
-                    steps_rows(), show=state["show"], on_row_click=on_steps_row_click
+                    steps_rows(),
+                    columns=_step_columns(state["steps"]),
+                    show=state["show"],
+                    on_row_click=on_steps_row_click,
                 )
 
             with ui.tab_panel(measurements_tab).props('data-testid="result-measurements"'):
@@ -492,6 +496,7 @@ def _build_step_rows(
                     "group_key": key,
                     "step_index": first.step_index if first.step_index is not None else ordinal,
                     "step_name": display,
+                    "step_section": first.step_section or "",
                     "vector_index": f"{points[0].vector_index}–{points[-1].vector_index}",
                     **status_row_fields(
                         started_at=None,
@@ -538,6 +543,7 @@ def _step_row(s: Any, ordinal: int, parent_ended_at: Any) -> dict:
         # variants of a function); Vector column distinguishes them.
         "step_index": step_idx,
         "step_name": display,
+        "step_section": s.step_section or "",
         "vector_index": s.vector_index if s.vector_index is not None else 0,
         **status_row_fields(
             started_at=s.started_at,
@@ -632,6 +638,25 @@ _STEP_COLUMNS = [
     {"name": "outputs", "label": "Outputs", "field": "outputs", "align": "left"},
 ]
 
+# Section = which list of its sequence the step sat in (setup, steps or cleanup). Shown only when
+# the run has setup or cleanup steps; a run of `steps:` alone has nothing to tell apart.
+_SECTION_COLUMN = {
+    "name": "step_section",
+    "label": "Section",
+    "field": "step_section",
+    "align": "left",
+}
+
+
+def _step_columns(steps: list) -> list[dict]:
+    """The steps table's columns: ``_STEP_COLUMNS``, with Section after Step when the run has a
+    setup or cleanup step."""
+    if not any(getattr(s, "step_section", None) in ("setup", "cleanup") for s in steps):
+        return _STEP_COLUMNS
+    at = next(i for i, c in enumerate(_STEP_COLUMNS) if c["name"] == "step_name") + 1
+    return [*_STEP_COLUMNS[:at], _SECTION_COLUMN, *_STEP_COLUMNS[at:]]
+
+
 _MEAS_COLUMNS = [
     {"name": "step", "label": "Step", "field": "step_name", "align": "left"},
     {"name": "name", "label": "Measurement", "field": "name", "align": "left"},
@@ -652,6 +677,7 @@ def _set_no_data(table: ui.table, show: str) -> None:
 def _create_steps_table(
     rows: list[dict],
     *,
+    columns: list[dict] = _STEP_COLUMNS,
     show: str = "all",
     on_row_click: Any = None,
 ) -> ui.table:
@@ -664,9 +690,7 @@ def _create_steps_table(
             ).classes("text-sm text-slate-500")
         # row_key = step_path + vector_index + ordinal so sweep variants
         # sharing the same step_index don't collapse to one row.
-        table = data_table(
-            columns=_STEP_COLUMNS, rows=rows, row_key="row_key", on_row_click=on_row_click
-        )
+        table = data_table(columns=columns, rows=rows, row_key="row_key", on_row_click=on_row_click)
     _set_no_data(table, show)
     attach_status_chip(table, column="outcome")
     return table

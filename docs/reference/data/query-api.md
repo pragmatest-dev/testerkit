@@ -124,13 +124,13 @@ Release daemon ref and close Flight client.
 
 ### `StepsQuery.list_for_run`
 
-`list_for_run(run_id: str, *, include_incomplete: bool = False) → list[StepRow]`
+`list_for_run(run_id: str, *, include_incomplete: bool = False, step_section: str | list[str] | None = None) → list[StepRow]`
 
 Return the LOGICAL step rows for a run, ordered by ``step_index``.
 
 ### `StepsQuery.list_vectors_for_run`
 
-`list_vectors_for_run(run_id: str, *, include_incomplete: bool = False) → list[StepRow]`
+`list_vectors_for_run(run_id: str, *, include_incomplete: bool = False, step_section: str | list[str] | None = None) → list[StepRow]`
 
 Return the condition-point (vector) rows for a run.
 
@@ -142,7 +142,7 @@ Failure pareto of failing steps grouped by ``step_path``.
 
 ### `StepsQuery.list_for_session`
 
-`list_for_session(session_id: str, *, include_incomplete: bool = False) → list[StepRow]`
+`list_for_session(session_id: str, *, include_incomplete: bool = False, step_section: str | list[str] | None = None) → list[StepRow]`
 
 Return every step row across every run sharing a ``session_id``.
 

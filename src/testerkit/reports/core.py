@@ -103,6 +103,7 @@ def load_run_data(run_id: str, data_dir: str | None = None) -> ReportData:
             flat["step_name"] = step.step_name
             flat["step_path"] = step.step_path
             flat["step_index"] = step.step_index
+            flat["step_section"] = step.step_section
             measurements.append(flat)
 
     # Deduplicate instruments across all steps.
@@ -375,6 +376,7 @@ def _write_csv(data: ReportData, output: Path) -> None:
 
     columns = [
         "step_name",
+        "step_section",
         "measurement_name",
         "value",
         "unit",

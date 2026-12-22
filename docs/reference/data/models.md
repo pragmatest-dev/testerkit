@@ -262,6 +262,8 @@ One ``steps:`` entry of a profile: overrides for the step at one path.
 | `auto_answers` | `dict[str, Any]` | `{}` |
 | `marks` | `list[dict[str, Any]]` | `[]` |
 | `on_fail` | `Literal['continue', 'stop'] \| None` | `None` |
+| `on_error` | `Literal['continue', 'stop'] \| None` | `None` |
+| `timeout_seconds` | `float \| None` | `None` |
 | `skip` | `bool \| str \| None` | `None` |
 | `prompt` | `PromptConfig \| None` | `None` |
 | `auto_answer` | `Any` | `None` |
@@ -283,6 +285,8 @@ A profile: one flat file that picks a run's phase, fixture and sequence and over
 | `mock_instruments` | `bool \| None` | `None` |
 | `auto_confirm` | `bool \| None` | `None` |
 | `on_fail` | `Literal['continue', 'stop'] \| None` | `None` |
+| `on_error` | `Literal['continue', 'stop'] \| None` | `None` |
+| `timeout_seconds` | `float \| None` | `None` |
 
 #### `ProfileEntry`
 
@@ -1057,6 +1061,7 @@ A test step containing test vectors.
 | `step_path` | `str` | `''` |
 | `description` | `str \| None` | `None` |
 | `step_type` | `str \| None` | `None` |
+| `step_section` | `str \| None` | `None` |
 | `step_target` | `str \| None` | `None` |
 | `markers` | `str \| None` | `None` |
 | `started_at` | `datetime` | *via* `_utcnow()` |
@@ -1081,6 +1086,7 @@ One planned step: the run's plan holds one entry per step, stored before its swe
 | `step_path` | `str` | `''` |
 | `step_index` | `int` | `0` |
 | `step_type` | `str` | `'test'` |
+| `step_section` | `str \| None` | `None` |
 | `vector_count_planned` | `int` | `1` |
 | `sweeps` | `list[dict[str, Any]]` | `[]` |
 | `outer_sweeps` | `list[dict[str, Any]]` | `[]` |
@@ -1344,6 +1350,8 @@ A sequence given in the launch: the ``sequences/<id>.yaml`` schema, with no id (
 | `marks` | `list[dict[str, Any]]` | `[]` |
 | `auto_answers` | `dict[str, Any]` | `{}` |
 | `on_fail` | `Literal['continue', 'stop'] \| None` | `None` |
+| `on_error` | `Literal['continue', 'stop'] \| None` | `None` |
+| `timeout_seconds` | `float \| None` | `None` |
 | `setup` | `list[SequenceStep \| ActionStep \| CallStep \| PromptStep]` | `[]` |
 | `steps` | `list[SequenceStep \| ActionStep \| CallStep \| PromptStep]` | `[]` |
 | `cleanup` | `list[SequenceStep \| ActionStep \| CallStep \| PromptStep]` | `[]` |
@@ -1569,6 +1577,8 @@ Request body for saving an entity via the unified save endpoint.
 | `marks` | `list[dict[str, Any]]` | `[]` |
 | `auto_answers` | `dict[str, Any]` | `{}` |
 | `on_fail` | `Literal['continue', 'stop'] \| None` | `None` |
+| `on_error` | `Literal['continue', 'stop'] \| None` | `None` |
+| `timeout_seconds` | `float \| None` | `None` |
 | `setup` | `list[SequenceStep \| ActionStep \| CallStep \| PromptStep]` | `[]` |
 | `steps` | `list[SequenceStep \| ActionStep \| CallStep \| PromptStep]` | `[]` |
 | `cleanup` | `list[SequenceStep \| ActionStep \| CallStep \| PromptStep]` | `[]` |
@@ -1697,7 +1707,7 @@ One limit of a step and the layer it comes from.
 
 #### `SettingView`
 
-One resolved setting of a step (params, sweeps, retry, marks, on_fail) and its layer.
+One resolved setting of a step (params, sweeps, retry, marks, the stop and timeout settings) and its layer.
 
 | Field | Type | Default |
 |---|---|---|
@@ -2151,6 +2161,7 @@ One row from the ``steps`` table — full denormalized run + step context.
 | `step_retry` | `int \| None` | `None` |
 | `markers` | `str \| None` | `None` |
 | `step_type` | `str \| None` | `None` |
+| `step_section` | `str \| None` | `None` |
 | `step_target` | `str \| None` | `None` |
 | `uut_serial_number` | `str \| None` | `None` |
 | `station_definition` | `str \| None` | `None` |
