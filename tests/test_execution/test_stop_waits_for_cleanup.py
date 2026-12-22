@@ -875,18 +875,9 @@ class TestAStopTheTestSwallows:
     def test_a_swallowed_stop_in_the_last_test_still_ends_the_run_terminated(
         self, project: Project
     ) -> None:
-        body = _SWALLOWS_STOP.replace(_SWALLOWED_ENDING, "").split("def test_next")[0]
-        run = _single(project, body)
-        run.wait_for("ready.txt")
-        run.stop(signal.SIGINT)
-        assert run.finish(timeout=30) == 2, run.text
-        assert set(run.outcomes().values()) == {"terminated"}, run.text
-
-    def test_a_status_line_still_being_written_as_the_run_ends_leaves_the_exit_code(
-        self, project: Project
-    ) -> None:
+        # The status line is still being written as the run ends (the conftest holds it there),
+        # while the test goes on for a second.
         project.write("conftest.py", _HOLDS_A_CAPTURE_RESUME)
-        # The test goes on for a second: the status line is printed while it still runs.
         ending = "    time.sleep(1)\n"
         body = _SWALLOWS_STOP.replace(_SWALLOWED_ENDING, ending).split("def test_next")[0]
         run = _single(project, body)

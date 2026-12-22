@@ -565,10 +565,11 @@ class StopSignals:
             self._mail = (text, done)
         self._mail_ready.set()
         if self._writer is None or not self._writer.is_alive():
-            self._writer = threading.Thread(
+            writer = threading.Thread(
                 target=self._write_mail, name="testerkit-stop-output", daemon=True
             )
-            self._writer.start()
+            writer.start()
+            self._writer = writer  # only once started: ``release`` joins it
         return done
 
     def _write_mail(self) -> None:
@@ -591,9 +592,12 @@ class StopSignals:
         try:
             self._stderr = os.dup(2)
         except OSError:  # no stderr at all
-            return
-        # Closed with this object, which the writer thread keeps alive while it writes.
-        weakref.finalize(self, os.close, self._stderr)
+            self._stderr = None
+
+    def _close_stderr(self) -> None:
+        fd, self._stderr = self._stderr, None
+        if fd is not None:
+            os.close(fd)
 
     def _write(self, text: str) -> None:
         """The controlling terminal, else the real stderr past pytest's capture."""
@@ -603,14 +607,20 @@ class StopSignals:
             return
         except OSError:
             pass
-        if self._stderr is None:
-            return
+        # A copy for this write alone: ``release`` closes the kept one without waiting for a
+        # write that nobody reads.
+        with self._mail_lock:
+            if self._stderr is None:
+                return
+            fd = os.dup(self._stderr)
         data = (text + os.linesep).encode(errors="backslashreplace")
         try:
             while data:
-                data = data[os.write(self._stderr, data) :]
+                data = data[os.write(fd, data) :]
         except OSError:  # nobody reads it any more: a message never stops a stop
             pass
+        finally:
+            os.close(fd)
 
     # -- giving them back ------------------------------------------------------------------
 
@@ -618,6 +628,7 @@ class StopSignals:
         """In a forked child: default handlers, and no write to the parent's descriptor."""
         self._pid = -1
         self._restore()
+        self._close_stderr()  # no lock: a fork can copy it held
         if self._wire is not None:
             if self._owns_wakeup:
                 signal.set_wakeup_fd(-1)
@@ -643,6 +654,10 @@ class StopSignals:
             self._wire = None
             self._owns_wakeup = False
         self._mail_ready.set()  # the writer thread ends
+        if self._writer is not None:
+            self._writer.join(0.3)  # a line being written gets out; an unread one is not awaited
+        with self._mail_lock:
+            self._close_stderr()
 
     def _restore(self) -> None:
         for signum, previous in self._previous.items():
