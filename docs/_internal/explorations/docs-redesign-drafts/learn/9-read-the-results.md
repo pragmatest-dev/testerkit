@@ -61,10 +61,10 @@ testerkit runs --limit 4
 
 ```text
 Run ID     Started            UUT Serial   Outcome
-53ede37a   2026-12-22 01:50   PB-0104      passed
-364505de   2026-12-22 01:50   PB-0103      failed
-4f7871f3   2026-12-22 01:50   PB-0102      passed
-fc289ceb   2026-12-22 01:50   PB-0101      passed
+cce24729   2026-12-22 10:06   PB-0104      passed
+9cf18c97   2026-12-22 10:06   PB-0103      failed
+b74a94a3   2026-12-22 10:06   PB-0102      passed
+14a8833d   2026-12-22 10:06   PB-0101      passed
 ```
 
 Open `PB-0103` with `testerkit show`, or click it on the **Results** page. The output reads 3.05 V at every input voltage while the current is normal, so the regulator is the first suspect.

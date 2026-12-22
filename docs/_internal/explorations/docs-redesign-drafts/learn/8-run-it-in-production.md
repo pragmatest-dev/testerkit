@@ -1,6 +1,6 @@
 # 8. Run it in production
 
-On your desk, a missing serial number is a nuisance. On the line, it's a board nobody can trace. In this step we say what a production run must have. TesterKit asks the operator for a missing serial number, and refuses to start if anything else is missing.
+On your desk, a missing serial number is a nuisance. On the line, it's a board nobody can trace. In this step we say what a production run must have. TesterKit asks the operator for a missing serial number, and refuses to start if an instrument is out of calibration.
 
 ## Say how the board is wired
 
@@ -60,6 +60,8 @@ phases:
 | `verify_limit_configured` | A check with no limit |
 | `required_inputs_recorded` | A run missing something you said to ask for, such as a lot number |
 
+Two of these are checked while the run goes on: if a reading has no limit, or no link to the spec, its step doesn't pass.
+
 ## Commit, then run
 
 A production result has to say exactly which version of the tests made it, so commit your work first:
@@ -81,14 +83,17 @@ testerkit: requires measurements_linked_to_spec (testerkit.yaml:11)
 testerkit: requires verify_limit_configured (testerkit.yaml:12)
 testerkit: requires required_inputs_recorded (testerkit.yaml:13)
 fixture:  power_board_fixture   (the only fixture that fits)
-sequences/power_board.yaml::output_voltage[vin=4.5] PASSED               [ 25%]
-sequences/power_board.yaml::output_voltage[vin=5.0] PASSED               [ 50%]
-sequences/power_board.yaml::output_voltage[vin=5.5] PASSED               [ 75%]
-sequences/power_board.yaml::input_current PASSED                         [100%]
-4 passed in 0.21s
+sequences/power_board.yaml::output_voltage[vin=4.5] PASSED               [ 20%]
+sequences/power_board.yaml::output_voltage[vin=5.0] PASSED               [ 40%]
+sequences/power_board.yaml::output_voltage[vin=5.5] PASSED               [ 60%]
+sequences/power_board.yaml::input_current PASSED                         [ 80%]
+sequences/power_board.yaml::power_off PASSED                             [100%]
+5 passed in 0.22s
 ```
 
 The start of the run lists every requirement in force and the line that asked for it.
+
+Always give `--uut-serial` when nobody is at the bench. Without it, the run waits until someone types one. On a build server, where `CI` is set, it stops with an error.
 
 ## See it refuse
 

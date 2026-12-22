@@ -121,7 +121,7 @@ blockquote{margin:20px 0;padding:4px 18px;border-left:3px solid var(--acc);backg
 <div class="codehilite">
 <pre><span></span><code>tests/test_power_board.py::test_output_voltage PASSED                    [ 50%]
 tests/test_power_board.py::test_input_current PASSED                     [100%]
-2 passed in 0.06s
+2 passed in 0.09s
 </code></pre>
 </div>
 
@@ -136,7 +136,7 @@ tests/test_power_board.py::test_input_current PASSED                     [100%]
 
 <div class="codehilite">
 <pre><span></span><code>Run ID     Started            UUT Serial   Outcome
-5859953c   2026-12-22 01:50   PB-0001      passed
+7cff8871   2026-12-22 10:06   PB-0001      passed
 </code></pre>
 </div>
 
@@ -213,7 +213,7 @@ Measurements:
 
 <div class="codehilite">
 <pre><span></span><code>E   TimeoutError: no reply from the DMM
-1 failed, 1 passed in 0.10s
+1 failed, 1 passed in 0.09s
 </code></pre>
 </div>
 
@@ -226,9 +226,9 @@ Measurements:
 
 <div class="codehilite">
 <pre><span></span><code>Run ID     Started            UUT Serial   Outcome
-f1f46c77   2026-12-22 01:50   PB-0003      errored
-d5e155d8   2026-12-22 01:50   PB-0002      failed
-5859953c   2026-12-22 01:50   PB-0001      passed
+8508b89d   2026-12-22 10:06   PB-0003      errored
+94f0df99   2026-12-22 10:06   PB-0002      failed
+7cff8871   2026-12-22 10:06   PB-0001      passed
 </code></pre>
 </div>
 
@@ -361,7 +361,7 @@ d5e155d8   2026-12-22 01:50   PB-0002      failed
 <div class="codehilite">
 <pre><span></span><code>tests/test_power_board.py::test_output_voltage PASSED                    [ 50%]
 tests/test_power_board.py::test_input_current PASSED                     [100%]
-2 passed in 0.05s
+2 passed in 0.04s
 </code></pre>
 </div>
 
@@ -517,7 +517,7 @@ sequences/power_board.yaml::output_voltage[vin=4.5] PASSED               [ 25%]
 sequences/power_board.yaml::output_voltage[vin=5.0] PASSED               [ 50%]
 sequences/power_board.yaml::output_voltage[vin=5.5] PASSED               [ 75%]
 sequences/power_board.yaml::input_current PASSED                         [100%]
-4 passed in 0.06s
+4 passed in 0.07s
 </code></pre>
 </div>
 
@@ -525,6 +525,10 @@ sequences/power_board.yaml::input_current PASSED                         [100%]
 
 <blockquote>
   <p><strong>The test needs its sequence now.</strong> It takes <code>vin</code> as an argument, and only the sequence supplies it. If you point pytest straight at the test file, <code>test_output_voltage</code> ends in <code>fixture 'vin' not found</code>.</p>
+</blockquote>
+
+<blockquote>
+  <p><strong>A sequence stops when something breaks.</strong> A missed limit doesn't stop the steps after it, but an error does, such as a meter that doesn't answer. The bench needs attention before the next reading means anything.</p>
 </blockquote>
 
 <h2 id="next">Next</h2>
@@ -645,7 +649,7 @@ sequences/power_board.yaml::output_voltage[vin=4.5] PASSED               [ 25%]
 sequences/power_board.yaml::output_voltage[vin=5.0] PASSED               [ 50%]
 sequences/power_board.yaml::output_voltage[vin=5.5] PASSED               [ 75%]
 sequences/power_board.yaml::input_current PASSED                         [100%]
-4 passed in 0.07s
+4 passed in 0.06s
 </code></pre>
 </div>
 
@@ -737,6 +741,35 @@ input_current   input_current     0.12   0.06       0.18        passed   input_c
 </code></pre>
 </div>
 
+<h2 id="turn-the-supply-off-at-the-end">Turn the supply off at the end</h2>
+
+<p>The old <code>conftest.py</code> also turned the supply off after each test. Nothing does that now, so give the sequence a <strong>cleanup</strong> step. It runs at the end, even if a step before it fails or breaks:</p>
+
+<div class="codehilite">
+<pre><span></span><code><span class="c1"># tests/bench.py</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">power_off</span><span class="p">(</span><span class="n">psu</span><span class="p">):</span>
+    <span class="n">psu</span><span class="o">.</span><span class="n">disable_output</span><span class="p">()</span>
+</code></pre>
+</div>
+
+<div class="codehilite">
+<pre><span></span><code><span class="c1"># sequences/power_board.yaml</span>
+<span class="nt">steps</span><span class="p">:</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">output_voltage</span>
+<span class="w">    </span><span class="nt">test</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">tests/test_power_board.py::test_output_voltage</span>
+<span class="w">    </span><span class="nt">sweeps</span><span class="p">:</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">vin</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">4.5</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">5.0</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">5.5</span><span class="p p-Indicator">]</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">input_current</span>
+<span class="w">    </span><span class="nt">test</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">tests/test_power_board.py::test_input_current</span>
+
+<span class="nt">cleanup</span><span class="p">:</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">power_off</span>
+<span class="w">    </span><span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">tests/bench.py::power_off</span>
+</code></pre>
+</div>
+
+<p>An <strong>action</strong> does something and judges nothing.</p>
+
 <div class="codehilite">
 <pre><span></span><code>pytest<span class="w"> </span>-v<span class="w"> </span>--uut-serial<span class="w"> </span>PB-0001
 </code></pre>
@@ -744,13 +777,14 @@ input_current   input_current     0.12   0.06       0.18        passed   input_c
 
 <div class="codehilite">
 <pre><span></span><code>station:  bench_1   (the only station definition)
-sequences/power_board.yaml::output_voltage[vin=4.5] PASSED               [ 25%]
-sequences/power_board.yaml::output_voltage[vin=5.0] PASSED               [ 50%]
-sequences/power_board.yaml::output_voltage[vin=5.5] PASSED               [ 75%]
-sequences/power_board.yaml::input_current PASSED                         [100%]
+sequences/power_board.yaml::output_voltage[vin=4.5] PASSED               [ 20%]
+sequences/power_board.yaml::output_voltage[vin=5.0] PASSED               [ 40%]
+sequences/power_board.yaml::output_voltage[vin=5.5] PASSED               [ 60%]
+sequences/power_board.yaml::input_current PASSED                         [ 80%]
+sequences/power_board.yaml::power_off PASSED                             [100%]
 ConfigWarning: dmm: no calibration record
 ConfigWarning: psu: no calibration record
-4 passed, 2 warnings in 0.68s
+5 passed, 2 warnings in 0.78s
 </code></pre>
 </div>
 
@@ -783,11 +817,12 @@ ConfigWarning: psu: no calibration record
 
 <div class="codehilite">
 <pre><span></span><code>station:  bench_1   (the only station definition)
-sequences/power_board.yaml::output_voltage[vin=4.5] PASSED               [ 25%]
-sequences/power_board.yaml::output_voltage[vin=5.0] PASSED               [ 50%]
-sequences/power_board.yaml::output_voltage[vin=5.5] PASSED               [ 75%]
-sequences/power_board.yaml::input_current PASSED                         [100%]
-4 passed in 0.28s
+sequences/power_board.yaml::output_voltage[vin=4.5] PASSED               [ 20%]
+sequences/power_board.yaml::output_voltage[vin=5.0] PASSED               [ 40%]
+sequences/power_board.yaml::output_voltage[vin=5.5] PASSED               [ 60%]
+sequences/power_board.yaml::input_current PASSED                         [ 80%]
+sequences/power_board.yaml::power_off PASSED                             [100%]
+5 passed in 0.18s
 </code></pre>
 </div>
 
@@ -805,14 +840,14 @@ sequences/power_board.yaml::input_current PASSED                         [100%]
 </code></pre>
 </div>
 
-<p>Do the same for <code>psu</code>, with <code>measure_current: 0.11</code>. A role without <code>mock_config</code> returns nothing, so its readings are saved as errored, even though pytest says they passed. See <a href="../build-tests/mock-instruments.md">Mock instruments</a>.</p>
+<p>Do the same for <code>psu</code>, with <code>measure_current: 0.11</code>. A role without <code>mock_config</code> returns nothing, so its first reading is saved as errored and the run stops, although pytest prints <code>PASSED</code> for it. See <a href="../build-tests/mock-instruments.md">Mock instruments</a>.</p>
 
 <h2 id="next">Next</h2>
 
 <p>The bench and the part are both described. Next we'll connect the two and <a href="8-run-it-in-production.md">run it in production</a>.</p></template>
 <template data-page="8. Run it in production" data-sec="Learn">
 
-<p>On your desk, a missing serial number is a nuisance. On the line, it's a board nobody can trace. In this step we say what a production run must have. TesterKit asks the operator for a missing serial number, and refuses to start if anything else is missing.</p>
+<p>On your desk, a missing serial number is a nuisance. On the line, it's a board nobody can trace. In this step we say what a production run must have. TesterKit asks the operator for a missing serial number, and refuses to start if an instrument is out of calibration.</p>
 
 <h2 id="say-how-the-board-is-wired">Say how the board is wired</h2>
 
@@ -898,6 +933,8 @@ sequences/power_board.yaml::input_current PASSED                         [100%]
 </tbody>
 </table>
 
+<p>Two of these are checked while the run goes on: if a reading has no limit, or no link to the spec, its step doesn't pass.</p>
+
 <h2 id="commit-then-run">Commit, then run</h2>
 
 <p>A production result has to say exactly which version of the tests made it, so commit your work first:</p>
@@ -921,15 +958,18 @@ testerkit: requires measurements_linked_to_spec (testerkit.yaml:11)
 testerkit: requires verify_limit_configured (testerkit.yaml:12)
 testerkit: requires required_inputs_recorded (testerkit.yaml:13)
 fixture:  power_board_fixture   (the only fixture that fits)
-sequences/power_board.yaml::output_voltage[vin=4.5] PASSED               [ 25%]
-sequences/power_board.yaml::output_voltage[vin=5.0] PASSED               [ 50%]
-sequences/power_board.yaml::output_voltage[vin=5.5] PASSED               [ 75%]
-sequences/power_board.yaml::input_current PASSED                         [100%]
-4 passed in 0.21s
+sequences/power_board.yaml::output_voltage[vin=4.5] PASSED               [ 20%]
+sequences/power_board.yaml::output_voltage[vin=5.0] PASSED               [ 40%]
+sequences/power_board.yaml::output_voltage[vin=5.5] PASSED               [ 60%]
+sequences/power_board.yaml::input_current PASSED                         [ 80%]
+sequences/power_board.yaml::power_off PASSED                             [100%]
+5 passed in 0.22s
 </code></pre>
 </div>
 
 <p>The start of the run lists every requirement in force and the line that asked for it.</p>
+
+<p>Always give <code>--uut-serial</code> when nobody is at the bench. Without it, the run waits until someone types one. On a build server, where <code>CI</code> is set, it stops with an error.</p>
 
 <h2 id="see-it-refuse">See it refuse</h2>
 
@@ -1026,10 +1066,10 @@ pytest<span class="w"> </span>--test-phase<span class="o">=</span>production<spa
 
 <div class="codehilite">
 <pre><span></span><code>Run ID     Started            UUT Serial   Outcome
-53ede37a   2026-12-22 01:50   PB-0104      passed
-364505de   2026-12-22 01:50   PB-0103      failed
-4f7871f3   2026-12-22 01:50   PB-0102      passed
-fc289ceb   2026-12-22 01:50   PB-0101      passed
+cce24729   2026-12-22 10:06   PB-0104      passed
+9cf18c97   2026-12-22 10:06   PB-0103      failed
+b74a94a3   2026-12-22 10:06   PB-0102      passed
+14a8833d   2026-12-22 10:06   PB-0101      passed
 </code></pre>
 </div>
 
@@ -1194,11 +1234,11 @@ tests/test_rail.py::test_rail PASSED
 <h2 id="good-to-know">Good to know</h2>
 
 <ul>
-<li><strong>Any failure is retried,</strong> including a timeout or a typo in the test. A typo costs you the extra tries, then fails as it should. The <a href="../../reference/pytest/markers.md#testerkit_retry">marker reference</a> covers retrying only some errors.</li>
+<li><strong>Any failure is retried,</strong> including a timeout or a typo in the test. A typo costs you the extra tries, then fails as it should. The exception is an empty reading: if the meter returns nothing, the step is <a href="outcomes.md">errored</a> without another try. The <a href="../../reference/pytest/markers.md#testerkit_retry">marker reference</a> covers retrying only some errors.</li>
 <li><strong><code>measure</code> never triggers a retry on its value.</strong> It records a reading without judging it. Use <a href="record-a-value.md"><code>verify</code></a> when an out-of-limit reading should count as a failure.</li>
 <li><strong>A <a href="sweeps.md">sweep</a> retries only the vector that failed.</strong> If 5.0 V fails out of 4.5, 5.0 and 5.5 V, only 5.0 V runs again. A test that loops over <a href="sweeps.md#good-to-know"><code>vectors</code></a> itself starts again from the first vector.</li>
 <li><strong>Only fixtures created for that test are set up again.</strong> A module or session fixture keeps its state, so a supply it turned on stays on.</li>
-<li><strong><a href="order-dependencies-and-stopping.md#stop-the-run"><code>on_fail: stop</code></a> waits for the retries.</strong> The run stops only if the last attempt fails.</li>
+<li><strong><a href="order-dependencies-and-stopping.md#stop-the-run"><code>on_fail: stop</code></a> waits for the retries.</strong> The run stops only if the last attempt fails. In a sequence, a step that still errors on its last attempt stops the run by default.</li>
 <li><strong>An operator's Stop is never retried.</strong> Neither is a cancelled <a href="operator-prompts.md">prompt</a> or one that times out.</li>
 </ul></template>
 <template data-page="Compare two runs" data-sec="Analyze results">
@@ -1319,7 +1359,7 @@ test_load v_load: 3.28 V -&gt; 2.4 V  &lt;-- outcome changed
 </tr>
 <tr>
   <td><code>no reading</code> in the bad run</td>
-  <td>The test stopped before it measured. Check the step's message</td>
+  <td>The test stopped before it measured, or never started because an earlier step stopped the run. Check the step's message</td>
 </tr>
 </tbody>
 </table>
@@ -1330,6 +1370,7 @@ test_load v_load: 3.28 V -&gt; 2.4 V  &lt;-- outcome changed
 <li><strong>Only the last attempt counts.</strong> If a test was <a href="../execution/retries.md">retried</a>, the script compares its final reading.</li>
 <li><strong>Sweeps are matched by their inputs.</strong> The reading at 5.0 V is compared with the other run's reading at 5.0 V, even if the sweep has changed.</li>
 <li><strong>Commit the script, and add <code>exports/</code> to <code>.gitignore</code>.</strong> A file git doesn't know about counts as an uncommitted change, and your next production run is saved as <code>development</code>.</li>
+<li><strong>A run with no readings has no file to export.</strong> Its <strong>Steps</strong> tab shows why.</li>
 <li><strong>Test names must match.</strong> A test that was renamed shows up twice, with <code>no reading</code> on one side each time.</li>
 </ul></template>
 <template data-page="Find flaky tests" data-sec="Analyze results">
@@ -1469,6 +1510,7 @@ Passed and failed on the same unit
 <li><strong>The Retest tab doesn't show retries.</strong> On the <a href="../../reference/operator-ui/metrics.md#retest">Metrics page</a> it counts units that ran more than once. A test that recovers inside one run never appears there, and a bad unit that was tested twice does.</li>
 <li><strong>Give every unit its own serial number.</strong> Runs started without <code>--uut-serial</code> are all saved as <code>UUT001</code>, so different boards look like one unit that keeps changing its answer.</li>
 <li><strong>Commit the script.</strong> A file git doesn't know about counts as an uncommitted change, and your next production run is saved as <code>development</code>.</li>
+<li><strong>A step that errors can hide others.</strong> It stops the sequence, so the steps after it have no result in that run.</li>
 <li><strong>One failure isn't a pattern.</strong> Look for the same test across several units before you change it.</li>
 <li><strong>Same unit, same conditions.</strong> If the station, limits or test changed between runs, a different answer may be correct.</li>
 </ul></template>
@@ -1510,7 +1552,7 @@ tests/test_rail.py::test_rail[5.0-0.0] PASSED
 </code></pre>
 </div>
 
-<p>Each combination is a <strong>vector</strong>. A failed vector doesn't stop the others, and <code>vin</code> and <code>load</code> are saved with every reading. To run only the failed one again, name it:</p>
+<p>Each combination is a <strong>vector</strong>. A failed vector doesn't stop the others (in a <a href="sequences.md">sequence</a>, one that <a href="order-dependencies-and-stopping.md">errors</a> does), and <code>vin</code> and <code>load</code> are saved with every reading. To run only the failed one again, name it:</p>
 
 <div class="codehilite">
 <pre><span></span><code>pytest<span class="w"> </span><span class="s2">&quot;tests/test_rail.py::test_rail[4.5-1.0]&quot;</span>
@@ -1587,7 +1629,7 @@ tests/test_rail.py::test_rail[5.0-0.0] PASSED
 </div>
 
 <blockquote>
-  <p><strong>Always read the condition back.</strong> <code>context.changed</code> compares the values in the list. It doesn't know whether the chamber got there. If the change to 85 °C fails, the next vector still sees "no change" and would measure at 25 °C. The check on <code>actual</code> stops that vector. It raises an error and doesn't use <code>verify</code>, because a chamber that's off isn't the unit's fault. The vector is saved as <a href="outcomes.md">errored</a>.</p>
+  <p><strong>Always read the condition back.</strong> <code>context.changed</code> compares the values in the list. It doesn't know whether the chamber got there. If the change to 85 °C fails, a retry or the next vector sees "no change" and would measure at 25 °C. The check on <code>actual</code> stops it. It raises an error and doesn't use <code>verify</code>, because a chamber that's off isn't the unit's fault. The vector is saved as <a href="outcomes.md">errored</a>.</p>
 </blockquote>
 
 <h2 id="generate-the-values">Generate the values</h2>
@@ -1628,7 +1670,20 @@ tests/test_rail.py::test_rail[5.0-0.0] PASSED
 </code></pre>
 </div>
 
-<p>A step's <code>sweeps</code> replaces the whole sweep in the test, not one value of it. If you leave <code>load</code> out here, the run stops and says so, unless the test gives it a default.</p>
+<p>A step's <code>sweeps</code> replaces the whole sweep in the test, not one value of it. If you leave <code>load</code> out here, the run stops and says so, unless <code>params</code> or the test gives it a value. <code>testerkit validate</code> doesn't catch this.</p>
+
+<h3 id="hold-one-value-still">Hold one value still</h3>
+
+<p>To test only at full load, give that value in <code>params</code>. The other sweeps in the test still run:</p>
+
+<div class="codehilite">
+<pre><span></span><code><span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">rail_full_load</span>
+<span class="w">    </span><span class="nt">test</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">tests/test_rail.py::test_rail</span>
+<span class="w">    </span><span class="nt">params</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">load</span><span class="p">:</span><span class="w"> </span><span class="nv">1.0</span><span class="p p-Indicator">}</span>
+</code></pre>
+</div>
+
+<p>This runs three vectors, one for each <code>vin</code>.</p>
 
 <h2 id="good-to-know">Good to know</h2>
 
@@ -1636,7 +1691,7 @@ tests/test_rail.py::test_rail[5.0-0.0] PASSED
 <li><strong>Use one <code>testerkit_sweeps</code> per test.</strong> Two of them stop the run with an error. Put both entries in one list.</li>
 <li><strong>A sweep on a class repeats the whole class.</strong> Every test runs at 25 °C, then every test runs at 85 °C. <code>context.changed</code> is true once for each test, not once for the class.</li>
 <li><strong>A <a href="retries.md">retry</a> repeats one vector,</strong> not the sweep.</li>
-<li><strong>You can write the loop yourself.</strong> Take <code>vectors</code> as an argument and loop over it. A failed <code>verify</code> lets the loop go on, but any other error ends it, and the remaining vectors don't run. A retry starts the loop again from the beginning.</li>
+<li><strong>You can write the loop yourself.</strong> Take <code>vectors</code> as an argument and loop over it. A failed <code>verify</code> lets the loop go on unless the step says <code>on_fail: stop</code>. Any other error ends it, and the remaining vectors don't run. An empty reading is the exception: the loop finishes, then the step is errored. A retry starts the loop again from the beginning.</li>
 </ul></template>
 <template data-page="Outcomes" data-sec="Fundamentals">
 
@@ -1675,21 +1730,21 @@ tests/test_rail.py::test_rail[5.0-0.0] PASSED
 <tr>
   <td><strong>done</strong></td>
   <td>It ran, but nothing was judged</td>
-  <td>Check that this was the plan</td>
+  <td>Check that this was the plan. It's normal for an <a href="sequences.md#turn-things-on-and-off">action</a></td>
 </tr>
 <tr>
   <td><strong>skipped</strong></td>
-  <td>The test was skipped on purpose</td>
-  <td>Nothing</td>
+  <td>It was left out: on purpose, or because a step it needs didn't pass</td>
+  <td>Check the reason</td>
 </tr>
 <tr>
   <td><strong>terminated</strong></td>
-  <td>Someone stopped the run, and cleanup ran</td>
-  <td>Look for a failed step, then test again</td>
+  <td>Someone stopped the run, and cleanup was tried</td>
+  <td>Check the cleanup steps, look for a failed step, then test again</td>
 </tr>
 <tr>
   <td><strong>aborted</strong></td>
-  <td>The program was killed, and cleanup didn't run</td>
+  <td>The program was killed before cleanup finished</td>
   <td>Check the bench is safe first</td>
 </tr>
 </tbody>
@@ -1752,6 +1807,10 @@ tests/test_rail.py::test_rail[5.0-0.0] PASSED
   <td>errored</td>
 </tr>
 <tr>
+  <td><code>verify</code> with an empty reading (<code>None</code>)</td>
+  <td>errored</td>
+</tr>
+<tr>
   <td><code>verify</code> with no limit anywhere</td>
   <td>errored</td>
 </tr>
@@ -1772,11 +1831,13 @@ tests/test_rail.py::test_rail[5.0-0.0] PASSED
 
 <p>So the run above is <strong>errored</strong>, although one of its steps failed. One done or skipped step doesn't stop a run from passing.</p>
 
+<p>Cleanup counts too. If the code after <code>yield</code> in a fixture breaks, the run is errored, even though the test itself still says passed.</p>
+
 <p>With <a href="retries.md">retries</a>, only the last attempt counts. The earlier ones keep their own outcomes.</p>
 
 <h2 id="steps-that-never-ran">Steps that never ran</h2>
 
-<p>When a step with <a href="sequences.md"><code>on_fail: stop</code></a> fails, the steps after it don't start. They're still listed, so you can see what wasn't tested:</p>
+<p>A run can <a href="order-dependencies-and-stopping.md">stop early</a>: a step in a sequence errored, a step with <code>on_fail: stop</code> failed, or someone pressed Ctrl-C. The steps that hadn't started are still listed, so you can see what wasn't tested:</p>
 
 <div class="codehilite">
 <pre><span></span><code>Step Results:
@@ -1789,9 +1850,9 @@ tests/test_rail.py::test_rail[5.0-0.0] PASSED
 
 <ul>
 <li><strong>pytest's word can differ.</strong> It usually reports a failed step and an errored one both as <code>FAILED</code>. Look at the saved run to tell them apart.</li>
-<li><strong>Don't judge a unit by pytest's exit code alone.</strong> If a driver returns <code>None</code> where a reading should be, the run is saved as errored but pytest still says it passed.</li>
+<li><strong>Don't judge a unit by pytest's exit code alone.</strong> If a driver returns <code>None</code> where a reading should be, the step is saved as errored but pytest prints <code>PASSED</code>. A sequence then stops and pytest reports a problem. Without a sequence, pytest carries on and exits as if all was well.</li>
 <li><strong>An aborted run can take up to a minute to appear.</strong> Until then it's listed as <code>RUNNING</code>.</li>
-<li><strong>A failed <code>verify</code> ends the test there,</strong> unless the test <a href="sweeps.md#good-to-know">loops over its own vectors</a>. The lines after it don't run, so later readings in that test are missing. Put checks that don't depend on each other in separate tests.</li>
+<li><strong>A failed <code>verify</code> ends the test there,</strong> unless the test <a href="sweeps.md#good-to-know">loops over its own vectors</a> and the step doesn't say <code>on_fail: stop</code>. The lines after it don't run, so later readings in that test are missing. Put checks that don't depend on each other in separate tests.</li>
 <li><strong><code>pytest.fail()</code> counts as errored.</strong> Use <code>verify</code> or <code>assert</code> when the unit is at fault.</li>
 </ul></template>
 <template data-page="Record a value" data-sec="Build tests">
@@ -1884,6 +1945,7 @@ tests/test_rail.py::test_rail[5.0-0.0] PASSED
 <li><strong><code>verify</code> and <code>measure</code> take one number.</strong> For a waveform, save it with <code>observe</code>, then <code>verify</code> a number you worked out from it, such as its overshoot. See <a href="waveforms.md">Waveforms</a>.</li>
 <li><strong>For text, use <code>assert</code>.</strong> To check a firmware version, save it with <code>observe</code> and compare it with <code>assert</code>.</li>
 <li><strong><code>verify</code> needs a limit from somewhere:</strong> the call, the <a href="sequences.md">sequence</a>, a <a href="profiles.md">profile</a> or the <a href="limits-from-a-part-spec.md">part</a>. Without one, the step is <a href="outcomes.md">errored</a>.</li>
+<li><strong>An empty reading is errored, not passed.</strong> If the meter returns nothing, <code>verify</code> saves the step as <a href="outcomes.md">errored</a>, though pytest prints <code>PASSED</code>.</li>
 <li><strong>Use a new name for each reading in a test.</strong> A second reading with the same name stops the test.</li>
 </ul></template>
 <template data-page="Sequences" data-sec="Build tests">
@@ -2000,7 +2062,41 @@ sequences/board_check.yaml::output_low_line PASSED
 </code></pre>
 </div>
 
-<p>The other steps are saved as skipped, but the run can still say passed. Don't release a unit on it.</p>
+<p>Setup, cleanup and any step it <code>requires</code> still run. The other steps are saved as skipped, but the run can still say passed. Don't release a unit on it.</p>
+
+<h2 id="turn-things-on-and-off">Turn things on and off</h2>
+
+<p>The supply has to be on before the first step and off after the last one, even if something breaks in between. Put that in <code>setup</code> and <code>cleanup</code>, next to <code>steps</code>:</p>
+
+<div class="codehilite">
+<pre><span></span><code><span class="nt">setup</span><span class="p">:</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">power_on</span>
+<span class="w">    </span><span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">tests/bench.py::power_on</span>
+
+<span class="nt">cleanup</span><span class="p">:</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">power_off</span>
+<span class="w">    </span><span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">tests/bench.py::power_off</span>
+</code></pre>
+</div>
+
+<p>An <code>action</code> runs a function that does something and judges nothing, so its outcome is <a href="outcomes.md">done</a>:</p>
+
+<div class="codehilite">
+<pre><span></span><code><span class="c1"># tests/bench.py</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">power_on</span><span class="p">(</span><span class="n">psu</span><span class="p">):</span>
+    <span class="n">psu</span><span class="o">.</span><span class="n">set_voltage</span><span class="p">(</span><span class="mf">5.0</span><span class="p">)</span>
+    <span class="n">psu</span><span class="o">.</span><span class="n">enable_output</span><span class="p">()</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">power_off</span><span class="p">(</span><span class="n">psu</span><span class="p">):</span>
+    <span class="n">psu</span><span class="o">.</span><span class="n">disable_output</span><span class="p">()</span>
+</code></pre>
+</div>
+
+<ul>
+<li><strong>If a setup step breaks, no test runs.</strong> Cleanup still does.</li>
+<li><strong>Cleanup runs after a failure, an error or Ctrl-C.</strong> If a cleanup step breaks, the others still run and the run doesn't count as passed. Check that the bench is safe before you touch it.</li>
+</ul>
 
 <h2 id="what-a-step-can-set">What a step can set</h2>
 
@@ -2034,9 +2130,14 @@ sequences/board_check.yaml::output_low_line PASSED
   <td><a href="retries.md">Retries</a></td>
 </tr>
 <tr>
-  <td><code>requires</code>, <code>on_fail</code>, <code>skip</code></td>
-  <td>Decide what runs after a failure</td>
+  <td><code>requires</code>, <code>on_fail</code>, <code>on_error</code>, <code>skip</code></td>
+  <td>Decide what runs after a failure or an error</td>
   <td><a href="order-dependencies-and-stopping.md">Order, dependencies and stopping</a></td>
+</tr>
+<tr>
+  <td><code>timeout_seconds</code></td>
+  <td>End a step that takes too long</td>
+  <td><a href="order-dependencies-and-stopping.md#end-a-step-that-hangs">Order, dependencies and stopping</a></td>
 </tr>
 <tr>
   <td><code>prompt</code></td>
@@ -2053,40 +2154,43 @@ sequences/board_check.yaml::output_low_line PASSED
 <ul>
 <li><strong>A sequence only runs what it lists.</strong> A new test in <code>tests/</code> doesn't run until you add a step for it.</li>
 <li><strong>A test's name in the results is the step's name.</strong> If you rename a step, its history starts again.</li>
-<li><strong>Every argument needs a value</strong> from <code>params</code>, <code>sweeps</code>, a fixture such as <code>dmm</code>, or a default. If one is missing, the run stops before the first step.</li>
+<li><strong>Every argument needs a value</strong> from <code>params</code>, <code>sweeps</code>, a fixture such as <code>dmm</code>, or a default. If one is missing, the run stops before the first step. <code>testerkit validate</code> doesn't catch this one.</li>
+<li><strong>Put quotes around <code>"on"</code>, <code>"off"</code>, <code>"yes"</code> and <code>"no"</code></strong> if you use one as a step name. YAML reads them as true and false.</li>
 <li><strong>One sequence runs in one process.</strong> <code>pytest -n 2</code> is refused.</li>
 </ul></template>
 <template data-page="Order, dependencies and stopping" data-sec="Build tests">
 
-<p>By default every step in a <a href="sequences.md">sequence</a> runs, even after one has failed. That's usually what you want: one run shows everything that's wrong with the unit.</p>
+<p>By default a <a href="sequences.md">sequence</a> carries on after a step <strong>fails</strong>, and stops after a step <strong>errors</strong>.</p>
 
-<p>Sometimes it isn't. There's no point in testing the load response of a board that's shorted, and it may do damage. This page is about deciding what still runs.</p>
+<p>A failure is about the unit, and one run should show everything that's wrong with it. An error means the bench or the test is broken, so the readings after it can't be trusted.</p>
 
-<h2 id="pick-what-a-failure-should-stop">Pick what a failure should stop</h2>
+<p>Sometimes that isn't what you want. There's no point in testing the load response of a board that's shorted, and it may do damage. This page is about deciding what still runs.</p>
+
+<h2 id="pick-what-should-stop">Pick what should stop</h2>
 
 <table>
 <thead>
 <tr>
-  <th>After a step fails, you want to</th>
+  <th>You want to</th>
   <th>Use</th>
   <th>On</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-  <td>Run everything else anyway</td>
-  <td>Nothing. This is the default</td>
-  <td></td>
-</tr>
-<tr>
-  <td>Skip only the steps that depend on it</td>
+  <td>Skip only the steps that depend on a failed one</td>
   <td><code>requires</code></td>
   <td>The steps that depend on it</td>
 </tr>
 <tr>
-  <td>Stop the whole run</td>
+  <td>Stop the run when a step fails</td>
   <td><code>on_fail: stop</code></td>
-  <td>The step that failed</td>
+  <td>The step that can fail</td>
+</tr>
+<tr>
+  <td>Carry on when a step errors</td>
+  <td><code>on_error: continue</code></td>
+  <td>The step that can error</td>
 </tr>
 </tbody>
 </table>
@@ -2147,7 +2251,34 @@ SKIPPED [1] … step &#39;load_response&#39; requires &#39;output&#39;, which fa
 </code></pre>
 </div>
 
+<p>pytest shows the same steps as <code>SKIPPED (not started: the run is stopping)</code>.</p>
+
 <p>To stop at the first failure of any step, put <code>on_fail: stop</code> at the top of the file. A step can still opt out with its own <code>on_fail: continue</code>.</p>
+
+<h3 id="failed-or-errored">Failed or errored?</h3>
+
+<p><code>on_fail</code> is for a missed limit or a failed <code>assert</code>. <code>on_error</code> is for everything else: a meter that didn't answer, a reading that came back empty, a typo in the test. <a href="outcomes.md">Outcomes</a> explains the difference.</p>
+
+<p>Use <code>on_error: continue</code> for a step that can break without spoiling the ones after it, such as reading a room thermometer. It works at the top of the file too.</p>
+
+<h2 id="end-a-step-that-hangs">End a step that hangs</h2>
+
+<p>An instrument that never answers can hold a bench all night. Give the step a time limit in seconds:</p>
+
+<div class="codehilite">
+<pre><span></span><code><span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">load_response</span>
+<span class="w">    </span><span class="nt">test</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">tests/test_board.py::test_load_response</span>
+<span class="w">    </span><span class="nt">timeout_seconds</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">60</span>
+</code></pre>
+</div>
+
+<p>A step that runs past it is errored, so the run stops and cleanup runs. The limit covers one attempt at one vector. It doesn't cover connecting to instruments or setting up fixtures.</p>
+
+<blockquote>
+  <p><strong>Give a slow cleanup step its own limit.</strong> At the top of the file, <code>timeout_seconds</code> applies to every test and action, <code>cleanup</code> included. A supply that takes 30 seconds to ramp down is cut off by a limit of 10.</p>
+</blockquote>
+
+<p>A driver that's stuck in its vendor's code may not stop until that call returns.</p>
 
 <h2 id="leave-a-step-out-for-now">Leave a step out for now</h2>
 
@@ -2168,8 +2299,8 @@ SKIPPED [1] … step &#39;load_response&#39; requires &#39;output&#39;, which fa
 <li><strong><code>requires</code> can only name an earlier step.</strong> <code>testerkit validate</code> reports a name that comes later or doesn't exist.</li>
 <li><strong>A skipped step doesn't fail the run.</strong> The run can still say passed, so look for skipped steps before you release a unit.</li>
 <li><strong><a href="retries.md">Retries</a> come first.</strong> <code>on_fail</code> and <code>requires</code> look at the last attempt.</li>
-<li><strong>In a <a href="sweeps.md">sweep</a>, <code>on_fail: stop</code> ends at the first failed vector.</strong> The remaining vectors don't run.</li>
-<li><strong>Cleanup still runs after a stop.</strong> The code after <code>yield</code> in a fixture turns the supply off.</li>
+<li><strong>In a <a href="sweeps.md">sweep</a>, <code>on_fail: stop</code> ends at the first failed vector.</strong> A vector that errors ends it too, unless the step says <code>on_error: continue</code>.</li>
+<li><strong>Cleanup still runs after a stop:</strong> every step under <a href="sequences.md#turn-things-on-and-off"><code>cleanup</code></a>, and the code after <code>yield</code> in a fixture.</li>
 </ul></template>
 <template data-page="Operator prompts" data-sec="Build tests">
 
@@ -2251,6 +2382,10 @@ SKIPPED [1] … step &#39;load_response&#39; requires &#39;output&#39;, which fa
   <p><strong>The first choice is already selected in the operator UI.</strong> An operator who presses OK without looking gives that answer. Don't put the passing answer first.</p>
 </blockquote>
 
+<blockquote>
+  <p><strong>Ask for the board back at the end.</strong> Put "Take the board out" under <a href="sequences.md#turn-things-on-and-off"><code>cleanup</code></a>, after the step that turns the supply off. Cleanup runs in order, so if the prompt comes first, the supply stays on until someone answers. The operator is asked even when a step fails. After a cancel it's asked too, and the run waits for the answer.</p>
+</blockquote>
+
 <h2 id="ask-inside-a-test">Ask inside a test</h2>
 
 <p>Use this when the test has to measure something straight after the answer:</p>
@@ -2302,8 +2437,8 @@ sequences/bringup.yaml::output PASSED
 <h2 id="good-to-know">Good to know</h2>
 
 <ul>
-<li><strong>A prompt waits for as long as it takes.</strong> To give up after a while, set <code>timeout_seconds</code>. On a build server, where <code>CI</code> is set, a prompt with no timeout ends the run at once.</li>
-<li><strong>Cancel, Ctrl-C and a timeout end the run</strong> as <a href="outcomes.md">terminated</a>. Cleanup still runs, and a <a href="retries.md">retry</a> doesn't ask again.</li>
+<li><strong>A prompt waits for as long as it takes.</strong> To give up after a while, set <code>timeout_seconds</code> inside <code>prompt</code>. On a build server, where <code>CI</code> is set, a prompt with no timeout ends the run at once.</li>
+<li><strong>Cancel, Ctrl-C and a prompt's timeout end the run</strong> as <a href="outcomes.md">terminated</a>. Cleanup still runs, and a <a href="retries.md">retry</a> doesn't ask again.</li>
 <li><strong>You can answer from another terminal.</strong> <code>testerkit dialogs list</code> shows what's waiting, and <code>testerkit dialogs answer</code> answers it.</li>
 <li><strong>Put quotes around <code>"yes"</code> and <code>"no"</code> in <code>choices</code>.</strong> Without them, YAML reads them as true and false.</li>
 </ul></template>
@@ -2432,7 +2567,7 @@ sequences/bringup.yaml::output PASSED
 <h2 id="good-to-know">Good to know</h2>
 
 <ul>
-<li><strong>The instruments your tests ask for connect before the first step.</strong> If one doesn't answer, no step runs.</li>
+<li><strong>The instruments your tests ask for connect before the first step.</strong> If one doesn't answer, no step runs, and neither does cleanup.</li>
 <li><strong>Don't define <code>dmm</code> in <code>conftest.py</code> as well.</strong> Your tests would read from that one, while the run saves the station's meter as the one that was used.</li>
 <li><strong>To check the instruments themselves,</strong> see <a href="serial-numbers-and-calibration.md">Serial numbers and calibration</a>.</li>
 <li><strong>To run without a bench,</strong> see <a href="mock-instruments.md">Mock instruments</a>.</li>
@@ -2576,7 +2711,7 @@ declares (model: expected &#39;DMM-9&#39;, found &#39;DMM-1&#39;).
 <p>These runs are always saved as <code>development</code>, so they stay out of your production numbers.</p>
 
 <blockquote>
-  <p><strong>Check the spelling.</strong> A method you didn't list, or misspelled, returns nothing. The reading is then saved as <a href="outcomes.md">errored</a>, but pytest still says the test passed. After changing <code>mock_config</code>, look at the run with <code>testerkit show</code>.</p>
+  <p><strong>Check the spelling.</strong> A method you didn't list, or misspelled, returns nothing. The reading is then saved as <a href="outcomes.md">errored</a>, though pytest prints <code>PASSED</code>. A sequence stops there. Plain pytest carries on as if all was well. After changing <code>mock_config</code>, look at the run with <code>testerkit show</code>.</p>
 </blockquote>
 
 <h3 id="make-the-readings-vary">Make the readings vary</h3>
@@ -2654,7 +2789,7 @@ declares (model: expected &#39;DMM-9&#39;, found &#39;DMM-1&#39;).
 
 <ul>
 <li><strong>To mock every run by default,</strong> put <code>mock_instruments: true</code> in <code>testerkit.yaml</code>. <code>--no-mock-instruments</code> turns it off for one run, but anything marked <code>mock: true</code> stays fake.</li>
-<li><strong>A step's <code>mocks</code> replaces the whole list</strong> set at the top of the sequence.</li>
+<li><strong>A step's <code>mocks</code> replaces the whole list</strong> set at the top of the sequence. A profile's <code>mocks</code> replaces the step's.</li>
 <li><strong>Mocks skip the identity and calibration checks,</strong> because there's nothing to check.</li>
 </ul></template>
 <template data-page="Profiles" data-sec="Build tests">
@@ -2733,7 +2868,7 @@ sequences/power_board.yaml::input_current PASSED
 <tbody>
 <tr>
   <td><code>steps</code></td>
-  <td>Change limits, sweeps, retries or params of a step, or <code>skip</code> it</td>
+  <td>Change limits, sweeps, retries, params, mocks or <code>timeout_seconds</code> of a step, or <code>skip</code> it</td>
 </tr>
 <tr>
   <td><code>params</code></td>
@@ -2752,8 +2887,12 @@ sequences/power_board.yaml::input_current PASSED
   <td>Choose the fixture file</td>
 </tr>
 <tr>
-  <td><code>on_fail</code></td>
-  <td>Stop at the first failure, or carry on</td>
+  <td><code>on_fail</code>, <code>on_error</code></td>
+  <td><a href="order-dependencies-and-stopping.md">Stop or carry on</a>, for steps that don't say</td>
+</tr>
+<tr>
+  <td><code>timeout_seconds</code></td>
+  <td>Limit how long a step may take, for steps that don't say</td>
 </tr>
 <tr>
   <td><code>mock_instruments</code>, <code>auto_confirm</code></td>
@@ -2775,8 +2914,10 @@ sequences/power_board.yaml::input_current PASSED
 <ul>
 <li><strong>Write both <code>low</code> and <code>high</code>.</strong> A limit in a profile replaces the old one whole. If you only write <code>low</code>, there's no upper limit any more.</li>
 <li><strong>A profile's <code>sweeps</code> replaces the step's whole sweep.</strong> <code>retry</code> works the same way. Limits and params you don't name stay as they were.</li>
+<li><strong>A param replaces a sweep of the same name.</strong> <code>params: {vin: 5.0}</code> holds <code>vin</code> at 5 V. The step's other sweeps still run.</li>
 <li><strong>The profile picks the phase.</strong> <code>--test-profile line --test-phase development</code> stops with an error.</li>
 <li><strong>A name that isn't in the sequence stops the run,</strong> so you notice when a step was renamed. A misspelled reading name under <code>limits</code> isn't caught, and that limit is never used.</li>
+<li><strong>You can use one without a sequence.</strong> Leave <code>sequence</code> out and use the test names under <code>steps</code>. <code>params</code>, <code>requires</code>, <code>on_fail</code>, <code>on_error</code> and <code>timeout_seconds</code> need a sequence. At the top of the profile, the last three are ignored without a warning.</li>
 <li><strong>The profile's name is saved with the run.</strong> You can always tell which settings a unit was tested with.</li>
 </ul></template>
 <dialog id="search" aria-label="Search the docs"><input id="q" type="search" placeholder="Search pages and sections" aria-label="Search pages and sections"><div id="hits"></div></dialog><div id="toast" role="status"></div><div id="live" role="status" class="sr"></div><script>

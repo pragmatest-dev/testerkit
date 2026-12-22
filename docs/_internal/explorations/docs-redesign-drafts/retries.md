@@ -80,9 +80,9 @@ A step's `retry` replaces the one in the test. A profile's replaces both. `max_r
 
 ## Good to know
 
-- **Any failure is retried,** including a timeout or a typo in the test. A typo costs you the extra tries, then fails as it should. The [marker reference](../../reference/pytest/markers.md#testerkit_retry) covers retrying only some errors.
+- **Any failure is retried,** including a timeout or a typo in the test. A typo costs you the extra tries, then fails as it should. The exception is an empty reading: if the meter returns nothing, the step is [errored](outcomes.md) without another try. The [marker reference](../../reference/pytest/markers.md#testerkit_retry) covers retrying only some errors.
 - **`measure` never triggers a retry on its value.** It records a reading without judging it. Use [`verify`](record-a-value.md) when an out-of-limit reading should count as a failure.
 - **A [sweep](sweeps.md) retries only the vector that failed.** If 5.0 V fails out of 4.5, 5.0 and 5.5 V, only 5.0 V runs again. A test that loops over [`vectors`](sweeps.md#good-to-know) itself starts again from the first vector.
 - **Only fixtures created for that test are set up again.** A module or session fixture keeps its state, so a supply it turned on stays on.
-- **[`on_fail: stop`](order-dependencies-and-stopping.md#stop-the-run) waits for the retries.** The run stops only if the last attempt fails.
+- **[`on_fail: stop`](order-dependencies-and-stopping.md#stop-the-run) waits for the retries.** The run stops only if the last attempt fails. In a sequence, a step that still errors on its last attempt stops the run by default.
 - **An operator's Stop is never retried.** Neither is a cancelled [prompt](operator-prompts.md) or one that times out.

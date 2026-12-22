@@ -52,7 +52,7 @@ pytest -v --uut-serial PB-0001
 ```text
 tests/test_power_board.py::test_output_voltage PASSED                    [ 50%]
 tests/test_power_board.py::test_input_current PASSED                     [100%]
-2 passed in 0.06s
+2 passed in 0.09s
 ```
 
 ## See what was saved
@@ -65,7 +65,7 @@ Each row is one run. We've left out a few columns here:
 
 ```text
 Run ID     Started            UUT Serial   Outcome
-5859953c   2026-12-22 01:50   PB-0001      passed
+7cff8871   2026-12-22 10:06   PB-0001      passed
 ```
 
 Use the ID from your own list to open the run:

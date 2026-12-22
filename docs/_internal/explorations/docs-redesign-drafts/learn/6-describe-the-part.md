@@ -86,7 +86,7 @@ sequences/power_board.yaml::output_voltage[vin=4.5] PASSED               [ 25%]
 sequences/power_board.yaml::output_voltage[vin=5.0] PASSED               [ 50%]
 sequences/power_board.yaml::output_voltage[vin=5.5] PASSED               [ 75%]
 sequences/power_board.yaml::input_current PASSED                         [100%]
-4 passed in 0.07s
+4 passed in 0.06s
 ```
 
 ## Check the limits it used

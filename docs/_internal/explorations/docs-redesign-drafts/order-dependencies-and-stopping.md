@@ -1,16 +1,18 @@
 # Order, dependencies and stopping
 
-By default every step in a [sequence](sequences.md) runs, even after one has failed. That's usually what you want: one run shows everything that's wrong with the unit.
+By default a [sequence](sequences.md) carries on after a step **fails**, and stops after a step **errors**.
 
-Sometimes it isn't. There's no point in testing the load response of a board that's shorted, and it may do damage. This page is about deciding what still runs.
+A failure is about the unit, and one run should show everything that's wrong with it. An error means the bench or the test is broken, so the readings after it can't be trusted.
 
-## Pick what a failure should stop
+Sometimes that isn't what you want. There's no point in testing the load response of a board that's shorted, and it may do damage. This page is about deciding what still runs.
 
-| After a step fails, you want to | Use | On |
+## Pick what should stop
+
+| You want to | Use | On |
 |---|---|---|
-| Run everything else anyway | Nothing. This is the default | |
-| Skip only the steps that depend on it | `requires` | The steps that depend on it |
-| Stop the whole run | `on_fail: stop` | The step that failed |
+| Skip only the steps that depend on a failed one | `requires` | The steps that depend on it |
+| Stop the run when a step fails | `on_fail: stop` | The step that can fail |
+| Carry on when a step errors | `on_error: continue` | The step that can error |
 
 ```yaml
 # sequences/board_check.yaml
@@ -65,7 +67,31 @@ Step Results:
    3. led: never_ran
 ```
 
+pytest shows the same steps as `SKIPPED (not started: the run is stopping)`.
+
 To stop at the first failure of any step, put `on_fail: stop` at the top of the file. A step can still opt out with its own `on_fail: continue`.
+
+### Failed or errored?
+
+`on_fail` is for a missed limit or a failed `assert`. `on_error` is for everything else: a meter that didn't answer, a reading that came back empty, a typo in the test. [Outcomes](outcomes.md) explains the difference.
+
+Use `on_error: continue` for a step that can break without spoiling the ones after it, such as reading a room thermometer. It works at the top of the file too.
+
+## End a step that hangs
+
+An instrument that never answers can hold a bench all night. Give the step a time limit in seconds:
+
+```yaml
+  - name: load_response
+    test: tests/test_board.py::test_load_response
+    timeout_seconds: 60
+```
+
+A step that runs past it is errored, so the run stops and cleanup runs. The limit covers one attempt at one vector. It doesn't cover connecting to instruments or setting up fixtures.
+
+> **Give a slow cleanup step its own limit.** At the top of the file, `timeout_seconds` applies to every test and action, `cleanup` included. A supply that takes 30 seconds to ramp down is cut off by a limit of 10.
+
+A driver that's stuck in its vendor's code may not stop until that call returns.
 
 ## Leave a step out for now
 
@@ -84,5 +110,5 @@ The reason is saved with the run, so a missing result explains itself.
 - **`requires` can only name an earlier step.** `testerkit validate` reports a name that comes later or doesn't exist.
 - **A skipped step doesn't fail the run.** The run can still say passed, so look for skipped steps before you release a unit.
 - **[Retries](retries.md) come first.** `on_fail` and `requires` look at the last attempt.
-- **In a [sweep](sweeps.md), `on_fail: stop` ends at the first failed vector.** The remaining vectors don't run.
-- **Cleanup still runs after a stop.** The code after `yield` in a fixture turns the supply off.
+- **In a [sweep](sweeps.md), `on_fail: stop` ends at the first failed vector.** A vector that errors ends it too, unless the step says `on_error: continue`.
+- **Cleanup still runs after a stop:** every step under [`cleanup`](sequences.md#turn-things-on-and-off), and the code after `yield` in a fixture.

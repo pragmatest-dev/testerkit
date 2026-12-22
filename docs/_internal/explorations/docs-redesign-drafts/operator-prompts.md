@@ -50,6 +50,8 @@ The operator can answer in the operator UI or in the terminal. The first valid a
 
 > **The first choice is already selected in the operator UI.** An operator who presses OK without looking gives that answer. Don't put the passing answer first.
 
+> **Ask for the board back at the end.** Put "Take the board out" under [`cleanup`](sequences.md#turn-things-on-and-off), after the step that turns the supply off. Cleanup runs in order, so if the prompt comes first, the supply stays on until someone answers. The operator is asked even when a step fails. After a cancel it's asked too, and the run waits for the answer.
+
 ## Ask inside a test
 
 Use this when the test has to measure something straight after the answer:
@@ -95,7 +97,7 @@ Nobody looked at that LED, but the step still says passed. To keep such runs apa
 
 ## Good to know
 
-- **A prompt waits for as long as it takes.** To give up after a while, set `timeout_seconds`. On a build server, where `CI` is set, a prompt with no timeout ends the run at once.
-- **Cancel, Ctrl-C and a timeout end the run** as [terminated](outcomes.md). Cleanup still runs, and a [retry](retries.md) doesn't ask again.
+- **A prompt waits for as long as it takes.** To give up after a while, set `timeout_seconds` inside `prompt`. On a build server, where `CI` is set, a prompt with no timeout ends the run at once.
+- **Cancel, Ctrl-C and a prompt's timeout end the run** as [terminated](outcomes.md). Cleanup still runs, and a [retry](retries.md) doesn't ask again.
 - **You can answer from another terminal.** `testerkit dialogs list` shows what's waiting, and `testerkit dialogs answer` answers it.
 - **Put quotes around `"yes"` and `"no"` in `choices`.** Without them, YAML reads them as true and false.

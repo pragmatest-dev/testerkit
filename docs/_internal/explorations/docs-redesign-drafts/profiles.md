@@ -62,12 +62,13 @@ To use one whenever you don't name another, set `default_profile` in `testerkit.
 
 | Key | Use it to |
 |---|---|
-| `steps` | Change limits, sweeps, retries or params of a step, or `skip` it |
+| `steps` | Change limits, sweeps, retries, params, mocks or `timeout_seconds` of a step, or `skip` it |
 | `params` | Set the sequence's own params |
 | `test_phase` | Mark the runs as `production`, `validation` and so on |
 | `stations` | Refuse any bench that isn't on the list, or built on one that is with `base` |
 | `fixture` | Choose the fixture file |
-| `on_fail` | Stop at the first failure, or carry on |
+| `on_fail`, `on_error` | [Stop or carry on](order-dependencies-and-stopping.md), for steps that don't say |
+| `timeout_seconds` | Limit how long a step may take, for steps that don't say |
 | `mock_instruments`, `auto_confirm` | Run without a bench, or without an operator |
 
 ## Know which value wins
@@ -82,6 +83,8 @@ There's one exception. A limit written inside the call, as in `verify("v_rail", 
 
 - **Write both `low` and `high`.** A limit in a profile replaces the old one whole. If you only write `low`, there's no upper limit any more.
 - **A profile's `sweeps` replaces the step's whole sweep.** `retry` works the same way. Limits and params you don't name stay as they were.
+- **A param replaces a sweep of the same name.** `params: {vin: 5.0}` holds `vin` at 5 V. The step's other sweeps still run.
 - **The profile picks the phase.** `--test-profile line --test-phase development` stops with an error.
 - **A name that isn't in the sequence stops the run,** so you notice when a step was renamed. A misspelled reading name under `limits` isn't caught, and that limit is never used.
+- **You can use one without a sequence.** Leave `sequence` out and use the test names under `steps`. `params`, `requires`, `on_fail`, `on_error` and `timeout_seconds` need a sequence. At the top of the profile, the last three are ignored without a warning.
 - **The profile's name is saved with the run.** You can always tell which settings a unit was tested with.

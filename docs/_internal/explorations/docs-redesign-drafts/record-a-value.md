@@ -54,4 +54,5 @@ Limits, charts and comparisons all find a reading by its name. Rename `v_rail` t
 - **`verify` and `measure` take one number.** For a waveform, save it with `observe`, then `verify` a number you worked out from it, such as its overshoot. See [Waveforms](waveforms.md).
 - **For text, use `assert`.** To check a firmware version, save it with `observe` and compare it with `assert`.
 - **`verify` needs a limit from somewhere:** the call, the [sequence](sequences.md), a [profile](profiles.md) or the [part](limits-from-a-part-spec.md). Without one, the step is [errored](outcomes.md).
+- **An empty reading is errored, not passed.** If the meter returns nothing, `verify` saves the step as [errored](outcomes.md), though pytest prints `PASSED`.
 - **Use a new name for each reading in a test.** A second reading with the same name stops the test.

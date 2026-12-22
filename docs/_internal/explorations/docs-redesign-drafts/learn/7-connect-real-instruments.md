@@ -50,19 +50,47 @@ This step is easy to miss. If `conftest.py` still defines `psu` and `dmm`, your 
 # psu and dmm come from the station file
 ```
 
+## Turn the supply off at the end
+
+The old `conftest.py` also turned the supply off after each test. Nothing does that now, so give the sequence a **cleanup** step. It runs at the end, even if a step before it fails or breaks:
+
+```python
+# tests/bench.py
+def power_off(psu):
+    psu.disable_output()
+```
+
+```yaml
+# sequences/power_board.yaml
+steps:
+  - name: output_voltage
+    test: tests/test_power_board.py::test_output_voltage
+    sweeps:
+      - vin: [4.5, 5.0, 5.5]
+  - name: input_current
+    test: tests/test_power_board.py::test_input_current
+
+cleanup:
+  - name: power_off
+    action: tests/bench.py::power_off
+```
+
+An **action** does something and judges nothing.
+
 ```bash
 pytest -v --uut-serial PB-0001
 ```
 
 ```text
 station:  bench_1   (the only station definition)
-sequences/power_board.yaml::output_voltage[vin=4.5] PASSED               [ 25%]
-sequences/power_board.yaml::output_voltage[vin=5.0] PASSED               [ 50%]
-sequences/power_board.yaml::output_voltage[vin=5.5] PASSED               [ 75%]
-sequences/power_board.yaml::input_current PASSED                         [100%]
+sequences/power_board.yaml::output_voltage[vin=4.5] PASSED               [ 20%]
+sequences/power_board.yaml::output_voltage[vin=5.0] PASSED               [ 40%]
+sequences/power_board.yaml::output_voltage[vin=5.5] PASSED               [ 60%]
+sequences/power_board.yaml::input_current PASSED                         [ 80%]
+sequences/power_board.yaml::power_off PASSED                             [100%]
 ConfigWarning: dmm: no calibration record
 ConfigWarning: psu: no calibration record
-4 passed, 2 warnings in 0.68s
+5 passed, 2 warnings in 0.78s
 ```
 
 The run found the station, and it has a complaint: neither instrument has a calibration record.
@@ -91,11 +119,12 @@ pytest -v --uut-serial PB-0001
 
 ```text
 station:  bench_1   (the only station definition)
-sequences/power_board.yaml::output_voltage[vin=4.5] PASSED               [ 25%]
-sequences/power_board.yaml::output_voltage[vin=5.0] PASSED               [ 50%]
-sequences/power_board.yaml::output_voltage[vin=5.5] PASSED               [ 75%]
-sequences/power_board.yaml::input_current PASSED                         [100%]
-4 passed in 0.28s
+sequences/power_board.yaml::output_voltage[vin=4.5] PASSED               [ 20%]
+sequences/power_board.yaml::output_voltage[vin=5.0] PASSED               [ 40%]
+sequences/power_board.yaml::output_voltage[vin=5.5] PASSED               [ 60%]
+sequences/power_board.yaml::input_current PASSED                         [ 80%]
+sequences/power_board.yaml::power_off PASSED                             [100%]
+5 passed in 0.18s
 ```
 
 The warnings are gone. Each time it connects, TesterKit reads the `manufacturer`, `model` and `serial` we put in the drivers. It stops if the wrong model answers, and it warns when the calibration is due.
@@ -111,7 +140,7 @@ The warnings are gone. Each time it connects, TesterKit reads the `manufacturer`
     mock_config: {measure_dc_voltage: 3.29}
 ```
 
-Do the same for `psu`, with `measure_current: 0.11`. A role without `mock_config` returns nothing, so its readings are saved as errored, even though pytest says they passed. See [Mock instruments](../build-tests/mock-instruments.md).
+Do the same for `psu`, with `measure_current: 0.11`. A role without `mock_config` returns nothing, so its first reading is saved as errored and the run stops, although pytest prints `PASSED` for it. See [Mock instruments](../build-tests/mock-instruments.md).
 
 ## Next
 

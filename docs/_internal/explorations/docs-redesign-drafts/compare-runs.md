@@ -78,11 +78,12 @@ Here only `v_load` changed its outcome. The rail is fine at idle and drops to 2.
 | One reading moved a lot | The part of the board that reading covers |
 | Many readings moved together | Something they share: the supply, the meter or a ground |
 | `limits changed` | The test, not the unit. Someone edited the limits between the runs |
-| `no reading` in the bad run | The test stopped before it measured. Check the step's message |
+| `no reading` in the bad run | The test stopped before it measured, or never started because an earlier step stopped the run. Check the step's message |
 
 ## Good to know
 
 - **Only the last attempt counts.** If a test was [retried](../execution/retries.md), the script compares its final reading.
 - **Sweeps are matched by their inputs.** The reading at 5.0 V is compared with the other run's reading at 5.0 V, even if the sweep has changed.
 - **Commit the script, and add `exports/` to `.gitignore`.** A file git doesn't know about counts as an uncommitted change, and your next production run is saved as `development`.
+- **A run with no readings has no file to export.** Its **Steps** tab shows why.
 - **Test names must match.** A test that was renamed shows up twice, with `no reading` on one side each time.

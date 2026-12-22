@@ -102,7 +102,37 @@ While you chase a problem you rarely want the whole list. Name the step with `-k
 pytest --sequence board_check -k output_low_line
 ```
 
-The other steps are saved as skipped, but the run can still say passed. Don't release a unit on it.
+Setup, cleanup and any step it `requires` still run. The other steps are saved as skipped, but the run can still say passed. Don't release a unit on it.
+
+## Turn things on and off
+
+The supply has to be on before the first step and off after the last one, even if something breaks in between. Put that in `setup` and `cleanup`, next to `steps`:
+
+```yaml
+setup:
+  - name: power_on
+    action: tests/bench.py::power_on
+
+cleanup:
+  - name: power_off
+    action: tests/bench.py::power_off
+```
+
+An `action` runs a function that does something and judges nothing, so its outcome is [done](outcomes.md):
+
+```python
+# tests/bench.py
+def power_on(psu):
+    psu.set_voltage(5.0)
+    psu.enable_output()
+
+
+def power_off(psu):
+    psu.disable_output()
+```
+
+- **If a setup step breaks, no test runs.** Cleanup still does.
+- **Cleanup runs after a failure, an error or Ctrl-C.** If a cleanup step breaks, the others still run and the run doesn't count as passed. Check that the bench is safe before you touch it.
 
 ## What a step can set
 
@@ -112,7 +142,8 @@ The other steps are saved as skipped, but the run can still say passed. Don't re
 | `params` | Give the test fixed values | [Reuse a sequence](reuse-a-sequence.md) |
 | `sweeps` | Repeat it over a range of conditions | [Sweeps](sweeps.md) |
 | `retry` | Give it another try | [Retries](retries.md) |
-| `requires`, `on_fail`, `skip` | Decide what runs after a failure | [Order, dependencies and stopping](order-dependencies-and-stopping.md) |
+| `requires`, `on_fail`, `on_error`, `skip` | Decide what runs after a failure or an error | [Order, dependencies and stopping](order-dependencies-and-stopping.md) |
+| `timeout_seconds` | End a step that takes too long | [Order, dependencies and stopping](order-dependencies-and-stopping.md#end-a-step-that-hangs) |
 | `prompt` | Ask the operator, in place of running a test | [Operator prompts](operator-prompts.md) |
 
 A step's `sweeps` or `retry` replaces the one in the test.
@@ -121,5 +152,6 @@ A step's `sweeps` or `retry` replaces the one in the test.
 
 - **A sequence only runs what it lists.** A new test in `tests/` doesn't run until you add a step for it.
 - **A test's name in the results is the step's name.** If you rename a step, its history starts again.
-- **Every argument needs a value** from `params`, `sweeps`, a fixture such as `dmm`, or a default. If one is missing, the run stops before the first step.
+- **Every argument needs a value** from `params`, `sweeps`, a fixture such as `dmm`, or a default. If one is missing, the run stops before the first step. `testerkit validate` doesn't catch this one.
+- **Put quotes around `"on"`, `"off"`, `"yes"` and `"no"`** if you use one as a step name. YAML reads them as true and false.
 - **One sequence runs in one process.** `pytest -n 2` is refused.

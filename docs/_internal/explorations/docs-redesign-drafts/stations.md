@@ -93,7 +93,7 @@ A role you write again replaces the whole role, not one line of it.
 
 ## Good to know
 
-- **The instruments your tests ask for connect before the first step.** If one doesn't answer, no step runs.
+- **The instruments your tests ask for connect before the first step.** If one doesn't answer, no step runs, and neither does cleanup.
 - **Don't define `dmm` in `conftest.py` as well.** Your tests would read from that one, while the run saves the station's meter as the one that was used.
 - **To check the instruments themselves,** see [Serial numbers and calibration](serial-numbers-and-calibration.md).
 - **To run without a bench,** see [Mock instruments](mock-instruments.md).

@@ -34,7 +34,7 @@ tests/test_rail.py::test_rail[5.0-0.0] PASSED
 1 failed, 8 passed
 ```
 
-Each combination is a **vector**. A failed vector doesn't stop the others, and `vin` and `load` are saved with every reading. To run only the failed one again, name it:
+Each combination is a **vector**. A failed vector doesn't stop the others (in a [sequence](sequences.md), one that [errors](order-dependencies-and-stopping.md) does), and `vin` and `load` are saved with every reading. To run only the failed one again, name it:
 
 ```bash
 pytest "tests/test_rail.py::test_rail[4.5-1.0]"
@@ -90,7 +90,7 @@ def test_rail(temp, load, context, chamber, eload, dmm, verify):
     verify("v_rail", dmm.measure_dc_voltage(), limit={"low": 3.2, "high": 3.4, "unit": "V"})
 ```
 
-> **Always read the condition back.** `context.changed` compares the values in the list. It doesn't know whether the chamber got there. If the change to 85 °C fails, the next vector still sees "no change" and would measure at 25 °C. The check on `actual` stops that vector. It raises an error and doesn't use `verify`, because a chamber that's off isn't the unit's fault. The vector is saved as [errored](outcomes.md).
+> **Always read the condition back.** `context.changed` compares the values in the list. It doesn't know whether the chamber got there. If the change to 85 °C fails, a retry or the next vector sees "no change" and would measure at 25 °C. The check on `actual` stops it. It raises an error and doesn't use `verify`, because a chamber that's off isn't the unit's fault. The vector is saved as [errored](outcomes.md).
 
 ## Generate the values
 
@@ -127,11 +127,23 @@ sequences/rail_lab.yaml OK
   rail: 15 vectors = vin(5) × load(3)
 ```
 
-A step's `sweeps` replaces the whole sweep in the test, not one value of it. If you leave `load` out here, the run stops and says so, unless the test gives it a default.
+A step's `sweeps` replaces the whole sweep in the test, not one value of it. If you leave `load` out here, the run stops and says so, unless `params` or the test gives it a value. `testerkit validate` doesn't catch this.
+
+### Hold one value still
+
+To test only at full load, give that value in `params`. The other sweeps in the test still run:
+
+```yaml
+  - name: rail_full_load
+    test: tests/test_rail.py::test_rail
+    params: {load: 1.0}
+```
+
+This runs three vectors, one for each `vin`.
 
 ## Good to know
 
 - **Use one `testerkit_sweeps` per test.** Two of them stop the run with an error. Put both entries in one list.
 - **A sweep on a class repeats the whole class.** Every test runs at 25 °C, then every test runs at 85 °C. `context.changed` is true once for each test, not once for the class.
 - **A [retry](retries.md) repeats one vector,** not the sweep.
-- **You can write the loop yourself.** Take `vectors` as an argument and loop over it. A failed `verify` lets the loop go on, but any other error ends it, and the remaining vectors don't run. A retry starts the loop again from the beginning.
+- **You can write the loop yourself.** Take `vectors` as an argument and loop over it. A failed `verify` lets the loop go on unless the step says `on_fail: stop`. Any other error ends it, and the remaining vectors don't run. An empty reading is the exception: the loop finishes, then the step is errored. A retry starts the loop again from the beginning.

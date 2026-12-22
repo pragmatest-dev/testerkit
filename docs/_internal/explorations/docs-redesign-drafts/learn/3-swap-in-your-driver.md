@@ -106,7 +106,7 @@ pytest -v --uut-serial PB-0001
 ```text
 tests/test_power_board.py::test_output_voltage PASSED                    [ 50%]
 tests/test_power_board.py::test_input_current PASSED                     [100%]
-2 passed in 0.05s
+2 passed in 0.04s
 ```
 
 The tests didn't change at all. That's the point of asking for `dmm` by name: the same test runs on fixed values, a simulator or the real meter.

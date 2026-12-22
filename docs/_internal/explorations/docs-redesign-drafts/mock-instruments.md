@@ -31,7 +31,7 @@ The names under `mock_config` are the methods of your driver. A real run ignores
 
 These runs are always saved as `development`, so they stay out of your production numbers.
 
-> **Check the spelling.** A method you didn't list, or misspelled, returns nothing. The reading is then saved as [errored](outcomes.md), but pytest still says the test passed. After changing `mock_config`, look at the run with `testerkit show`.
+> **Check the spelling.** A method you didn't list, or misspelled, returns nothing. The reading is then saved as [errored](outcomes.md), though pytest prints `PASSED`. A sequence stops there. Plain pytest carries on as if all was well. After changing `mock_config`, look at the run with `testerkit show`.
 
 ### Make the readings vary
 
@@ -81,5 +81,5 @@ The electronic load is away for calibration and the rest of the bench is here. M
 ## Good to know
 
 - **To mock every run by default,** put `mock_instruments: true` in `testerkit.yaml`. `--no-mock-instruments` turns it off for one run, but anything marked `mock: true` stays fake.
-- **A step's `mocks` replaces the whole list** set at the top of the sequence.
+- **A step's `mocks` replaces the whole list** set at the top of the sequence. A profile's `mocks` replaces the step's.
 - **Mocks skip the identity and calibration checks,** because there's nothing to check.

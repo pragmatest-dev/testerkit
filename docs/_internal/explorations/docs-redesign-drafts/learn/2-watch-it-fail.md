@@ -40,7 +40,7 @@ pytest -v --uut-serial PB-0003
 
 ```text
 E   TimeoutError: no reply from the DMM
-1 failed, 1 passed in 0.10s
+1 failed, 1 passed in 0.09s
 ```
 
 pytest calls both of these "failed". TesterKit doesn't:
@@ -51,9 +51,9 @@ testerkit runs
 
 ```text
 Run ID     Started            UUT Serial   Outcome
-f1f46c77   2026-12-22 01:50   PB-0003      errored
-d5e155d8   2026-12-22 01:50   PB-0002      failed
-5859953c   2026-12-22 01:50   PB-0001      passed
+8508b89d   2026-12-22 10:06   PB-0003      errored
+94f0df99   2026-12-22 10:06   PB-0002      failed
+7cff8871   2026-12-22 10:06   PB-0001      passed
 ```
 
 `PB-0002` **failed**, so it goes to repair. `PB-0003` **errored**, so nobody knows yet whether the board is good. Fix the bench and test it again.

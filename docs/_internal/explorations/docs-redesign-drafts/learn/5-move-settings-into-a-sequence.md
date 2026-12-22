@@ -75,12 +75,14 @@ sequences/power_board.yaml::output_voltage[vin=4.5] PASSED               [ 25%]
 sequences/power_board.yaml::output_voltage[vin=5.0] PASSED               [ 50%]
 sequences/power_board.yaml::output_voltage[vin=5.5] PASSED               [ 75%]
 sequences/power_board.yaml::input_current PASSED                         [100%]
-4 passed in 0.06s
+4 passed in 0.07s
 ```
 
 The steps now have the names from the sequence. Try it: change `high` to 3.3 in the sequence and run again. The step fails, and you didn't touch any Python. Then change it back.
 
 > **The test needs its sequence now.** It takes `vin` as an argument, and only the sequence supplies it. If you point pytest straight at the test file, `test_output_voltage` ends in `fixture 'vin' not found`.
+
+> **A sequence stops when something breaks.** A missed limit doesn't stop the steps after it, but an error does, such as a meter that doesn't answer. The bench needs attention before the next reading means anything.
 
 ## Next
 
