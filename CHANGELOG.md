@@ -83,6 +83,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Fixed
 
+- A run without a controlling terminal (CI, Windows) that is stopped as its last test ends no longer exits 1 with `ValueError: I/O operation on closed file`; printing the stop message no longer turns pytest's output capture off and on.
 - `dir()` of a shared instrument another site holds the reservation of returns an empty list instead of raising `TypeError`.
 - A call to a shared instrument that another site holds the reservation of raises `ResourceInUse` in the caller, like a reservation does, instead of a `RuntimeError` carrying its text; setup's reset of the stand-ins and the harness's reset between vectors skip such an instrument.
 - `testerkit data index build` indexes a run file copied into an older date folder, for example from another bench, and returns as soon as the runs index is up to date. Before, it waited 15 seconds and reported such a file as not indexed; only `--rebuild` found it.

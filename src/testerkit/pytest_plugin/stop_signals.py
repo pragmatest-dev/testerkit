@@ -200,6 +200,7 @@ class StopSignals:
         self._mail_lock = threading.Lock()
         self._mail_ready = threading.Event()
         self._writer: threading.Thread | None = None
+        self._stderr: int | None = None  # a copy of the real stderr (``_keep_stderr``)
 
     # -- what the run is doing -------------------------------------------------------------
 
@@ -400,6 +401,7 @@ class StopSignals:
         wake-up descriptor, from the receiving thread; the acting thread reads that, so Ctrl-\\
         acts at once whichever thread the signal reaches.
         """
+        self._keep_stderr()
         handlers: list[tuple[int, Any]] = [(signal.SIGINT, self.stop), (signal.SIGTERM, self.stop)]
         if SIGQUIT is not None:
             handlers.append((SIGQUIT, self.skip_cleanup))
@@ -579,6 +581,20 @@ class StopSignals:
                 self._write(mail[0])
                 mail[1].set()
 
+    def _keep_stderr(self) -> None:
+        """Copy the real stderr while pytest's capture is off it (the session is starting).
+
+        The writer thread writes there, so it never turns the capture off and on: doing that
+        beside the main thread, which is closing the capture as the run ends, can leave a closed
+        file as ``sys.stdout``, and the process then exits 1.
+        """
+        try:
+            self._stderr = os.dup(2)
+        except OSError:  # no stderr at all
+            return
+        # Closed with this object, which the writer thread keeps alive while it writes.
+        weakref.finalize(self, os.close, self._stderr)
+
     def _write(self, text: str) -> None:
         """The controlling terminal, else the real stderr past pytest's capture."""
         try:
@@ -587,14 +603,13 @@ class StopSignals:
             return
         except OSError:
             pass
+        if self._stderr is None:
+            return
+        data = (text + os.linesep).encode(errors="backslashreplace")
         try:
-            capture = self._session.config.pluginmanager.get_plugin("capturemanager")
-            if capture is not None:
-                with capture.global_and_fixture_disabled():
-                    print(text, file=sys.stderr, flush=True)
-            else:
-                print(text, file=sys.stderr, flush=True)
-        except Exception:  # noqa: BLE001, S110 - a message never stops a stop
+            while data:
+                data = data[os.write(self._stderr, data) :]
+        except OSError:  # nobody reads it any more: a message never stops a stop
             pass
 
     # -- giving them back ------------------------------------------------------------------
