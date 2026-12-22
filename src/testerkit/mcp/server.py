@@ -516,11 +516,13 @@ def create_mcp_server() -> FastMCP:
             fixture_serial_number: Fixture serial number (`--fixture-serial`)
             site: Site index or name (`--site`)
             test_path: pytest target (a directory, file or node id) or a list of them;
-                none = no path
+                none = no path. With a sequence it narrows the run to the steps whose test
+                it names, or to one step (`sequences/<id>.yaml::<step>`)
             keyword: pytest `-k` expression, passed as one argument
             sequence: Sequence id from `sequences/<id>.yaml` (`--sequence`); none = the
-                project's `default_sequence`
-            no_sequence: Run without a sequence (`--no-sequence`)
+                project's `default_sequence`, also when `test_path` is given
+            no_sequence: Run without a sequence (`--no-sequence`), for example to run a
+                test the default sequence does not list
             test_profile: Profile name (`--test-profile`)
             no_test_profile: Run without a profile (`--no-test-profile`)
             test_phase: Test phase (`--test-phase`)

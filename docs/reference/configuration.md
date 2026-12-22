@@ -32,7 +32,7 @@ data_dir: data                    # optional — runs/, events/, channels/ subtr
 default_station: bench_1          # optional — used when no --station and no hostname match; a name with no file is an error
 default_fixture: power_board_fix  # optional — fallback when no --fixture and no profile binds one
 default_profile: production       # optional — fallback when no --test-profile
-default_sequence: buck            # optional — sequences/<id>.yaml run when no --sequence and no test paths are given (--no-sequence turns it off for one run)
+default_sequence: buck            # optional — sequences/<id>.yaml run when no --sequence is given; test paths narrow it (--no-sequence turns it off for one run)
 mock_instruments: false           # optional — global mock toggle (CLI: --mock-instruments)
 
 required_inputs:                  # optional — dict[name, PromptConfig] (operator-input prompts)
@@ -425,7 +425,7 @@ A step or sequence that states `id`, `gate`, `expect`, `confirm`, `aliases` or `
 
 ### Selecting a sequence
 
-`pytest --sequence <id>` runs `sequences/<id>.yaml`; the argument is an id, not a path. With neither flag, the active profile's `sequence:` selects the sequence; `--sequence <other>` and `--no-sequence` both conflict with it and stop the run with an error. `default_sequence: <id>` in `testerkit.yaml` runs that sequence when the command line gives no test paths. `pytest --no-sequence` ignores `default_sequence` for one run, and so does a selected profile with `steps:` and no `sequence:` (it sets steps for the plain pytest run; with `--sequence` as well, the run stops with an error naming both). With neither, the run is a bare pytest run. Test paths, `-k` and `-m` narrow the sequence to the steps they match; the steps left out are recorded as skipped.
+`pytest --sequence <id>` runs `sequences/<id>.yaml`; the argument is an id, not a path. With neither flag, the active profile's `sequence:` selects the sequence; `--sequence <other>` and `--no-sequence` both conflict with it and stop the run with an error. A step id on the command line (`sequences/<id>.yaml::<step>`) selects its own sequence, and conflicts with another one named by the flag or the profile. Otherwise `default_sequence: <id>` in `testerkit.yaml` selects the sequence. `pytest --no-sequence` ignores `default_sequence` for one run, and so does a selected profile with `steps:` and no `sequence:` (it sets steps for the plain pytest run; with `--sequence` as well, the run stops with an error naming both). With neither, the run is a bare pytest run. Test paths, step ids, `-k` and `-m` narrow the sequence to the steps they match; the steps left out are recorded as skipped. Test paths that match no step of `default_sequence` stop the run with an error.
 
 ```yaml
 # testerkit.yaml (under default_sequence:)

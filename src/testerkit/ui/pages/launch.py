@@ -273,8 +273,8 @@ def launch_page(part: str = "", station: str = "", test_profile: str = "", mock:
                     form, "uut_serial", "UUT Serial Number (optional)", "e.g., DPB001-0001"
                 )
 
-                # 3. Sequence and test path (both optional: with neither, the project's
-                # default_sequence runs, as `pytest` does)
+                # 3. Sequence and test path (both optional: with no sequence, the
+                # project's default_sequence runs, as `pytest` does; a path narrows it)
                 ui.separator().classes("my-2")
                 with ui.column().classes("gap-1"):
                     ui.label("Sequence (optional)").classes("text-sm font-medium text-slate-700")

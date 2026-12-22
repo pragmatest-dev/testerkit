@@ -8,6 +8,7 @@ import uuid
 import pytest
 import yaml
 
+from testerkit.execution.inline import INLINE_SEQUENCE_ENV
 from tests.test_execution.inner_run import run_pytest
 from tests.test_execution.test_sequence_run import (
     DEFAULTS,
@@ -80,15 +81,43 @@ def test_sequence_flag_beats_default_sequence(pytester: pytest.Pytester) -> None
     result.stdout.fnmatch_lines(["sequence:  other   (--sequence)"])
 
 
-def test_default_sequence_does_not_apply_with_test_paths(pytester: pytest.Pytester) -> None:
-    write_project(pytester, TWO_STEPS)
+def test_test_paths_narrow_the_default_sequence(pytester: pytest.Pytester) -> None:
+    write_narrowable(pytester)
     (pytester.path / "testerkit.yaml").write_text("name: demo\ndefault_sequence: buck\n")
-    result = pytester.runpytest("tests/test_rail.py", "--collect-only")
-    out = result.stdout.str()
+    result, run, rows = run_sequence(pytester, "tests/test_other.py", want=3)
+    result.stdout.fnmatch_lines(
+        ["sequence:  buck   (default_sequence, narrowed by tests/test_other.py)"]
+    )
+    assert run.sequence_id == "buck"
+    assert {r.step_name: r.outcome for r in rows} == {
+        "rail_a": "skipped",
+        "rail_b": "skipped",
+        "other": "passed",
+    }
+    # --no-sequence is the way to a plain run of the path.
+    out = pytester.runpytest("tests/test_rail.py", "--no-sequence", "--collect-only").stdout.str()
     assert "sequence:" not in out
-    assert tip_lines(out) == [
-        "Running without a sequence. Available: buck — use pytest --sequence <name>"
-    ]
+    assert len(tip_lines(out)) == 1
+
+
+def test_a_test_outside_the_default_sequence_is_an_error_naming_no_sequence(
+    pytester: pytest.Pytester,
+) -> None:
+    write_narrowable(pytester)
+    (pytester.path / "testerkit.yaml").write_text("name: demo\ndefault_sequence: buck\n")
+    (pytester.path / "tests" / "test_extra.py").write_text(
+        TEST_OTHER.replace("test_other", "test_extra")
+    )
+    extra = "tests/test_extra.py::test_extra"
+    result = pytester.runpytest(extra, "--collect-only")
+    assert result.ret == pytest.ExitCode.USAGE_ERROR
+    err = result.stderr.str()
+    assert f"{extra} names no step of sequence 'buck'" in err
+    assert "--no-sequence" in err
+    # A selection that also holds steps of the sequence runs those steps.
+    result = pytester.runpytest("tests/test_other.py", extra, "--collect-only", "-q")
+    assert result.ret == 0
+    assert collected(result) == ["other"]
 
 
 def test_no_sequence_turns_default_sequence_off(pytester: pytest.Pytester) -> None:
@@ -375,3 +404,147 @@ steps:
         "load": "skipped",
         "plain": "skipped",
     }
+
+
+STEP_IDS = f"""
+{DEFAULTS}
+setup:
+  - {{name: power_on, test: "tests/test_rail.py::test_rail"}}
+steps:
+  - {{name: warm_up, test: "tests/test_rail.py::test_rail"}}
+  - name: swept
+    test: tests/test_rail.py::test_at
+    sweeps: [{{vin: [3.1, 3.3, 3.5]}}]
+    requires: [warm_up]
+  - {{name: twice, test: "tests/test_rail.py::test_at", sweeps: [{{vin: [5, 5]}}]}}
+  - {{name: other, test: "tests/test_rail.py::test_rail"}}
+  - {{name: sub, sequence: callee}}
+cleanup:
+  - {{name: power_off, test: "tests/test_rail.py::test_rail"}}
+"""
+
+CALLEE = f"""
+{DEFAULTS}
+steps:
+  - {{name: inner, test: "tests/test_rail.py::test_rail"}}
+  - {{name: inner_too, test: "tests/test_rail.py::test_rail"}}
+"""
+
+TEST_STEP_IDS = textwrap.dedent(
+    """
+    def test_rail(context, verify):
+        verify("v_rail", 3.3)
+
+    def test_at(context, verify, vin):
+        verify("v_rail", 3.3)
+    """
+)
+
+
+def write_step_ids(pytester: pytest.Pytester) -> None:
+    write_project(pytester, STEP_IDS, test_src=TEST_STEP_IDS)
+    (pytester.path / "sequences" / "callee.yaml").write_text(CALLEE)
+
+
+def collected(result: pytest.RunResult) -> list[str]:
+    """The step names ``--collect-only -q`` lists, without their sequence file."""
+    return [line.partition("::")[2] for line in result.outlines if line.startswith("sequences/")]
+
+
+@pytest.mark.parametrize(
+    ("ids", "expected"),
+    [
+        pytest.param(["other"], ["other"], id="one-of-several-steps-on-a-test"),
+        pytest.param(["swept[vin=3.3]"], ["warm_up", "swept[vin=3.3]"], id="one-vector"),
+        pytest.param(
+            ["swept"],
+            ["warm_up", "swept[vin=3.1]", "swept[vin=3.3]", "swept[vin=3.5]"],
+            id="every-vector",
+        ),
+        pytest.param(
+            ["swept[vin=3.1]", "swept[vin=3.5]", "other"],
+            ["warm_up", "swept[vin=3.1]", "swept[vin=3.5]", "other"],
+            id="vectors-and-a-step",
+        ),
+        pytest.param(["twice[vin=5-1]"], ["twice[vin=5-1]"], id="one-of-two-equal-vectors"),
+        pytest.param(["sub/inner"], ["sub/inner"], id="step-in-a-call"),
+        pytest.param(["sub"], ["sub/inner", "sub/inner_too"], id="a-call"),
+    ],
+)
+def test_a_step_id_selects_that_step_and_its_sequence(
+    pytester: pytest.Pytester, ids: list[str], expected: list[str]
+) -> None:
+    write_step_ids(pytester)
+    result = pytester.runpytest(*(f"sequences/buck.yaml::{i}" for i in ids), "--collect-only", "-q")
+    assert result.ret == 0
+    # What a step requires, and the setup and cleanup around it, come with it.
+    assert collected(result) == ["power_on", *expected, "power_off"]
+
+
+def test_one_vector_brings_only_its_own_pass_of_a_loop(pytester: pytest.Pytester) -> None:
+    write_project(
+        pytester,
+        f"""
+{DEFAULTS}
+params: {{temp: 25}}
+sweeps: [{{temp: [25, 85]}}]
+setup:
+  - {{name: power_on, test: "tests/test_rail.py::test_rail"}}
+steps:
+  - {{name: sub, sequence: callee}}
+  - name: swept
+    test: tests/test_rail.py::test_at
+    params: {{temp: {{param: temp}}}}
+    sweeps: [{{vin: [3, 5]}}]
+    requires: [sub]
+cleanup:
+  - {{name: power_off, test: "tests/test_rail.py::test_rail"}}
+""",
+        test_src=TEST_STEP_IDS.replace("verify, vin", "verify, vin, temp"),
+    )
+    (pytester.path / "sequences" / "callee.yaml").write_text(CALLEE)
+    expected = ["power_on", "sub/inner", "sub/inner_too", "swept", "power_off"]
+    one = [f"{n}[temp=85{'-vin=5' if n == 'swept' else ''}]" for n in expected]
+    by_id = pytester.runpytest("sequences/buck.yaml::swept[temp=85-vin=5]", "--collect-only", "-q")
+    assert collected(by_id) == one
+    by_k = pytester.runpytest(
+        "--sequence", "buck", "-k", "swept and 85 and not 3", "--collect-only", "-q"
+    )
+    assert collected(by_k) == one
+
+
+def test_a_run_of_one_vector_records_the_rest_as_not_selected(pytester: pytest.Pytester) -> None:
+    write_step_ids(pytester)
+    step = "sequences/buck.yaml::swept[vin=3.3]"
+    result, run, _ = run_sequence(pytester, step, want=9)
+    result.assert_outcomes(passed=4, deselected=7)
+    result.stdout.fnmatch_lines([f"sequence:  buck   (named by its step, narrowed by {step})"])
+    assert run.sequence_id == "buck"
+
+
+def test_a_step_id_that_cannot_be_run_says_why(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write_step_ids(pytester)
+    (pytester.path / "testerkit.yaml").write_text("name: demo\n")
+    (pytester.path / "profiles").mkdir()
+    (pytester.path / "profiles" / "bound.yaml").write_text("sequence: callee\n")
+    (pytester.path / "profiles" / "plain.yaml").write_text("steps: {test_rail: {skip: true}}\n")
+    other = "sequences/buck.yaml::other"
+    for args, said in (
+        (["sequences/buck.yaml::othr"], ["has no step 'othr'", "'other'"]),
+        (["sequences/buck.yaml::swept[vin=9]"], ["has no step 'swept[vin=9]'"]),
+        ([other, "--sequence", "callee"], ["--sequence 'callee'", other]),
+        ([other, "--no-sequence"], ["--no-sequence", other]),
+        ([other, "--test-profile", "bound"], ["profile 'bound'", "'callee'", other]),
+        ([other, "--test-profile", "plain"], ["profile 'plain'", "plain pytest run", other]),
+        ([other, "sequences/callee.yaml::inner"], ["buck, callee", "one sequence"]),
+    ):
+        result = pytester.runpytest(*args, "--collect-only")
+        assert result.ret != 0, args
+        for text in said:
+            assert text in result.stderr.str(), (args, result.stderr.str())
+    # A launch's own inline sequence never takes the id of a step in a file.
+    monkeypatch.setenv(INLINE_SEQUENCE_ENV, str(pytester.path / "sequences" / "callee.yaml"))
+    result = pytester.runpytest(other, "--collect-only")
+    assert f"an inline sequence cannot be combined with {other}" in result.stderr.str()
