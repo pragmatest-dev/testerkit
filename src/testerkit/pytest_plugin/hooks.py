@@ -5869,8 +5869,8 @@ class _SequenceStepGate:
         # The steps a `skip:` of the sequence or profile skipped (they record no step as they
         # run), so a step that requires one is skipped by it (Y218 (76)).
         self._config_skipped: set[tuple[str, tuple[int, ...]]] = set()
-        # The step (name, what happened) whose ``on_fail: stop`` / ``on_error: stop`` ended the run.
-        self._stopped: tuple[str, str] | None = None
+        # The step (name, what happened, the setting that says stop) that ended the run.
+        self._stopped: tuple[str, str, str] | None = None
         # The calls a ``stop`` inside ended: the call and the iteration of the groups around
         # it, with the step (name, iteration) that stopped.
         self.ended: dict[tuple[_Group, tuple[int, ...]], tuple[str, tuple[int, ...]]] = {}
@@ -5971,12 +5971,14 @@ class _SequenceStepGate:
         failure: str,
         key: str | None = None,
         above: int | None = None,
+        setting: str | None = None,
     ) -> None:
         """A step (or a call, named *key*, standing at depth *above*) failed with
         ``on_fail: stop`` (*failure* ``failed``) or ``on_error: stop`` (``errored``): end the
         innermost call around it, else the run.
         """
         key = key or _step_key(item)
+        setting = setting or _setting_of(failure)
         instance = item.stash[_STEP_INSTANCE]
         groups = item.stash[_STEP_GROUPS]
         for position in reversed(range(len(groups) if above is None else above)):
@@ -5984,10 +5986,10 @@ class _SequenceStepGate:
             if group.kind == "call":
                 self.ended[(group, instance[:position])] = (key, instance)
                 self._say_why_call_ended(
-                    position, f"call stopped after `{key}` {failure} ({_setting_of(failure)}: stop)"
+                    position, f"call stopped after `{key}` {failure} ({setting}: stop)"
                 )
                 return
-        self._stopped = (key, failure)
+        self._stopped = (key, failure, setting)
 
     def _stop_failed_calls(self, item: SequenceStepItem, nextitem: pytest.Item | None) -> None:
         """A call step that says ``stop`` stops its caller when the call ends failed (``on_fail``)
@@ -6026,12 +6028,14 @@ class _SequenceStepGate:
             # ``on_error`` says (the setup rule), so it does not stop the run.
             levels = levels_of(item)
             call_in_setup = position < len(levels) and levels[position].section == "setup"
-            for fact, held, stops in (
-                ("errored", errored and not call_in_setup, group.stops_on_error),
-                ("failed", failed, group.stops_on_fail),
+            # ``on_fail`` words the call by the worst its steps recorded.
+            worst = "errored" if any(s.outcome == Outcome.ERRORED for s in finals) else "failed"
+            for setting, what, held, stops in (
+                ("on_error", "errored", errored and not call_in_setup, group.stops_on_error),
+                ("on_fail", worst, failed, group.stops_on_fail),
             ):
                 if held and stops:
-                    self._stop(item, fact, key=group.path, above=position)
+                    self._stop(item, what, key=group.path, above=position, setting=setting)
                     return
 
     def pytest_runtest_logreport(self, report: pytest.TestReport) -> None:
@@ -6102,19 +6106,19 @@ class _SequenceStepGate:
         if self._stopped is None and not leaving:
             self._stop_failed_calls(item, nextitem)
         if self._stopped is not None:
-            name, what = self._stopped
+            name, what, setting = self._stopped
             # Like ``-x``: teardown runs, nothing else starts but the cleanup steps (not even the
             # stopping step's other vectors), and the manifest records the rest not-started
             # (Y214).
             request_stop(
                 item.session,
-                f"step {name!r} {what} and its `{_setting_of(what)}` is `stop`",
+                f"step {name!r} {what} and its `{setting}` is `stop`",
                 fail=True,
             )
             stopping_scope = get_current_run_scope()
             if stopping_scope is not None:
                 stopping_scope.record_run_message(
-                    f"run stopped after `{name}` {what} ({_setting_of(what)}: stop)"
+                    f"run stopped after `{name}` {what} ({setting}: stop)"
                 )
             if self.cleanup is not None and self.cleanup.active:
                 self._stopped = None  # held there; a call in cleanup can still end itself

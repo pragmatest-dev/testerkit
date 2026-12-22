@@ -554,7 +554,10 @@ def test_an_expected_failure_in_a_call_stops_the_caller_only_on_on_fail_stop(
     _, run_row, rows = run(pytester, want=3)
     assert by_path(rows)["kid/x"] == "errored"
     assert by_path(rows)["after"] == (None if stops else "passed")
-    assert ("(on_fail: stop)" in (run_row.message or "")) == stops
+    if stops:
+        assert run_row.message == "run stopped after `kid` errored (on_fail: stop)"
+    else:
+        assert "stopped" not in (run_row.message or "")
 
 
 @pytest.mark.parametrize(
