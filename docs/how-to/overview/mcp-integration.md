@@ -83,6 +83,7 @@ Then hand the agent the datasheet. See [Datasheet → tests](../instruments/data
 | `testerkit_input_set_values` | Return the raw readings behind one cell | Takes a cell row from `testerkit_input_set_cells` as `cell`; optional `include` adds the vector's input or output values to each row |
 | `testerkit_runs` | Query the runs view (filtered, paginated) | Same data the operator-UI runs list reads |
 | `testerkit_steps` | Query the steps view (one row per step execution) | Step-level rollup with outcome and timing |
+| `testerkit_diagnose` | Why did a reading fail? | History, causes still possible and the next check; [details below](#testerkit_diagnose) |
 
 For each tool's full parameter list and return shape, see [`api.md`](../../reference/runtime/api.md#tools).
 
@@ -320,6 +321,50 @@ When only some runs recorded an offset, `; older runs in UTC` ends the parenthes
 `uut_part_number` and `station_hostname` each take one value or a list of values, match exactly and narrow the runs the call reads; an empty list narrows nothing. `since` and `until` (`YYYY-MM-DD`, inclusive) keep only runs whose station day is in the window; runs outside it do not add the suffix. A malformed date returns an error (HTTP 422) that says why, as in the cells calls. A `since` later than `until` matches no runs. Matching no runs also returns `UTC day`, so a `UTC day` label alone does not tell you whether the runs recorded no offset or the filters matched nothing; check the cells call's `data` for rows.
 
 The HTTP route is `GET /api/metrics/station-day-label`, and the Python call is [`MeasurementsQuery.station_day_label`](../../reference/data/query-api.md#measurementsquerystation_day_label). For where the offset comes from and how to set it, see [station time](../../concepts/data/sessions.md#station-time) and [setting the station's time zone](../configuration/configuring-stations.md#setting-the-stations-time-zone).
+
+### `testerkit_diagnose`
+
+Answers "why did this reading fail?" from the stored history. It reads only; it runs nothing and calls no model.
+
+```python
+testerkit_diagnose(run_id="a4f8b201", project=project)
+testerkit_diagnose(run_id="a4f8b201", measurement_name="dropout_voltage", project=project)
+```
+
+With `run_id` alone it looks at every failed reading of the run (the final attempt of a retried test). With `measurement_name` it looks at that measurement at every condition of the run, passed or failed. `GET /api/runs/{run_id}/diagnosis?measurement_name=...` returns the same object. An unknown run is an error (404). A run that has not finished, a run with no failed reading and a name the run did not record are not errors: `message` says which.
+
+For each reading in `readings`:
+
+| Field | What it holds |
+|---|---|
+| `summary` | The likely cause, or "Not enough data to know the cause yet." and why |
+| `unit_history` | This serial number's other readings at the same conditions, oldest first |
+| `benches` | Per bench, the other units' readings, oldest first; `outside` says which are above or below `control_limits` |
+| `population` | How many other units were measured, and how many of them failed |
+| `same_run` | This measurement at the run's other conditions, with limit and nominal |
+| `control_limits` | The limits described below, or `null` |
+| `causes` | `unit`, `contact`, `bench`, `batch`, `design` and `limit_or_test`, each `likely`, `possible` or `less_likely`, with `evidence_for` and `evidence_against` |
+| `next_checks` | What to do next, in order, each with `check` and `why` |
+
+`text` at the top level says the summary, causes and checks as short lines, for clients that show only text.
+
+**Which readings are compared.** Finished runs with the same part number and test phase, and the same measurement name, characteristic, pin and conditions (input values). A measurement with a characteristic is compared across steps; one without is compared only within its step. A bench is the run's station (`station_definition`), not the computer's hostname.
+
+**Control limits.** They come from the first reading of each other unit on benches other than the one the reading was taken on: the mean plus or minus a multiple of the standard deviation, the usual 3-sigma limits widened for the number of units. With few units they are very wide, so little is flagged. With one bench, fewer than two units or no spread there are none.
+
+**When a cause is `likely`.** "Outside" means outside those control limits.
+
+| Cause | Only when |
+|---|---|
+| `bench` | The reading is outside, the latest other unit on this bench is outside on the same side, and this unit was inside wherever else it was read |
+| `contact` | The reading is outside, the same unit on the same bench also read inside, and no other unit on this bench is outside. A repair in between would look the same |
+| `unit` | The unit was outside on this bench at least twice and on another bench too, and the latest other unit on each of those benches was inside |
+| `batch` | The unit has a lot number, and on two benches the latest other unit of that lot is outside what the other lots read, on the same side as this reading |
+| `design` and `limit_or_test` | Other units on at least two benches failed the same way and this failed reading is inside the control limits. The readings cannot tell these two apart, so both are named |
+
+When more than one row holds, none is `likely` and the summary names them.
+
+Repairs are not recorded, and a stored reading does not say whether its instruments were simulated. Mock runs are stamped `development`, so they are not compared with `production` readings, but they are compared with other `development` readings.
 
 ## See also
 

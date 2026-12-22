@@ -29,7 +29,7 @@ printing. For the UI: `/results/<run_id>` (finished) or `/live/<run_id>`
 
 | Signature in `testerkit show` | Class | Go to |
 |---|---|---|
-| a measurement's `[failed]` next to a plausible-looking value | limit fail | §2 |
+| a measurement's `[failed]` next to a plausible-looking value | limit fail (`testerkit_diagnose`) | §2 |
 | a step's outcome is `error` (not `failed`) before any measurement prints | instrument/driver error | §3 |
 | the run never appears in `testerkit runs` at all | config validation / collection error | §4 |
 | `testerkit show` looks stale, or a new run is missing | stale index | §5 |
@@ -37,7 +37,15 @@ printing. For the UI: `/results/<run_id>` (finished) or `/live/<run_id>`
 | the run hangs with no progress, or `PromptUnavailableError` in CI | operator prompt waiting | §7 |
 | a message naming `requirement '<name>' (testerkit.yaml:<line>)`, or a step `ERRORED` for `verify(...) has no limit` | phase requirement | §8 |
 
-## 2. Limit fail — where did the limit come from?
+## 2. Limit fail — why, and where did the limit come from?
+
+Start with MCP `testerkit_diagnose(run_id=...)` (HTTP:
+`GET /api/runs/{run_id}/diagnosis`). It gives the reading's history across
+units and benches, every cause still possible with evidence for and against, a
+likely cause only when the data supports one, and `next_checks`. Report what it
+says, including "Not enough data to know the cause yet." Offer the first next
+check, and run it only with the user's approval. Never start a run or retest on
+your own.
 
 `testerkit show` prints the value, outcome, limit and the input values it was
 taken at, not the limit's origin. The

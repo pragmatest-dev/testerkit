@@ -13,6 +13,7 @@ from testerkit.cli._common import _get_data_dir
 from testerkit.cli._time import format_ts, resolve_since_until
 from testerkit.cli.root import main
 from testerkit.data.data_dir import display_data_dir
+from testerkit.data.measurement_text import conditions_text, limit_text, number_text
 
 if TYPE_CHECKING:
     from testerkit.analysis.runs_query import RunsQuery
@@ -28,52 +29,6 @@ def _wait_for_index(q: RunsQuery) -> None:
     click.echo("Reading the run files into a new index...", err=True)
     while not q.index_built():
         time.sleep(0.25)
-
-
-# How a measurement's limit reads, by comparator. Any other (or none) is an inclusive range.
-_LIMIT_TEXT = {
-    "EQ": "== {nominal}",
-    "NE": "!= {nominal}",
-    "LT": "< {high}",
-    "LE": "<= {high}",
-    "GT": "> {low}",
-    "GE": ">= {low}",
-    "GELT": ">= {low} and < {high}",
-    "GTLE": "> {low} and <= {high}",
-    "GTLT": "> {low} and < {high}",
-}
-
-
-def _number(value: Any) -> str:
-    """A reading or bound without floating-point tails (0.198, not 0.19799999999999998)."""
-    if isinstance(value, float):
-        return f"{value:.9g}"
-    return "—" if value is None else str(value)
-
-
-def _limit_text(m: dict[str, Any]) -> str:
-    """The limit a measurement was judged against, or ``""`` when it had none."""
-    low, high, nominal = m.get("limit_low"), m.get("limit_high"), m.get("limit_nominal")
-    comparator = m.get("limit_comparator") or ""
-    if comparator in ("EQ", "NE"):
-        if nominal is None:
-            return ""
-    elif low is None and high is None:
-        return ""
-    template = _LIMIT_TEXT.get(comparator)
-    if template is None:
-        template = "<= {high}" if low is None else ">= {low}" if high is None else "{low} to {high}"
-    return template.format(low=_number(low), high=_number(high), nominal=_number(nominal))
-
-
-def _conditions_text(m: dict[str, Any]) -> str:
-    """The input values a measurement was taken at (``load_current=0.15``); stored files and
-    channel recordings are left out."""
-    return ", ".join(
-        f"{name}={_number(value)}"
-        for name, value in (m.get("inputs") or {}).items()
-        if not (isinstance(value, str) and "://" in value)
-    )
 
 
 def _find_parquet_for_run(run_id: str, data_dir: str) -> Path | None:
@@ -393,10 +348,16 @@ def show(
             unit = m.get("unit")
             outcome = m.get("outcome") or ""
             unit_str = f" {unit}" if unit else ""
-            line = f"  {name}: {_number(m.get('value'))}{unit_str} [{outcome}]"
-            if limit := _limit_text(m):
+            line = f"  {name}: {number_text(m.get('value'))}{unit_str} [{outcome}]"
+            limit = limit_text(
+                m.get("limit_low"),
+                m.get("limit_high"),
+                m.get("limit_nominal"),
+                m.get("limit_comparator"),
+            )
+            if limit:
                 line += f"  limit {limit}"
-            if conditions := _conditions_text(m):
+            if conditions := conditions_text(m.get("inputs") or {}):
                 line += f"  at {conditions}"
             click.echo(line)
 

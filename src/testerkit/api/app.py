@@ -25,6 +25,7 @@ from pydantic import BaseModel
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from testerkit import __version__ as _testerkit_version_str
+from testerkit.analysis.diagnosis import Diagnosis, load_diagnosis
 from testerkit.analysis.measurements_query import IncludeFieldTypeError
 from testerkit.api._mime import sniff_mime
 from testerkit.api.config_lists import (
@@ -512,6 +513,19 @@ def create_api_router() -> APIRouter:
         if view is None:
             raise HTTPException(status_code=404, detail=f"Run '{run_id}' not found")
         return view
+
+    @router.get("/runs/{run_id}/diagnosis", response_model=Diagnosis, response_class=ORJSONResponse)
+    def get_diagnosis(run_id: str, measurement_name: str | None = None):
+        """Why a reading failed: its history, the causes still possible and the next check.
+
+        Every failed reading of the run, or with ``measurement_name`` that measurement at every
+        condition, passed or failed."""
+        diagnosis = load_diagnosis(
+            run_id, measurement_name, data_dir=data_dir, project_root=served_project_root()
+        )
+        if diagnosis is None:
+            raise HTTPException(status_code=404, detail=f"Run '{run_id}' not found")
+        return diagnosis
 
     @router.get(
         "/runs/{run_id}/measurements",

@@ -26,7 +26,7 @@ servers in a multi-server agent setup. Within the prefix:
   entity multiplexer (init, list, get, save, read, lookup_enum,
   enum_reference) operating on a project root.
 
-Tools shipped (21 + 1 prompt):
+Tools shipped (22 + 1 prompt):
 - ``testerkit_project`` — Unified project CRUD (init, list, get,
   save, read, lookup_enum, enum_reference)
 - ``testerkit_discover`` — Scan for VISA instruments
@@ -52,6 +52,7 @@ Tools shipped (21 + 1 prompt):
 - ``testerkit_input_set_values`` — Raw rows of one cell
 - ``testerkit_runs`` — Query the runs summary table
 - ``testerkit_steps`` — Query the steps table for one run
+- ``testerkit_diagnose`` — Why a reading failed: history, possible causes, next check
 - Prompt ``datasheet-to-test`` — Full workflow guide
 
 Tool names are part of agent prompts and therefore part of the
@@ -77,6 +78,7 @@ from testerkit.config_errors import ConfigError
 from testerkit.mcp.tools import (
     channels_tool,
     definition_problem,
+    diagnose_tool,
     dialogs_tool,
     discover_tool,
     events_tool,
@@ -247,6 +249,7 @@ Do NOT guess field names — if the schema doesn't have it, don't use it.
 - `testerkit_project(action="lookup_enum", id="FRES")` — Resolve datasheet abbreviation
 - `testerkit_project(action="enum_reference")` — Full enum abbreviation table
 - `testerkit_open(type="part|station|run", id="...")` — Get UI URL
+- `testerkit_diagnose(run_id=...)` — Why a reading failed, and the next check to offer
 
 ## Key Rules
 
@@ -1224,6 +1227,29 @@ def create_mcp_server() -> FastMCP:
         if action not in ("list", "tree"):
             return _marked(problem(400, f"Unknown action '{action}'. Valid: ['list', 'tree']"))
         return _marked(steps_tool(run_id=run_id, action=action, project=project))  # type: ignore[arg-type]
+
+    # -------------------------------------------------------------------------
+    # Tool: testerkit_diagnose
+    # -------------------------------------------------------------------------
+
+    @mcp.tool(name="testerkit_diagnose", annotations=ToolAnnotations(readOnlyHint=True))
+    def diagnose(
+        run_id: str,
+        measurement_name: str | None = None,
+        project: str | None = None,
+    ) -> dict[str, Any] | ToolResult:
+        """Why did a reading fail? Its history across units and benches, every cause still
+        possible with the evidence for and against, a likely cause only when the data supports
+        one, and the next check. Start here for a limit failure. ``text`` in the result says it
+        in short lines. Offer the next check; run it only with the user's approval.
+
+        Args:
+            run_id: Full UUID or 8-char prefix of the run.
+            measurement_name: Look at this measurement at every condition, passed or failed.
+                Left out, every failed reading of the run.
+            project: Project root path.
+        """
+        return _marked(diagnose_tool(run_id, measurement_name, project))
 
     # -------------------------------------------------------------------------
     # Prompt: datasheet-to-test workflow
