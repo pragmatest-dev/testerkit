@@ -2206,7 +2206,8 @@ def _end_session(session: pytest.Session) -> None:
             # An attached process (a site, an xdist worker) does not end the session. Its last
             # events (RunEnded) are acknowledged by the events daemon here, before this
             # process reports back and exits; the session's owner ends and seals the session
-            # only after that (an xdist controller once every worker has exited).
+            # only after that (an xdist controller once every worker has exited). Closing the
+            # store waits for the same acknowledgements, but says nothing when they fail.
             scope.event_store.flush()
         scope.close_stores()
 

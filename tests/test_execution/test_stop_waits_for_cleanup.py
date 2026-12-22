@@ -1987,3 +1987,35 @@ class TestCtrlBackslashOnALaunchedXdistRun:
         # The fence refuses a RunEnded that arrives after the session's end.
         assert [e["event_type"] for e in ended] == ["run.ended", "session.ended"], run.text
         assert ended[0]["outcome"] == "aborted", ended
+
+
+_XDIST_FINISHES = """
+import time
+
+
+def test_quick():
+    assert True
+
+
+def test_slow():
+    time.sleep(1)
+    assert True
+"""
+
+
+class TestALaunchedXdistRunThatFinishes:
+    def test_every_workers_run_is_recorded_before_the_session_ends(self, project: Project) -> None:
+        project.write("fixture.yaml", _FIXTURE.split("sites:")[0])
+        run = _launch(project, _XDIST_FINISHES, "-n", "2", single=True)
+        assert run.finish(timeout=60) == 0, run.text
+        store = EventStore()
+        try:
+            events = store.events(session_id=UUID(run.session_id))
+        finally:
+            store.close()
+        ended = [e for e in events if e["event_type"] in ("run.ended", "session.ended")]
+        # The fence refuses a RunEnded that arrives after the session's end.
+        assert [e["event_type"] for e in ended] == ["run.ended", "run.ended", "session.ended"], (
+            run.text
+        )
+        assert [e["outcome"] for e in ended[:2]] == ["passed", "passed"], ended

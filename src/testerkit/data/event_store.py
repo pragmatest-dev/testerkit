@@ -338,8 +338,15 @@ class EventStore:
             log.flush()
         try:
             self._put_stream.drain()
-        except Exception as exc:  # noqa: BLE001 — drain is best-effort; data is already in IPC
-            logger.debug("put-stream drain failed (non-fatal): %s", exc)
+        except Exception as exc:  # noqa: BLE001 — never fails the caller; data is in IPC
+            # Said aloud: a session ended by another process would refuse these events later.
+            logger.warning(
+                "The events daemon did not acknowledge %d event(s) (%s); they are in the "
+                "event files under %s",
+                self._put_stream.unacked_rows,
+                exc,
+                self._events_dir,
+            )
 
     # -- Read path -----------------------------------------------------------
 

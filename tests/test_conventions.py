@@ -784,8 +784,9 @@ def test_private_pytest_allow_list_has_no_stale_entries():
 # costs a second or more where a check inside a run that already exists costs almost nothing.
 # Raised from 85 to 137 (owner, docs/48 2026-12-21, "B"): the stop tests of
 # test_stop_waits_for_cleanup.py (Ctrl-C, SIGTERM, Ctrl-\\ and multi-site stops) need a real
-# process each, because a stop ends its process; they start 52. It only goes down from here.
-_PROCESS_STARTS = 137
+# process each, because a stop ends its process; they start 52. 138: one launched xdist run that
+# finishes, which no run already started covers. It only goes down from here.
+_PROCESS_STARTS = 138
 _STARTERS = {"runpytest_subprocess", "Popen", "popen", "get_context"}
 
 
