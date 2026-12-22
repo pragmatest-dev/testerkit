@@ -40,6 +40,9 @@ Severity: **blocks** (the demo stops), **wrong** (a wrong result or claim), **sl
 | 27 | Mocks | wrong | coordinator | A stored reading does not say its instruments were simulated, so simulated and real development readings are compared with each other. | building `testerkit_diagnose` | open |
 | 28 | Our tests | slow | coordinator | On Python 3.14, 10 forwarder tests (`test_forward_live*.py`) fail with a `ResourceWarning` for an unclosed `HTTPError`. They pass on 3.13. | reported by the implementer | open, not checked by the coordinator |
 | 29 | Analyze | slow | agent | Finding the conditions of one reading takes a query per input set: rows carry neither the input set's code nor its values, `input_sets` returns JSON text, and `since` is required even for all time. | building `testerkit_diagnose` | open |
+| 30 | Analyze | slow | agent | Second agent, with `testerkit_diagnose`: it called it 9 s after the question, then still ran `testerkit show` on all 18 runs, twice each. The tool compares benches only at the failing condition; the agent wanted the difference at every load, which is what pointed to a series resistance. | triage run, 18:33:32 and 18:33:50 | open |
+| 31 | Results | wrong | agent | Issue 11 again, worse: its `testerkit show -f json` calls left 18 `report_*.json` files in the project. It noticed and deleted them itself. | triage run, 18:33:50 to 18:34:10 | open |
+| 32 | Mocks | wrong | agent | With all instruments simulated, about a third of its answer argued that the data may not be real. On stage that takes over the climax. | triage run, final answer | open, demo design |
 
 ## What worked
 
@@ -58,6 +61,10 @@ Severity: **blocks** (the demo stops), **wrong** (a wrong result or claim), **sl
   LP-018 (correct), and advised against scrapping the part or loosening the limit. The log has no trace of the
   hidden files.
 - It composed a one-off sweep, and the approval showed the whole sequence with its limits before running.
+
+- Second triage run (2026-12-22, a new agent in a copy of the project as it stood after the failure, with
+  `testerkit_diagnose`): same correct cause in 59 s, told apart VIN from VOUT, named LP-023 as the unit to retest,
+  asked to recheck the units that had passed on the drifting bench, and started nothing by itself.
 
 ## Hidden cause used for stages 6 and 7
 
