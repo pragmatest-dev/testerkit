@@ -23,6 +23,11 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- A run started through MCP, `POST /api/runs` or the operator UI uses the Python installation of
+  the TesterKit server that starts it, not `uv run`. `uv run` could build a second environment in
+  the project and run the tests with another TesterKit version, without the instrument drivers
+  installed beside the server. It no longer needs `uv`. If you kept drivers only in a project's
+  `uv` environment, start the server from that environment (`uv run testerkit serve`).
 - A failing `verify` inside a `for v in vectors:` loop follows the step's `on_fail`, as vectors
   run as separate tests already do. With `continue` (the default, and the rule in a plain pytest
   run) the failure is recorded, the loop goes on to the next vector, and the test fails when its

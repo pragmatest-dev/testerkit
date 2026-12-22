@@ -140,3 +140,4 @@ others are the researchers' findings.
 | 2026-12-21 | Research, five topics | done | — | findings above |
 | 2026-12-21 | Widget test | drawn in Claude Desktop and VS Code Copilot | `8fbd0a1b`, `0ff4abd0`, `ecdd488c` | results above |
 | 2026-12-22 | Dry run (A6) | all seven stages completed in 17 minutes; diagnosis correct | — | 24 issues in `agent-dry-run-issues.md` |
+| 2026-12-22 | Owner decision (A7) | agent-started runs use the Python installation of the TesterKit server that starts them, not `uv run` | — | issue 13 in `agent-dry-run-issues.md`; packages the tests need must be installed beside TesterKit |
