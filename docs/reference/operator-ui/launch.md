@@ -23,7 +23,7 @@ sent, so the run decides it as `pytest` does.
 | Part | The UUT part / part the test targets. Dropdown is populated from the project's `parts/` directory. Selecting a part filters the Station dropdown to compatible stations, and the run starts with that part's `part_number:` and, when the part file states one, its `revision:` (`--uut-part-number`, `--uut-revision`). When the project has part files the field is required, and the only part file is pre-selected. A link whose `?part=` names no part file leaves Part empty and says so under the field. | required when the project has part files |
 | UUT Serial Number | The serial number stamped on the unit you're about to test (e.g. `DPB001-0001`). Free-text. Left empty, the run asks for it when it needs one. | optional |
 | Sequence | Which sequence to run (`--sequence`). Dropdown lists the project's `sequences/<id>.yaml` files. A Profile that names a sequence fixes this field to that sequence and locks it; a profile with its own `steps:` and no sequence empties and locks it; clearing the profile unlocks it. | optional |
-| Test Path | Which test directory or file to run. Dropdown is populated from the test directories TesterKit discovered in the project. With a Sequence it narrows the run to the steps in that path; with a Test Path and no Sequence the run is a bare pytest run of that path and `default_sequence` is not applied. | optional |
+| Test Path | Which test directory or file to run. Dropdown is populated from the test directories TesterKit discovered in the project. It narrows the run to the sequence's steps in that path: those of the chosen Sequence, or of the project's `default_sequence` when none is chosen. A path with no step of the default sequence stops the run with an error. In a project with neither, the run is a bare pytest run of that path. | optional |
 | Station | Which station to run on. Dropdown is filtered by the selected Part when one is selected; otherwise shows every station. The field starts as the station the run would choose (the one that matches this computer, the `default_station`, or the only station); change it to run on another. Its label says why, for example `Bench 7 (matches this computer)`, `(default_station)` or `(only station)`. A hint line below the dropdown tells you what's filtered ("3 compatible station(s)" / "Showing all stations. Select a part to filter." / "No compatible stations - consider mock mode"). | only when the run could not choose a station |
 | Profile | Which test profile to apply for the session (its limits, markers, and fixtures). Dropdown lists the project's discovered profiles; defaults to `(none)`. | optional |
 | Mock Hardware | When checked, runs against mock-instrument stand-ins instead of real hardware. Useful for dry runs and CI. The box starts at the value the run would use: the `TESTERKIT_MOCK_INSTRUMENTS` environment variable of the server, then the selected Profile's `mock_instruments` (the project's `default_profile` when none is selected), then `mock_instruments` in `testerkit.yaml`, then off; it follows the Profile until you set it yourself. The form always sends its box value as an explicit mock or no-mock choice. | optional |
@@ -33,8 +33,8 @@ sent, so the run decides it as `pytest` does.
 If a required Part is not chosen, the form pops "Pick a part"; if the run
 could not choose a station and none is selected, it pops "Please fill in
 required fields". The form stays on the page so you can fix the input and
-retry. With no Sequence and no Test Path, the run follows the
-project's `default_sequence`, as a bare `pytest` does.
+retry. With no Sequence, the run follows the project's
+`default_sequence`, as `pytest` does.
 
 ## What the run asks
 

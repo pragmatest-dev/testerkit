@@ -93,7 +93,7 @@ TesterKit adds the flags below.
 | `--uut-lot-number` | `text` |  | UUT lot/batch number (mirrors TESTERKIT_UUT_LOT_NUMBER env var) |
 | `--station` | `text` |  | Station ID or YAML path. Bare id looks up ``stations/<id>.yaml``; a value with ``/`` or ``.yaml``/``.yml`` is used as an explicit path. When unset, the resolver tries hostname auto-match against station assets and stations/*.yaml ``hostname:`` fields, then falls back to ``ProjectConfig.default_station``. |
 | `--station-serial` | `text` |  | Serial number of the station copy to run on. Names the copy's asset record and so the station definition it belongs to; with --station, it must be a copy of that station. A serial no asset has is an error. |
-| `--sequence` | `text` |  | Sequence id: run the steps of ``sequences/<id>.yaml``. Test paths, ``-k`` and ``-m`` narrow the run to the steps they match. |
+| `--sequence` | `text` |  | Sequence id: run the steps of ``sequences/<id>.yaml``. Test paths, step ids, ``-k`` and ``-m`` narrow the run to the steps they match. |
 | `--no-sequence` | `flag` | `False` | Run without a sequence even when ``default_sequence`` is set in testerkit.yaml. |
 | `--operator` | `text` |  | Operator id (badge or login). Default: an `operator_id` required input, else the OS login user. |
 | `--data-dir` | `text` | *resolved at runtime* | Directory for Parquet results (default: platform data dir) |
