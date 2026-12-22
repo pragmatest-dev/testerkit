@@ -1,0 +1,77 @@
+# Simulated bench: build contract (decision A9)
+
+Status: draft. The open questions at the end are the owner's; nothing is built until they are answered.
+Branch: from `build/failure-history`. Scope: the LP2985 demo slice, in the general shape.
+
+## Three kinds of run
+
+| Kind | What it is | Use |
+|---|---|---|
+| Mock | fixed or noisy answers, no part | the default; does the test run? force one exact reading |
+| Simulated bench | instruments that share one part and its wiring | readings that follow from the settings; practise finding a fault |
+| Hardware | real instruments, including a HIL rig | real units |
+
+## Who owns what
+
+| Piece | Owner |
+|---|---|
+| Real drivers | the user, unchanged; a driver cannot tell the bench is simulated |
+| Simulated instruments | an outside library; `scpi-sim` first, optional extra, exact version pinned |
+| Part model | the user's project, one Python class |
+| Wiring, faults, marking | TesterKit |
+
+## Part model
+
+One method: the volts at each driven pin and the amps each load asks for go in; the volts at each output pin
+and the amps into the part at each pin come out. It knows no instrument, wiring or SCPI.
+
+## Wiring
+
+- Read from the fixture's normal `connections:`, `route:` and `sites:`. No new keys.
+- The instrument's type says whether a connection drives, loads or reads a pin. The fixture cannot: two
+  connections on one pin may not both say `dc_voltage`.
+- DC volts and amps per pin only. No waveforms, AC or RF. No stable answer is an error that says so.
+
+## Faults
+
+- A resistance on a connection (lead: a meter on the pin sees the drop) or on a pin (contact: it does not).
+- Can change between two readings, and stay until cleared, across runs.
+- Never written in the project's files, where an agent would read the answer.
+
+## Marking
+
+- Every simulated run is recorded as simulated, and as simulated rather than mocked. Not possible to forget.
+- What a simulated run does to the run's phase follows the ruling another agent is preparing for mocks.
+- A role that cannot be simulated stops the run before the first test and is named. Never a silent mock.
+- An error in the part model stops the run with that error. In the trial the driver only saw a timeout.
+
+## `scpi-sim`
+
+- Imported in one file, so it can be replaced.
+- It has no hook for current readings, and the trial replaced a private function (`Multimeter._input`) and read
+  another (`PowerSupply._channels`). A change offered to the project would remove both; ask the owner first.
+- The electronic load (about 30 lines) stays in the demo project.
+
+## Trial, 2026-12-22
+
+Outside the repo, in `~/sim-bench-trial` (criteria written before the run). As shipped, dropout read 1 mV at
+150 mA instead of 180 mV with no error, because a part is not told what its output delivers. With our wiring
+(37 lines) and its instruments: dropout, ground current, lead, contact, supply current limit, a buck converter,
+a routed meter and two sites all right; PyMeasure's E36312A and 34401A drivers unchanged; 0.2 ms a reading; no
+thread leak. The dry run's tests, unchanged, through TesterKit: 18 passed; with a 0.16 ohm VIN contact only
+dropout at 150 mA failed (203.3 mV, limit 198); 18 passed after the repair. TesterKit recorded those runs as
+real instruments (`mocked: false`). Not tried: Windows, scopes, two supplies both in current limit, a real
+non-SCPI driver.
+
+## Acceptance
+
+- The trial's three runs, repeated through the built feature, with the runs marked simulated.
+- New tests share one started bench; report the seconds they add.
+- A project without the optional extra installed behaves exactly as today.
+
+## Open questions
+
+1. How a user chooses a simulated run.
+2. Where the part model and the choice of simulated instruments are named.
+3. How a fault is set, and what keeps it between runs.
+4. How the record says "simulated" (today: `mocked` true or false per instrument).
