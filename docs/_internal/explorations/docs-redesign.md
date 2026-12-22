@@ -190,10 +190,27 @@ Each new section gets one landing page, so these are replaced: `tutorial/index`,
 - 2026-12-22: owner decision: the Retries page is the model the other pages follow. Its links are in.
 - 2026-12-22: second page drafted, Find flaky tests (docs-redesign-drafts/find-flaky-tests.md, shown in page-mockup-flaky.html). First written with SQL on the data files, as the published page is; rewritten on the Query API after the owner objected. Its script was run on 9 runs with known causes, a swept test, a test that errors, and runs with no serial number. Waiting for owner reaction.
 - 2026-12-22: third page drafted, Compare two runs (compare-runs.md, page-mockup-compare.html). Starts with the results page, then two exports and a script; no SQL. Tested on a changed limit, a crash before measuring, a retried sweep and a plain failure. Waiting for owner reaction.
+- 2026-12-22 (overnight): Learn drafted, nine pages (docs-redesign-drafts/learn/). Every page was played back from its own text in an empty folder, and an independent reader followed all nine; their corrections are in.
+- 2026-12-22 (overnight): ten more topic pages drafted: Sweeps (with a loop-order widget that matches real runs in all six orders), Outcomes, Record a value, Sequences, Order dependencies and stopping, Operator prompts, Stations, Serial numbers and calibration, Mock instruments, Profiles. Examples were run as written. All ten were fact-checked independently and corrected.
+- 2026-12-22 (overnight): docs-preview.html shows all finished drafts as one working site: links, sidebar, search and scroll tracking work between pages. Greyed sidebar entries aren't written yet. Waiting for owner reaction. The three Limits pages wait for a decision on issues 1, 2, 3, 49, 50 and 55.
+- 2026-12-22: owner decision on issues 45 and 46: a run with any mocked instrument (`mock: true`) or a step's `mocks:` is saved as `development`, never `production`. Not built yet. When it is, update the Mock instruments and Serial numbers and calibration drafts, which describe today's behaviour.
 
 ## Product issues found by the docs check
 
 Not docs work. Parked here for separate product decisions; nothing is fixed or decided.
+
+**Start with the ones that can let a bad unit pass.** Grouped by cause:
+
+| Cause | Issues |
+|---|---|
+| A reading of `None` counts as a pass for pytest | 28, 38, 51 |
+| A production run with a fake instrument or reading still counts as production | 45, 46 |
+| A production run turns into a development run, and its requirements aren't checked | 32, 33 |
+| A limit isn't applied, and nothing says so | 1, 2, 3, 49, 50, 55 |
+| An instrument that can't be identified counts as calibrated | 54 |
+| `context.changed` skips a setup that failed | 35 |
+| The first choice is already selected in an operator prompt | 48 |
+| An unfinished run may be saved as passed when pytest's output is closed early | 52 |
 
 1. A `measure` call with `low` or `high` in its limit marks the step and run passed even when the value is outside the limit. Reproduced.
 2. `nominal` alone in `verify(..., limit=...)` passes any value; the same limit in a marker means "must equal". Reproduced.
@@ -215,5 +232,44 @@ Not docs work. Parked here for separate product decisions; nothing is fixed or d
 18. `testerkit show -f csv` leaves out sweep inputs, vector and attempt, so swept readings can't be told apart. `testerkit export -f csv` has them. Reproduced.
 19. `testerkit export` prints "Exported:" for every file already in the output folder, not just the new one. Reproduced.
 20. The run page's Overview counts errored and skipped steps as Passed (`total - failed`). Documented that way; seen in the code, not on screen.
+21. `testerkit init bench_a`, run inside an existing git repo that has a remote, names the project after that repo (`name: "firmware"`), not `bench_a`. The typed name is only used for the folder. Reproduced.
+22. `testerkit init <name> --no-input` with no `--tier` writes no test, and its "Next steps" then say to run `pytest tests/`, which prints "no tests ran". Reproduced.
+23. A `verify` outside its limit prints about 170 lines of TesterKit's own source in the pytest output before the one useful line (`output_voltage = 3.05 V fails limit 3.135 ≤ output_voltage ≤ 3.465 V`), and pytest's summary cuts that line off after `testerkit.execution.v...`. It is the first failure every new user sees. Likely fix: hide the frame with `__tracebackhide__`. Reproduced.
+24. `testerkit show` on an errored run says `errored` but not why; the message (`TimeoutError: no reply from the DMM`) is missing. Reproduced.
+25. `testerkit show` lists the readings of a swept test without their inputs and out of order: a sweep of 4.0, 4.5, 5.0, 5.5 V that failed at 4.0 V shows the failing reading last, with nothing saying it was 4.0 V. Reproduced.
+26. Limits worked out from a part spec keep floating-point tails in `testerkit export`: 3.4485 is exported as `3.4484999999999997`. Reproduced.
+27. The project layout has a `drivers/` folder, but `testerkit init --tier bringup` does not put the project root on the import path, so `from drivers.x import Y` in `conftest.py` fails with "No module named 'drivers'" until the user adds `pythonpath = ["."]`. Reproduced.
+28. **Can pass a bad unit.** `verify("x", None, limit=...)` records the reading and the run as `errored`, but does not raise, so pytest prints "passed" and exits 0. Any driver call that returns nothing does this, including a mocked instrument with no mock value. A CI job or script that trusts pytest's exit code passes the unit. (A NaN reading correctly fails.) Reproduced.
+29. `testerkit station check` cannot load a driver kept in the project's own `drivers/` folder ("not reachable ... No module named 'drivers'"), though `pytest` loads it, because only pytest reads `pythonpath` from `pyproject.toml`. `PYTHONPATH=. testerkit station check` works. `testerkit validate` reports the same station as OK, though the tutorial says it catches a driver that does not import. Reproduced.
+30. Nothing in the pytest header or `testerkit show` says a run used mock instruments. Reported by the tutorial walkthrough and seen again here.
+31. Adding a fixture file breaks passing tests. When a sequence limit uses `characteristic:` and a fixture wires that characteristic's pin, every step errors after passing ("declared connections but did not iterate ctx.connections"), even when the test reads the pin through `pins["VOUT"]`, and even steps that never use that limit when it sits in the top-level `limits:`. The message names nothing the user declared. The limits guide documents the rule; the tutorial breaks on it. Reproduced.
+32. **Can pass a bad unit.** `testerkit export` writes to `exports/`, which the project's `.gitignore` does not list. After one export the project counts as uncommitted, so every later `--test-phase=production` run is saved as `development` and the production requirements (calibration, serial, spec link) are not checked. The run still passes and exits 0. Reproduced.
+33. With `pytest -q`, nothing says that a requested `production` run was downgraded to `development`; the notice is only in the full header. Reproduced.
+34. The Station column of `testerkit metrics summary` shows the computer's hostname, while the Station column of `testerkit runs` shows the station id. Reproduced.
+35. **Can pass a bad unit.** `context.changed("temp")` turns `False` as soon as the vector has been tried, even if the setup it guards failed. If the chamber doesn't answer at 85 °C, a retry skips the setup, measures at 25 °C, saves the reading as 85 °C and the run passes with exit 0. Without a retry, the first 85 °C vector errors but the rest of the 85 °C vectors pass at 25 °C. The published sweeps page teaches exactly this pattern. Reproduced both ways.
+36. Sweep lists of different lengths in one entry stop with a clear message, but it sits under about 40 lines of pytest and pydantic traceback. In a sequence file, `testerkit validate` reports the same mistake in one line. Reproduced.
+37. In `testerkit export -f csv`, the `retry` column is 0 on every attempt of a test that isn't swept, so its attempts can't be told apart. Swept tests get 0, 1, 2. Reproduced.
+38. **Can pass a bad unit.** `pytest --mock-instruments` with a role that has no `mock_config` returns `None` for its readings. pytest prints "4 passed" and exits 0, while the saved run is errored. This is the `verify(None)` problem reached by following normal steps. Reproduced by an independent reader.
+39. A test that passes and then fails in its cleanup (the code after `yield` in a fixture, such as turning the supply off) is saved as **passed**, although pytest reports an error and exits 1. The published Outcomes page says it is errored. Reproduced.
+40. `pytest.fail("reason")` is saved as **errored**, not failed, and a test marked `xfail` saves the whole run as failed while pytest exits 0. Neither is mentioned in the docs. Reproduced.
+41. `verify` with text, such as a firmware version, stops with a five-line message about artifacts, stores and vectors. It should say to use `assert` or `observe`. Reproduced.
+42. A run whose process is killed in its first moments leaves no run at all, even if a reading had already failed. Killed after 3 seconds, the same run shows as RUNNING and turns aborted within about a minute. The Outcomes page says such a run is "never silently lost". Reproduced twice.
+43. Values saved with `observe`, and the name of a `stream` channel, appear in neither `testerkit show` nor `testerkit export -f csv`. The results page does show observed values. Reproduced.
+44. Recording the same measurement name twice in a test stops it with a clear message, but the step and the run are saved as **failed**, as if the unit were bad. It's a mistake in the test, so it should be errored. Reproduced.
+45. **Can pass a bad unit.** One role with `mock: true` in the station file does not downgrade a `production` run, and all five production requirements still pass, calibration included. With the meter mocked at 3.3 V, a board putting out 2.0 V was saved as a passed production run, exit 0, and nothing in the output says a meter was fake. The mock guide documents that the phase is kept. Decisions behind it: Y218 (6), calibration judges only real instruments; Y73, per-role mocks and demotion unchanged. I found no decision about the two together. Reproduced. **Owner decision 2026-12-22: save such a run as `development`, the rule `--mock-instruments` already follows.** Not built yet.
+46. A step's `mocks:` also leaves a `production` run as production. pytest prints a warning at the end that names the mocked method, but the saved run counts as production. Reproduced. **Owner decision 2026-12-22: save such a run as `development`, the rule `--mock-instruments` already follows.** Not built yet.
+47. `testerkit station check` takes the station as an argument, while every other command uses `--station`. Its error suggests `--station-serial`, which is something else. Reproduced.
+48. **Can pass a bad unit.** In the operator UI, a `choice` prompt opens with the first option already selected. With `choices: ["green", "amber", "red"]` and green as the limit, pressing OK without looking records green and passes. Reproduced by an independent reader; confirmed in the code.
+49. **Can pass a bad unit.** A misspelled reading name under a sequence's `limits:` is accepted silently. With `v_rial` for `v_rail`, `testerkit validate` says OK, the run gives no warning, and the looser limit from higher up applies. Reproduced.
+50. **Can pass a bad unit.** A limit written inside `verify(…, limit=…)` beats the sequence, the step and the profile without any notice. Someone who tightens a limit in YAML sees no effect. The Limits guide documents the order. Reproduced.
+51. **Can pass a bad unit.** `on_fail: stop` does not stop after a `verify(None)`: the step is saved as errored, every later step runs and pytest exits 0. Same cause as the `verify(None)` issue. Reproduced.
+52. Closing pytest's output early (`pytest … | head -5`) can leave a wrong record. An independent reader got an unfinished run saved as **passed** in 4 of 5 tries; in my 4 tries it left no run at all. Needs a closer look.
+53. The reason given for a skipped step is on the results page, but not in `testerkit show`, its reports or the CSV export. Reported by an independent reader, not checked by me.
+54. **Can pass a bad unit.** A meter that reports no identity still counts as calibrated in production when the station file gives its `serial_number`: TesterKit warns that it could not check, trusts the written number and uses that meter's calibration record. Reproduced.
+55. **Can pass a bad unit.** A profile or step limit replaces the inherited one whole, so writing only `low` to tighten it silently drops `high`. A 3.9 V output passed a 3.3 V rail. The sequence guide documents the replacement. Reproduced.
+56. A station built with `base` inherits `hostname`, so bench 1's own computer silently runs as the variant. The Stations concept page documents this. Reproduced.
+57. When `conftest.py` defines a `dmm` fixture, tests read from it, but the run still connects the station's meter and saves that one's serial number and calibration as the instrument used. The passing run was reproduced; the saved serial was reported by an independent reader.
+58. `testerkit show -f json` always lists `"instruments": []`, although the saved run has each instrument's serial number, due date and certificate. Reproduced for JSON; reported for HTML.
+59. An unquoted `serial_number: 0123` in an asset is read as 83, and the error suggests writing `"83"`, which is the wrong serial. Reported by an independent reader.
 
 Until 1 to 3 are decided, the Limits page cannot be final.

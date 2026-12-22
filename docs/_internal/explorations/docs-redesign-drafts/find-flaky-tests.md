@@ -83,5 +83,6 @@ These readings sit on either side of the limit, so the unit is marginal. The tes
 
 - **The Retest tab doesn't show retries.** On the [Metrics page](../../reference/operator-ui/metrics.md#retest) it counts units that ran more than once. A test that recovers inside one run never appears there, and a bad unit that was tested twice does.
 - **Give every unit its own serial number.** Runs started without `--uut-serial` are all saved as `UUT001`, so different boards look like one unit that keeps changing its answer.
+- **Commit the script.** A file git doesn't know about counts as an uncommitted change, and your next production run is saved as `development`.
 - **One failure isn't a pattern.** Look for the same test across several units before you change it.
 - **Same unit, same conditions.** If the station, limits or test changed between runs, a different answer may be correct.

@@ -1,0 +1,137 @@
+# Sweeps
+
+A sweep runs the same test at several conditions, such as input voltage, load or temperature.
+
+A rail that's fine at 5 V and no load can still drop out at 4.5 V and full load. Testing one condition misses that. Copying the test for each condition works until the third copy. With a sweep you list the values once, and every combination gets its own result.
+
+## Sweep a value
+
+List the values, and take the name as an argument of the test:
+
+```python
+# tests/test_rail.py
+import pytest
+
+
+@pytest.mark.testerkit_sweeps([
+    {"vin": [4.5, 5.0, 5.5]},
+    {"load": [0.0, 0.5, 1.0]},
+])
+def test_rail(vin, load, psu, eload, dmm, verify):
+    psu.set_voltage(vin)
+    eload.set_current(load)
+    verify("v_rail", dmm.measure_dc_voltage(), limit={"low": 3.2, "high": 3.4, "unit": "V"})
+```
+
+Two entries make two loops, one inside the other. This one runs 3 × 3 = 9 times, and finds the corner where the board fails:
+
+```text
+tests/test_rail.py::test_rail[4.5-0.0] PASSED
+tests/test_rail.py::test_rail[4.5-0.5] PASSED
+tests/test_rail.py::test_rail[4.5-1.0] FAILED
+tests/test_rail.py::test_rail[5.0-0.0] PASSED
+…
+1 failed, 8 passed
+```
+
+Each combination is a **vector**. A failed vector doesn't stop the others, and `vin` and `load` are saved with every reading. To run only the failed one again, name it:
+
+```bash
+pytest "tests/test_rail.py::test_rail[4.5-1.0]"
+```
+
+### Step two values together
+
+Sometimes values belong in pairs, such as a different load at each input. Put both in one entry:
+
+```python
+@pytest.mark.testerkit_sweeps([
+    {"vin": [4.5, 5.0, 5.5], "load": [0.5, 1.0, 0.8]},
+])
+```
+
+This runs three times, not nine. The lists must be the same length.
+
+## Put slow changes first
+
+A supply settles in milliseconds. A chamber takes twenty minutes. The first entry is the outer loop and changes least often, so list the slowest one first.
+
+### Try it: what does the order cost?
+
+Three temperatures, three input voltages and five loads make 45 vectors in any order. Move `temp` down and watch the time spent waiting for the chamber.
+
+<!-- widget: sweep -->
+
+| Position of `temp` | Chamber changes | At 20 minutes each |
+|---|---|---|
+| First | 3 | 1 hour |
+| Last | 45 | 15 hours |
+
+### Change it only when it's new
+
+The right order only saves time if the test skips setup that's already done. `context.changed` tells you when a value differs from the vector before:
+
+```python
+# tests/test_rail_temp.py
+import pytest
+
+
+@pytest.mark.testerkit_sweeps([
+    {"temp": [25, 85]},
+    {"load": [0.0, 1.0]},
+])
+def test_rail(temp, load, context, chamber, eload, dmm, verify):
+    if context.changed("temp"):
+        chamber.set_temperature(temp)
+    actual = chamber.read_temperature()
+    if abs(actual - temp) > 2:
+        raise RuntimeError(f"chamber is at {actual} °C, not {temp} °C")
+    eload.set_current(load)
+    verify("v_rail", dmm.measure_dc_voltage(), limit={"low": 3.2, "high": 3.4, "unit": "V"})
+```
+
+> **Always read the condition back.** `context.changed` compares the values in the list. It doesn't know whether the chamber got there. If the change to 85 °C fails, the next vector still sees "no change" and would measure at 25 °C. The check on `actual` stops that vector. It raises an error and doesn't use `verify`, because a chamber that's off isn't the unit's fault. The vector is saved as [errored](outcomes.md).
+
+## Generate the values
+
+Typing twenty voltages invites a typo. Give a start, a stop and a step:
+
+```python
+from testerkit import linear
+
+@pytest.mark.testerkit_sweeps([{"vin": linear(start=4.5, stop=5.5, step=0.25)}])
+```
+
+Both ends are included. Use `count` in place of `step` for a number of values, or `logarithmic(start=10, stop=1000, count=3)` for frequencies.
+
+## Set it outside the test
+
+You may want three voltages on the line and twenty in the lab. Put the sweep in a [sequence](sequences.md), and the test stays the same:
+
+```yaml
+# sequences/rail_lab.yaml
+steps:
+  - name: rail
+    test: tests/test_rail.py::test_rail
+    sweeps:
+      - vin: {linear: {start: 4.5, stop: 5.5, step: 0.25}}
+      - load: [0.0, 0.5, 1.0]
+```
+
+`testerkit validate` lists the values and counts the vectors before you run anything:
+
+```text
+sequences/rail_lab.yaml OK
+  rail: vin(5) = {linear: {start: 4.5, stop: 5.5, step: 0.25}} = [4.5, 4.75, 5.0, 5.25, 5.5]
+  rail: load(3) = [0.0, 0.5, 1.0]
+  rail: 15 vectors = vin(5) × load(3)
+```
+
+A step's `sweeps` replaces the whole sweep in the test, not one value of it. If you leave `load` out here, the run stops and says so, unless the test gives it a default.
+
+## Good to know
+
+- **Use one `testerkit_sweeps` per test.** Two of them stop the run with an error. Put both entries in one list.
+- **A sweep on a class repeats the whole class.** Every test runs at 25 °C, then every test runs at 85 °C. `context.changed` is true once for each test, not once for the class.
+- **A [retry](retries.md) repeats one vector,** not the sweep.
+- **You can write the loop yourself.** Take `vectors` as an argument and loop over it. A failed `verify` lets the loop go on, but any other error ends it, and the remaining vectors don't run. A retry starts the loop again from the beginning.

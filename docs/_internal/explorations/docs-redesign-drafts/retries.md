@@ -51,7 +51,7 @@ A test that passes on its second try can be an early sign of trouble, so TesterK
 
 The last attempt decides the result, so this run **passed**.
 
-First-pass and final yield count runs, so a unit that passes on a retry still counts as a first-pass success. Rolled yield (RTY) and DPMO count every attempt, so the failed first try makes both look worse. Use [Find flaky tests](../data/find-flaky-tests.md) to see which tests only pass the second time.
+First-pass yield looks at the result of each unit's first run, so a unit that passes on a retry still counts as a first-pass success. Rolled yield (RTY) and DPMO count every attempt, so the failed first try makes both look worse. Use [Find flaky tests](../analyze-results/find-flaky-tests.md) to see which tests only pass the second time.
 
 ## Set it outside the test
 
@@ -74,13 +74,15 @@ steps:
     retry: {max_retries: 3, delay: 0.5}
 ```
 
+Choose the profile when you run: `pytest --test-profile slow_bench`.
+
 A step's `retry` replaces the one in the test. A profile's replaces both. `max_retries: 0` turns retries off; leaving `retry` out keeps the setting it would have replaced.
 
 ## Good to know
 
 - **Any failure is retried,** including a timeout or a typo in the test. A typo costs you the extra tries, then fails as it should. The [marker reference](../../reference/pytest/markers.md#testerkit_retry) covers retrying only some errors.
-- **`measure` never triggers a retry on its value.** It records a reading without judging it. Use [`verify`](../../concepts/data/three-verbs.md#what-verify-and-measure-do) when an out-of-limit reading should count as a failure.
-- **A [sweep](vector-expansion.md) retries only the vector that failed.** If 5.0 V fails out of 4.5, 5.0 and 5.5 V, only 5.0 V runs again. A test that loops over [`vectors`](vector-expansion.md#self-loop-mode--vectors-fixture) itself starts again from the first vector.
+- **`measure` never triggers a retry on its value.** It records a reading without judging it. Use [`verify`](record-a-value.md) when an out-of-limit reading should count as a failure.
+- **A [sweep](sweeps.md) retries only the vector that failed.** If 5.0 V fails out of 4.5, 5.0 and 5.5 V, only 5.0 V runs again. A test that loops over [`vectors`](sweeps.md#good-to-know) itself starts again from the first vector.
 - **Only fixtures created for that test are set up again.** A module or session fixture keeps its state, so a supply it turned on stays on.
-- **[`on_fail: stop`](sequences.md#on_fail-stops-the-run-at-the-first-failure-that-matters) waits for the retries.** The run stops only if the last attempt fails.
+- **[`on_fail: stop`](order-dependencies-and-stopping.md#stop-the-run) waits for the retries.** The run stops only if the last attempt fails.
 - **An operator's Stop is never retried.** Neither is a cancelled [prompt](operator-prompts.md) or one that times out.

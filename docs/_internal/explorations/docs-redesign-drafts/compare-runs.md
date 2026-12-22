@@ -84,4 +84,5 @@ Here only `v_load` changed its outcome. The rail is fine at idle and drops to 2.
 
 - **Only the last attempt counts.** If a test was [retried](../execution/retries.md), the script compares its final reading.
 - **Sweeps are matched by their inputs.** The reading at 5.0 V is compared with the other run's reading at 5.0 V, even if the sweep has changed.
+- **Commit the script, and add `exports/` to `.gitignore`.** A file git doesn't know about counts as an uncommitted change, and your next production run is saved as `development`.
 - **Test names must match.** A test that was renamed shows up twice, with `no reading` on one side each time.
