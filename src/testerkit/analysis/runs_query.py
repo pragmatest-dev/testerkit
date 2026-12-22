@@ -11,6 +11,7 @@ same Flight client, different storage shape.
 
 from __future__ import annotations
 
+import time
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -368,7 +369,17 @@ class RunsQuery:
 
         Returns whatever's in the table — including in-flight rows.
         Single-id lookup; the caller asked for this specific run.
+
+        A run missing from a new or rebuilt index may only be unread so far: this waits until
+        the index has read every run file before it answers ``None``.
         """
+        while (row := self._row_of(run_id)) is None:
+            if self.index_built():
+                return self._row_of(run_id)  # it may have been read since the lookup above
+            time.sleep(0.25)
+        return row
+
+    def _row_of(self, run_id: str) -> RunRow | None:
         prefix = run_id[:8] if len(run_id) >= 8 else run_id
         rows = self._query_dicts(f"""
             SELECT *

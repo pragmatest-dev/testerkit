@@ -29,7 +29,7 @@ printing. For the UI: `/results/<run_id>` (finished) or `/live/<run_id>`
 
 | Signature in `testerkit show` | Class | Go to |
 |---|---|---|
-| a measurement's `[FAILED]` next to a plausible-looking value | limit fail | §2 |
+| a measurement's `[failed]` next to a plausible-looking value | limit fail | §2 |
 | a step's outcome is `error` (not `failed`) before any measurement prints | instrument/driver error | §3 |
 | the run never appears in `testerkit runs` at all | config validation / collection error | §4 |
 | `testerkit show` looks stale, or a new run is missing | stale index | §5 |
@@ -39,7 +39,8 @@ printing. For the UI: `/results/<run_id>` (finished) or `/live/<run_id>`
 
 ## 2. Limit fail — where did the limit come from?
 
-`testerkit show` prints the value and outcome, not the limit's origin. The
+`testerkit show` prints the value, outcome, limit and the input values it was
+taken at, not the limit's origin. The
 limit is resolved from the innermost layer that owns it: inline
 `limit={...}` on the call, then the sequence step's `limits:` (when run with `--sequence`), then a part spec
 `characteristic:`, then a profile override — see `testerkit-tests` (usage)

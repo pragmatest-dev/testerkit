@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import time
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import click
 
@@ -13,6 +13,67 @@ from testerkit.cli._common import _get_data_dir
 from testerkit.cli._time import format_ts, resolve_since_until
 from testerkit.cli.root import main
 from testerkit.data.data_dir import display_data_dir
+
+if TYPE_CHECKING:
+    from testerkit.analysis.runs_query import RunsQuery
+
+
+def _wait_for_index(q: RunsQuery) -> None:
+    """Wait until a new or rebuilt index has read every run file, saying so.
+
+    It lists runs only as it reads their files, so an unfinished one would read as missing runs.
+    """
+    if q.index_built():
+        return
+    click.echo("Reading the run files into a new index...", err=True)
+    while not q.index_built():
+        time.sleep(0.25)
+
+
+# How a measurement's limit reads, by comparator. Any other (or none) is an inclusive range.
+_LIMIT_TEXT = {
+    "EQ": "== {nominal}",
+    "NE": "!= {nominal}",
+    "LT": "< {high}",
+    "LE": "<= {high}",
+    "GT": "> {low}",
+    "GE": ">= {low}",
+    "GELT": ">= {low} and < {high}",
+    "GTLE": "> {low} and <= {high}",
+    "GTLT": "> {low} and < {high}",
+}
+
+
+def _number(value: Any) -> str:
+    """A reading or bound without floating-point tails (0.198, not 0.19799999999999998)."""
+    if isinstance(value, float):
+        return f"{value:.9g}"
+    return "—" if value is None else str(value)
+
+
+def _limit_text(m: dict[str, Any]) -> str:
+    """The limit a measurement was judged against, or ``""`` when it had none."""
+    low, high, nominal = m.get("limit_low"), m.get("limit_high"), m.get("limit_nominal")
+    comparator = m.get("limit_comparator") or ""
+    if comparator in ("EQ", "NE"):
+        if nominal is None:
+            return ""
+    elif low is None and high is None:
+        return ""
+    template = _LIMIT_TEXT.get(comparator)
+    if template is None:
+        template = "<= {high}" if low is None else ">= {low}" if high is None else "{low} to {high}"
+    return template.format(low=_number(low), high=_number(high), nominal=_number(nominal))
+
+
+def _conditions_text(m: dict[str, Any]) -> str:
+    """The input values a measurement was taken at (``load_current=0.15``); stored files and
+    channel recordings are left out."""
+    return ", ".join(
+        f"{name}={_number(value)}"
+        for name, value in (m.get("inputs") or {}).items()
+        if not (isinstance(value, str) and "://" in value)
+    )
 
 
 def _find_parquet_for_run(run_id: str, data_dir: str) -> Path | None:
@@ -118,12 +179,7 @@ def runs(
 
     try:
         with RunsQuery(_data_dir=data_dir) as q:
-            if not q.index_built():
-                # A new or rebuilt index lists runs only as it reads their files: wait, so an
-                # unfinished index never reads as missing runs.
-                click.echo("Reading the run files into a new index...", err=True)
-                while not q.index_built():
-                    time.sleep(0.25)
+            _wait_for_index(q)
             test_runs = q.list_recent(
                 limit=limit, since=since_utc, until=until_utc, include_incomplete=True
             )
@@ -268,7 +324,11 @@ def show(
     """
     data_dir = _get_data_dir(data_dir)
 
+    from testerkit.analysis.runs_query import RunsQuery
     from testerkit.reports.core import load_run_data
+
+    with RunsQuery(_data_dir=data_dir) as q:
+        _wait_for_index(q)
 
     if fmt:
         # Report generation mode
@@ -330,12 +390,15 @@ def show(
         click.echo("\nMeasurements:")
         for m in data.measurements:
             name = m.get("measurement_name") or ""
-            value = m.get("value")
             unit = m.get("unit")
             outcome = m.get("outcome") or ""
-            value_str = str(value) if value is not None else "—"
             unit_str = f" {unit}" if unit else ""
-            click.echo(f"  {name}: {value_str}{unit_str} [{outcome}]")
+            line = f"  {name}: {_number(m.get('value'))}{unit_str} [{outcome}]"
+            if limit := _limit_text(m):
+                line += f"  limit {limit}"
+            if conditions := _conditions_text(m):
+                line += f"  at {conditions}"
+            click.echo(line)
 
     if env:
         from testerkit.sbom import environment_from_parquet, format_environment_table
