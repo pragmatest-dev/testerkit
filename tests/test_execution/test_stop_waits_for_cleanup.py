@@ -12,7 +12,7 @@ from __future__ import annotations
 import contextlib
 import os
 import pty
-import select
+import selectors
 import shutil
 import signal
 import subprocess
@@ -1651,19 +1651,22 @@ def test_one_ctrl_typed_in_a_terminal_counts_once(project: Project, wrapper: lis
         os.chdir(project.path)
         os.execvpe(command[0], command, {**os.environ, "PYTHONPATH": str(project.path)})
     code = None
+    # Not select(): it refuses a descriptor of 1024 or higher, which a worker that has run many
+    # tests in one process reaches.
+    watch = selectors.DefaultSelector()
+    watch.register(master, selectors.EVENT_READ)
     try:
         deadline = time.monotonic() + 120
         while not all((project.path / f"ready_{i}.txt").exists() for i in (0, 1)):
             assert time.monotonic() < deadline, "the sites never got to their test"
-            select.select([master], [], [], 0.1)
             try:
-                os.read(master, 65536) if select.select([master], [], [], 0)[0] else None
+                os.read(master, 65536) if watch.select(0.1) else None
             except OSError:
                 break
         os.write(master, b"\x03")
         end = time.monotonic() + 60
         while code is None and time.monotonic() < end:
-            if select.select([master], [], [], 0.2)[0]:
+            if watch.select(0.2):
                 try:
                     os.read(master, 65536)
                 except OSError:
@@ -1674,6 +1677,7 @@ def test_one_ctrl_typed_in_a_terminal_counts_once(project: Project, wrapper: lis
         if code is None:
             os.killpg(pid, signal.SIGKILL)
             os.waitpid(pid, 0)
+        watch.close()
         os.close(master)
     assert code == 2
     assert (project.path / "cleaned_0.txt").exists()

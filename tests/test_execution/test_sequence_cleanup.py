@@ -30,6 +30,7 @@ from testerkit.execution.sequence import load_called
 from testerkit.instruments.locks import ResourceMeta, acquire_resource, release_resource
 from testerkit.models.project import ProfileConfig
 from testerkit.models.sequence import SequenceConfig
+from testerkit.pytest_plugin.helpers import skipped_finally_warning
 from tests.test_execution.inner_run import run_pytest
 
 pytest_plugins = ["pytester"]
@@ -1383,10 +1384,12 @@ def test_ctrl_c_pressed_in_bursts_between_steps_skips_no_cleanup(bench: Bench) -
 
 
 def test_two_sites_ctrl_c_many_times_clean_up_both(bench: Bench) -> None:
+    # Each site's first step runs out of its own time, in the same run.
+    slow = step("t", what="wait", timeout_seconds=1, on_error="continue")
     bench.start(
         sites=2,
         new_group=True,
-        main=seq(step("a", what="wait") + step("b"), cleanup=SLOW_OFF),
+        main=seq(slow + step("a", what="wait") + step("b"), cleanup=SLOW_OFF),
         process=True,
     )
     bench.reached("a", 0)
@@ -1395,11 +1398,14 @@ def test_two_sites_ctrl_c_many_times_clean_up_both(bench: Bench) -> None:
         bench.send(signal.SIGINT, group=True)
         time.sleep(0.2)
     assert bench.finish() == 2, bench.text()
+    # The orchestrator alone says it, once for the run.
+    assert bench.text().count("can skip a `finally`") == (1 if skipped_finally_warning() else 0)
     records = bench.records(2)
     for site in (0, 1):
         outcome, rows = records[site]
         log = bench.log(site)
         assert outcome == "terminated", (site, outcome, log)
+        assert ("t", "errored") in rows, (site, rows)
         assert "run off1" in log and "run off2" in log, (site, " | ".join(log), rows)
 
 

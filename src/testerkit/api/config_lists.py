@@ -318,17 +318,28 @@ def _step_view(
                     origin=_layer("retry", entry, original),
                 )
             )
-    on_fail = getattr(step, "on_fail", None)
-    if on_fail is not None:
+    in_cleanup = original.name in {cleanup.name for cleanup in owner.cleanup}
+    for setting in ("on_fail", "on_error", "timeout_seconds"):
+        if setting == "timeout_seconds" and not isinstance(step, CODE_STEPS):
+            continue  # a call or prompt step has no clock
+        if in_cleanup and setting != "timeout_seconds":
+            continue  # a cleanup step never stops anything, whatever is inherited
+        own = getattr(step, setting, None)
+        if own is not None:
+            value, origin = own, _layer(setting, entry, original)
+        elif getattr(profile, setting, None) is not None:
+            value, origin = getattr(profile, setting), "profile default"
+        elif getattr(owner, setting, None) is not None:
+            value, origin = getattr(owner, setting), "sequence default"
+        else:
+            continue
         settings.append(
-            SettingView(name="on_fail", value=on_fail, origin=_layer("on_fail", entry, original))
+            SettingView(
+                name=setting,
+                value=f"{value:g}" if setting == "timeout_seconds" else value,
+                origin=origin,
+            )
         )
-    elif profile.on_fail is not None:
-        settings.append(
-            SettingView(name="on_fail", value=profile.on_fail, origin="profile default")
-        )
-    elif owner.on_fail is not None:
-        settings.append(SettingView(name="on_fail", value=owner.on_fail, origin="sequence default"))
     skipping = skip if skip is not None and skip.skips else None
     knocked_on = effects.knock_on.get(path)
     if skipping is not None:

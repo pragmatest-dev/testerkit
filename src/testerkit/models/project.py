@@ -20,8 +20,10 @@ from testerkit.models.names_and_units import (
 from testerkit.models.sequence import (
     SequenceLimit,
     SkipValue,
+    TimeoutSeconds,
     check_marks,
     reject_propagate,
+    reject_timeout_key,
 )
 from testerkit.models.test_config import (
     MockEntry,
@@ -46,7 +48,10 @@ _PROFILE_RETIRED_KEYS: dict[str, str] = {
         "project-wide options go in pytest.ini or pyproject.toml [tool.pytest.ini_options] "
         "addopts; per-run options (-m, -k, -n, -x, --junitxml) go on the command line"
     ),
-    "timeout": "use a step's `marks:` (for example `marks: [{timeout: 600}]`)",
+    "timeout": (
+        "use `timeout_seconds:` (a positive number of seconds), at the top of the profile "
+        "or in a step's `steps:` entry"
+    ),
 }
 
 
@@ -87,6 +92,8 @@ class ProfileStep(BaseModel):
     auto_answers: dict[str, Any] = Field(default_factory=dict)
     marks: list[dict[str, Any]] = Field(default_factory=list)
     on_fail: Literal["continue", "stop"] | None = None
+    on_error: Literal["continue", "stop"] | None = None
+    timeout_seconds: TimeoutSeconds = None
     # true or "<reason>" skips the step; false un-skips one a lower layer skips (Y218 (60)).
     skip: SkipValue = None
     # A prompt step's dialog, replaced whole; and its CI stand-in answer.
@@ -97,6 +104,7 @@ class ProfileStep(BaseModel):
     @classmethod
     def _check_propagate(cls, data: Any) -> Any:
         reject_propagate(data)
+        reject_timeout_key(data)
         return data
 
     @field_validator("marks", mode="before")
@@ -134,8 +142,11 @@ class ProfileConfig(BaseModel):
     fixture: str | None = None
     mock_instruments: bool | None = None
     auto_confirm: bool | None = None
-    # The run's default for a step with no ``on_fail`` of its own.
+    # The run's default for a step with no ``on_fail`` / ``on_error`` / ``timeout_seconds`` of
+    # its own.
     on_fail: Literal["continue", "stop"] | None = None
+    on_error: Literal["continue", "stop"] | None = None
+    timeout_seconds: TimeoutSeconds = None
 
     @model_validator(mode="before")
     @classmethod
@@ -145,6 +156,7 @@ class ProfileConfig(BaseModel):
         for old, new in _PROFILE_RETIRED_KEYS.items():
             if old in data:
                 raise ConfigError(field=old, problem=f"`{old}` is no longer a profile key", fix=new)
+        reject_timeout_key(data)
         check_stations_key(data, old_key="station_type")
         steps = data.get("steps")
         if isinstance(steps, dict):

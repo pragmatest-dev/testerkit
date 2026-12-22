@@ -78,16 +78,26 @@ _TEST_FIELDS = frozenset(
     {
         "limits", "params", "sweeps", "mocks", "retry", "prompts", "characteristics",
         "connections", "requires", "roles", "description", "auto_answers", "marks",
-        "on_fail", "skip",
+        "on_fail", "on_error", "timeout_seconds", "skip",
     }
 )  # fmt: skip
 # An action states no limits of its own.
 _ACTION_FIELDS = _TEST_FIELDS - {"limits"}
 _CALL_FIELDS = frozenset(
-    {"params", "sweeps", "requires", "roles", "description", "on_fail", "skip"}
+    {"params", "sweeps", "requires", "roles", "description", "on_fail", "on_error", "skip"}
 )
 _PROMPT_FIELDS = frozenset(
-    {"prompt", "params", "sweeps", "requires", "on_fail", "description", "auto_answer", "skip"}
+    {
+        "prompt",
+        "params",
+        "sweeps",
+        "requires",
+        "on_fail",
+        "on_error",
+        "description",
+        "auto_answer",
+        "skip",
+    }
 )
 # What a discovered test (a plain pytest test) can take: its markers and a skip.
 _DISCOVERED_FIELDS = frozenset(
@@ -234,15 +244,16 @@ def check_profile_steps(
 
 def _check_cleanup_entry(profile: str, key: str, entry: ProfileStep) -> None:
     """A profile cannot make a cleanup step stop the run or wait for another step."""
-    if entry.on_fail == "stop":
-        raise _error(
-            profile,
-            key,
-            f"`steps.{key}` is a cleanup step, and every cleanup step runs: "
-            "it cannot say `on_fail: stop`",
-            "remove `on_fail:` from the entry",
-            field=f"steps.{key}.on_fail",
-        )
+    for key_name in ("on_fail", "on_error"):
+        if getattr(entry, key_name) == "stop":
+            raise _error(
+                profile,
+                key,
+                f"`steps.{key}` is a cleanup step, and every cleanup step runs: "
+                f"it cannot say `{key_name}: stop`",
+                f"remove `{key_name}:` from the entry",
+                field=f"steps.{key}.{key_name}",
+            )
     if entry.requires:
         raise _error(
             profile,
@@ -524,7 +535,8 @@ def check_discovered_steps(name: str, profile: ProfileConfig) -> None:
                 key,
                 f"`steps.{key}` names a discovered test, which has no `{field}:`",
                 f"allowed here: {', '.join(sorted(_DISCOVERED_FIELDS))}; "
-                "`params`, `requires`, `roles`, `on_fail` and prompt steps need a sequence",
+                "`params`, `requires`, `roles`, `on_fail`, `on_error`, `timeout_seconds` and "
+                "prompt steps need a sequence",
                 field=f"steps.{key}.{field}",
             )
 

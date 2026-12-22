@@ -34,7 +34,7 @@ cleanup   an orchestrator after its sites ended (shared    report      report
           instruments disconnect)
 ========  ===============================================  ==========  ========================
 
-"Raise" is the first press only: a running test is interrupted once. Later presses only report,
+"Raise" is the first press only: a running attempt is interrupted once. Later presses only report,
 and a test that swallowed the stop does not keep the run going: no next test starts, and the
 run stops when that test (its teardown included) has ended. An orchestrator waiting for its
 sites is not in a phase: its site runner forwards every press to the sites and reports.
@@ -177,7 +177,7 @@ class StopSignals:
         self._phase = "start"
         self._doing = "the start of the session"
         self._stopped = False  # a stop was asked for
-        self._raised = False  # the running test was interrupted (once per test)
+        self._raised = False  # the running attempt was interrupted (once per attempt)
         self._taken = False  # pytest has the stop (KeyboardInterrupt reached its hook)
         self._skipping = False
         self.quit_pressed = False  # set by the handler, so the main thread sees it at once
@@ -216,7 +216,7 @@ class StopSignals:
         return self._doing
 
     def note_interrupted(self) -> None:
-        """The running test was interrupted already (its timeout fired): a Ctrl-C does not
+        """The running attempt was interrupted already (its timeout fired): a Ctrl-C does not
         raise in it again; the run stops once that test has ended."""
         self._raised = True
 
@@ -275,7 +275,7 @@ class StopSignals:
     def pytest_runtest_protocol(self, item: pytest.Item, nextitem: pytest.Item | None) -> Any:
         self._hold_if_ending()
         self._stop_if_asked()  # no next test starts after a stop
-        self._raised = False  # each test can be interrupted once
+        self._raised = False  # each attempt can be interrupted once
         self._item = item.nodeid
         try:
             return (yield)
@@ -299,6 +299,9 @@ class StopSignals:
     @pytest.hookimpl(wrapper=True, tryfirst=True)
     def pytest_runtest_teardown(self, item: pytest.Item, nextitem: pytest.Item | None) -> Any:
         self.enter("teardown", f"teardown of {item.nodeid}")
+        if not self._stopped:
+            # This attempt is over: its timeout does not count against a retry, or its delay.
+            self._raised = False
         result = yield
         # Whatever waits now (a retry's delay) is between two units of work: a press raises there.
         self.enter("between", f"between two tests (after {item.nodeid})")
@@ -345,7 +348,7 @@ class StopSignals:
             action = _RULES.get(self._phase, "report")
         if action == "defer" and self._stopped:
             return "report"  # the stop is already waiting for this teardown to end
-        # A running test is interrupted once, by its timeout or by Ctrl-C (``note_interrupted``):
+        # A running attempt is interrupted once, by its timeout or by Ctrl-C (``note_interrupted``):
         # its own ``finally`` finishes, then the run stops.
         if action == "raise" and self._raised:
             return "report"
