@@ -24,6 +24,7 @@ hardware test".
 | A3 | 2026-12-21 | **Staged.** The demo follows seven stages: (1) start from the part (datasheet to part spec), (2) set up the bench (station, instruments, mocks), (3) write the tests (limits from the spec), (4) run them, (5) prompt the operator, (6) analyze, (7) debug. |
 | A4 | 2026-12-21 | **Climax: failure triage.** When a failure happens, the agent pulls up history live and says what to do next (owner's friend's idea). Three histories, one question each: this serial's past runs (is it the unit?), this station's recent runs and its instruments' calibration (is it the station?), this measurement against the population at the same conditions (is it the spec or the design?). Two new pieces to build: an interactive widget in chat showing the triage (research gap 3, MCP App), and one "failure context" call that gathers all three histories for a failing step. The agent may then act adaptively (rerun or extend the failing corner) with the user's approval; the platform itself never calls a model. |
 | A5 | 2026-12-21 | **Part: TI LP2985** (150 mA LDO, 5 pins, fixed outputs from 1.2 V to 5.0 V; datasheet SLVS522S, https://www.ti.com/lit/ds/symlink/lp2985.pdf). Chosen for its electrical-characteristics table: for the new chip, 43 DC rows carry their own conditions (output tolerance 5, line regulation 2, dropout 10, ground current 13, UVLO 3, ON/OFF voltage 4, ON/OFF current 4, peak and short-circuit current 2). Dropout and ground current are both specified over load current at 25 °C and over -40 to 125 °C. The ON/OFF pin gives an operator prompt. |
+| A6 | 2026-12-22 | **Dry run first.** Before fixing the known problems or building the triage widget, a fresh Claude agent goes from an empty folder and the LP2985 datasheet to a debugged failure, with TesterKit from local `main`, mock instruments and no hints. Every stall, guess or wrong call is recorded and ranked by its effect on the demo. |
 
 **A5 facts were re-read from the datasheet by the coordinator (2026-12-21)**; the first shortlist came
 from a model the owner no longer trusts. It had missed one thing that matters: **the datasheet covers
@@ -116,8 +117,6 @@ others are the researchers' findings.
 
 ## Open questions
 
-- OPEN: the first build step (a scripted end-to-end dry run from an empty folder was proposed, to
-  find where an agent stalls, guesses or calls an API wrongly).
 - OPEN: the main stage. Recommended, not yet adopted: VS Code with Copilot chat, closing with a minute in
   Claude Desktop.
 - OPEN: operator prompts through the agent are polled today (research gap 4); whether the demo
