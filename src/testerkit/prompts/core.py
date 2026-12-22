@@ -22,7 +22,6 @@ from __future__ import annotations
 
 import os
 import queue
-import select
 import sys
 import threading
 import time
@@ -60,6 +59,7 @@ from testerkit.models.names_and_units import get_project_root
 from testerkit.models.test_config import ParamRef, PromptConfig, is_param_ref
 from testerkit.prompts.relay import OfferWatch, OpenDialog, answer_problem, parse_number_text
 from testerkit.store import load_local_state, save_local_state
+from testerkit.utils.waiting import readable
 from testerkit.verbs import measure, verify
 
 PromptHandler = Callable[[PromptConfig], Any]
@@ -420,9 +420,9 @@ class _Keyboard:
         and again, keeps a prompt that opens or shows itself again out for seconds."""
         assert self._fd is not None
         try:
-            ready, _, _ = select.select([self._fd], [], [], wait)
+            ready = readable(self._fd, wait)
         except (OSError, ValueError):  # the stream was closed: the read below says so
-            ready = [self._fd]
+            ready = True
         if not ready:
             return _Read.NOTHING
         with self._read_lock:
@@ -432,8 +432,7 @@ class _Keyboard:
         """:meth:`_take_available` for a caller that already holds ``_read_lock``."""
         assert self._fd is not None
         try:
-            ready, _, _ = select.select([self._fd], [], [], wait)
-            if not ready:
+            if not readable(self._fd, wait):
                 return _Read.NOTHING
             data = os.read(self._fd, 65536)
         except (OSError, ValueError):  # the stream was closed

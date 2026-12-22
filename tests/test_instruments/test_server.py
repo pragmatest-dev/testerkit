@@ -14,6 +14,7 @@ from testerkit.instruments.server import (
     connect_to_server,
 )
 from testerkit.instruments.switch import RouteConflictError
+from tests.high_fds import descriptors_past_1024
 
 
 def _addr(server: InstrumentServer) -> tuple[str, int]:
@@ -810,13 +811,7 @@ class TestLongLivedProcess:
     """One process, many connections and many servers, as a long-lived one has."""
 
     def test_the_connection_works_once_descriptors_pass_1024(self):
-        resource = pytest.importorskip("resource")  # POSIX
-        soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
-        held: list[int] = []
-        try:
-            resource.setrlimit(resource.RLIMIT_NOFILE, (max(soft, min(hard, 2048)), hard))
-            # What earlier runs, stores and connections of the process still hold open.
-            held = [os.open(os.devnull, os.O_RDONLY) for _ in range(1024)]
+        with descriptors_past_1024():
             server = InstrumentServer({"dmm": FakeDriver()})
             server.start()
             try:
@@ -825,10 +820,6 @@ class TestLongLivedProcess:
                 proxy.disconnect()
             finally:
                 server.stop(force=True)
-        finally:
-            for fd in held:
-                os.close(fd)
-            resource.setrlimit(resource.RLIMIT_NOFILE, (soft, hard))
 
     def test_a_stopped_server_leaves_no_thread_waiting(self):
         server = InstrumentServer({"dmm": FakeDriver()})

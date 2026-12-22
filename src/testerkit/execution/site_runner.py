@@ -21,7 +21,6 @@ import functools
 import io
 import logging
 import os
-import select
 import shutil
 import signal
 import subprocess
@@ -67,6 +66,7 @@ from testerkit.models.instrument import (
     ServedIdentity,
 )
 from testerkit.prompts.core import terminal_scope
+from testerkit.utils.waiting import readable
 
 if TYPE_CHECKING:
     import pytest
@@ -137,8 +137,7 @@ def _pieces(pipe: IO[str], proc: subprocess.Popen | None = None) -> Iterator[str
     exited = False
     while True:
         if proc is not None and os.name == "posix":
-            ready, _, _ = select.select([raw], [], [], 0 if exited else 0.1)
-            if not ready:
+            if not readable(raw, 0 if exited else 0.1):
                 if exited:
                     break
                 exited = proc.poll() is not None  # one more look at the pipe once it has
