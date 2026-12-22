@@ -14,7 +14,7 @@ Say most boards have a steady 3.3 V rail by the time you measure it, but a few n
 # tests/test_rail.py
 import pytest
 
-@pytest.mark.testerkit_retry(max_retries=2, delay=0.5, on=["LimitFailure"])
+@pytest.mark.testerkit_retry(max_retries=2, delay=0.5)
 def test_rail(dmm, verify):
     verify("v_rail", dmm.measure_dc_voltage(), limit={"low": 3.2, "high": 3.4, "unit": "V"})
 ```
@@ -23,7 +23,6 @@ def test_rail(dmm, verify):
 |---|---|---|
 | `max_retries` | Extra attempts after the first. `2` means up to three in total. | `0` |
 | `delay` | Seconds to wait before each retry. | `0` |
-| `on` | Which errors to retry. | any error |
 
 Here the rail reads 3.12 V, then 3.31 V half a second later:
 
@@ -34,6 +33,12 @@ tests/test_rail.py::test_rail PASSED
 ```
 
 If every attempt fails, the test fails.
+
+### Try it: when does it stop?
+
+You decide what the bench does on each attempt. The board below is good, but its rail needs two extra tries. Set `max_retries` to 1 and it fails, because the test runs out of tries first.
+
+<!-- widget: retry -->
 
 ## What gets recorded
 
@@ -46,36 +51,18 @@ A test that passes on its second try can be an early sign of trouble, so TesterK
 
 The last attempt decides the result, so this run **passed**.
 
-Yield counts runs, not attempts. A unit that passes on a retry still counts as a first-pass success, so look at `step_retry` to find tests that only pass the second time.
-
-## Choose what to retry
-
-Another try can help a slow rail. It can't help a typo in the test, and it wastes time on the bench. Use `on` to say which errors deserve one. It is matched against the error's name and message.
-
-| To retry | Write |
-|---|---|
-| A reading outside its limit | `on=["LimitFailure"]` |
-| A plain `assert` | `on=["AssertionError"]` |
-| An instrument that timed out | `on=["TimeoutError"]`, or the name your driver raises |
-
-Without `on`, every error is retried.
-
-### Try it: will it retry?
-
-You decide what the bench does. Make attempt 1 "No reply", then set `on` to LimitFailure. The meter raises `TimeoutError`, which no longer matches, so the test stops there.
-
-<!-- widget: retry -->
+First-pass and final yield count runs, so a unit that passes on a retry still counts as a first-pass success. Rolled yield (RTY) and DPMO count every attempt, so the failed first try makes both look worse. Use [Find flaky tests](../data/find-flaky-tests.md) to see which tests only pass the second time.
 
 ## Set it outside the test
 
-One bench may need more patience than another. Put the retry in a sequence or a profile, and you can change it without editing the test.
+One bench may need more patience than another. Put the retry in a [sequence](sequences.md) or a [profile](profiles.md), and you can change it without editing the test.
 
 ```yaml
 # sequences/rail_check.yaml
 steps:
   - name: rail
     test: tests/test_rail.py::test_rail
-    retry: {max_retries: 2, delay: 0.5, "on": [LimitFailure]}
+    retry: {max_retries: 2, delay: 0.5}
 ```
 
 ```yaml
@@ -84,17 +71,16 @@ description: Slow bench
 sequence: rail_check
 steps:
   rail:
-    retry: {max_retries: 3, delay: 0.5, "on": [LimitFailure]}
+    retry: {max_retries: 3, delay: 0.5}
 ```
-
-Keep the quotes around `"on"`. YAML reads a bare `on` as true, and the sequence won't load.
 
 A step's `retry` replaces the one in the test. A profile's replaces both. `max_retries: 0` turns retries off; leaving `retry` out keeps the setting it would have replaced.
 
 ## Good to know
 
-- **`measure` never triggers a retry on its value.** It records a reading without judging it. Use `verify` when an out-of-limit reading should count as a failure.
-- **A sweep retries only the vector that failed.** If 5.0 V fails out of 4.5, 5.0 and 5.5 V, only 5.0 V runs again. A test that loops over `vectors` itself starts again from the first vector.
+- **Any failure is retried,** including a timeout or a typo in the test. A typo costs you the extra tries, then fails as it should. The [marker reference](../../reference/pytest/markers.md#testerkit_retry) covers retrying only some errors.
+- **`measure` never triggers a retry on its value.** It records a reading without judging it. Use [`verify`](../../concepts/data/three-verbs.md#what-verify-and-measure-do) when an out-of-limit reading should count as a failure.
+- **A [sweep](vector-expansion.md) retries only the vector that failed.** If 5.0 V fails out of 4.5, 5.0 and 5.5 V, only 5.0 V runs again. A test that loops over [`vectors`](vector-expansion.md#self-loop-mode--vectors-fixture) itself starts again from the first vector.
 - **Only fixtures created for that test are set up again.** A module or session fixture keeps its state, so a supply it turned on stays on.
-- **`on_fail: stop` waits for the retries.** The run stops only if the last attempt fails.
-- **An operator's Stop is never retried.** Neither is a cancelled prompt or one that times out.
+- **[`on_fail: stop`](sequences.md#on_fail-stops-the-run-at-the-first-failure-that-matters) waits for the retries.** The run stops only if the last attempt fails.
+- **An operator's Stop is never retried.** Neither is a cancelled [prompt](operator-prompts.md) or one that times out.

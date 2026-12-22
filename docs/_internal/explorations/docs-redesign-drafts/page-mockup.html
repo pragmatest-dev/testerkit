@@ -55,7 +55,7 @@ dialog{width:min(600px,92vw);border:1px solid var(--line);border-radius:10px;bac
 <pre><span></span><code><span class="c1"># tests/test_rail.py</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">pytest</span>
 
-<span class="nd">@pytest</span><span class="o">.</span><span class="n">mark</span><span class="o">.</span><span class="n">testerkit_retry</span><span class="p">(</span><span class="n">max_retries</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">delay</span><span class="o">=</span><span class="mf">0.5</span><span class="p">,</span> <span class="n">on</span><span class="o">=</span><span class="p">[</span><span class="s2">&quot;LimitFailure&quot;</span><span class="p">])</span>
+<span class="nd">@pytest</span><span class="o">.</span><span class="n">mark</span><span class="o">.</span><span class="n">testerkit_retry</span><span class="p">(</span><span class="n">max_retries</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">delay</span><span class="o">=</span><span class="mf">0.5</span><span class="p">)</span>
 <span class="k">def</span><span class="w"> </span><span class="nf">test_rail</span><span class="p">(</span><span class="n">dmm</span><span class="p">,</span> <span class="n">verify</span><span class="p">):</span>
     <span class="n">verify</span><span class="p">(</span><span class="s2">&quot;v_rail&quot;</span><span class="p">,</span> <span class="n">dmm</span><span class="o">.</span><span class="n">measure_dc_voltage</span><span class="p">(),</span> <span class="n">limit</span><span class="o">=</span><span class="p">{</span><span class="s2">&quot;low&quot;</span><span class="p">:</span> <span class="mf">3.2</span><span class="p">,</span> <span class="s2">&quot;high&quot;</span><span class="p">:</span> <span class="mf">3.4</span><span class="p">,</span> <span class="s2">&quot;unit&quot;</span><span class="p">:</span> <span class="s2">&quot;V&quot;</span><span class="p">})</span>
 </code></pre>
@@ -80,11 +80,6 @@ dialog{width:min(600px,92vw);border:1px solid var(--line);border-radius:10px;bac
   <td>Seconds to wait before each retry.</td>
   <td><code>0</code></td>
 </tr>
-<tr>
-  <td><code>on</code></td>
-  <td>Which errors to retry.</td>
-  <td>any error</td>
-</tr>
 </tbody>
 </table>
 
@@ -98,6 +93,13 @@ tests/test_rail.py::test_rail PASSED
 </div>
 
 <p>If every attempt fails, the test fails.</p>
+
+<h3 id="try-it-when-does-it-stop">Try it: when does it stop?</h3>
+
+<p>You decide what the bench does on each attempt. The board below is good, but its rail needs two extra tries. Set <code>max_retries</code> to 1 and it fails, because the test runs out of tries first.</p>
+
+<div class="wid" id="ret"><div class="set"><span>max_retries</span><div class="seg" id="mr" role="group" aria-label="max_retries"></div></div>
+<pre><code id="rcode"></code></pre><ol class="att" id="att"></ol><p class="say big" role="status" id="rsay"></p></div>
 
 <h2 id="what-gets-recorded">What gets recorded</h2>
 
@@ -130,55 +132,18 @@ tests/test_rail.py::test_rail PASSED
 
 <p>The last attempt decides the result, so this run <strong>passed</strong>.</p>
 
-<p>Yield counts runs, not attempts. A unit that passes on a retry still counts as a first-pass success, so look at <code>step_retry</code> to find tests that only pass the second time.</p>
-
-<h2 id="choose-what-to-retry">Choose what to retry</h2>
-
-<p>Another try can help a slow rail. It can't help a typo in the test, and it wastes time on the bench. Use <code>on</code> to say which errors deserve one. It is matched against the error's name and message.</p>
-
-<table>
-<thead>
-<tr>
-  <th>To retry</th>
-  <th>Write</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-  <td>A reading outside its limit</td>
-  <td><code>on=["LimitFailure"]</code></td>
-</tr>
-<tr>
-  <td>A plain <code>assert</code></td>
-  <td><code>on=["AssertionError"]</code></td>
-</tr>
-<tr>
-  <td>An instrument that timed out</td>
-  <td><code>on=["TimeoutError"]</code>, or the name your driver raises</td>
-</tr>
-</tbody>
-</table>
-
-<p>Without <code>on</code>, every error is retried.</p>
-
-<h3 id="try-it-will-it-retry">Try it: will it retry?</h3>
-
-<p>You decide what the bench does. Make attempt 1 "No reply", then set <code>on</code> to LimitFailure. The meter raises <code>TimeoutError</code>, which no longer matches, so the test stops there.</p>
-
-<div class="wid" id="ret"><div class="set"><span>max_retries</span><div class="seg" id="mr" role="group" aria-label="max_retries"></div></div>
-<div class="set"><span>on</span><div class="seg" id="on" role="group" aria-label="on"></div></div>
-<pre><code id="rcode"></code></pre><ol class="att" id="att"></ol><p class="say big" role="status" id="rsay"></p></div>
+<p>First-pass and final yield count runs, so a unit that passes on a retry still counts as a first-pass success. Rolled yield (RTY) and DPMO count every attempt, so the failed first try makes both look worse. Use <a href="../data/find-flaky-tests.md">Find flaky tests</a> to see which tests only pass the second time.</p>
 
 <h2 id="set-it-outside-the-test">Set it outside the test</h2>
 
-<p>One bench may need more patience than another. Put the retry in a sequence or a profile, and you can change it without editing the test.</p>
+<p>One bench may need more patience than another. Put the retry in a <a href="sequences.md">sequence</a> or a <a href="profiles.md">profile</a>, and you can change it without editing the test.</p>
 
 <div class="codehilite">
 <pre><span></span><code><span class="c1"># sequences/rail_check.yaml</span>
 <span class="nt">steps</span><span class="p">:</span>
 <span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">rail</span>
 <span class="w">    </span><span class="nt">test</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">tests/test_rail.py::test_rail</span>
-<span class="w">    </span><span class="nt">retry</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">max_retries</span><span class="p">:</span><span class="w"> </span><span class="nv">2</span><span class="p p-Indicator">,</span><span class="nt"> delay</span><span class="p">:</span><span class="w"> </span><span class="nv">0.5</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="s">&quot;on&quot;</span><span class="p p-Indicator">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">LimitFailure</span><span class="p p-Indicator">]}</span>
+<span class="w">    </span><span class="nt">retry</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">max_retries</span><span class="p">:</span><span class="w"> </span><span class="nv">2</span><span class="p p-Indicator">,</span><span class="nt"> delay</span><span class="p">:</span><span class="w"> </span><span class="nv">0.5</span><span class="p p-Indicator">}</span>
 </code></pre>
 </div>
 
@@ -188,22 +153,21 @@ tests/test_rail.py::test_rail PASSED
 <span class="nt">sequence</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">rail_check</span>
 <span class="nt">steps</span><span class="p">:</span>
 <span class="w">  </span><span class="nt">rail</span><span class="p">:</span>
-<span class="w">    </span><span class="nt">retry</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">max_retries</span><span class="p">:</span><span class="w"> </span><span class="nv">3</span><span class="p p-Indicator">,</span><span class="nt"> delay</span><span class="p">:</span><span class="w"> </span><span class="nv">0.5</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="s">&quot;on&quot;</span><span class="p p-Indicator">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">LimitFailure</span><span class="p p-Indicator">]}</span>
+<span class="w">    </span><span class="nt">retry</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">max_retries</span><span class="p">:</span><span class="w"> </span><span class="nv">3</span><span class="p p-Indicator">,</span><span class="nt"> delay</span><span class="p">:</span><span class="w"> </span><span class="nv">0.5</span><span class="p p-Indicator">}</span>
 </code></pre>
 </div>
-
-<p>Keep the quotes around <code>"on"</code>. YAML reads a bare <code>on</code> as true, and the sequence won't load.</p>
 
 <p>A step's <code>retry</code> replaces the one in the test. A profile's replaces both. <code>max_retries: 0</code> turns retries off; leaving <code>retry</code> out keeps the setting it would have replaced.</p>
 
 <h2 id="good-to-know">Good to know</h2>
 
 <ul>
-<li><strong><code>measure</code> never triggers a retry on its value.</strong> It records a reading without judging it. Use <code>verify</code> when an out-of-limit reading should count as a failure.</li>
-<li><strong>A sweep retries only the vector that failed.</strong> If 5.0 V fails out of 4.5, 5.0 and 5.5 V, only 5.0 V runs again. A test that loops over <code>vectors</code> itself starts again from the first vector.</li>
+<li><strong>Any failure is retried,</strong> including a timeout or a typo in the test. A typo costs you the extra tries, then fails as it should. The <a href="../../reference/pytest/markers.md#testerkit_retry">marker reference</a> covers retrying only some errors.</li>
+<li><strong><code>measure</code> never triggers a retry on its value.</strong> It records a reading without judging it. Use <a href="../../concepts/data/three-verbs.md#what-verify-and-measure-do"><code>verify</code></a> when an out-of-limit reading should count as a failure.</li>
+<li><strong>A <a href="vector-expansion.md">sweep</a> retries only the vector that failed.</strong> If 5.0 V fails out of 4.5, 5.0 and 5.5 V, only 5.0 V runs again. A test that loops over <a href="vector-expansion.md#self-loop-mode--vectors-fixture"><code>vectors</code></a> itself starts again from the first vector.</li>
 <li><strong>Only fixtures created for that test are set up again.</strong> A module or session fixture keeps its state, so a supply it turned on stays on.</li>
-<li><strong><code>on_fail: stop</code> waits for the retries.</strong> The run stops only if the last attempt fails.</li>
-<li><strong>An operator's Stop is never retried.</strong> Neither is a cancelled prompt or one that times out.</li>
+<li><strong><a href="sequences.md#on_fail-stops-the-run-at-the-first-failure-that-matters"><code>on_fail: stop</code></a> waits for the retries.</strong> The run stops only if the last attempt fails.</li>
+<li><strong>An operator's Stop is never retried.</strong> Neither is a cancelled <a href="operator-prompts.md">prompt</a> or one that times out.</li>
 </ul></article>
 <article><section class="fb"><div class="row"><b>How is this page?</b><button type="button" data-r="good" aria-pressed="false">Good</button><button type="button" data-r="bad" aria-pressed="false">Bad</button><a href="#" data-soon style="margin-left:auto;color:var(--mut);font-size:14px">Edit this page</a></div><div id="more" hidden><label for="say">What were you trying to do?</label><textarea id="say" rows="3"></textarea><button type="button" id="send">Send</button></div></section>
 <nav class="pn" aria-label="Previous and next"><a href="#" data-t="Order, dependencies and stopping"><small>Previous</small>Order, dependencies and stopping</a><a href="#" data-t="Operator prompts"><small>Next</small>Operator prompts</a></nav></article></div></main>
@@ -236,15 +200,16 @@ const ind=mk('span',{className:'ind'});ind.setAttribute('aria-hidden','true');tl
 i+=g.length}
 // widget
 const seg=(el,opts,get,set)=>{opts.forEach(([v,t])=>{const b=mk('button',{textContent:t,type:'button'});b.dataset.v=v;b.onclick=()=>set(v);el.append(b)});return()=>[...el.children].forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===String(get())))};
-{let mr=2,on='any';const plan=['l','l','p','p'],T={p:'Reads 3.31 V, inside the limits',l:'Reads 3.12 V, too low',t:'No reply from the meter'},O={p:'passed',l:'failed',t:'errored'},E={l:'LimitFailure',t:'TimeoutError'};
-const m1=seg($('#mr'),[0,1,2,3].map(n=>[n,n]),()=>mr,v=>{mr=+v;draw()}),m2=seg($('#on'),[['any','any error'],['LimitFailure','LimitFailure'],['TimeoutError','TimeoutError']],()=>on,v=>{on=v;draw()});
+{let mr=2;const plan=['l','l','p','p'],T={p:'Reads 3.31 V, inside the limits',l:'Reads 3.12 V, too low',t:'No reply from the meter'},O={p:'passed',l:'failed',t:'errored'};
+const m1=seg($('#mr'),[0,1,2,3].map(n=>[n,n]),()=>mr,v=>{mr=+v;draw()});
 const li=plan.map((k,i)=>{const e=mk('li');e.innerHTML='<b>Attempt '+(i+1)+'</b><select aria-label="What happens on attempt '+(i+1)+'">'+Object.keys(T).map(x=>'<option value="'+x+'"'+(x===k?' selected':'')+'>'+T[x]+'</option>').join('')+'</select><span class="v"></span><span class="why"></span>';e.querySelector('select').onchange=x=>{plan[i]=x.target.value;draw()};$('#att').append(e);return e});
-window.retryRule=(mr,on,plan)=>{const r=[];for(let i=0;i<=mr;i++){r.push(O[plan[i]]);if(plan[i]==='p'||on!=='any'&&on!==E[plan[i]])break}return r};
-const draw=()=>{m1();m2();$('#rcode').textContent='@pytest.mark.testerkit_retry(max_retries='+mr+(on==='any'?'':', on=["'+on+'"]')+')';const r=retryRule(mr,on,plan),n=r.length;
+window.retryRule=(mr,plan)=>{const r=[];for(let i=0;i<=mr;i++){r.push(O[plan[i]]);if(plan[i]==='p')break}return r};
+const draw=()=>{m1();$('#rcode').textContent='@pytest.mark.testerkit_retry(max_retries='+mr+')';const r=retryRule(mr,plan),n=r.length;
 li.forEach((e,i)=>{const s=e.querySelector('.v'),w=e.querySelector('.why'),ran=i<n;e.className=ran?'':'idle';e.hidden=i>mr;s.className='v '+(ran?r[i]:'');const was=s.textContent;s.textContent=ran?r[i]:'not run';if(was&&was!==s.textContent){s.classList.remove('pop');void s.offsetWidth;s.classList.add('pop')}
-w.textContent=!ran?'':r[i]==='passed'?'Nothing to retry.':i<n-1?E[plan[i]]+(on==='any'?': any error is retried.':' matches on, so it retries.'):on!=='any'&&on!==E[plan[i]]?E[plan[i]]+' does not match on, so it stops here.':'No retries left.'});
-$('#rsay').innerHTML='The test <span class="v '+r[n-1]+'">'+r[n-1]+'</span> '+(n===1?'on the first attempt':'after '+(n-1)+(n===2?' retry':' retries'))+'. '+(n>1?'All '+n+' attempts are saved.':'')};draw()}
+w.textContent=!ran?'':r[i]==='passed'?'Passed, so it stops here.':i<n-1?(r[i]==='failed'?'Failed':'Errored')+', so it tries again.':'No tries left.'});
+$('#rsay').innerHTML='The test <span class="v '+r[n-1]+'">'+r[n-1]+'</span> '+(n===1?'on the first attempt':'after '+(n-1)+(n===2?' retry':' retries'))+'. '+(n>1?(n===2?'Both':'All '+n)+' attempts are saved.':'')};draw()}
 
+$$('article p a[href],article li a[href],article td a[href]').forEach(a=>{if(a.closest('#home')||a.className==='hash'||a.closest('.fb'))return;a.dataset.out=1;a.style.color='var(--acc)';a.onclick=e=>{e.preventDefault();toast('In the real docs this opens '+a.textContent)}});
 // other pages, search, feedback
 const pages=$$('.side a').map(a=>({t:a.textContent,q:a.dataset.q,s:a.closest('details').querySelector('summary').textContent}));
 const view=h=>{$('#home').hidden=!h;$('#page').hidden=h;$('.toc').style.visibility=h?'hidden':'';$('.mtoc').hidden=h;const c=$$('.side a').find(a=>a.textContent==='Retries');h?c.removeAttribute('aria-current'):c.setAttribute('aria-current','page');$('.side').classList.remove('open');scrollTo({top:0,behavior:'instant'});if(!h)track()};$('#brand').onclick=e=>{e.preventDefault();view(true)};const soon=p=>{$('.side').classList.remove('open');if(p.t==='Retries'){view(false);return}toast('Only Retries is built here. '+p.t+' will answer: '+p.q)};$$('[data-go]').forEach(a=>a.onclick=e=>{e.preventDefault();soon(pages.find(p=>p.t===a.dataset.go))});

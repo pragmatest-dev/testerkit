@@ -32,16 +32,16 @@ table{border-collapse:collapse;width:100%;font-size:15px}th,td{text-align:left;p
 <h2>1. File tabs</h2><p>One example, spread across the files it needs.</p>
 <div class="w tabs" id="tabs"><section class="panel" data-name="tests/test_rail.py" id="p1"><p class="fname">tests/test_rail.py</p><pre tabindex="0"><code>import pytest
 
-@pytest.mark.testerkit_retry(max_retries=2, delay=0.5, on=["LimitFailure"])
+@pytest.mark.testerkit_retry(max_retries=2, delay=0.5)
 def test_rail(dmm, verify):
     verify("v_rail", dmm.measure_dc_voltage(), limit={"low": 3.2, "high": 3.4, "unit": "V"})</code></pre></section><section class="panel" data-name="sequences/rail_check.yaml" id="p2"><p class="fname">sequences/rail_check.yaml</p><pre tabindex="0"><code>steps:
   - name: rail
     test: tests/test_rail.py::test_rail
-    retry: {max_retries: 2, delay: 0.5, "on": [LimitFailure]}</code></pre></section><section class="panel" data-name="profiles/slow_bench.yaml" id="p3"><p class="fname">profiles/slow_bench.yaml</p><pre tabindex="0"><code>description: Slow bench
+    retry: {max_retries: 2, delay: 0.5}</code></pre></section><section class="panel" data-name="profiles/slow_bench.yaml" id="p3"><p class="fname">profiles/slow_bench.yaml</p><pre tabindex="0"><code>description: Slow bench
 sequence: rail_check
 steps:
   rail:
-    retry: {max_retries: 3, delay: 0.5, "on": [LimitFailure]}</code></pre></section></div>
+    retry: {max_retries: 3, delay: 0.5}</code></pre></section></div>
 
 <h2>2. Limit slider</h2><p>Drag the reading to 3.40 V, then one step past it.</p>
 <div class="w" id="lim"><div class="band" aria-hidden="true"><div class="pass"></div><div class="mark"></div></div><div class="ends" aria-hidden="true"><span>3.00 V</span><span>3.60 V</span></div>
@@ -50,9 +50,8 @@ steps:
 <label>reading <input type="range" min="3" max="3.6" step="0.01" value="3.31" id="rd"><output for="rd"></output></label>
 <pre><code id="lcode"></code></pre><p class="say" role="status" id="lsay"></p></div>
 
-<h2>3. Will it retry?</h2><p>You decide what the bench does. <b>Try this:</b> make attempt 1 "No reply", then set <code>on</code> to LimitFailure.</p>
+<h2>3. When does it stop?</h2><p>You decide what the bench does on each attempt. <b>Try this:</b> set <code>max_retries</code> to 1 and watch a good board fail.</p>
 <div class="w" id="ret"><div class="set"><span>max_retries</span><div class="seg" id="mr" role="group" aria-label="max_retries"></div></div>
-<div class="set"><span>on</span><div class="seg" id="on" role="group" aria-label="on"></div></div>
 <pre><code id="rcode"></code></pre><ol class="att" id="att"></ol><p class="say big" role="status" id="rsay"></p></div>
 
 <h2>4. Which setting wins?</h2><p>The same setting can be written in three files, or left out. <b>Try this:</b> set the profile to 0, then to "not set".</p>
@@ -70,14 +69,14 @@ $('#lcode').textContent='verify("v_rail", '+r.toFixed(2)+', limit={"low": '+a.to
 const ok=r>=a&&r<=b,edge=r===a||r===b;$('#lsay').innerHTML='<span class="v '+(ok?'passed">passed':'failed">failed')+'</span> '+(ok?(edge?'A reading exactly on a limit passes.':'The reading is inside the limits.'):(r>b?'The reading is above high.':'The reading is below low.'))};
 [lo,hi,rd].forEach(x=>x.oninput=draw);draw()}
 const seg=(el,opts,get,set)=>{opts.forEach(([v,t])=>{const b=mk('button',{textContent:t,type:'button'});b.dataset.v=v;b.onclick=()=>set(v);el.append(b)});return()=>[...el.children].forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===String(get())))};
-{let mr=2,on='any';const plan=['l','l','p','p'],T={p:'Reads 3.31 V, inside the limits',l:'Reads 3.12 V, too low',t:'No reply from the meter'},O={p:'passed',l:'failed',t:'errored'},E={l:'LimitFailure',t:'TimeoutError'};
-const m1=seg($('#mr'),[0,1,2,3].map(n=>[n,n]),()=>mr,v=>{mr=+v;draw()}),m2=seg($('#on'),[['any','any error'],['LimitFailure','LimitFailure'],['TimeoutError','TimeoutError']],()=>on,v=>{on=v;draw()});
+{let mr=2;const plan=['l','l','p','p'],T={p:'Reads 3.31 V, inside the limits',l:'Reads 3.12 V, too low',t:'No reply from the meter'},O={p:'passed',l:'failed',t:'errored'};
+const m1=seg($('#mr'),[0,1,2,3].map(n=>[n,n]),()=>mr,v=>{mr=+v;draw()});
 const li=plan.map((k,i)=>{const e=mk('li');e.innerHTML='<b>Attempt '+(i+1)+'</b><select aria-label="What happens on attempt '+(i+1)+'">'+Object.keys(T).map(x=>'<option value="'+x+'"'+(x===k?' selected':'')+'>'+T[x]+'</option>').join('')+'</select><span class="v"></span><span class="why"></span>';e.querySelector('select').onchange=x=>{plan[i]=x.target.value;draw()};$('#att').append(e);return e});
-window.retryRule=(mr,on,plan)=>{const r=[];for(let i=0;i<=mr;i++){r.push(O[plan[i]]);if(plan[i]==='p'||on!=='any'&&on!==E[plan[i]])break}return r};
-const draw=()=>{m1();m2();$('#rcode').textContent='@pytest.mark.testerkit_retry(max_retries='+mr+(on==='any'?'':', on=["'+on+'"]')+')';const r=retryRule(mr,on,plan),n=r.length;
+window.retryRule=(mr,plan)=>{const r=[];for(let i=0;i<=mr;i++){r.push(O[plan[i]]);if(plan[i]==='p')break}return r};
+const draw=()=>{m1();$('#rcode').textContent='@pytest.mark.testerkit_retry(max_retries='+mr+')';const r=retryRule(mr,plan),n=r.length;
 li.forEach((e,i)=>{const s=e.querySelector('.v'),w=e.querySelector('.why'),ran=i<n;e.className=ran?'':'idle';e.hidden=i>mr;s.className='v '+(ran?r[i]:'');s.textContent=ran?r[i]:'not run';
-w.textContent=!ran?'':r[i]==='passed'?'Nothing to retry.':i<n-1?E[plan[i]]+(on==='any'?': any error is retried.':' matches on, so it retries.'):on!=='any'&&on!==E[plan[i]]?E[plan[i]]+' does not match on, so it stops here.':'No retries left.'});
-$('#rsay').innerHTML='The test <span class="v '+r[n-1]+'">'+r[n-1]+'</span> '+(n===1?'on the first attempt':'after '+(n-1)+(n===2?' retry':' retries'))+'. '+(n>1?'All '+n+' attempts are saved.':'')};draw()}
+w.textContent=!ran?'':r[i]==='passed'?'Passed, so it stops here.':i<n-1?(r[i]==='failed'?'Failed':'Errored')+', so it tries again.':'No tries left.'});
+$('#rsay').innerHTML='The test <span class="v '+r[n-1]+'">'+r[n-1]+'</span> '+(n===1?'on the first attempt':'after '+(n-1)+(n===2?' retry':' retries'))+'. '+(n>1?(n===2?'Both':'All '+n)+' attempts are saved.':'')};draw()}
 {const L=[['the test','tests/test_rail.py',v=>(v==='n'?'':'@pytest.mark.testerkit_retry(max_retries='+v+')\n')+'def test_rail(dmm, verify): ...'],['the sequence step','sequences/rail_check.yaml',v=>'steps:\n  - name: rail\n    test: tests/test_rail.py::test_rail'+(v==='n'?'':'\n    retry: {max_retries: '+v+'}')],['the profile','profiles/slow_bench.yaml',v=>'sequence: rail_check'+(v==='n'?'':'\nsteps:\n  rail:\n    retry: {max_retries: '+v+'}')]],val=['1','2','n'];
 window.layerRule=v=>{const w=v.findLastIndex(x=>x!=='n');return[w,w<0?0:+v[w]]};
 const cs=L.map((l,i)=>{const e=mk('section',{className:'file'});e.innerHTML='<div class="fh"><code>'+l[1]+'</code><span class="tag"></span></div><div class="set"><span>max_retries</span><div class="seg" role="group" aria-label="max_retries in '+l[0]+'"></div></div><pre><code></code></pre>';$('#files').append(e);const m=seg(e.querySelector('.seg'),[['n','not set'],...[0,1,2,3].map(n=>[n,n])],()=>val[i],v=>{val[i]=String(v);draw()});return[e,m]});

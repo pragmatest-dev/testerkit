@@ -13,7 +13,8 @@ Working document for the user-docs redesign: the design contract first, the prog
 2. Learn teaches one path on one simulated power board. It shows only what the step needs and links to the topic page.
 3. A topic page runs: what it is, smallest example, real output including a failure, common variations, rules that catch people out, reference link.
 4. Reference is for lookup. It holds full field lists, signatures and storage formats.
-5. "Takes from" names the source pages. A source can feed several pages; it is deleted when its last destination lands.
+5. User pages never teach SQL as the way to ask TesterKit questions. Everything goes through the API, and screens, CLI commands and MCP tools are wrappers over it. Show the wrapper first; show the API itself when no wrapper fits. (Owner, 2026-12-22: the cloud will never allow a direct SQL connection.) The Parquet format stays documented for users, because local files belong to the people who made them and they may want to transform them. (Owner, same day; replaces a "no exceptions" choice made minutes earlier.)
+6. "Takes from" names the source pages. A source can feed several pages; it is deleted when its last destination lands.
 
 ## Topic map
 
@@ -185,6 +186,10 @@ Each new section gets one landing page, so these are replaced: `tutorial/index`,
 - 2026-12-21: style guide proposed in docs-redesign-drafts/style-guide.md, covering clarity, tone, words, layout, widgets and proof. Not adopted yet.
 - 2026-12-22: full page mockup in docs-redesign-drafts/page-mockup.html, built from retries.md: topic sidebar, contents rail covering every section in view, a link on every heading, search, updated date, page feedback. Retry and layer widgets rebuilt around the owner's reaction ("not set" is not "off"); their rules match real runs in 972 and 125 combinations. Nothing adopted yet.
 - 2026-12-22: owner notes on the mockup: scroll tracking should be inspired by TofuPilot, not a copy, and that level of polish is wanted throughout; every page needs an intro and sections need reasons; each sidebar section must say what it is for. All three are in the mockup. LVKit is to get the same treatment, so the page design, widgets and style guide stay shared, with each product's own accent colour and topics. LVKit work has not started.
+- 2026-12-22: owner decision: `on` comes out of the Retries page and its widget; only the reference covers it.
+- 2026-12-22: owner decision: the Retries page is the model the other pages follow. Its links are in.
+- 2026-12-22: second page drafted, Find flaky tests (docs-redesign-drafts/find-flaky-tests.md, shown in page-mockup-flaky.html). First written with SQL on the data files, as the published page is; rewritten on the Query API after the owner objected. Its script was run on 9 runs with known causes, a swept test, a test that errors, and runs with no serial number. Waiting for owner reaction.
+- 2026-12-22: third page drafted, Compare two runs (compare-runs.md, page-mockup-compare.html). Starts with the results page, then two exports and a script; no SQL. Tested on a changed limit, a crash before measuring, a retried sweep and a plain failure. Waiting for owner reaction.
 
 ## Product issues found by the docs check
 
@@ -202,5 +207,13 @@ Not docs work. Parked here for separate product decisions; nothing is fixed or d
 10. `--site` together with `--uut-serials` runs, though the help says it is an error. Reported, not reproduced separately.
 11. The `--mock-instruments` help leaves out that a profile can also set mock mode. Reported, not reproduced separately.
 12. `testerkit show` merges tests with the same name from different files. Reported, not reproduced separately.
+13. `testerkit metrics pareto` prints "No data found." when failed runs exist but have no part number: it groups by part unless told otherwise. `--group-by step` on the same data lists the failures. Reproduced.
+14. No command or API method lists flaky tests, so the docs page needs a script of about 30 lines. Idea only: `testerkit metrics flaky` with a matching Query API method and MCP tool.
+15. The Query API classes read local data only. The cloud server's routes differ from the local HTTP API's (`/runs/{run_id}/detail` there, `/api/runs/{run_id}/steps` here), so a script written for one does not work on the other. Read from the routes in the testerkit-server checkout, not run.
+16. A run started without `--uut-serial` is saved as `UUT001`, with nothing on the run that says the serial was a default. Different boards then look like one unit in retest and flaky-test results. Reproduced.
+17. Nothing compares two runs: no screen, command, API method or MCP tool. The docs page needs two exports and a script.
+18. `testerkit show -f csv` leaves out sweep inputs, vector and attempt, so swept readings can't be told apart. `testerkit export -f csv` has them. Reproduced.
+19. `testerkit export` prints "Exported:" for every file already in the output folder, not just the new one. Reproduced.
+20. The run page's Overview counts errored and skipped steps as Passed (`total - failed`). Documented that way; seen in the code, not on screen.
 
 Until 1 to 3 are decided, the Limits page cannot be final.

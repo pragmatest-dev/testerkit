@@ -19,7 +19,7 @@ The reader is a test engineer with a unit on the bench and a deadline. They know
 
 1. **Talk to the reader as "you".** Use "we" only in Learn.
 2. **State facts flatly.** Drop "typically", "should be able to", "simple" and "powerful".
-3. **Give the reason when a rule looks odd.** "Keep the quotes: YAML reads a bare `on` as true."
+3. **Give the reason when a rule looks odd.** "`measure` never triggers a retry on its value, because it records a reading without judging it."
 4. **Don't sell, and don't compare** with other tools, except on the page for people moving from one.
 5. **Don't explain the reader's own job.** They know what a limit and a serial number are.
 
@@ -35,7 +35,7 @@ The reader is a test engineer with a unit on the bench and a deadline. They know
 
 ## Layout
 
-1. **Headings say what the reader wants to do:** "Choose what to retry", not "The on parameter".
+1. **Headings say what the reader wants to do:** "Set it outside the test", not "Sequence and profile configuration".
 2. **Use a table for settings and choices,** sentences for reasons.
 3. **Start each file's code block with its path as a comment.** Both viewers show it, and the website can turn it into a tab.
 4. **Use one example throughout a page,** with realistic names, values and units.
@@ -60,16 +60,17 @@ The reader is a test engineer with a unit on the bench and a deadline. They know
 
 1. Run every example as written, and paste its real output.
 2. Check every other claim against the code.
-3. Finish with a pass that only deletes.
+3. Get data through a screen, a command, an MCP tool or the API they wrap, never by teaching SQL. The Parquet format itself stays documented, for people who transform their own local files. If that takes a long script, list the missing command as a product issue.
+4. Finish with a pass that only deletes.
 
 ## Before and after
 
 From the current retry reference:
 
-> Regex patterns (`re.search`) matched against `"<ExceptionClassName>: <message>"`; a failure whose text matches any pattern is retried; chained exceptions (cause and context) are checked too, except the context of a `raise ... from None`
+> Each retry of an unswept test or a `testerkit_sweeps` / `parametrize` item is a new step row with an incremented `step_retry`.
 
 On the new page:
 
-> `on` is matched against the error's name and message.
+> Every attempt is saved.
 
 The full rule stays in Reference.
