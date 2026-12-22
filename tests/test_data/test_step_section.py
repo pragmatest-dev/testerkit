@@ -8,8 +8,10 @@ a file written before the column existed; both still read.
 
 from __future__ import annotations
 
+import csv
 import json
 import os
+import tempfile
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
@@ -320,7 +322,8 @@ def test_an_index_made_before_the_column_is_not_reused(tmp_path: Path) -> None:
     """The index file is named after the projection's fingerprint, and the new column changes
     it: an index built before is never opened (nor altered), so it cannot be misread as having
     the column; the new daemon builds its own from the Parquet files."""
-    before = "eb4cf9cd93010ccd10176f5545eac6c6bbbe8b3fcc5ab35c07c69fd0852974f5"  # the code before
+    # The fingerprint of the index built without the column.
+    before = "3af8cc46f56b17a7ac7a1f7492296a7cbcf820745dd62b9825f3bc6fa40605c7"
     current = _projection_fingerprint()
     assert current != before
     old_file = tmp_path / daemon._index_file_name(before)
@@ -491,10 +494,6 @@ def test_sites_of_one_session_each_list_their_own_sections(
 def test_the_csv_and_json_exports_carry_the_section() -> None:
     events: list[Any] = []
     _build_acc("exp", sink=events)
-    import csv
-    import json
-    import tempfile
-
     with tempfile.TemporaryDirectory() as d:
         out = Path(d)
         csv_sub, json_sub = CsvSubscriber(out / "c"), JsonSubscriber(out / "j")

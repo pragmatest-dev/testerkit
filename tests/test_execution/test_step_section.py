@@ -37,9 +37,9 @@ CALLEE = """
 setup:
   - {name: c_on, action: tests/test_rail.py::test_plain}
 steps:
-  - {name: c_rail, test: tests/test_rail.py::test_ok}
+  - {name: c_rail, test: tests/test_rail.py::test_ok, sweeps: [{vin: [3, 4]}]}
 cleanup:
-  - {name: c_off, action: tests/test_rail.py::test_plain}
+  - {name: c_off, test: tests/test_rail.py::test_ok, sweeps: [{vin: [3, 4]}]}
 """
 
 
@@ -138,7 +138,7 @@ cleanup:
         test_src=TESTS,
     )
     (pytester.path / "sequences" / "callee.yaml").write_text(CALLEE)
-    rows, _ = run_all(pytester, "--sequence", "buck", want=8)
+    rows, vectors = run_all(pytester, "--sequence", "buck", want=8)
     assert _sections(rows) == {
         "top_call": "steps",  # the call sits in `steps:`
         "top_call/c_on": "setup",  # and its steps keep their own lists in the callee
@@ -148,6 +148,14 @@ cleanup:
         "end_call/c_on": "setup",
         "end_call/c_rail": "steps",
         "end_call/c_off": "cleanup",
+    }
+    # A called sequence's swept steps: each vector carries the step's own section, also when
+    # the call sits in `cleanup:`.
+    assert {(v.step_path, v.step_section) for v in vectors if v.step_path in _sections(rows)} == {
+        ("top_call/c_rail", "steps"),
+        ("top_call/c_off", "cleanup"),
+        ("end_call/c_rail", "steps"),
+        ("end_call/c_off", "cleanup"),
     }
 
 
