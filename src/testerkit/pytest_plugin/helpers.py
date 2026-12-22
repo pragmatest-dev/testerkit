@@ -88,6 +88,8 @@ STEP_VECTOR: pytest.StashKey[dict[str, Any]] = pytest.StashKey()
 # The values a sequence step's ``params:`` give its test: constants of the step, which a
 # limit's ``when:`` bands read like a vector's conditions.
 STEP_PARAMS: pytest.StashKey[dict[str, Any]] = pytest.StashKey()
+# The values that replace a swept name in every vector of a step that walks `vectors`.
+STEP_PINNED: pytest.StashKey[dict[str, Any]] = pytest.StashKey()
 # The markers a sequence step's test inherits from its module and class (outermost first).
 # They sit after the function's own on the item.
 STEP_INHERITED_MARKS: pytest.StashKey[list[pytest.Mark]] = pytest.StashKey()

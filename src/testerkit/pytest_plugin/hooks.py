@@ -111,6 +111,7 @@ from testerkit.execution.profile_steps import (
     discovered_removals,
     discovered_replaced,
     discovered_skip,
+    profile_replaced,
     skip_choices,
     static_tests,
     unmatched_keys,
@@ -126,6 +127,7 @@ from testerkit.execution.profiles import (
     validate_phase_wiring,
 )
 from testerkit.execution.sequence import (
+    NameLevel,
     SkipChoice,
     called_sequence,
     check_auto_answer_names,
@@ -140,10 +142,12 @@ from testerkit.execution.sequence import (
     plan_step,
     replaced_values,
     required_steps,
+    resolve_names,
     resolve_step_params,
     sequence_loop,
     sequence_passes,
     stated_fields,
+    step_level,
     step_requires,
     sweep_definitions,
     swept_names,
@@ -200,6 +204,7 @@ from testerkit.pytest_plugin.helpers import (
     STEP_INHERITED_MARKS,
     STEP_OUTER,
     STEP_PARAMS,
+    STEP_PINNED,
     STEP_ROLE_ARGS_KEY,
     STEP_ROLES_KEY,
     STEP_VECTOR,
@@ -266,6 +271,7 @@ from testerkit.pytest_plugin.retry import retry_config_to_flaky_kwargs
 from testerkit.pytest_plugin.run_instruments import RunRoles, connect_before_step_one
 from testerkit.pytest_plugin.step_code import code_layers, entries_from_marks, marks_of
 from testerkit.pytest_plugin.sweeps import (
+    parametrize_argnames,
     parametrize_call_rows,
     parametrize_calls_for_entry,
     sweep_to_parametrize_args,
@@ -3632,10 +3638,7 @@ def _profile_for_metafunc(metafunc: pytest.Metafunc) -> tuple[TestEntry, bool]:
 
 def _argnames(mark: pytest.Mark) -> list[str]:
     """The argument names of one ``@pytest.mark.parametrize``."""
-    argnames = mark.args[0] if mark.args else mark.kwargs.get("argnames", ())
-    if isinstance(argnames, str):
-        return [name.strip() for name in argnames.split(",")]
-    return list(argnames)
+    return parametrize_argnames(mark.args[0] if mark.args else mark.kwargs.get("argnames", ()))
 
 
 def _parametrize_without(mark: pytest.Mark, names: set[str]) -> pytest.Mark | None:
@@ -3799,11 +3802,7 @@ def _call_layers(calls: list[tuple[Any, list[Any], dict[str, Any]]]) -> SweepLay
     """Sweep layers (``{name: [values]}``) of parametrize calls; values made JSON-safe."""
     layers: SweepLayers = []
     for argnames, argvalues, _extra in calls:
-        names = (
-            [n.strip() for n in argnames.split(",")]
-            if isinstance(argnames, str)
-            else list(argnames)
-        )
+        names = parametrize_argnames(argnames)
         try:
             rows = parametrize_call_rows(argnames, argvalues)
         except ValueError:
@@ -4033,15 +4032,17 @@ def _prompt_step_body(context: Any) -> None:
     """The signature every prompt step's body has: the ``context`` fixture records its answer."""
 
 
-def _bound_answers(planned: _PlannedItem) -> dict[str, Any]:
-    """A step's params, with each ``{output: name}`` bound to the answer it will take."""
+def _bound_answers(
+    planned: _PlannedItem, params: Mapping[str, Any] | None = None
+) -> dict[str, Any]:
+    """A step's params (or *params* of its), each ``{output: name}`` bound to its answer."""
     prefix = planned.key.rpartition("/")[0]
     prefix = f"{prefix}/" if prefix else ""
     return {
         name: AnswerRef(prefix + value["output"], planned.instance)
         if is_output_ref(value)
         else value
-        for name, value in planned.params.items()
+        for name, value in (planned.params if params is None else params).items()
     }
 
 
@@ -4313,15 +4314,21 @@ def _params_not_swept(
     func: Callable[..., Any],
     params: dict[str, Any],
 ) -> dict[str, Any]:
-    """The test's own ``testerkit_params`` that no sweep takes: one of the code (at one level
-    the sweep wins) or of the profile (a stronger place), Y218 (193)."""
+    """The test's own ``testerkit_params`` that no sweep takes (:func:`resolve_names`)."""
     marks = [*(m for node in collector.listchain() for m in node.own_markers), *marks_of(func)]
-    swept = {n for m in marks if m.name == "parametrize" for n in _argnames(m)}
-    swept |= swept_names(entries_from_marks(m for m in marks if m.name == "testerkit_sweeps"))
+    parametrize = [
+        SweepEntry(root={n: [] for n in _argnames(m)}) for m in marks if m.name == "parametrize"
+    ]
+    sweeps = entries_from_marks(m for m in marks if m.name == "testerkit_sweeps")
     cls_name = collector.obj.__name__ if isinstance(collector, pytest.Class) else None
     node_id = f"{collector.nodeid}::{name}"
-    swept |= swept_names(discovered_entry(get_active_profile(), cls_name, name, node_id).sweeps)
-    return {key: value for key, value in params.items() if key not in swept}
+    entry = discovered_entry(get_active_profile(), cls_name, name, node_id)
+    code = NameLevel(params, sweeps or None)
+    profile = NameLevel({}, entry.sweeps or None)
+    # A value the code's own sweep takes stays gone when a profile clears that sweep: whether
+    # it should come back is not ruled, and such a test is an error either way.
+    lost = resolve_names([code], parametrize).lost | resolve_names([code, profile]).lost
+    return {key: value for key, value in params.items() if key not in lost}
 
 
 def _hoist_testerkit_marks(node: pytest.Collector) -> None:
@@ -4531,6 +4538,8 @@ class SequenceFile(pytest.File):
     # The names of the nodes from the session down to this file, joined: what pytest shows
     # before the name of a step that has no test file.
     headline_prefix: str = ""
+    # By step path, the names the profile's values take out of a step's sweeps.
+    replaced_by_profile: dict[str, set[str]]
 
     def collect(self) -> Iterator[pytest.Item | pytest.Collector]:
         config = self.config
@@ -4538,6 +4547,7 @@ class SequenceFile(pytest.File):
         if any(home.nodeid in failed for home in config.stash.get(_STEP_HOMES, {}).values()):
             return  # pytest reported the test file that did not import; no step can be made
         plan: list[_PlannedItem] = []
+        self.replaced_by_profile = {}
         try:
             sequence = load_strict(load_sequence, self.path)
             profile = get_active_profile()
@@ -4546,6 +4556,7 @@ class SequenceFile(pytest.File):
             if profile is not None:
                 check_profile_steps(profile_name, profile, sequence, self.path, load_called)
                 sequence = apply_profile_interface(profile_name, profile, sequence)
+                self.replaced_by_profile = profile_replaced(sequence, profile)
                 sequence = apply_profile_steps(sequence, profile, name=profile_name)
             profile_roles = [dict(profile.roles)] if profile is not None and profile.roles else []
             # What the sequence and the profile say about each step's skip (Y218 (60)).
@@ -4788,6 +4799,7 @@ class SequenceFile(pytest.File):
 
         def finish(node: _StepNode, item: SequenceStepItem) -> _StepNode:
             item.stash[STEP_PARAMS] = _bound_answers(planned)
+            item.stash[STEP_PINNED] = _bound_answers(planned, planned.pinned)
             item.stash[STEP_ROLES_KEY] = planned.roles
             item.stash[STEP_ROLE_ARGS_KEY] = [target for _, target in repointed]
             _enforce_no_inline_stacking(item)
@@ -4859,6 +4871,9 @@ class SequenceFile(pytest.File):
         """
         callee, callee_path = load_called(call, file)
         if profile is not None:
+            self.replaced_by_profile.update(
+                profile_replaced(callee, profile, f"{where}{call.name}/")
+            )
             callee = apply_profile_steps(
                 callee,
                 profile,
@@ -4913,7 +4928,7 @@ class SequenceFile(pytest.File):
             params={
                 name: effective.params[name]
                 for name in call.params
-                if name not in swept_names(call.sweeps)
+                if name not in resolve_names([step_level(call)]).lost
             },
         )
         group.reserve = _reserved_roles(callee, role_maps, self.path)
@@ -4963,7 +4978,14 @@ class SequenceFile(pytest.File):
                         )
                     else:
                         planned = self._plan(
-                            row_sequence, child, func, module_file, home, pass_row, role_maps
+                            row_sequence,
+                            child,
+                            func,
+                            module_file,
+                            home,
+                            pass_row,
+                            role_maps,
+                            f"{path}/{child.name}",
                         )
                     _place(
                         planned,
@@ -5064,6 +5086,7 @@ class SequenceFile(pytest.File):
         home: pytest.Collector,
         pass_row: dict[str, Any],
         role_maps: list[dict[str, str]] | None = None,
+        path: str | None = None,
     ) -> _PlannedItem:
         """One step in one pass: its params, effective config and the rows of its sweeps.
 
@@ -5079,17 +5102,16 @@ class SequenceFile(pytest.File):
                 problem=exc.problem,
                 fix=exc.fix,
             ) from exc
-        effective, rows = plan_step(sequence, step, code, pass_row, self.path, role_maps or [])
+        replaced = self.replaced_by_profile.get(path or step.name, set())
+        effective, rows = plan_step(
+            sequence, step, code, pass_row, self.path, role_maps or [], replaced
+        )
         params = resolve_step_params(
             step, sequence, func, effective.params, self.path, pass_row, effective.replaced
         )
         roles = effective.roles
         check_roles(sequence, step, roles, get_registered_instrument_roles(), self.path)
         walks_vectors = "vectors" in arguments
-        if walks_vectors and effective.replaced:
-            # The value that replaced a sweep is in every vector, as the sweep's was.
-            pinned = replaced_values(effective, sequence, pass_row)
-            rows = [{**row, **pinned} for row in rows]
         if not walks_vectors:
             for row in rows:
                 for name in row:
@@ -5117,6 +5139,7 @@ class SequenceFile(pytest.File):
             pass_row=pass_row,
             walks_vectors=walks_vectors,
             roles=roles,
+            pinned=replaced_values(effective, sequence, pass_row) if walks_vectors else {},
         )
 
 
@@ -5150,6 +5173,8 @@ class _PlannedItem:
     on_fail: str = "continue"
     groups: list[_GroupRef] = dataclass_field(default_factory=list)
     instance: tuple[int, ...] = ()
+    # The values that took a name out of a sweep of a test that walks ``vectors``.
+    pinned: dict[str, Any] = dataclass_field(default_factory=dict)
     outer: dict[str, Any] = dataclass_field(default_factory=dict)
     # A prompt step's stand-in answer as configured (``NO_STAND_IN`` when it states none), and
     # the sequence's params and loop values it may take as ``{param: name}``.

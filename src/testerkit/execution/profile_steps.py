@@ -31,17 +31,15 @@ from testerkit.execution.sequence import (
     SkipChoice,
     check_calls,
     check_interface_value,
-    fixed_names,
     load_called,
-    params_beside,
+    resolve_names,
+    step_level,
     step_requires,
-    swept_names,
     type_word,
     unmet_requirement,
-    without_names,
 )
 from testerkit.models.project import ProfileConfig, ProfileStep
-from testerkit.models.sequence import CallStep, PromptStep, SequenceConfig, SequenceStep, Step
+from testerkit.models.sequence import CallStep, PromptStep, SequenceConfig, Step
 from testerkit.models.test_config import MeasurementLimitConfig, TestEntry
 from testerkit.store import find_sequence_file, load_sequence, load_strict, scan_sequences
 
@@ -58,6 +56,7 @@ __all__ = [
     "discovered_replaced",
     "discovered_skip",
     "override_step",
+    "profile_replaced",
     "skip_choices",
     "skip_effects",
     "static_tests",
@@ -350,20 +349,15 @@ def override_step(step: Step, entry: ProfileStep, profile: str = "", key: str = 
         update[field] = value
     if not update:
         return step
-    replaced: set[str] = set()
     if entry.model_fields_set & {"params", "sweeps"}:
-        entry_params = params_beside(entry.params, entry.sweeps)
-        own_params = params_beside(getattr(step, "params", {}), getattr(step, "sweeps", []))
-        params = {**params_beside(own_params, entry.sweeps), **entry_params}
-        if params or "params" in update:
-            update["params"] = params
-        if "sweeps" not in entry.model_fields_set:
-            fixed = fixed_names(entry_params)
-            replaced = fixed & swept_names(getattr(step, "sweeps", []))
-            if replaced:
-                update["sweeps"] = without_names(step.sweeps, replaced)
+        names = resolve_names([step_level(step), step_level(entry)])
+        if "params" in step.model_fields_set | entry.model_fields_set:
+            params = {**getattr(step, "params", {}), **entry.params}
+            update["params"] = {n: v for n, v in params.items() if n not in names.lost}
+        if "sweeps" in entry.model_fields_set or names.replaced:
+            update["sweeps"] = names.sweeps
     try:
-        made = type(step).model_validate({**step.model_dump(exclude_unset=True), **update})
+        return type(step).model_validate({**step.model_dump(exclude_unset=True), **update})
     except ValidationError as exc:
         first = exc.errors()[0]
         where = ".".join(str(part) for part in first["loc"])
@@ -374,9 +368,6 @@ def override_step(step: Step, entry: ProfileStep, profile: str = "", key: str = 
             "fix the entry so the step it makes could have been written in the sequence file",
             field=f"steps.{key or step.name}.{where}" if where else None,
         ) from exc
-    if replaced and isinstance(made, SequenceStep):
-        made._replaced = replaced
-    return made
 
 
 def apply_profile_steps(
@@ -391,6 +382,20 @@ def apply_profile_steps(
         entry = profile.steps.get(key)
         steps.append(override_step(step, entry, name, key) if entry is not None else step)
     return sequence.model_copy(update={"steps": steps})
+
+
+def profile_replaced(
+    sequence: SequenceConfig, profile: ProfileConfig, prefix: str = ""
+) -> dict[str, set[str]]:
+    """By step path, the names a profile's fixed value takes out of the sweeps of *sequence*'s
+    steps. *sequence* is as written, before :func:`apply_profile_steps`."""
+    replaced: dict[str, set[str]] = {}
+    for step in sequence.steps:
+        key = f"{prefix}{step.name}"
+        entry = profile.steps.get(key)
+        if entry is not None:
+            replaced[key] = resolve_names([step_level(step), step_level(entry)]).replaced
+    return replaced
 
 
 def apply_profile_interface(

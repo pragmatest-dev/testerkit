@@ -70,11 +70,29 @@ def test_at_one_level_the_sweep_wins() -> None:
     assert _rows({}, CodeLayers(params={"vin": 9}, parametrize=_sweep(vin=[1, 2]))) == swept
 
 
+def test_a_value_the_codes_own_sweep_beat_returns_when_that_sweep_is_replaced() -> None:
+    code = CodeLayers(params={"vin": 9}, sweeps=_sweep(vin=[1, 2]))
+    assert _rows({"sweeps": []}, code) == [{"vin": 9}]
+    assert _rows({}, code, {"sweeps": []}) == [{"vin": 9}]
+
+
 def test_a_sequence_run_keeps_the_other_names_sweeping(pytester: pytest.Pytester) -> None:
     write_project(
         pytester,
         """
 steps:
+  - name: lux
+    prompt: {message: Read, prompt_type: number}
+    auto_answer: 7
+  - name: walks_answer
+    test: tests/test_rail.py::test_walks_answer
+    params: {load: {output: lux}}
+  - name: walks_profile
+    test: tests/test_rail.py::test_walks
+    sweeps: [{vin: [5, 9], load: [1, 5]}]
+  - name: returns
+    test: tests/test_rail.py::test_returns
+    sweeps: []
   - name: walks
     test: tests/test_rail.py::test_walks
     params: {load: 2}
@@ -93,10 +111,25 @@ steps:
             @pytest.mark.parametrize("vin,load", [(5, 1), (9, 5)])
             def test_cases(vin, load):
                 assert load == 2
+
+            @pytest.mark.testerkit_sweeps([{"vin": [5, 9], "load": [1, 5]}])
+            def test_walks_answer(vectors):
+                assert [(v["vin"], v["load"]) for v in vectors] == [(5, 7), (9, 7)]
+
+            @pytest.mark.testerkit_params(vin=9)
+            @pytest.mark.testerkit_sweeps([{"vin": [1, 2]}])
+            def test_returns(vin):
+                assert vin == 9
             """
         ),
     )
-    run_pytest(pytester, "--sequence", "buck").assert_outcomes(passed=3)
+    (pytester.path / "testerkit.yaml").write_text("name: demo\n")
+    (pytester.path / "profiles").mkdir()
+    (pytester.path / "profiles" / "p.yaml").write_text(
+        "sequence: buck\nsteps:\n  walks_profile: {params: {load: 2}}\n"
+    )
+    result = run_pytest(pytester, "--test-profile=p", "--auto-confirm")
+    result.assert_outcomes(passed=7)
 
 
 PLAIN = """
@@ -141,6 +174,33 @@ PLAIN = """
     def test_profile_beats_params(vin):
         assert vin == 7
 
+    @pytest.mark.testerkit_params(vin=9)
+    @pytest.mark.testerkit_sweeps([{"vin": [1, 2]}])
+    def test_code_sweep_beats_params(vin):
+        assert vin in (1, 2)
+
+    @pytest.mark.testerkit_params(vin=9)
+    @pytest.mark.testerkit_sweeps([{"vin": [1, 2]}])
+    def test_params_under_a_cleared_sweep(vin):
+        pass
+
+    ATTEMPTS = []
+
+    @pytest.mark.testerkit_retry(max_retries=2)
+    def test_retry_cleared():
+        ATTEMPTS.append(1)
+        assert len(ATTEMPTS) > 1
+
+    @pytest.mark.testerkit_characteristics(["ghost"])
+    def test_characteristics_cleared():
+        from testerkit.execution._state import get_active_test_characteristics
+
+        assert not get_active_test_characteristics()
+
+    @pytest.mark.testerkit_connections(["ghost"])
+    def test_connections_cleared():
+        pass
+
     @pytest.mark.testerkit_sweeps([{"vin": [1, 2, 3]}])
     class TestClass:
         @CODE_MOCK
@@ -168,6 +228,14 @@ steps:
     sweeps: [{vin: [7]}]
   test_cleared:
     sweeps: []
+  test_params_under_a_cleared_sweep:
+    sweeps: []
+  test_retry_cleared:
+    retry: null
+  test_characteristics_cleared:
+    characteristics: []
+  test_connections_cleared:
+    connections: []
   test_profile_beats_params:
     sweeps: [{vin: [7]}]
   TestClass/test_class_sweep_replaced:
@@ -188,8 +256,10 @@ def test_a_plain_runs_profile_replaces_the_codes_sweeps_and_mocks(
     (pytester.path / "profiles").mkdir()
     (pytester.path / "profiles" / "p.yaml").write_text(PLAIN_PROFILE)
     result = run_pytest(pytester, "--test-profile=p")
-    # replaced 2, parametrized 2, paired 2, cleared 1, params 2 + 1, class 3 methods x 3 + 1
-    result.assert_outcomes(passed=20)
+    # replaced 2, parametrized 2, paired 2, cleared 1, params 2 + 1 + 2, class 3 methods x 3 + 1,
+    # characteristics and connections 2. Retry cleared: the first failure stands. A value the
+    # code's own sweep took does not come back in a plain run: still an error, as before.
+    result.assert_outcomes(passed=24, failed=1, errors=1)
 
 
 def test_an_empty_list_in_a_profile_replaces_the_codes_field() -> None:

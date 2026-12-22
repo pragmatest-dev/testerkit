@@ -74,12 +74,14 @@ from testerkit.pytest_plugin.helpers import (
     SESSION_ID_KEY,
     SESSION_SCOPE_KEY,
     STEP_PARAMS,
+    STEP_PINNED,
     UNIT_DRIVER_KEY,
     UNIT_IDENTITY_KEY,
     UnitIdentity,
     current_test_phase,
     item_vector_params,
     markers_by_precedence,
+    resolve_answers,
     select_part,
     state_node,
 )
@@ -1166,6 +1168,10 @@ def vectors(request: pytest.FixtureRequest) -> Iterator[_VectorIterator]:
     parent = state_node(request.node)
     matrix_map = parent.stash.get(VECTORS_MATRIX_KEY, {}) if parent is not None else {}
     matrix = matrix_map.get(request.node.originalname, [])
+    # A step's value that replaced a swept name; a prompt's answer is known only now.
+    pinned = resolve_answers(request.node.stash.get(STEP_PINNED, {}))
+    if pinned:
+        matrix = [Vector({**v, **pinned}) for v in matrix]
     # Depend on the per-test context (pushes the base) but hand the iterator
     # the PLAIN base — its per-iteration children parent off the base, never the
     # scope-aware view the test holds (which would make the parent chain recurse).

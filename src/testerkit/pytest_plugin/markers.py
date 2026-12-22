@@ -72,7 +72,7 @@ def apply_entry_markers(item: pytest.Item, entry: TestEntry) -> None:
         item.add_marker(
             pytest.mark.testerkit_characteristics(list(entry.characteristics)), append=False
         )
-    if entry.connections is not None:
+    if entry.connections:
         # ``entry.connections`` is the discriminated one-of: list[str]
         # binds by fixture-connection name (passed positionally to the
         # marker, matching ``testerkit_characteristics([...])`` shape);
