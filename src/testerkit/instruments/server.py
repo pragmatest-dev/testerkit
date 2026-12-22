@@ -28,7 +28,7 @@ from multiprocessing.reduction import ForkingPickler
 from typing import Any, Literal
 from uuid import UUID
 
-from filelock._api import BaseFileLock
+from filelock import BaseFileLock
 from pydantic import BaseModel, Field
 
 from testerkit.config_errors import ConfigError

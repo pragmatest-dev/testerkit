@@ -44,7 +44,9 @@ def test_a_record_lasts_until_the_run_ends(_home: Path) -> None:
     assert running is not None
     assert len(_files(_home, "*.json")) == 1
     running.end()
-    assert _files(_home, "*.json") == [] and _files(_home, "*.lock") == []
+    assert _files(_home, "*.json") == []
+    # The run's own lock file is gone. The gate's stays with filelock 4, which keeps lock files.
+    assert [p for p in _files(_home, "*.lock") if p.name != "gate.lock"] == []
 
 
 def test_runs_with_one_order_run_side_by_side() -> None:
