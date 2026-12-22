@@ -86,6 +86,6 @@ non-SCPI driver.
 ## Open questions
 
 1. Answered: `--simulate-uut` (A10).
-2. Where the part model and the choice of simulated instruments are named.
+2. Part model: `simulation:` in the part file (A11). Still open: how each role's simulated instrument is chosen.
 3. How a fault is set, and what keeps it between runs.
 4. How the record says "simulated" (today: `mocked` true or false per instrument).
