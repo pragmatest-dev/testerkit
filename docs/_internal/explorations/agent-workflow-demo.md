@@ -43,6 +43,24 @@ Checked against TofuPilot's open-source framework and templates on 2026-12-21:
 - pytest underneath: extensible, and agents already know it.
 - To recheck before claiming: live data during the run (TofuPilot's CLI now streams events).
 
+## Widget test results (2026-12-21)
+
+One throwaway widget (`ui://`, MCP Apps), served over stdio from WSL and installed in Claude Desktop on
+Windows as an `.mcpb` that launches `wsl.exe`:
+
+| Where the same chat was opened | Tool call | Widget |
+|---|---|---|
+| Claude Desktop, Windows | works | drawn; its button reaches the WSL server |
+| Phone app | works | text only |
+| claude.ai website | works | text only |
+
+- Source: owner's report for all three; the server log confirms the tool calls, the widget fetch and the
+  button calls.
+- The log shows repeated button round trips under about 0.25 s each, so a widget can poll a run in progress.
+- Claude Desktop started **two copies** of the server at once. TesterKit's MCP server has to allow that.
+- Every widget tool must also return a useful text result, for phone and web.
+- Not tested: whether a remotely hosted server's widget draws on the phone or website.
+
 ## Open questions
 
 - OPEN: the first build step (a scripted end-to-end dry run from an empty folder was proposed, to
