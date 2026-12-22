@@ -185,7 +185,8 @@ def open_session(
             (the pytest setup path); otherwise always create a fresh one (connect).
             Ownership — and thus who closes it — follows from whether we created it.
         emit_lifecycle: Emit ``SessionStarted``/``SessionEnded``. False for a
-            multi-site worker that attaches to the orchestrator's injected session.
+            multi-site worker that attaches to the orchestrator's injected session,
+            or an xdist worker of a launched run (its controller owns the session).
 
     Returns:
         A :class:`SessionScope` handle. Caller brackets the end with

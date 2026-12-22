@@ -411,7 +411,11 @@ def _apply_batch(cur: duckdb.DuckDBPyConnection, table: pa.Table) -> int:
         try:
             _maintain_derived_state(cur, table)
             break
-        except duckdb.TransactionException:
+        except (duckdb.TransactionException, duckdb.ConstraintException):
+            # Two writers end one session at once: each folds the same
+            # ``sealed_sessions`` key, and ``ON CONFLICT DO NOTHING`` does not cover a key the
+            # other cursor has not committed yet. The retry sees it committed. Without the
+            # retry the batch's fan-out is lost and the run never materializes.
             if i == 24:
                 raise
             time.sleep(0.002 * (i + 1))

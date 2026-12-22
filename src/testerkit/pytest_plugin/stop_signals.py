@@ -180,6 +180,9 @@ class StopSignals:
         self._raised = False  # the running test was interrupted (once per test)
         self._taken = False  # pytest has the stop (KeyboardInterrupt reached its hook)
         self._skipping = False
+        self.quit_pressed = False  # set by the handler, so the main thread sees it at once
+        # Ends the processes whose session this one ends (xdist workers), within a bound.
+        self.end_children: Callable[[], None] | None = None
         self._closed = False  # the run is recorded and closed; only the process is left to end
         self._released = False
         self._status_file = os.environ.get(STATUS_FILE_ENV) if worker else None
@@ -368,6 +371,7 @@ class StopSignals:
         """The SIGQUIT handler: wake the acting thread (start it again if it has died)."""
         if self._released or os.getpid() != self._pid:
             return
+        self.quit_pressed = True
         if not self._alive():
             self._start_actor()
         self._post(SIGQUIT or 0, "quit")
@@ -507,12 +511,20 @@ class StopSignals:
             flush.join(0.3)  # a reader that does not read must not hold the end
             os._exit(int(self._session.exitstatus))
         self._skipping = True
+        # The children end first: their last events must be written before the session is
+        # ended. ``ending`` is taken before, so the main thread cannot end it meanwhile.
+        held = self.end_children is not None and self.ending.acquire(blocking=False)
+        if held:
+            try:
+                self.end_children()  # type: ignore[misc]
+            except BaseException:  # noqa: BLE001, S110 - the run still ends
+                pass
         timer = threading.Timer(self._grace, os._exit, args=(2,))
         timer.daemon = True
         timer.start()
         self._disconnect_all()
         # The main thread may be closing the session itself; it then ends the run its own way.
-        if not self.ending.acquire(blocking=False):
+        if not held and not self.ending.acquire(blocking=False):
             return
         try:
             self._end_run()

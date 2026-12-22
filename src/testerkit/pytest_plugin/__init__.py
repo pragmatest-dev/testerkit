@@ -114,6 +114,7 @@ from testerkit.pytest_plugin.hooks import (
     pytest_collection_finish,
     pytest_collection_modifyitems,
     pytest_configure,
+    pytest_configure_node,
     pytest_generate_tests,
     pytest_keyboard_interrupt,
     pytest_load_initial_conftests,
@@ -130,6 +131,7 @@ from testerkit.pytest_plugin.hooks import (
     pytest_runtestloop,
     pytest_sessionfinish,
     pytest_sessionstart,
+    pytest_testnodedown,
     pytest_unconfigure,
 )
 
@@ -154,6 +156,7 @@ __all__ = [
     "pytest_collection_finish",
     "pytest_collection_modifyitems",
     "pytest_configure",
+    "pytest_configure_node",
     "pytest_generate_tests",
     "pytest_keyboard_interrupt",
     "pytest_load_initial_conftests",
@@ -170,6 +173,7 @@ __all__ = [
     "pytest_runtestloop",
     "pytest_sessionfinish",
     "pytest_sessionstart",
+    "pytest_testnodedown",
     "pytest_unconfigure",
 ]
 

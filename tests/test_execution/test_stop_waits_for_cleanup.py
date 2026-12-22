@@ -36,6 +36,7 @@ from testerkit.execution import site_runner
 from testerkit.execution.site_runner import SiteRunner
 from testerkit.execution.sites import ResolvedSite
 from testerkit.models.data_options import resolve_orphan_timeout
+from testerkit.pytest_plugin.helpers import is_xdist_worker_of_launched_session
 from tests.test_execution.test_reserve_before_setup import _DRIVERS, Project
 
 HOLD = """
@@ -1909,3 +1910,80 @@ class TestXdistWorkersEndedAfterTenSeconds:
             query.close()
         assert len(runs) == 2, f"a worker's run was lost: {len(runs)} of 2 recorded\n{run.text}"
         assert [str(r.outcome) for r in runs] == ["terminated"] * 2, run.text
+        # The workers attach to the launched session: the controller starts and ends it, once.
+        store = EventStore()
+        try:
+            kinds = [e["event_type"] for e in store.events(session_id=UUID(run.session_id))]
+        finally:
+            store.close()
+        assert kinds.count("session.started") == 1, kinds
+        assert kinds.count("session.ended") == 1, kinds
+
+
+def test_an_xdist_worker_of_a_launched_session_only_attaches(monkeypatch) -> None:
+    """A launched run (inherited session id) under ``-n``: the controller starts and ends the
+    session, each worker attaches to it. Plain ``pytest -n`` keeps a session per process."""
+    worker, controller = SimpleNamespace(workerinput={"workerid": "gw0"}), SimpleNamespace()
+    launched = "5d1b8c3e-0000-4000-8000-000000000000"
+    for config, session_id, attaches in (
+        (worker, launched, True),
+        (controller, launched, False),
+        (worker, "", False),
+    ):
+        monkeypatch.setenv("_TESTERKIT_SESSION_ID", session_id)
+        # A worker is told by its config, never by the variable a child process inherits.
+        monkeypatch.setenv("PYTEST_XDIST_WORKER", "gw0")
+        assert is_xdist_worker_of_launched_session(config) is attaches  # type: ignore[arg-type]
+
+
+_XDIST_QUIT = """
+import os
+import signal
+import time
+from pathlib import Path
+
+import pytest
+
+
+def test_slow_to_disconnect(dmm_left):
+    Path("up_a.txt").write_text(str(os.getpid()))
+    time.sleep(60)
+
+
+def test_deaf_to_the_quit():
+    signal.signal(signal.SIGQUIT, signal.SIG_IGN)
+    Path("up_b.txt").write_text(str(os.getpid()))
+    time.sleep(60)
+
+
+def test_never_starts():
+    Path("after.txt").write_text("x")
+"""
+
+
+class TestCtrlBackslashOnALaunchedXdistRun:
+    def test_the_controller_ends_the_session_after_its_workers(self, per_site: Project) -> None:
+        """Only the controller is signalled: it asks each worker to end, kills the one that
+        does not after the grace period, starts no other, and then ends the session."""
+        per_site.write("fakedrv.py", _DRIVERS + _SLOW_COUNTED_DISCONNECT)
+        per_site.write("fixture.yaml", _SINGLE_FIXTURE)
+        run = _launch(per_site, _XDIST_QUIT, "-n", "2", single=True)
+        run.sites = 2
+        run.wait_for("up_a.txt", "up_b.txt")
+        run.stop(signal.SIGQUIT)
+        assert run.finish(timeout=30) == 2, run.text
+        assert not (per_site.path / "after.txt").exists(), run.text
+        deaf = int((per_site.path / "up_b.txt").read_text())
+        deadline = time.monotonic() + 5
+        while Path(f"/proc/{deaf}").exists() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert not Path(f"/proc/{deaf}").exists(), run.text
+        store = EventStore()
+        try:
+            events = store.events(session_id=UUID(run.session_id))
+        finally:
+            store.close()
+        ended = [e for e in events if e["event_type"] in ("run.ended", "session.ended")]
+        # The fence refuses a RunEnded that arrives after the session's end.
+        assert [e["event_type"] for e in ended] == ["run.ended", "session.ended"], run.text
+        assert ended[0]["outcome"] == "aborted", ended

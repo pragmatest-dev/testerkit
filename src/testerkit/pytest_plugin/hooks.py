@@ -189,7 +189,7 @@ from testerkit.prompts.core import (
     set_agent_answers_allowed,
     set_terminal_scope,
 )
-from testerkit.pytest_plugin import nesting, run_records
+from testerkit.pytest_plugin import nesting, run_records, xdist_workers
 from testerkit.pytest_plugin.helpers import (
     FIXTURE_DRIVER_KEY,
     PROJECT_FILE_KEY,
@@ -862,6 +862,9 @@ _RUN_SCOPE_KEY: pytest.StashKey = pytest.StashKey()
 # in-process pytester session must release its own acquire, not the
 # outer session's).
 _RUNS_DIR_KEY: pytest.StashKey = pytest.StashKey()
+# Set in a launched run's own process (never an xdist worker): the pytest session, for the
+# xdist hooks, which are handed only the config.
+_CONTROLLER_KEY: pytest.StashKey[pytest.Session] = pytest.StashKey()
 
 
 def _open_session_for_pytest(session) -> None:
@@ -881,6 +884,7 @@ def _open_session_for_pytest(session) -> None:
     from testerkit.execution.session_scope import build_session_started, open_session
     from testerkit.pytest_plugin.helpers import (
         is_multi_site_worker,
+        is_xdist_worker_of_launched_session,
         resolve_station_id,
         stream_site,
     )
@@ -911,7 +915,9 @@ def _open_session_for_pytest(session) -> None:
         session_id=session_id,
         data_dir=data_dir,
         reuse_existing=True,
-        emit_lifecycle=not is_multi_site_worker(),
+        # A site, or an xdist worker of a launched run, attaches to the session its
+        # orchestrator or controller opened and ends; it neither starts nor ends it.
+        emit_lifecycle=not (is_multi_site_worker() or is_xdist_worker_of_launched_session(config)),
     )
     channel_store = ChannelStore(
         data_dir,
@@ -947,6 +953,7 @@ def _open_session_for_pytest(session) -> None:
 def pytest_sessionstart(session):
     """Open the producer session + wire prompt routing + validate UUT serial."""
     _install_termination_handler(session)
+    xdist_workers.write_down_worker(session.config)  # after the handlers: it may be signalled
     clear_answers()
 
     config = session.config
@@ -962,6 +969,8 @@ def pytest_sessionstart(session):
     if not config.getoption("--collect-only", default=False):
         try:
             _open_session_for_pytest(session)
+            if os.environ.get("_TESTERKIT_SESSION_ID") and not hasattr(config, "workerinput"):
+                config.stash[_CONTROLLER_KEY] = session  # its xdist workers, if any, attach
         except BaseException:
             # pytest never calls sessionfinish when sessionstart raises.
             _disconnect_unit(config)
@@ -971,6 +980,29 @@ def pytest_sessionstart(session):
     except BaseException:
         _close_session_after_failed_start(session)
         raise
+
+
+@pytest.hookimpl(optionalhook=True)
+def pytest_configure_node(node) -> None:
+    """The xdist controller of a launched run, before each worker starts: it ends the launched
+    session, so on Ctrl-\\ it ends its workers first (``xdist_workers``)."""
+    session = node.config.stash.get(_CONTROLLER_KEY, None)
+    if session is None or not xdist_workers.hand_directory(node.config, node.workerinput):
+        return
+    signals = session.stash.get(STOP_SIGNALS_KEY, None)
+    if signals is not None:
+        grace = node.config.stash[PROJECT_KEY].multi_site.child_grace_seconds
+        signals.end_children = functools.partial(xdist_workers.end_workers, node.config, grace)
+
+
+@pytest.hookimpl(optionalhook=True)
+def pytest_testnodedown(node, error) -> None:  # noqa: ARG001
+    """During Ctrl-\\ a worker that has ended is not replaced: the controller's main thread
+    waits here while the run ends, which ends the process."""
+    session = node.config.stash.get(_CONTROLLER_KEY, None)
+    signals = session.stash.get(STOP_SIGNALS_KEY, None) if session is not None else None
+    if signals is not None and signals.quit_pressed:
+        threading.Event().wait()
 
 
 def _close_session_after_failed_start(session) -> None:
@@ -2170,6 +2202,12 @@ def _end_session(session: pytest.Session) -> None:
         if cs is not None:
             cs.close()
         scope.emit_ended()
+        if not scope.emit_lifecycle:
+            # An attached process (a site, an xdist worker) does not end the session. Its last
+            # events (RunEnded) are acknowledged by the events daemon here, before this
+            # process reports back and exits; the session's owner ends and seals the session
+            # only after that (an xdist controller once every worker has exited).
+            scope.event_store.flush()
         scope.close_stores()
 
     # Release our runs-daemon ref acquired in _open_session_for_pytest. Never
