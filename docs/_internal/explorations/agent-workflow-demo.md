@@ -11,6 +11,10 @@ Show what TesterKit does better than other hardware test tools, and how it is bu
 AI agents, in one demo that starts from nothing: a part with no tests written and no config
 created. The agent builds, runs, prompts, analyzes and helps debug.
 
+Audience (owner, 2026-12-21): "show Test Engineers what might be possible if only they could escape the
+closed ecosystems like NI", with interactive widgets as "an example of generative UI as applied to
+hardware test".
+
 ## Decisions
 
 | # | Date | Decision |
@@ -38,10 +42,15 @@ Checked against TofuPilot's open-source framework and templates on 2026-12-21:
   point (TofuPilot: sweeps are loops in phase code, a second condition becomes a series name such
   as `eff_277` / `eff_230`, and a condition-dependent limit is judged on slice minimums).
 - Agents launch runs safely through MCP: approval, refusal on real hardware, mocks, inline
-  sequences (TofuPilot's MCP has no tool that starts a run).
+  sequences. Claim it narrowly: TofuPilot's MCP has no tool that starts a run, but an agent can start
+  one through its CLI (`tofupilot run --json`).
 - Analysis by condition, which the third triage history depends on.
 - pytest underneath: extensible, and agents already know it.
-- To recheck before claiming: live data during the run (TofuPilot's CLI now streams events).
+- **Not a differentiator:** live data during the run. TofuPilot streams live measurements and operator
+  prompts to an agent.
+- TofuPilot's agent starter kit (2026-11-10) overlaps stages 2 to 5. The research found nothing in it for
+  datasheet to part spec; its root-cause analysis is documented as "currently not available in the
+  dashboard" and starts from a yield or drift alert. So the two ends, datasheet and triage, carry the demo.
 
 ## Widget test results (2026-12-21)
 
@@ -52,7 +61,7 @@ Windows as an `.mcpb` that launches `wsl.exe`:
 |---|---|---|
 | Claude Desktop, Windows | works | drawn; its button reaches the WSL server |
 | VS Code 1.151 with Copilot, WSL window | works | drawn; its button reaches the WSL server in about 13 ms |
-| VS Code with Anthropic's Claude extension 2.1.346, WSL window | works | text only |
+| VS Code with Anthropic's Claude extension, WSL window (its session reported Claude Code 2.1.355) | works | text only |
 | Phone app | works | text only |
 | claude.ai website | works | text only |
 
@@ -67,12 +76,50 @@ Windows as an `.mcpb` that launches `wsl.exe`:
   widget button that must act at once should call a tool instead.
 - VS Code reads the workspace `.mcp.json`. Its chat column is narrow, so widgets must work at phone width.
 - The same server and widget ran in both apps with no change to either.
-- Not tested: whether a remotely hosted server's widget draws on the phone or website.
+- Copilot in VS Code also told the server that it supports input forms (elicitation), tasks and skills.
+  Claude's extension listed input forms but not widgets. None of these is tested.
+- Not tested: a remotely hosted server's widget on the phone or website; VS Code's own "Claude" agent;
+  Cursor; Antigravity.
+
+### What the documentation and issue trackers say
+
+- No Anthropic page states that a local server's widget draws only in the desktop app. The evidence fits it:
+  local tools relayed to another device run, but the widget is never fetched (claude-ai-mcp#1168).
+- A remote server's widgets were reported drawing in Claude chat on web, desktop and mobile, but not in Cowork
+  on mobile (claude-ai-mcp#1085). A hosted TesterKit would be the way to phones and the web.
+- Claude Desktop, Windows, open bugs: activity in a Code session can stop widgets from messaging the chat, or
+  from drawing (claude-ai-mcp#1438); linking a chat to the computer partway drops its local tools (#1190).
+  For a demo: restart the app, use a fresh chat, leave Code sessions alone.
+- VS Code (experimental), Cursor and Antigravity document widget support. Claude Code and its VS Code extension
+  do not draw them (claude-code#116997).
+- Billing: Copilot chat uses the Copilot subscription, also with a Claude model selected.
+- A2UI 1.0 (Google) is not drawn by Claude directly; its renderer ships inside an MCP App. Its useful idea is
+  an agent composing a screen from approved parts. Not decided.
+
+## Research findings that shape the build (2026-12-21)
+
+Full reports, local only: `.tmp/agent-research-2026-12/` (`harness-design`, `skills`, `mcp-practice`,
+`claude-hosts`, `hardware-agents`). Items marked (checked) were confirmed in source by the coordinator; the
+others are the researchers' findings.
+
+1. The two YAML examples in the MCP server's instructions reach the agent as "example file ... not found"
+   (checked).
+2. If pytest dies before a run starts, the agent sees only "pytest exit N", not the output that explains it.
+3. No single call returns a failure with its limits, conditions, messages and three histories.
+4. `testerkit show` on an unknown run prints "not found" but exits 0 (checked).
+5. The datasheets skill gives two conflicting orders of work. This is the demo's opening path.
+6. Agents often do not open a skill by themselves; a short docs index in `AGENTS.md` did much better in
+   Vercel's test (100% against 53%).
+7. The agent polls run status and operator dialogs separately, and run status does not say a question is waiting.
+8. The Claude Desktop package written by `testerkit setup claude-desktop` does not match the published manifest
+   format (checked: it writes `schema_version`, a text `author` and no `mcp_config`).
 
 ## Open questions
 
 - OPEN: the first build step (a scripted end-to-end dry run from an empty folder was proposed, to
   find where an agent stalls, guesses or calls an API wrongly).
+- OPEN: the main stage. Recommended, not yet adopted: VS Code with Copilot chat, closing with a minute in
+  Claude Desktop.
 - OPEN: operator prompts through the agent are polled today (research gap 4); whether the demo
   needs native MCP elicitation.
 - OPEN: `llms.txt` / `AGENTS.md` (research gaps 1, 2) for the demo.
@@ -90,3 +137,6 @@ Windows as an `.mcpb` that launches `wsl.exe`:
 | Date | Step | Result | Commit | Notes |
 |---|---|---|---|---|
 | 2026-12-21 | Shaping started | A1-A4 adopted | — | — |
+| 2026-12-21 | Part chosen, facts re-read | A5 adopted | `b3bc875e` | two chips, two sets of limits |
+| 2026-12-21 | Research, five topics | done | — | findings above |
+| 2026-12-21 | Widget test | drawn in Claude Desktop and VS Code Copilot | `8fbd0a1b`, `0ff4abd0`, `ecdd488c` | results above |
