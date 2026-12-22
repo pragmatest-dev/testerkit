@@ -55,6 +55,13 @@ def test_a_stronger_sweep_replaces_a_weaker_value() -> None:
     assert _rows({"params": {"vin": 9}}, profile=swept) == [{"vin": 1}, {"vin": 2}]
 
 
+def test_a_stronger_sweep_takes_only_its_name_from_a_paired_parametrize() -> None:
+    code = CodeLayers(parametrize=_sweep(vin=[1, 2], load=[3, 4]))
+    rows = [{"load": 3, "vin": 7}, {"load": 4, "vin": 7}]
+    assert _rows({"sweeps": [{"vin": [7]}]}, code) == rows
+    assert _rows({}, code, {"sweeps": [{"vin": [7]}]}) == rows
+
+
 def test_at_one_level_the_sweep_wins() -> None:
     both = {"sweeps": [{"vin": [1, 2]}], "params": {"vin": 9}}
     swept = [{"vin": 1}, {"vin": 2}]
@@ -117,6 +124,10 @@ PLAIN = """
     def test_parametrized(vin, load):
         assert vin == 7
 
+    @pytest.mark.parametrize("vin,load", [(1, 3), pytest.param(2, 4, id="high")])
+    def test_paired(vin, load):
+        assert vin == 7 and load in (3, 4)
+
     @pytest.mark.testerkit_sweeps([{"vin": [1, 2, 3]}])
     def test_cleared(vin=0):
         assert vin == 0
@@ -153,6 +164,8 @@ steps:
     sweeps: [{vin: [7]}, {load: [1, 2]}]
   test_parametrized:
     sweeps: [{vin: [7]}]
+  test_paired:
+    sweeps: [{vin: [7]}]
   test_cleared:
     sweeps: []
   test_profile_beats_params:
@@ -175,8 +188,8 @@ def test_a_plain_runs_profile_replaces_the_codes_sweeps_and_mocks(
     (pytester.path / "profiles").mkdir()
     (pytester.path / "profiles" / "p.yaml").write_text(PLAIN_PROFILE)
     result = run_pytest(pytester, "--test-profile=p")
-    # replaced 2, parametrized 2, cleared 1, params 2 + 1, class 3 methods x 3 + 1
-    result.assert_outcomes(passed=18)
+    # replaced 2, parametrized 2, paired 2, cleared 1, params 2 + 1, class 3 methods x 3 + 1
+    result.assert_outcomes(passed=20)
 
 
 def test_an_empty_list_in_a_profile_replaces_the_codes_field() -> None:

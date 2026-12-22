@@ -3638,18 +3638,48 @@ def _argnames(mark: pytest.Mark) -> list[str]:
     return list(argnames)
 
 
+def _parametrize_without(mark: pytest.Mark, names: set[str]) -> pytest.Mark | None:
+    """*mark* without the arguments *names*: its other arguments keep their rows, ids and
+    marks; ``None`` when none is left."""
+    argnames = _argnames(mark)
+    keep = [i for i, name in enumerate(argnames) if name not in names]
+    if len(keep) == len(argnames):
+        return mark
+    if not keep:
+        return None
+    argvalues = mark.args[1] if len(mark.args) > 1 else mark.kwargs["argvalues"]
+    rows = []
+    for raw in argvalues:
+        # A ``pytest.param`` carries its own id and marks.
+        values = getattr(raw, "values", raw)
+        rows.append(
+            pytest.param(
+                *(values[i] for i in keep),
+                marks=getattr(raw, "marks", ()),
+                id=getattr(raw, "id", None),
+            )
+        )
+    options = {k: v for k, v in mark.kwargs.items() if k not in ("argnames", "argvalues")}
+    if isinstance(options.get("indirect"), (list, tuple)):
+        options["indirect"] = [n for n in options["indirect"] if n not in names]
+    return pytest.mark.parametrize(
+        [argnames[i] for i in keep], rows, *mark.args[2:], **options
+    ).mark
+
+
 @pytest.hookimpl(specname="pytest_generate_tests", wrapper=True)
 def pytest_hide_replaced_parametrize(metafunc: pytest.Metafunc) -> Iterator[None]:
-    """A profile's sweep replaces an ``@parametrize`` that names the same, as a sequence
-    step's sweep does: the marker is out of sight while the test is parametrized."""
+    """A profile's sweep takes its names out of an ``@parametrize``, as a sequence step's
+    sweep does, while the test is parametrized."""
     entry, _ = _profile_for_metafunc(metafunc)
     swept = swept_names(entry.sweeps)
     nodes = metafunc.definition.listchain() if swept else []
     hidden = [(node, list(node.own_markers)) for node in nodes]
     for node, marks in hidden:
-        node.own_markers[:] = [
-            m for m in marks if m.name != "parametrize" or not swept & set(_argnames(m))
+        rewritten = [
+            _parametrize_without(m, swept) if m.name == "parametrize" else m for m in marks
         ]
+        node.own_markers[:] = [m for m in rewritten if m is not None]
     try:
         return (yield)
     finally:

@@ -298,13 +298,9 @@ def effective_step(
         ) from exc
     sweeps = _resolve_sweeps(merged.get("sweeps", []), defaults)
     stated_sweeps = sweep_definitions(merged.get("sweeps", []), defaults)
-    # ``@pytest.mark.parametrize`` layers stand beside the step's sweeps: a fixed value takes
-    # its name out of one, and a layer the step sweeps a name of again is replaced.
-    kept = [
-        layer
-        for layer in without_names(code.parametrize, fixed)
-        if not swept_names(sweeps) & set(layer.root)
-    ]
+    # ``@pytest.mark.parametrize`` layers stand beside the step's sweeps: a fixed value or a
+    # sweep of the step takes only its own name out of one.
+    kept = without_names(code.parametrize, fixed | swept_names(sweeps))
     sweeps = [*kept, *sweeps]
     sweep_layers = [*(dict(layer.root) for layer in kept), *stated_sweeps]
     written_sweep_layers = [
