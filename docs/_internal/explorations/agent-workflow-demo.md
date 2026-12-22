@@ -19,7 +19,14 @@ created. The agent builds, runs, prompts, analyzes and helps debug.
 | A2 | 2026-12-21 | **Bench.** A real part's public datasheet, with mock instruments. |
 | A3 | 2026-12-21 | **Staged.** The demo follows seven stages: (1) start from the part (datasheet to part spec), (2) set up the bench (station, instruments, mocks), (3) write the tests (limits from the spec), (4) run them, (5) prompt the operator, (6) analyze, (7) debug. |
 | A4 | 2026-12-21 | **Climax: failure triage.** When a failure happens, the agent pulls up history live and says what to do next (owner's friend's idea). Three histories, one question each: this serial's past runs (is it the unit?), this station's recent runs and its instruments' calibration (is it the station?), this measurement against the population at the same conditions (is it the spec or the design?). Two new pieces to build: an interactive widget in chat showing the triage (research gap 3, MCP App), and one "failure context" call that gathers all three histories for a failing step. The agent may then act adaptively (rerun or extend the failing corner) with the user's approval; the platform itself never calls a model. |
-| A5 | 2026-12-21 | **Part: TI LP2985** (150 mA LDO, 5 pins, 12 fixed-output versions; datasheet SLVS522S, https://www.ti.com/lit/ds/symlink/lp2985.pdf). Chosen for the richest electrical-characteristics table measurable with a supply, an electronic load and a DMM (about 30 rows with their own conditions: output tolerance, dropout, ground current, line regulation, UVLO, ON/OFF, peak current), two-condition graphs (dropout against load current at several temperatures), and an ON/OFF pin for an operator prompt. Shortlist with citations: `.tmp/agent-demo-part-shortlist.md`. |
+| A5 | 2026-12-21 | **Part: TI LP2985** (150 mA LDO, 5 pins, fixed outputs from 1.2 V to 5.0 V; datasheet SLVS522S, https://www.ti.com/lit/ds/symlink/lp2985.pdf). Chosen for its electrical-characteristics table: for the new chip, 43 DC rows carry their own conditions (output tolerance 5, line regulation 2, dropout 10, ground current 13, UVLO 3, ON/OFF voltage 4, ON/OFF current 4, peak and short-circuit current 2). Dropout and ground current are both specified over load current at 25 °C and over -40 to 125 °C. The ON/OFF pin gives an operator prompt. |
+
+**A5 facts were re-read from the datasheet by the coordinator (2026-12-21)**; the first shortlist came
+from a model the owner no longer trusts. It had missed one thing that matters: **the datasheet covers
+two different chips with different limits.** The legacy chip (CSO: DLN or GF8) and the new chip
+(CSO: RFB) are told apart by the CSO code on the reel label. Example: maximum dropout at 150 mA, 25 °C,
+is 350 mV for the legacy chip and 198 mV for the new one. An agent that mixes the two columns writes
+wrong limits.
 
 ## Differentiators the demo should show (candidates, not ruled)
 
