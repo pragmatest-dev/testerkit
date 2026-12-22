@@ -227,6 +227,7 @@ testerkit-example-12-parallel-sites = { workspace = true }
 [tool.ruff]
 line-length = 100
 target-version = "py311"
+extend-exclude = ["tests/fixtures/vscode_python"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP"]

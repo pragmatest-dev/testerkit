@@ -303,6 +303,7 @@ from testerkit.pytest_plugin.sweeps import (
     parametrize_calls_for_entry,
     sweep_to_parametrize_args,
 )
+from testerkit.pytest_plugin.vscode import report_final_attempts
 from testerkit.store import (
     check_definition_ids,
     check_fixture_fit,
@@ -630,6 +631,7 @@ def pytest_configure(config):
         lambda: _agent_answers_allowed(config)
     )
     config.pluginmanager.register(_ReserveBeforeFixtures(), "testerkit-reserve-before-fixtures")
+    report_final_attempts(config)
     if _kept_terminals:
         # Without one (the plugin was loaded after capture began) prompts stay as they are.
         terminal = config.stash[_TERMINAL_KEY] = _kept_terminals.pop()
