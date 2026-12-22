@@ -4585,7 +4585,8 @@ def _named_steps(
     names to keep when a step id names a single vector (``None``: every vector runs).
 
     A test path names every step that runs a test in it; a step id
-    (``sequences/buck.yaml::rail[vin=3.3]``) names one step, call or vector (Y220).
+    (``sequences/buck.yaml::rail[vin=3.3]``) names one step, call or vector, and a sequence
+    file alone names every step (Y220).
 
     Raises:
         ConfigError: a step id names no step; or the run follows ``default_sequence`` and
@@ -4612,7 +4613,7 @@ def _named_steps(
                 )
             ]
         else:
-            hits = [p for p in plan if step == p.key or step in _call_paths(p)]
+            hits = [p for p in plan if step in ("", p.key) or step in _call_paths(p)]
         if hits:
             keys = {p.key for p in hits}
             items.update(
@@ -4641,11 +4642,7 @@ def _named_steps(
                 f"{', '.join(given)} names no step of sequence {sequence_file.stem!r}, "
                 "which this run follows (default_sequence)"
             ),
-            fix=(
-                f"name a step ({given[0]}::<step>) or a sequence (--sequence <id>)"
-                if given[0].endswith((".yaml", ".yml"))
-                else "add a step for the test, or run it without the sequence (--no-sequence)"
-            ),
+            fix="add a step for the test, or run it without the sequence (--no-sequence)",
         )
     return named, items if one_vector else None
 

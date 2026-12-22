@@ -494,15 +494,22 @@ def command_line_test_paths(config) -> list[str]:
 
 def step_ids_given(config) -> list[tuple[str, Path, str]]:
     """The step ids on the command line (``sequences/buck.yaml::rail[vin=3.3]``, as pytest
-    prints them): each argument, its sequence file and the step it names (Y220)."""
+    prints them): each argument, its sequence file and the step it names (Y220). A sequence
+    file alone names the whole sequence: its step is empty."""
     known = {path.resolve(): path for path in _sequence_files(config)}
     found: list[tuple[str, Path, str]] = []
     for arg in command_line_test_paths(config):
         file_part, _, step = arg.partition("::")
         file = known.get((Path(config.invocation_params.dir) / file_part).resolve())
-        if file is not None and step:
+        if file is not None:
             found.append((arg, file, step))
     return found
+
+
+def _names_step(step_id: tuple[str, Path, str]) -> str:
+    """What a step id names, for an error: a step of its sequence, or the whole of it."""
+    arg, file, step = step_id
+    return f"{arg}, {'a step' if step else 'the file'} of sequence {file.stem!r}"
 
 
 def select_sequence(config) -> tuple[Path, str] | None:
@@ -516,9 +523,9 @@ def select_sequence(config) -> tuple[Path, str] | None:
     1. ``--sequence <id>`` — an id names ``sequences/<id>.yaml``.
     2. The active profile's ``sequence:`` (``--sequence`` for another sequence, or
        ``--no-sequence``, conflicts with it).
-    3. The sequence a step id on the command line names
-       (``sequences/buck.yaml::rail``, Y220); with another ``--sequence``, another
-       profile ``sequence:`` or ``--no-sequence`` it is an error.
+    3. The sequence a step id or sequence file on the command line names
+       (``sequences/buck.yaml::rail``, ``sequences/buck.yaml``, Y220); with another
+       ``--sequence``, another profile ``sequence:`` or ``--no-sequence`` it is an error.
     4. ``ProjectConfig.default_sequence`` when ``--no-sequence`` is not given; test paths
        narrow it (Y219). It gives way to a plain run when the profile has ``steps:`` but no
        ``sequence:``; ``--sequence`` or a step id with such a profile is an error.
@@ -595,7 +602,8 @@ def _choose_sequence(config) -> tuple[Path, str] | None:
     if config.getoption("--no-sequence"):
         return None
     if step_ids:
-        return step_ids[0][1], "named by its step"
+        whole = any(not step for _, _, step in step_ids)
+        return step_ids[0][1], "named by its file" if whole else "named by its step"
     default = load_project_defaults().default_sequence
     if default and not plain_steps:
         return _sequence_file(config, "default_sequence", default), "default_sequence"
@@ -613,32 +621,32 @@ def _check_step_ids(
 ) -> None:
     """Refuse step ids of two sequences, or of another sequence than the run's (Y220)."""
     arg, file, _ = step_ids[0]
+    names = _names_step(step_ids[0])
     named = sorted({path.stem for _, path, _ in step_ids})
     if len(named) > 1:
         raise ConfigError(
             field="test path",
-            problem=f"the steps named are in {len(named)} sequences ({', '.join(named)}), "
+            problem=f"the test paths name {len(named)} sequences ({', '.join(named)}), "
             "and a run follows one sequence",
-            fix="run the steps of each sequence in a run of their own",
+            fix="run each sequence in a run of its own",
         )
     if no_sequence:
         raise ConfigError(
             field="--no-sequence",
-            problem=f"--no-sequence conflicts with {arg}, a step of sequence {file.stem!r}",
+            problem=f"--no-sequence conflicts with {names}",
             fix="drop --no-sequence, or name the test (tests/<file>.py::<test>)",
         )
     if flag and flag != file.stem:
         raise ConfigError(
             field="--sequence",
-            problem=f"--sequence {flag!r} conflicts with {arg}, a step of sequence {file.stem!r}",
-            fix="drop --sequence, or name a step of that sequence",
+            problem=f"--sequence {flag!r} conflicts with {names}",
+            fix=f"drop --sequence, or drop {arg}",
         )
     if bound and bound != file.stem:
         raise ConfigError(
             field="test path",
             problem=(
-                f"{arg} is a step of sequence {file.stem!r}, and profile {profile_name!r} "
-                f"runs sequence {bound!r}"
+                f"{names}, conflicts with profile {profile_name!r}, which runs sequence {bound!r}"
             ),
             fix=f"name a step of {bound!r}, or pick a profile for {file.stem!r} (--test-profile)",
         )
@@ -646,8 +654,8 @@ def _check_step_ids(
         raise ConfigError(
             field="test path",
             problem=(
-                f"{arg} is a step of sequence {file.stem!r}, and profile {profile_name!r} "
-                "sets steps for the plain pytest run"
+                f"{names}, conflicts with profile {profile_name!r}, which sets steps for the "
+                "plain pytest run"
             ),
             fix="name the test (tests/<file>.py::<test>), or use --no-test-profile",
         )
@@ -665,8 +673,7 @@ def _choose_inline_sequence(config, inline: Path) -> tuple[Path, str]:
     if step_ids := step_ids_given(config):
         raise ConfigError(
             field="test path",
-            problem=f"an inline sequence cannot be combined with {step_ids[0][0]}, "
-            f"a step of sequence {step_ids[0][1].stem!r}",
+            problem=f"an inline sequence cannot be combined with {_names_step(step_ids[0])}",
             fix="name the tests to run by path, or run the sequence without the inline one",
         )
     if profile is not None and profile.sequence:
@@ -706,7 +713,8 @@ def sequence_narrowing(config) -> str | None:
     """What narrows the chosen sequence (test paths, ``-k``, ``-m``); ``None`` if nothing does."""
     parts: list[str] = []
     paths = command_line_test_paths(config)
-    if paths:
+    # A sequence file given alone names all of its sequence: the paths narrow nothing.
+    if paths and all(step for _, _, step in step_ids_given(config)):
         parts.append(" ".join(paths))
     keyword = config.getoption("keyword")
     if keyword:

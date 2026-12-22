@@ -108,7 +108,7 @@ sequence:  buck   (default_sequence)
 
 Test paths on the command line [narrow the default sequence](#run-part-of-a-sequence) as they narrow any other; `--no-sequence` runs the tests in that path without it. With no `--sequence` and no default, the run is a bare pytest run and the header prints one line listing the available sequences. TesterKit never picks a lone sequence file for you.
 
-`--sequence` takes an id, not a path. An id that matches no file is a startup error that lists the available ids. `--sequence` with `--no-sequence` is a usage error.
+`--sequence` takes an id, not a path; to give the path, leave the flag out (`pytest sequences/buck.yaml`). An id that matches no file is a startup error that lists the available ids. `--sequence` with `--no-sequence` is a usage error.
 
 To confirm the run recorded each step under its `name:`, use `testerkit runs` and `testerkit show <run_id>`.
 
@@ -128,6 +128,7 @@ Test paths, `-k` and `-m` narrow a sequence to the steps they match. They filter
 pytest --sequence buck -k idle            # only steps whose name, test class name or test file name matches "idle"
 pytest --sequence buck tests/test_rail.py # only steps whose test is in that file
 pytest sequences/buck.yaml::idle          # only the step named idle
+pytest sequences/buck.yaml                # the whole sequence, as --sequence buck
 ```
 
 A step has two names, and you can select by either:
@@ -135,7 +136,7 @@ A step has two names, and you can select by either:
 - **Its test** (`tests/test_rail.py::test_rail`) selects every step that runs that test.
 - **Its step id** (`sequences/buck.yaml::idle`, the name `pytest -v` prints) selects that step and no other step on the same test. Add the vector, as `pytest -v` prints it, to select one vector of a sweep (`'sequences/buck.yaml::load[vin=5]'`, in quotes so that the shell leaves the brackets alone; a test that loops over `vectors` itself is one step and runs all of them), or `<call>/<step>` to select a step inside a called sequence.
 
-A step id also chooses the sequence, so it needs no `--sequence`. A step id of one sequence with another `--sequence`, with a profile that runs another sequence, or with `--no-sequence` is an error that names both. So are step ids of two sequences in one command.
+A step id or a sequence file also chooses the sequence, so it needs no `--sequence`. Either one with another `--sequence`, with a profile that runs another sequence, or with `--no-sequence` is an error that names both. Naming two sequences in one command is an error too: run each on its own.
 
 What the selected steps `requires:`, and the `setup:` and `cleanup:` steps around them, run too.
 

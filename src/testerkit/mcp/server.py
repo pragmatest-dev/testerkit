@@ -517,7 +517,8 @@ def create_mcp_server() -> FastMCP:
             site: Site index or name (`--site`)
             test_path: pytest target (a directory, file or node id) or a list of them;
                 none = no path. With a sequence it narrows the run to the steps whose test
-                it names, or to one step (`sequences/<id>.yaml::<step>`)
+                it names, or to one step (`sequences/<id>.yaml::<step>`);
+                `sequences/<id>.yaml` alone runs that whole sequence
             keyword: pytest `-k` expression, passed as one argument
             sequence: Sequence id from `sequences/<id>.yaml` (`--sequence`); none = the
                 project's `default_sequence`, also when `test_path` is given

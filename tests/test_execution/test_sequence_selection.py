@@ -513,6 +513,24 @@ cleanup:
     assert collected(by_k) == one
 
 
+def test_a_sequence_file_runs_the_whole_sequence(pytester: pytest.Pytester) -> None:
+    write_step_ids(pytester)
+    file = "sequences/buck.yaml"
+    whole = collected(pytester.runpytest("--sequence", "buck", "--collect-only", "-q"))
+    assert len(whole) == 11
+    # The file chooses its sequence over the default, and beside its own --sequence.
+    (pytester.path / "testerkit.yaml").write_text("name: demo\ndefault_sequence: callee\n")
+    for args in ([file], [file, "--sequence", "buck"], [file, f"{file}::swept[vin=3.3]"]):
+        result = pytester.runpytest(*args, "--collect-only", "-q")
+        assert collected(result) == whole, args
+    # Nothing is narrowed away, and the header does not say so.
+    header = pytester.runpytest(file, "--collect-only").stdout
+    header.fnmatch_lines(["sequence:  buck   (named by its file)"])
+    # -k still narrows it.
+    result = pytester.runpytest(file, "-k", "other", "--collect-only", "-q")
+    assert collected(result) == ["power_on", "other", "power_off"]
+
+
 def test_a_run_of_one_vector_records_the_rest_as_not_selected(pytester: pytest.Pytester) -> None:
     write_step_ids(pytester)
     step = "sequences/buck.yaml::swept[vin=3.3]"
@@ -539,6 +557,9 @@ def test_a_step_id_that_cannot_be_run_says_why(
         ([other, "--test-profile", "bound"], ["profile 'bound'", "'callee'", other]),
         ([other, "--test-profile", "plain"], ["profile 'plain'", "plain pytest run", other]),
         ([other, "sequences/callee.yaml::inner"], ["buck, callee", "one sequence"]),
+        (["sequences/buck.yaml", "sequences/callee.yaml"], ["buck, callee", "one sequence"]),
+        (["sequences/buck.yaml", "--sequence", "callee"], ["the file of sequence 'buck'"]),
+        (["sequences/buck.yaml", "--no-sequence"], ["the file of sequence 'buck'"]),
     ):
         result = pytester.runpytest(*args, "--collect-only")
         assert result.ret != 0, args
