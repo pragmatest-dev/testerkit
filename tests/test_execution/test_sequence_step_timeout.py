@@ -100,6 +100,17 @@ TESTS = textwrap.dedent(
             time.sleep(60)
         verify("v_rail", 3.3)
 
+    def test_hangs_the_first_time_then_is_stopped(context):
+        with open("tried", "a") as tries:
+            tries.write("x")
+        if os.path.getsize("tried") == 1:
+            time.sleep(60)
+        try:
+            os.kill(os.getpid(), signal.SIGINT)
+            time.sleep(5)
+        finally:
+            open("off_reached", "w").write("x")
+
     def test_stop_then_hangs(context):
         os.kill(os.getpid(), signal.SIGINT)
         time.sleep(4)
@@ -472,6 +483,29 @@ def test_a_step_that_ran_out_of_time_is_retried(pytester: pytest.Pytester) -> No
     attempts = sorted((r.step_retry, r.outcome) for r in rows if r.step_name == "a")
     assert attempts == [(0, "errored"), (1, "passed")]
     assert outcomes(rows)["b"] == "passed"
+
+
+@pytest.mark.parametrize("cleanup", [False, True])
+def test_a_ctrl_c_stops_the_retry_of_a_step_that_ran_out_of_time(
+    pytester: pytest.Pytester, cleanup: bool
+) -> None:
+    section = 'cleanup:\n  - {name: power_off, test: "tests/test_rail.py::test_ok"}'
+    write(
+        pytester,
+        f"""\
+  - name: a
+    test: tests/test_rail.py::test_hangs_the_first_time_then_is_stopped
+    timeout_seconds: 1
+    retry: {{max_retries: 2}}
+{section if cleanup else ""}
+""",
+    )
+    _, run_row, rows = run_to_be_stopped(pytester, want=3 if cleanup else 2)
+    attempts = sorted((r.step_retry, r.outcome) for r in rows if r.step_name == "a")
+    assert attempts == [(0, "errored"), (1, "terminated")]
+    assert run_row.outcome == "terminated"
+    assert (pytester.path / "tried").read_text() == "xx"
+    assert (pytester.path / "off_reached").exists()
 
 
 @pytest.mark.parametrize(
