@@ -460,8 +460,7 @@ def test_a_strict_xpass_is_a_failure(pytester: pytest.Pytester) -> None:
 """,
     )
     _, run_row, rows = run(pytester, want=2)
-    # The run stops on it as a failure; its row keeps what the step recorded when it ended.
-    assert outcomes(rows)["b"] is None
+    assert outcomes(rows) == {"a": "failed", "b": None}
     assert run_row.message == "run stopped after `a` failed (on_fail: stop)"
 
 
@@ -538,33 +537,31 @@ class TestACallsCleanup:
 
 
 @pytest.mark.parametrize("test", ["test_xfail_mark", "test_xfail_call"])
-@pytest.mark.parametrize(("keys", "stops"), [(", on_fail: stop", True), ("", False)])
-def test_an_expected_failure_in_a_call_stops_the_caller_only_on_on_fail_stop(
-    pytester: pytest.Pytester, test: str, keys: str, stops: bool
+def test_an_expected_failure_in_a_call_never_stops_the_caller(
+    pytester: pytest.Pytester, test: str
 ) -> None:
-    """The call reacts to what its steps recorded, under ``on_fail`` as before ``on_error``."""
+    """The call reacts to what its steps recorded, and an expected failure records PASSED."""
     write(
         pytester,
-        f"  - {{name: kid, sequence: child{keys}}}\n"
+        "  - {name: kid, sequence: child, on_fail: stop}\n"
         "  - {name: after, test: tests/test_rail.py::test_ok}\n",
     )
     (pytester.path / "sequences" / "child.yaml").write_text(
         DEFAULTS + f'steps:\n  - {{name: x, test: "tests/test_rail.py::{test}"}}\n'
     )
     _, run_row, rows = run(pytester, want=3)
-    assert by_path(rows)["kid/x"] == "errored"
-    assert by_path(rows)["after"] == (None if stops else "passed")
-    if stops:
-        assert run_row.message == "run stopped after `kid` errored (on_fail: stop)"
-    else:
-        assert "stopped" not in (run_row.message or "")
+    assert by_path(rows)["kid/x"] == "passed"
+    assert by_path(rows)["after"] == "passed"
+    assert "stopped" not in (run_row.message or "")
 
 
 @pytest.mark.parametrize(
-    "test", ["test_caught_miss", "test_xfail_caught_miss"], ids=["plain", "xfail"]
+    ("test", "recorded"),
+    [("test_caught_miss", "failed"), ("test_xfail_caught_miss", "passed")],
+    ids=["plain", "xfail"],
 )
 def test_a_missed_limit_the_test_caught_does_not_stop_the_run(
-    pytester: pytest.Pytester, test: str
+    pytester: pytest.Pytester, test: str, recorded: str
 ) -> None:
     write(
         pytester,
@@ -574,7 +571,7 @@ def test_a_missed_limit_the_test_caught_does_not_stop_the_run(
 """,
     )
     _, run_row, rows = run(pytester, want=2)
-    assert outcomes(rows) == {"a": "failed", "b": "passed"}
+    assert outcomes(rows) == {"a": recorded, "b": "passed"}
     assert "stopped" not in (run_row.message or "")
 
 

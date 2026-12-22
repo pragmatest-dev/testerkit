@@ -17,6 +17,7 @@ import importlib
 import importlib.util
 import inspect
 import os
+import platform
 import shlex
 import signal
 import sys
@@ -57,10 +58,12 @@ from testerkit.execution._state import (
     get_active_profile_name,
     get_active_site_runner,
     get_channel_store,
+    get_current_code_identity,
     get_current_context,
     get_current_run_scope,
     get_current_site_index,
     get_current_step,
+    get_current_vector,
     get_instrument_pool,
     get_registered_instrument_roles,
     get_selection_lines,
@@ -2220,9 +2223,16 @@ def _close_session(session: pytest.Session) -> None:
 def _end_session(session: pytest.Session) -> None:
     from testerkit.pytest_plugin import (  # circular at module level
         close_skipped_run,
+        open_skipped_run,
         release_run_pool,
     )
 
+    if session.stash.get(_UNRECORDED, []):
+        # No test set up, so no run was opened for the steps pytest did not run.
+        if _RUN_SCOPE_KEY not in session.stash:
+            open_skipped_run(session)
+        record_unrecorded_steps(session, session.stash[_RUN_SCOPE_KEY])
+        _close_open_class_container(session.stash[_RUN_SCOPE_KEY])
     close_skipped_run(session)
     release_run_pool(session)
     run = session.stash.get(_RUN_SCOPE_KEY, None)
@@ -3480,27 +3490,43 @@ def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
             outer_vec = TestVector(index=vec_idx if vec_idx is not None else 0, params=dict(inputs))
             logger_inst.begin_outer_vector(outer_vec)
         item.stash[_BODY_RUNNING] = True
+        outcome_obj = None
+
+        def finish(report: pytest.TestReport | None) -> None:
+            try:
+                if outcome_obj is not None:
+                    _stamp_step_from_report(item, logger_inst, outcome_obj, report)
+                    if outcome_obj.excinfo is not None and issubclass(
+                        outcome_obj.excinfo[0], PromptCancelledError
+                    ):
+                        # The operator stopped the run at a prompt: finish this step, run
+                        # teardown, start nothing else.
+                        request_stop(item.session, _prompt_stop_reason(outcome_obj.excinfo[1]))
+            finally:
+                if outer_vec is not None:
+                    logger_inst.end_outer_vector(outer_vec)
+                logger_inst.end_step()
+                logger_inst._step_seen_names.clear()
+                logger_inst._step_seen_repeatable.clear()
+
+        # pytest makes no report for an exception that ends the session.
+        ends_session = True
         try:
             outcome_obj = yield
             item.stash[_BODY_RUNNING] = False
             _raise_loop_limit_failures(item, outcome_obj)
-            with _resumed_loop_vector():
-                _stamp_step_from_call_outcome(logger_inst, outcome_obj)
-            _warn_if_action_judged(item, logger_inst)
+            ends_session = outcome_obj.excinfo is not None and issubclass(
+                outcome_obj.excinfo[0], KeyboardInterrupt | pytest.exit.Exception
+            )
             if outcome_obj.excinfo is None:
                 _audit_traceability(item, logger_inst)
-            if outcome_obj.excinfo is not None and issubclass(
-                outcome_obj.excinfo[0], PromptCancelledError
-            ):
-                # The operator stopped the run at a prompt: finish this step, run teardown,
-                # start nothing else.
-                request_stop(item.session, _prompt_stop_reason(outcome_obj.excinfo[1]))
         finally:
-            if outer_vec is not None:
-                logger_inst.end_outer_vector(outer_vec)
-            logger_inst.end_step()
-            logger_inst._step_seen_names.clear()
-            logger_inst._step_seen_repeatable.clear()
+            # The verdict is pytest's (an ``xfail`` is only decided in its report), so the step
+            # ends in ``pytest_runtest_makereport``.
+            if ends_session:
+                finish(None)
+            else:
+                item.stash[_OPEN_CALL] = finish
         return
 
     yield
@@ -3621,6 +3647,133 @@ def _resumed_loop_vector() -> Iterator[None]:
 
 # True while an item's test body runs (its step is open).
 _BODY_RUNNING: pytest.StashKey[bool] = pytest.StashKey()
+# Ends the step the test body left open, given pytest's report of the call.
+_OPEN_CALL: pytest.StashKey[Callable[[pytest.TestReport | None], None]] = pytest.StashKey()
+# pytest did not run the test (``xfail(run=False)``).
+_XFAIL_NOT_RUN: pytest.StashKey[bool] = pytest.StashKey()
+# Steps pytest reported as expected failures before the run opened: (item, outcome, message).
+_UNRECORDED: pytest.StashKey[list[tuple[pytest.Item, Outcome, str]]] = pytest.StashKey()
+
+# What a stop raises: it is never an expected failure.
+_STOPS = (PromptCancelledError, StopRequested, KeyboardInterrupt)
+
+
+def _expected_failure(report: pytest.TestReport) -> tuple[Outcome, str] | None:
+    """What a phase pytest reports as xfailed records: PASSED "expected failure: <reason>", or
+    SKIPPED for ``xfail(run=False)``, which never ran. None for any other report."""
+    reason = getattr(report, "wasxfail", None)
+    if reason is None or not report.skipped:
+        return None
+    if reason.startswith("[NOTRUN] "):
+        return Outcome.SKIPPED, reason
+    return Outcome.PASSED, f"expected failure: {reason}" if reason else "expected failure"
+
+
+def _missed_xfail_raises(item: pytest.Item, exc: BaseException) -> bool:
+    """Whether *exc* is not what the ``raises=`` of the item's ``xfail`` mark in force names.
+
+    pytest reports that as a plain failure and keeps the mark it applied private, so the first
+    mark whose condition holds is found again here, as pytest documents conditions.
+    """
+    if item.config.getoption("runxfail"):
+        return False
+    for mark in item.iter_markers("xfail"):
+        conditions = (mark.kwargs["condition"],) if "condition" in mark.kwargs else mark.args
+        if conditions and not any(_condition_holds(item, c) for c in conditions):
+            continue
+        raises = mark.kwargs.get("raises")
+        if raises is None:
+            return False
+        if isinstance(raises, type | tuple):
+            return not isinstance(exc, raises)
+        return not raises.matches(exc)
+    return False
+
+
+def _condition_holds(item: pytest.Item, condition: object) -> bool:
+    """One ``xfail`` condition: a value, or an expression pytest evaluates as text."""
+    if not isinstance(condition, str):
+        return bool(condition)
+    names: dict[str, Any] = {"os": os, "sys": sys, "platform": platform, "config": item.config}
+    for extra in reversed(item.ihook.pytest_markeval_namespace(config=item.config)):
+        names.update(extra)
+    test = getattr(item, "obj", None)
+    names.update(getattr(test, "__globals__", {}))
+    return bool(eval(compile(condition, "<xfail condition>", "eval"), names))
+
+
+def _stamp_step_from_report(
+    item: pytest.Item,
+    logger_inst: Any,
+    outcome_obj: Any,
+    report: pytest.TestReport | None,
+) -> None:
+    """Stamp the open step with what pytest reports of its call.
+
+    An ``xfail`` pytest applied decides the step's verdict over what its measurements came to;
+    they, and the vectors holding them, keep their own.
+    """
+    step = get_current_step()
+    exc = outcome_obj.excinfo[1] if outcome_obj.excinfo is not None else None
+    if step is None or report is None or isinstance(exc, _STOPS):
+        report = None
+    expected = _expected_failure(report) if report is not None else None
+    verdict: Outcome | None = None
+    with _resumed_loop_vector():
+        if expected is not None:
+            verdict, message = expected
+            vector = get_current_vector()
+            if vector is not None and vector in step.vectors:
+                vector.outcome = escalate_outcome(vector.outcome, verdict)
+                vector.message = vector.message or message
+            step.message = message
+        else:
+            missed = (
+                report is not None
+                and report.failed
+                and exc is not None
+                and _missed_xfail_raises(item, exc)
+            )
+            _stamp_step_from_call_outcome(logger_inst, outcome_obj, failed=missed)
+            if report is not None and exc is None:
+                if report.passed and hasattr(report, "wasxfail"):
+                    verdict = Outcome.PASSED
+                elif report.failed and str(report.longrepr).startswith("[XPASS(strict)]"):
+                    verdict = Outcome.FAILED
+                    vector = get_current_vector()
+                    if vector is not None and vector in step.vectors:
+                        vector.outcome = escalate_outcome(vector.outcome, verdict)
+                        vector.message = vector.message or str(report.longrepr)
+                    _keep_message(step, str(report.longrepr))
+    _warn_if_action_judged(item, logger_inst)
+    if verdict is not None and step.outcome not in (Outcome.TERMINATED, Outcome.ABORTED):
+        step.outcome = verdict
+
+
+def _record_unrun_step(
+    item: pytest.Item, outcome: Outcome, message: str, logger_inst: Any | None
+) -> None:
+    """Record a step pytest reported as xfailed without reaching its test body."""
+    if logger_inst is None:
+        item.session.stash.setdefault(_UNRECORDED, []).append((item, outcome, message))
+    else:
+        _record_setup_failure_step(logger_inst, item, message, outcome)
+
+
+def record_unrecorded_steps(session: pytest.Session, logger_inst: Any) -> None:
+    """Record the steps reported before the run opened (pytest skips an ``xfail(run=False)``
+    test before any fixture, the run's own included)."""
+    waiting = session.stash.get(_UNRECORDED, [])
+    if not waiting:
+        return
+    del session.stash[_UNRECORDED]
+    identity = get_current_code_identity()
+    try:
+        for item, outcome, message in waiting:
+            set_current_code_identity(_extract_code_identity(item))
+            _record_setup_failure_step(logger_inst, item, message, outcome)
+    finally:
+        set_current_code_identity(identity)
 
 
 def _stamp_step_from_subtest(item: pytest.Item, exc: BaseException) -> None:
@@ -3670,7 +3823,9 @@ def _warn_if_action_judged(item: pytest.Item, logger_inst: Any) -> None:
         warn_action_once(item.config, key, action_judges_text(key, takes_verify=False))
 
 
-def _stamp_step_from_call_outcome(logger_inst: Any, outcome_obj: Any) -> None:
+def _stamp_step_from_call_outcome(
+    logger_inst: Any, outcome_obj: Any, *, failed: bool = False
+) -> None:
     """Translate the pluggy outcome of pytest's call phase into ``step.outcome``.
 
     Called from inside the ``pytest_runtest_call`` wrapper while the
@@ -3686,7 +3841,8 @@ def _stamp_step_from_call_outcome(logger_inst: Any, outcome_obj: Any) -> None:
           judgment; "recorded but unjudged" is the right semantic)
     * ``Skipped`` (``pytest.skip``, ``@pytest.mark.skip``, skipif) → SKIPPED
     * ``AssertionError`` (rewritten or bare) → FAILED
-    * Anything else → ERRORED
+    * Anything else → ERRORED, unless *failed* (pytest failed it for an exception its
+      ``xfail(raises=)`` does not name) → FAILED
 
     The PASSED-vs-DONE branch consults the runtime
     ``_STEP_JUDGMENT_INTENT`` set instead of guessing from the AST.
@@ -3703,13 +3859,15 @@ def _stamp_step_from_call_outcome(logger_inst: Any, outcome_obj: Any) -> None:
     if step is None:
         return
     if outcome_obj.excinfo is not None:
-        _stamp_step_from_exception(logger_inst, outcome_obj.excinfo[1])
+        _stamp_step_from_exception(logger_inst, outcome_obj.excinfo[1], failed=failed)
         return
     judged = str(step.id) in _STEP_JUDGMENT_INTENT
     _escalate_step_and_run(logger_inst, step, Outcome.PASSED if judged else Outcome.DONE)
 
 
-def _stamp_step_from_exception(logger_inst: Any, exc: BaseException) -> None:
+def _stamp_step_from_exception(
+    logger_inst: Any, exc: BaseException, *, failed: bool = False
+) -> None:
     """Stamp the open step, and the vector it is running, with what *exc* means for them."""
     from testerkit.execution._state import get_current_step, get_current_vector
 
@@ -3718,7 +3876,7 @@ def _stamp_step_from_exception(logger_inst: Any, exc: BaseException) -> None:
         return
     if isinstance(exc, pytest.skip.Exception):
         new_outcome = Outcome.SKIPPED
-    elif isinstance(exc, AssertionError):
+    elif failed or isinstance(exc, AssertionError):
         new_outcome = Outcome.FAILED
         _STEP_ASSERT_FAILED.add(str(step.id))
     elif isinstance(exc, PromptCancelledError):
@@ -3741,33 +3899,51 @@ def _stamp_step_from_exception(logger_inst: Any, exc: BaseException) -> None:
     _escalate_step_and_run(logger_inst, step, new_outcome)
 
 
-@pytest.hookimpl(hookwrapper=True)
+@pytest.hookimpl(wrapper=True, tryfirst=True)
 def pytest_runtest_makereport(item: pytest.Item, call: Any) -> Iterator[None]:
-    """Translate setup/teardown phase failures into ``step.outcome``.
+    """Give the step the verdict of pytest's report: end the step the call left open, and
+    translate setup/teardown phase failures into ``step.outcome``.
 
-    The call-phase outcome is already handled inside the
-    ``pytest_runtest_call`` wrapper. This hook covers what the wrapper can't see:
+    Outermost, so the report already carries what every plugin (``xfail`` included) made of
+    it. The cases:
 
     * a failed ``subtests.test(...)`` block, reported while the test body runs on.
+    * the call → the step is stamped and ended here.
+    * a phase reported as xfailed → no error; a test that never reached its body gets its
+      record here.
     * ``setup`` failure → the test never ran. The step may not exist;
       the matching collected-item row stays ``planned`` unless we've
       already stamped something. We escalate any open step to ERRORED
       and rely on the manifest reconciliation for tests that never
       reached the call phase.
     * ``teardown`` failure → the step has already been closed by the
-      call-phase wrapper. We escalate the *closed* step's outcome and
+      call phase. We escalate the *closed* step's outcome and
       the run outcome so a teardown blow-up isn't silently swallowed.
     """
-    outcome_obj = yield
-    if call.excinfo is None:
-        return
-    if call.when == "call":
-        if item.stash.get(_BODY_RUNNING, False):
+    report = yield
+    if call.when == "call" and item.stash.get(_BODY_RUNNING, False):
+        if call.excinfo is not None:
             _stamp_step_from_subtest(item, call.excinfo.value)
-        return
+        return report
+    finish = item.stash.get(_OPEN_CALL, None)
+    if call.when == "call" and finish is not None:
+        del item.stash[_OPEN_CALL]
+        finish(report)
+        return report
+    if call.excinfo is None:
+        return report
+    expected = _expected_failure(report)
+    if expected is not None and not isinstance(call.excinfo.value, _STOPS):
+        if expected[0] == Outcome.SKIPPED:
+            item.stash[_XFAIL_NOT_RUN] = True
+        if call.when != "teardown":
+            _record_unrun_step(item, *expected, get_current_run_scope())
+        return report
+    if call.when == "call":
+        return report
     logger_inst = get_current_run_scope()
     if logger_inst is None:
-        return
+        return report
     exc_type = call.excinfo.type
     step = _find_step_for_item(logger_inst, item)
     message = _stated_reason(call.excinfo.value)
@@ -3802,7 +3978,7 @@ def pytest_runtest_makereport(item: pytest.Item, call: Any) -> Iterator[None]:
     else:
         new_outcome = Outcome.ERRORED
     _escalate_step_and_run(logger_inst, step, new_outcome)
-    _ = outcome_obj  # the wrapper returns the original outcome unmodified
+    return report
 
 
 def _find_step_for_item(logger_inst: Any, item: pytest.Item) -> Any | None:
@@ -5877,8 +6053,7 @@ class _SequenceStepGate:
         # The calls whose result was already weighed (call, iteration of the groups around it).
         self._closed: set[tuple[_Group, tuple[int, ...]]] = set()
         # What pytest reported of the item in the protocol now, once its retries ran out: a
-        # failure, a failed fixture (setup or teardown), and whether any phase was other than a
-        # clean pass (a skip, an expected failure or an unexpected pass).
+        # failure, a failed fixture (setup or teardown), and whether any phase was skipped.
         self._current_failure: str | None = None
         self._phase_error = False
         self._skipped = False
@@ -6014,14 +6189,15 @@ class _SequenceStepGate:
             self._closed.add((group, row))
             # A call is a step: it failed or errored by what its steps' final attempts recorded
             # (cleanup steps included), and stops its caller if either key says ``stop``. A step
-            # recorded ERRORED that was not itself an error (an expected failure) counts under
-            # ``on_fail``. What is recorded for the call does not change.
+            # recorded ERRORED that was not itself an error (a skip after an empty reading)
+            # counts under ``on_fail``. A step recorded PASSED holds no failure, whatever its
+            # measurements missed (an ``xfail``). What is recorded for the call does not change.
             finals = final_attempts(self._steps_of(group.path, row))
             errored = any(id(s) in self._errored for s in finals)
             failed = any(
                 s.outcome == Outcome.FAILED
                 or (s.outcome == Outcome.ERRORED and id(s) not in self._errored)
-                or _also_failed(s)
+                or (s.outcome != Outcome.PASSED and _also_failed(s))
                 for s in finals
             )
             # A call that sits in ``setup:`` and errored skips what follows, whatever its
@@ -6044,7 +6220,7 @@ class _SequenceStepGate:
             self._current_failure = "failed" if report.when == "call" else "errored"
         if report.failed and report.when != "call":
             self._phase_error = True
-        if report.skipped or hasattr(report, "wasxfail"):
+        if report.skipped:
             self._skipped = True
 
     @pytest.hookimpl(hookwrapper=True)
@@ -6077,7 +6253,7 @@ class _SequenceStepGate:
             self._errored.add(id(step))
         if failure is not None and self.cleanup is not None:
             self.cleanup.note_failure(item, failure)
-        if _CONFIG_SKIP in item.stash:
+        if _CONFIG_SKIP in item.stash or _XFAIL_NOT_RUN in item.stash:
             self._config_skipped.add((_step_key(item), item.stash[_STEP_INSTANCE]))
         # A setup step that errored skips what follows it (the setup rule), whatever its
         # ``on_error``. Only the innermost level decides: a step in a called sequence's ``steps:``
