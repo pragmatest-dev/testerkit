@@ -37,6 +37,9 @@ Severity: **blocks** (the demo stops), **wrong** (a wrong result or claim), **sl
 | 24 | Our tests | polish | coordinator | `test_a_departed_sites_channels_open_at_once_and_the_log_names_it` can fail by chance: it waits for the switch to open, then reads a log line that may not be written yet. | first commit attempt for issue 1 | open |
 | 25 | Results | polish | coordinator | `testerkit show <unknown id>` prints "not found" but exits 0; with `-f` it exits 1. | code reading | open |
 | 26 | Results | wrong | coordinator | Looking up a run compares only the first 8 characters of the id, so a mistyped full id can show another run without saying so. | `RunsQuery.get` | open |
+| 27 | Mocks | wrong | coordinator | A stored reading does not say its instruments were simulated, so simulated and real development readings are compared with each other. | building `testerkit_diagnose` | open |
+| 28 | Our tests | slow | coordinator | On Python 3.14, 10 forwarder tests (`test_forward_live*.py`) fail with a `ResourceWarning` for an unclosed `HTTPError`. They pass on 3.13. | reported by the implementer | open, not checked by the coordinator |
+| 29 | Analyze | slow | agent | Finding the conditions of one reading takes a query per input set: rows carry neither the input set's code nor its values, `input_sets` returns JSON text, and `since` is required even for all time. | building `testerkit_diagnose` | open |
 
 ## What worked
 

@@ -288,6 +288,14 @@ def _order(row: MeasurementRow) -> tuple[datetime, datetime, str, int, int, int]
     )
 
 
+def _beside(rows: Sequence[MeasurementRow], row: MeasurementRow) -> list[MeasurementRow]:
+    """The readings of ``rows`` (oldest first) just before and just after ``row``: what the bench
+    read around that time, so a later repair does not change what an old failure shows."""
+    before = [r for r in rows if _order(r) <= _order(row)][-1:]
+    after = [r for r in rows if _order(r) > _order(row)][:1]
+    return before + after
+
+
 def _key(row: MeasurementRow) -> tuple[object, ...]:
     return (
         row.run_id,
@@ -335,9 +343,8 @@ def diagnose_reading(
     for other in others:
         if other.station_definition:
             benches.setdefault(other.station_definition, []).append(other)
-    latest = {b: rows[-1] for b, rows in benches.items()}
     here = benches.get(bench or "", [])
-    latest_here = here[-1] if here else None
+    beside_here = _beside(here, row)
     unit_here = [r for r in unit_all if bench and r.station_definition == bench]
     unit_elsewhere = [r for r in unit_all if bench and r.station_definition not in (None, bench)]
 
@@ -348,20 +355,19 @@ def diagnose_reading(
     # ---- which rows of the table hold ------------------------------------ #
     bench_holds = bool(
         side
-        and latest_here
-        and _side(latest_here, limits) == side
+        and any(_side(r, limits) == side for r in beside_here)
         and all(_side(r, limits) is None for r in unit_elsewhere)
     )
     unit_inside_here = [r for r in unit_here if _key(r) != this and _inside(r, limits)]
     contact_holds = bool(side and unit_inside_here and not any(_side(r, limits) for r in here))
 
     benches_out = {r.station_definition for r in unit_elsewhere if _side(r, limits)}
+    unit_out = [r for r in unit_all if r.station_definition and _side(r, limits)]
+    units_beside = [_beside(benches.get(r.station_definition or "", []), r) for r in unit_out]
     unit_holds = bool(
         sum(1 for r in unit_here if _side(r, limits)) >= 2
         and benches_out
-        and all(
-            b in latest and _side(latest[b], limits) is None for b in {bench, *benches_out} if b
-        )
+        and all(rows and all(_inside(r, limits) for r in rows) for rows in units_beside)
     )
 
     lot = row.uut_lot_number
@@ -417,11 +423,10 @@ def diagnose_reading(
             f"Other units on {bench} are also {'above' if side == 'high' else 'below'} "
             f"{_other_benches(limits)}: {listed}."
         )
-    if latest_here and _inside(latest_here, limits):
-        con["bench"].append(
-            f"The latest other unit on this bench, {_serial(latest_here)}, read "
-            f"{read(latest_here)}."
-        )
+    for r in beside_here:
+        if side and _inside(r, limits):
+            when = "before" if _order(r) <= _order(row) else "after"
+            con["bench"].append(f"The unit measured just {when}, {_serial(r)}, read {read(r)}.")
 
     failed_here = sum(1 for r in unit_here if r.measurement_outcome == "failed")
     if failed_here >= 2:
@@ -491,7 +496,15 @@ def diagnose_reading(
     ]
 
     # ---- summary --------------------------------------------------------- #
-    if likely:
+    if row.measurement_outcome == "passed" and side is None:
+        # Passed and nothing unusual about it: no cause to look for.
+        causes = []
+        summary = "This reading passed" + (
+            f" and is inside {_other_benches(limits)}."
+            if limits
+            else ". There is no range from other benches to compare it with yet."
+        )
+    elif likely:
         if bench_holds and limits:
             summary = " ".join([f"Likely cause: bench {bench}.", *pro["bench"]])
         elif contact_holds and limits:
@@ -505,8 +518,8 @@ def diagnose_reading(
             summary = (
                 f"Likely cause: unit {_serial(row)}. It was outside {_other_benches(limits)} "
                 f"at least twice on {bench} and also on "
-                f"{_listed(sorted(b for b in benches_out if b))}, and the latest other unit on "
-                "each of those benches was inside."
+                f"{_listed(sorted(b for b in benches_out if b))}, and the units measured just "
+                "before and after it there were inside."
             )
         elif batch_holds:
             summary = " ".join([f"Likely cause: lot {lot}.", *pro["batch"]])
@@ -520,8 +533,10 @@ def diagnose_reading(
             )
     else:
         parts = ["Not enough data to know the cause yet."]
-        if not other_units and not history:
+        if not any(r.row.run_id != row.run_id for r in readings):
             parts.append("This is the first unit, so there is nothing to compare it with.")
+        elif not other_units:
+            parts.append("No other unit was measured at these conditions.")
         elif len(holding) > 1:
             named = _listed([label for label, _ in holding])
             parts.append(f"The evidence points to more than one cause: {named}.")
@@ -531,7 +546,7 @@ def diagnose_reading(
             else:
                 parts.append("No other unit was measured on another bench to compare with.")
         if row.measurement_outcome == "passed":
-            parts.append("This reading passed.")
+            parts.append("This reading passed, but it is unusual.")
         summary = " ".join(parts)
 
     # ---- next checks ----------------------------------------------------- #
@@ -546,7 +561,8 @@ def diagnose_reading(
             NextCheck(
                 check=f"Confirm the limit and the test for {name}: {compare}check where the "
                 "input is measured.",
-                why="No other unit has passed, so the limit or the test may be wrong.",
+                why="No other unit has passed at these conditions, so the limit or the test may be "
+                "wrong.",
             )
         )
     if not any(_order(r) > _order(row) for r in unit_here if _key(r) != this):
@@ -578,7 +594,8 @@ def diagnose_reading(
     if "bench" in likely:
         good = [r for r in others if r.station_definition != bench and _inside(r, limits)]
         named = _serial(good[-1]) if good else "a known-good unit"
-        checks.append(
+        checks.insert(
+            0,
             NextCheck(
                 check=f"Take {bench_name} out of use, check its leads and contacts, then retest "
                 f"{named} on it.",
@@ -586,8 +603,10 @@ def diagnose_reading(
                 "still reads differently."
                 if good
                 else f"Shows whether {bench_name} still reads differently.",
-            )
+            ),
         )
+    if not causes:
+        checks = []
 
     def history_reading(r: MeasurementRow) -> DiagnosisReading:
         return DiagnosisReading(
@@ -646,8 +665,25 @@ def diagnose_reading(
     )
 
 
+def _against_nominal(
+    conditions: str, value: float | None, nominal: float | None, unit: str | None
+) -> str:
+    """``load_current=0.05: 0.1275 V, 0.0075 V above nominal 0.12 V``."""
+    text = _quantity(value, unit)
+    if value is not None and nominal is not None:
+        gap = value - nominal
+        nominal_text = f"nominal {_quantity(nominal, unit)}"
+        if math.isclose(value, nominal, rel_tol=1e-9):
+            text += f", at {nominal_text}"
+        else:
+            size = _quantity(float(f"{abs(gap):.3g}"), unit)
+            text += f", {size} {'above' if gap > 0 else 'below'} {nominal_text}"
+    return f"{conditions or 'no conditions'}: {text}"
+
+
 def diagnosis_text(diagnosis: ReadingDiagnosis) -> str:
-    """One reading's diagnosis as short lines: summary, causes, next checks."""
+    """One reading's diagnosis as short lines: summary, this run at its other conditions,
+    causes, next checks."""
     reading = diagnosis.reading
     title = diagnosis.measurement_name
     if diagnosis.conditions:
@@ -665,7 +701,21 @@ def diagnosis_text(diagnosis: ReadingDiagnosis) -> str:
     )
     if limit:
         title += f", limit {limit}" + (f" {reading.unit}" if reading.unit else "")
-    lines = [title, diagnosis.summary, "Causes:"]
+    lines = [title, diagnosis.summary]
+    if not diagnosis.causes:
+        return "\n".join(lines)
+    this = _against_nominal(
+        diagnosis.conditions, reading.value, diagnosis.limit_nominal, reading.unit
+    )
+    if diagnosis.same_run or diagnosis.limit_nominal is not None:
+        lines.append("In this run:")
+        lines.extend(
+            f"- {_against_nominal(r.conditions, r.value, r.limit_nominal, r.unit)}"
+            f" [{r.outcome or 'not judged'}]"
+            for r in diagnosis.same_run
+        )
+        lines.append(f"- {this} [{reading.outcome or 'not judged'}]")
+    lines.append("Causes:")
     for cause in diagnosis.causes:
         lines.append(f"- {cause.cause}: {cause.status.replace('_', ' ')}")
         lines.extend(f"    for: {evidence}" for evidence in cause.evidence_for)

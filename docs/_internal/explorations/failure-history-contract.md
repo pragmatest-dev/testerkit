@@ -91,6 +91,22 @@ apart). Leave out checks already done.
   same-phase rule separates them from production readings, not from other development readings.
 - Repairs are not recorded, so a repaired bench and a one-time contact look alike.
 
+## Amended after review (2026-12-22, coordinator)
+
+Running it on the real dry-run data showed these; each replaces the text above.
+
+- One set of limits per diagnosis: the units on benches other than the failing reading's. Every reading is
+  judged against it, so a clean offset between two benches still names the bench.
+- "The latest other unit" is the unit measured just before or just after the reading. Otherwise repairing a
+  bench would change what an old failure shows.
+- A reading that passed and is not outside has no causes and no checks: it says it passed and is in range.
+- "First unit" only when no other run holds this measurement. Otherwise: "No other unit was measured at these
+  conditions."
+- With the bench likely, checking the bench comes first.
+- `text` sets the run's readings against nominal, the only clue a first unit has.
+- Accepted: lot mates that fail on two benches can make both the batch and the design rows hold; the summary
+  then says the evidence points to more than one cause.
+
 ## Acceptance
 
 - Pure tests: one per table row, more than one row holding, first unit, one bench only, three units (nothing

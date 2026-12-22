@@ -337,7 +337,7 @@ For each reading in `readings`:
 
 | Field | What it holds |
 |---|---|
-| `summary` | The likely cause, or "Not enough data to know the cause yet." and why |
+| `summary` | The likely cause, or "Not enough data to know the cause yet." and why. A reading that passed and is in the usual range says so, with no causes or checks |
 | `unit_history` | This serial number's other readings at the same conditions, oldest first |
 | `benches` | Per bench, the other units' readings, oldest first; `outside` says which are above or below `control_limits` |
 | `population` | How many other units were measured, and how many of them failed |
@@ -356,9 +356,9 @@ For each reading in `readings`:
 
 | Cause | Only when |
 |---|---|
-| `bench` | The reading is outside, the latest other unit on this bench is outside on the same side, and this unit was inside wherever else it was read |
+| `bench` | The reading is outside, the unit measured just before or just after it on this bench is outside on the same side, and this unit was inside wherever else it was read |
 | `contact` | The reading is outside, the same unit on the same bench also read inside, and no other unit on this bench is outside. A repair in between would look the same |
-| `unit` | The unit was outside on this bench at least twice and on another bench too, and the latest other unit on each of those benches was inside |
+| `unit` | The unit was outside on this bench at least twice and on another bench too, and the units measured just before and after it there were inside |
 | `batch` | The unit has a lot number, and on two benches the latest other unit of that lot is outside what the other lots read, on the same side as this reading |
 | `design` and `limit_or_test` | Other units on at least two benches failed the same way and this failed reading is inside the control limits. The readings cannot tell these two apart, so both are named |
 

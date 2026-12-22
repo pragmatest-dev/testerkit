@@ -20,6 +20,7 @@ from testerkit.analysis.diagnosis import (
     ConditionedReading,
     ReadingDiagnosis,
     diagnose_reading,
+    diagnosis_text,
     t_two_sided,
 )
 from testerkit.api.app import create_api_router
@@ -172,9 +173,44 @@ def test_what_the_summary_and_the_checks_say_when_nothing_is_likely() -> None:
     assert "more than one cause: bench and batch" in both.summary
 
 
+def test_a_later_repair_does_not_change_what_an_old_failure_shows() -> None:
+    old = [*_NORMAL, ("A1", _A, 200), ("SN", _B, 180), ("SN", _A, 201)]
+    later = _readings(*old, ("A2", _A, 180), ("A3", _A, 181), ("SN", _A, 180))
+    assert _likely(_diagnose(later, len(old) - 1)) == {"bench"}
+
+
+def test_a_known_unit_at_a_new_condition_is_not_called_the_first_unit() -> None:
+    earlier = _readings(*_NORMAL, ("SN", _A, 180))
+    new = _readings(*_NORMAL, ("SN", _A, 180), ("SN", _A, 201))[-1]
+    new = new.model_copy(update={"input_set_code": "new"})
+    summary = diagnose_reading(new, [*earlier, new]).summary
+    assert "first unit" not in summary
+    assert "No other unit was measured at these conditions." in summary
+
+
+def test_a_normal_reading_that_passed_has_no_cause_to_look_for() -> None:
+    normal = _diagnose(_readings(*_NORMAL, ("SN", _A, 180)))
+    assert normal.summary.startswith("This reading passed and is inside")
+    assert (normal.causes, normal.next_checks) == ([], [])
+    alone = _diagnose(_readings(("SN", _A, 180)))
+    assert "no range from other benches" in alone.summary
+
+
+def test_the_text_sets_the_run_against_nominal() -> None:
+    fail, light = _readings(("SN", _A, 203.2), ("SN", _A, 99.1))
+    fail.row.limit_nominal, light.row.limit_nominal, light.row.run_id = 180, 98, fail.row.run_id
+    light = light.model_copy(update={"input_set_code": "light", "conditions": "load=10"})
+    text = diagnosis_text(diagnose_reading(fail, [fail, light]))
+    assert "This is the first unit" in text
+    assert "- load=10: 99.1 mV, 1.1 mV above nominal 98 mV [passed]" in text
+    assert "203.2 mV, 23.2 mV above nominal 180 mV [failed]" in text
+
+
 def test_a_low_side_limit_and_a_reading_that_passed() -> None:
     low = _readings(*_NORMAL, ("A1", _A, 160), ("SN", _B, 180), ("SN", _A, 159), high=None, low=170)
-    assert _likely(_diagnose(low)) == {"bench"}
+    bench = _diagnose(low)
+    assert _likely(bench) == {"bench"}
+    assert bench.next_checks[0].check.startswith(f"Take {_A} out of use")
     # Passed, yet like the latest other unit on its bench it sits above the other bench.
     passed = _diagnose(_readings(*_NORMAL, ("A1", _A, 192), ("SN", _A, 193)))
     assert passed.reading.outcome == "passed"
