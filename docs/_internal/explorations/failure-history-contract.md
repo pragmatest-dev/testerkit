@@ -56,6 +56,21 @@ sentences that carry the numbers: `unit`, `contact` (contact or leads at this on
 | `batch` | the unit has a lot number, the latest other unit of that lot is outside the limits of the other lots on the same side, and this is so on two benches |
 | `design` and `limit_or_test` | never told apart: `summary` names both. Other units on at least two benches failed the same way, and the reading is inside the limits |
 
+Amended 2026-12-22 after scoring 25 made-up histories with a known cause (tuned on 200 seeds, accepted on 200
+others; wrong answers went from 999 to 1 of 5,000):
+
+- `bench` also holds when the bench's readings have moved to that side (two standard control-chart rules: two of
+  the last three past two thirds of the way to a limit, or six in a row each further) and this unit was inside on
+  another bench. The rehearsal's failure needed this: the unit before it was just inside.
+- A lot read on one bench only does not point to the bench. Before, a bad lot was blamed on the bench in 185 of 200.
+- `design` does not hold when only one lot fails and another passes.
+- A good unit just before is no longer evidence against the bench: a bench can go bad between two units.
+- `design` needs two different units failing on other benches. Before, one bad unit read on both benches made every later bench
+  fault "the design or the limit" (199 of 200).
+- A failed unit is left out of the control limits, unless units fail alike on two benches. A unit that is bad on
+  another bench too is left out of the evidence about this one.
+- With the unit read on two benches, the evidence gives the difference at every condition.
+
 If more than one row holds, none is likely and the summary says the evidence points to more than one.
 `less_likely` needs a direct observation against the cause (for example a second failure on the same bench,
 against `contact`; other units passing on this bench, against `design` and `limit_or_test`). Never call a

@@ -82,6 +82,17 @@ _BENCH_AND_BATCH = _readings(
 )
 
 
+# One bad unit, tried on both benches: the normal state of any lab's history.
+_ONE_BAD = [("BAD", _A, 210), ("BAD", _B, 210)]
+# Bench A creeps up; the unit just before SN is still inside, and SN is normal on bench B.
+_CLIMB = _readings(
+    *_NORMAL,
+    *[(f"A{i}", _A, v) for i, v in enumerate([180, 182, 183, 184, 185])],
+    ("SN", _B, 180),
+    ("SN", _A, 201),
+)
+
+
 @pytest.mark.parametrize(
     ("readings", "likely"),
     [
@@ -129,6 +140,41 @@ _BENCH_AND_BATCH = _readings(
             id="design-or-limit",
         ),
         pytest.param(_BENCH_AND_BATCH, set(), id="bench-and-batch"),
+        pytest.param(
+            _readings(*_NORMAL, *_ONE_BAD, ("A1", _A, 200), ("SN", _B, 180), ("SN", _A, 201)),
+            {"bench"},
+            id="one-bad-unit-on-record-is-not-the-design",
+        ),
+        pytest.param(
+            _readings(*_NORMAL, *_ONE_BAD, ("A1", _A, 180), ("SN", _A, 180), ("SN", _A, 201)),
+            {"contact"},
+            id="one-bad-unit-on-record-does-not-hide-a-contact",
+        ),
+        pytest.param(_CLIMB, {"bench"}, id="bench-climbs-though-the-unit-before-is-inside"),
+        pytest.param(
+            [
+                r
+                for r in _CLIMB
+                if (r.row.uut_serial_number, r.row.station_definition) != ("SN", _B)
+            ],
+            set(),
+            id="a-climb-without-the-unit-on-another-bench",
+        ),
+        pytest.param(
+            _readings(*_NORMAL, ("L1", _A, 200), ("SN", _A, 201), lots={"L1": "7", "SN": "7"}),
+            set(),
+            id="a-lot-read-on-one-bench-only-is-not-the-bench",
+        ),
+        pytest.param(
+            _readings(
+                *_NORMAL,
+                *[(f"L{i}", b, v) for i, (b, v) in enumerate([(_B, 210), (_A, 200)] * 3)],
+                ("SN", _A, 201),
+                lots={"SN": "7"} | {f"L{i}": "7" for i in range(6)},
+            ),
+            {"batch"},
+            id="a-lot-that-fails-on-both-benches-is-not-the-design",
+        ),
         pytest.param(_readings(("SN", _A, 201)), set(), id="first-unit"),
         pytest.param(
             _readings(("A1", _A, 180), ("A2", _A, 181), ("SN", _A, 201)), set(), id="one-bench"
@@ -171,6 +217,25 @@ def test_what_the_summary_and_the_checks_say_when_nothing_is_likely() -> None:
     ]
     both = _diagnose(_BENCH_AND_BATCH)
     assert "more than one cause: bench and batch" in both.summary
+
+
+def test_the_bench_is_compared_at_every_condition_and_a_good_unit_before_does_not_clear_it() -> (
+    None
+):
+    light = [
+        ConditionedReading(
+            input_set_code="light",
+            conditions="load=0.01",
+            row=r.row.model_copy(update={"measurement_value": value}),
+        )
+        for r, value in zip(_CLIMB[-2:], (98.0, 99.6), strict=True)
+    ]
+    diagnosis = diagnose_reading(_CLIMB[-1], [*_CLIMB, *light])
+    bench = next(c for c in diagnosis.causes if c.cause == "bench")
+    assert bench.evidence_against == []
+    assert any("+1.6 mV at load=0.01" in e and "+21 mV" in e for e in bench.evidence_for), bench
+    alone = _diagnose(_readings(*_NORMAL, ("A1", _A, 180), ("SN", _A, 201)))
+    assert next(c for c in alone.causes if c.cause == "bench").status == "possible"
 
 
 def test_a_later_repair_does_not_change_what_an_old_failure_shows() -> None:

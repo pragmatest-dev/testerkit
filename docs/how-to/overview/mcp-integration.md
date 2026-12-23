@@ -350,17 +350,19 @@ For each reading in `readings`:
 
 **Which readings are compared.** Finished runs with the same part number and test phase, and the same measurement name, characteristic, pin and conditions (input values). A measurement with a characteristic is compared across steps; one without is compared only within its step. A bench is the run's station (`station_definition`), not the computer's hostname.
 
-**Control limits.** They come from the first reading of each other unit on benches other than the one the reading was taken on: the mean plus or minus a multiple of the standard deviation, the usual 3-sigma limits widened for the number of units. With few units they are very wide, so little is flagged. With one bench, fewer than two units or no spread there are none.
+**Control limits.** They come from the first reading of each other unit on benches other than the one the reading was taken on: the mean plus or minus a multiple of the standard deviation, the usual 3-sigma limits widened for the number of units. A unit that failed is left out, unless units fail alike across benches (the `design` row below). With few units they are very wide, so little is flagged. With one bench, fewer than two units or no spread there are none.
 
 **When a cause is `likely`.** "Outside" means outside those control limits.
 
 | Cause | Only when |
 |---|---|
-| `bench` | The reading is outside, the unit measured just before or just after it on this bench is outside on the same side, and this unit was inside wherever else it was read |
+| `bench` | The reading is outside, and this unit was inside wherever else it was read. As well, either the unit measured just before or just after it on this bench is outside on the same side, or this unit was read on another bench and this bench's readings have been moving that way: two of the last three are past two thirds of the way to a control limit, or six in a row each went further. If the units that are outside are all of this unit's lot, that lot must also have read inside on another bench |
 | `contact` | The reading is outside, the same unit on the same bench also read inside, and no other unit on this bench is outside. A repair in between would look the same |
 | `unit` | The unit was outside on this bench at least twice and on another bench too, and the units measured just before and after it there were inside |
 | `batch` | The unit has a lot number, and on two benches the latest other unit of that lot is outside what the other lots read, on the same side as this reading |
-| `design` and `limit_or_test` | Other units on at least two benches failed the same way and this failed reading is inside the control limits. The readings cannot tell these two apart, so both are named |
+| `design` and `limit_or_test` | Other units on this bench, and at least two on other benches, failed the same way, not only units of one lot, and this failed reading is inside the control limits. The readings cannot tell these two apart, so both are named |
+
+A unit that also reads outside, or fails, on another bench is left out of the evidence about this one.
 
 When more than one row holds, none is `likely` and the summary names them.
 

@@ -200,6 +200,25 @@ def _control_limits(rows: Sequence[MeasurementRow]) -> ControlLimits | None:
     return ControlLimits(low=mean - half, high=mean + half, units=len(values), unit=unit)
 
 
+def _climbing(rows: Sequence[MeasurementRow], limits: ControlLimits | None) -> Side | None:
+    """The side the last of ``rows`` (oldest first) have moved to, by two standard control-chart
+    rules: two of the last three past two thirds of the way to a control limit, or six in a row
+    each further than the one before. ``None`` when neither holds."""
+    values = [r.measurement_value for r in rows if r.measurement_value is not None]
+    if limits is None or len(values) < 3:
+        return None
+    middle = (limits.low + limits.high) / 2
+    warning = (limits.high - middle) * 2 / 3
+    sides: tuple[tuple[Side, int], ...] = (("high", 1), ("low", -1))
+    for side, sign in sides:
+        gaps = [sign * (value - middle) for value in values]
+        six = gaps[-6:]
+        rising = len(six) == 6 and all(b > a for a, b in zip(six, six[1:], strict=False))
+        if gaps[-1] > warning and (rising or sum(gap > warning for gap in gaps[-3:]) >= 2):
+            return side
+    return None
+
+
 def _side(row: MeasurementRow, limits: ControlLimits | None) -> Side | None:
     value = row.measurement_value
     if limits is None or value is None:
@@ -271,6 +290,34 @@ def _count(number: int, noun: str) -> str:
     return f"{number} {noun}{'' if number == 1 else 's'}"
 
 
+def _between_benches(row: MeasurementRow, readings: Sequence[ConditionedReading]) -> list[str]:
+    """How far the run's readings are from the same unit's nearest readings on another bench, at
+    every condition both have."""
+    elsewhere = [
+        r
+        for r in readings
+        if r.row.uut_serial_number == row.uut_serial_number
+        and r.row.station_definition not in (None, row.station_definition)
+        and r.row.measurement_value is not None
+    ]
+    if row.uut_serial_number is None or not elsewhere:
+        return []
+    other = max(elsewhere, key=lambda r: _order(r.row)).row
+    there = {
+        r.input_set_code: r.row.measurement_value for r in elsewhere if r.row.run_id == other.run_id
+    }
+    gaps: list[str] = []
+    for r in sorted(readings, key=lambda r: _order(r.row)):
+        value, base = r.row.measurement_value, there.get(r.input_set_code)
+        if r.row.run_id == row.run_id and value is not None and base is not None:
+            sign = "+" if value >= base else "-"
+            gap = _quantity(float(f"{abs(value - base):.3g}"), r.row.measurement_unit)
+            gaps.append(f"{sign}{gap} at {r.conditions or 'no conditions'}")
+    if len(gaps) < 2:
+        return []
+    return [f"{_serial(row)} on {_bench(row)}, compared with {_bench(other)}: {_listed(gaps)}."]
+
+
 # --------------------------------------------------------------------------- #
 # The pure diagnosis                                                          #
 # --------------------------------------------------------------------------- #
@@ -335,7 +382,26 @@ def diagnose_reading(
     others = [r for r in same if r.uut_serial_number not in (None, serial)]
     unit_all = sorted([*history, row], key=_order)
 
+    failed_side = _failed_side(row)
+    same_way = [r for r in others if failed_side and _failed_side(r) == failed_side]
+    same_way_benches = sorted({r.station_definition for r in same_way if r.station_definition})
+    lot = row.uut_lot_number
+    # Always two different units, because one bad unit fails on every bench it is tried on. When
+    # only this lot fails like this and other lots pass, it is the lot and not the design.
+    one_lot = bool(
+        lot
+        and len({r.uut_serial_number for r in same_way if r.uut_lot_number != lot}) < 2
+        and any(r.uut_lot_number != lot and r.measurement_outcome == "passed" for r in others)
+    )
+    units_fail_alike = (
+        len(same_way_benches) >= 2
+        and len({r.uut_serial_number for r in same_way if r.station_definition != bench}) >= 2
+        and not one_lot
+    )
     reference = [r for r in others if bench and r.station_definition not in (None, bench)]
+    if not units_fail_alike:
+        # A bad unit is not what the other benches normally read.
+        reference = [r for r in reference if r.measurement_outcome != "failed"]
     limits = _control_limits(reference)
     side = _side(row, limits)
 
@@ -343,7 +409,14 @@ def diagnose_reading(
     for other in others:
         if other.station_definition:
             benches.setdefault(other.station_definition, []).append(other)
-    here = benches.get(bench or "", [])
+    # A unit that also reads outside, or fails, on another bench says nothing about this one.
+    known_bad = {
+        r.uut_serial_number
+        for r in others
+        if r.station_definition not in (None, bench)
+        and (_side(r, limits) or r.measurement_outcome == "failed")
+    }
+    here = [r for r in benches.get(bench or "", []) if r.uut_serial_number not in known_bad]
     beside_here = _beside(here, row)
     unit_here = [r for r in unit_all if bench and r.station_definition == bench]
     unit_elsewhere = [r for r in unit_all if bench and r.station_definition not in (None, bench)]
@@ -353,10 +426,21 @@ def diagnose_reading(
     passed = [r for r in others if r.measurement_outcome == "passed"]
 
     # ---- which rows of the table hold ------------------------------------ #
+    # Units of one lot that read outside only here say as much about the lot as about the bench,
+    # until the lot has read inside on another bench.
+    lot_cleared = not lot or any(
+        r.uut_lot_number == lot and _inside(r, limits) for r in [*reference, *unit_elsewhere]
+    )
+    neighbours_out = [
+        r
+        for r in beside_here
+        if side and _side(r, limits) == side and (lot_cleared or r.uut_lot_number != lot)
+    ]
+    line = [r for r in here if _order(r) <= _order(row)] + [row]
+    # The climb needs the same unit inside on another bench as well: on its own it is not enough.
+    climbing = bool(side and unit_elsewhere and lot_cleared and _climbing(line, limits) == side)
     bench_holds = bool(
-        side
-        and any(_side(r, limits) == side for r in beside_here)
-        and all(_side(r, limits) is None for r in unit_elsewhere)
+        (neighbours_out or climbing) and all(_side(r, limits) is None for r in unit_elsewhere)
     )
     unit_inside_here = [r for r in unit_here if _key(r) != this and _inside(r, limits)]
     contact_holds = bool(side and unit_inside_here and not any(_side(r, limits) for r in here))
@@ -370,7 +454,6 @@ def diagnose_reading(
         and all(rows and all(_inside(r, limits) for r in rows) for rows in units_beside)
     )
 
-    lot = row.uut_lot_number
     lot_limits = _control_limits([r for r in reference if r.uut_lot_number != lot]) if lot else None
     lot_side = _side(row, lot_limits)
     lot_latest = {
@@ -381,10 +464,7 @@ def diagnose_reading(
     lot_out = {b: r for b, r in lot_latest.items() if lot_side and _side(r, lot_limits) == lot_side}
     batch_holds = len(lot_out) >= 2
 
-    failed_side = _failed_side(row)
-    same_way = [r for r in others if failed_side and _failed_side(r) == failed_side]
-    same_way_benches = sorted({r.station_definition for r in same_way if r.station_definition})
-    design_holds = bool(len(same_way_benches) >= 2 and _inside(row, limits))
+    design_holds = units_fail_alike and _inside(row, limits)
 
     rows_of_the_table: tuple[tuple[str, bool, tuple[CauseName, ...]], ...] = (
         ("bench", bench_holds, ("bench",)),
@@ -423,10 +503,17 @@ def diagnose_reading(
             f"Other units on {bench} are also {'above' if side == 'high' else 'below'} "
             f"{_other_benches(limits)}: {listed}."
         )
+    if climbing:
+        listed = _listed([f"{_serial(r)} {_value(r)}" for r in line[-6:]])
+        pro["bench"].append(
+            f"The latest readings on {bench} have moved {side}, in order: {listed}."
+        )
+    if side and len(unit_elsewhere) and not any(_side(r, limits) for r in unit_elsewhere):
+        pro["bench"].extend(_between_benches(row, readings))
+    # A good unit just before does not clear the bench: it can go bad between two units.
     for r in beside_here:
-        if side and _inside(r, limits):
-            when = "before" if _order(r) <= _order(row) else "after"
-            con["bench"].append(f"The unit measured just {when}, {_serial(r)}, read {read(r)}.")
+        if side and _inside(r, limits) and _order(r) > _order(row) and not climbing:
+            con["bench"].append(f"The unit measured just after, {_serial(r)}, read {read(r)}.")
 
     failed_here = sum(1 for r in unit_here if r.measurement_outcome == "failed")
     if failed_here >= 2:
@@ -474,7 +561,7 @@ def diagnose_reading(
 
     design_causes: tuple[CauseName, ...] = ("design", "limit_or_test")
     for cause in design_causes:
-        if len(same_way_benches) >= 2:
+        if units_fail_alike:
             units = sorted({_serial(r) for r in same_way})
             pro[cause].append(
                 f"{_listed(units)} failed the same way, on {_listed(same_way_benches)}."
