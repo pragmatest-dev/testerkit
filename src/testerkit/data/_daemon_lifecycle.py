@@ -350,6 +350,7 @@ class DaemonManager:
         self._daemon_identity()
 
         with self._hold_lock():
+            self._drop_copied_state()
             if state.exists():
                 try:
                     data = json.loads(state.read_text())
@@ -381,7 +382,12 @@ class DaemonManager:
             self._spawn()
             pid = self._read_pid()
 
-            data = {"pid": pid, "refs": [os.getpid()], **self._daemon_identity()}
+            data = {
+                "pid": pid,
+                "refs": [os.getpid()],
+                "daemon_dir": str(self._dir),
+                **self._daemon_identity(),
+            }
             data.update(self._post_spawn_state())
             write_state_atomic(state, data)
 
@@ -394,14 +400,33 @@ class DaemonManager:
         return
 
     def read_state(self) -> dict:
-        """Read the current state file. Returns empty dict if missing."""
+        """Read the current state file. Returns empty dict if missing, or if it came with a
+        copy of another folder."""
         state = self._dir / self._state_name
         if not state.exists():
             return {}
         try:
-            return json.loads(state.read_text())
+            data = json.loads(state.read_text())
         except (json.JSONDecodeError, OSError):
             return {}
+        return {} if self._is_copied(data) else data
+
+    def _is_copied(self, data: dict[str, Any]) -> bool:
+        """Whether this state describes the daemon of another folder that still exists: the
+        project this one was copied from. A folder that was moved or renamed, or is reached by
+        a second path, is not a copy."""
+        try:
+            return not os.path.samefile(data["daemon_dir"], self._dir)
+        except (KeyError, TypeError, OSError):
+            return False
+
+    def _drop_copied_state(self) -> None:
+        """Forget a daemon that belongs to the folder this one was copied from. It is still
+        serving that folder, so it is left running. Called with the lock held."""
+        state = self._dir / self._state_name
+        if state.exists() and not self.read_state():
+            for name in (self._state_name, self._ready_name, self._pid_name):
+                (self._dir / name).unlink(missing_ok=True)
 
     @staticmethod
     def _kill_daemon(pid: int) -> None:
@@ -425,6 +450,7 @@ class DaemonManager:
         state = self._dir / self._state_name
 
         with lock:
+            self._drop_copied_state()
             if state.exists():
                 try:
                     data = json.loads(state.read_text())
