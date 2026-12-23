@@ -733,6 +733,36 @@ _SWALLOWED_ENDING = (
     '    Path("second_done.txt").write_text("x")\n'
 )
 
+# Holds the status-line thread, should it ever resume pytest's capture, until the run has closed
+# that capture: the order in which the closed capture file was left as `sys.stdout`.
+_HOLDS_A_CAPTURE_RESUME = """
+import sys, threading
+
+from _pytest.capture import SysCaptureBase
+
+_held, _closed, _resumed = threading.Event(), threading.Event(), threading.Event()
+_resume, _done = SysCaptureBase.resume, SysCaptureBase.done
+
+
+def resume(self):
+    if self.name != "stdout" or threading.current_thread().name != "testerkit-stop-output":
+        return _resume(self)
+    _held.set()
+    _closed.wait(20)  # past its state check
+    sys.stdout = self.tmpfile
+    _resumed.set()
+
+
+def done(self):
+    _done(self)
+    if self.name == "stdout" and _held.is_set():
+        _closed.set()
+        _resumed.wait(5)
+
+
+SysCaptureBase.resume, SysCaptureBase.done = resume, done
+"""
+
 # Cleanup that forks a helper and ends it, as `multiprocessing` does on Linux.
 _FORKS_A_HELPER = """
 import multiprocessing, time
@@ -845,11 +875,16 @@ class TestAStopTheTestSwallows:
     def test_a_swallowed_stop_in_the_last_test_still_ends_the_run_terminated(
         self, project: Project
     ) -> None:
-        body = _SWALLOWS_STOP.replace(_SWALLOWED_ENDING, "").split("def test_next")[0]
+        # The status line is still being written as the run ends (the conftest holds it there),
+        # while the test goes on for a second.
+        project.write("conftest.py", _HOLDS_A_CAPTURE_RESUME)
+        ending = "    time.sleep(1)\n"
+        body = _SWALLOWS_STOP.replace(_SWALLOWED_ENDING, ending).split("def test_next")[0]
         run = _single(project, body)
         run.wait_for("ready.txt")
         run.stop(signal.SIGINT)
         assert run.finish(timeout=30) == 2, run.text
+        assert "Stopping: the test" in run.text, run.text
         assert set(run.outcomes().values()) == {"terminated"}, run.text
 
 

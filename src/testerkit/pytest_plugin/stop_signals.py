@@ -53,7 +53,7 @@ import threading
 import time
 import weakref
 from collections.abc import Callable
-from typing import Any, Protocol
+from typing import Any, Protocol, TextIO
 
 import pytest
 
@@ -200,6 +200,8 @@ class StopSignals:
         self._mail_lock = threading.Lock()
         self._mail_ready = threading.Event()
         self._writer: threading.Thread | None = None
+        # Where status lines go (``_keep_stderr``): a descriptor of its own, or a stream.
+        self._stderr: int | TextIO | None = None
 
     # -- what the run is doing -------------------------------------------------------------
 
@@ -403,6 +405,7 @@ class StopSignals:
         wake-up descriptor, from the receiving thread; the acting thread reads that, so Ctrl-\\
         acts at once whichever thread the signal reaches.
         """
+        self._keep_stderr()
         handlers: list[tuple[int, Any]] = [(signal.SIGINT, self.stop), (signal.SIGTERM, self.stop)]
         if SIGQUIT is not None:
             handlers.append((SIGQUIT, self.skip_cleanup))
@@ -582,23 +585,54 @@ class StopSignals:
                 self._write(mail[0])
                 mail[1].set()
 
+    def _keep_stderr(self) -> None:
+        """Keep where ``sys.stderr`` goes now, while pytest's capture is off it (the session is
+        starting).
+
+        The writer thread writes there, so it never turns the capture off and on: doing that
+        beside the main thread, which is closing the capture as the run ends, can leave a closed
+        file as ``sys.stdout``, and the process then exits 1. A stream over a descriptor is kept
+        as a copy of the descriptor, which the capture does not redirect; a stream without one
+        (a caller of ``pytest.main`` collecting the output) is kept itself.
+        """
+        stream = sys.stderr
+        if stream is None:  # no stderr at all (pythonw)
+            return
+        try:
+            self._stderr = os.dup(stream.fileno())
+        except (AttributeError, OSError, ValueError):
+            self._stderr = stream
+
+    def _close_stderr(self) -> None:
+        kept, self._stderr = self._stderr, None
+        if isinstance(kept, int):
+            os.close(kept)
+
     def _write(self, text: str) -> None:
-        """The controlling terminal, else the real stderr past pytest's capture."""
+        """The controlling terminal, else stderr past pytest's capture."""
         try:
             with open("/dev/tty", "w") as tty:
                 tty.write(text + "\n")
             return
         except OSError:
             pass
+        # A copy of the descriptor for this write alone: ``release`` closes the kept one
+        # without waiting for a write that nobody reads.
+        with self._mail_lock:
+            kept = self._stderr
+            fd = os.dup(kept) if isinstance(kept, int) else None
         try:
-            capture = self._session.config.pluginmanager.get_plugin("capturemanager")
-            if capture is not None:
-                with capture.global_and_fixture_disabled():
-                    print(text, file=sys.stderr, flush=True)
-            else:
-                print(text, file=sys.stderr, flush=True)
+            if fd is not None:
+                data = (text + os.linesep).encode(errors="backslashreplace")
+                while data:
+                    data = data[os.write(fd, data) :]
+            elif kept is not None and not isinstance(kept, int):
+                print(text, file=kept, flush=True)
         except Exception:  # noqa: BLE001, S110 - a message never stops a stop
             pass
+        finally:
+            if fd is not None:
+                os.close(fd)
 
     # -- giving them back ------------------------------------------------------------------
 
@@ -606,6 +640,7 @@ class StopSignals:
         """In a forked child: default handlers, and no write to the parent's descriptor."""
         self._pid = -1
         self._restore()
+        self._close_stderr()  # no lock: a fork can copy it held
         if self._wire is not None:
             if self._owns_wakeup:
                 signal.set_wakeup_fd(-1)
@@ -631,6 +666,8 @@ class StopSignals:
             self._wire = None
             self._owns_wakeup = False
         self._mail_ready.set()  # the writer thread ends
+        with self._mail_lock:
+            self._close_stderr()
 
     def _restore(self) -> None:
         for signum, previous in self._previous.items():
