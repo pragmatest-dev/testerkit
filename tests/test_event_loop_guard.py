@@ -13,6 +13,8 @@ import sys
 import textwrap
 from pathlib import Path
 
+import pytest
+
 _TESTS = textwrap.dedent(
     """
     import asyncio
@@ -60,6 +62,10 @@ def _run(project: Path, *extra: str) -> subprocess.CompletedProcess[str]:
     )
 
 
+@pytest.mark.skipif(
+    sys.version_info >= (3, 14),
+    reason="3.14's asyncio.get_event_loop() creates no loop, so pytest-asyncio parks none to drop",
+)
 def test_a_dropped_parked_loop_raises_without_the_guard(tmp_path: Path) -> None:
     (tmp_path / "pytest.ini").write_text(_INI)
     (tmp_path / "test_loops.py").write_text(_TESTS)

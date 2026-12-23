@@ -59,7 +59,8 @@ from testerkit.pytest_plugin.helpers import (
     select_part,
     select_station,
 )
-from testerkit.pytest_plugin.markers import mock_entries
+from testerkit.pytest_plugin.markers import field_markers, mock_entries
+from testerkit.pytest_plugin.sequence_cleanup import request_stop
 from testerkit.store import declaring_file, load_part
 
 logger = logging.getLogger(__name__)
@@ -163,7 +164,7 @@ def item_connections(
     taken: dict[str, FixtureConnection] = {}
     if WIRING_FIXTURES & set(fixturenames(item)):
         taken.update(connections)
-    marker = next(iter(item.iter_markers("testerkit_connections")), None)
+    marker = next(iter(field_markers(item, "testerkit_connections")), None)
     if marker is not None and fixture is not None:
         flat = fixture.model_copy(update={"connections": connections, "sites": []})
         try:
@@ -177,7 +178,7 @@ def item_connections(
 def mock_roles(item: pytest.Item) -> set[str]:
     """The roles *item*'s ``testerkit_mocks`` marks patch (the ``<role>`` of ``<role>.<attr>``)."""
     roles: set[str] = set()
-    for mark in item.iter_markers("testerkit_mocks"):
+    for mark in field_markers(item, "testerkit_mocks"):
         try:
             entries = mock_entries(mark)
         except ValueError:
@@ -208,7 +209,7 @@ def run_roles(
         if "instruments" in fixturenames(item):
             roles |= set(station_roles)
         roles |= mock_roles(item)
-        for mark in item.iter_markers("testerkit_connections"):
+        for mark in field_markers(item, "testerkit_connections"):
             roles |= set(mark.kwargs)
         for connections in site_connection_sets(fixture, site):
             for connection in item_connections(item, fixture, connections):
@@ -273,7 +274,7 @@ def connect_role(config: pytest.Config, role: str) -> Any:
             text = str(exc)
             session = config.stash.get(RUN_SESSION_KEY, None)
             if session is not None:
-                session.shouldstop = text
+                request_stop(session, text)
             scope = get_current_run_scope()
             if scope is not None:
                 scope.record_run_message(text)

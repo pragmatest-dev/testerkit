@@ -40,6 +40,7 @@ from testerkit.execution.instrument_events import emit_instrument_events
 from testerkit.execution.metadata import build_run_metadata
 from testerkit.execution.run_config import write_run_config
 from testerkit.execution.run_scope import RunScope
+from testerkit.execution.step_timeout import restart_step_timeout
 from testerkit.execution.verify import (
     LimitsFn,
     MeasureFn,
@@ -74,12 +75,14 @@ from testerkit.pytest_plugin.helpers import (
     SESSION_ID_KEY,
     SESSION_SCOPE_KEY,
     STEP_PARAMS,
+    STEP_PINNED,
     UNIT_DRIVER_KEY,
     UNIT_IDENTITY_KEY,
     UnitIdentity,
     current_test_phase,
     item_vector_params,
     markers_by_precedence,
+    resolve_answers,
     select_part,
     state_node,
 )
@@ -110,7 +113,6 @@ from testerkit.pytest_plugin.helpers import (
 from testerkit.pytest_plugin.hooks import (
     SEQUENCE_PARAMS_KEY,
     VECTORS_MATRIX_KEY,
-    _close_open_class_container,
     loop_limit_failures,
     pytest_addoption,
     pytest_assertion_pass,
@@ -118,7 +120,9 @@ from testerkit.pytest_plugin.hooks import (
     pytest_collection_finish,
     pytest_collection_modifyitems,
     pytest_configure,
+    pytest_configure_node,
     pytest_generate_tests,
+    pytest_hide_replaced_parametrize,
     pytest_keyboard_interrupt,
     pytest_load_initial_conftests,
     pytest_pycollect_makeitem,
@@ -134,6 +138,7 @@ from testerkit.pytest_plugin.hooks import (
     pytest_runtestloop,
     pytest_sessionfinish,
     pytest_sessionstart,
+    pytest_testnodedown,
     pytest_unconfigure,
 )
 
@@ -158,7 +163,9 @@ __all__ = [
     "pytest_collection_finish",
     "pytest_collection_modifyitems",
     "pytest_configure",
+    "pytest_configure_node",
     "pytest_generate_tests",
+    "pytest_hide_replaced_parametrize",
     "pytest_keyboard_interrupt",
     "pytest_load_initial_conftests",
     "pytest_pycollect_makeitem",
@@ -174,6 +181,7 @@ __all__ = [
     "pytest_runtestloop",
     "pytest_sessionfinish",
     "pytest_sessionstart",
+    "pytest_testnodedown",
     "pytest_unconfigure",
 ]
 
@@ -320,21 +328,6 @@ def _emit_run_start_events(run_scope: RunScope, connected: Collection[str] = ())
         )
 
 
-def _finalize_run(run_scope: RunScope) -> None:
-    """Finalize the run (emit RunEnded). Session close is handled at sessionfinish.
-
-    Close any still-open class container BEFORE finalize() so the
-    container's StepEnded carries its rolled-up outcome (the rollup walks
-    the run's steps and folds children via the severity ladder).
-    ``finalize()`` is idempotent — on a KeyboardInterrupt, ``pytest_sessionfinish``
-    finalizes first (it runs before this session-scoped fixture's teardown),
-    and this call is then a no-op.
-    """
-    _close_open_class_container(run_scope)
-    # finalize() emits RunEnded; it does not close the event log itself.
-    run_scope.finalize()
-
-
 @pytest.fixture(scope="session", autouse=True)
 def _run_scope(request) -> Generator[RunScope, None, None]:
     """Provide the test run scope for the session.
@@ -350,7 +343,10 @@ def _run_scope(request) -> Generator[RunScope, None, None]:
     attaches the run to the already-open session and emits only RunStarted /
     RunEnded (+ instrument events + StepsDiscovered).
     """
+    from testerkit.pytest_plugin.hooks import record_unrecorded_steps  # circular at module level
+
     run_scope = _open_run(request.session, lambda name: _safe_get_session_fixture(request, name))
+    record_unrecorded_steps(request.session, run_scope)
     try:
         yield run_scope
     finally:
@@ -413,11 +409,12 @@ def _open_run(session: pytest.Session, get: Callable[[str], Any]) -> RunScope:
 
 
 def _close_run(run_scope: RunScope) -> None:
-    """End the run: its manifest (the steps not started or skipped), RunEnded, no current run."""
-    # Capture not-started steps onto the run manifest before finalize.
+    """Give the run its manifest (the steps not started or skipped) for its end.
+
+    The run itself is finalized, and is no longer the current run, in ``pytest_sessionfinish``
+    after every teardown (the last step's included), so what they raise or record belongs to it.
+    """
     run_scope.test_run.collected_items = get_collected_items()
-    _finalize_run(run_scope)
-    set_current_run_scope(None)
 
 
 def _bind_pool(pool: InstrumentPool | None, run_scope: RunScope | None) -> None:
@@ -438,6 +435,18 @@ def _release_pool(pool: InstrumentPool | None) -> None:
         pool.disconnect_all()
     finally:
         set_instrument_pool(None)
+
+
+def release_run_pool(session: pytest.Session) -> None:
+    """Disconnect the run's instruments, once, at session finish.
+
+    After the last step's teardown, so its reservation is given back (and recorded) while the
+    instruments are still connected, and before the run ends. Also covers a stop that ended the
+    run while the first step waited for its instruments, when no run fixture was ever set up.
+    """
+    if _SKIPPED_RUN_KEY in session.stash:  # ``close_skipped_run`` released them
+        return
+    _release_pool(session.config.stash.get(RUN_POOL_KEY, None))
 
 
 def open_skipped_run(session: pytest.Session) -> None:
@@ -479,22 +488,20 @@ def close_skipped_run(session: pytest.Session) -> None:
         del session.stash[_RUN_SCOPE_KEY]
     try:
         _close_run(run_scope)
+        run_scope.finalize()
+        set_current_run_scope(None)
     finally:
         _release_pool(session.config.stash.get(RUN_POOL_KEY, None))
 
 
 @pytest.fixture(scope="session", autouse=True)
 def _run_instruments(request, _run_scope) -> Generator[InstrumentPool | None, None, None]:
-    """The instruments connected before step 1, bound to the run and disconnected at its end.
-
-    Depends on ``_run_scope`` so its teardown runs before ``RunEnded``.
+    """The instruments connected before step 1, bound to the run; they are disconnected when the
+    session finishes, before the run ends.
     """
     pool = request.config.stash.get(RUN_POOL_KEY, None)
     _bind_pool(pool, _run_scope)
-    try:
-        yield pool
-    finally:
-        _release_pool(pool)
+    yield pool  # disconnected at session finish, see ``release_run_pool``
 
 
 def _emit_instrument_events(
@@ -1072,6 +1079,7 @@ class _VectorIterator:
         prev_snapshot: Context | None = None
         for i, vec in enumerate(self._matrix):
             params = vec.params()
+            restart_step_timeout()
 
             set_active_vector_params(dict(params))
             set_active_vector_index(i)
@@ -1164,6 +1172,10 @@ def vectors(request: pytest.FixtureRequest) -> Iterator[_VectorIterator]:
     parent = state_node(request.node)
     matrix_map = parent.stash.get(VECTORS_MATRIX_KEY, {}) if parent is not None else {}
     matrix = matrix_map.get(request.node.originalname, [])
+    # A step's value that replaced a swept name; a prompt's answer is known only now.
+    pinned = resolve_answers(request.node.stash.get(STEP_PINNED, {}))
+    if pinned:
+        matrix = [Vector({**v, **pinned}) for v in matrix]
     # Depend on the per-test context (pushes the base) but hand the iterator
     # the PLAIN base — its per-iteration children parent off the base, never the
     # scope-aware view the test holds (which would make the parent chain recurse).

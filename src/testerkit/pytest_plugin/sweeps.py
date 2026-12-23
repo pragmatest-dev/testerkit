@@ -55,6 +55,13 @@ def parametrize_calls_for_entry(
     return out
 
 
+def parametrize_argnames(argnames: Any) -> list[str]:
+    """The names of a parametrize call's ``argnames`` (``"a,b"`` or a list)."""
+    if isinstance(argnames, str):
+        return [name.strip() for name in argnames.split(",")]
+    return list(argnames)
+
+
 def parametrize_call_rows(argnames: Any, argvalues: list[Any]) -> list[dict[str, Any]]:
     """Convert one parametrize call into a list of row dicts.
 
@@ -62,9 +69,7 @@ def parametrize_call_rows(argnames: Any, argvalues: list[Any]) -> list[dict[str,
     needs to materialize the full Cartesian matrix (e.g. pytest's
     self-loop ``vectors`` fixture). Skips per-case ``id`` / ``marks``.
     """
-    names = (
-        [n.strip() for n in argnames.split(",")] if isinstance(argnames, str) else list(argnames)
-    )
+    names = parametrize_argnames(argnames)
     rows: list[dict[str, Any]] = []
     for raw in argvalues:
         values = getattr(raw, "values", None)

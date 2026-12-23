@@ -378,6 +378,22 @@ class TestStopInsideACall:
         }
         assert run.outcome == "failed"
 
+    def test_a_step_of_another_file_runs_after_the_ended_call(
+        self, pytester: pytest.Pytester
+    ) -> None:
+        write(
+            pytester,
+            "limits: {v_rail: {low: 3.2, high: 3.4, unit: V}}\n"
+            "steps:\n  - {name: temp_points, sequence: temp_points}\n"
+            "  - {name: after, test: tests/test_other.py::test_ok}\n",
+            STOPPING,
+        )
+        (pytester.path / "tests" / "test_other.py").write_text(TESTS)
+        result, run, rows, _ = run_all(pytester, "--sequence", "buck", want=4)
+        assert "not torn down properly" not in result.stdout.str()
+        assert outcomes(rows)["after"] == "passed"
+        assert run.outcome == "failed"
+
     def test_continue_ends_only_the_call(self, pytester: pytest.Pytester) -> None:
         write(
             pytester,
@@ -393,7 +409,7 @@ class TestStopInsideACall:
             "temp_points/b": None,
             "after": "passed",
         }
-        result.assert_outcomes(passed=1, failed=1)
+        result.assert_outcomes(passed=1, failed=1, skipped=1)
 
     def test_continue_ends_every_remaining_row_of_the_call(self, pytester: pytest.Pytester) -> None:
         write(
@@ -405,7 +421,7 @@ class TestStopInsideACall:
             STOPPING,
         )
         result, _, rows, _ = run_all(pytester, "--sequence", "buck", want=3)
-        result.assert_outcomes(passed=1, failed=1)
+        result.assert_outcomes(passed=1, failed=1, skipped=3)
         assert outcomes(rows)["after"] == "passed"
         # The second row of the call never started: its step is recorded not-started.
         assert [r.outcome for r in rows if r.step_path == "temp_points/a"] == ["failed", None]
@@ -564,7 +580,7 @@ class TestOnFailOfACall:
         )
         write(pytester, self._caller("stop"), callee)
         _, run, rows, _ = run_all(pytester, "--sequence", "buck", want=3)
-        assert run.message == "run stopped after `temp_points` errored (on_fail: stop)"
+        assert run.message == "run stopped after `temp_points` errored (on_error: stop)"
         assert outcomes(rows)["after"] is None
 
     def test_a_call_that_failed_stops_the_run_naming_failed(

@@ -211,11 +211,16 @@ class TestReservationFailures:
         monkeypatch.setattr(locks, "_lock_dir", lambda: tmp_path)
 
         class Deadlocked:
+            is_locked = False
+
             def __init__(self, *args, **kwargs):
                 pass
 
             def acquire(self, timeout):
                 raise RuntimeError("Deadlock: lock already held by this thread")
+
+            def release(self, force=False):
+                pass
 
         monkeypatch.setattr(locks, "FileLock", Deadlocked)
         with pytest.raises(ReservationError):

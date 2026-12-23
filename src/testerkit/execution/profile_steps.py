@@ -32,12 +32,21 @@ from testerkit.execution.sequence import (
     check_calls,
     check_interface_value,
     load_called,
+    resolve_names,
+    step_level,
     step_requires,
     type_word,
     unmet_requirement,
 )
 from testerkit.models.project import ProfileConfig, ProfileStep
-from testerkit.models.sequence import CallStep, PromptStep, SequenceConfig, Step
+from testerkit.models.sequence import (
+    CLEANUP_REQUIRES_FIX,
+    ActionStep,
+    CallStep,
+    PromptStep,
+    SequenceConfig,
+    Step,
+)
 from testerkit.models.test_config import MeasurementLimitConfig, TestEntry
 from testerkit.store import find_sequence_file, load_sequence, load_strict, scan_sequences
 
@@ -51,8 +60,10 @@ __all__ = [
     "discovered_entry",
     "discovered_keys",
     "discovered_removals",
+    "discovered_replaced",
     "discovered_skip",
     "override_step",
+    "profile_replaced",
     "skip_choices",
     "skip_effects",
     "static_tests",
@@ -67,14 +78,26 @@ _TEST_FIELDS = frozenset(
     {
         "limits", "params", "sweeps", "mocks", "retry", "prompts", "characteristics",
         "connections", "requires", "roles", "description", "auto_answers", "marks",
-        "on_fail", "skip",
+        "on_fail", "on_error", "timeout_seconds", "skip",
     }
 )  # fmt: skip
+# An action states no limits of its own.
+_ACTION_FIELDS = _TEST_FIELDS - {"limits"}
 _CALL_FIELDS = frozenset(
-    {"params", "sweeps", "requires", "roles", "description", "on_fail", "skip"}
+    {"params", "sweeps", "requires", "roles", "description", "on_fail", "on_error", "skip"}
 )
 _PROMPT_FIELDS = frozenset(
-    {"prompt", "params", "sweeps", "requires", "on_fail", "description", "auto_answer", "skip"}
+    {
+        "prompt",
+        "params",
+        "sweeps",
+        "requires",
+        "on_fail",
+        "on_error",
+        "description",
+        "auto_answer",
+        "skip",
+    }
 )
 # What a discovered test (a plain pytest test) can take: its markers and a skip.
 _DISCOVERED_FIELDS = frozenset(
@@ -90,6 +113,8 @@ def _kind(step: Step) -> tuple[str, frozenset[str]]:
         return "a call step", _CALL_FIELDS
     if isinstance(step, PromptStep):
         return "a prompt step", _PROMPT_FIELDS
+    if isinstance(step, ActionStep):
+        return "an action step", _ACTION_FIELDS
     return "a test step", _TEST_FIELDS
 
 
@@ -103,7 +128,7 @@ def _walk(
     sequence: SequenceConfig, file: Path, prefix: str, load_called: Callable[..., Any]
 ) -> Iterable[tuple[str, Step, SequenceConfig, Path]]:
     """Every step path of *sequence* (calls expanded) with its step and owning sequence."""
-    for step in sequence.steps:
+    for step in sequence.all_steps:
         path = f"{prefix}{step.name}"
         yield path, step, sequence, file
         if isinstance(step, CallStep):
@@ -145,7 +170,7 @@ def skip_choices(
     def visit(
         owner: SequenceConfig, owner_file: Path, prefix: str, inherited: SkipChoice | None
     ) -> None:
-        for step in owner.steps:
+        for step in owner.all_steps:
             path = f"{prefix}{step.name}"
             own = step_skip(path, step, owner.id, profile, name)
             effective = inherited if inherited is not None else own
@@ -208,11 +233,36 @@ def check_profile_steps(
                 f"allowed here: {', '.join(sorted(allowed))}",
                 field=f"steps.{key}.{field}",
             )
+        _, owner, owner_file = walked[key]
         if isinstance(step, CallStep):
             # The call step the entry makes is held to what the file's own call step is.
-            _, owner, owner_file = walked[key]
             made = override_step(step, entry, name, key)
             check_calls(owner.model_copy(update={"steps": [made]}), owner_file)
+        if owner.section_of(step.name) == "cleanup":
+            _check_cleanup_entry(name, key, entry)
+
+
+def _check_cleanup_entry(profile: str, key: str, entry: ProfileStep) -> None:
+    """A profile cannot make a cleanup step stop the run or wait for another step."""
+    for key_name in ("on_fail", "on_error"):
+        if getattr(entry, key_name) == "stop":
+            raise _error(
+                profile,
+                key,
+                f"`steps.{key}` is a cleanup step, and every cleanup step runs: "
+                f"it cannot say `{key_name}: stop`",
+                f"remove `{key_name}:` from the entry",
+                field=f"steps.{key}.{key_name}",
+            )
+    if entry.requires:
+        raise _error(
+            profile,
+            key,
+            f"`steps.{key}` is a cleanup step, and every cleanup step runs: it cannot "
+            "`requires:` another step",
+            CLEANUP_REQUIRES_FIX,
+            field=f"steps.{key}.requires",
+        )
 
 
 class KnockOn(NamedTuple):
@@ -283,7 +333,7 @@ def skip_effects(
     ) -> list[str]:
         applied = apply_profile_steps(owner, profile, prefix, name) if profile else owner
         beneath: list[str] = []
-        for original, step in zip(owner.steps, applied.steps, strict=True):
+        for original, step in zip(owner.all_steps, applied.all_steps, strict=True):
             path = f"{prefix}{step.name}"
             if path in dead:
                 own = step_skip(path, original, owner.id, profile, name)
@@ -329,6 +379,10 @@ def override_step(step: Step, entry: ProfileStep, profile: str = "", key: str = 
     ``limits``, ``params``, ``prompts`` and ``auto_answers`` merge by key (an entry of the
     same name replaces the step's whole; a ``null`` stays, so the removal reaches the
     layers beneath); every other field replaces whole.
+
+    A fixed value against a sweep of the same name (Y218 (193)): the entry's value takes its
+    name out of the step's sweeps, the entry's sweep replaces the step's value, and within
+    the step or the entry the sweep wins.
     """
     update: dict[str, Any] = {}
     for field in entry.model_fields_set:
@@ -341,6 +395,13 @@ def override_step(step: Step, entry: ProfileStep, profile: str = "", key: str = 
         update[field] = value
     if not update:
         return step
+    if entry.model_fields_set & {"params", "sweeps"}:
+        names = resolve_names([step_level(step), step_level(entry)])
+        if "params" in step.model_fields_set | entry.model_fields_set:
+            params = {**getattr(step, "params", {}), **entry.params}
+            update["params"] = {n: v for n, v in params.items() if n not in names.lost}
+        if "sweeps" in entry.model_fields_set or names.replaced:
+            update["sweeps"] = names.sweeps
     try:
         return type(step).model_validate({**step.model_dump(exclude_unset=True), **update})
     except ValidationError as exc:
@@ -361,12 +422,28 @@ def apply_profile_steps(
     """*sequence* with the profile's entries laid over its steps; *prefix* is the call path."""
     if not profile.steps:
         return sequence
-    steps: list[Step] = []
-    for step in sequence.steps:
+    lists: dict[str, list[Step]] = {}
+    for phase in ("setup", "steps", "cleanup"):
+        steps = lists[phase] = []
+        for step in getattr(sequence, phase):
+            key = f"{prefix}{step.name}"
+            entry = profile.steps.get(key)
+            steps.append(override_step(step, entry, name, key) if entry is not None else step)
+    return sequence.model_copy(update=lists)
+
+
+def profile_replaced(
+    sequence: SequenceConfig, profile: ProfileConfig, prefix: str = ""
+) -> dict[str, set[str]]:
+    """By step path, the names a profile's fixed value takes out of the sweeps of *sequence*'s
+    steps. *sequence* is as written, before :func:`apply_profile_steps`."""
+    replaced: dict[str, set[str]] = {}
+    for step in sequence.all_steps:
         key = f"{prefix}{step.name}"
         entry = profile.steps.get(key)
-        steps.append(override_step(step, entry, name, key) if entry is not None else step)
-    return sequence.model_copy(update={"steps": steps})
+        if entry is not None:
+            replaced[key] = resolve_names([step_level(step), step_level(entry)]).replaced
+    return replaced
 
 
 def apply_profile_interface(
@@ -458,7 +535,8 @@ def check_discovered_steps(name: str, profile: ProfileConfig) -> None:
                 key,
                 f"`steps.{key}` names a discovered test, which has no `{field}:`",
                 f"allowed here: {', '.join(sorted(_DISCOVERED_FIELDS))}; "
-                "`params`, `requires`, `roles`, `on_fail` and prompt steps need a sequence",
+                "`params`, `requires`, `roles`, `on_fail`, `on_error`, `timeout_seconds` and "
+                "prompt steps need a sequence",
                 field=f"steps.{key}.{field}",
             )
 
@@ -502,6 +580,21 @@ def _discovered_fields(
                 value = {**fields.get(field, {}), **value}
             fields[field] = value
     return fields
+
+
+# The fields a layer replaces whole (Y79): an entry that states one replaces what the test's
+# code gives for it, ``[]`` included (Y218 (194)).
+REPLACED_WHOLE = ("sweeps", "mocks", "retry", "characteristics", "connections")
+
+
+def discovered_replaced(
+    profile: ProfileConfig | None, cls_name: str | None, func_name: str, node_id: str
+) -> list[str]:
+    """The fields of one discovered test's code that the profile's entries replace."""
+    if profile is None:
+        return []
+    fields = _discovered_fields(profile, cls_name, func_name, node_id)
+    return [name for name in REPLACED_WHOLE if name in fields]
 
 
 def discovered_skip(

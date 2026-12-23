@@ -9,6 +9,7 @@ session fixtures defined in :mod:`testerkit.pytest_plugin.__init__`.
 from __future__ import annotations
 
 import os
+import sys
 import warnings
 from collections.abc import Mapping
 from contextvars import ContextVar
@@ -57,6 +58,7 @@ from testerkit.prompts import (
     ask,
     auto_confirm_active,
 )
+from testerkit.pytest_plugin.markers import field_markers
 from testerkit.store import (
     check_fixture_fit,
     find_definition_file,
@@ -87,6 +89,8 @@ STEP_VECTOR: pytest.StashKey[dict[str, Any]] = pytest.StashKey()
 # The values a sequence step's ``params:`` give its test: constants of the step, which a
 # limit's ``when:`` bands read like a vector's conditions.
 STEP_PARAMS: pytest.StashKey[dict[str, Any]] = pytest.StashKey()
+# The values that replace a swept name in every vector of a step that walks `vectors`.
+STEP_PINNED: pytest.StashKey[dict[str, Any]] = pytest.StashKey()
 # The markers a sequence step's test inherits from its module and class (outermost first).
 # They sit after the function's own on the item.
 STEP_INHERITED_MARKS: pytest.StashKey[list[pytest.Mark]] = pytest.StashKey()
@@ -489,6 +493,26 @@ def command_line_test_paths(config) -> list[str]:
     return list(config.getoption("file_or_dir") or [])
 
 
+def step_ids_given(config) -> list[tuple[str, Path, str]]:
+    """The step ids on the command line (``sequences/buck.yaml::rail[vin=3.3]``, as pytest
+    prints them): each argument, its sequence file and the step it names (Y220). A sequence
+    file alone names the whole sequence: its step is empty."""
+    known = {path.resolve(): path for path in _sequence_files(config)}
+    found: list[tuple[str, Path, str]] = []
+    for arg in command_line_test_paths(config):
+        file_part, _, step = arg.partition("::")
+        file = known.get((Path(config.invocation_params.dir) / file_part).resolve())
+        if file is not None:
+            found.append((arg, file, step))
+    return found
+
+
+def _names_step(step_id: tuple[str, Path, str]) -> str:
+    """What a step id names, for an error: a step of its sequence, or the whole of it."""
+    arg, file, step = step_id
+    return f"{arg}, {'a step' if step else 'the file'} of sequence {file.stem!r}"
+
+
 def select_sequence(config) -> tuple[Path, str] | None:
     """The sequence file and why it was chosen, or ``None`` when the run has no sequence.
 
@@ -500,13 +524,16 @@ def select_sequence(config) -> tuple[Path, str] | None:
     1. ``--sequence <id>`` — an id names ``sequences/<id>.yaml``.
     2. The active profile's ``sequence:`` (``--sequence`` for another sequence, or
        ``--no-sequence``, conflicts with it).
-    3. ``ProjectConfig.default_sequence`` when the command line has no test paths
-       and ``--no-sequence`` is not given. It gives way to a plain run when the profile
-       has ``steps:`` but no ``sequence:``; ``--sequence`` with such a profile is an error.
-    4. No sequence. One sequence file alone is never picked.
+    3. The sequence a step id or sequence file on the command line names
+       (``sequences/buck.yaml::rail``, ``sequences/buck.yaml``, Y220); with another
+       ``--sequence``, another profile ``sequence:`` or ``--no-sequence`` it is an error.
+    4. ``ProjectConfig.default_sequence`` when ``--no-sequence`` is not given; test paths
+       narrow it (Y219). It gives way to a plain run when the profile has ``steps:`` but no
+       ``sequence:``; ``--sequence`` or a step id with such a profile is an error.
+    5. No sequence. One sequence file alone is never picked.
 
     An unknown id is a :class:`ConfigError` listing the available ids. The second
-    item is the reason: ``--sequence`` or ``default_sequence``.
+    item is the reason, as the session header shows it (``--sequence``, ``default_sequence``).
     """
     stash = getattr(config, "stash", None)
     if stash is not None and _SEQUENCE_CHOICE_KEY in stash:
@@ -558,6 +585,16 @@ def _choose_sequence(config) -> tuple[Path, str] | None:
             ),
             fix="drop --sequence, or drop the profile's `steps:` (or give it a `sequence:`)",
         )
+    step_ids = step_ids_given(config)
+    if step_ids:
+        _check_step_ids(
+            step_ids,
+            flag=sequence_id,
+            no_sequence=config.getoption("--no-sequence"),
+            profile_name=profile_name,
+            bound=bound,
+            plain_steps=plain_steps,
+        )
     if sequence_id:
         return _sequence_file(config, "--sequence", sequence_id), "--sequence"
     if bound:
@@ -565,10 +602,64 @@ def _choose_sequence(config) -> tuple[Path, str] | None:
         return _sequence_file(config, selector, bound), f"from profile {profile_name}"
     if config.getoption("--no-sequence"):
         return None
+    if step_ids:
+        whole = any(not step for _, _, step in step_ids)
+        return step_ids[0][1], "named by its file" if whole else "named by its step"
     default = load_project_defaults().default_sequence
-    if default and not plain_steps and not command_line_test_paths(config):
+    if default and not plain_steps:
         return _sequence_file(config, "default_sequence", default), "default_sequence"
     return None
+
+
+def _check_step_ids(
+    step_ids: list[tuple[str, Path, str]],
+    *,
+    flag: str | None,
+    no_sequence: bool,
+    profile_name: str | None,
+    bound: str | None,
+    plain_steps: bool,
+) -> None:
+    """Refuse step ids of two sequences, or of another sequence than the run's (Y220)."""
+    arg, file, _ = step_ids[0]
+    names = _names_step(step_ids[0])
+    named = sorted({path.stem for _, path, _ in step_ids})
+    if len(named) > 1:
+        raise ConfigError(
+            field="test path",
+            problem=f"the test paths name {len(named)} sequences ({', '.join(named)}), "
+            "and a run follows one sequence",
+            fix="run each sequence in a run of its own",
+        )
+    if no_sequence:
+        raise ConfigError(
+            field="--no-sequence",
+            problem=f"--no-sequence conflicts with {names}",
+            fix="drop --no-sequence, or name the test (tests/<file>.py::<test>)",
+        )
+    if flag and flag != file.stem:
+        raise ConfigError(
+            field="--sequence",
+            problem=f"--sequence {flag!r} conflicts with {names}",
+            fix=f"drop --sequence, or drop {arg}",
+        )
+    if bound and bound != file.stem:
+        raise ConfigError(
+            field="test path",
+            problem=(
+                f"{names}, conflicts with profile {profile_name!r}, which runs sequence {bound!r}"
+            ),
+            fix=f"name a step of {bound!r}, or pick a profile for {file.stem!r} (--test-profile)",
+        )
+    if plain_steps:
+        raise ConfigError(
+            field="test path",
+            problem=(
+                f"{names}, conflicts with profile {profile_name!r}, which sets steps for the "
+                "plain pytest run"
+            ),
+            fix="name the test (tests/<file>.py::<test>), or use --no-test-profile",
+        )
 
 
 def _choose_inline_sequence(config, inline: Path) -> tuple[Path, str]:
@@ -579,6 +670,12 @@ def _choose_inline_sequence(config, inline: Path) -> tuple[Path, str]:
             field="--sequence",
             problem="an inline sequence cannot be combined with --sequence or --no-sequence",
             fix="give one of them",
+        )
+    if step_ids := step_ids_given(config):
+        raise ConfigError(
+            field="test path",
+            problem=f"an inline sequence cannot be combined with {_names_step(step_ids[0])}",
+            fix="name the tests to run by path, or run the sequence without the inline one",
         )
     if profile is not None and profile.sequence:
         raise ConfigError(
@@ -617,7 +714,8 @@ def sequence_narrowing(config) -> str | None:
     """What narrows the chosen sequence (test paths, ``-k``, ``-m``); ``None`` if nothing does."""
     parts: list[str] = []
     paths = command_line_test_paths(config)
-    if paths:
+    # A sequence file given alone names all of its sequence: the paths narrow nothing.
+    if paths and all(step for _, _, step in step_ids_given(config)):
         parts.append(" ".join(paths))
     keyword = config.getoption("keyword")
     if keyword:
@@ -772,7 +870,7 @@ def item_needs_fixture(item: pytest.Item) -> bool:
     """
     if {"pins", "fixture_manager"} & set(getattr(item, "fixturenames", ())):
         return True
-    for mark in item.iter_markers("testerkit_connections"):
+    for mark in field_markers(item, "testerkit_connections"):
         if mark.args or any(value == "all" for value in mark.kwargs.values()):
             return True
     return False
@@ -1061,6 +1159,18 @@ def phase_demotion_line(config: pytest.Config) -> str | None:
     )
 
 
+def skipped_finally_warning(version: tuple[object, ...] = sys.version_info) -> str | None:
+    """The run header's warning on an interpreter where an interruption can skip a ``finally``
+    (CPython issue #130279); ``None`` on any other. The one place that names the versions."""
+    if sys.implementation.name != "cpython" or version[:2] != (3, 13):
+        return None
+    return (
+        "testerkit: WARNING: on this Python an interruption (Ctrl-C, a step timeout) can skip a "
+        "`finally` / `with` in the same function as a `while` loop; put safe states in fixture "
+        "teardown or `cleanup:` steps; Python 3.12 or 3.14 avoid it"
+    )
+
+
 def mocks_active(config: pytest.Config) -> bool:
     """Return whether mock instruments are requested.
 
@@ -1087,6 +1197,19 @@ def mocks_active(config: pytest.Config) -> bool:
 def is_multi_site_worker() -> bool:
     """Return True when this process is one of N>1 workers in a multi-site run."""
     return is_worker_mode() and launch_site_count() > 1
+
+
+def is_xdist_worker_of_launched_session(config: pytest.Config) -> bool:
+    """Return True in an xdist worker of a run that was launched with a session id.
+
+    The launcher (``_TESTERKIT_SESSION_ID``) opened that session in the controller process;
+    the workers attach to it, as the sites of a multi-site run attach to the orchestrator's.
+    A worker is told by xdist's documented ``config.workerinput``, which belongs to the
+    worker's own session (an inner pytester run or a child process started by a test does not
+    have it, though it inherits the ``PYTEST_XDIST_WORKER`` variable). Plain ``pytest -n`` has
+    no inherited id, and each of its processes keeps its own session.
+    """
+    return hasattr(config, "workerinput") and bool(os.environ.get("_TESTERKIT_SESSION_ID"))
 
 
 def stream_site(config: pytest.Config | None = None) -> str:

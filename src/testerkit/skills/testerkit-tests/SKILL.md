@@ -90,23 +90,37 @@ A sequence lists the tests a run executes as steps; each step carries its own
 `limits`, `sweeps`, `params`, `mocks`, `retry`, `prompts`. The tests stay plain
 pytest functions. Depth: `testerkit docs show how-to/execution/sequences`.
 
-**Flow in a sequence** (all YAML, no test code): a step is `test:`, `prompt:` (asks
-the operator) or `sequence: <id>` (runs another sequence file as a group).
+**Flow in a sequence** (all YAML, no test code): a step is `test:`, `action:` (code that
+does something and is not meant to judge; same keys as `test:` except `limits:`),
+`prompt:` (asks the operator) or `sequence: <id>` (runs another sequence file as a group).
+`setup:` runs before `steps:` and `cleanup:` after it, and a step name is unique across the
+three. Every cleanup step is attempted, after a failure, `on_fail: stop`, `on_error: stop`, `-x` or an operator
+stop too; a failed or errored setup step skips the rest of setup and `steps:`; `on_fail: stop`, `on_error: stop` and
+`requires:` on a cleanup step are load errors; Ctrl-C and SIGTERM never skip
+cleanup, however often they come. For one test or class, a `yield` fixture is the tool, not these lists.
 `requires: [step, ...]` skips a step whose prerequisite did not pass (only PASSED or
 DONE counts as passed); `on_fail: stop` (step or top of file) ends the run after that
-step fails; `{output: prompt_step}` in `params:` hands an operator's answer to a test.
-A prompt waits until answered; `timeout_seconds` caps the wait only when you set it.
+step fails (a missed limit or a failed `assert`), `on_error: stop` (the default) ends it when
+the step errors (any other exception, an empty reading, a timeout), so a crashing step stops a
+sequence unless it says `on_error: continue`; `{output: prompt_step}` in `params:` hands an operator's answer to a test.
+A prompt waits until answered; `timeout_seconds` inside `prompt:` caps the wait only when you set it.
+`timeout_seconds: N` on a `test:` or `action:` step (or at the top of a sequence or profile) ends
+a step whose body runs longer than N seconds (not its fixtures, instrument wait or prompts): the
+step is ERRORED, with a message naming the step and the limit, and `on_error` decides. The test is
+interrupted once: its `finally:` blocks run to their end with no second limit, so cleanup that must
+have a limit belongs in a `cleanup:` step with its own `timeout_seconds`. A call step
+and a prompt step refuse it, and `marks: [{timeout: N}]` is refused.
 `pytest --sequence <id> --auto-confirm` runs prompt steps without an operator, using
 each prompt's `auto_answer:` stand-in, and records the run as `test_phase`
 `development`. Pages: `how-to/execution/sequences` (Flow control, Call another
 sequence), `how-to/execution/operator-prompts`.
 
 A **call step** (`sequence: <id>`) carries only `name`, `description`, `on_fail`,
-`requires`, `params`, `sweeps` and `roles`. `params:`/`sweeps:` keys must be params
+`on_error`, `requires`, `params`, `sweeps` and `roles`. `params:`/`sweeps:` keys must be params
 the callee declares; `limits`, `retry`, `prompts`, `mocks` and the other test-step keys
-are a load error (set them in the called sequence). A call's `on_fail` is `continue`
-(default) or `stop` and acts on the call's result; a `stop` inside the callee ends only
-the callee. To vary a callee's limits per call, declare `params:`
+are a load error (set them in the called sequence). A call follows its result: a failed
+call uses `on_fail` (`continue` by default) and an errored one `on_error` (`stop` by default); a
+`stop` inside the callee ends only the callee. To vary a callee's limits per call, declare `params:`
 in the callee and write `{param: name}` in its limit.
 
 **Roles:** a step's `roles: {dmm: meter_b}` points every request for `dmm` in that step

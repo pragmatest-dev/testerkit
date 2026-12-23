@@ -55,7 +55,7 @@ class TestProfileShape:
             ("markexpr: slow", "-m"),
             ("keyword: slow", "-k"),
             ("addopts: -x", "pytest.ini"),
-            ("timeout: 5", "marks"),
+            ("timeout: 5", "timeout_seconds"),
         ],
     )
     def test_retired_key_errors_with_its_home(self, tmp_path: Path, key: str, home: str) -> None:

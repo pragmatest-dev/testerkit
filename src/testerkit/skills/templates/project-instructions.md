@@ -114,6 +114,7 @@ you're asking for. Reach for:
 - `testerkit_run` / `testerkit_run_status` — Start a run (returns `{run_id, status}` at once) and poll its progress
 - `testerkit_dialogs` — The project's open operator questions (list / get / respond). Relay each question to the user and respond with their answer; send `answered_by="agent"` only for an answer you chose yourself, accepted by the run only with mock instruments
 - `testerkit_runs` / `testerkit_steps` / `testerkit_metrics` — Runs and steps tables; yield / pareto / ppk / trend / retest / time-loss analytics
+- `testerkit_diagnose` — Why a reading failed: its history, the causes still possible and the next check
 - `testerkit_events` / `testerkit_sessions` / `testerkit_channels` / `testerkit_files` — Event log, sessions, channel data, and FileStore artifacts
 
 **Reading test data** — ALWAYS go through a purpose-built surface: `testerkit runs`

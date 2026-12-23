@@ -50,16 +50,17 @@ def test_idle_current(verify, psu):
     verify("i_idle", psu.measure_current())
 ```
 
-A step has a `name` and exactly one of `test`, `prompt` or `sequence`, which say what it does:
+A step has a `name` and exactly one of `test`, `action`, `prompt` or `sequence`, which say what it does:
 
 | Key | Meaning |
 |---|---|
 | `name` | The step's name: letters, digits and underscores, starting with a letter or underscore. Unique within the sequence. It is the step's name in the run data and in `-k`. |
 | `test` | A test step. The test it runs: `path/to/file.py::function` or `path/to/file.py::TestClass::method` for a test file in your project, or `package.module::function` for a test in an installed package. |
+| `action` | An action step: it takes a function the way `test:` does but is not meant to judge. See [`action:`](#action-is-a-step-that-does-not-judge). |
 | `prompt` | A prompt step: it asks the operator. It also takes `level: run` (the answer lands on the run record) and `auto_answer:` (the stand-in for CI). See [Operator prompts](operator-prompts.md#ask-in-a-sequence-prompt-steps). |
 | `sequence` | A call step: it runs another sequence file as a group. See [Call another sequence](#call-another-sequence). |
 
-A step with none of `test`, `prompt` and `sequence`, or with more than one, is a load error that names the step.
+A step with none of `test`, `action`, `prompt` and `sequence`, or with more than one, is a load error that names the step.
 
 Two steps can name the same `test:` under different `name:` values, for example one per rail of a board. Each records as its own step.
 
@@ -105,19 +106,19 @@ The session header names the sequence and why it was chosen:
 sequence:  buck   (default_sequence)
 ```
 
-`default_sequence` applies only when you give no test paths on the command line. With no `--sequence` and no default, the run is a bare pytest run and the header prints one line listing the available sequences. TesterKit never picks a lone sequence file for you.
+Test paths on the command line [narrow the default sequence](#run-part-of-a-sequence) as they narrow any other; `--no-sequence` runs the tests in that path without it. With no `--sequence` and no default, the run is a bare pytest run and the header prints one line listing the available sequences. TesterKit never picks a lone sequence file for you.
 
-`--sequence` takes an id, not a path. An id that matches no file is a startup error that lists the available ids. `--sequence` with `--no-sequence` is a usage error.
+`--sequence` takes an id, not a path; to give the path, leave the flag out (`pytest sequences/buck.yaml`). An id that matches no file is a startup error that lists the available ids. `--sequence` with `--no-sequence` is a usage error.
 
 To confirm the run recorded each step under its `name:`, use `testerkit runs` and `testerkit show <run_id>`.
 
-A sequence runs its steps in order in one process, so a run with pytest-xdist workers (`-n 2`) is a usage error. Run with `-n 0`, or run without a sequence.
+A sequence runs its steps in order in one process, so a run with pytest-xdist workers (`-n 2`) is a usage error. Run with `-n 0`, or run without a sequence. Distributing it over other processes (`--tx ... --dist load`) is not refused and splits the steps, setup and cleanup included: do not.
 
 The [operator UI](../../reference/operator-ui/launch.md), the HTTP API and MCP start a sequence the same way:
 
-- The launch form has an optional Sequence picker and an optional Test Path. With neither, the project's `default_sequence` runs.
-- [`POST /api/runs`](../../reference/runtime/api.md#runs) takes an optional `sequence` field and an optional `test_path`.
-- [`testerkit_run`](../overview/mcp-integration.md#testerkit_run)(station_definition=..., uut_serial_number=..., project=..., sequence="buck")` starts a run of `sequences/buck.yaml` and returns `{run_id, status}` at once. Its `test_path` input is optional: omit it to run `default_sequence` (or the named sequence), or pass a test path to narrow the run.
+- The launch form has an optional Sequence picker and an optional Test Path. With no Sequence, the project's `default_sequence` runs; a Test Path narrows it.
+- [`POST /api/runs`](../../reference/runtime/api.md#runs) takes an optional `sequence` field, an optional `test_path`, and `no_sequence` for a run without one.
+- [`testerkit_run`](../overview/mcp-integration.md#testerkit_run)(station_definition=..., uut_serial_number=..., project=..., sequence="buck")` starts a run of `sequences/buck.yaml` and returns `{run_id, status}` at once. Its `test_path` input is optional: omit it to run `default_sequence` (or the named sequence), or pass a test path or a step id to narrow the run. Pass `no_sequence=true` to run a test the sequence does not list.
 
 ### Run part of a sequence
 
@@ -126,11 +127,31 @@ Test paths, `-k` and `-m` narrow a sequence to the steps they match. They filter
 ```bash
 pytest --sequence buck -k idle            # only steps whose name, test class name or test file name matches "idle"
 pytest --sequence buck tests/test_rail.py # only steps whose test is in that file
+pytest sequences/buck.yaml::idle          # only the step named idle
+pytest sequences/buck.yaml                # the whole sequence, as --sequence buck
 ```
+
+A step has two names, and you can select by either:
+
+- **Its test** (`tests/test_rail.py::test_rail`) selects every step that runs that test.
+- **Its step id** (`sequences/buck.yaml::idle`, the name `pytest -v` prints) selects that step and no other step on the same test. Add the vector, as `pytest -v` prints it, to select one vector of a sweep (`'sequences/buck.yaml::load[vin=5]'`, in quotes so that the shell leaves the brackets alone; a test that loops over `vectors` itself is one step and runs all of them), or `<call>/<step>` to select a step inside a called sequence.
+
+A step id or a sequence file also chooses the sequence, so it needs no `--sequence`. Either one with another `--sequence`, with a profile that runs another sequence, or with `--no-sequence` is an error that names both. Naming two sequences in one command is an error too: run each on its own.
+
+What the selected steps `requires:`, and the `setup:` and `cleanup:` steps around them, run too.
 
 The header adds what narrowed the run (`sequence:  buck   (--sequence, narrowed by -k idle)`). pytest reports the steps that did not match as deselected; the run still shows the whole sequence and records each as `skipped`, with the reason (`not selected (narrowed by -k idle)`) as the step's `step_message` ([run data columns](../../reference/data/parquet-schema.md)).
 
-A test path or `-k` also selects into [called sequences](#call-another-sequence): the call that holds a matching step runs, narrowed to that step, with the call's `params:`, `sweeps:` and `requires:`. The run records the called steps that do not match as skipped. A test path that does not exist is a startup error (`file or directory not found`); a path or `-k` that exists but names no step of the sequence deselects every step: pytest exits with code 5 and records no run.
+A test path or `-k` also selects into [called sequences](#call-another-sequence): the call that holds a matching step runs, narrowed to that step, with the call's `params:`, `sweeps:` and `requires:`. The run records the called steps that do not match as skipped. A test path that does not exist is a startup error (`file or directory not found`); so is a step id that names no step.
+
+When no step matches the test paths, the result depends on how the sequence was chosen. Under `default_sequence` the run stops with an error that names `--no-sequence`, because the sequence may not be what you meant:
+
+```text
+ERROR: test path: tests/test_new.py names no step of sequence 'buck', which this run follows (default_sequence)
+  Fix: add a step for the test, or run it without the sequence (--no-sequence)
+```
+
+When `--sequence` or the profile chose it, or when it is `-k` that matches nothing, no step runs. pytest then exits with code 5 and records no run, unless the sequence has a step with its own `skip:`, which is still reported as skipped.
 
 ## Limits
 
@@ -382,7 +403,7 @@ steps:
 `requires:` lists step names from the same sequence. A step runs only when each step it requires passed in this run (its [outcome](../../concepts/execution/outcomes.md) is PASSED or DONE after retries). When one did not pass, the step is **skipped**, with a reason that names the requirement (`step 'idle_current' requires 'rail_within_spec', which failed`). A requirement that errored, was skipped or did not run also skips the step, so a chain of steps stops at its first failure. The run records the skipped step as SKIPPED, and no fixture of its own sets up, so an autouse fixture that powers the UUT does not run for it. `pytest -rs` shows the reason, and the run stores it as the step's `step_message`.
 
 - A name that is not a step, a step further down the file, and a cycle are each a load error that names the step.
-- Selecting a step with `-k`, `-m`, a node id or a test path also runs everything it requires, and everything those steps require, in file order. `pytest --sequence buck -k idle_current` runs `connect_uut` and `rail_within_spec` first. A required call step runs whole, with every step inside it.
+- Selecting a step with `-k`, `-m` or a test path (`tests/test_rail.py` or `tests/test_rail.py::test_rail`) also runs everything it requires, and everything those steps require, in file order. `pytest --sequence buck -k idle_current` runs `connect_uut` and `rail_within_spec` first. A required call step runs whole, with every step inside it.
 - `requires:` counts the passes of this run only; it never reads an earlier run.
 - A step inside a [called sequence](#call-another-sequence) can require only the steps of that sequence. To wait for a whole call, require the call step's name: the call must pass in every one of its steps.
 
@@ -457,6 +478,70 @@ The call step can pass values in and loop the called sequence:
 
 A test step takes an earlier prompt step's answer as a param with `{output: step_name}`, as a whole value of its `params:`; it implies `requires:` on that step, so the step is skipped when the prompt did not answer. See [Hand an answer to a test](operator-prompts.md#hand-an-answer-to-a-test).
 
+## Set up and clean up
+
+A sequence has three lists of steps: `setup:` runs first, `steps:` next, `cleanup:` last. Each holds steps of any kind (`test:`, `action:`, `sequence:`, `prompt:`), and a step name is unique across the three.
+
+```yaml
+# sequences/buck.yaml
+setup:
+  - {name: power_on, action: tests/test_bench.py::power_on}
+
+steps:
+  - {name: rail, test: tests/test_rail.py::test_rail}
+
+cleanup:
+  - {name: power_off, action: tests/test_bench.py::power_off}
+```
+
+Setup and cleanup steps are recorded like any step, with an outcome, and count in the run's outcome. One rule covers `cleanup:`: **every cleanup step is attempted, whatever the others did and whether or not its setup step ran.**
+
+- **A failed setup step** skips the setup steps after it and every step in `steps:`. They are recorded as SKIPPED with the reason, and `cleanup:` still runs.
+- **A failing cleanup step** does not stop the next one. Its outcome counts: a cleanup step that breaks makes the run ERRORED.
+- **Every way a run stops** runs `cleanup:` first: `on_fail: stop`, `pytest -x` and `--maxfail`, an operator Stop at a prompt, Ctrl-C and SIGTERM. The steps in `steps:` that had not started are recorded as not started. The run's outcome is TERMINATED after an operator stop or signal, and the steps' own outcomes otherwise.
+- **A run that pytest abandons or the system kills** runs no cleanup and is ABORTED: `pytest.exit()` in a step or a hook, `--stepwise`, an exception raised by a plugin or `conftest.py` hook (an internal error), and a killed process, which cannot run anything. The steps in `steps:` that had not started are recorded as not started.
+- **Ctrl-C and SIGTERM never skip `cleanup:`**, however often they come. One that arrives while `cleanup:` runs does not interrupt the step that is running; it prints which step is running. A run whose cleanup was cut short is ABORTED. On Windows a multi-site run ends its sites without their cleanup on a stop, and there is no `Ctrl-\`.
+- **A stop at a prompt in `cleanup:`** ends that prompt; the next cleanup step runs.
+- **A cleanup step that breaks** is named in the run's message (`KeyboardInterrupt; cleanup step 'power_off' errored`) and printed at the end of the run, also for a run nobody stopped. A stopped run stays TERMINATED even then, so read whether cleanup worked from the cleanup steps' own outcomes.
+- **A stop before the first step starts** (for instance while the instruments connect) runs no cleanup: nothing has been set up.
+- **Every instrument the run uses, cleanup included, is connected before the first step and stays connected until `cleanup:` ends**, so a cleanup step can switch an output off after a failure.
+
+`skip:` works on a setup or a cleanup step as on any step, from the file or from a profile. A skipped setup step is not a failure: the steps after it run.
+
+A cleanup step has no key that ties it to a setup step: it runs even when the setup step that matches it never ran. To run steps only together, put the pair in a sequence of its own and call it ([Call another sequence](#call-another-sequence)).
+
+Some things are refused when the file loads, before any step runs:
+
+- `on_fail: stop` on a cleanup step. Every cleanup step runs, so one cannot stop the others.
+- `requires:` on a cleanup step, and `{output: ...}` in its `params:` (it implies `requires:`).
+- Two steps with one name anywhere in the three lists.
+
+A step in `steps:` may `requires:` a setup step. It cannot require a cleanup step, which comes later.
+
+### Setup and cleanup in calls, sweeps and narrowed runs
+
+- **A called sequence** has its own `setup:` and `cleanup:`. A stop inside it runs its cleanup, then the caller's. A called sequence that never started runs none.
+- **A swept sequence** runs `setup:` and `cleanup:` on every pass of its `sweeps:`; a call with `sweeps:` runs the callee's on every row.
+- **Running part of a sequence** (`-k`, `-m` or a test path) still runs the setup and cleanup steps of the sequences around the steps it selects.
+- **A profile's `steps:`** overrides a setup or cleanup step by its name, like any step. An entry for a cleanup step cannot say `on_fail: stop` or `requires:`.
+- **An [inline sequence](#run-a-sequence-that-is-not-saved)** may have both lists. The refusals for `marks:` and for Python text in `callable:` cover them too.
+
+`pytest` fixtures keep working in a sequence. Use a fixture for what one test or class needs ([Set up and clean up in a test](writing-tests.md#set-up-and-clean-up)); use `setup:` and `cleanup:` for what the whole sequence needs and the run should record.
+
+### `action:` is a step that does not judge
+
+```yaml
+# sequences/buck.yaml
+setup:
+  - {name: power_on, action: tests/test_bench.py::power_on, params: {volts: 5.0}}
+```
+
+`action:` takes a function the way `test:` does. It is for code that does something (powers the UUT, closes a relay, waits for a temperature) and is not meant to judge. It is allowed in `setup:`, `steps:` and `cleanup:`.
+
+An action runs exactly like a test step and takes the same keys, except `limits:`. Retries, sweeps, mocks, roles, `skip:` and a profile's `steps:` entries work the same. It inherits the sequence's `limits:`. Its row has `step_type` `action`. Its outcome is DONE when nothing was judged, as for any step.
+
+If the code judges anyway (it takes `verify`, or a plain `assert` runs), the verdict counts: the step is PASSED or FAILED, and a warning says to use `test:`. When the function takes `verify`, the warning comes at `testerkit validate` and at the start of the run; otherwise it comes when the code judges. Each step warns once. `limits:` on an action is a load error that says to use `test:`.
+
 ## Run a sequence that is not saved
 
 `POST /api/runs` and the MCP `testerkit_run` tool take an `inline_sequence`: the body of a sequence file without an id, validated against the sequence schema and run in place of a saved sequence. It cannot be combined with `sequence` or `no_sequence`, or with a profile that names a `sequence:`. Nothing is written to `sequences/`; the run records the body as an `inline` section of its config manifest and runs as `sequence_id` `inline`. The project needs no station, part or fixture files. A call step is refused (a call resolves its sequence beside the calling file, and an inline sequence has none): write the called steps into the inline body. `marks:` (at the top level or on any step) is refused with a 422: marks are not accepted in inline bodies for now, so use a sequence file. A `callable:` limit may name a function (`my_limits.vout`); Python text in it is refused with a 422, because a launch can name code that is already on the machine but cannot contain code. A `mocks:` entry in the body is allowed, and the run is stamped `development` when a production-class phase was requested (reason `inline mocks` in the manifest's phase reasons). See [MCP integration](../overview/mcp-integration.md#testerkit_run).
@@ -495,8 +580,10 @@ A mistake in the sequence file, or in how it meets the tests, is a load error th
 |---|---|
 | `aliases:`, `runner:`, `gate:`, `confirm:` or `expect:` on a step, or `id:` on a step | the key to write instead: `name:`, `roles:`, `marks:`, a `prompt:` step, or a prompt's `limit:` |
 | `id:` at the top of the file | delete the line; the file name is the id |
-| A step with none or more than one of `test:`, `prompt:`, `sequence:` | the step's name |
-| Two steps with one `name:` | give each a different `name:` |
+| A step with none or more than one of `test:`, `action:`, `prompt:`, `sequence:` | the step's name |
+| `limits:` on an `action:` step | use `test:` for a step with limits |
+| `on_fail: stop`, `requires:` or `{output: ...}` on a cleanup step | every cleanup step runs: remove the key |
+| Two steps with one `name:`, also across `setup:`, `steps:` and `cleanup:` | give each a different `name:` |
 | A `test:` that does not resolve | the accepted `path.py::function` and `package.module::function` forms |
 | `marks: [{skip: ...}]` | the `skip:` key |
 | `{param: x}` with no declared `x` | the declared names |

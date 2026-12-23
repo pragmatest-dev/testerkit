@@ -10,11 +10,14 @@ from __future__ import annotations
 
 import json
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from uuid import uuid4
 
 import duckdb
 import pyarrow as pa
+import pytest
 
+from testerkit.data import _duckdb_daemon as daemon
 from testerkit.data._duckdb_daemon import _apply_batch, _ensure_schema
 from testerkit.data._session_reaper import find_abandoned
 from testerkit.data.events import TYPED_PAYLOAD_COLUMNS
@@ -164,3 +167,37 @@ def test_materialized_before_started_is_not_reopened():
     _put(conn, "run.materialized", sid, _T0, run_id=run)
     _put(conn, "run.started", sid, _T0, run_id=run)
     assert conn.execute("SELECT count(*) FROM unmaterialized_runs").fetchone() == (0,)
+
+
+class TestTwoWritersEndOneSessionAtOnce:
+    """``_apply_batch`` retries the derived state when another cursor's uncommitted seal of
+    the same session makes its own insert a constraint violation."""
+
+    def test_it_retries_and_succeeds(self, monkeypatch) -> None:
+        conn = duckdb.connect()
+        _ensure_schema(conn)
+        real, calls = daemon._maintain_derived_state, []
+
+        def fails_twice(cur, table):
+            calls.append(1)
+            if len(calls) < 3:
+                raise duckdb.ConstraintException("duplicate key")
+            real(cur, table)
+
+        monkeypatch.setattr(daemon, "_maintain_derived_state", fails_twice)
+        _ended(conn, uuid4(), _T0)
+        assert len(calls) == 3
+        assert conn.execute("SELECT count(*) FROM sealed_sessions").fetchone() == (1,)
+
+    def test_a_violation_that_stays_is_raised(self, monkeypatch) -> None:
+        conn = duckdb.connect()
+        _ensure_schema(conn)
+        monkeypatch.setattr(daemon, "time", SimpleNamespace(sleep=lambda seconds: None))
+
+        def violates(cur, table):
+            for _ in range(2):  # a real violation: the same primary key twice
+                cur.execute("INSERT INTO sealed_sessions VALUES ('s')")
+
+        monkeypatch.setattr(daemon, "_maintain_derived_state", violates)
+        with pytest.raises(duckdb.ConstraintException):
+            _ended(conn, uuid4(), _T0)

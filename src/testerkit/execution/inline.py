@@ -16,7 +16,7 @@ from pathlib import Path
 from testerkit.config_errors import ConfigError
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.models.project import ProfileConfig
-from testerkit.models.sequence import CallStep, SequenceConfig, SequenceLimit, SequenceStep
+from testerkit.models.sequence import CODE_STEPS, CallStep, SequenceConfig, SequenceLimit
 from testerkit.store import dump_yaml, load_profile, load_sequence
 
 #: The name an inline sequence and an inline profile run under (their file's stem).
@@ -39,10 +39,10 @@ def check_inline_sequence(sequence: SequenceConfig) -> None:
     Raises:
         ConfigError: the sequence has a call step.
     """
-    for index, step in enumerate(sequence.steps):
+    for section, index, step in sequence.listed_steps():
         if isinstance(step, CallStep):
             raise ConfigError(
-                field=f"inline_sequence.steps.{index}.sequence",
+                field=f"inline_sequence.{section}.{index}.sequence",
                 problem=(
                     f"step {step.name!r} calls sequence {step.sequence!r}; an inline sequence "
                     "cannot call another sequence (a call resolves beside the calling file)"
@@ -65,7 +65,7 @@ def check_inline_marks(
     places: list[tuple[str, object]] = []
     if sequence is not None:
         places.append(("inline_sequence", sequence))
-        places += [(f"inline_sequence.steps.{i}", s) for i, s in enumerate(sequence.steps)]
+        places += [(f"inline_sequence.{sec}.{i}", s) for sec, i, s in sequence.listed_steps()]
     if profile is not None:
         places += [(f"inline_profile.steps.{k}", s) for k, s in profile.steps.items()]
     for field, place in places:
@@ -109,9 +109,9 @@ def check_inline_limits(
     if sequence is not None:
         places.append(("inline_sequence", sequence.limits))
         places += [
-            (f"inline_sequence.steps.{i}", s.limits)
-            for i, s in enumerate(sequence.steps)
-            if isinstance(s, SequenceStep)
+            (f"inline_sequence.{sec}.{i}", s.limits)
+            for sec, i, s in sequence.listed_steps()
+            if isinstance(s, CODE_STEPS)
         ]
     if profile is not None:
         places += [(f"inline_profile.steps.{k}", s.limits) for k, s in profile.steps.items()]
@@ -127,7 +127,7 @@ def inline_has_mocks(
     """Whether an inline body carries ``mocks:`` (sequence top level, a step, a profile step)."""
     owners: list[object] = []
     if sequence is not None:
-        owners += [sequence, *sequence.steps]
+        owners += [sequence, *sequence.all_steps]
     if profile is not None:
         owners += list(profile.steps.values())
     return any(getattr(owner, "mocks", None) for owner in owners)

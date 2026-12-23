@@ -113,8 +113,8 @@ skipped — it does not fail the run. A `target` with no `.` raises at load time
 
 ## Cascade
 
-In a bare pytest run, `testerkit_mocks` entries merge inline → profile,
-last-wins by `target`. In a sequence, a step that states `mocks:` uses its own
+In a bare pytest run, a profile entry that states `mocks:` replaces the test's
+`testerkit_mocks` markers whole (`[]` clears them). In a sequence, a step that states `mocks:` uses its own
 list and replaces the test's own `testerkit_mocks` marker whole; a step that
 does not state it leaves the marker in force. Sequence-level `mocks:` are the
 defaults for steps. See `how-to/execution/sequences`, and `testerkit-profiles`

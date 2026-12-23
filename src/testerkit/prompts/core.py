@@ -22,7 +22,6 @@ from __future__ import annotations
 
 import os
 import queue
-import select
 import sys
 import threading
 import time
@@ -55,11 +54,13 @@ from testerkit.execution.run_scope import mark_judged
 from testerkit.execution.sequence import _resolve as resolve_refs
 from testerkit.execution.sidecar import resolve_limit
 from testerkit.execution.sites import site_label
+from testerkit.execution.step_timeout import paused_step_timeout
 from testerkit.models.bounds import COMPARATOR_CHECKS
 from testerkit.models.names_and_units import get_project_root
 from testerkit.models.test_config import ParamRef, PromptConfig, is_param_ref
 from testerkit.prompts.relay import OfferWatch, OpenDialog, answer_problem, parse_number_text
 from testerkit.store import load_local_state, save_local_state
+from testerkit.utils.waiting import readable
 from testerkit.verbs import measure, verify
 
 PromptHandler = Callable[[PromptConfig], Any]
@@ -277,6 +278,12 @@ def ask(config: PromptConfig, stand_in: Any = NO_STAND_IN, *, field: str | None 
         - ``text``: the operator's typed string.
         - ``number``: the operator's typed number, as a ``float``.
     """
+    # The step's clock waits while a person does (a step's ``timeout_seconds``).
+    with paused_step_timeout():
+        return _ask_and_remember(config, stand_in, field)
+
+
+def _ask_and_remember(config: PromptConfig, stand_in: Any, field: str | None) -> Any:
     root = _remembered_root(config, field)
     recent = (
         _recent_values(root, field)
@@ -420,9 +427,9 @@ class _Keyboard:
         and again, keeps a prompt that opens or shows itself again out for seconds."""
         assert self._fd is not None
         try:
-            ready, _, _ = select.select([self._fd], [], [], wait)
+            ready = readable(self._fd, wait)
         except (OSError, ValueError):  # the stream was closed: the read below says so
-            ready = [self._fd]
+            ready = True
         if not ready:
             return _Read.NOTHING
         with self._read_lock:
@@ -432,8 +439,7 @@ class _Keyboard:
         """:meth:`_take_available` for a caller that already holds ``_read_lock``."""
         assert self._fd is not None
         try:
-            ready, _, _ = select.select([self._fd], [], [], wait)
-            if not ready:
+            if not readable(self._fd, wait):
                 return _Read.NOTHING
             data = os.read(self._fd, 65536)
         except (OSError, ValueError):  # the stream was closed

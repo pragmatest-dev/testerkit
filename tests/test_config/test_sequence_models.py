@@ -150,7 +150,7 @@ class TestStepName:
 
 class TestMarks:
     def test_plugin_marks_pass(self):
-        assert _step(marks=[{"timeout": 600}]).marks == [{"timeout": 600}]
+        assert _step(marks=[{"flaky": 2}]).marks == [{"flaky": 2}]
 
     def test_testerkit_mark_points_to_the_key(self):
         msg = _fail(SequenceStep, STEP | {"marks": [{"testerkit_limits": {}}]})
@@ -343,7 +343,7 @@ class TestFields:
             roles={"dmm": "dmm2"},
             description="text",
             auto_answers={"p": True},
-            marks=[{"timeout": 5}],
+            marks=[{"flaky": 5}],
         )
         assert step.on_fail == "stop"
 
@@ -427,7 +427,7 @@ class TestStepKinds:
     def test_none_or_two_keys_error_naming_the_step(self, step):
         msg = _fail(SequenceConfig, {"id": "s", "steps": [step]})
         assert "step 'x'" in msg
-        assert "`test:`, `sequence:` and `prompt:`" in msg
+        assert "`test:`" in msg and "`sequence:`" in msg and "`prompt:`" in msg
 
     def test_prompt_step_accepts_exactly_its_keys(self):
         _seq(

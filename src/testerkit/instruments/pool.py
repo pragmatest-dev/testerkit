@@ -127,6 +127,7 @@ class InstrumentPool:
         self._station_definition = station_definition
         self._run_id = run_id
         self._active: dict[str, Any] = {}
+        self._ended = False  # the run is being ended (Ctrl-\\): nothing connects any more
         self._records: dict[str, InstrumentRecord] = {}
         self._locks: dict[str, BaseFileLock] = {}
         self._remote_proxies: dict[str, Any] = {}
@@ -153,6 +154,10 @@ class InstrumentPool:
     @property
     def active(self) -> dict[str, Any]:
         return self._active
+
+    def refuse_connections(self) -> None:
+        """The run is being ended: a connect that has not finished is undone and none starts."""
+        self._ended = True
 
     @property
     def records(self) -> dict[str, InstrumentRecord]:
@@ -215,6 +220,8 @@ class InstrumentPool:
         """
         if role in self._active:
             return self._active[role]
+        if self._ended:
+            raise RuntimeError(f"the run is being ended: instrument {role!r} does not connect")
 
         use_mock = self._mock_all or record.mocked
         if role in served_roles() and not use_mock:
@@ -273,6 +280,9 @@ class InstrumentPool:
         self._active[role] = inst
         self._records[role] = record
         self._emit_connected(role, record)
+        if self._ended:  # the end of the run listed what to disconnect before this one was in
+            self.disconnect(role)
+            raise RuntimeError(f"the run is being ended: instrument {role!r} was disconnected")
         return inst
 
     def _take_turns_through_server(

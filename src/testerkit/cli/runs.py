@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import time
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import click
 
@@ -13,6 +13,22 @@ from testerkit.cli._common import _get_data_dir
 from testerkit.cli._time import format_ts, resolve_since_until
 from testerkit.cli.root import main
 from testerkit.data.data_dir import display_data_dir
+from testerkit.data.measurement_text import conditions_text, limit_text, number_text
+
+if TYPE_CHECKING:
+    from testerkit.analysis.runs_query import RunsQuery
+
+
+def _wait_for_index(q: RunsQuery) -> None:
+    """Wait until a new or rebuilt index has read every run file, saying so.
+
+    It lists runs only as it reads their files, so an unfinished one would read as missing runs.
+    """
+    if q.index_built():
+        return
+    click.echo("Reading the run files into a new index...", err=True)
+    while not q.index_built():
+        time.sleep(0.25)
 
 
 def _find_parquet_for_run(run_id: str, data_dir: str) -> Path | None:
@@ -118,12 +134,7 @@ def runs(
 
     try:
         with RunsQuery(_data_dir=data_dir) as q:
-            if not q.index_built():
-                # A new or rebuilt index lists runs only as it reads their files: wait, so an
-                # unfinished index never reads as missing runs.
-                click.echo("Reading the run files into a new index...", err=True)
-                while not q.index_built():
-                    time.sleep(0.25)
+            _wait_for_index(q)
             test_runs = q.list_recent(
                 limit=limit, since=since_utc, until=until_utc, include_incomplete=True
             )
@@ -268,7 +279,11 @@ def show(
     """
     data_dir = _get_data_dir(data_dir)
 
+    from testerkit.analysis.runs_query import RunsQuery
     from testerkit.reports.core import load_run_data
+
+    with RunsQuery(_data_dir=data_dir) as q:
+        _wait_for_index(q)
 
     if fmt:
         # Report generation mode
@@ -318,24 +333,39 @@ def show(
             click.echo("\nStep Results:")
             if verbose and steps[0].file_path:
                 click.echo(f"  file: {steps[0].file_path}")
+            # The section (setup, steps, cleanup) is shown only when the run has setup or
+            # cleanup steps, as the run page does.
+            with_sections = any(s.step_section in ("setup", "cleanup") for s in steps)
             for s in steps:
+                section = f" [{s.step_section}]" if with_sections and s.step_section else ""
                 meas_info = f" ({s.measurement_count} measurements)" if s.measurement_count else ""
                 outcome = s.outcome or "never_ran"
                 # Default shows the concise step_name; -v shows the full
                 # step_path (container/function locator).
                 name = (s.step_path or s.step_name) if verbose else (s.step_name or s.step_path)
-                click.echo(f"  {(s.step_index or 0):>2}. {name or ''}: {outcome}{meas_info}")
+                click.echo(
+                    f"  {(s.step_index or 0):>2}. {name or ''}{section}: {outcome}{meas_info}"
+                )
 
     if data.measurements and not env:
         click.echo("\nMeasurements:")
         for m in data.measurements:
             name = m.get("measurement_name") or ""
-            value = m.get("value")
             unit = m.get("unit")
             outcome = m.get("outcome") or ""
-            value_str = str(value) if value is not None else "—"
             unit_str = f" {unit}" if unit else ""
-            click.echo(f"  {name}: {value_str}{unit_str} [{outcome}]")
+            line = f"  {name}: {number_text(m.get('value'))}{unit_str} [{outcome}]"
+            limit = limit_text(
+                m.get("limit_low"),
+                m.get("limit_high"),
+                m.get("limit_nominal"),
+                m.get("limit_comparator"),
+            )
+            if limit:
+                line += f"  limit {limit}"
+            if conditions := conditions_text(m.get("inputs") or {}):
+                line += f"  at {conditions}"
+            click.echo(line)
 
     if env:
         from testerkit.sbom import environment_from_parquet, format_environment_table

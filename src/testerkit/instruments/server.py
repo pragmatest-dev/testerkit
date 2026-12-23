@@ -15,7 +15,7 @@ import itertools
 import logging
 import os
 import pickle
-import select
+import selectors
 import socket
 import threading
 import time
@@ -474,6 +474,7 @@ class InstrumentServer:
         """Stop accepting clients, then open routes still closed."""
         self._stopping.set()
         if self._listener is not None:
+            self._wake_accept()
             try:
                 self._listener.close()
             except OSError:
@@ -492,6 +493,19 @@ class InstrumentServer:
         self._drop_standing()
         logger.info("InstrumentServer stopped")
 
+    def _wake_accept(self) -> None:
+        """Let the accepting thread end: closing the listener does not wake an ``accept`` that
+        is waiting, so every stopped server would keep its thread and its listening socket."""
+        if self._address is None or threading.current_thread() is self._serve_thread:
+            return
+        try:
+            with socket.create_connection(self._address, timeout=1.0):
+                pass
+        except OSError:
+            return
+        if self._serve_thread is not None:
+            self._serve_thread.join(timeout=1.0)
+
     def _drop_standing(self) -> None:
         for resource in sorted(self._standing):
             self._file_keys.drop(resource)
@@ -504,6 +518,9 @@ class InstrumentServer:
                     break
                 conn = self._listener.accept()
             except OSError:
+                break
+            if self._stopping.is_set():  # ``_wake_accept``'s own connection
+                conn.close()
                 break
 
             t = threading.Thread(
@@ -1695,9 +1712,14 @@ class _Wire:
         last: _Request | None = None  # the request sent last, answered or not
         busy = False
         conn, woken, inbox = self._conn, self._woken, self._inbox
-        idle_set, busy_set = [woken], [conn, woken]
         error: BaseException = OSError("the connection to the instrument server is closed")
+        watch: selectors.BaseSelector | None = None
         try:
+            # A selector, not select(): select() refuses a descriptor of 1024 or higher, which a
+            # long-lived process with many open files and connections reaches.
+            watch = selectors.DefaultSelector()
+            watch.register(woken, selectors.EVENT_READ)
+            watched = False  # is ``conn`` registered: only while a reply is awaited
             while not self._closing:
                 if last is not None and last.abandoned and last.cancellable:
                     last.cancellable = False
@@ -1709,7 +1731,13 @@ class _Wire:
                         continue
                     busy = True  # first: whatever happens now, the caller gets an answer
                     conn.send_bytes(last.message)
-                ready = select.select(busy_set if busy else idle_set, [], [])[0]
+                if busy is not watched:
+                    if busy:
+                        watch.register(conn, selectors.EVENT_READ)
+                    else:
+                        watch.unregister(conn)
+                    watched = busy
+                ready = [key.fileobj for key, _ in watch.select()]
                 if woken in ready:
                     woken.recv(4096)
                 if busy and conn in ready and last is not None:
@@ -1724,6 +1752,8 @@ class _Wire:
                 conn.send((_DISCONNECT,))
             except (OSError, EOFError):
                 pass
+            if watch is not None:
+                watch.close()
             conn.close()
             woken.close()
             self._wake.close()

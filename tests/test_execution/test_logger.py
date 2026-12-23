@@ -2,6 +2,8 @@
 
 from uuid import uuid4
 
+import pytest
+
 from testerkit.data.models import Measurement, Outcome, TestStep, TestVector
 from testerkit.execution._state import (
     get_current_step,
@@ -385,3 +387,23 @@ class TestEventLogIntegration:
         assert step.step_type == "test"
         assert step.step_target == "tests/test_power.py::TestPower::test_5v_rail"
         assert step.markers == "parametrize"
+
+
+class TestFinalizeThatFails:
+    def test_a_run_whose_finalize_fails_ends_as_aborted_never_better(self):
+        class Log:
+            def __init__(self):
+                self.events = []
+
+            def emit(self, event):
+                if type(event).__name__ == "RunEnded" and not self.events:
+                    self.events.append("first")
+                    raise RuntimeError("the log broke while ending the run")
+                self.events.append(event)
+
+        logger = RunScope(uut_serial="SN001", station_definition="station_001")
+        logger.event_log = Log()  # type: ignore[assignment]
+        with pytest.raises(RuntimeError):
+            logger.finalize()
+        assert logger.test_run.outcome == Outcome.ABORTED
+        assert logger.event_log.events[-1].outcome == "aborted"  # type: ignore[union-attr]

@@ -227,7 +227,8 @@ class StationsListResponse(BaseModel):
 class SequenceSummary(BaseModel):
     """One sequence in ``GET /sequences``: its id and interface, e.g. ``buck(temp=25, vin=5.0)``.
 
-    ``step_count`` is the number of top-level steps in the file; a call step counts as one.
+    ``step_count`` is the number of top-level steps in the file, in ``setup:``, ``steps:`` and
+    ``cleanup:``; a call step counts as one.
     """
 
     id: str
@@ -271,7 +272,8 @@ class LimitOrigin(BaseModel):
 
 
 class SettingView(BaseModel):
-    """One resolved setting of a step (params, sweeps, retry, marks, on_fail) and its layer."""
+    """One resolved setting of a step (params, sweeps, retry, marks, the stop and timeout settings)
+    and its layer."""
 
     name: str
     value: str
@@ -282,7 +284,7 @@ class ProfileStepView(BaseModel):
     """One step of a profile's sequence as the profile leaves it."""
 
     path: str
-    kind: Literal["test", "call", "prompt"]
+    kind: Literal["test", "action", "call", "prompt"]
     target: str
     # The step's applied ``description:``: the profile's override when set, else the file's.
     description: str | None = None

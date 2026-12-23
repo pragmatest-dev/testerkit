@@ -315,6 +315,12 @@ class FlightPutStream:
                 if not self._recover_locked():
                     raise
 
+    @property
+    def unacked_rows(self) -> int:
+        """Rows written and not yet confirmed by the server."""
+        with self._lock:
+            return sum(batch.num_rows for batch in self._unacked)
+
     def drain(self) -> list[BatchDisposition]:
         """Block until all pending writes are confirmed by the server, returning
         the per-batch dispositions in send order. Batches whose ack is the legacy

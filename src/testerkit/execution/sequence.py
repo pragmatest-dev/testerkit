@@ -23,7 +23,7 @@ import inspect
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Literal, NamedTuple
+from typing import Any, Literal, NamedTuple, TypeVar
 
 from pydantic import BaseModel, Field, ValidationError
 
@@ -31,11 +31,14 @@ from testerkit.config_errors import ConfigError
 from testerkit.data.models import Outcome
 from testerkit.models.capability import describe_values, describe_when, select_band
 from testerkit.models.sequence import (
+    CLEANUP_REQUIRES_FIX,
+    CODE_STEPS,
+    ActionStep,
     CallStep,
+    CodeStep,
     PromptStep,
     SequenceConfig,
     SequenceLimit,
-    SequenceStep,
     Step,
     check_stand_in,
 )
@@ -59,6 +62,7 @@ __all__ = [
     "SkipChoice",
     "SkipLayer",
     "called_sequence",
+    "cascade",
     "check_auto_answer_names",
     "check_calls",
     "is_output_ref",
@@ -73,8 +77,15 @@ __all__ = [
     "check_sequence",
     "check_when_names",
     "effective_step",
+    "NameLevel",
+    "Names",
+    "resolve_names",
+    "step_level",
+    "swept_names",
+    "without_names",
     "plan_prompt_step",
     "plan_step",
+    "replaced_values",
     "required_steps",
     "resolve_step_params",
     "skip_text",
@@ -101,6 +112,20 @@ _ENTRY_FIELDS = (
     "connections",
 )
 _LAYER_FIELDS = (*_ENTRY_FIELDS, "params", "auto_answers", "marks", "roles")
+
+
+def cascade(key: str, step: Any, profile: Any, sequence: Any, default: Any = None) -> Any:
+    """The setting *key* (``on_fail``, ``on_error``, ``timeout_seconds``) in force for *step*.
+
+    The one place that says the order: the step's own value (a profile's entry for the step is
+    already laid over it), else the profile's top level, else the sequence's own default, else
+    *default*. A place that does not set it (``None``) falls through to the next.
+    """
+    for source in (step, profile, sequence):
+        value = getattr(source, key, None)
+        if value is not None:
+            return value
+    return default
 
 
 @dataclass
@@ -130,6 +155,8 @@ class EffectiveStep(BaseModel):
     params: dict[str, Any] = Field(default_factory=dict)
     auto_answers: dict[str, Any] = Field(default_factory=dict)
     roles: dict[str, str] = Field(default_factory=dict)
+    # The params whose value took their name out of a weaker sweep.
+    replaced: list[str] = Field(default_factory=list)
     # The sweep layers the plan stores: the entry's ``sweeps`` with generators as written.
     sweep_layers: list[dict[str, Any]] = Field(default_factory=list)
     # The same layers exactly as written (``{param:}`` kept), for the vector preview (Y196).
@@ -153,7 +180,7 @@ def _layer(model: BaseModel) -> dict[str, Any]:
     }
 
 
-def stated_fields(sequence: SequenceConfig, step: SequenceStep) -> set[str]:
+def stated_fields(sequence: SequenceConfig, step: CodeStep) -> set[str]:
     """The marker fields the sequence's defaults or *step* state.
 
     Each one replaces the test's own marker for that field.
@@ -181,7 +208,7 @@ def translate_roles(
     return translated
 
 
-def _nulled(sequence: SequenceConfig, step: SequenceStep, field_name: str) -> set[str]:
+def _nulled(sequence: SequenceConfig, step: CodeStep, field_name: str) -> set[str]:
     """Names a layer states as an explicit ``null`` in its *field_name* map."""
     names: set[str] = set()
     for model in (sequence, step):
@@ -190,12 +217,92 @@ def _nulled(sequence: SequenceConfig, step: SequenceStep, field_name: str) -> se
     return names
 
 
+# --- a fixed value against a sweep of the same name (Y218 (193)) ---
+
+
+LayerT = TypeVar("LayerT", bound=SweepEntry | SequenceSweepEntry)
+
+
+def swept_names(layers: Sequence[SweepEntry | SequenceSweepEntry]) -> set[str]:
+    """Every name any of *layers* sweeps."""
+    return {name for layer in layers for name in layer.root}
+
+
+def without_names(layers: Sequence[LayerT], names: Collection[str]) -> list[LayerT]:
+    """*layers* without *names*: the other names of a paired layer keep sweeping together, and
+    a layer left with no name is gone."""
+    out: list[LayerT] = []
+    for layer in layers:
+        kept = {name: values for name, values in layer.root.items() if name not in names}
+        if kept:
+            out.append(layer.model_copy(update={"root": kept}))
+    return out
+
+
+class NameLevel(NamedTuple):
+    """One place that can give a name a fixed value or sweep it: the code, the step, or a
+    profile's entry for the step. ``sweeps`` is ``None`` where the place states none."""
+
+    values: Mapping[str, Any]
+    sweeps: Sequence[SweepEntry | SequenceSweepEntry] | None
+
+
+class Names(NamedTuple):
+    """:func:`resolve_names`'s answer.
+
+    ``lost``: names whose fixed value a sweep takes. ``replaced``: names whose value takes
+    them out of a sweep. ``sweeps`` and ``parametrize``: what still sweeps.
+    """
+
+    lost: set[str]
+    replaced: set[str]
+    sweeps: list[Any]
+    parametrize: list[SweepEntry]
+
+
+def resolve_names(levels: Sequence[NameLevel], parametrize: Sequence[SweepEntry] = ()) -> Names:
+    """A fixed value against a sweep of the same name (Y218 (193)): the one rule.
+
+    *levels* are weakest first; *parametrize* is the code's ``@pytest.mark.parametrize``. The
+    strongest place that states ``sweeps`` replaces the sweeps beneath it whole. A name's
+    fixed value is its strongest one (``null`` removes it). The value wins over a sweep from a
+    weaker place and takes only that name out of it; otherwise the sweep wins. A stated sweep
+    also takes its names out of a ``parametrize``.
+    """
+    swept_at = max((i for i, lvl in enumerate(levels) if lvl.sweeps is not None), default=0)
+    sweeps = list(levels[swept_at].sweeps or []) if levels else []
+    values = {name: (i, v) for i, lvl in enumerate(levels) for name, v in lvl.values.items()}
+    swept, parametrized = swept_names(sweeps), swept_names(parametrize)
+    lost: set[str] = set()
+    replaced: set[str] = set()
+    for name, (i, value) in values.items():
+        if value is None:
+            continue
+        if (name in swept and swept_at >= i) or (name in parametrized and i == 0):
+            lost.add(name)
+        elif name in swept | parametrized:
+            replaced.add(name)
+    return Names(
+        lost,
+        replaced,
+        without_names(sweeps, replaced),
+        without_names(parametrize, replaced | swept),
+    )
+
+
+def step_level(step: Any) -> NameLevel:
+    """The level a sequence step, or a profile's entry for it, states."""
+    stated = step.model_fields_set
+    return NameLevel(getattr(step, "params", {}), step.sweeps if "sweeps" in stated else None)
+
+
 def effective_step(
     sequence: SequenceConfig,
-    step: SequenceStep,
+    step: CodeStep,
     code: CodeLayers | None = None,
     values: Mapping[str, Any] | None = None,
     role_maps: Sequence[Mapping[str, str]] = (),
+    replaced_by_profile: Collection[str] = (),
 ) -> EffectiveStep:
     """Merge code, sequence defaults and *step*'s fields into one.
 
@@ -203,21 +310,32 @@ def effective_step(
     when a ``{param: name}`` in the step's sweeps or limits resolves. *code* is what the test's
     own markers carry: used for every field the sequence and the step do not state.
     *role_maps* are the ``roles:`` of the calls around a called sequence's step, innermost
-    first. A merge error names the step.
+    first. *replaced_by_profile* are the names a profile's fixed value took out of the step's
+    sweeps (the step here already has the profile's entry laid over it). A merge error names
+    the step.
     """
     code = code or CodeLayers()
+    code_level = NameLevel(code.params, code.sweeps or None)
+    names = resolve_names([code_level, step_level(step)], code.parametrize)
+    step_layer = _layer(step)
+    if "params" in step_layer:
+        step_layer["params"] = {n: v for n, v in step.params.items() if n not in names.lost}
+    if "sweeps" in step_layer:
+        step_layer["sweeps"] = without_names(step.sweeps, names.replaced)
+    code_params = {n: v for n, v in code.params.items() if n not in names.lost}
+    code_sweeps = without_names(code.sweeps, names.replaced)
     code_layer: dict[str, Any] = {}
     if code.limits:
         code_layer["limits"] = dict(code.limits)
     if code.prompts:
         code_layer["prompts"] = dict(code.prompts)
-    if code.sweeps:
-        code_layer["sweeps"] = list(code.sweeps)
-    if code.params:
-        code_layer["params"] = dict(code.params)
+    if code_sweeps:
+        code_layer["sweeps"] = code_sweeps
+    if code_params:
+        code_layer["params"] = code_params
     try:
         merged = merge_definition(code_layer, _layer(sequence), _KEYED_MAPS)
-        merged = merge_definition(merged, _layer(step), _KEYED_MAPS)
+        merged = merge_definition(merged, step_layer, _KEYED_MAPS)
     except ConfigError as exc:
         raise ConfigError(
             file=exc.file,
@@ -239,9 +357,8 @@ def effective_step(
         ) from exc
     sweeps = _resolve_sweeps(merged.get("sweeps", []), defaults)
     stated_sweeps = sweep_definitions(merged.get("sweeps", []), defaults)
-    # ``@pytest.mark.parametrize`` layers stand unless the step states one of their names.
-    stated = {*merged.get("params", {}), *(name for layer in sweeps for name in layer.root)}
-    kept = [layer for layer in code.parametrize if not stated & set(layer.root)]
+    # ``@pytest.mark.parametrize`` layers stand beside the step's sweeps.
+    kept = names.parametrize
     sweeps = [*kept, *sweeps]
     sweep_layers = [*(dict(layer.root) for layer in kept), *stated_sweeps]
     written_sweep_layers = [
@@ -264,6 +381,10 @@ def effective_step(
         params=merged.get("params", {}),
         auto_answers=merged.get("auto_answers", {}),
         roles=translate_roles(merged.get("roles", {}), role_maps),
+        replaced=sorted(
+            {n for n, v in merged.get("params", {}).items() if v is not None}
+            & (names.replaced | set(replaced_by_profile))
+        ),
         sweep_layers=sweep_layers,
         written_sweep_layers=written_sweep_layers,
         removed_limits=sorted(
@@ -312,7 +433,7 @@ def _substitute(value: Any, defaults: Mapping[str, Any]) -> Any:
     return value
 
 
-def _check_auto_answers(step: SequenceStep, prompts: Mapping[str, PromptConfig]) -> None:
+def _check_auto_answers(step: CodeStep, prompts: Mapping[str, PromptConfig]) -> None:
     """Each stand-in the step states names a prompt the step has, and a choice among its choices."""
     for key, answer in step.auto_answers.items():
         prompt = prompts.get(key)
@@ -361,7 +482,7 @@ def _stand_in_refs(step: Step) -> Iterator[str]:
     """The names a step's stand-in answers (``auto_answer`` / ``auto_answers``) take as params."""
     if isinstance(step, PromptStep):
         yield from _walk_refs(step.auto_answer)
-    elif isinstance(step, SequenceStep):
+    elif isinstance(step, CODE_STEPS):
         yield from _walk_refs(step.auto_answers)
 
 
@@ -384,7 +505,7 @@ def check_declared_params(sequence: SequenceConfig, file: Path) -> None:
     layers: list[tuple[str, Iterator[str], set[str]]] = [
         (field, refs, set()) for field, refs in _sequence_refs(sequence).items()
     ]
-    for step in sequence.steps:
+    for step in sequence.all_steps:
         layers.append((f"steps.{step.name}", _step_refs(step), set()))
         own = {*step.params, *(key for layer in step.sweeps for key in layer.root)}
         if isinstance(step, PromptStep):
@@ -419,7 +540,7 @@ def check_auto_answer_names(
     sequence: SequenceConfig, file: Path, prompt_names: Collection[str]
 ) -> None:
     """Each sequence-level ``auto_answers:`` key names a prompt step or one of *prompt_names*."""
-    known = {step.name for step in sequence.steps if isinstance(step, PromptStep)}
+    known = {step.name for step in sequence.all_steps if isinstance(step, PromptStep)}
     known.update(prompt_names)
     for key in sequence.auto_answers:
         if key not in known:
@@ -434,7 +555,7 @@ def check_auto_answer_names(
 def unused_params(sequence: SequenceConfig) -> list[str]:
     """Declared sequence params that no step or field of the sequence itself references."""
     used = {name for refs in _sequence_refs(sequence).values() for name in refs}
-    for step in sequence.steps:
+    for step in sequence.all_steps:
         used.update(_step_refs(step))
         used.update(_stand_in_refs(step))
     return sorted(set(sequence.params) - used)
@@ -529,11 +650,12 @@ def check_when_names(
 
 def plan_step(
     sequence: SequenceConfig,
-    step: SequenceStep,
+    step: CodeStep,
     code: CodeLayers,
     values: Mapping[str, Any],
     file: Path,
     role_maps: Sequence[Mapping[str, str]] = (),
+    replaced_by_profile: Collection[str] = (),
 ) -> tuple[EffectiveStep, list[dict[str, Any]]]:
     """One step in one pass: its effective configuration and the rows of its own sweeps.
 
@@ -542,7 +664,7 @@ def plan_step(
     ``roles:`` of the calls around the step, innermost first.
     """
     try:
-        effective = effective_step(sequence, step, code, values, role_maps)
+        effective = effective_step(sequence, step, code, values, role_maps, replaced_by_profile)
         rows = sweep_rows(effective.entry.sweeps)
         params = _resolved_params(effective.params, sequence, values)
         check_when_names(
@@ -585,6 +707,15 @@ def plan_prompt_step(
     return params, layers
 
 
+def replaced_values(
+    effective: EffectiveStep, sequence: SequenceConfig, values: Mapping[str, Any]
+) -> dict[str, Any]:
+    """The values that took a name out of a sweep, for the vectors of a test that walks them
+    (an ``{output:}`` stays one until the run gets there)."""
+    raw = {name: effective.params[name] for name in effective.replaced}
+    return _resolved_params(raw, sequence, values)
+
+
 def _resolved_params(
     params: Mapping[str, Any], sequence: SequenceConfig, values: Mapping[str, Any]
 ) -> dict[str, Any]:
@@ -593,10 +724,32 @@ def _resolved_params(
     return {name: _resolve(raw, defaults) for name, raw in params.items()}
 
 
+def _code_key(step: CodeStep) -> str:
+    """The key that names what a code step runs: ``test`` or ``action``."""
+    return "action" if isinstance(step, ActionStep) else "test"
+
+
+def takes_verify(func: Callable[..., Any]) -> bool:
+    """Whether a step's function asks for the ``verify`` fixture."""
+    try:
+        return "verify" in inspect.signature(func).parameters
+    except (TypeError, ValueError):
+        return False
+
+
+def action_judges_text(name: str, *, takes_verify: bool) -> str:
+    """The warning for an ``action:`` step whose code judges: its verdict counts."""
+    what = "takes `verify`, so it judges" if takes_verify else "judged (an `assert` or a `verify`)"
+    return (
+        f"action {name!r} {what}; the verdict counts. "
+        "Use `test:` for a step that judges, or remove the judging from the code"
+    )
+
+
 def check_sequence(
     sequence: SequenceConfig,
     file: Path,
-    load_test: Callable[[SequenceStep], tuple[Callable[..., Any], CodeLayers]] | None = None,
+    load_test: Callable[[CodeStep], tuple[Callable[..., Any], CodeLayers]] | None = None,
     station_roles: Collection[str] | None = None,
     station: str = "",
     profile_roles: Mapping[str, str] | None = None,
@@ -623,7 +776,7 @@ def check_sequence(
     loop_written = sweep_definitions(sequence.sweeps, None)
     previews: list[str] = []
     prompt_names: set[str] = set()
-    for step in sequence.steps:
+    for step in sequence.all_steps:
         if isinstance(step, PromptStep):
             plan_prompt_step(sequence, step, {}, file)
             previews.extend(
@@ -654,7 +807,7 @@ def check_sequence(
             except LookupError as exc:
                 raise ConfigError(
                     file=file,
-                    field=f"steps.{step.name}.test",
+                    field=f"steps.{step.name}.{_code_key(step)}",
                     problem=(
                         f"step {step.name!r} runs {step.test!r}, which does not resolve ({exc})"
                     ),
@@ -663,10 +816,14 @@ def check_sequence(
         try:
             effective = effective_step(sequence, step, code)
             if func is not None:
-                resolve_step_params(step, sequence, func, effective.params, file)
+                resolve_step_params(
+                    step, sequence, func, effective.params, file, replaced=effective.replaced
+                )
         except ConfigError as exc:
             raise _with_file(exc, file) from exc
         check_roles(sequence, step, effective.roles, station_roles, file)
+        if isinstance(step, ActionStep) and func is not None and takes_verify(func):
+            previews.append(f"warning: {action_judges_text(step.name, takes_verify=True)}")
         prompt_names.update(effective.entry.prompts)
         layers = [*loop, *effective.entry.sweeps]
         params = _resolved_params(effective.params, sequence, {})
@@ -681,7 +838,7 @@ def check_sequence(
 def _callee_previews(
     sequence: SequenceConfig,
     file: Path,
-    load_test: Callable[[SequenceStep], tuple[Callable[..., Any], CodeLayers]] | None,
+    load_test: Callable[[CodeStep], tuple[Callable[..., Any], CodeLayers]] | None,
     above: Sequence[SweepEntry],
     above_written: Sequence[Mapping[str, Any]],
     path: str,
@@ -695,7 +852,7 @@ def _callee_previews(
     loop = [*above, *sequence_loop(sequence, file)]
     loop_written = [*above_written, *sweep_definitions(sequence.sweeps, None)]
     previews: list[str] = []
-    for step in sequence.steps:
+    for step in sequence.all_steps:
         name = f"{path}/{step.name}"
         if isinstance(step, PromptStep):
             layers = [*loop, *_resolve_sweeps(step.sweeps, sequence.params)]
@@ -711,7 +868,9 @@ def _callee_previews(
             try:
                 code = CodeLayers()
                 if load_test is not None:
-                    _, code = load_test(step)
+                    func, code = load_test(step)
+                    if isinstance(step, ActionStep) and takes_verify(func):
+                        previews.append(f"warning: {action_judges_text(name, takes_verify=True)}")
                 effective = effective_step(sequence, step, code)
             except (ConfigError, LookupError):
                 continue
@@ -794,7 +953,7 @@ def _walk_outputs(value: Any) -> Iterator[str]:
 
 def output_refs(step: Step) -> list[str]:
     """The prompt steps a test step's ``params:`` take an answer from (``{output: name}``)."""
-    if not isinstance(step, SequenceStep):
+    if not isinstance(step, CODE_STEPS):
         return []
     return list(dict.fromkeys(_walk_outputs(step.params)))
 
@@ -807,7 +966,7 @@ def step_requires(step: Step) -> list[str]:
 def _check_output_places(step: Step, file: Path) -> None:
     """``{output: name}`` is a whole value of a test step's ``params:``, and nowhere else."""
     misplaced = [*_walk_outputs(step.sweeps)]
-    if isinstance(step, SequenceStep):
+    if isinstance(step, CODE_STEPS):
         for value in step.params.values():
             if not is_output_ref(value):
                 misplaced.extend(_walk_outputs(value))
@@ -828,10 +987,10 @@ def _check_output_places(step: Step, file: Path) -> None:
 
 def _check_outputs(sequence: SequenceConfig, file: Path) -> None:
     """Every ``{output: name}`` names an earlier prompt step that has no sweeps of its own."""
-    by_name = {step.name: step for step in sequence.steps}
-    for step in sequence.steps:
+    by_name = {step.name: step for step in sequence.all_steps}
+    for step in sequence.all_steps:
         _check_output_places(step, file)
-    for step in sequence.steps:
+    for step in sequence.all_steps:
         for name in output_refs(step):
             source = by_name.get(name)
             field = f"steps.{step.name}.params"
@@ -899,10 +1058,22 @@ def check_requires(sequence: SequenceConfig, file: Path) -> None:
     ``{output: name}`` requires ``name`` as well. A required step that is skipped is not an
     error: the steps that require it are skipped at run time.
     """
-    names = [step.name for step in sequence.steps]
+    names = [step.name for step in sequence.all_steps]
     position = {name: i for i, name in enumerate(names)}
     _check_outputs(sequence, file)
-    for step in sequence.steps:
+    for step in sequence.cleanup:
+        if output_refs(step):
+            raise ConfigError(
+                file=file,
+                field=f"cleanup.{step.name}.params",
+                problem=(
+                    f"cleanup step {step.name!r} takes `{{output: {output_refs(step)[0]}}}`, "
+                    "which makes it wait for that step; every cleanup step runs, whether or "
+                    "not another step did"
+                ),
+                fix=CLEANUP_REQUIRES_FIX,
+            )
+    for step in sequence.all_steps:
         for required in step_requires(step):
             if required not in position:
                 raise ConfigError(
@@ -911,7 +1082,7 @@ def check_requires(sequence: SequenceConfig, file: Path) -> None:
                     problem=f"step {step.name!r} requires {required!r}, which is not a step",
                     fix=f"name one of the sequence's steps: {', '.join(names)}",
                 )
-    graph = {step.name: step_requires(step) for step in sequence.steps}
+    graph = {step.name: step_requires(step) for step in sequence.all_steps}
     for name in names:
         cycle = _cycle_through(name, graph)
         if cycle:
@@ -921,7 +1092,7 @@ def check_requires(sequence: SequenceConfig, file: Path) -> None:
                 problem=f"`requires:` forms a cycle: {' -> '.join(cycle)}",
                 fix="remove one of the requirements so the steps can run in order",
             )
-    for step in sequence.steps:
+    for step in sequence.all_steps:
         for required in step_requires(step):
             if position[required] > position[step.name]:
                 raise ConfigError(
@@ -963,7 +1134,7 @@ def check_calls(sequence: SequenceConfig, file: Path, chain: Sequence[str] = ())
     and no sequence calls itself, directly or through others.
     """
     chain = (*chain, sequence.id)
-    for step in sequence.steps:
+    for step in sequence.all_steps:
         if not isinstance(step, CallStep):
             continue
         if step.sequence in chain:
@@ -1104,7 +1275,7 @@ def unmet_requirement(
 
 def check_roles(
     sequence: SequenceConfig,
-    step: SequenceStep,
+    step: CodeStep,
     roles: Mapping[str, str],
     station_roles: Collection[str] | None,
     file: Path,
@@ -1299,12 +1470,13 @@ def _type_ok(value: Any, default: Any) -> bool:
 
 
 def resolve_step_params(
-    step: SequenceStep,
+    step: CodeStep,
     sequence: SequenceConfig,
     func: Callable[..., Any],
     params: Mapping[str, Any],
     file: Path,
     values: Mapping[str, Any] | None = None,
+    replaced: Collection[str] = (),
 ) -> dict[str, Any]:
     """The values a step hands to its test: constants or resolved ``{param: name}``.
 
@@ -1319,6 +1491,9 @@ def resolve_step_params(
     for name, raw in params.items():
         field = f"steps.{step.name}.params.{name}"
         if name not in arguments:
+            # A value that replaced a sweep reaches a test walking `vectors` in its vectors.
+            if name in replaced and "vectors" in arguments:
+                continue
             raise ConfigError(
                 file=file,
                 field=field,

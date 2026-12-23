@@ -114,6 +114,9 @@ class _ChannelWriter(BufferedIPCWriter):
         threshold (or the idle timer fires). Overrides the base's immediate write
         so small blocks coalesce into segment-sized files instead of one each."""
         with self._lock:
+            if self._closed:
+                self._warn_dropped(batch.num_rows)
+                return batch
             self._pending_batches.append(batch)
             self._pending_rows += batch.num_rows
             if self._pending_rows >= self._flush_threshold:
@@ -154,6 +157,7 @@ class _ChannelWriter(BufferedIPCWriter):
         with self._lock:
             self._cancel_timer()
             self._flush_pending()
+            self._closed = True
         if self._writer is not None:
             try:
                 self._writer.close()

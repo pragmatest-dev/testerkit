@@ -34,6 +34,7 @@ classifiers = [
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Topic :: Software Development :: Testing",
     "Topic :: Scientific/Engineering",
     "Framework :: Pytest",
@@ -226,6 +227,7 @@ testerkit-example-12-parallel-sites = { workspace = true }
 [tool.ruff]
 line-length = 100
 target-version = "py311"
+extend-exclude = ["tests/fixtures/vscode_python"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP"]

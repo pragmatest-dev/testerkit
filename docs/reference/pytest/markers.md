@@ -231,6 +231,8 @@ retry: {max_retries: 2, delay: 0.5, "on": [LimitFailure]}
 
 `verify` raises `LimitFailure`, so `on=["LimitFailure"]` retries limit failures. `on=["AssertionError"]` does not: the pattern is matched against the text `LimitFailure: <message>`, which does not contain it. A bare `assert` failure has the text `AssertionError: ...` and is matched by `"AssertionError"`.
 
+VS Code's test view shows the final attempt: a test that passes on a retry shows as passed, and does not show that it was retried. The run records every attempt.
+
 Each retry of an unswept test or a `testerkit_sweeps` / `parametrize` item is a new step row with an incremented `step_retry`. A rerun of a swept or parametrized test also records a new vector row with `vector_retry` incremented (1, 2, ...), in addition to the incremented `step_retry`. For tests that loop with the `vectors` fixture, `vector_retry` also increments for retries of one iteration inside the test body. See [Parquet schema → Retries](../data/parquet-schema.md#retries).
 
 ---
@@ -365,10 +367,10 @@ CLI flags (`-k`, `-m`, `--mock-instruments`, etc.) compose with these rules rath
 
 ## Config marks vs inline decorators
 
-A [profile](../../how-to/execution/profiles.md) can attach ecosystem marks (`flaky`, `skip`, `timeout`, ...) under a step's `marks:`, in a sequence or in a profile's `steps:`. For a sequence step, see [Escape hatches](../configuration.md#other-pytest-marks). Those marks are placed ahead of the inline decorators on the test, so for a single-valued mark the config value is the closest mark and wins:
+A [profile](../../how-to/execution/profiles.md) can attach ecosystem marks (`flaky`, `xdist_group`, ...) under a step's `marks:`, in a sequence or in a profile's `steps:`. For a sequence step, see [Escape hatches](../configuration.md#other-pytest-marks). Those marks are placed ahead of the inline decorators on the test, so for a single-valued mark the config value is the closest mark and wins:
 
 ```python
-@pytest.mark.timeout(5)
+@pytest.mark.flaky(reruns=2)
 def test_slow(dmm): ...
 ```
 
@@ -377,10 +379,10 @@ def test_slow(dmm): ...
 steps:
   test_slow:
     marks:
-      - timeout: 60
+      - flaky: {reruns: 5}
 ```
 
-`item.get_closest_marker("timeout").args` is `(60,)`. A `usefixtures` entry in config marks is a load error, because pytest fixes a test's fixtures before config marks apply: put `@pytest.mark.usefixtures(...)` on the test, or use an autouse fixture in conftest.py.
+`item.get_closest_marker("flaky").kwargs` is `{"reruns": 5}`. A `usefixtures` entry in config marks is a load error, because pytest fixes a test's fixtures before config marks apply: put `@pytest.mark.usefixtures(...)` on the test, or use an autouse fixture in conftest.py.
 
 The `testerkit_*` markers above are not part of the closest-mark rule; their order is the resolution order in [Where markers live](#where-markers-live).
 

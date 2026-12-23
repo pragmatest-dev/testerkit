@@ -253,6 +253,7 @@ Emitted when an instrument is disconnected during teardown.
 | `inputs` | `dict[str, Any]` | `{}` |
 | `input_units` | `dict[str, str]` | `{}` |
 | `step_type` | `str \| None` | `None` |
+| `step_section` | `str \| None` | `None` |
 | `step_target` | `str \| None` | `None` |
 
 ### `test.step_ended` — `StepEnded`
@@ -275,6 +276,7 @@ Emitted when an instrument is disconnected during teardown.
 | `input_source_methods` | `dict[str, str]` | `{}` |
 | `output_source_methods` | `dict[str, str]` | `{}` |
 | `step_type` | `str \| None` | `None` |
+| `step_section` | `str \| None` | `None` |
 | `step_target` | `str \| None` | `None` |
 
 ### `test.vector_started` — `VectorStarted`
