@@ -266,7 +266,6 @@ from testerkit.pytest_plugin.markers import (
 from testerkit.pytest_plugin.pytest_internals import (
     fixture_is_defined,
     merge_suspended_finalizers,
-    renote_for_rerun,
     restore_suspended_finalizers,
     wider_requesters,
 )
@@ -3877,14 +3876,18 @@ def pytest_runtest_makereport(item: pytest.Item, call: Any) -> Iterator[None]:
       call phase. We escalate the *closed* step's outcome and
       the run outcome so a teardown blow-up isn't silently swallowed.
     """
-    report = yield
-    if call.excinfo is not None and isinstance(call.excinfo.value, StepTimeout):
-        # TesterKit stopped the step: never the failure an ``xfail`` expects. pytest, the stops
-        # and a retry all read it as they do for an unmarked test.
-        if hasattr(report, "wasxfail"):
-            del report.wasxfail
-            report.outcome = "failed"
-            renote_for_rerun(item, call, report)
+    # TesterKit stopped a step that ran out of time: never the failure an ``xfail`` expects. Its
+    # report is built as under ``--runxfail``, so pytest, a retry and the stops read it as they
+    # do for an unmarked test.
+    timed_out = call.excinfo is not None and isinstance(call.excinfo.value, StepTimeout)
+    runxfail = item.config.option.runxfail
+    if timed_out:
+        item.config.option.runxfail = True
+    try:
+        report = yield
+    finally:
+        if timed_out:
+            item.config.option.runxfail = runxfail
     if call.when == "call" and item.stash.get(_BODY_RUNNING, False):
         if call.excinfo is not None:
             _stamp_step_from_subtest(item, call.excinfo.value)
