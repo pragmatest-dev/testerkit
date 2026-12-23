@@ -74,6 +74,7 @@ class _Clock:
         # The body is in code that must not be split; a firing is noted in ``_due`` meanwhile.
         self._holding = False
         self._due = False
+        self._noted = False  # ``_on_fire`` has been told of the firing that is due
         self._deadline = 0.0
         self._thread = threading.current_thread()
         self._main = self._thread is threading.main_thread()
@@ -224,12 +225,13 @@ class _Clock:
         """Note a firing from now on, not raise it."""
         with self._lock:  # the timer thread posts under it: from here on it only notes
             self._holding = True
+            self._noted = False
             if self._posted and self._thread.ident is not None:  # posted, not landed: take back
                 ctypes.pythonapi.PyThreadState_SetAsyncExc(
                     ctypes.c_ulong(self._thread.ident), ctypes.py_object()
                 )
                 self._posted = False
-                self._due = True
+                self._due = self._noted = True  # posting it told ``_on_fire``
 
     def due(self) -> bool:
         """It fired while held."""
@@ -241,7 +243,8 @@ class _Clock:
             self._holding = False
             due, self._due = self._due, False
         if due and self.active:
-            self._note_fired()
+            if not self._noted:
+                self._note_fired()
             raise StepTimeout(self.message)
 
     # --- firing ---
