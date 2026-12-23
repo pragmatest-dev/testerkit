@@ -27,6 +27,8 @@ from testerkit.api.models import LaunchRequest, RunStatus
 from testerkit.api.run_status import run_status, status_of_run
 from testerkit.api.runner import RunInfo, TestRunner, _launch_ended_message
 from testerkit.data._flight_errors import FlightTransientError
+from testerkit.data._session_members import any_running, recorded_members
+from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.event_store import EventStore
 from testerkit.data.models import Outcome
 from testerkit.mcp.tools import run_status_tool
@@ -216,7 +218,8 @@ def _aborted_row(run_id: str) -> RunRow | None:
 
 def test_a_killed_run_is_ended_aborted_by_the_runs_daemons_orphan_sweep(tmp_path: Path) -> None:
     """A real run, a real SIGKILL, the real runs daemon: the sweep's own ``run.ended`` event
-    and the runs table both say ``aborted``, and run_status reads the same."""
+    and the runs table both say ``aborted``, and run_status reads the same. The killed
+    process's session member lock reads held while it lives and free once it is gone."""
     held = _start(_project(tmp_path, "swept", _GATED))
     try:
         wait_until(
@@ -224,8 +227,12 @@ def test_a_killed_run_is_ended_aborted_by_the_runs_daemons_orphan_sweep(tmp_path
             timeout=90,
             what="the run to reach its second step",
         )
+        # The run's session id is its run id here (``_start``).
+        members = recorded_members(resolve_data_dir() / "events")[held.run_id]
+        running_before = any_running(members)
         held.proc.kill()
         held.proc.wait()
+        running_after = any_running(members)
         wait_until(
             lambda: _swept(held.run_id),
             timeout=resolve_orphan_timeout() + 60,
@@ -241,6 +248,7 @@ def test_a_killed_run_is_ended_aborted_by_the_runs_daemons_orphan_sweep(tmp_path
     finally:
         (held.path / "release").write_text("go")
         held.proc.communicate()
+    assert (running_before, running_after) == (True, False)
     assert row.outcome == "aborted"
     assert status is not None and (status.status, status.outcome) == ("ended", Outcome.ABORTED)
     assert status.message is None

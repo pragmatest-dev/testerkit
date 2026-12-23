@@ -29,8 +29,10 @@ _OVERDUE = _T0 + timedelta(days=30)
 _SOON = _T0 + timedelta(seconds=1)
 
 
-@pytest.fixture(autouse=True)
-def _own_lock_folder(tmp_path, monkeypatch):
+@pytest.fixture
+def own_home(tmp_path, monkeypatch):
+    """A lock folder of the test's own. Not for a test that opens an EventStore: a daemon
+    it started would keep this home after the folder is gone."""
     monkeypatch.setenv("TESTERKIT_HOME", str(tmp_path / "testerkit_home"))
 
 
@@ -53,6 +55,7 @@ def _open(*sids: UUID):
     return conn
 
 
+@pytest.mark.usefixtures("own_home")
 def test_quiet_session_with_a_live_member_is_never_ended(tmp_path):
     alone, orphaned = uuid4(), uuid4()  # one live opener; a dead opener and a live attached
     join_session(tmp_path, alone)
@@ -63,6 +66,7 @@ def test_quiet_session_with_a_live_member_is_never_ended(tmp_path):
     leave_session(tmp_path, orphaned)
 
 
+@pytest.mark.usefixtures("own_home")
 def test_dead_members_end_the_session_once_its_files_are_read(tmp_path):
     dead = uuid4()
     _dead_member(tmp_path, dead)
@@ -72,6 +76,7 @@ def test_dead_members_end_the_session_once_its_files_are_read(tmp_path):
     assert _reap(conn, tmp_path, _SOON) == [str(dead)]
 
 
+@pytest.mark.usefixtures("own_home")
 def test_the_openers_own_end_found_in_its_file_stands(tmp_path):
     sid = uuid4()
     _dead_member(tmp_path, sid)
@@ -84,6 +89,7 @@ def test_the_openers_own_end_found_in_its_file_stands(tmp_path):
     assert find_to_reap(conn, tmp_path, now=_SOON, read_session=read) == []
 
 
+@pytest.mark.usefixtures("own_home")
 def test_session_with_no_member_on_this_machine_keeps_the_lease_rule(tmp_path):
     sid = uuid4()
     conn = _open(sid)
@@ -91,6 +97,7 @@ def test_session_with_no_member_on_this_machine_keeps_the_lease_rule(tmp_path):
     assert _reap(conn, tmp_path, _OVERDUE) == [str(sid)]
 
 
+@pytest.mark.usefixtures("own_home")
 def test_ended_sessions_dead_members_are_removed(tmp_path):
     sid = uuid4()
     _dead_member(tmp_path, sid)
@@ -100,6 +107,7 @@ def test_ended_sessions_dead_members_are_removed(tmp_path):
     assert recorded_members(tmp_path) == {}
 
 
+@pytest.mark.usefixtures("own_home")
 def test_a_lock_file_that_cannot_be_removed_does_not_stop_reaping(tmp_path, monkeypatch):
     stuck, dead = uuid4(), uuid4()
     held_back = _dead_member(tmp_path, stuck)
@@ -115,6 +123,7 @@ def test_a_lock_file_that_cannot_be_removed_does_not_stop_reaping(tmp_path, monk
     assert held_back.exists()
 
 
+@pytest.mark.usefixtures("own_home")
 def test_a_member_is_running_from_join_to_leave_and_stays_on_record(tmp_path):
     sid = uuid4()
     join_session(tmp_path, sid)
@@ -124,6 +133,7 @@ def test_a_member_is_running_from_join_to_leave_and_stays_on_record(tmp_path):
     assert any_running(recorded_members(tmp_path)[str(sid)]) is False
 
 
+@pytest.mark.usefixtures("own_home")
 def test_locks_sit_in_the_homes_lock_folder_and_each_store_lists_its_own(tmp_path):
     sid = uuid4()
     mine, other = tmp_path / "a" / "events", tmp_path / "b" / "events"
@@ -134,6 +144,7 @@ def test_locks_sit_in_the_homes_lock_folder_and_each_store_lists_its_own(tmp_pat
     leave_session(mine, sid)
 
 
+@pytest.mark.usefixtures("own_home")
 @pytest.mark.parametrize("error", [OSError, NotImplementedError])
 def test_where_no_lock_can_be_taken_nothing_is_recorded(tmp_path, monkeypatch, caplog, error):
     def refuse(self, *args, **kwargs):
