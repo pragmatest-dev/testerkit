@@ -296,6 +296,23 @@ def test_a_sites_run_is_judged_by_its_own_process_not_the_sessions(monkeypatch):
     assert (run.pid, run.station_hostname) == (DEAD_PID, "site")
 
 
+def test_a_replayed_run_is_not_judged_by_a_pid_that_may_be_reused(tmp_path: Path, monkeypatch):
+    # A restarted runs daemon is replayed the run's rows and no session.started.
+    session_id, run_id = uuid4(), uuid4()
+    [_, started] = _opened(session_id, run_id)
+    end = RunEnded(session_id=session_id, run_id=run_id, outcome="passed")
+    path = _event_file(monkeypatch, tmp_path, session_id, [started, end])
+    pool = AccumulatorPool()
+    _dispatch(pool, started)
+
+    [run] = pool.open_runs()
+    events = _Events()
+    _sweep_once(events, pool, tmp_path, orphan_timeout=-1)  # quiet past the timeout
+
+    assert (run.pid, run.station_hostname) == (None, None)
+    assert events.asked == [path] and not events.emitted  # its file is still read first
+
+
 @pytest.mark.parametrize("sealed", [False, True])
 def test_the_events_daemon_reads_named_files_and_reports_the_rows_it_added(
     tmp_path: Path, monkeypatch, sealed: bool

@@ -3829,7 +3829,7 @@ def _sweep_once(es: Any, pool: AccumulatorPool, events_dir: Path, orphan_timeout
                 es,
                 events_dir,
                 session_id=started.session_id,
-                pid=run.pid,
+                pid=started.pid or run.pid,  # names the files, alive or not
                 run_id=run.run_id,
             ):
                 continue
