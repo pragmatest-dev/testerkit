@@ -402,3 +402,78 @@ def test_a_near_name_is_suggested_and_the_cli_says_the_phase(pytester: pytest.Py
     listed = cli.invoke(main, ["runs", "--limit", "200"])
     [line] = [line for line in listed.output.splitlines() if serial in line]
     assert "Phase" in listed.output and line.rstrip().endswith("development"), line
+
+
+_BROKEN_TOO = ("--continue-on-collection-errors", "test_rail.py", "test_broken.py")
+
+
+def test_a_launch_that_goes_on_past_a_collection_error_is_still_checked(
+    pytester: pytest.Pytester,
+) -> None:
+    _project(pytester, station=False)
+    _write(pytester, "test_broken.py", "import not_a_module\n")
+
+    result, text = _rehearse(pytester, "--uut-serial=A1", "--mock-instruments", *_BROKEN_TOO)
+
+    _refused(
+        result,
+        text,
+        "mock instruments are on",
+        "steps were left out: test_broken.py (could not be collected)",
+    )
+
+
+def test_a_refused_launch_on_xdist_workers_says_why(pytester: pytest.Pytester) -> None:
+    _project(pytester, station=False)
+
+    result, text = _rehearse(pytester, "--uut-serial=A1", "--mock-instruments", "-n", "2")
+
+    _refused(result, text, "the run does not start", "mock instruments are on")
+    assert "INTERNALERROR" not in text, text
+
+
+def test_a_serial_of_only_spaces_is_none(pytester: pytest.Pytester) -> None:
+    _project(pytester, conftest=_NO_ANSWER, station=False)
+
+    result, text = _rehearse(pytester, "--uut-serial=  ")
+
+    _refused(result, text, "no unit serial was supplied", "or set `unit_serial_recorded: false`")
+
+
+def test_every_sites_serial_is_checked_before_any_site_starts(pytester: pytest.Pytester) -> None:
+    _project(pytester, station=False)
+    sites = "".join(f"  - name: {name}\n" for name in ("a", "b", "c"))
+    _write(pytester, "fixtures/trio.yaml", f"name: Trio\nsites:\n{sites}")
+
+    result, text = _rehearse(pytester, "--fixture=trio", "--uut-serials=a=A9,b= ")
+
+    _refused(result, text, "the serial of site b is empty", "names no serial for site c")
+    assert "Traceback" not in text and "INTERNALERROR" not in text, text
+
+
+def test_auto_confirm_switched_on_during_a_run_answers_nothing(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CI", "true")  # nobody can answer, so an unanswered prompt ends at once
+    _project(pytester, conftest=_COMMITTED.partition("def _fail")[0], station=False)
+    _write(
+        pytester,
+        "test_rail.py",
+        textwrap.dedent(
+            """
+            import os
+
+            from testerkit.models.test_config import PromptConfig
+            from testerkit.prompts import ask
+
+            def test_asks(monkeypatch):
+                monkeypatch.setenv("TESTERKIT_AUTO_CONFIRM", "1")
+                ask(PromptConfig(message="Ready?", prompt_type="confirm"))
+            """
+        ),
+    )
+
+    result, text = _rehearse(pytester, "--uut-serial=A1")
+
+    assert result.ret != 0 and "1 passed" not in text, text
+    assert "nothing would answer it" in text, text

@@ -7,6 +7,7 @@ to control which repository is inspected (defaults to process cwd).
 from __future__ import annotations
 
 import logging
+import os
 import subprocess
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
@@ -15,6 +16,9 @@ from pathlib import Path
 from testerkit.store import load_project_config
 
 logger = logging.getLogger(__name__)
+
+
+GIT_TIMEOUT_SECONDS = 5
 
 
 def _run_git(
@@ -26,7 +30,7 @@ def _run_git(
         ["git", *args],
         capture_output=True,
         text=True,
-        timeout=5,
+        timeout=GIT_TIMEOUT_SECONDS,
         cwd=cwd,
     )
 
@@ -172,10 +176,10 @@ def get_project_name(cwd: Path | str | None = None) -> str:
 def commit_problems(cwd: Path | str | None = None, loaded_files: Iterable[Path] = ()) -> list[str]:
     """Why the code of the repository at *cwd* is not committed; empty when it is.
 
-    Committed means: no file git tracks differs in content from ``HEAD``, and every file in
-    *loaded_files* that lies inside the repository is tracked. Files nothing loaded (notes,
-    exports, caches, virtual environments) do not matter. No git, or no commit yet, means
-    not committed.
+    Committed means: no file git tracks differs in content from ``HEAD``, none is marked for git
+    to ignore its changes, and every file in *loaded_files* that lies inside the repository is
+    tracked and is not a link to a file outside it. Files nothing loaded (notes, exports,
+    caches, virtual environments) do not matter. No git, or no commit yet, means not committed.
 
     Args:
         cwd: Directory inside the git repo to inspect. Defaults to the process working
@@ -198,19 +202,31 @@ def commit_problems(cwd: Path | str | None = None, loaded_files: Iterable[Path] 
             "--ignore-submodules=untracked",
             cwd=root,
         )
-        listed = _run_git("ls-files", "-z", "--recurse-submodules", cwd=root)
+        # -v marks a file git was told not to look at: "S" skip-worktree, a lower-case
+        # letter assume-unchanged.
+        listed = _run_git("ls-files", "-v", "-z", "--recurse-submodules", cwd=root)
         if status.returncode != 0 or listed.returncode != 0:
             return ["git could not read the repository"]
-    except (subprocess.TimeoutExpired, FileNotFoundError):
+    except subprocess.TimeoutExpired:
+        return [f"git did not answer within {GIT_TIMEOUT_SECONDS} s (timed out)"]
+    except FileNotFoundError:
         return ["git is not available"]
     problems = [f"{entry[3:]} is changed" for entry in status.stdout.split("\0") if entry]
-    tracked = {root / name for name in listed.stdout.split("\0") if name}
-    loaded = {Path(file).resolve() for file in loaded_files}
-    problems.extend(
-        f"{file.relative_to(root).as_posix()} is not tracked by git"
-        for file in sorted(loaded)
-        if file.is_relative_to(root) and file not in tracked and file.is_file()
-    )
+    tracked: set[Path] = set()
+    for entry in filter(None, listed.stdout.split("\0")):
+        tag, name = entry[0], entry[2:]
+        tracked.add(root / name)
+        # A file a sparse checkout left out is not there to have changed.
+        if (tag == "S" or tag.islower()) and (root / name).exists():
+            problems.append(f"{name} is marked for git to ignore its changes")
+    for file in sorted({Path(os.path.abspath(f)) for f in loaded_files}):
+        target = file.resolve()
+        if target.is_relative_to(root):
+            if target not in tracked and target.is_file():
+                problems.append(f"{target.relative_to(root).as_posix()} is not tracked by git")
+        elif (inside := next((p for p in file.parents if p.resolve() == root), None)) is not None:
+            name = file.relative_to(inside).as_posix()
+            problems.append(f"{name} is a link to a file outside the repository")
     return problems
 
 

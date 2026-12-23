@@ -86,10 +86,12 @@ def test_not_required_is_not_checked(pytester: pytest.Pytester) -> None:
     result.assert_outcomes(passed=1)
 
 
-def test_no_part_in_use_is_not_checked(pytester: pytest.Pytester) -> None:
+def test_no_part_in_use_does_not_start(pytester: pytest.Pytester) -> None:
+    """A rule nobody could check is not met (phases design rule 5)."""
     _project(pytester, required=True, with_part=False)
-    result, _ = _run(pytester)
-    result.assert_outcomes(passed=1)
+    result = run_pytest(pytester)
+    assert result.ret == pytest.ExitCode.USAGE_ERROR
+    assert "no part is selected, so it cannot be checked" in "\n".join(result.errlines)
 
 
 def test_the_strict_traceability_flag_is_gone(pytester: pytest.Pytester) -> None:

@@ -35,6 +35,7 @@ from pathlib import Path
 import pytest
 
 from testerkit.models.names_and_units import reset_project_root, set_project_root
+from testerkit.prompts import core as prompts_core
 from testerkit.prompts.core import set_terminal_scope
 
 pytest_plugins = ["tests.event_loop_guard"]
@@ -300,6 +301,16 @@ def _not_in_ci(monkeypatch: pytest.MonkeyPatch) -> None:
     """A prompt with no timeout fails at once under ``CI`` (Y218 (120)); the suite may itself
     run with ``CI`` set, and the tests that ask prompts must not depend on that."""
     monkeypatch.delenv("CI", raising=False)
+
+
+@pytest.fixture(autouse=True)
+def _auto_confirm_not_held() -> Iterator[None]:
+    """A run holds the auto-confirm switch it was launched with. A test that sets the switch
+    and asks in this process stands for a launch of its own."""
+    held = prompts_core._held_auto_confirm[:]
+    prompts_core._held_auto_confirm.clear()
+    yield
+    prompts_core._held_auto_confirm[:] = held
 
 
 class _TerminalStdin(io.TextIOWrapper):

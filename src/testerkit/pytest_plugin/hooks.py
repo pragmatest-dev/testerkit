@@ -194,6 +194,8 @@ from testerkit.prompts.core import (
     TESTERKIT_AUTO_CONFIRM,
     auto_confirm_mode,
     auto_confirm_mode_of,
+    hold_auto_confirm,
+    release_auto_confirm,
     reset_agent_answers_allowed,
     resolve_stand_in,
     set_agent_answers_allowed,
@@ -505,6 +507,9 @@ _AGENT_ANSWERS_TOKEN = pytest.StashKey[Token[Callable[[], bool] | None]]()
 _TERMINAL_SCOPE_KEY = pytest.StashKey[Callable[[], AbstractContextManager[None]]]()
 _TERMINAL_KEY = pytest.StashKey["_Terminal"]()
 _INPUTS_PENDING_KEY = pytest.StashKey[bool]()
+_COLLECTION_FAILURES_KEY = pytest.StashKey["_CollectionFailures"]()
+# Where an xdist worker tells its controller why the launch was refused.
+_REFUSED_OUTPUT = "testerkit_refused"
 
 
 class _Terminal:
@@ -634,6 +639,8 @@ def pytest_configure(config):
         lambda: _agent_answers_allowed(config)
     )
     config.pluginmanager.register(_ReserveBeforeFixtures(), "testerkit-reserve-before-fixtures")
+    failures = config.stash[_COLLECTION_FAILURES_KEY] = _CollectionFailures()
+    config.pluginmanager.register(failures, "testerkit-collection-failures")
     report_final_attempts(config)
     if _kept_terminals:
         # Without one (the plugin was loaded after capture began) prompts stay as they are.
@@ -701,6 +708,10 @@ def pytest_configure(config):
         config.stash[PROJECT_FILE_KEY] = project_file()
         _install_profile_checks(config)
         _refuse_agent_auto_confirm(config, inherited_auto_confirm)
+    # A setting read at launch holds for the whole run: auto-confirm, once the flag and the
+    # profile above have set it.
+    hold_auto_confirm()
+    config.add_cleanup(release_auto_confirm)
 
     # Auto-register instrument role fixtures from station config
     with _config_errors_as_usage():
@@ -1034,12 +1045,16 @@ def pytest_configure_node(node) -> None:
 
 @pytest.hookimpl(optionalhook=True)
 def pytest_testnodedown(node, error) -> None:  # noqa: ARG001
-    """During Ctrl-\\ a worker that has ended is not replaced: the controller's main thread
-    waits here while the run ends, which ends the process."""
+    """A worker that refused the launch ends it with the reason. During Ctrl-\\ a worker
+    that has ended is not replaced: the controller's main
+    thread waits here while the run ends, which ends the process."""
     session = node.config.stash.get(_CONTROLLER_KEY, None)
     signals = session.stash.get(STOP_SIGNALS_KEY, None) if session is not None else None
     if signals is not None and signals.quit_pressed:
         threading.Event().wait()
+    if refused := getattr(node, "workeroutput", {}).get(_REFUSED_OUTPUT):
+        # Without this xdist only reports that no worker is left.
+        raise pytest.UsageError(refused)
 
 
 def _close_session_after_failed_start(session) -> None:
@@ -1268,9 +1283,12 @@ def _resolve_unit_serial(
 ) -> None:
     """Decide the unit serial (one per site for a multi-site orchestrator) and record where
     it came from."""
+    # A serial of only spaces is none, as a typed one is.
+    flag = (config.getoption("--uut-serial") or "").strip() or None
+    config.option.uut_serial = flag
     if config.getoption("--uut-serials"):
         return
-    given = config.getoption("--uut-serial") or os.environ.get("TESTERKIT_UUT_SERIAL")
+    given = flag or os.environ.get("TESTERKIT_UUT_SERIAL", "").strip() or None
 
     if orchestrator:
         sites = _resolved_fixture_sites(config)
@@ -1468,6 +1486,18 @@ def pytest_collection_finish(session) -> None:
     The unit and fixture serials are settled right after, so a fixture chosen here is
     treated like one named up front (Y67, Y182, Y179).
     """
+    try:
+        _start_after_collection(session)
+    except pytest.UsageError as exc:
+        # An xdist controller collects nothing itself: hand it the reasons to show.
+        output = getattr(session.config, "workeroutput", None)
+        if output is not None:
+            output[_REFUSED_OUTPUT] = str(exc)
+        raise
+
+
+def _start_after_collection(session: pytest.Session) -> None:
+    """Check the launch, ask what is still open and connect, before the run opens."""
     config = session.config
     with _config_errors_as_usage():
         if decide_implicit_fixture(config, session.items) is not None:
@@ -1502,9 +1532,11 @@ def _all_skipped_by_config(session: pytest.Session) -> bool:
 
 def _check_launch(session: pytest.Session) -> None:
     """Hold the launch to its phase's rules (:func:`check_launch`). A listing is never refused,
-    a site was checked by its orchestrator, and collection errors are reported first."""
+    a site was checked by its orchestrator, and collection errors that stop the session are
+    reported instead."""
     config = session.config
-    if config.option.collectonly or is_worker_mode() or session.testsfailed:
+    goes_on = config.option.continue_on_collection_errors
+    if config.option.collectonly or is_worker_mode() or (session.testsfailed and not goes_on):
         return
     selected = set(session.items)
     left_out = [
@@ -1512,9 +1544,23 @@ def _check_launch(session: pytest.Session) -> None:
         for item in config.stash.get(_ALL_STEP_ITEMS, [])
         if item not in selected and _CONFIG_SKIP not in item.stash
     ]
+    # The steps of a file that could not be collected do not run either.
+    failed = config.stash[_COLLECTION_FAILURES_KEY].nodeids
+    left_out += [f"{nodeid} (could not be collected)" for nodeid in failed]
     running = [item for item in session.items if _CONFIG_SKIP not in item.stash]
     with _config_errors_as_usage(), _profile_errors_as_usage():
         check_launch(session, running, left_out)
+
+
+class _CollectionFailures:
+    """The files and classes that could not be collected."""
+
+    def __init__(self) -> None:
+        self.nodeids: list[str] = []
+
+    def pytest_collectreport(self, report: pytest.CollectReport) -> None:
+        if report.failed:
+            self.nodeids.append(report.nodeid)
 
 
 def pytest_terminal_summary(terminalreporter: Any, config: pytest.Config) -> None:

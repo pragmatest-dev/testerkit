@@ -10,12 +10,14 @@ from __future__ import annotations
 import os
 import subprocess
 from pathlib import Path
+from subprocess import TimeoutExpired
 from typing import Any
 
 import pytest
 from pydantic import ValidationError
 
 import testerkit.prompts.core as prompts_core
+from testerkit.execution import _git as git_module
 from testerkit.execution._git import (
     commit_problems,
     file_source_kinds,
@@ -299,6 +301,43 @@ def test_a_config_file_is_committed_modified_or_untracked_in_its_project_dir(
     finally:
         edited.write_text("id: b\n")
         untracked.unlink(missing_ok=True)
+
+
+def test_a_hidden_change_and_a_link_out_of_the_repository_are_not_committed(
+    committed_project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in [k for k in os.environ if k.startswith("GIT_")]:
+        monkeypatch.delenv(name)
+    outside = committed_project.parent / "outside.py"
+    outside.write_text("LIMIT = 99\n")
+    link = committed_project / "linked.py"
+    link.symlink_to(outside)
+    try:
+        assert commit_problems(committed_project, [link]) == [
+            "linked.py is a link to a file outside the repository"
+        ]
+    finally:
+        link.unlink()
+
+    real = git_module._run_git
+    # What `git ls-files -v` prints after `update-index --skip-worktree` / `--assume-unchanged`.
+    for tag in ("S", "h"):
+
+        def marked(*args: str, cwd: Path | str | None = None, tag: str = tag):
+            done = real(*args, cwd=cwd)
+            done.stdout = done.stdout.replace("H stations/b.yaml", f"{tag} stations/b.yaml")
+            return done
+
+        monkeypatch.setattr(git_module, "_run_git", marked)
+        assert commit_problems(committed_project) == [
+            "stations/b.yaml is marked for git to ignore its changes"
+        ]
+
+    def slow(*args: str, **kwargs: object) -> None:
+        raise TimeoutExpired("git", 5)
+
+    monkeypatch.setattr(git_module, "_run_git", slow)
+    assert commit_problems(committed_project) == ["git did not answer within 5 s (timed out)"]
 
 
 @pytest.mark.usefixtures("stop_scratch_project_daemons")

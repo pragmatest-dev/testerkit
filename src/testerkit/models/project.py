@@ -285,7 +285,10 @@ class PhasePolicy(BaseModel):
 
 def _require_conversion(phase: str, names: Any) -> ConfigError:
     """The error for a ``require:`` list, saying what to write in its place."""
-    listed = [str(n) for n in names] if isinstance(names, list) else []
+    written = [names] if isinstance(names, str) else names
+    named = [str(n) for n in written] if isinstance(written, list) else []
+    listed = [n for n in named if n in get_args(Requirement)]
+    unknown = [n for n in named if n not in listed]
     # The list replaced the defaults, so a default it left out is written off.
     was_on = ("verify_limit_configured",)
     if phase != DEVELOPMENT:
@@ -295,7 +298,9 @@ def _require_conversion(phase: str, names: Any) -> ConfigError:
     return ConfigError(
         field=f"phases.{phase}.require",
         problem="`require:` is no longer a key; a phase has one yes/no setting per requirement",
-        fix=f"write instead, under phases.{phase}:\n" + "\n".join(f"    {x}" for x in lines),
+        fix=f"write instead, under phases.{phase}:\n"
+        + "\n".join(f"    {x}" for x in lines)
+        + "".join(f"\nand leave out {n!r}, which is not a requirement" for n in unknown),
     )
 
 
@@ -449,6 +454,12 @@ class ProjectConfig(BaseModel):
             phases = data.get("phases")
             if isinstance(phases, dict):
                 for phase, policy in phases.items():
+                    if not str(phase or "").strip():
+                        raise ConfigError(
+                            field="phases",
+                            problem="a phase has an empty name",
+                            fix="name the phase, or remove the entry",
+                        )
                     if isinstance(policy, dict) and "require" in policy:
                         raise _require_conversion(str(phase), policy["require"])
             profiles = data.get("profiles")

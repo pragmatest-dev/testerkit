@@ -161,7 +161,7 @@ def resolve_serial(
         raise ConfigError(
             field="serial_number",
             problem=f"no unit serial was supplied, and {required.describe()} needs one",
-            fix=f"pass {flag} <serial>{f' or set {env_var}' if env_var else ''}, or take "
+            fix=f"pass {flag} <serial>{f' or set {env_var}' if env_var else ''}, or set "
             "`unit_serial_recorded: false` under the phase in testerkit.yaml",
         )
     return SerialChoice(serial=answered, source="entered")
@@ -234,7 +234,7 @@ def resolve_fixture_serial(
         raise ConfigError(
             field="fixture_serial",
             problem=f"no fixture serial was supplied, and {required.describe()} needs one",
-            fix="pass --fixture-serial <serial> or set TESTERKIT_FIXTURE_SERIAL, or take "
+            fix="pass --fixture-serial <serial> or set TESTERKIT_FIXTURE_SERIAL, or set "
             "`fixture_serial_recorded: false` under the phase in testerkit.yaml",
         )
     return answered

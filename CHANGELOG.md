@@ -48,14 +48,18 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
   drivers named in instrument definitions and the calibration records. A question nobody can answer
   under `CI` names the flag, the variable and the requirement, and does not suggest auto-confirm
   where it cannot answer. The warning for a `verify` with no limit names a similar name that has one.
+- A file git was told to ignore changes in (`skip-worktree`, `assume-unchanged`) and a loaded file that
+  is a link to outside the repository are not committed. A launch that goes on past a collection error
+  is checked too, and every site's serial is checked before any site starts. A unit serial of only
+  spaces is none. Auto-confirm is read at launch and holds for the run.
 - **Breaking:** `phases.<phase>.require: [...]` in `testerkit.yaml` is replaced by one yes/no setting per
   requirement (`phases.production.instruments_in_calibration: true`). A setting left out keeps its
   default, so a line left out no longer switches a requirement off; loading a `require:` list fails and
   says what to write instead. `development` now requires nothing by default, `verify_limit_configured`
   included. New settings `files_committed` and `all_steps_selected`, on in every other phase. The
   complete settings of each phase are saved in the run's `run_config.json`.
-- The `-dirty` mark on `git_commit` means a file git tracks differs, or the run loaded a file git does
-  not track. Other untracked files (exports, notes) no longer count.
+- The `-dirty` mark on `git_commit` means a file git tracks differs or is marked for git to ignore its
+  changes, or the run loaded a file git does not track or a link to outside the repository. Other untracked files (exports, notes) no longer count.
 - `testerkit show` prints each measurement's limit and the input values it was taken at
   (`dropout_voltage: 0.203 V [failed]  limit <= 0.198  at load_current=0.15`), and rounds
   floating-point tails.

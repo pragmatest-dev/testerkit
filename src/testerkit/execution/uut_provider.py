@@ -64,8 +64,8 @@ class CLIUUTProvider:
             raise UUTProviderError(
                 "Specify either 'serial' (all sites) or 'serials' (per-site), not both"
             )
-        self._serial = serial or ""  # one nobody gave stays empty
-        self._serials: dict[int, str] = serials or {}
+        self._serial = (serial or "").strip()  # one nobody gave stays empty
+        self._serials: dict[int, str] = {i: s.strip() for i, s in (serials or {}).items()}
         self._part_number = part_number
         self._revision = revision
         self._lot_number = lot_number
@@ -212,7 +212,10 @@ class EnvironmentUUTProvider:
         """Return UUT from environment variables."""
         # Try site-specific first, then global
         env_key = f"TESTERKIT_UUT_SERIAL_SITE_{site_index}"
-        serial = os.environ.get(env_key) or os.environ.get("TESTERKIT_UUT_SERIAL")
+        serial = (
+            os.environ.get(env_key, "").strip()
+            or os.environ.get("TESTERKIT_UUT_SERIAL", "").strip()
+        )
 
         if not serial:
             raise UUTProviderError(

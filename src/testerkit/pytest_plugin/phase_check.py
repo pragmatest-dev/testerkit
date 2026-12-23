@@ -21,7 +21,9 @@ from testerkit.execution._state import get_active_profile, get_active_profile_na
 from testerkit.execution.inline import inline_profile_path, load_inline_bodies
 from testerkit.execution.phase_policy import RequirementInForce
 from testerkit.execution.sequence import load_called
-from testerkit.execution.sites import resolve_fixture_sites
+from testerkit.execution.site_runner import is_orchestrator_mode
+from testerkit.execution.sites import resolve_fixture_sites, site_label
+from testerkit.execution.uut_provider import CLIUUTProvider, UUTProviderError
 from testerkit.matching.service import band_findings
 from testerkit.models.project import DEVELOPMENT, Requirement
 from testerkit.models.sequence import CallStep
@@ -67,7 +69,7 @@ def check_launch(
         uncommitted.append("the run uses an inline sequence or profile")
     rules.committed = not uncommitted
 
-    problems: list[str] = []
+    problems = _serial_problems(config)
     if rules.rules_phase != DEVELOPMENT:
         problems += _mock_problems(session, running)
         if auto_confirm_active():
@@ -87,7 +89,7 @@ def check_launch(
     if uncommitted:
         require(
             "files_committed",
-            "the test files are not committed: " + "; ".join(uncommitted),
+            "the test files are not committed: " + _some(uncommitted),
             "commit them",
         )
     steps = _steps_left_out(config, left_out)
@@ -112,6 +114,45 @@ def check_launch(
             field=label,
             problem="the run does not start:\n" + "\n".join(f"  - {p}" for p in problems),
         )
+
+
+_NAMED_AT_MOST = 10
+
+
+def _some(problems: Sequence[str]) -> str:
+    """*problems* on one line, the first few named and the rest counted."""
+    more = len(problems) - _NAMED_AT_MOST
+    named = "; ".join(problems[:_NAMED_AT_MOST])
+    return f"{named}; and {more} more" if more > 0 else named
+
+
+def _serial_problems(config: pytest.Config) -> list[str]:
+    """Every site's serial in ``--uut-serials``, before any site starts."""
+    raw = config.getoption("--uut-serials")
+    if not raw or not is_orchestrator_mode(config):
+        return []
+    fixture = load_chosen_fixture(config)
+    if fixture is None:
+        return []
+    sites = resolve_fixture_sites(fixture)
+    try:
+        serials = CLIUUTProvider.parse_serials(raw, sites)
+    except UUTProviderError as exc:
+        return [f"{exc}. Fix: correct --uut-serials"]
+    required = phase_rules(config).requirement("unit_serial_recorded")
+    problems = []
+    for site in sites:
+        label = site_label(site.site_name, site.site_index)
+        if site.site_index not in serials:
+            problems.append(
+                f"--uut-serials names no serial for site {label}. Fix: add one for every site"
+            )
+        elif not serials[site.site_index] and required is not None:
+            problems.append(
+                f"{required.describe()}: the serial of site {label} is empty. Fix: give it in "
+                "--uut-serials"
+            )
+    return problems
 
 
 def _mock_problems(session: pytest.Session, running: Sequence[pytest.Item]) -> list[str]:
@@ -256,9 +297,10 @@ def _loaded_files(session: pytest.Session) -> set[Path]:
         files.update(f for f in kind_yaml_files(config.rootpath / "profiles") if f.stem == name)
     if (sequence := select_sequence(config)) is not None:
         files.update(_sequence_files(sequence[0]))
+    # Not resolved: a link to outside the repository must still be seen as one.
     return {
         file
-        for file in (Path(f).resolve() for f in files)
+        for file in (Path(os.path.abspath(f)) for f in files)
         if not {"site-packages", "dist-packages"} & set(file.parts)
         and not any(file.is_relative_to(prefix) for prefix in environments)
     }

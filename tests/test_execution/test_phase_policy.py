@@ -124,6 +124,22 @@ class TestLoadErrors:
             assert f"{left}: false" in text
         assert "files_committed" not in text
 
+    def test_a_require_list_suggests_only_what_loads(self, tmp_path: Path) -> None:
+        with pytest.raises(ConfigError) as caught:
+            _project(tmp_path, "name: p\nphases:\n  production:\n    require: [bogus]\n")
+        assert "bogus: true" not in str(caught.value)
+        assert "leave out 'bogus'" in str(caught.value)
+        with pytest.raises(ConfigError) as caught:
+            _project(
+                tmp_path,
+                "name: p\nphases:\n  production:\n    require: unit_serial_recorded\n",
+            )
+        assert "unit_serial_recorded: true" in str(caught.value)
+
+    def test_an_empty_phase_name_is_refused(self, tmp_path: Path) -> None:
+        with pytest.raises(ConfigError, match="a phase has an empty name"):
+            _project(tmp_path, "name: p\nphases:\n  '': {}\n")
+
     @pytest.mark.parametrize(
         "key", ["calibration", "limits", "traceability", "guardband_pct", "tur_min"]
     )

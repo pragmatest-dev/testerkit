@@ -311,7 +311,7 @@ class RunBuilder:
         _warn_on_unknown_phase(test_phase)
         self._test_run = TestRun(
             uut=UUT(
-                serial=uut_serial,
+                serial=uut_serial.strip(),  # only spaces is no serial
                 part_number=uut_part_number,
                 revision=uut_revision,
                 lot_number=uut_lot_number,
