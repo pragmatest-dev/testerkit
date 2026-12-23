@@ -508,8 +508,8 @@ class DaemonManager:
         Default reproduces the version ratchet exactly: reuse iff the
         running daemon's version is >= ours (an older-or-equal client rides
         a newer daemon; a newer client does not reuse an older one — it
-        respawns/upgrades). A subclass keying on a fingerprint overrides
-        this to require an exact match instead.
+        respawns/upgrades). A subclass keying on a fingerprint also requires
+        an exact match of it.
         """
         daemon_version = running_state.get("testerkit_version", "0.0.0")
         return _version_tuple(daemon_version) >= _version_tuple(_installed_version())
