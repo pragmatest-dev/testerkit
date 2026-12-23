@@ -35,7 +35,7 @@ from testerkit.execution._state import (
 )
 from testerkit.execution.accessors import InstrumentAccessor
 from testerkit.execution.connections import ConnectionIterator
-from testerkit.execution.harness import Context, _ScopedContext
+from testerkit.execution.harness import Context, _ScopedContext, attempt_broke
 from testerkit.execution.instrument_events import emit_instrument_events
 from testerkit.execution.metadata import build_run_metadata
 from testerkit.execution.run_config import write_run_config
@@ -1137,7 +1137,7 @@ class _VectorIterator:
                 finally:
                     if not body_exited_early and child_ctx._changes is not None:
                         # A loop left early is settled by the test's outcome at its teardown.
-                        child_ctx._changes.end_vector(broke=False)
+                        child_ctx._changes.end_vector(broke=attempt_broke(new_vector.outcome))
                     if body_exited_early and new_vector.outcome is None:
                         self._ctx._defer_vector_end(child_ctx, new_vector)
                     else:

@@ -286,7 +286,6 @@ from testerkit.pytest_plugin.retry import (
     apply_when,
     judge_report,
     new_attempt,
-    note_verdict,
     retry_config_to_flaky_kwargs,
 )
 from testerkit.pytest_plugin.run_instruments import RunRoles, connect_before_step_one
@@ -1033,6 +1032,7 @@ def pytest_sessionstart(session):
 def pytest_configure_node(node) -> None:
     """The xdist controller of a launched run, before each worker starts: it ends the launched
     session, so on Ctrl-\\ it ends its workers first (``xdist_workers``)."""
+    xdist_workers.hand_notes(node.config, node.workerinput, crash_message)
     session = node.config.stash.get(_CONTROLLER_KEY, None)
     if session is None or not xdist_workers.hand_directory(node.config, node.workerinput):
         return
@@ -1497,7 +1497,9 @@ def _refuse_conftest_instruments(session: pytest.Session) -> None:
                 clashes.append(str(role_clash(role, Path(conftest), choice[0])))
                 break
     if clashes:
-        raise pytest.UsageError("\n".join(clashes))
+        message = "\n".join(clashes)
+        xdist_workers.note_refusal(session.config, message)
+        raise pytest.UsageError(message)
 
 
 def _all_skipped_by_config(session: pytest.Session) -> bool:
@@ -2289,6 +2291,10 @@ def _end_session(session: pytest.Session) -> None:
             # then finalize the run (RunEnded) before the stores close below.
             _close_open_class_container(run)
             _end_sequence_hold(session)
+            crash = xdist_workers.noted_crash(session.config)
+            if crash is not None:
+                run.record_run_message(crash)
+                run.record_external_outcome(Outcome.ERRORED)
             run.finalize()
             set_current_run_scope(None)
     finally:
@@ -3586,7 +3592,6 @@ def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
             ends_session = outcome_obj.excinfo is not None and issubclass(
                 outcome_obj.excinfo[0], KeyboardInterrupt | pytest.exit.Exception
             )
-            _note_empty_reading(item, outcome_obj)
             if outcome_obj.excinfo is None:
                 _audit_traceability(item, logger_inst)
         finally:
@@ -3892,14 +3897,6 @@ def _stamp_step_from_call_outcome(logger_inst: Any, outcome_obj: Any) -> None:
     _escalate_step_and_run(logger_inst, step, Outcome.PASSED if judged else Outcome.DONE)
 
 
-def _note_empty_reading(item: pytest.Item, outcome_obj: Any) -> None:
-    """An empty reading errors the step without raising: note it for ``retry: when:`` before
-    pytest's report is made."""
-    step = get_current_step()
-    if outcome_obj.excinfo is None and step is not None and step.outcome == Outcome.ERRORED:
-        note_verdict(item, "errored")
-
-
 def _stamp_step_from_exception(logger_inst: Any, exc: BaseException) -> None:
     """Stamp the open step, and the vector it is running, with what *exc* means for them."""
     from testerkit.execution._state import get_current_step, get_current_vector
@@ -3938,7 +3935,8 @@ def pytest_runtest_makereport_retry(item: pytest.Item, call: Any) -> Iterator[No
     report = yield
     if report.when == "setup":
         new_attempt(item)
-    judge_report(item, call, report)
+    step = get_current_step() if report.when == "call" else None
+    judge_report(item, call, report, step.outcome if step is not None else None)
     return report
 
 
@@ -3975,8 +3973,6 @@ def pytest_runtest_makereport(item: pytest.Item, call: Any) -> Iterator[None]:
     finally:
         if timed_out:
             item.config.option.runxfail = runxfail
-    if call.excinfo is not None:
-        note_break(item, call.excinfo.type)
     if call.when == "call" and item.stash.get(_BODY_RUNNING, False):
         if call.excinfo is not None:
             _stamp_step_from_subtest(item, call.excinfo.value)
@@ -4064,6 +4060,10 @@ def _recorded_outcome(item: pytest.Item) -> Outcome | None:
     return step.outcome if step is not None else None
 
 
+def crash_message(exc: BaseException) -> str:
+    return f"pytest crashed: {exception_message(exc)}"
+
+
 @pytest.hookimpl(tryfirst=True)  # before the terminal reporter, whose own report can raise
 def pytest_internalerror(excinfo: Any) -> None:
     """A crash inside pytest (a broken hook, a plugin) ends the run ``errored``.
@@ -4074,7 +4074,7 @@ def pytest_internalerror(excinfo: Any) -> None:
     """
     run = get_current_run_scope()
     if run is not None:
-        run.record_run_message(f"pytest crashed: {exception_message(excinfo.value)}")
+        run.record_run_message(crash_message(excinfo.value))
         run.record_external_outcome(Outcome.ERRORED)
 
 

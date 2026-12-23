@@ -1175,6 +1175,7 @@ class EventAccumulator:
         # step) and ``step_index`` is the per-bucket index the producer
         # assigned. The two are distinct concepts now that containers and
         # methods can share ``step_index`` across their respective buckets.
+        ended_at = self._span_ended_at(end)
         idx = start.step_index if start else (end.step_index if end else 0)
         step_target = start.step_target if start else None
         inputs = _end_overrides_start(start, end, "inputs")
@@ -1208,10 +1209,15 @@ class EventAccumulator:
             ),
             description=start.description if start else None,
             markers=self._markers_for(path, step_target),
-            outcome=self._step_outcome_of(end) if end else self._cut_off_outcome(start),
+            # With no end, the step, or its latest call, is running or was cut off.
+            outcome=(
+                self._step_outcome_of(end)
+                if ended_at is not None
+                else self._cut_off_outcome(start) or self._step_outcome_of(end)
+            ),
             message=end.message if end else None,
             started_at=self._span_started_at(start),
-            ended_at=self._span_ended_at(end),
+            ended_at=ended_at,
             vector_index=None,
             vector_outer_index=vec,
             inputs=inputs,

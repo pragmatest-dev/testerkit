@@ -116,3 +116,43 @@ def test_losing_the_output_pipe_ends_the_run_errored(pytester: pytest.Pytester) 
     run = wait_until(ended, timeout=30, what=f"the run of {serial}")
     assert run.outcome == "errored"
     assert run.message is not None and "BrokenPipeError" in run.message
+
+
+def test_a_crash_in_the_xdist_controller_errors_the_workers_runs(pytester: pytest.Pytester) -> None:
+    """Under ``-n`` the closed pipe is the controller's: the workers, which hold the runs, are
+    only told to stop, and the failing vector never ran."""
+    pytester.makeini(INI)
+    pytester.makeconftest(
+        """
+        def pytest_configure(config):
+            global controller
+            controller = not hasattr(config, "workerinput")
+
+        def pytest_runtest_logreport(report):
+            if controller and report.when == "call":
+                raise BrokenPipeError(32, "Broken pipe")
+        """
+    )
+    pytester.makepyfile(
+        """
+        import time
+
+        import pytest
+
+        @pytest.mark.parametrize("n", range(12))
+        def test_n(n):
+            time.sleep(0.1)
+            assert n != 11
+        """
+    )
+    serial = uuid.uuid4().hex
+    run_pytest(pytester, "-n", "2", f"--uut-serial={serial}", crashes=True)
+
+    def ended():
+        with RunsQuery() as runs:
+            found = runs.list_recent(limit=5, serial=serial)
+        return found if found and all(run.outcome for run in found) else None
+
+    found = wait_until(ended, timeout=30, what=f"the runs of {serial}")
+    assert {run.outcome for run in found} == {"errored"}
+    assert all("BrokenPipeError" in (run.message or "") for run in found)

@@ -50,6 +50,13 @@ def test_listing_the_tests_refuses_a_name_both_define(pytester: pytest.Pytester)
     assert "`eload` is a fixture" not in text
 
 
+def test_the_refusal_reaches_the_user_under_xdist(pytester: pytest.Pytester) -> None:
+    _write(pytester.path)
+    result = run_pytest(pytester, "-n", "2", "--station=bench", crashes=True)
+    text = "\n".join([*result.outlines, *result.errlines])
+    assert text.count("`dmm` is a fixture in") == 1
+
+
 def test_validate_and_a_station_save_report_it(tmp_path: Path) -> None:
     _write(tmp_path)
     report = validate_project(tmp_path)

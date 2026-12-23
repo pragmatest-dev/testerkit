@@ -140,6 +140,17 @@ class LimitsView(Mapping[str, MeasurementLimitConfig]):
         }
 
 
+def attempt_broke(outcome: Outcome | None, exc_type: type[BaseException] | None = None) -> bool:
+    """Whether an attempt, or a vector, broke: it is recorded errored (an empty reading too), or
+    an error or a failed ``assert`` left it. A missed limit does not break it.
+
+    ``context.changed``, retries and the recorded outcome all go by this.
+    """
+    if outcome == Outcome.ERRORED:
+        return True
+    return exc_type is not None and not issubclass(exc_type, LimitFailure)
+
+
 class ChangeMemory:
     """What ``context.changed`` compares against, kept across the vectors of one test.
 
@@ -1958,7 +1969,7 @@ class TestHarness:
         )
 
         self._vector_context._changes = self._changes
-        broke = False
+        left_by: type[BaseException] | None = None
 
         # Seed the per-vector context with this vector's params; the
         # ``.params`` property below then merges them with parent-chain
@@ -1990,14 +2001,14 @@ class TestHarness:
         try:
             yield test_vector
         except AssertionError as e:
-            test_vector.outcome = Outcome.FAILED
+            left_by = type(e)
+            test_vector.outcome = escalate_outcome(test_vector.outcome, Outcome.FAILED)
             # A failure judged by limits is explained by its measurements: no message.
             if not isinstance(e, LimitFailure):
                 test_vector.message = str(e) or None
-                broke = True
             raise
         except Exception as e:
-            broke = True
+            left_by = type(e)
             test_vector.outcome = Outcome.ERRORED
             test_vector.message = exception_message(e)
             raise
@@ -2021,7 +2032,7 @@ class TestHarness:
             reset_current_context(context_token)
             reset_current_vector(vector_token)
             # Save current context for next vector's change detection
-            self._changes.end_vector(broke=broke)
+            self._changes.end_vector(broke=attempt_broke(test_vector.outcome, left_by))
             self._prev_vector_context = self._vector_context
             self._vector_context = None
             self._current_vector = None

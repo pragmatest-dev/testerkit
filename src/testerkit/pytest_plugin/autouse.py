@@ -21,6 +21,7 @@ from typing import Any
 
 import pytest
 
+from testerkit.data.models import Outcome
 from testerkit.execution._state import (
     get_active_part_context,
     get_current_context,
@@ -37,10 +38,9 @@ from testerkit.execution.connections import (
     ConnectionResolutionError,
     resolve_test_connections,
 )
-from testerkit.execution.harness import ChangeMemory, Context
+from testerkit.execution.harness import ChangeMemory, Context, attempt_broke
 from testerkit.execution.mocks import install_mocks
 from testerkit.execution.run_scope import RunScope
-from testerkit.execution.verify import LimitFailure
 from testerkit.models.test_config import MeasurementLimitConfig, MockEntry
 from testerkit.pytest_plugin.helpers import (
     STEP_PARAMS,
@@ -69,10 +69,13 @@ _MEMORY_KEY: pytest.StashKey[ChangeMemory] = pytest.StashKey()
 _BROKE_KEY: pytest.StashKey[bool] = pytest.StashKey()
 
 
-def note_break(item: pytest.Item, exc_type: type[BaseException]) -> None:
-    """An error or a failed ``assert`` breaks the item's vector; a missed limit or a skip
-    does not."""
-    if not issubclass(exc_type, LimitFailure | pytest.skip.Exception):
+def note_break(
+    item: pytest.Item, exc_type: type[BaseException] | None, outcome: Outcome | None = None
+) -> None:
+    """Keep that the item's attempt broke (see ``attempt_broke``); a skip does not break it."""
+    if exc_type is not None and issubclass(exc_type, pytest.skip.Exception):
+        exc_type = None
+    if attempt_broke(outcome, exc_type):
         item.stash[_BROKE_KEY] = True
 
 

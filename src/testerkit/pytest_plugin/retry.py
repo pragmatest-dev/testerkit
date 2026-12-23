@@ -18,8 +18,10 @@ from typing import Any, Literal
 
 import pytest
 
+from testerkit.data.models import Outcome
 from testerkit.models.test_config import RetryConfig
 from testerkit.prompts import PromptCancelledError
+from testerkit.pytest_plugin.autouse import note_break
 
 
 def retry_config_to_flaky_kwargs(config: RetryConfig) -> dict[str, Any]:
@@ -64,16 +66,30 @@ def note_verdict(item: pytest.Item, verdict: Literal["failed", "errored"]) -> No
         item.stash[_VERDICT_KEY] = verdict
 
 
-def judge_report(item: pytest.Item, call: pytest.CallInfo, report: pytest.TestReport) -> None:
-    """Note what a phase means for retries, and have an errored attempt that passed retried.
+def judge_report(
+    item: pytest.Item,
+    call: pytest.CallInfo,
+    report: pytest.TestReport,
+    recorded: Outcome | None,
+) -> None:
+    """Note what a phase means for retries and ``context.changed``, and have an errored attempt
+    that passed retried.
 
-    An empty reading errors the vector without raising. pytest-rerunfailures reruns only a
-    failed report, so every attempt but the last is reported failed to it.
+    *recorded* is what the open step reads during the call. The verdict is the recorded one: an
+    empty reading errors the step without raising, and anything raised in setup or teardown, an
+    ``assert`` too, is recorded errored. pytest-rerunfailures reruns only a failed report, so
+    every errored attempt but the last is reported failed to it.
     """
+    exc_type = None
+    if call.excinfo is not None and not issubclass(call.excinfo.type, pytest.skip.Exception):
+        exc_type = call.excinfo.type
+    note_break(item, exc_type, recorded)
+    check = exc_type is not None and report.when == "call" and issubclass(exc_type, AssertionError)
+    if recorded == Outcome.ERRORED or (exc_type is not None and not check):
+        note_verdict(item, "errored")
+    elif check:
+        note_verdict(item, "failed")
     if call.excinfo is not None:
-        if not issubclass(call.excinfo.type, pytest.skip.Exception):
-            failed = issubclass(call.excinfo.type, AssertionError)
-            note_verdict(item, "failed" if failed else "errored")
         return
     retry = item.stash.get(_RETRY_KEY, None)
     if retry is None or report.when != "call" or not report.passed:

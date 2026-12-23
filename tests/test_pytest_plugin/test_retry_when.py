@@ -30,8 +30,11 @@ _INNER = """
             raise OSError("no answer")
         elif kind == "empty":
             verify("v", None, limit=LIMIT)
+        elif kind == "empty_then_limit":
+            verify("v", None, limit=LIMIT)
+            verify("w", 9.0, limit=LIMIT)
 
-    KINDS = ["limit", "assert", "error", "empty"]
+    KINDS = ["limit", "assert", "error", "empty", "empty_then_limit"]
 
     @pytest.mark.testerkit_retry(max_retries=1, when="failed")
     @pytest.mark.parametrize("kind", KINDS)
@@ -48,6 +51,19 @@ _INNER = """
     def test_both(kind, verify):
         act(f"both-{kind}", kind, verify)
 
+    @pytest.fixture
+    def unready(request):
+        attempt(request.node.name)
+        assert False, "not ready"
+
+    @pytest.mark.testerkit_retry(max_retries=1, when="failed")
+    def test_setup_failed(unready):
+        pass
+
+    @pytest.mark.testerkit_retry(max_retries=1, when="errored")
+    def test_setup_errored(unready):
+        pass
+
     @pytest.mark.testerkit_retry(max_retries=2)
     def test_reading_arrives(verify):
         verify("v", None if attempt("late") == 1 else 1.0, limit=LIMIT)
@@ -58,7 +74,8 @@ _INNER = """
             "failed-limit", "failed-assert",
             "errored-error", "errored-empty",
             "both-limit", "both-assert", "both-error", "both-empty",
-            "late",
+            "late", "errored-empty_then_limit", "both-empty_then_limit",
+            "test_setup_errored",
         }
 """
 
@@ -67,8 +84,8 @@ def test_when_picks_the_verdict_that_is_retried(pytester: pytest.Pytester) -> No
     pytester.makepyfile(_INNER)
     result = run_pytest(pytester, "-p", "no:randomly")
     # The last attempt reads as it always has: an empty reading passes for pytest.
-    result.assert_outcomes(passed=3 + 1 + 1, failed=9)
-    result.stdout.fnmatch_lines(["*9 rerun*"])
+    result.assert_outcomes(passed=3 + 1 + 1, failed=12, errors=2)
+    result.stdout.fnmatch_lines(["*12 rerun*"])
 
 
 @pytest.mark.parametrize("data", [{"on": ["TimeoutError"]}, {True: ["TimeoutError"]}])
