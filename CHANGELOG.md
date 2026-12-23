@@ -105,6 +105,8 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Fixed
 
+- An event file cut off mid-write (a killed process) keeps its complete events; most cuts made
+  the whole file unreadable.
 - A run that had just ended (stopped, failed or passed) could be reported as ABORTED (live view,
   run status, event log): the runs service saw its process gone before the run's own end had
   reached it. It now marks a run ABORTED only once that process's event file is read to its end

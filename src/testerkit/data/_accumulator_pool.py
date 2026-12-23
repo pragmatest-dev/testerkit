@@ -268,8 +268,13 @@ class AccumulatorPool:
                 if not acc._run_started or acc._run_ended is not None:
                     continue
                 session_id = self._run_session.get(run_id)
-                pid = self._session_pid.get(session_id) if session_id else None
-                host = self._session_host.get(session_id) if session_id else None
+                # The run's own process (a site's run is not the session owner's); the
+                # session's when the run does not say.
+                started = acc._run_started
+                pid = started.pid or (self._session_pid.get(session_id) if session_id else None)
+                host = started.station_hostname or (
+                    self._session_host.get(session_id) if session_id else None
+                )
                 uuid = self._session_uuid.get(session_id) if session_id else None
                 last = self._last_event_at.get(run_id)
                 out.append(OpenRun(run_id, acc, pid, host, uuid, last))

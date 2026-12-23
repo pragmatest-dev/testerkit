@@ -3158,8 +3158,9 @@ def daemon_run(runs_dir: Path) -> None:
     * Events-attach loop — polls for the events daemon, subscribes
       with ``replay="unmaterialized_runs"`` on first sight.
     * Orphan sweep — every 30s, finalizes runs whose producer pid
-      is dead by synthesizing ``RunEnded(outcome="aborted")``, once the producer's
-      event file is read to its end and holds no end for the run. The
+      is dead by synthesizing ``RunEnded(outcome="aborted")``, once the events
+      daemon has read the producer's event files to their end and they hold no end
+      for the run. The
       synthetic event flows through the same dispatch path; the
       daemon materializes the run from its in-memory accumulator
       state. No external write path needed for orphan recovery.
@@ -3811,8 +3812,8 @@ def _sweep_once(es: Any, pool: AccumulatorPool, events_dir: Path, orphan_timeout
     """Emit ``RunEnded(outcome="aborted")`` for each open run whose producer is gone.
 
     "Open" is this daemon's view, which lags the event log, so a run is only ended here once
-    the producer's own event file holds no end for it and the events index has that whole
-    file (:func:`_file_read_without_end`). Otherwise the run's own end is still on its way.
+    the events daemon has read the producer's own event files and they hold no end for it
+    (:func:`_files_read_without_end`). Otherwise the run's own end is still on its way.
     """
     now = datetime.now(UTC)
     local_hostname = socket.gethostname()
@@ -3824,11 +3825,11 @@ def _sweep_once(es: Any, pool: AccumulatorPool, events_dir: Path, orphan_timeout
             continue
         try:
             started = run.acc._run_started
-            if started is None or not _file_read_without_end(
+            if started is None or not _files_read_without_end(
                 es,
                 events_dir,
                 session_id=started.session_id,
-                pid=started.pid,
+                pid=run.pid,
                 run_id=run.run_id,
             ):
                 continue
@@ -3848,36 +3849,34 @@ def _sweep_once(es: Any, pool: AccumulatorPool, events_dir: Path, orphan_timeout
             logger.warning("Failed to emit synthetic RunEnded for %s: %s", run.run_id, exc)
 
 
-def _file_read_without_end(
+def _files_read_without_end(
     es: Any, events_dir: Path, *, session_id: UUID, pid: int | None, run_id: str
 ) -> bool:
-    """Whether the producer's own event files hold no end for *run_id* and the events index
-    holds the last event each of their writers put there.
+    """Whether the events daemon has read the producer's own event files to their end and
+    they hold no end for *run_id*.
 
     The files are ``{date}/{session_id}-{pid}.arrow`` and their rotated segments. A torn
-    tail reads up to its last complete batch.
+    tail reads up to its last complete batch. Reading them in the daemon also delivers any
+    row its index never got, the run's own end included.
     """
     stem = f"{session_id}-{pid}"
-    last: dict[str, tuple[int, datetime]] = {}  # writer_key -> (event_offset, received_at)
-    for pattern in (f"*/{stem}.arrow", f"*/{stem}_*.arrow"):
-        for path in events_dir.glob(pattern):
-            table = read_ipc_batches(path)
-            if table is None:
-                continue
-            columns = ["event_type", "run_id", "writer_key", "event_offset", "received_at"]
-            for row in table.select(columns).to_pylist():
-                if row["event_type"] == "run.ended" and row["run_id"] == run_id:
-                    return False
-                key, offset = row["writer_key"], row["event_offset"]
-                if key not in last or offset > last[key][0]:
-                    last[key] = (offset, row["received_at"])
-    if not last:
-        return True  # nothing on this machine to read
-    indexed = es.events(
-        session_id=session_id, since=min(at for _, at in last.values()), flush=False
+    paths = sorted(
+        path
+        for pattern in (f"*/{stem}.arrow", f"*/{stem}_*.arrow")
+        for path in events_dir.glob(pattern)
     )
-    have = {(row.get("writer_key"), row.get("event_offset")) for row in indexed}
-    return all((key, offset) in have for key, (offset, _) in last.items())
+    if not paths:
+        return True  # nothing on this machine to read
+    if not es.ingest_files(paths):
+        return False
+    for path in paths:
+        table = read_ipc_batches(path)
+        if table is None:
+            continue
+        for row in table.select(["event_type", "run_id"]).to_pylist():
+            if row["event_type"] == "run.ended" and row["run_id"] == run_id:
+                return False
+    return True
 
 
 def _classify_orphan(
