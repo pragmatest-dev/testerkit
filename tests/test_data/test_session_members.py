@@ -134,6 +134,22 @@ def test_locks_sit_in_the_homes_lock_folder_and_each_store_lists_its_own(tmp_pat
     leave_session(mine, sid)
 
 
+@pytest.mark.parametrize("error", [OSError, NotImplementedError])
+def test_where_no_lock_can_be_taken_nothing_is_recorded(tmp_path, monkeypatch, caplog, error):
+    def refuse(self, *args, **kwargs):
+        Path(self.lock_file).touch()  # opened before the lock call failed
+        raise error("no locks here")
+
+    monkeypatch.setattr(_session_members._MemberLock, "acquire", refuse)
+    monkeypatch.setattr(_session_members, "_said_no_lock", False)
+    first, second = uuid4(), uuid4()
+    join_session(tmp_path, first)
+    join_session(tmp_path, second)
+    assert recorded_members(tmp_path) == {}
+    assert len(caplog.records) == 1
+    assert _reap(_open(first), tmp_path, _OVERDUE) == [str(first)]  # the lease rule
+
+
 @pytest.mark.parametrize("opener", [True, False])
 def test_the_lock_is_left_only_after_the_openers_end_is_flushed(opener, monkeypatch):
     sid = uuid4()

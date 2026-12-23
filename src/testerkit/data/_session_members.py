@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import logging
 from pathlib import Path
 from uuid import UUID
 
@@ -24,6 +25,9 @@ from testerkit.data.data_dir import _global_home, get_or_create_machine_id
 from testerkit.instruments.locks import LOCK_DIR_NAME
 
 _UUID_LENGTH = len(str(UUID(int=0)))
+
+logger = logging.getLogger(__name__)
+_said_no_lock = False
 
 
 class _MemberLock(FileLock):  # type: ignore[misc,valid-type]  # FileLock is this OS's class
@@ -51,18 +55,41 @@ def _lock_path(events_dir: Path, session_id: UUID) -> Path:
 
 
 def join_session(events_dir: Path, session_id: UUID) -> None:
-    """Record this process as running *session_id* until it dies."""
+    """Record this process as running *session_id* until it dies.
+
+    Where no lock can be taken, nothing is recorded and the session is judged by its
+    ``lease + grace``: a session never fails to start for it.
+    """
     path = _lock_path(events_dir, session_id)
     if path in _held:
         return
-    path.parent.mkdir(parents=True, exist_ok=True)
-    lock = _MemberLock(path, thread_local=False)
-    lock.acquire()
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        lock = _MemberLock(path, thread_local=False)
+        lock.acquire()
+    except (OSError, NotImplementedError) as exc:
+        _say_no_lock(path, exc)
+        # A file left behind would read as a dead member.
+        with contextlib.suppress(OSError):
+            path.unlink(missing_ok=True)
+        return
     if isinstance(lock, SoftFileLock):
         # A filesystem without OS locks: a lock file would outlive its process.
         lock.release()
         return
     _held[path] = lock
+
+
+def _say_no_lock(path: Path, exc: Exception) -> None:
+    """Warn, once per process, that sessions here are judged by their lease."""
+    global _said_no_lock
+    if not _said_no_lock:
+        _said_no_lock = True
+        logger.warning(
+            "Cannot lock %s (%s); a session is ended after its idle lease and grace instead",
+            path,
+            exc,
+        )
 
 
 def leave_session(events_dir: Path, session_id: UUID) -> None:
