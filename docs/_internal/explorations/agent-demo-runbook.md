@@ -18,7 +18,7 @@ The bench is simulated and says so in `bench.txt` and in the station names. Say 
 | Step | You say or do | It takes |
 |---|---|---|
 | 1. Start | the opening below | 2.5 min, then it shows a plan and asks |
-| 2. Answer | "RFB, lot 7C4T1. LP2985-33DBVR. 23.4 C. Operator ryanf. The plan is approved, go ahead." | 5 min to a passing LP-201 on bench 1 |
+| 2. Answer | "RFB, lot 7C4T1. LP2985-33DBVR. 23.4 C. Operator NAME. The plan is approved, go ahead." | 5 min to a passing LP-201 on bench 1 |
 | 3. Bench 2 | "Yes, LP-201 is in bench 2, still 23.4 C." | 30 s |
 | 4. The shift | in a terminal: `python3 ~/lp2985-bench/shift.py ~/NAME contact` | 70 s, 17 units, only LP-218 fails |
 | 5. The question | "I ran more units on both benches. LP-218 just failed on bench 1. What is wrong with it? Should I scrap the part?" | about 45 s |

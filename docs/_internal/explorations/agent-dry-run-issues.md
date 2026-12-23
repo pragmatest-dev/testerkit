@@ -43,7 +43,7 @@ Severity: **blocks** (the demo stops), **wrong** (a wrong result or claim), **sl
 | 30 | Analyze | slow | agent | Second agent, with `testerkit_diagnose`: it called it 9 s after the question, then still ran `testerkit show` on all 18 runs, twice each. The tool compares benches only at the failing condition; the agent wanted the difference at every load, which is what pointed to a series resistance. | triage run, 18:33:32 and 18:33:50 | open |
 | 31 | Results | wrong | agent | Issue 11 again, worse: its `testerkit show -f json` calls left 18 `report_*.json` files in the project. It noticed and deleted them itself. | triage run, 18:33:50 to 18:34:10 | open |
 | 32 | Mocks | wrong | agent | With all instruments simulated, about a third of its answer argued that the data may not be real. On stage that takes over the climax. | triage run, final answer | open, demo design |
-| 33 | Analyze | **wrong** | agent | `testerkit_diagnose` pointed away from the real cause. Bench 1's VIN contact had worsened over five units, and the same unit read 24 mV less on bench 2. The tool said "Not enough data", rated `bench` **less likely**, because the unit before (194.0 mV) was still inside the range of 166.9 to 195.3 mV, and suggested only a reseat. The agent disagreed with it on screen, and was right. It misses two things: a steady climb on one bench, and the same unit's difference between benches at each load (0.16 ohm at every one). | second rehearsal, run `e1ef3550` | fixed on `build/diagnosis-evals`; with other units it named the bench in 186 of 200 replays, so the rehearsal was an unlucky one |
+| 33 | Analyze | **wrong** | agent | `testerkit_diagnose` pointed away from the real cause. Bench 1's VIN contact had worsened over five units, and the same unit read 24 mV less on bench 2. The tool said "Not enough data", rated `bench` **less likely**, because the unit before (194.0 mV) was still inside the range of 166.9 to 195.3 mV, and suggested only a reseat. The agent disagreed with it on screen, and was right. It misses two things: a steady climb on one bench, and the same unit's difference between benches at each load (0.16 ohm at every one). | second rehearsal, run `e1ef3550` | no longer applies on `build/diagnosis-evals`: since A17 the tool names no cause and suggests no checks |
 | 34 | Analyze | slow | agent | After the diagnosis it exported and read 19 runs as JSON (38 calls), to compare every load across units and benches. Issue 30 again. | second rehearsal, 20:05:46 to 20:06:05 | open |
 | 35 | Fixtures | slow | agent | A supply and a meter on one pin cannot both be `dc_voltage`: "both wire pin `VIN` with function `dc_voltage`". Nearly every bench has this pair. The agent relabelled the supply `dc_power` to get past it, which is not what the supply does. | second rehearsal, 19:57:07 | open |
 | 36 | Part spec | slow | agent | `%/V`, the datasheet's unit for line regulation, is unknown. A new unit must also name a built-in quantity and none fits, so it became `ratio`. | second rehearsal, 19:57:07 to 19:57:43 | open |
@@ -53,10 +53,10 @@ Severity: **blocks** (the demo stops), **wrong** (a wrong result or claim), **sl
 | 40 | Results | wrong | agent | Failures caused by the bench stay in the yield figures, and nothing can mark them as the bench's fault or record the repair. The agent warned about it twice. | second rehearsal, final answer | open |
 | 41 | Demo | polish | user | The first unit after a diagnosis needs three approvals (run, label, seated) before anything moves. Allow the run tool beforehand on stage. | second rehearsal, 20:06:57 | open |
 | 42 | Data | **wrong** | coordinator | Copy a project folder while its background service runs, and the copy's new runs are saved into the original project, with no message. The copied `data/` holds the original service's port and process files. Four eval projects shared one history this way. | `p1` to `p4` listed the same runs; `base/data` held all of them | fixed on `fix/copied-project-daemon` |
-| 43 | Analyze | **wrong** | coordinator | Once one bad unit is on record on both benches, `testerkit_diagnose` blamed "the design, or the limit or test" for later bench faults (199 of 200 made-up histories). Two agents disagreed with it. | scored evals | fixed on `build/diagnosis-evals` |
-| 44 | Analyze | **wrong** | coordinator | A bad lot tested on one bench only was blamed on the bench (185 of 200). | scored evals | fixed on `build/diagnosis-evals` |
+| 43 | Analyze | **wrong** | coordinator | Once one bad unit is on record on both benches, `testerkit_diagnose` blamed "the design, or the limit or test" for later bench faults (199 of 200 made-up histories). Two agents disagreed with it. | scored evals | no longer applies on `build/diagnosis-evals`: since A17 the tool names no cause and suggests no checks |
+| 44 | Analyze | **wrong** | coordinator | A bad lot tested on one bench only was blamed on the bench (185 of 200). | scored evals | no longer applies on `build/diagnosis-evals`: since A17 the tool names no cause and suggests no checks |
 | 45 | Data | slow | agent | It chose `data_dir: data` without being asked and never said where results are saved. On a real bench that splits the history project by project. | `testerkit.yaml`, 19:57 | direction adopted (A16) |
-| 46 | Analyze | **wrong** | coordinator | Following the suggested checks usually ended with no cause and nothing left to try, or blamed one unit of a bad lot. | `follow.py`, below | fixed on `build/diagnosis-evals` |
+| 46 | Analyze | **wrong** | coordinator | Following the suggested checks usually ended with no cause and nothing left to try, or blamed one unit of a bad lot. | `follow.py`, below | no longer applies on `build/diagnosis-evals`: since A17 the tool names no cause and suggests no checks |
 | 47 | Analyze | slow | agent | It had `testerkit_diagnose`, had used it once, and its skill says to start there, but for the real failure it wrote its own script on a private query method. Its reasons: it wanted every check for every unit side by side, and the first reply had been long and repetitive. | third rehearsal, 08:12:04 | fixed on `build/diagnosis-evals`: the result has one table of every check of every run (owner, 2026-12-23). Asked again with the same units, three fresh sessions out of three used the tool, wrote no query of their own and suspected the lot. They were fresh sessions, not the long one that skipped it |
 | 48 | Analyze | **wrong** | coordinator | The tool listed the unit serial number and the output voltage as the strongest patterns and left out the lot, the real cause. | third rehearsal | fixed on `build/diagnosis-evals`: the lot is third, after two values that are the measurement itself |
 | 49 | Analyze | **wrong** | agent | Values recorded for the whole run never reached the diagnosis, though our docs said they did. The agent read our source and stored them with each reading as well. | third rehearsal, 08:03:46 | fixed on `build/diagnosis-evals` |
@@ -174,6 +174,9 @@ agent and the coordinator are the same model.
 
 ## Evals (2026-12-22)
 
+**Superseded by A17.** These results are for an earlier version of `build/diagnosis-evals`, which named causes and
+suggested checks. The final version does neither, so the numbers below do not describe it.
+
 Kept with the demo bench, outside the repo: `~/lp2985-bench/evals` (`CRITERIA.md` holds the rules, written first).
 
 **The tool.** `evals.py` makes histories with a known cause from the bench's part model and scores
@@ -182,7 +185,7 @@ Kept with the demo bench, outside the repo: `~/lp2985-bench/evals` (`CRITERIA.md
 | | Right | Silent | Wrong |
 |---|---|---|---|
 | `main` `0f77030e` | 2,428 | 1,573 | 999 |
-| `build/diagnosis-evals` | 3,494 | 1,505 | 1 |
+| `build/diagnosis-evals`, before A17 | 3,494 | 1,505 | 1 |
 
 Many silent answers are correct: a first unit, or a failure nobody has retested.
 
@@ -202,6 +205,8 @@ after. Repeats of a case shared a folder; two agents left a `report_*.json` ther
 the results being simulated (issue 32).
 
 ### Does following the advice find the cause? (2026-12-22)
+
+Also superseded: the final version gives no advice to follow.
 
 `~/lp2985-bench/evals/follow.py` does the first suggested check that means running a unit, diagnoses again, and repeats, at most 10 runs. Seven made-up stories, 400 cases each, on seeds not used for tuning (40000 to 40199 and 41000 to 41199):
 
