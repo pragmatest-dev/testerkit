@@ -25,8 +25,9 @@ from collections.abc import Callable
 from typing import Any
 
 from testerkit.instruments.lifecycle import load_driver_class
-from testerkit.instruments.mocks import stand_in_driver_path, stand_in_values
+from testerkit.instruments.mocks import stand_in_replaces, stand_in_values
 from testerkit.models.test_config import MockEntry
+from testerkit.store import resolve_catalog_ref
 
 
 def install_mocks(
@@ -77,8 +78,11 @@ def _require_driver_attribute(target: str, stand_in: object, attr: str) -> None:
     A stand-in answers to any name, so a misspelled one would fake nothing. Nothing can be
     checked without an importable driver class, or for a class that makes up attributes.
     """
-    driver_path = stand_in_driver_path(stand_in)
+    driver_path, definition_ref = stand_in_replaces(stand_in)
     try:
+        if not driver_path and definition_ref:
+            definition = resolve_catalog_ref(definition_ref)
+            driver_path = definition.driver if definition is not None else None
         driver = load_driver_class(driver_path)
     except Exception:  # a vendor library may fail to import in any way on a bench without it
         return

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
@@ -145,3 +146,16 @@ def test_stand_in_takes_a_mock_the_driver_can_answer(
     assert getattr(dmm, attr)() == 7
     for cleanup in cleanups:
         cleanup()
+
+
+def test_stand_in_checks_the_driver_its_definition_names(monkeypatch: pytest.MonkeyPatch) -> None:
+    definition = SimpleNamespace(driver=f"{__name__}._Dmm")
+    monkeypatch.setattr("testerkit.execution.mocks.resolve_catalog_ref", lambda ref: definition)
+    record = InstrumentRecord(role="dmm", resource_name="", definition="bench_dmm")
+    dmm = load_and_connect(record, mock=True)
+    with pytest.raises(AttributeError, match="has no attribute"):
+        install_mocks(
+            {"dmm.raed": MockEntry.model_validate({"target": "dmm.raed", "return_value": 1})},
+            resolve_fixture=lambda name: dmm,
+            register_cleanup=lambda cleanup: None,
+        )
