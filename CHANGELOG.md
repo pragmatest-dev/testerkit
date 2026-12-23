@@ -105,9 +105,10 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Fixed
 
-- A run that had just ended (stopped, failed or passed) could show as ABORTED for a while: the
-  runs service saw its process gone before the run's own end had reached it. The run's own end
-  now stands.
+- A run that had just ended (stopped, failed or passed) could be reported as ABORTED (live view,
+  run status, event log): the runs service saw its process gone before the run's own end had
+  reached it. It now marks a run ABORTED only once that process's event file is read to its end
+  and holds no end for the run, and a run's own end stands.
 - On pytest 9.2 a run with a station no longer warns that each instrument role fixture is
   wrapped by `@staticmethod` (a project with `filterwarnings = error` could not start at all).
 - A run that starts a data daemon no longer raises `ResourceWarning: subprocess N is still

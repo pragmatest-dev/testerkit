@@ -19,15 +19,21 @@ design decision and is NOT covered here.
 
 from __future__ import annotations
 
+import socket
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
 from uuid import uuid4
 
 import pytest
 
+from testerkit.api import run_status as run_status_module
 from testerkit.data._accumulator_pool import AccumulatorPool, OpenRun
-from testerkit.data._runs_duckdb_daemon import _classify_orphan
+from testerkit.data._ipc_writer import read_ipc_batches
+from testerkit.data._runs_duckdb_daemon import _classify_orphan, _sweep_once
 from testerkit.data.backends._event_accumulator import EventAccumulator
-from testerkit.data.events import RunEnded, RunStarted, SessionStarted
+from testerkit.data.event_log import EventLog
+from testerkit.data.events import EventBase, RunEnded, RunStarted, SessionStarted
 from testerkit.models.data_options import (
     RUN_ORPHAN_TIMEOUT_ENV,
     RUN_ORPHAN_TIMEOUT_SECONDS,
@@ -168,6 +174,87 @@ def test_a_synthetic_abort_never_replaces_the_runs_own_end(synthetic_first: bool
 
     [row] = pool.snapshot_run_rows()
     assert (row["outcome"], row["ended_at"]) == ("terminated", own.occurred_at)
+
+
+class _Index:
+    """The events side as the sweep and run status see it: rows indexed, events emitted."""
+
+    def __init__(self, rows: list[dict[str, Any]]) -> None:
+        self.rows = rows
+        self.emitted: list[EventBase] = []
+
+    def events(self, **kw: Any) -> list[dict[str, Any]]:
+        kind = kw.get("event_type")
+        return [r for r in self.rows if kind is None or r["event_type"] == kind]
+
+    def emit(self, event: EventBase) -> None:
+        self.emitted.append(event)
+
+
+@pytest.mark.parametrize(
+    ("ended", "indexed", "aborts"),
+    [
+        (True, False, False),  # its end is on disk and still on the way
+        (False, False, False),  # the file is not read to its end yet
+        (False, True, True),  # read to its end, and no end: abandoned
+    ],
+)
+def test_the_sweep_ends_only_a_run_whose_file_is_read_and_holds_no_end(
+    tmp_path: Path, monkeypatch, ended: bool, indexed: bool, aborts: bool
+):
+    session_id, run_id = uuid4(), uuid4()
+    host = socket.gethostname()
+    dead_pid = 4242
+
+    def no_such_process(pid: int, sig: int) -> None:
+        raise ProcessLookupError
+
+    opened = [
+        SessionStarted(session_id=session_id, pid=dead_pid, station_hostname=host),
+        RunStarted(session_id=session_id, run_id=run_id, pid=dead_pid),
+    ]
+    last = [RunEnded(session_id=session_id, run_id=run_id, outcome="passed")] if ended else []
+    with monkeypatch.context() as patch:
+        patch.setattr("os.getpid", lambda: dead_pid)
+        log = EventLog(tmp_path, session_id)
+    for event in [*opened, *last]:
+        log.emit(event)
+    log.close()
+    pool = AccumulatorPool()
+    for event in opened:  # the end has not been dispatched to this daemon
+        _dispatch(pool, event)
+    table = read_ipc_batches(log.path)
+    assert table is not None
+    rows = table.select(["event_type", "writer_key", "event_offset"]).to_pylist()
+    index = _Index(rows if indexed else rows[:1])
+
+    monkeypatch.setattr("os.kill", no_such_process)
+    _sweep_once(index, pool, tmp_path, orphan_timeout=3600)
+
+    assert [e.outcome for e in index.emitted if isinstance(e, RunEnded)] == (
+        ["aborted"] if aborts else []
+    )
+
+
+def test_run_status_reads_the_runs_own_end_over_a_later_sweep_end(monkeypatch):
+    session_id, run_id = uuid4(), uuid4()
+    events = [
+        RunStarted(session_id=session_id, run_id=run_id, occurred_at=NOW),
+        RunEnded(session_id=session_id, run_id=run_id, outcome="passed", occurred_at=NOW),
+        RunEnded(
+            session_id=session_id,
+            run_id=run_id,
+            outcome="aborted",
+            derived=True,
+            occurred_at=NOW + timedelta(seconds=1),
+        ),
+    ]
+    index = _Index([e.model_dump(mode="json") for e in events])
+    monkeypatch.setattr(run_status_module.EventStore, "get_shared", lambda _dir: index)
+
+    status = run_status_module.run_status(str(run_id))
+
+    assert status is not None and status.outcome == "passed"
 
 
 def test_mark_session_ended_clears_identity():
