@@ -15,6 +15,7 @@ Usage: python -m testerkit.data._duckdb_daemon <events_dir>
 from __future__ import annotations
 
 import contextlib
+import functools
 import hashlib
 import json
 import logging
@@ -961,6 +962,16 @@ def _ingest_named_files(
     return read, added if added.num_rows else None
 
 
+def _read_event_files(
+    server: DuckDBFlightServer, cur: duckdb.DuckDBPyConnection, paths: list[Path]
+) -> bool:
+    """:func:`_ingest_named_files`, sending the rows it added to the live subscribers."""
+    read, added = _ingest_named_files(cur, paths)
+    if added is not None:
+        server._publish("events", added)
+    return read
+
+
 # ── Daemon entry point ───────────────────────────────────────────────
 
 
@@ -1056,9 +1067,8 @@ def daemon_run(events_dir: Path) -> None:
 
         # The runs daemon's orphan sweep has a dead process's files read before it ends a run.
         def _ingest_action(body: bytes) -> bytes:
-            read, added = _ingest_named_files(_events_cursor(), [Path(p) for p in json.loads(body)])
-            if added is not None:
-                server._publish("events", added)
+            paths = [Path(p) for p in json.loads(body)]
+            read = _read_event_files(server, _events_cursor(), paths)
             return json.dumps({"read": read}).encode()
 
         server.register_action(INGEST_FILES_ACTION, _ingest_action)
@@ -1087,10 +1097,18 @@ def daemon_run(events_dir: Path) -> None:
         name="duckdb-ingest",
     ).start()
 
-    # Session reaper — derive abandonment from the spine (recency vs the will)
-    # and emit synthetic SessionEnded. Stateless: re-derives from the durable
-    # table every iteration, so a daemon spin (incl. this startup) catches
-    # sessions abandoned while no daemon ran.
+    # Session reaper — ends a session whose processes died without ending it.
+    # Stateless: re-derives from the durable table and the member locks every
+    # iteration, so a daemon spin (incl. this startup) catches sessions abandoned
+    # while no daemon ran.
+    def _reap(cur: duckdb.DuckDBPyConnection) -> None:
+        reap_abandoned_sessions(
+            cur,
+            events_dir,
+            now=datetime.now(UTC),
+            read_files=functools.partial(_read_event_files, server, cur),
+        )
+
     reaper_stop = threading.Event()
 
     def _reaper_loop() -> None:
@@ -1098,7 +1116,7 @@ def daemon_run(events_dir: Path) -> None:
         cur = conn.cursor()
         while not reaper_stop.is_set():
             try:
-                reap_abandoned_sessions(cur, events_dir, now=datetime.now(UTC))
+                _reap(cur)
             except Exception as exc:  # noqa: BLE001 — a bad reap must not kill the daemon
                 logger.warning("Session reaper iteration failed: %s", exc)
             reaper_stop.wait(_REAPER_INTERVAL)
@@ -1112,7 +1130,7 @@ def daemon_run(events_dir: Path) -> None:
     # quiet while other sessions kept the daemon busy (eager vs next-spin).
     reaper_stop.set()
     try:
-        reap_abandoned_sessions(conn.cursor(), events_dir, now=datetime.now(UTC))
+        _reap(conn.cursor())
     except Exception as exc:  # noqa: BLE001
         logger.warning("Shutdown session reap failed: %s", exc)
 

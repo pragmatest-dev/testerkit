@@ -94,8 +94,10 @@ class SessionOptions(BaseModel):
     ``testerkit.yaml`` under ``session:``).
 
     The **owner** resolves these at session open and stamps them onto
-    ``SessionStarted``; the reaper reads them off that event (never config) to
-    decide when a silent session is abandoned. A second producer sharing the
+    ``SessionStarted``; the reaper reads them off that event (never config). The
+    lease and grace decide only where the session's processes cannot be checked
+    (another host): on this machine a session ends by its opener, or once every
+    process running it is dead. A second producer sharing the
     ``session_id`` attaches without a ``SessionStarted``, so there is exactly one
     will per session. Per-producer variation (interactive vs test) is a caller
     override at ``open_session``, not a separate yaml block.

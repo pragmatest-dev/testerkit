@@ -1,17 +1,19 @@
-"""Spine-derived session reaper — the stateless half of P3.
+"""Session reaper: the clean-up for a session whose opening process died without ending it.
 
-A session is alive while a durable spine event tagged its ``session_id`` is
-recent; when none has landed for longer than its will's ``lease + grace``, the
-reaper emits an additive synthetic ``SessionEnded{reason, derived=True}`` —
-operator-visible, never silent.
+The opener's own ``SessionEnded`` closes a session. This emits an additive synthetic
+``SessionEnded{reason, derived=True}`` (operator-visible, never silent) only when the
+opener did not:
+
+* Members recorded on this host (:mod:`testerkit.data._session_members`): the session ends
+  once none of them is alive and its event files have been read to their end. A live
+  session is never ended, however quiet.
+* Members that cannot be checked (another host, no lock): the session ends when no event
+  has landed for longer than its will's ``lease + grace``.
 
 It holds **no in-memory state**: recency and the will live in the index's
 ``open_sessions`` table, folded in at write time from the durable events (the will
-= fields on ``SessionStarted``). So a daemon spin re-derives the exact same
-verdict (daemon-down tolerance), and an index wipe rebuilds it from the IPC
-outbox. The daemon idles (300s) well before any lease (>=900s), so most reaps
-fire on the NEXT daemon spin, not a live sweep — correctness survives the gap,
-only timeliness is lazy.
+= fields on ``SessionStarted``), and membership is the lock files. So a daemon spin
+re-derives the same verdict.
 
 Runs on the events daemon (it spins on *any* event and owns the table): a
 low-frequency periodic backstop + a final scan at shutdown. Emit goes through a
@@ -23,11 +25,14 @@ daemon's idle-shutdown.
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 from uuid import UUID
 
 import duckdb
+
+from testerkit.data._session_members import any_running, forget_members, recorded_members
 
 logger = logging.getLogger(__name__)
 
@@ -54,18 +59,67 @@ def find_abandoned(conn: duckdb.DuckDBPyConnection, now: datetime) -> list[tuple
     return [(str(sid), str(reason)) for sid, reason in conn.execute(_SCAN_SQL, [now]).fetchall()]
 
 
+def _ended_by_members(
+    conn: duckdb.DuckDBPyConnection,
+    events_dir: Path,
+    session_id: str,
+    read_files: Callable[[list[Path]], bool],
+) -> bool:
+    """With every member dead: read the session's files to their end, and say whether they
+    still hold no end for it."""
+    if not read_files(sorted(events_dir.glob(f"*/{session_id}-*.arrow"))):
+        return False
+    still_open = "SELECT 1 FROM open_sessions WHERE session_id = ?"
+    return conn.execute(still_open, [session_id]).fetchone() is not None
+
+
+def find_to_reap(
+    conn: duckdb.DuckDBPyConnection,
+    events_dir: Path,
+    *,
+    now: datetime,
+    read_files: Callable[[list[Path]], bool],
+) -> list[tuple[str, str]]:
+    """``(session_id, abandon_reason)`` for every open session to end as of ``now``.
+
+    ``read_files`` reads event files into the index and says whether it read all of them.
+    Also removes the lock files of sessions that have ended.
+    """
+    overdue = {sid for sid, _ in find_abandoned(conn, now)}
+    members = recorded_members(events_dir)
+    reap: list[tuple[str, str]] = []
+    still_open = conn.execute("SELECT session_id, reason FROM open_sessions").fetchall()
+    for sid, reason in still_open:
+        paths = members.pop(str(sid), [])
+        running = any_running(paths)
+        if running is None:
+            ended = sid in overdue
+        else:
+            ended = not running and _ended_by_members(conn, events_dir, sid, read_files)
+        if ended:
+            reap.append((str(sid), str(reason)))
+    for sid, paths in members.items():  # not open: ended, or its start has not landed yet
+        sealed = "SELECT 1 FROM sealed_sessions WHERE session_id = ?"
+        if conn.execute(sealed, [sid]).fetchone() is not None:
+            forget_members(paths)
+    return reap
+
+
 def reap_abandoned_sessions(
-    conn: duckdb.DuckDBPyConnection, events_dir: Path, *, now: datetime
+    conn: duckdb.DuckDBPyConnection,
+    events_dir: Path,
+    *,
+    now: datetime,
+    read_files: Callable[[list[Path]], bool],
 ) -> int:
-    """Emit a synthetic ``SessionEnded`` for each open session past lease+grace.
+    """Emit a synthetic ``SessionEnded`` for each session :func:`find_to_reap` names.
 
     Returns the number reaped. Idempotent: once a session has a ``SessionEnded``
-    the scan no longer flags it, so each abandoned session is reaped exactly
-    once and the set converges to empty.
+    it is no longer open, so each abandoned session is reaped exactly once.
     """
     try:
-        abandoned = find_abandoned(conn, now)
-    except duckdb.Error as exc:  # a bad scan must not kill the daemon
+        abandoned = find_to_reap(conn, events_dir, now=now, read_files=read_files)
+    except (duckdb.Error, OSError) as exc:  # a bad scan must not kill the daemon
         logger.warning("Session reap scan failed: %s", exc)
         return 0
     if not abandoned:
