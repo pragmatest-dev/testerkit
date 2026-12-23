@@ -85,7 +85,7 @@ E       fixture 'vin' not found
 ## Good to know
 
 - **Skipped steps don't prepare the bench.** Setup and cleanup steps still belong to the run, but if `input_current` relies on an earlier test to turn the supply on, it reads 0 A alone. Put such work in [setup](../build-tests/order-dependencies-and-stopping.md).
-- **Part of a sequence isn't a full test.** Leave the filters out when the result decides whether a unit ships.
+- **Part of a sequence [isn't a full test](../fundamentals/how-far-to-trust-a-result.md#a-pass-covers-only-what-was-tested).** Leave the filters out when the result decides whether a unit ships.
 - **Give the serial number.** In `development`, a run without `--uut-serial` is saved with none. In any other phase you are asked for it.
 - **A wrong name stops the run** and lists the names that exist: `--sequence 'nope' matches no sequence (available: led_check, power_board, seat)`.
 

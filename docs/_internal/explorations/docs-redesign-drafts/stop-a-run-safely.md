@@ -56,7 +56,7 @@ OPEN: closing the window leaves the bench on. Nothing in the decision log says w
 
 A test that turns the supply off on its last line leaves it on for every bad board. When the reading misses its limit, `verify` ends the test there, and the last line never runs.
 
-- **In a sequence,** use `setup` and `cleanup`. [Turn things on and off](../build-tests/sequences.md#turn-things-on-and-off) shows both.
+- **In a sequence,** use `setup` and `cleanup`. [Turn things on and off](../build-tests/sequences.md#turn-things-on-and-off) shows both, and why cleanup must work from any state.
 - **In plain pytest,** use a fixture. [Turn the board off, whatever happens](../build-tests/write-a-test.md#turn-the-board-off-whatever-happens) has it. If you switch on several things, [give each its own fixture](https://docs.pytest.org/en/stable/how-to/fixtures.html#safe-teardowns).
 
 TesterKit differs from plain pytest here: in plain pytest, a second Ctrl-C cuts cleanup short and can leave the supply on. With TesterKit it doesn't.

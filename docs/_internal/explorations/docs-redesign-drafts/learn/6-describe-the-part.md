@@ -1,6 +1,6 @@
 # 6. Describe the part
 
-Where did 3.135 V come from? It's 3.3 V less 5%, worked out by hand from the board's spec. When the spec changes, someone has to find every number like that. In this step we write the spec down once and let TesterKit work out the limits.
+Where did 3.135 V come from? It's 3.3 V less 5%, worked out by hand from the board's spec. When the spec changes, someone has to find every number like that. In this step we write the spec down once, in a [part](../fundamentals/parts-stations-and-fixtures.md) file, and let TesterKit work out the limits.
 
 ## Write the part file
 
@@ -114,6 +114,8 @@ input_current   input_current     0.12   0.06       0.18        passed   input_c
 ```
 
 Same limits as before, and each reading now says which promise it checks.
+
+> **A limit equal to the spec leaves no margin.** If the meter reads a little high, a board just below 3.135 V passes. That's fine for our simulated board. For a real one, read [Where a limit comes from](../fundamentals/where-a-limit-comes-from.md#the-promise-and-the-test).
 
 If a limit has to differ from the spec, put it back in the sequence. A limit there wins over the part. For tighter limits in production, see [Limits from a part spec](../build-tests/limits-from-a-part-spec.md).
 

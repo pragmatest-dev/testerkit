@@ -111,17 +111,19 @@ ERROR: fixture: step 'tests/test_wiring.py::test_output_voltage' needs a fixture
 
 ## What to change
 
-| You | Change |
+[Ask what would make a number change](where-a-limit-comes-from.md#which-file-a-number-belongs-in), and you know its file. So when you
+
+| do this | change |
 |---|---|
 | replace the meter with another model | the station |
 | move the board to another bench | nothing in the part; write that bench's station, and its fixture if the wiring differs |
-| get a new board revision with other limits | the part |
+| get a new board revision that promises other values | the part |
 | test two boards at once | the fixture: give it [sites](../build-tests/several-units.md#describe-the-sites) |
 
 ## Good to know
 
 - **`pins["VOUT"]` gives you the instrument, not the channel.** If your driver needs one, pass it: `pins.channel("VOUT")` returns the `instrument_channel` from the fixture.
-- **The file name is the name.** `stations/bench_1.yaml` is `bench_1` everywhere else.
+- **The file name is the name.** `stations/bench_1.yaml` is `bench_1` in commands and other files. The yield tables show [the PC's hostname](what-makes-results-comparable.md#the-same-unit) instead.
 - **A limit in a test, sequence or profile replaces the part's limit.** See [Where a setting comes from](where-a-setting-comes-from.md).
 - **One physical instrument has a file of its own,** with its serial number and calibration date. See [Serial numbers and calibration](../set-up-the-bench/serial-numbers-and-calibration.md).
 

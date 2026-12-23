@@ -4,7 +4,7 @@ A profile is a named set of changes to a [sequence](sequences.md), for one situa
 
 The lab wants five input voltages and the line has time for three. Two copies of the sequence would drift apart within a month. With a profile you keep one sequence and write down only what's different.
 
-If you only ever run a sequence one way, you don't need one.
+If you only ever run a sequence one way, you don't need one. [Which file a number belongs in](../fundamentals/where-a-limit-comes-from.md#which-file-a-number-belongs-in) helps you decide.
 
 > **Draft note, remove before publishing.** Outputs come from an unfinished build of the phases design (`build/docs-check-phases`, `3efd4f37` plus uncommitted work, run 2026-12-23), trimmed to the lines that matter.
 

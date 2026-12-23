@@ -27,7 +27,7 @@ v_rail: 3.12 V [failed]  limit 3.2 to 3.4
 | Saving results, yield, charts, export | TesterKit |
 | Screens for the operator | TesterKit, in the browser |
 
-You can start with one test and no hardware, and add a [station](../set-up-the-bench/stations.md), a [sequence](../build-tests/sequences.md) or a [part](../fundamentals/parts-stations-and-fixtures.md) when you need it.
+You can start with one test and no hardware, and add a [station](../set-up-the-bench/stations.md), a [sequence](../build-tests/sequences.md) or a [part](../fundamentals/parts-stations-and-fixtures.md) when you need it. [From test to result](../fundamentals/from-test-to-result.md) follows one run through all of it, and the [Glossary](../fundamentals/glossary.md) explains the words.
 
 ## The facts
 

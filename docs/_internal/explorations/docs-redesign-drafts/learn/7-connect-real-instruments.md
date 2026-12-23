@@ -1,6 +1,6 @@
 # 7. Connect real instruments
 
-Our instrument addresses are buried in `conftest.py`. A second bench with other addresses would need its own copy of the code. In this step we describe the bench in a **station** file, so the same tests run on any bench.
+Our instrument addresses are buried in `conftest.py`. A second bench with other addresses would need its own copy of the code. In this step we describe the bench in a [**station**](../fundamentals/parts-stations-and-fixtures.md) file, so the same tests run on any bench.
 
 ## Say what each instrument is
 
@@ -127,7 +127,7 @@ sequences/power_board.yaml::power_off PASSED                             [100%]
 5 passed in 0.18s
 ```
 
-The warnings are gone. Each time it connects, TesterKit reads the `manufacturer`, `model` and `serial` we put in the drivers. It stops if the wrong model answers, and it warns when the calibration is due.
+The warnings are gone. Each time it connects, TesterKit reads the `manufacturer`, `model` and `serial` we put in the drivers. It stops if the wrong model answers, and it warns when the calibration is due. A valid date [doesn't prove a good reading](../fundamentals/how-far-to-trust-a-result.md#what-calibration-tells-you), but without one you have nothing to go by.
 
 ## On your real bench
 

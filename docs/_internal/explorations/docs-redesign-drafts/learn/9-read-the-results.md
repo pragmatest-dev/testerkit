@@ -50,7 +50,7 @@ testerkit metrics pareto --group-by step --test-phase production
 1    output_voltage                                 1       5   20.0%
 ```
 
-This list puts the step that fails most at the top. On a real line, that's where you'd start.
+This list puts the step that fails most at the top. On a real line, that's where you'd start. The step that fails [isn't always the cause](../analyze-results/yield-and-metrics.md#where-failures-and-time-go), so look at a failed board next.
 
 ## Look at the board
 
@@ -82,7 +82,7 @@ Measurements:
 
 The output is 3.05 V at every input voltage, and the current is normal. So the regulator is the first suspect.
 
-Once it's repaired, test it again with the same command and the same serial number. Final yield then goes to 100%, and first-pass yield stays at 80%: the board did fail the first time.
+Once it's repaired, test it again with the same command and the same serial number. That's a [retest](../fundamentals/what-makes-results-comparable.md#retry-retest-and-sweep). Final yield then goes to 100%, and first-pass yield stays at 80%: the board did fail the first time.
 
 ## Where to go from here
 
@@ -91,7 +91,8 @@ You've taken a board from one reading to a production line. These pages pick up 
 | You want to | Go to |
 |---|---|
 | Find an old run, or read one closely | [Find and read a run](../analyze-results/find-and-read-a-run.md) |
-| Handle a reading that sometimes needs a second try | [Retries](../build-tests/retries.md) |
+| Handle a meter that now and then misses a reply | [Retries](../build-tests/retries.md) |
+| Know what a pass is worth | [How far to trust a result](../fundamentals/how-far-to-trust-a-result.md) |
 | Find tests you can't trust | [Find flaky tests](../analyze-results/find-flaky-tests.md) |
 | See what changed between a good board and a bad one | [Compare two runs](../analyze-results/compare-runs.md) |
 | Ask the operator to do something | [Operator prompts](../build-tests/operator-prompts.md) |

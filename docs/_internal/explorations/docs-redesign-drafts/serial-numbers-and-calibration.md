@@ -1,8 +1,8 @@
 # Serial numbers and calibration
 
-A reading is only as good as the meter behind it. TesterKit checks that the right instrument is connected, warns when its calibration runs out, and saves both facts with every run.
+A reading is only [as good as the meter behind it](../fundamentals/how-far-to-trust-a-result.md#is-the-meter-good-enough-for-this-limit). TesterKit checks that the right instrument is connected, warns when its calibration runs out, and saves both facts with every run.
 
-When a customer asks two years later which meter tested their unit, the run has the answer.
+When a customer asks two years later which meter tested their unit, [the run has the answer](../run-and-operate/traceability.md#one-bad-meter).
 
 > **Draft note, remove before publishing.** Outputs come from an unfinished build of the phases design (`build/docs-check-phases`, `3efd4f37` plus uncommitted work, run 2026-12-23), trimmed to the lines that matter.
 
@@ -40,7 +40,7 @@ Your driver has to report these. TesterKit reads `manufacturer`, `model` and `se
 
 ## Record a calibration
 
-The due date belongs to one physical meter, not to a model or a bench. Give each meter a file in `assets/`:
+A date in the future doesn't prove that the meter is right: see [what calibration tells you](../fundamentals/how-far-to-trust-a-result.md#what-calibration-tells-you). The due date belongs to one physical meter, not to a model or a bench. Give each meter a file in `assets/`:
 
 ```yaml
 # assets/bench_dmm.yaml

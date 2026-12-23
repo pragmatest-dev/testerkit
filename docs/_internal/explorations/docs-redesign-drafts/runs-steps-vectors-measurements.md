@@ -7,7 +7,7 @@ Every result has the same four levels. Knowing them helps you find a reading, an
 | Level | What it is | Example |
 |---|---|---|
 | **Run** | One unit tested once, from start to end | PB-0001 at 09:34 |
-| **Step** | One test in that run | `test_rail` |
+| **Step** | One named use of a test in that run | `test_rail` |
 | **Vector** | One set of conditions in a step | `vin` = 4.5 V |
 | **Measurement** | One named reading, with its limit | `v_rail` = 3.12 V |
 
@@ -65,20 +65,20 @@ One bad reading fails its vector, the vector fails the step, and the step fails 
 | Run `pytest` again on the same unit | A new run. The old one stays. |
 | Add a test, or a step in a [sequence](../build-tests/sequences.md) | A new step |
 | Add a value to a sweep | A new vector in the same step |
-| Call `verify` or `measure` with another name | A new measurement |
+| Call [`verify` or `measure`](../build-tests/record-a-value.md) with another name | A new measurement |
 | Add a [retry](../build-tests/retries.md) | Another attempt at the same step or vector. Every attempt is saved. |
 
 ## A name is an identity
 
 TesterKit has no hidden number for a step or a measurement. The name is how it knows that today's `v_rail` is the same reading as last month's.
 
-**If you rename it, its history starts again.** Yield, trends and comparisons treat `rail_3v3` as a new measurement, and the old readings stay under `v_rail`. Nothing is lost, but the two don't join up.
+**If you rename it, [its history starts again](what-makes-results-comparable.md#the-same-measurement).** Trends, Ppk and comparisons treat `rail_3v3` as a new measurement, and the old readings stay under `v_rail`. Yield doesn't change, because it counts units and not readings. Renaming a **sequence** does restart yield: every unit then has a first run again.
 
 The step's name is the test function's name, or in a sequence the step's `name`. So:
 
 - **Choose names for what they measure,** such as `v_rail` or `i_idle`. A name like `test_3` stops making sense when you add a test.
-- **Leave the condition out of the name.** Use `v_rail` with a sweep over `vin`, not `v_rail_4v5` and `v_rail_5v0`. Then you can chart one reading against the input voltage.
-- **Changing a limit is safe.** Each reading keeps the limit it was judged against.
+- **Leave [the condition](what-makes-results-comparable.md#the-same-conditions) out of the name.** Use `v_rail` with a sweep over `vin`, not `v_rail_4v5` and `v_rail_5v0`. Then you can chart one reading against the input voltage.
+- **Changing a limit is safe.** [Old readings keep theirs](what-makes-results-comparable.md#a-new-limit-doesnt-rejudge-old-results).
 
 ## Good to know
 

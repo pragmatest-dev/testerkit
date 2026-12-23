@@ -144,11 +144,39 @@ steps.0.limits: a call step cannot set `limits:`; the called sequence sets its o
 rail(channel=1, vin=5.0, v_low=3.2, v_high=3.4)
 ```
 
+## A stop ends the call, not the run
+
+`safe_to_power` checks for a shorted input, with `on_fail: stop` on that step. Another sequence calls it before it measures the output:
+
+```yaml
+# sequences/power_up.yaml
+steps:
+  - name: safe
+    sequence: safe_to_power
+
+  - name: output
+    test: tests/test_board.py::test_output
+```
+
+On a shorted board, the rest of `safe_to_power` is left out. Then `output` runs all the same:
+
+```text
+Step Results:
+   0. safe: failed
+   1. input_short: failed (1 measurements)
+   2. leakage: never_ran
+   3. output: passed (1 measurements)
+```
+
+Each sequence decides for itself, so a called one can't end a caller it knows nothing about. **Say in the caller what a failed call means:** `on_fail: stop` on the step `safe` ends this sequence too, and `requires: [safe]` on `output` skips only that step. With calls inside calls, write it at each level.
+
+An error is different. It stops the run by itself, because `on_error` is `stop` at every level unless you change it. A [profile](profiles.md) with `on_fail: stop` at the top applies it to the called sequences too.
+
 ## Good to know
 
 - **A call can be required like a step.** With `requires: [rail_3v3]` on the second call, all its steps are skipped if anything in the first one failed.
-- **An error inside a call stops the run,** as it does anywhere in a sequence, because the bench can't be trusted after it. A missed limit doesn't. See [Order, dependencies and stopping](order-dependencies-and-stopping.md).
-- **The two calls save the same reading name.** Both are `v_out` above. The step they're in and the inputs beside them tell them apart, so give each call a name that means something.
+- **What stops, skips or carries on** is explained in [Order, dependencies and stopping](order-dependencies-and-stopping.md).
+- **The two calls save [the same reading name](../fundamentals/what-makes-results-comparable.md#the-same-measurement).** Both are `v_out` above. The step they're in and the inputs beside them tell them apart, so give each call a name that means something.
 - **`testerkit show` leaves the call's name off its steps.** You see `rail_3v3`, then `output`. The step belongs to the call above it.
 
 Every key of a call step is in the [configuration reference](../reference/configuration.md).

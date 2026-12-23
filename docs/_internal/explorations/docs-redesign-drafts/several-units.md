@@ -187,6 +187,7 @@ It also refuses a test that takes `instrument` or `instruments`, because nobody 
 
 ## Good to know
 
+- **Two sites don't read exactly alike.** Each has [its own wires and contacts](../fundamentals/how-far-to-trust-a-result.md#where-the-reading-is-taken). If one site fails more often, swap the boards before you blame them.
 - **Always give the serial numbers.** In `development`, boards started without them are saved with no number, and you can't tell the two runs apart.
 - **Give a number for every site, and a different one for each.** Leave one out and the run stops with a long Python error. Give the same number twice and TesterKit accepts it.
 - **Don't use `--uut-serials` with `--site`.** The numbers are dropped. One site takes `--uut-serial`.

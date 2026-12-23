@@ -78,11 +78,13 @@ Step Results:
 
 `never_ran` means the run ended before the step's turn came. pytest prints the same steps as `SKIPPED (not started: the run is stopping)`. A step that is **skipped** in the results had its turn, and there was a reason to leave it out.
 
+**In a [called sequence](reuse-a-sequence.md#a-stop-ends-the-call-not-the-run), `on_fail: stop` ends that call and not the run.** The next step of the calling sequence still starts. If that step powers the board, write `on_fail: stop` on the call as well.
+
 To stop at the first failure of any step, put `on_fail: stop` at the top of the file. A step can still opt out with its own `on_fail: continue`.
 
 ### Failed or errored?
 
-`on_fail` is for a missed limit or a failed `assert`. `on_error` is for everything else: a meter that didn't answer, a reading that came back empty, a typo in the test. [Outcomes](../fundamentals/outcomes.md) explains the difference.
+`on_fail` is for a missed limit or a failed `assert`. `on_error` is for everything else: a meter that didn't answer, a reading that came back empty, a typo in the test. [Outcomes](../fundamentals/outcomes.md#two-questions-decide-it) explains the difference.
 
 Use `on_error: continue` for a step that can break without spoiling the ones after it, such as reading a room thermometer. The later steps run, except those that `requires` this one. The run is still saved as errored, because one of its answers is missing. With it on `output`, the third row of the table becomes:
 
@@ -137,7 +139,8 @@ The reason is saved with the run, so a missing result explains itself.
 ## Good to know
 
 - **`requires` can only name an earlier step.** Steps run from top to bottom, so a later one has no result yet. `testerkit validate` reports a name that comes later or doesn't exist.
-- **A skipped step doesn't fail the run.** The run can still say passed, so look for skipped steps before you release a unit.
+- **Readings after a stop come only from the better units.** The bad ones never got that far, so the later steps look better than they are.
+- **A skipped step doesn't fail the run.** The run can still say passed, though [a pass covers only what was tested](../fundamentals/how-far-to-trust-a-result.md#a-pass-covers-only-what-was-tested). Look for skipped steps before you release a unit.
 - **[Retries](retries.md) come first.** `on_fail` and `requires` look at the last attempt.
 - **In a [sweep](sweeps.md), `on_fail: stop` ends at the first failed vector.** A vector that errors ends it too, unless the step says `on_error: continue`.
 - **Cleanup still runs after a stop:** every step under [`cleanup`](sequences.md#turn-things-on-and-off), and the code after `yield` in a fixture.

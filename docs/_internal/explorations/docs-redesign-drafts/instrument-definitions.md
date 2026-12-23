@@ -57,10 +57,10 @@ capabilities:
       accuracy: {pct_reading: 0.0035, pct_range: 0.0005}
 ```
 
-- **`direction` is seen from the instrument.** A meter takes a voltage in, so it's `input`. A supply gives one, so it's `output`.
+- **`direction` is seen from the instrument.** A meter takes a voltage in, so it's `input`. A supply gives one, so it's `output`. A part is seen from the part, so the two are opposite: an output of the board needs an instrument whose `direction` is `input`.
 - **`accuracy`** is written as datasheets do: a percentage of the reading plus a percentage of the range.
 
-The accuracy doesn't change your limits. To allow for the meter's error, set a [guardband](../build-tests/limits.md#allow-for-the-meters-error).
+The accuracy doesn't change your limits, and a match isn't a promise that the meter is [good enough for them](../fundamentals/how-far-to-trust-a-result.md#is-the-meter-good-enough-for-this-limit). To allow for its error, set a [guardband](../build-tests/limits.md#allow-for-the-meters-error).
 
 ## Three ways to get the capabilities
 

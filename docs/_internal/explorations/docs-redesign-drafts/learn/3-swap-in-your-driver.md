@@ -2,7 +2,7 @@
 
 So far `dmm` returns 3.3 V whatever we do, even with the supply turned off. In this step we replace the fixed values with driver classes, the way you will on your own bench.
 
-TesterKit doesn't come with instrument drivers. You bring your own: PyVISA, PyMeasure, the vendor's library or a class you wrote. Any Python class works.
+TesterKit doesn't come with instrument drivers. You bring your own: PyVISA, PyMeasure, the vendor's library or a class you wrote. Any Python class works. [Instrument drivers](../set-up-the-bench/instrument-drivers.md) shows how to choose.
 
 ## Write the drivers
 
@@ -83,7 +83,7 @@ def dmm():
     return DMM("TCPIP::192.168.1.100::INSTR")
 ```
 
-`yield` splits the fixture in two:
+[`yield`](https://docs.pytest.org/en/stable/how-to/fixtures.html#yield-fixtures-recommended) splits the fixture in two:
 
 1. Everything before it runs first. Here, that makes the supply.
 2. `yield` hands the supply to the test, and the test runs.
@@ -91,7 +91,7 @@ def dmm():
 
 That makes the last part the place to turn things off.
 
-Two settings need to change. `conftest.py` imports from `drivers/`, and pytest doesn't look in the project folder by default. Without help it stops with `No module named 'drivers'`. Add this line to `pyproject.toml`, under `[tool.pytest.ini_options]`:
+Two settings need to change. `conftest.py` imports from `drivers/`, and pytest doesn't look in the project folder by default. Without help it stops with `No module named 'drivers'`. Add this [setting](https://docs.pytest.org/en/stable/reference/reference.html#confval-pythonpath) to `pyproject.toml`, under `[tool.pytest.ini_options]`:
 
 ```toml
 pythonpath = ["."]

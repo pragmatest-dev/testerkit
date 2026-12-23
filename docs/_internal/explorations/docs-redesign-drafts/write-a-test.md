@@ -156,7 +156,7 @@ A board that never boots has no reading, so `assert` fails it. If you wait for t
 |---|---|
 | Test at several voltages or temperatures | [Sweeps](sweeps.md) |
 | Change limits without touching Python | [Sequences](sequences.md) |
-| Give a slow rail another chance | [Retries](retries.md) |
+| Ask again when a meter misses a reply | [Retries](retries.md) |
 | Ask the operator something | [Operator prompts](operator-prompts.md) |
 | Run it at your desk | [Mock instruments](mock-instruments.md) |
 | Stop in the middle and look at the bench | [Debug a test](debug-a-test.md) |
@@ -164,8 +164,9 @@ A board that never boots has no reading, so `assert` fails it. If you wait for t
 
 ## Good to know
 
-- **Read the instrument, don't trust the setting.** `psu.set_voltage(5.0)` says what you asked for. If the input voltage matters, measure it.
+- **Read the instrument, don't trust the setting.** `psu.set_voltage(5.0)` says what you asked for. If the input voltage matters, measure it, and [at the pin](../fundamentals/how-far-to-trust-a-result.md#where-the-reading-is-taken).
 - **A test must not need the one before it,** unless it says so. Anyone can run one test alone. In a sequence, [`requires`](order-dependencies-and-stopping.md#skip-what-cant-work) says it.
+- **The unit remembers too.** Heat or charge that one test leaves behind changes the next reading. If a test passes alone and fails in the sequence, look at what ran before it.
 - **Station instruments stay as the last test left them.** They connect once for the whole run. Set everything you rely on.
 - **A Python fake such as `MagicMock` isn't seen by TesterKit.** The run looks real. Use [mock instruments](mock-instruments.md).
 

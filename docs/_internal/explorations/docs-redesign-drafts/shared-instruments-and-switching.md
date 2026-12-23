@@ -142,6 +142,7 @@ def test_both(dmm, routes, measure):
 ## Good to know
 
 - **The protection covers one PC.** Two PCs that use the same meter or relay card don't see each other. Give each PC its own, or make sure only one runs at a time.
+- **Only TesterKit takes turns.** Somebody at the front panel, the vendor's program or a script that talks to the meter directly can change it in the middle of a test, and nothing warns you.
 - **Two separate runs on one PC take turns too.** The second one starts its step when the first one's step is over.
 - **A wait has no time limit, and says nothing.** A run that seems to hang before a test may be waiting for another run. Stopping it is safe.
 - **Relays you close yourself aren't checked.** A `close_channels` call in a test goes straight to the card. Use a route.

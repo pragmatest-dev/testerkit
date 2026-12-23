@@ -65,6 +65,23 @@ Without a `limit`, the answer is only written down, and the step is [done](../fu
 
 A wrong answer fails its own step and the run goes on, as `rail` did here. `requires: [seat_board]` protects a step that must not run unless an earlier one went well. Write it on every step that would harm the board otherwise.
 
+### Use the answer in a later step
+
+A test can take the answer as an argument. Here `offset` gets the temperature the operator typed:
+
+```yaml
+# sequences/bringup.yaml (one more step)
+  - name: offset
+    test: tests/test_offset.py::test_offset
+    params: {temp: {output: room_temp}}
+```
+
+`offset` now depends on the prompt, as if you had written `requires: [room_temp]`. If the answer misses its limit, `offset` is skipped. If you run `offset` alone, the question is asked first.
+
+Only a prompt's answer can be passed on. For a value that a test measured, measure it again or keep both readings in one test.
+
+### Answer it
+
 The operator can answer in the operator UI or in the terminal. The first valid answer counts.
 
 > **The first choice is already selected in the operator UI.** An operator who presses OK without looking gives that answer. Don't put the passing answer first.

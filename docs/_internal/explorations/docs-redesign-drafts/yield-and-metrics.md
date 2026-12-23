@@ -46,9 +46,9 @@ FPY and final yield count **units**. The others count runs, attempts or readings
 | errored or stopped, and something had already failed | Yes, as a failure |
 | errored or stopped, and nothing had failed | No. It says nothing about the unit. The number of such units is shown beside the yield |
 
-**A unit is** one serial number of one part number, in one phase. If a unit runs through several sequences, it's good when it passed all of them. A retest on another bench is a retest, not a new first pass.
+**[A unit is](../fundamentals/what-makes-results-comparable.md#the-same-unit)** one serial number of one part number, in one phase. It's good when it [passed every sequence](../fundamentals/what-makes-results-comparable.md#one-passed-sequence-isnt-a-passed-unit) it ran. A retest on another bench is a retest, not a new first pass.
 
-**A retry isn't a retest.** A board that passes on a [retry](../build-tests/retries.md) inside its first run is a first-pass success.
+**[A retry isn't a retest](../fundamentals/what-makes-results-comparable.md#retry-retest-and-sweep).** A board that passes on a retry inside its first run is a first-pass success.
 
 ### The dates you choose can change it
 
@@ -109,7 +109,19 @@ For `ripple`, only the high limit exists: (50 − 44.583) ÷ (3 × 9.356) = 0.19
 
 **It is Ppk, not Cpk.** Cpk uses only the short-term spread, within a group of boards made together. Ppk uses the spread of everything you selected, drift and differences between lots included. TesterKit doesn't calculate Cpk. If a customer asks for it, [export the readings](export-results.md).
 
-What is counted: every reading that was judged, also from a run that was stopped later. Readings with different limits, parts, stations, pins or conditions get a line each. A line needs at least 10 readings; `--min-samples` changes that. With fewer than 30, treat Ppk as a hint.
+What is counted: every reading that was judged, also from a run that was stopped later. Readings with different limits, parts, stations or pins get a line each. Sweep conditions don't: a test at three loads gives one line for all three. Judge a swept test on the [Measurements](explore-measurements.md) screen, which keeps them apart. A line needs at least 10 readings; `--min-samples` changes that.
+
+### When you can't trust a Ppk
+
+Ppk speaks for boards you haven't measured, and TesterKit prints it whatever the readings look like. It takes three things for granted:
+
+- **The process is stable.** If the readings drift from day to day, the next lot won't look like this one.
+- **The spread is roughly normal,** a bell shape. Two groups of readings, such as from two suppliers, aren't.
+- **There are enough boards.** With fewer than 30, treat Ppk as a hint. NIST asks for [about 50 independent values](https://www.itl.nist.gov/div898/handbook/pmc/section1/pmc16.htm).
+
+**Ten readings of one board aren't ten boards.** They show [how well the meter repeats](../fundamentals/how-far-to-trust-a-result.md#is-the-meter-good-enough-for-this-limit), not how much the boards differ. Ppk counts them all the same, so keep such repeats in `development`.
+
+**A guardband lowers Ppk.** Ppk uses the limit each reading was judged by, so with a [10% guardband](../build-tests/limits.md#allow-for-the-meters-error) the edges for `v_rail` are 3.21 and 3.39 V. The same readings then give 0.09 ÷ (3 × 0.013484) = 2.22, not 2.47. The boards didn't get worse.
 
 ## Where failures and time go
 
@@ -120,6 +132,8 @@ What is counted: every reading that was judged, also from a run that was stopped
 | **Time loss**, `metrics time-loss` | Seconds spent in runs that passed, failed and errored | see below |
 | **Assets** | How long each instrument was connected. No command yet | |
 
+**The top step isn't always the cause.** One bad supply can fail every step after it. Open a failed run and look at its first failure.
+
 **Time loss** counts every run. Four runs of 4 s (passed), 2 s (failed), 1 s (errored) and 3 s (errored) make 10 s in total: 4 s passed, 2 s failed, 4 s errored. A stopped run is in the total but in none of the three columns.
 
 **To shorten a test,** open a normal run and sort its **Steps** tab by duration. Then look for waits longer than the hardware needs, and for a [sweep](../build-tests/sweeps.md) that sets the slowest condition more often than it has to.
@@ -129,7 +143,7 @@ What is counted: every reading that was judged, also from a run that was stopped
 ## Before you report a number
 
 - [ ] **Phase.** Totals never mix phases. If you choose none, `development` is left out as soon as there are runs of another phase. Choose `production` to be sure.
-- [ ] **Serial numbers.** Boards that share one serial number count as one unit.
+- [ ] **Serial numbers.** Boards that share one count as one unit, and each run without one counts as a unit of its own.
 - [ ] **Dates.** Long enough to hold each unit's first run.
 - [ ] **How many units.** 90% of 10 boards is one bad board. One more would make it 80%.
 - [ ] **Units with no verdict.** If there are many, the bench is the problem, and the yield says little.
@@ -158,7 +172,7 @@ WAITS: issue 77. Today a step that always fails is left out of RTY, which then l
 
 WAITS: issue 78. Whether a stopped run counts depends on when it was stopped.
 
-WAITS: finding RES-5. Today Ppk mixes conditions, and steps that share a reading name. Until that's fixed, judge a swept test on the [Measurements](explore-measurements.md) screen.
+WAITS: finding RES-5. Ppk also mixes steps that share a reading name. When both are fixed, conditions get a line each, and the sentence about swept tests goes.
 
 WAITS: finding RES-6. Today Retest counts within one day and one station, so a board tested again the next day isn't a retest.
 

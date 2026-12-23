@@ -1,6 +1,6 @@
 # Where a setting comes from
 
-The same limit can be written in the test, in a sequence and in a profile. This page says which one counts. You need it when you change a number and nothing happens, or when a unit fails a limit you didn't expect.
+The same limit can be written in the test, in a sequence and in a profile. This page says which one counts. You need it when you change a number and nothing happens, or when a unit fails a limit you didn't expect. To decide where to write a number in the first place, see [Which file a number belongs in](where-a-limit-comes-from.md#which-file-a-number-belongs-in).
 
 > **Draft note, remove before publishing.** Checked against main `87c5dabd` (TesterKit 0.7.2), run 2026-12-23. Outputs are trimmed to the lines that matter. The `null` example ran in `development`; other phases follow [Phases](phases.md).
 

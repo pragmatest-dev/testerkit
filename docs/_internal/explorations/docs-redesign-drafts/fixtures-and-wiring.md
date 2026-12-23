@@ -90,7 +90,7 @@ fixtures/power_board_bench.yaml: fixture 'power_board_bench' connection 'vout':
 `uut_pin: VOUTT` is not a pin of part 'power_board' (its pins: VIN, VOUT)
 ```
 
-What it can't find is a file that's correct and doesn't match the wires. Measure one known board whenever the wiring changes.
+What it can't find is a file that's correct and doesn't match the wires, or [what the wires do to the reading](../fundamentals/how-far-to-trust-a-result.md#where-the-reading-is-taken). Measure one known board whenever the wiring changes.
 
 ## Choose the fixture
 

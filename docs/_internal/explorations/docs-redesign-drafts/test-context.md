@@ -40,7 +40,7 @@ Use it to set a meter's range. Leave the judging to `verify`.
 
 ## Tell it something
 
-`context.configure` saves a setting you applied, and `context.observe` something you noted. [Record a value](record-a-value.md) explains both.
+`context.configure` saves a setting you applied, and `context.observe` something you noted. [Record a value](record-a-value.md) explains both. Configure each setting once in a test: the last value is saved with every reading in it, also with the earlier ones.
 
 They're saved with the vector. When something holds for the whole run, such as the room or the shift, put it on the run:
 
@@ -90,7 +90,7 @@ No error, no warning. An `observe` of the real temperature beside the reading is
 
 - **A misspelled name gives nothing, not an error.** That holds for `get_param`, `get_limit` and `last` too.
 - **The serial number is `context.run.uut.serial`.** There's no `context.uut`.
-- **Don't change the test by serial number.** Two units tested in two ways can't be compared. Use a [profile](profiles.md).
+- **Don't change the test by serial number.** Two units tested in two ways [can't be compared](../fundamentals/what-makes-results-comparable.md#the-same-conditions). Use a [profile](profiles.md).
 
 Everything on `context` is in the [fixtures reference](../reference/pytest/fixtures.md).
 

@@ -79,7 +79,7 @@ A profile can't choose the part. In the operator UI, **Part** and **Profile** ar
 | The profile isn't for this station | Stops |
 | The wrong part number or revision, chosen from those that exist | **Nothing**, if the fixture takes both |
 | Another product's sequence, with no profile | **Nothing**, unless a test needs a fixture that doesn't fit |
-| The serial number of another product | **Nothing** |
+| The serial number of another product | **Nothing.** This board joins [the other one's history](../fundamentals/what-makes-results-comparable.md#the-same-unit) |
 | The wrong board or fixture on the bench | **Nothing.** TesterKit can't see it |
 
 Each stop comes before anything is switched on:
@@ -92,7 +92,7 @@ So always start with a profile, name the fixture in it, and leave `default_seque
 
 ## Let the board say what it is
 
-Only the board can settle the rest. If it has something to read before power, such as an ID chip or a resistor, compare that with what was chosen:
+Only the board can settle the rest. A number somebody typed or scanned is a claim, and a number the board reports is evidence. If it has something to read before power, such as an ID chip or a resistor, compare that with what was chosen:
 
 ```python
 # tests/bench.py

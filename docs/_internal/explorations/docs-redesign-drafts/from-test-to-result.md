@@ -71,7 +71,7 @@ LimitFailure: v_rail = 3.12 V fails limit 3.2 ≤ v_rail ≤ 3.4 V
 1 failed, 3 passed
 ```
 
-To keep the unit from going further after a failure, see [Order, dependencies and stopping](../build-tests/order-dependencies-and-stopping.md).
+A pass covers only [what the tests measured](how-far-to-trust-a-result.md#a-pass-covers-only-what-was-tested). To keep the unit from going further after a failure, see [Order, dependencies and stopping](../build-tests/order-dependencies-and-stopping.md).
 
 ## 4. The run gets one outcome
 
@@ -106,17 +106,32 @@ You didn't write any code to save this. With each run TesterKit also saves:
 
 | Saved | So you can answer |
 |---|---|
-| The limit each reading was judged against | Was this unit tested before or after we changed the limit? |
+| The limit each reading was judged against | Was this unit tested before or after we [changed the limit](what-makes-results-comparable.md#a-new-limit-doesnt-rejudge-old-results)? |
 | The conditions of each reading, such as `vin` | At which input did it fail? |
 | Station, operator, start and end | Which bench was it? |
 | The git commit of the project | Which version of the test was it? |
 | The [phase](phases.md) | Does this result count? |
 
+## When a mistake is found
+
+The earlier a mistake is found, the less it costs, so TesterKit checks in this order:
+
+| When | What it finds | For example |
+|---|---|---|
+| `testerkit validate` reads the files | Mistakes in the YAML | `limit:` where you meant `limits:` |
+| Launch, before anything connects | The same, and things that don't fit together | A station that doesn't exist, a test argument with no value |
+| Connecting, before the first step | The wrong bench | No answer at the address, or another instrument than the file says |
+| While a step runs | Mistakes inside the test's code, and a meter that stops replying | A misspelled reading name, a driver method that doesn't exist |
+
+**TesterKit doesn't read the lines inside your test before it runs them.** If the test says `verify("v_rial", …)` and the limit is for `v_rail`, only the running step can show that this reading has no limit. The same goes for an instrument you look up by name inside the test. Take it as an argument, and it's connected and checked before the first step.
+
+So after a change, run every step once with [mock instruments](../build-tests/mock-instruments.md). That finds most of these mistakes at your desk, not an hour into a run.
+
 ## Good to know
 
 - **`assert` saves no value.** It can fail a test, but the reading is not in the results. Use `verify` for anything you'd want to look up.
 - **A name is permanent.** Results are found by the test's and the reading's name. See [Runs, steps, vectors and measurements](runs-steps-vectors-measurements.md#a-name-is-an-identity).
-- **Without `--uut-serial`,** the run has no serial number. Give the real one if you want to find the unit again.
+- **Without `--uut-serial`,** the run has no serial number. Give the real one if you want to [find the unit again](what-makes-results-comparable.md#the-same-unit).
 - **A commit ending in `-dirty`** means there were changes not yet committed, so the commit alone doesn't describe the test.
 
 ## Open
@@ -125,4 +140,4 @@ You didn't write any code to save this. With each run TesterKit also saves:
 
 ## Next
 
-[Where your data goes](where-your-data-goes.md) says which files this ends up in.
+[Runs, steps, vectors and measurements](runs-steps-vectors-measurements.md) explains the parts of a result. [Where your data goes](where-your-data-goes.md) says which files it ends up in.

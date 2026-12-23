@@ -2,7 +2,7 @@
 
 When a unit fails, the quickest clue is often a run that passed. Put the two side by side and look for what's different.
 
-Pick a good run that's as close as you can get to the bad one: same test, same part, same station. The more that differs between them, the less each difference tells you. If the same unit keeps changing its answer, see [Find flaky tests](find-flaky-tests.md) instead.
+Pick a good run that's as close as you can get to the bad one: same test, same part, same station. The more that differs between them, the less each difference tells you: see [What makes results comparable](../fundamentals/what-makes-results-comparable.md). If the same unit keeps changing its answer, see [Find flaky tests](find-flaky-tests.md) instead.
 
 ## Look at both runs
 
@@ -55,9 +55,10 @@ Are the other two shifts small enough to ignore? Compare each with the room that
 
 ## Good to know
 
+- **Two things that change together can't be told apart.** If all bad boards came from fixture B and also from one lot, change one of the two and test again.
 - **Only the last attempt counts.** If a test was [retried](../build-tests/retries.md), the script compares its final reading.
 - **Sweeps are matched by their inputs, exactly as written.** The reading at 5.0 V is compared with the other run's reading at 5.0 V. But `5` and `5.0` count as different inputs, so a sweep written `[5]` in one run and `[5.0]` in the other shows as readings that are only in one run.
-- **A renamed test or reading matches nothing.** It shows up twice, once for each run.
+- **[A renamed test or reading](../fundamentals/what-makes-results-comparable.md#the-same-measurement) matches nothing.** It shows up twice, once for each run.
 - **A run with no readings has no file to export.** Its **Steps** tab shows why.
 
 ## The script

@@ -20,7 +20,7 @@ Every board passed. But the output drops 160 mV from no load to full load, and a
 
 **Margin** is the room left between the most extreme reading and the nearest limit. For 2 A, the lowest reading is 3.218 V and the low limit 3.2 V, so 0.018 V. A negative margin means a reading was outside.
 
-**A cell never mixes conditions or limits.** If you changed the limits last week, you get two cells for the same load. That's why this screen, and not an average, is the place to judge a swept test.
+**A cell never mixes [conditions](../fundamentals/what-makes-results-comparable.md#the-same-conditions) or limits.** If you changed the limits last week, you get two cells for the same load. That's why this screen, and not an average, is the place to judge a swept test.
 
 ## What is counted
 
@@ -35,12 +35,14 @@ Every board passed. But the output drops 160 mV from no load to full load, and a
 
 | Question | Choose |
 |---|---|
-| Is it drifting? | **Trend**: one cell a day. Choose a condition first, such as `load=2` |
-| Is one bench different? | **Stations** |
+| Is it drifting? | **Trend**: one cell a day. Choose a condition first, such as `load=2`. A pattern within the day, such as a cold bench in the morning, doesn't show |
+| [Is one bench different?](../fundamentals/how-far-to-trust-a-result.md#do-two-stations-agree) | **Stations** |
 | What about two conditions together, such as load and temperature? | **Panels by** the second one |
 | Which unit was that? | Click the cell, then **All days**. Each reading is listed with its serial number. Click one to open its run |
 
 A button that is grey doesn't apply to this data. Hold the mouse over it to see why.
+
+**Look at the trend while everything still passes.** Readings that walk towards a limit are a warning before the first failure. TesterKit doesn't raise it for you.
 
 ## From characterization to limits
 
@@ -54,18 +56,17 @@ How far from the mean should a limit be? A common target is a Ppk of 1.33, which
 3.3 + 0.0084 = 3.3084 V
 ```
 
-These limits say "like the boards I measured", not "good enough for the customer". Three checks before you use them:
+[Such a limit doesn't promise a good board](../fundamentals/where-a-limit-comes-from.md#a-limit-you-dont-have-yet), so three checks before you use it:
 
-1. **They must be inside the spec.** If they aren't, the design or the process has a problem that a limit can't fix.
-2. **Ten boards are few.** The standard deviation of ten can easily be a third too low or too high. Use 30 or more, from several lots.
-3. **The meter is in there too.** Measure one board ten times. If that spread is a large part of the total, better equipment comes before tighter limits.
-
-[Yield and metrics](yield-and-metrics.md#ppk-how-much-room-is-left) explains Ppk.
+1. **It must be inside the spec.**
+2. **Ten boards are few.** Use 30 or more, from several lots. See [When you can't trust a Ppk](yield-and-metrics.md#when-you-cant-trust-a-ppk).
+3. **The meter is in there too.** Measure one board ten times. If that spread is a large part of the total, [get a better meter](../fundamentals/how-far-to-trust-a-result.md#is-the-meter-good-enough-for-this-limit) before tighter limits.
 
 ## Good to know
 
 - **`5` and `5.0` are two conditions.** Write the values of a sweep the same way every time.
-- **A renamed step or reading starts a new history.** The old one stays under its old name.
+- **A renamed step or reading [starts a new history](../fundamentals/what-makes-results-comparable.md#the-same-measurement).**
+- **A line between two cells isn't a measurement.** **Connect** draws one if you ask for it. Nobody measured what lies between two values of a sweep.
 - **Days are the station's own.** A run counts on the day it started where the bench is.
 - **The address of the page holds your choices.** Copy it to show somebody the same view.
 

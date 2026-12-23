@@ -135,4 +135,4 @@ Tests, results and screens then work without a network. Only diagrams in the bui
 
 ## Next
 
-[Quickstart](quickstart.md)
+[Quickstart](quickstart.md), or [Choose your starting point](choose-your-starting-point.md) if you know what kind of project you need.

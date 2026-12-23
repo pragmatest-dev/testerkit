@@ -45,7 +45,7 @@ steps:
       v_rail: {low: 3.1, high: 3.4, unit: V}
 ```
 
-- **Steps run from top to bottom.** The `name` is what you'll see in the results.
+- **Steps run from top to bottom.** A [step](../fundamentals/runs-steps-vectors-measurements.md) is one named use of a test, not the test itself. `output` and `output_low_line` use the same test, and the results keep them apart by `name`.
 - **`limits` at the top apply to every step.** A step can replace one, as `output_low_line` does.
 - **`params` fills in the test's arguments.** That's how one test serves two steps.
 
@@ -118,7 +118,7 @@ default_sequence: board_check
 
 ### Run one step
 
-While you chase a problem you rarely want the whole list. Every one of these picks from the sequence, and keeps its limits and settings:
+While you chase a problem you rarely want the whole list. These are pytest's [ways to choose tests](https://docs.pytest.org/en/stable/how-to/usage.html#specifying-which-tests-to-run). With a sequence they pick from its steps, and keep its limits and settings:
 
 | You type | What runs |
 |---|---|
@@ -128,7 +128,7 @@ While you chase a problem you rarely want the whole list. Every one of these pic
 
 Setup, cleanup and any step it `requires` still run, because the one you picked can't work without them. The other steps are saved as skipped, but the run can still say passed. Don't release a unit on it.
 
-`-k` looks at the step's name, not the test's: `-k test_output` finds nothing.
+[`-k`](https://docs.pytest.org/en/stable/example/markers.html#using-k-expr-to-select-tests-by-keyword) looks at the step's name here, not the test's: `-k test_output` finds nothing.
 
 ## Turn things on and off
 
@@ -176,6 +176,7 @@ SKIPPED [1] … step 'output' not run: setup step 'power_on' errored
 
 - **If a setup step fails or breaks, the steps are skipped.** They count on it.
 - **Cleanup runs after a failure, an error or Ctrl-C.** If a cleanup step breaks, the others still run and the run doesn't count as passed. Check that the bench is safe before you touch it.
+- **Cleanup must work from any state.** If the first setup step breaks, the others never run, and every cleanup step still does. So `power_off` has to work on a supply that was never switched on.
 - **An action shouldn't judge.** If it has to check something, such as a closed lid, raise an error: `raise RuntimeError("lid is open")`. The run then says errored. A false `assert` would make it **failed**, and someone would repair a good board. TesterKit prints a warning when an action judges.
 
 ## What a step can set
@@ -194,14 +195,15 @@ SKIPPED [1] … step 'output' not run: setup step 'power_on' errored
 
 ## One sequence or several?
 
-Make one for each time the unit is tested: `board_check` after assembly, `final` before it ships, `debug` for the repair bench. They can share tests, as steps point at a test and don't own it. If two of them differ only in a few limits or settings, keep one sequence and use [profiles](profiles.md).
+Make one for each time the unit is tested: `board_check` after assembly, `final` before it ships, `debug` for the repair bench. They can share tests, as steps point at a test and don't own it. A unit then has to [pass every one it needs](../fundamentals/what-makes-results-comparable.md#one-passed-sequence-isnt-a-passed-unit). If two of them differ only in a few limits or settings, keep one sequence and use [profiles](profiles.md).
 
 ## Good to know
 
 - **A sequence only runs what it lists.** A new test in `tests/` doesn't run until you add a step for it.
-- **A test's name in the results is the step's name.** If you rename a step, its history starts again.
+- **A test's name in the results is the step's name.** If you rename a step, [its history starts again](../fundamentals/what-makes-results-comparable.md#the-same-measurement).
+- **A reading can't be handed to a later step.** Only [the answer to a prompt](operator-prompts.md#use-the-answer-in-a-later-step) can. Measure it again, or take both readings in one test.
 - **Two steps can't have the same name.** Results, `requires` and `-k` all find a step by its name. `setup`, `steps` and `cleanup` share one set of names.
-- **Every argument needs a value** from `params`, `sweeps`, a fixture such as `dmm`, or a default. If one is missing, the run stops before the first step. `testerkit validate` doesn't catch this one.
+- **Every argument needs a value** from `params`, `sweeps`, a [pytest fixture](https://docs.pytest.org/en/stable/how-to/fixtures.html#requesting-fixtures) such as `dmm`, or a default. If one is missing, the run stops before the first step. `testerkit validate` doesn't catch this one.
 - **Put quotes around `"on"`, `"off"`, `"yes"` and `"no"`** if you use one as a step name. YAML reads them as true and false.
 - **One sequence runs in one process.** Its steps depend on their order, so `pytest -n 2` is refused. If your project always uses `-n`, add `-n 0` or `--no-sequence`.
 

@@ -45,7 +45,7 @@ def dmm():
 - **Each test gets a fresh one,** unless the fixture says to share it, as in `@pytest.fixture(scope="session")`. [Sharing a fixture](https://docs.pytest.org/en/stable/how-to/fixtures.html#scope-sharing-fixtures-across-classes-modules-packages-or-session)
 - **To turn something off afterwards, use `yield`** in place of `return`. The lines after it run when the test is over, whatever happened. [Cleaning up with yield](https://docs.pytest.org/en/stable/how-to/fixtures.html#yield-fixtures-recommended)
 
-> **"Fixture" also means the thing that holds your board.** In these docs that one is always a file in `fixtures/`, or a "test fixture". See [Fixtures and wiring](../set-up-the-bench/fixtures-and-wiring.md).
+> **"Fixture" also means the thing that holds your board.** In these docs that one is always a file in `fixtures/`, or a "test fixture". The [Glossary](../fundamentals/glossary.md#the-bench) has both. See [Fixtures and wiring](../set-up-the-bench/fixtures-and-wiring.md).
 
 ### A marker is a setting above the test
 

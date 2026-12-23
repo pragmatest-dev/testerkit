@@ -1,6 +1,6 @@
 # 5. Move the settings into a sequence
 
-The voltages and limits are settings, and people who don't write Python need to read and change them. In this step we move them into a **sequence**: a file that lists the steps of a run and the settings for each one.
+The voltages and limits are settings, and people who don't write Python need to read and change them. In this step we move them into a [**sequence**](../build-tests/sequences.md): a file that lists the steps of a run and the settings for each one.
 
 ## Write the sequence
 
@@ -18,7 +18,7 @@ steps:
     test: tests/test_power_board.py::test_input_current
 ```
 
-- **steps** run from top to bottom. Each one points at a test, as file name, `::` and function name. The step's own `name` is yours to choose, and it's what the results show.
+- **steps** run from top to bottom. Each one points at a test, as file name, `::` and function name, [the way pytest writes it](https://docs.pytest.org/en/stable/how-to/usage.html#specifying-which-tests-to-run). The step's own `name` is yours to choose, and it's what the results show.
 - **sweeps** holds the values that were in the marker, now without 4.0 V.
 - **limits** are matched by the name inside `verify`. `verify("output_voltage", …)` finds `output_voltage` here. Our step, test and reading share a name, but only the one inside `verify` counts.
 
@@ -26,7 +26,7 @@ steps:
 
 Don't leave the old limit in the test. A limit written inside `verify` beats every file, so changing the sequence would do nothing, with no message to tell you. [Where a setting comes from](../fundamentals/where-a-setting-comes-from.md#combined-or-replaced) has the rule.
 
-What's left says how to measure, and nothing about how much is enough:
+What's left says how to measure, and nothing about how much is enough. [Which file a number belongs in](../fundamentals/where-a-limit-comes-from.md#which-file-a-number-belongs-in) has the idea behind that:
 
 ```python
 # tests/test_power_board.py

@@ -37,9 +37,11 @@ Measurements:
   v_rail: 3.05 V [failed]  limit 3.2 to 3.4  at vin=5
 ```
 
-`input_current` is **done**: it's on file and nobody judged it. The room temperature and `vin` are saved with the **step**, which is what the results call one test. You'll see them under **Outputs** and **Inputs** on the run's page.
+`input_current` is **done**: it's on file and nobody judged it. The room temperature and `vin` are saved with the **step**, which is one named use of a test. You'll see them under **Outputs** and **Inputs** on the run's page.
 
 `context.configure` writes the setting down. It doesn't change the supply; `psu.set_voltage` does. TesterKit can't see what you send to your own driver, so you tell it. In a [sweep](sweeps.md) you don't have to, because the swept values come from TesterKit and it saves them itself.
+
+**Configure each setting once in a test.** Give `load` two values, with a reading after each, and both readings are saved with the second value. For [two conditions](../fundamentals/what-makes-results-comparable.md#the-same-conditions), use a sweep or two tests.
 
 ## Record first, judge last
 
@@ -73,17 +75,17 @@ Some drivers return `None` when they get no reply, and `verify` can't judge that
 
 ## Name it for the person reading the results
 
-Limits, charts and comparisons all find a reading by its name. Rename `v_rail` to `vrail` and its history starts again from zero.
+Limits, charts and comparisons all find a reading by its name, so [a rename starts a new history](../fundamentals/what-makes-results-comparable.md#the-same-measurement).
 
 - **Say what it is, not how you measured it:** `v_rail`, not `dmm_reading_2`.
 - **Keep the name the same** in every test and on every bench.
-- **Use each name once in a test.** Two readings called `v_rail` couldn't be told apart, so the second `verify` or `measure` stops the test. Call them `v_rail_idle` and `v_rail_loaded`. `observe` doesn't stop: it keeps only the last value, and the first one is gone.
+- **Use each name once in a test.** Two readings called `v_rail` couldn't be told apart, so the second `verify` or `measure` stops the test. If they differ in a condition, such as the load, sweep that condition and keep the name. `observe` doesn't stop: it keeps only the last value, and the first one is gone.
 - **Always give a unit.** `3.31` alone could be volts or amps. A unit TesterKit doesn't know is saved as you wrote it, with a warning.
 
 ## Good to know
 
-- **`verify` and `measure` take one number.** For a waveform, save it with `observe`, then `verify` a number you worked out from it, such as its overshoot. See [Waveforms](waveforms.md).
-- **For text, use `assert`.** To check a firmware version, save it with `observe` and compare it with `assert`.
+- **A measurement is one number.** For a waveform, save it with `observe`, then `verify` a number you worked out from it, such as its overshoot. See [Waveforms](waveforms.md).
+- **For text, or a yes or no, use `assert`.** To check a firmware version, save it with `observe` and compare it with `assert`. A wrong one fails the unit, but it has no limit, no trend and no Ppk.
 - **`verify` can get its limit from** the call, the [sequence](sequences.md), a [profile](profiles.md) or the [part](limits-from-a-part-spec.md).
 - **A value can belong to the whole run.** For something that's true from start to finish, such as the humidity that day, write `context.observe("humidity", 41, unit="%", level="run")`. `context.configure` takes `level="run"` too. The short form `observe(…)` doesn't. Today such a value shows only in an export. See [Test context](test-context.md#tell-it-something).
 

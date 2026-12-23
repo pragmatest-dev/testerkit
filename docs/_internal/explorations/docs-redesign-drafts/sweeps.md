@@ -51,7 +51,7 @@ E   testerkit.execution.verify.LimitFailure: v_rail = 3.12 V fails limit 3.2 ≤
 1 failed, 8 passed
 ```
 
-Each combination is a **vector**. A failed vector doesn't stop the others (in a [sequence](sequences.md), one that [errors](order-dependencies-and-stopping.md) does), and `vin` and `load` are saved with every reading. To run only the failed one again, name it:
+Each combination is a [**vector**](../fundamentals/runs-steps-vectors-measurements.md). A failed vector doesn't stop the others (in a [sequence](sequences.md), one that [errors](order-dependencies-and-stopping.md) does), and `vin` and `load` are saved with every reading, so [like is compared with like](../fundamentals/what-makes-results-comparable.md#the-same-conditions). To run only the failed one again, [give pytest its name](https://docs.pytest.org/en/stable/how-to/usage.html#specifying-which-tests-to-run):
 
 ```bash
 pytest "tests/test_rail.py::test_rail[4.5-1.0]"
@@ -154,7 +154,7 @@ When the number of values matters more than the spacing, use `count` in place of
 
 ## Set it outside the test
 
-You may want three voltages on the line and twenty in the lab. Put the sweep in a [sequence](sequences.md), and the test stays the same:
+You may want three voltages on the line and twenty in the lab. Put the sweep in a [sequence](sequences.md), and the test stays the same. That's the reason to use `testerkit_sweeps` and not pytest's own [`parametrize`](https://docs.pytest.org/en/stable/how-to/parametrize.html#pytest-mark-parametrize-parametrizing-test-functions), which a sequence [can't replace as a whole](../fundamentals/where-a-setting-comes-from.md#good-to-know):
 
 ```yaml
 # sequences/rail_lab.yaml
@@ -195,13 +195,51 @@ To test only at full load, give that value in `params`. It takes the place of th
 
 This runs three vectors, one for each `vin`.
 
+## Loop inside the test
+
+Normally TesterKit does the looping: it runs the test once for each vector, and sets everything up again each time. If the setup is slow, such as a ten-minute warm-up, take `vectors` as an argument. The test then runs once and loops itself:
+
+```python
+# tests/test_rail_warm.py
+import pytest
+
+
+@pytest.mark.testerkit_sweeps([{"vin": [4.5, 5.0, 5.5]}])
+def test_rail_warm(vectors, warm_board, dmm, verify):
+    for vector in vectors:
+        warm_board.set_voltage(vector["vin"])
+        verify("v_rail", dmm.measure_dc_voltage(), limit={"low": 3.2, "high": 3.4, "unit": "V"})
+```
+
+`warm_board` is a [pytest fixture](https://docs.pytest.org/en/stable/how-to/fixtures.html#requesting-fixtures) of your own that warms the board up and gives you the supply. Here it runs once, not three times. pytest prints one line, and every vector is still saved:
+
+```text
+tests/test_rail_warm.py::test_rail_warm FAILED
+
+Measurements:
+  v_rail: 3.12 V [failed]  limit 3.2 to 3.4  at vin=4.5
+  v_rail: 3.31 V [passed]  limit 3.2 to 3.4  at vin=5
+  v_rail: 3.31 V [passed]  limit 3.2 to 3.4  at vin=5.5
+```
+
+| | TesterKit loops | The test loops |
+|---|---|---|
+| Setup made for the test | Runs again for each vector | Runs once |
+| Run one vector alone | `pytest "tests/test_rail.py::test_rail[4.5-1.0]"` | Not possible |
+| A [retry](retries.md) repeats | The vector that went wrong | The whole loop, from the first vector |
+| A reading misses its limit | The other vectors still run | The same |
+| Something breaks, such as a meter that doesn't reply | The other vectors still run. In a [sequence](sequences.md) the run stops, unless the step says `on_error: continue` | The loop ends, and the other vectors don't run |
+
+With `on_fail: stop`, both end at the first vector that misses its limit.
+
+**Let TesterKit loop unless the setup is too slow to repeat.** One missed reply then costs you one vector, not all that come after it.
+
 ## Good to know
 
 - **Use one `testerkit_sweeps` per test.** Two of them stop the run with an error, because nothing would say which is the outer loop. Put both entries in one list.
 - **A sweep on a class repeats the whole class.** Every test runs at 25 °C, then every test runs at 85 °C, so the chamber moves once. Put only one entry on the class, and sweep the rest on the tests. With two entries on a class, the first one changes at every vector today, so the chamber would soak each time.
 - **If several boards share a chamber, reserve it for the whole class.** Between two tests it's free, so another board can change the temperature, and nothing warns you. See [Two boards in one chamber](several-units.md#two-boards-in-one-chamber).
-- **A [retry](retries.md) repeats one vector,** not the sweep.
-- **You can write the loop yourself.** Take `vectors` as an argument and loop over it. A failed `verify` lets the loop go on unless the step says `on_fail: stop`. Any other error ends it, and the remaining vectors don't run. An empty reading is the exception: the loop finishes, then the step is errored. A retry starts the loop again from the beginning.
+- **In a loop of your own, a false `assert` ends the loop,** as an error does. An empty reading doesn't: the loop finishes, then the step is errored.
 
 WAITS: `context.changed` (Y228). It will remember a value only if the test asked about it, and forget it when the vector breaks right after the change. The sentence about a failed change goes then.
 OPEN: question 8 in docs-plan.md, whether to split this page. The part on slow changes and the chamber would be the second page.

@@ -2,7 +2,7 @@
 
 A limit says which readings pass. You write it once, and TesterKit judges every reading against it and saves it with the reading, so an old result still shows what it was judged by.
 
-This page is for whoever decides what's good enough. If you don't know that yet, record the value with `measure` and choose a limit when you have some readings. See [Record a value](record-a-value.md).
+This page is for whoever decides what's good enough. If you don't know that yet, record the value with `measure` and choose a limit when you have some readings. [A limit you don't have yet](../fundamentals/where-a-limit-comes-from.md#a-limit-you-dont-have-yet) explains why that beats a guess, and [Record a value](record-a-value.md) shows how.
 
 > **Draft note, remove before publishing.** Checked on main `87c5dabd` (0.7.2), run 2026-12-23. Outputs are trimmed to the lines that matter.
 
@@ -67,6 +67,14 @@ The two tolerance forms work in a sequence, a [profile](profiles.md) and a [mark
 
 A `comparator` is only needed for something unusual, such as a limit whose edge fails. The [reference](../reference/data/models.md#comparator) lists them.
 
+**[`nominal` alone is no limit](../fundamentals/where-a-limit-comes-from.md#nominal-alone-is-not-a-limit).** Inside `verify`, `limit={"nominal": 3.3, "unit": "V"}` passes every reading:
+
+```text
+  v_rail: 9.9 V [passed]
+```
+
+In a file it means exactly 3.3, so a good 3.31 V fails. Always add a tolerance, or write `low` and `high`.
+
 **Don't use `EQ` for a voltage.** A meter almost never returns exactly 3.3.
 
 ## Use another limit for one step or one customer
@@ -89,7 +97,7 @@ To stop judging a reading and only record it, write `v_rail: null`. [Where a set
 
 ## Allow for the meter's error
 
-A meter that reads 3.39 V may be looking at 3.41 V. A **guardband** pulls the limit in, so that a reading near the edge fails and not the customer's board:
+Near a limit, [the meter's error can pass a bad board](../fundamentals/how-far-to-trust-a-result.md#the-meter-can-be-wrong-both-ways). A **guardband** pulls the limit in and makes that less likely:
 
 ```yaml
   v_rail: {low: 3.2, high: 3.4, unit: V, guardband_pct: 10}
@@ -97,7 +105,7 @@ A meter that reads 3.39 V may be looking at 3.41 V. A **guardband** pulls the li
 
 The width is 0.2 V. 10% of it is 0.02 V, half at each end, so readings are judged from 3.21 to 3.39 V.
 
-Choose it from how well this reading is measured: a good meter needs little. That's why you set it for each limit, and why there is no guardband for a whole phase.
+[The better the meter, the less you need](../fundamentals/how-far-to-trust-a-result.md#is-the-meter-good-enough-for-this-limit), so you set it for each limit, not for a whole phase.
 
 **On a limit with only one side, it does nothing unless you add a comparator,** and nothing tells you. `{high: 50, guardband_pct: 10}` still passes 48. With `comparator: LE` it's judged at 45.
 
@@ -118,7 +126,6 @@ It doesn't know which names your tests use. If you write `v_rial`, it says `OK`.
 ## Good to know
 
 - **The unit is a label. Nothing is converted.** If the limit is 50 mV and the driver returns 0.06 for 60 mV, the reading passes. Make sure both use the same unit.
-- **`{nominal: 3.3}` alone isn't a tolerance.** Add `tolerance_pct` or `tolerance_abs`.
 - **`low` above `high` isn't found by `validate`.** Nothing can pass such a limit, so a good board shows it at once.
 - **A missed limit doesn't stop a sequence.** The other steps still run. [Change that](order-dependencies-and-stopping.md).
 
@@ -129,5 +136,5 @@ If the limit depends on temperature, load or input voltage, see [Limits that cha
 - OPEN: Should a guardband on a one-sided limit work without a comparator, or be refused? (docs-plan.md, question 3; issue 3)
 - OPEN: Should a name under `limits:` that no test uses be an error? (docs-plan.md, question 4; issue 49)
 - OPEN: Should a limit inside `verify` that hides one in a file give a warning? (docs-plan.md, question 5; issue 50)
-- WAITS: the limits rule (Y230). `nominal` alone will be an error. Today it means "exactly equal" in a file, and passes every reading inside `verify`.
+- WAITS: the limits rule (Y230). A number with only `nominal` will be an error, in a file and inside `verify`. The paragraph about it then says so, and the output goes.
 - WAITS: Limits from a part spec. Nobody has written that page yet.

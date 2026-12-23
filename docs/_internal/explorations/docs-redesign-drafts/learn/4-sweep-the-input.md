@@ -38,9 +38,9 @@ E   testerkit.execution.verify.LimitFailure: output_voltage = 2.9 V fails limit 
 1 failed, 4 passed in 0.09s
 ```
 
-The line that starts with `@` is a **marker**. It gives settings to the test below it. `vin` now gets its value from the marker, where `psu` still gets it from `conftest.py`. The value in square brackets tells you which run of the test you're looking at.
+The line that starts with `@` is a [**marker**](https://docs.pytest.org/en/stable/how-to/mark.html). In plain pytest it mostly labels a test. TesterKit's own give settings to the test below them. `vin` now gets its value from the marker, where `psu` still gets it from `conftest.py`. The value in square brackets tells you which run of the test you're looking at.
 
-Each value is its own **vector**: one set of conditions, with its own result. `vin` is saved with every reading, so `testerkit show` gives us the pairs:
+Each value is its own [**vector**](../fundamentals/runs-steps-vectors-measurements.md): one set of conditions, with its own result. `vin` is saved with every reading, because readings taken [under different conditions](../fundamentals/what-makes-results-comparable.md#the-same-conditions) can't be compared. So `testerkit show` gives us the pairs:
 
 | Input | Output | Outcome |
 |---|---|---|

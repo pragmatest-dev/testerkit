@@ -22,7 +22,7 @@ with RunsQuery() as query:
 2026-12-23 03:10 passed ana 7916ac6e0ef9-dirty
 ```
 
-The unit failed once and then passed. `-dirty` means that files had been changed and not committed, so this commit alone doesn't show what ran.
+The unit failed once and then [passed on a retest](../fundamentals/what-makes-results-comparable.md#retry-retest-and-sweep). `-dirty` means that files had been changed and not committed, so this commit alone doesn't show what ran.
 
 ## What is saved with each run
 
@@ -37,11 +37,11 @@ You don't have to ask for these:
 | Which instruments, and was calibration due? | In the saved run file. See below |
 | Which Python and TesterKit? | `testerkit show <run_id> --env` |
 
-So you can see the limits a run used even if somebody has changed them since. Passwords and tokens are removed before the settings are saved, if their name says what they are (`password`, `api_key`).
+So you can see the limits a run used even if somebody has changed them since, and [the result stays as it was judged](../fundamentals/what-makes-results-comparable.md#a-new-limit-doesnt-rejudge-old-results). Passwords and tokens are removed before the settings are saved, if their name says what they are (`password`, `api_key`).
 
 ## One bad meter
 
-Meter DMM001 turns out to be broken. Which units did it measure? No screen or command answers this yet, but each run file names its instruments:
+Meter DMM001 turns out to be broken, or comes back from [calibration](../fundamentals/how-far-to-trust-a-result.md#what-calibration-tells-you) out of tolerance. Which units did it measure? No screen or command answers this yet, but each run file names its instruments:
 
 ```python
 # scripts/runs_with_instrument.py
@@ -87,6 +87,7 @@ To be able to answer this later, commit a file with exact versions (`uv.lock`, o
 - **A dashboard is not proof of who tested.** The operator's name is whatever was typed.
 - **A meter defined in `conftest.py` isn't recorded.** Define instruments in the station.
 - **To link a reading to a pin and a specification,** see [Fixtures and wiring](../set-up-the-bench/fixtures-and-wiring.md).
+- **TesterKit doesn't know what a unit is made of.** Which finished product holds which board isn't saved. Keep that list in the system that tracks your units.
 - **Nothing here is signed.** Somebody with access to the data folder can change a file. Keep [a backup](keep-move-and-clean-up-data.md#back-up) they can't reach.
 
 WAITS: Y226. The same name in both places will be an error. Today the run saves the station's serial number, though your test read the other meter.

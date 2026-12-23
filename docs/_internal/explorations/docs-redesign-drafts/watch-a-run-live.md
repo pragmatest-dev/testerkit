@@ -40,6 +40,7 @@ curl http://localhost:8000/api/runs/<run_id>/status
 
 ## Good to know
 
+- **A run that's still going has no result yet.** All steps so far can be good and the last one can fail. Wait for the outcome before you take the unit away. Yield counts finished runs only.
 - **Watching changes nothing.** Open the page on as many screens as you like, or close it.
 - **An answer from any screen counts.** The first one wins, so agree who answers.
 - **A driver method shows up only if its name tells TesterKit what it does,** such as `measure_dc_voltage`. See [the names that are recorded](../set-up-the-bench/instrument-drivers.md#name-the-methods-so-they-are-recorded).

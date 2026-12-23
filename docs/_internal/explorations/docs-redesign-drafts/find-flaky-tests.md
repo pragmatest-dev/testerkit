@@ -77,22 +77,22 @@ The script reads the results saved on this bench, not results in TesterKit Cloud
 
 The readings usually tell you which kind of problem you have. PB-0003 read 50.4, 49.7 and 50.2 mV with a limit of 50 mV.
 
-Is the unit on the edge, or is it the meter? The readings differ by 0.7 mV. Measure the same board ten times without touching it. If the meter alone moves that much, the test can't decide at this limit. If it repeats much better than that, the unit really is marginal.
+Is the unit on the edge, or is it the meter? The readings differ by 0.7 mV. Measure the same board ten times without touching it. If the meter alone moves that much, it isn't [good enough for this limit](../fundamentals/how-far-to-trust-a-result.md#is-the-meter-good-enough-for-this-limit). If it repeats much better, the unit is marginal.
 
 | What you see | Likely cause | What to do |
 |---|---|---|
 | Readings just either side of a limit | A marginal unit, or a meter that can't resolve the limit | Repeat the reading, then check the limit against the spec |
-| First reading off, the next one steady | The rail or meter hadn't settled | Wait for it to settle, or keep the retry |
+| First reading off, the next one steady | The rail or meter hadn't settled | [Wait until it's ready](../build-tests/write-a-test.md#wait-until-its-ready). A retry only hides it |
 | Wild readings with no pattern | Wiring, a loose contact or noise | Check the fixture |
 | Errors instead of readings | An instrument that stops replying | Check its connection and timeout |
 
 ## Good to know
 
 - **The Retest tab doesn't show flaky tests.** It counts units that ran more than once. A test that recovers inside one run never appears there, and a bad unit that was tested twice does.
-- **Give every unit its own serial number.** Runs started without `--uut-serial` are all saved as `UUT001`, so different boards look like one unit that keeps changing its answer.
+- **Give every unit [its own serial number](../fundamentals/what-makes-results-comparable.md#the-same-unit).** Runs started without `--uut-serial` are all saved as `UUT001`, so different boards look like one unit that keeps changing its answer.
 - **A step that errors can hide others.** In a sequence it stops the run, so the steps after it have no result.
 - **One failure isn't a pattern.** Look for the same test across several units before you change it.
-- **Same unit, same conditions.** If the station, limits or test changed between runs, a different answer may be correct.
+- **Same unit, [same conditions](../fundamentals/what-makes-results-comparable.md#the-same-conditions).** If the station, limits or test changed between runs, a different answer may be correct.
 
 ## The script
 

@@ -13,7 +13,7 @@ A **run** is one unit tested once. A **session** is one stretch of work with the
 
 ## One start, one session
 
-Each time you start `pytest` there is one new session, with one run in it. Testing the same unit again is a new session too. To find all the runs of a unit, look for its serial number, not its session.
+Each time you start `pytest` there is one new session, with one run in it. Testing the same unit again is a new session too. To find all the runs of a unit, look for [its serial number](what-makes-results-comparable.md#the-same-unit), not its session. [Traceability](../run-and-operate/traceability.md#one-serial-number) shows how.
 
 ## Test several units at once
 
@@ -51,7 +51,7 @@ Leaving the `with` block ends the session and disconnects the instruments.
 - **Always type the serial numbers, or have them scanned.** Don't put `--uut-serials` in `addopts` in your pytest settings. The numbers you gave are then lost.
 - **Without serial numbers, you can't tell the two units apart afterwards.** `development` lets you leave them out. Other [phases](phases.md) ask for one per site.
 - **pytest uses "session" too,** for `scope="session"` fixtures. That means one start of pytest, which here is the same thing. With several sites, each site has its own.
-- **Two people, two sessions.** If they need the same instrument at the same moment, one waits.
+- **Two people, two sessions.** If they need the same instrument at the same moment, [one waits](../set-up-the-bench/shared-instruments-and-switching.md#how-long-an-instrument-is-kept).
 
 ## Open
 
@@ -60,4 +60,4 @@ Leaving the `with` block ends the session and disconnects the instruments.
 
 ## Next
 
-[Where your data goes](where-your-data-goes.md)
+[What makes results comparable](what-makes-results-comparable.md#retry-retest-and-sweep) says what a second run of the same unit means. [Where your data goes](where-your-data-goes.md) shows the files.

@@ -30,13 +30,13 @@ Measurements:
 
 ## Find out if it's the bench
 
-Test a unit you know is good on the same bench. If that fails too, stop the line and look at the bench. If it passes, seat the failed unit again and test it once more.
+Test a unit you know is good on the same bench. If that fails too, stop the line and look at the bench. If it passes, seat the failed unit again and test it once more. Test the good unit every morning too: a meter can go wrong [while its calibration is still valid](../fundamentals/how-far-to-trust-a-result.md#what-calibration-tells-you).
 
 TesterKit has no special support for a known good unit yet. Give it a serial number of its own, such as `GOLD-1`, so that you can tell its runs from the others.
 
 ## Test it again
 
-Use **the same serial number**. That is what ties the runs together:
+Use **the same serial number**. That is [what ties the runs together](../fundamentals/what-makes-results-comparable.md#the-same-unit):
 
 ```bash
 pytest --uut-serial PB-0040
@@ -50,7 +50,7 @@ cefb6fb0   2026-12-23T03:10:14-0700   PB-0040   power_board   bench_1   passed
 
 Both runs stay. The new one doesn't replace the old, and no command marks a run as wrong.
 
-This is not a [retry](../build-tests/retries.md). A retry repeats one step inside a run, by a rule you wrote down. A retest is a new run that a person decided on.
+This is a retest, [not a retry](../fundamentals/what-makes-results-comparable.md#retry-retest-and-sweep), which repeats one step inside a run.
 
 ## Which result counts
 
@@ -66,7 +66,7 @@ testerkit metrics retest --test-phase all
 
 A unit that only has errored or stopped runs may have no verdict yet. It isn't in either number, but is shown beside them: see [which runs count](../analyze-results/yield-and-metrics.md#first-pass-and-final-yield).
 
-First-pass yield tells you how healthy the line is. The last run says whether this unit may ship, if your rules allow a retest. Decide that rule in advance: say how many retests are allowed. "Until it passes" sooner or later ships a bad unit, because a marginal one passes now and then.
+First-pass yield tells you how healthy the line is. The last run says whether this unit passed this sequence, and it may ship when it has [passed every one it needs](../fundamentals/what-makes-results-comparable.md#one-passed-sequence-isnt-a-passed-unit). Decide in advance how many retests are allowed. [Repeating until it passes](../fundamentals/how-far-to-trust-a-result.md#repeating-until-it-passes) sooner or later ships a bad unit.
 
 ## Record a repair
 

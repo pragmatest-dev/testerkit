@@ -114,10 +114,10 @@ To see what a run has, use `testerkit runs` and `testerkit show`, or open it on 
 
 ## Good to know
 
-- **The previous stage isn't checked.** TesterKit doesn't know that a unit must pass bring-up before final test. If your process needs that, check it in the system that routes units.
+- **[The previous stage isn't checked](../fundamentals/what-makes-results-comparable.md#one-passed-sequence-isnt-a-passed-unit).** TesterKit doesn't know that a unit must pass bring-up before final test. If your process needs that, check it in the system that routes units, and [send your results there](../connect-other-tools/logs-and-external-storage.md).
 - **A serial number's format isn't checked.** A scan of the wrong label is accepted as it is.
 - **Leaving steps out stops the run.** `pytest -k` or a test path that skips a step is refused. To leave a step out for good, write `skip:` in the profile and commit it.
-- **A failed unit is a normal result.** The run is saved as production and counts in yield. Test the unit again as production too, not as a rehearsal, or the record of the second try won't count.
+- **A failed unit is a normal result.** The run is saved as production and counts in yield. See [When a unit fails](when-a-unit-fails.md). Test the unit again as production too, not as a rehearsal, or the record of the second try won't count.
 - **An errored run gives no verdict.** Units without one are [shown beside the yield](../analyze-results/yield-and-metrics.md#first-pass-and-final-yield), so watch that number too.
 - **Commit the calibration dates too.** `testerkit asset cal` changes a file, and an uncommitted change stops the next run.
 

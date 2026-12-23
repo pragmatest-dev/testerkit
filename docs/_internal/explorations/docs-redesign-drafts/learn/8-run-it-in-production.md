@@ -6,7 +6,7 @@ On your desk, a missing serial number is a nuisance. On the line, it's a board n
 
 ## Say how the board is wired
 
-Our tests ask for the meter and trust that it's on the output pin. The board sits in a test fixture that connects each pin to an instrument. A **fixture file** writes that wiring down. It has nothing to do with the pytest fixtures in `conftest.py`, although they share the name.
+Our tests ask for the meter and trust that it's on the output pin. The board sits in a test fixture that connects each pin to an instrument. A **fixture file** writes that wiring down. It has nothing to do with the [pytest fixtures](https://docs.pytest.org/en/stable/explanation/fixtures.html#what-fixtures-are) in `conftest.py`, although they share the name.
 
 ```yaml
 # fixtures/power_board_fixture.yaml
@@ -75,7 +75,7 @@ test_phase: production
 
 ## Commit it, then rehearse
 
-Commit your work, so that each result can name the exact version of the tests that made it:
+Commit your work, so that each result can name [the exact version of the tests](../run-and-operate/traceability.md#what-is-saved-with-each-run) that made it:
 
 ```bash
 git add -A

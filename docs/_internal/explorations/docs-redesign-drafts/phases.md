@@ -9,7 +9,7 @@ A run that breaks a rule does not start, or cannot pass. So when a yield figure 
 ## Two kinds of phase
 
 - **`development`** is where you write and try things. It requires nothing, so nothing in it counts.
-- **Every other phase** has rules, so its results mean something. You choose the names: `production`, `validation`, `golden`. TesterKit treats them all the same.
+- **Every other phase** has rules, so its results mean something. Characterization finds out what the design does, validation shows that it meets its spec, and production finds the bad units. You choose the names: `production`, `validation`, `golden`. TesterKit treats them all the same.
 
 You only need a second phase when results have to count.
 
@@ -97,13 +97,13 @@ Each is a yes/no setting under a phase. All of them are off in `development`. "D
 | `fixture_serial_recorded` | off | A fixture marked `serialized: true` has a serial number, so a bad fixture can be traced. | You are asked, or no start |
 | `instruments_in_calibration` | off | Every real instrument the run uses is [in calibration](../set-up-the-bench/serial-numbers-and-calibration.md). | No step runs |
 | `measurements_linked_to_spec` | off | Every reading names a characteristic or a pin of the part, so you can say which line of the spec it proves. | The step fails |
-| `bands_covered` | off | The station's instruments are specified for every condition in the part's spec. If a condition has another name in the two files, you get a warning, because it can't be compared. | No start |
+| `bands_covered` | off | The station's instruments are specified for every condition in the part's spec. If a condition has [another name](where-a-limit-comes-from.md#condition-names-must-match-exactly) in the two files, you get a warning, because it can't be compared. | No start |
 
 The last two need a part. If none is selected the run doesn't start, because a rule nobody could check has not been met.
 
 ### Why the limit rule can be turned off
 
-Early on, no limits exist yet: you are measuring boards to find out what they should be. Turn the rule off for that phase, and the same `verify` line saves the reading as [done](outcomes.md) without judging it. When you have limits, the test doesn't change. In `production`, a missing limit is then an error.
+Early on, [no limits exist yet](where-a-limit-comes-from.md#a-limit-you-dont-have-yet): you are measuring boards to find out what they should be. Turn the rule off for that phase, and the same `verify` line saves the reading as [done](outcomes.md) without judging it. When you have limits, the test doesn't change. In `production`, a missing limit is then an error.
 
 ```yaml
 # testerkit.yaml
@@ -201,7 +201,7 @@ Listing the tests with `--collect-only` is never refused.
 
 ## What is saved
 
-- **The phase.** Totals never mix phases.
+- **The phase.** Totals [never mix phases](what-makes-results-comparable.md#the-same-unit).
 - **The complete rules of the phase,** with the defaults you didn't write, so you can see later what a run was held to. The rules are read at launch and hold for the whole run.
 - **For a rehearsal, the phase it rehearsed.** `testerkit show` and the run's page say `Rehearsal of production, saved as development`.
 - **The facts the rules check, also when a rule is off.** A serial number nobody gave stays empty; TesterKit never makes one up. If you turn a rule on later, you can still find the earlier runs that broke it. One thing can't be told apart: a reading without a limit doesn't say whether `verify` or `measure` took it.
@@ -216,7 +216,7 @@ In `development` the phase says little about a run. The profile's name, also sav
 - **`skip:` written in a sequence or profile is allowed** by `all_steps_selected`. It is a committed decision, not one made at this launch. `--no-sequence` counts as leaving out every step.
 - **A fake written in Python is not seen,** such as a `MagicMock` or pytest's [`monkeypatch`](https://docs.pytest.org/en/stable/how-to/monkeypatch.html). Nor is a module or data file that a test opens only while it runs. Keep those out of production tests.
 - **A sequence that fakes a fault on purpose can't run as production.** Give it a profile of its own, in `development`.
-- **Rehearsing until a unit passes hides its first failure from first-pass yield.** The rehearsals stay on record under the same serial number.
+- **[Rehearsing until a unit passes](how-far-to-trust-a-result.md#repeating-until-it-passes) hides its first failure from first-pass yield.** The rehearsals stay on record under the same serial number.
 - **An unattended start without a serial number waits for one.** Give `--uut-serial`, or set `TESTERKIT_UUT_SERIAL`.
 - **Results sent from LabVIEW or your own script carry the phase as a label.** The test has already happened, so no rule is enforced. A name you haven't declared gives a warning.
 

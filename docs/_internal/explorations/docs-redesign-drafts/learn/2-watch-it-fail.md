@@ -7,7 +7,7 @@ Before you trust a test to catch a bad board, see it catch one. In this step we 
 
 ## Give it a bad board
 
-Open `tests/conftest.py` and find the function called `dmm`. pytest calls it a **fixture**: a function that makes something a test asks for. The name is the link. pytest sees `dmm` in the brackets of the test, finds the fixture called `dmm` and passes in what it returns. `conftest.py` is the file where pytest looks for fixtures that all your tests share.
+Open `tests/conftest.py` and find the function called `dmm`. pytest calls it a [**fixture**](https://docs.pytest.org/en/stable/explanation/fixtures.html#what-fixtures-are): a function that makes something a test asks for. The name is the link. pytest sees `dmm` in the brackets of the test, finds the fixture called `dmm` and passes in what it returns. [`conftest.py`](https://docs.pytest.org/en/stable/reference/fixtures.html#conftest-py-sharing-fixtures-across-multiple-files) is the file where pytest looks for fixtures that all your tests share.
 
 Change the reading of `dmm` from 3.3 V to 3.05 V:
 
@@ -86,7 +86,7 @@ Run ID     Started                    UUT Serial   Outcome
 | `PB-0002` | **failed** | Repair it |
 | `PB-0003`, `PB-0004` | **errored** | Fix the bench and test again. The board may be fine |
 
-This is why we look at the saved run, and not only at what pytest prints.
+This is why we look at the saved run, and not only at what pytest prints. [Outcomes](../fundamentals/outcomes.md) has the other words a run can end with.
 
 If one test fails and another one errors, the run says errored: some of its answers are missing. The failure isn't lost, because the failed test is still in the list that `testerkit show` prints.
 

@@ -160,7 +160,7 @@ In a [profile](profiles.md), `v_rail` replaces the sequence's `v_rail` whole, [b
 ## Good to know
 
 - **A band goes by the temperature you asked for,** not the one the chamber reached. Values you `observe` don't choose a band. [Check the chamber in the test](sweeps.md#skip-the-wait-when-its-already-there).
-- **A condition is a value the step gets from `sweeps` or `params`,** or from the sequence's own sweep. The name must match exactly: `temp` and `temperature` are two conditions.
+- **A condition is a value the step gets from `sweeps` or `params`,** or from the sequence's own sweep. [The name must match exactly](../fundamentals/where-a-limit-comes-from.md#condition-names-must-match-exactly): `temp` and `temperature` are two conditions.
 - **Put a limit with bands on the step, not at the top of the sequence.** At the top it goes to every step, and a step without a `temp` stops the run.
 - **Write large numbers in full:** `1000000`, not `1e6`. YAML reads the short form as text.
 - **The band's unit is a label for the reading,** as in every [limit](limits.md#good-to-know). Nothing is converted.

@@ -2,7 +2,7 @@
 
 A mock stands in for an instrument and returns the values you choose, so you can run your tests without a bench.
 
-That lets you write tests on a laptop, and check every change automatically before it reaches the line. A mock proves that your test runs. It says nothing about the unit, so a run with a mock only starts in the `development` [phase](../fundamentals/phases.md), where results don't count.
+That lets you write tests on a laptop, and [check every change automatically](../run-and-operate/run-in-ci.md) before it reaches the line. A mock proves that your test runs. It says nothing about the unit, so a run with a mock only starts in the `development` [phase](../fundamentals/phases.md), where results don't count.
 
 > **Draft note, remove before publishing.** Outputs come from an unfinished build of the phases design (`build/docs-check-phases`, `3efd4f37` plus uncommitted work, run 2026-12-23), trimmed to the lines that matter.
 

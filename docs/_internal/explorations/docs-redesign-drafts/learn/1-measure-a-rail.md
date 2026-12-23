@@ -31,7 +31,7 @@ def test_input_current(psu, measure):
     measure("input_current", psu.measure_current(), unit="A")
 ```
 
-The file is plain Python, run by a tool called **pytest**. pytest finds every function whose name starts with `test_`, in every file under `tests/` whose name starts with `test_`. It reads the names in brackets, prepares each one and calls the function with them. You never call a test yourself, and the order of the names doesn't matter. If pytest is new to you, [The pytest you need](../get-started/the-pytest-you-need.md) is a short read.
+The file is plain Python, run by a tool called **pytest**. [pytest finds](https://docs.pytest.org/en/stable/explanation/goodpractices.html#conventions-for-python-test-discovery) every function whose name starts with `test_`, in every file under `tests/` whose name starts with `test_`. It reads the names in brackets, [prepares each one](https://docs.pytest.org/en/stable/how-to/fixtures.html#requesting-fixtures) and calls the function with them. You never call a test yourself, and the order of the names doesn't matter. If pytest is new to you, [The pytest you need](../get-started/the-pytest-you-need.md) is a short read.
 
 These are the names we asked for:
 
@@ -47,7 +47,7 @@ Nothing switches the supply off yet. With simulated instruments that does no har
 
 ## Run it
 
-Give the run your board's serial number, so you can find its results later. Leave it out and the run is saved as `UUT001`, the same as every other board you forgot to name:
+Give the run your board's serial number, so you can find its results later. It's also how TesterKit knows that [two runs are of the same board](../fundamentals/what-makes-results-comparable.md#the-same-unit). Leave it out and the run is saved as `UUT001`, the same as every other board you forgot to name:
 
 ```bash
 pytest -v --uut-serial PB-0001
@@ -89,11 +89,13 @@ Measurements:
   input_current: 0.1 A [done]
 ```
 
-The results call each test a **step**. The voltage **passed**. The current says **done**, which means it was recorded and nobody judged it.
+The results call each test a [**step**](../fundamentals/runs-steps-vectors-measurements.md). The voltage **passed**. The current says **done**, which means it was recorded and nobody judged it.
 
-So one step passed, one is done, and the run says passed. That is worth a second look: had the current been 9 A, this run would still say passed. `measure` only writes a value down. A run can only fail on what you asked it to judge, so use `verify` as soon as you know a limit.
+So one step passed, one is done, and the run says passed. That is worth a second look: had the current been 9 A, this run would still say passed. `measure` only writes a value down. A run can [only fail on what you asked it to judge](../fundamentals/how-far-to-trust-a-result.md#a-pass-covers-only-what-was-tested), so use `verify` as soon as you know a limit.
 
 ## Next
+
+To see what happened between the command and the result, read [From test to result](../fundamentals/from-test-to-result.md). The [Glossary](../fundamentals/glossary.md) has every word used here.
 
 A test that always passes hasn't proved much. Next we'll [watch it fail](2-watch-it-fail.md).
 
