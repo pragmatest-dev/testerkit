@@ -28,6 +28,7 @@ from testerkit.data._sql_helpers import sql_escape as _sql_escape
 from testerkit.data.backends._row_helpers import _decode_io_maps
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.models import RunSummary
+from testerkit.data.run_ids import in_run
 
 logger = logging.getLogger(__name__)
 
@@ -110,7 +111,7 @@ class RunStore:
         ]
 
     def find_run_file(self, run_id: str) -> Path | None:
-        """Find the measurements parquet for a run_id (prefix match).
+        """Find the measurements parquet for a run id, or a start of it that only one run has.
 
         Returns ``None`` when the runs row has no measurements
         parquet (measurement-less run — only setup / action /
@@ -118,7 +119,7 @@ class RunStore:
         """
         rows = self._flight_query(f"""
             SELECT file_path FROM runs
-            WHERE run_id LIKE '{_sql_escape(run_id)}%'
+            WHERE {in_run(run_id, self._flight_query)}
             LIMIT 1
         """)
 
@@ -128,7 +129,7 @@ class RunStore:
         return p if p.exists() else None
 
     def get_run(self, run_id: str) -> RunSummary | None:
-        """Get a run summary by ID (prefix match), runs-table-first.
+        """Get a run summary by id, or a start of it that only one run has, runs-table-first.
 
         The runs TABLE (or, for a not-yet-materialized run, the
         in-flight overlay row — see ``runs`` view) carries every
@@ -138,7 +139,7 @@ class RunStore:
         """
         rows = self._flight_query(f"""
             SELECT * FROM runs
-            WHERE run_id LIKE '{_sql_escape(run_id)}%'
+            WHERE {in_run(run_id, self._flight_query)}
             LIMIT 1
         """)
         if not rows:
@@ -189,7 +190,7 @@ class RunStore:
         FK, matching historical behavior exactly). ``None`` when a run has no
         materialized rows for that (role, coordinate) — decodes to ``{}``.
         """
-        in_run = f"run_id LIKE '{_sql_escape(run_id)}%'"
+        this_run = in_run(run_id, self._flight_query)
         io_join = """
             LEFT JOIN ({io_select}) AS {alias} ON {alias}.run_id = m.run_id
                 AND {alias}.step_index = m.step_index
@@ -205,7 +206,7 @@ class RunStore:
         )
 
         def io_select(table: str, map_col: str) -> str:
-            return io_map_select(table, keys, map_col, in_run)
+            return io_map_select(table, keys, map_col, this_run)
 
         try:
             rows = self._flight_query(f"""
@@ -213,7 +214,7 @@ class RunStore:
                 FROM measurements m
                 {io_join.format(alias="inputs_agg", io_select=io_select("inputs", "inputs_map"))}
                 {io_join.format(alias="outputs_agg", io_select=io_select("outputs", "outputs_map"))}
-                WHERE m.{in_run}
+                WHERE m.{this_run}
                 ORDER BY m.step_index, m.measurement_name
             """)
         except Exception as exc:
@@ -238,7 +239,7 @@ class RunStore:
                    duration_s, measurement_count, step_retry, markers,
                    step_type, step_section, step_target
             FROM steps
-            WHERE run_id LIKE '{_sql_escape(run_id)}%'
+            WHERE {in_run(run_id, self._flight_query)}
             ORDER BY step_index, step_retry, vector_index
         """)
 

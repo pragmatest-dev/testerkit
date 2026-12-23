@@ -13,6 +13,7 @@ from nicegui import run, ui
 
 from testerkit.api.runner import get_runner
 from testerkit.data.event_store import EventStore
+from testerkit.data.run_ids import AmbiguousRunIdError
 from testerkit.ui.components.channel_values import create_channel_values_panel
 from testerkit.ui.components.event_timeline import create_event_timeline
 from testerkit.ui.components.file_streams import create_file_streams_panel
@@ -109,7 +110,13 @@ def site_rows(sites: list[LaunchSite], launch_id: str) -> list[dict[str, Any]]:
 async def live_page(launch_id: str, site: str = ""):
     """Live progress of a launch: its sites, then the streaming activity of all of them."""
     create_layout("Live Run")
-    launch_id = await run.io_bound(resolve_launch_id, launch_id)
+    try:
+        launch_id = await run.io_bound(resolve_launch_id, launch_id)
+    except AmbiguousRunIdError as exc:
+        with page_layout(), ui.card().classes("w-full p-6 text-center"):
+            ui.label(str(exc)).classes("text-xl text-slate-600")
+            ui.link("← Back to Results", "/results").classes("text-blue-600 hover:underline")
+        return
 
     runner = get_runner()
     state: dict[str, Any] = {

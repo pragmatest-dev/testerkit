@@ -76,7 +76,7 @@ def recent_runs(limit: int = 10):
 
     duckdb.sql(f"""
         SELECT
-            LEFT(run_id::VARCHAR, 8) as run_id,
+            LEFT(run_id::VARCHAR, 13) as run_id,
             uut_serial,
             MIN(run_started_at) as started,
             COUNT(*) as measurements,

@@ -164,10 +164,10 @@ uv run testerkit runs --limit 5
 ```
 
 ```text
-Run ID     Started                    UUT Serial      Project              Station              Outcome
-----------------------------------------------------------------------------------------------------------
-437bdc0e   2026-07-01T18:00:00-0600   SN-B            parallel-sites-example bench_dual           passed
-7fa161df   2026-07-01T18:00:00-0600   SN-A            parallel-sites-example bench_dual           passed
+Run ID         Started                    UUT Serial      Project              Station              Outcome
+--------------------------------------------------------------------------------------------------------------
+437bdc0e-4f39  2026-07-01T18:00:00-0600   SN-B            parallel-sites-example bench_dual           passed
+7fa161df-4c08  2026-07-01T18:00:00-0600   SN-A            parallel-sites-example bench_dual           passed
 ```
 
 Site 0 (`left`) ran as `SN-A`, site 1 (`right`) ran as `SN-B`. Each run's parquet carries the `site_index` / `site_name` it was recorded with at run start — `SN-A` recorded `site_index=0, site_name="left"`, `SN-B` recorded `site_index=1, site_name="right"`. This matters: rename a site in the fixture YAML next month and this run's rows still read the name that was active when it ran. See [Multi-UUT testing → Parquet Data](../how-to/execution/multi-uut-testing.md#parquet-data) for the DuckDB query shape over those columns.

@@ -396,8 +396,9 @@ def test_a_launch_rolls_up_running_while_any_site_runs(monkeypatch: pytest.Monke
     assert status.sequence_id == "rail"
     # A launcher whose process is still alive holds the launch running (a site may not have
     # started its run yet).
-    alive = RunStatus(run_id="launch", status="running")
-    held = module.status_of_run("launch", launched=alive)
+    launch_id = str(uuid.uuid4())
+    alive = RunStatus(run_id=launch_id, status="running")
+    held = module.status_of_run(launch_id, launched=alive)
     assert held is not None and (held.status, held.outcome) == ("running", None)
     assert held.sequence_id == "rail"
 

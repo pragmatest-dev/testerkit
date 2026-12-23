@@ -14,6 +14,7 @@ from testerkit.data._flight_errors import FlightQueryError
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.event_store import EventStore
 from testerkit.data.models import RunSummary
+from testerkit.data.run_ids import AmbiguousRunIdError, short_run_id
 from testerkit.ui.components.artifact_viewer import list_artifacts, render_artifact_buttons
 from testerkit.ui.shared.components import (
     attach_status_chip,
@@ -66,7 +67,7 @@ async def result_detail_page(run_id: str, tab: str = "", show: str = ""):
       cells are patched.  The ``no-data`` Quasar slot handles the
       empty-state message without a separate visibility toggle.
     """
-    create_layout(f"Run {run_id[:8]}")
+    create_layout(f"Run {short_run_id(run_id)}")
 
     with page_layout(gap="gap-3"):
         loading = ui.column().classes("w-full gap-3")
@@ -75,13 +76,19 @@ async def result_detail_page(run_id: str, tab: str = "", show: str = ""):
             ui.card().classes("w-full h-48 animate-pulse bg-slate-200 rounded")
 
         drawn_at = datetime.now(UTC)  # before the snapshot read, for the live subscribe below
-        run_obj, steps, measurements, is_multi_site = await run.io_bound(get_run_detail, run_id)
+        try:
+            run_obj, steps, measurements, is_multi_site = await run.io_bound(get_run_detail, run_id)
+        except AmbiguousRunIdError as exc:
+            loading.delete()
+            _render_not_found(str(exc))
+            return
 
         loading.delete()
 
         if not run_obj:
-            _render_not_found()
+            _render_not_found("Run not found.")
             return
+        run_id = str(run_obj.test_run_id)
 
         is_live = run_obj.ended_at is None
 
@@ -829,7 +836,7 @@ def _render_timeline_tab(
             render_execution_gantt(steps, current_site_index=current_site_index)
 
 
-def _render_not_found() -> None:
+def _render_not_found(message: str) -> None:
     with ui.card().classes("w-full p-6 text-center"):
-        ui.label("Run not found.").classes("text-xl text-slate-600")
+        ui.label(message).classes("text-xl text-slate-600")
         ui.link("← Back to Results", "/results").classes("text-blue-600 hover:underline")

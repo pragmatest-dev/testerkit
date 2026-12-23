@@ -3,6 +3,7 @@
 from nicegui import ui
 
 from testerkit.api.runner import get_runner
+from testerkit.data.run_ids import short_run_id
 from testerkit.ui.shared.dialogs import PromptsUnavailableError, get_open_dialogs, prompts_ready
 
 
@@ -101,7 +102,7 @@ def create_sidebar():
                 with active_tests_container:
                     ui.label("ACTIVE TESTS").classes("text-xs text-slate-500 px-3 pt-2")
                     for run in active_runs:
-                        run_id_short = run["run_id"][:8] if run["run_id"] else "unknown"
+                        run_id_short = short_run_id(run["run_id"]) or "unknown"
                         with ui.link(target=f"/live/{run['run_id']}").classes("no-underline"):
                             row_classes = (
                                 "w-full px-3 py-2 rounded hover:bg-slate-800 "
