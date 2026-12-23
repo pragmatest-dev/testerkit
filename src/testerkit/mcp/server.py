@@ -366,6 +366,7 @@ def create_mcp_server() -> FastMCP:
         test_phase: str | None = None,
         sequence: str | None = None,
         template: str | None = None,
+        include_incomplete: bool = False,
     ) -> list[dict[str, Any]] | dict[str, Any] | ToolResult:
         """Unified TesterKit operations: init, list, get, save, read, new, validate.
 
@@ -418,6 +419,8 @@ def create_mcp_server() -> FastMCP:
             test_phase: For list of profile: only profiles of this test phase
             sequence: For list of profile: only profiles of this sequence
             template: For new - the shipped generic definition to copy (e.g. generic_dmm)
+            include_incomplete: For get of run - also the steps that are running, waiting or
+                never ran
 
         Returns:
             Action-specific results.
@@ -435,6 +438,7 @@ def create_mcp_server() -> FastMCP:
                 test_phase,
                 sequence,
                 template,
+                include_incomplete,
             )
         )
 
@@ -1291,6 +1295,7 @@ def create_mcp_server() -> FastMCP:
         run_id: str,
         action: str = "list",
         project: str | None = None,
+        include_incomplete: bool = False,
     ) -> dict[str, Any] | ToolResult:
         """Query the steps table for one run.
 
@@ -1299,10 +1304,14 @@ def create_mcp_server() -> FastMCP:
             action: ``list`` for flat ordered rows; ``tree`` for the
                 ``step_path``-derived hierarchy.
             project: Project root path.
+            include_incomplete: Also return the steps that are running, waiting or never ran.
+                One with no ``started_at`` and no outcome is waiting, or never ran once the
+                run has ended. One that has started and not ended is running, until the run
+                has ended.
         """
         if action not in ("list", "tree"):
             return _marked(problem(400, f"Unknown action '{action}'. Valid: ['list', 'tree']"))
-        return _marked(steps_tool(run_id=run_id, action=action, project=project))  # type: ignore[arg-type]
+        return _marked(steps_tool(run_id, action, project, include_incomplete))  # type: ignore[arg-type]
 
     # -------------------------------------------------------------------------
     # Tool: testerkit_diagnose

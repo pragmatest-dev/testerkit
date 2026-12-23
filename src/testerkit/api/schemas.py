@@ -21,9 +21,12 @@ from __future__ import annotations
 from collections import defaultdict
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, PrivateAttr
+
+if TYPE_CHECKING:
+    from testerkit.analysis.steps_query import StepNode, StepRow
 
 
 def _opt_str(v: Any) -> str | None:
@@ -100,6 +103,7 @@ class StepView(BaseModel):
     started_at: datetime | None = None
     ended_at: datetime | None = None
     outcome: str | None = None
+    message: str | None = None
     instruments: list[InstrumentView] = []
     measurements: list[MeasurementView] = []
 
@@ -227,6 +231,8 @@ def build_run_view(
     steps: list[Any],
     measurement_rows: list[dict[str, Any]],
     step_records: list[dict[str, Any]] | None = None,
+    *,
+    include_incomplete: bool = False,
 ) -> RunView:
     """Compose a RunView from typed inputs.
 
@@ -243,6 +249,9 @@ def build_run_view(
             ``ParquetBackend.get_measurements``). May be empty for
             setup-only / all-skipped runs.
         step_records: The run file's step rows with the instruments each step used.
+        include_incomplete: Also return the steps that are running, waiting or never ran.
+            Without it ``steps`` may still hold them: their readings are left out with them
+            instead of showing on another step.
 
     Each step's ``MeasurementView``s come from ``measurement_rows``
     filtered by ``step_index``, and its instruments from its own step row.
@@ -291,6 +300,8 @@ def build_run_view(
 
     step_views: list[StepView] = []
     for record, step in enumerate(ordered):
+        if not (include_incomplete or step.is_final):
+            continue
         step_idx = int(step.step_index or 0)
         step_rows = rows_by_record.get(record, [])
         key = (step_idx, step.step_path, step.step_retry or 0, step.vector_outer_index)
@@ -303,6 +314,7 @@ def build_run_view(
                 started_at=step.started_at,
                 ended_at=step.ended_at,
                 outcome=step.outcome,
+                message=step.message,
                 instruments=_instruments_from_step_rows([used.get(key, {})]),
                 measurements=_measurements_for_step(step_rows),
             )
@@ -326,6 +338,7 @@ def build_run_view(
 def load_run_view(
     run_id: str,
     *,
+    include_incomplete: bool = False,
     data_dir: Path | str | None = None,
 ) -> RunView | None:
     """Compose a RunView for ``run_id`` from typed queries + measurements.
@@ -334,6 +347,8 @@ def load_run_view(
     - ``GET /api/runs/{run_id}`` (HTTP)
     - ``testerkit`` MCP tool's ``get`` action
     - report generation in ``testerkit.reports``
+
+    ``include_incomplete`` also returns the steps that are running, waiting or never ran.
 
     Returns ``None`` if the run isn't in the runs table. Callers
     decide whether that means 404 or a fallback view.
@@ -351,11 +366,40 @@ def load_run_view(
         if run is None:
             return None
         run_id = run.run_id or run_id
-        steps = steps_q.list_for_run(run_id)
+        # Every step, so that each reading finds its own; the view leaves the unfinished out.
+        steps = steps_q.list_for_run(run_id, include_incomplete=True)
     finally:
         runs_q.close()
         steps_q.close()
 
     backend = ParquetBackend(data_dir=data_dir)
     measurement_rows = backend.get_measurements(run_id)
-    return build_run_view(run, steps, measurement_rows, backend.get_step_instruments(run_id))
+    return build_run_view(
+        run,
+        steps,
+        measurement_rows,
+        backend.get_step_instruments(run_id),
+        include_incomplete=include_incomplete,
+    )
+
+
+def load_run_steps(
+    run_id: str,
+    *,
+    tree: bool = False,
+    include_incomplete: bool = False,
+    data_dir: Path | str | None = None,
+) -> list[StepRow] | list[StepNode] | None:
+    """The steps of a run, for ``GET /api/runs/{run_id}/steps[/tree]`` and the
+    ``testerkit_steps`` MCP tool: an empty list when the run has none yet, ``None`` when there
+    is no such run."""
+    from testerkit.analysis.runs_query import RunsQuery
+    from testerkit.analysis.steps_query import StepsQuery
+
+    with StepsQuery(_data_dir=data_dir) as steps:
+        read = steps.tree_for_run if tree else steps.list_for_run
+        rows = read(run_id, include_incomplete=include_incomplete)
+    if rows:
+        return rows
+    with RunsQuery(_data_dir=data_dir) as runs:
+        return rows if runs.get(run_id) is not None else None
