@@ -24,7 +24,8 @@ import warnings
 from collections.abc import Callable
 from typing import Any
 
-from testerkit.instruments.mocks import stand_in_values
+from testerkit.instruments.lifecycle import load_driver_class
+from testerkit.instruments.mocks import stand_in_driver_path, stand_in_values
 from testerkit.models.test_config import MockEntry
 
 
@@ -62,10 +63,34 @@ def install_mocks(
         # A stand-in keeps its station value in a table the patch's undo only deletes from.
         held = stand_in_values(fixture_value)
         had = held is not None and attr in held
+        if held is not None and not had:
+            _require_driver_attribute(target, fixture_value, attr)
         before = held[attr] if held is not None and had else None
         patcher = _patch.object(fixture_value, attr, **entry.patch_kwargs())
         patcher.start()
         register_cleanup(_undo(patcher, held, attr, had, before))
+
+
+def _require_driver_attribute(target: str, stand_in: object, attr: str) -> None:
+    """Refuse a mock of something the replaced driver does not have, as real hardware does.
+
+    A stand-in answers to any name, so a misspelled one would fake nothing. Nothing can be
+    checked without an importable driver class, or for a class that makes up attributes.
+    """
+    driver_path = stand_in_driver_path(stand_in)
+    try:
+        driver = load_driver_class(driver_path)
+    except Exception:  # a vendor library may fail to import in any way on a bench without it
+        return
+    if not isinstance(driver, type) or hasattr(driver, attr):
+        return
+    if any("__getattr__" in vars(c) for c in driver.__mro__[:-1]):
+        return
+    raise AttributeError(
+        f"mocks target {target!r}: driver {driver_path} has no attribute {attr!r}. "
+        "Fix the spelling, or, for an attribute the driver only sets on an instance, "
+        "give it a value in the role's mock_config."
+    )
 
 
 def _undo(

@@ -248,6 +248,7 @@ def load_and_connect(
 
     if mock or record.mocked:
         inst: Any = Mock(object, **(mock_config or {}))
+        inst._driver_path = record.driver  # what a step's `mocks:` target is checked against
         if record.info:
             inst.manufacturer = record.info.manufacturer
             inst.model = record.info.model

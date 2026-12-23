@@ -4,9 +4,13 @@ from __future__ import annotations
 
 from typing import Any, cast
 
+import pytest
+
 from testerkit.execution.mocks import install_mocks
+from testerkit.instruments.lifecycle import load_and_connect
 from testerkit.instruments.mocks import Mock
 from testerkit.instruments.proxy import InstrumentProxy
+from testerkit.models.instrument import InstrumentRecord
 from testerkit.models.test_config import MockEntry
 
 
@@ -100,3 +104,44 @@ def test_a_real_driver_behind_the_proxy_is_not_asked_for_anything_extra() -> Non
     dmm = InstrumentProxy(driver, "dmm", cast(Any, _Observer()))
     _step(dmm, 7)
     assert "mock_values" not in driver.asked
+
+
+def _mocked_dmm(driver: type, **mock_config: Any) -> Any:
+    record = InstrumentRecord(
+        role="dmm",
+        resource_name="",
+        driver=f"{driver.__module__}.{driver.__qualname__}",
+    )
+    return load_and_connect(record, mock=True, mock_config=mock_config)
+
+
+@pytest.mark.parametrize("target", ["dmm.raed", "dmm.inst.read"])
+def test_stand_in_refuses_a_mock_of_what_the_driver_lacks(target: str) -> None:
+    entry = MockEntry.model_validate({"target": target, "return_value": 1})
+    with pytest.raises(AttributeError, match="has no attribute"):
+        install_mocks(
+            {target: entry},
+            resolve_fixture=lambda name: _mocked_dmm(_Dmm),
+            register_cleanup=lambda cleanup: None,
+        )
+
+
+@pytest.mark.parametrize(
+    ("driver", "attr", "mock_config"),
+    [(_Dmm, "read", {}), (_Asked, "anything", {}), (_Dmm, "query", {"query": "x"})],
+    ids=["in-the-driver", "driver-makes-up-names", "in-mock_config"],
+)
+def test_stand_in_takes_a_mock_the_driver_can_answer(
+    driver: type, attr: str, mock_config: dict[str, Any]
+) -> None:
+    dmm = _mocked_dmm(driver, **mock_config)
+    entry = MockEntry.model_validate({"target": f"dmm.{attr}", "return_value": 7})
+    cleanups: list[Any] = []
+    install_mocks(
+        {f"dmm.{attr}": entry},
+        resolve_fixture=lambda name: dmm,
+        register_cleanup=cleanups.append,
+    )
+    assert getattr(dmm, attr)() == 7
+    for cleanup in cleanups:
+        cleanup()
