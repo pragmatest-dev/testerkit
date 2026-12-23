@@ -30,6 +30,8 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- **Breaking:** FastAPI 0.130 or newer is required. The API routes no longer use `ORJSONResponse`,
+  which newer FastAPI deprecates; a NaN value is still served as `null`.
 - `testerkit show` prints each measurement's limit and the input values it was taken at
   (`dropout_voltage: 0.203 V [failed]  limit <= 0.198  at load_current=0.15`), and rounds
   floating-point tails.

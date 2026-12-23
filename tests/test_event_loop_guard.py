@@ -11,6 +11,7 @@ import os
 import subprocess
 import sys
 import textwrap
+from importlib.metadata import version
 from pathlib import Path
 
 import pytest
@@ -65,6 +66,10 @@ def _run(project: Path, *extra: str) -> subprocess.CompletedProcess[str]:
 @pytest.mark.skipif(
     sys.version_info >= (3, 14),
     reason="3.14's asyncio.get_event_loop() creates no loop, so pytest-asyncio parks none to drop",
+)
+@pytest.mark.skipif(
+    tuple(int(part) for part in version("pytest-asyncio").split(".")[:2]) >= (1, 4),
+    reason="pytest-asyncio 1.4 no longer calls asyncio.get_event_loop(), so parks no loop to drop",
 )
 def test_a_dropped_parked_loop_raises_without_the_guard(tmp_path: Path) -> None:
     (tmp_path / "pytest.ini").write_text(_INI)

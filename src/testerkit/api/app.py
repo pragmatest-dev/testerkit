@@ -16,7 +16,6 @@ from fastapi.openapi.utils import get_openapi
 from fastapi.responses import (
     HTMLResponse,
     JSONResponse,
-    ORJSONResponse,
     Response,
     StreamingResponse,
 )
@@ -477,7 +476,7 @@ def create_api_router() -> APIRouter:
     # Runs
     # -------------------------------------------------------------------------
 
-    @router.get("/runs", response_model=RunsListResponse, response_class=ORJSONResponse)
+    @router.get("/runs", response_model=RunsListResponse)
     def list_runs(limit: int = 50):
         """List recent test runs."""
         from testerkit.analysis.runs_query import RunsQuery
@@ -489,7 +488,7 @@ def create_api_router() -> APIRouter:
             q.close()
         return {"runs": [r.model_dump(exclude={"file_path"}) for r in rows]}
 
-    @router.get("/runs/refused", response_model=RefusedRunsReport, response_class=ORJSONResponse)
+    @router.get("/runs/refused", response_model=RefusedRunsReport)
     def list_refused_runs():
         """List the runs the index could not show, with the reason each was refused."""
         return refused_runs_report(data_dir=data_dir)
@@ -497,7 +496,6 @@ def create_api_router() -> APIRouter:
     @router.post(
         "/runs/refused/try-adding-again",
         response_model=TryAddingAgainResult,
-        response_class=ORJSONResponse,
     )
     def try_adding_refused_runs_again_route():
         """Re-read every refused run file once and report what happened to each run.
@@ -506,7 +504,7 @@ def create_api_router() -> APIRouter:
         """
         return try_adding_refused_runs_again(data_dir=data_dir)
 
-    @router.get("/runs/{run_id}", response_model=RunView, response_class=ORJSONResponse)
+    @router.get("/runs/{run_id}", response_model=RunView)
     def get_run(run_id: str):
         """Get a specific test run with steps, instruments, and measurements."""
         view = load_run_view(run_id, data_dir=data_dir)
@@ -514,7 +512,7 @@ def create_api_router() -> APIRouter:
             raise HTTPException(status_code=404, detail=f"Run '{run_id}' not found")
         return view
 
-    @router.get("/runs/{run_id}/diagnosis", response_model=Diagnosis, response_class=ORJSONResponse)
+    @router.get("/runs/{run_id}/diagnosis", response_model=Diagnosis)
     def get_diagnosis(run_id: str, measurement_name: str | None = None):
         """Why a reading failed: its history, the causes still possible and the next check.
 
@@ -530,7 +528,6 @@ def create_api_router() -> APIRouter:
     @router.get(
         "/runs/{run_id}/measurements",
         response_model=MeasurementsListResponse,
-        response_class=ORJSONResponse,
     )
     def get_measurements(run_id: str):
         """Get measurements for a test run."""
@@ -542,7 +539,6 @@ def create_api_router() -> APIRouter:
     @router.get(
         "/runs/{run_id}/steps",
         response_model=StepsListResponse,
-        response_class=ORJSONResponse,
     )
     def get_steps(run_id: str):
         """List steps for a run, ordered by step_index."""
@@ -558,7 +554,6 @@ def create_api_router() -> APIRouter:
     @router.get(
         "/runs/{run_id}/steps/tree",
         response_model=StepsTreeResponse,
-        response_class=ORJSONResponse,
     )
     def get_steps_tree(run_id: str):
         """Hierarchical step tree built from ``step_path``."""
@@ -625,7 +620,6 @@ def create_api_router() -> APIRouter:
     @router.get(
         "/files/catalog",
         response_model=GenericObjectResponse,
-        response_class=ORJSONResponse,
     )
     def list_files(
         uri: str | None = None,
@@ -756,7 +750,7 @@ def create_api_router() -> APIRouter:
     # Events & Sessions
     # -------------------------------------------------------------------------
 
-    @router.get("/events", response_model=GenericObjectResponse, response_class=ORJSONResponse)
+    @router.get("/events", response_model=GenericObjectResponse)
     def list_events(
         session_id: str | None = None,
         type: str | None = None,
@@ -776,7 +770,7 @@ def create_api_router() -> APIRouter:
             data_dir=data_dir,
         )
 
-    @router.get("/sessions", response_model=GenericObjectResponse, response_class=ORJSONResponse)
+    @router.get("/sessions", response_model=GenericObjectResponse)
     def list_sessions():
         """List known sessions."""
         from testerkit.mcp.tools import sessions_query
@@ -786,7 +780,6 @@ def create_api_router() -> APIRouter:
     @router.get(
         "/sessions/{session_id}",
         response_model=GenericObjectResponse,
-        response_class=ORJSONResponse,
     )
     def get_session(session_id: str):
         """Get events for a specific session."""
@@ -801,7 +794,7 @@ def create_api_router() -> APIRouter:
     # Channels
     # -------------------------------------------------------------------------
 
-    @router.get("/channels", response_model=GenericObjectResponse, response_class=ORJSONResponse)
+    @router.get("/channels", response_model=GenericObjectResponse)
     def list_channels():
         """List known channels from the channel registry."""
         from testerkit.mcp.tools import channels_list_query
@@ -811,7 +804,6 @@ def create_api_router() -> APIRouter:
     @router.get(
         "/channels/_recent",
         response_model=GenericObjectResponse,
-        response_class=ORJSONResponse,
     )
     def list_channels_recent(last_n: int = 50):
         """Channel registry + recent samples per channel.
@@ -827,7 +819,6 @@ def create_api_router() -> APIRouter:
     @router.get(
         "/channels/{channel_id}",
         response_model=GenericObjectResponse,
-        response_class=ORJSONResponse,
     )
     def get_channel_data(
         channel_id: str,
@@ -1064,7 +1055,6 @@ def create_api_router() -> APIRouter:
     @router.get(
         "/metrics/summary",
         response_model=MetricsResponse,
-        response_class=ORJSONResponse,
     )
     def metrics_summary(
         uut_part_number: str | None = None,
@@ -1095,7 +1085,6 @@ def create_api_router() -> APIRouter:
     @router.get(
         "/metrics/pareto",
         response_model=MetricsResponse,
-        response_class=ORJSONResponse,
     )
     def metrics_pareto(
         uut_part_number: str | None = None,
@@ -1126,7 +1115,6 @@ def create_api_router() -> APIRouter:
     @router.get(
         "/metrics/ppk",
         response_model=MetricsResponse,
-        response_class=ORJSONResponse,
     )
     def metrics_ppk(
         uut_part_number: str | None = None,
@@ -1157,7 +1145,6 @@ def create_api_router() -> APIRouter:
     @router.get(
         "/metrics/trend",
         response_model=MetricsResponse,
-        response_class=ORJSONResponse,
     )
     def metrics_trend(
         uut_part_number: str | None = None,
@@ -1188,7 +1175,6 @@ def create_api_router() -> APIRouter:
     @router.get(
         "/metrics/retest",
         response_model=MetricsResponse,
-        response_class=ORJSONResponse,
     )
     def metrics_retest(
         uut_part_number: str | None = None,
@@ -1219,7 +1205,6 @@ def create_api_router() -> APIRouter:
     @router.post(
         "/metrics/input-set-cells",
         response_model=InputSetCellsResponse,
-        response_class=ORJSONResponse,
     )
     def metrics_input_set_cells(request: InputSetCellsRequest):
         """Cells of one measurement identity over a window of station days (final attempts only
@@ -1239,7 +1224,6 @@ def create_api_router() -> APIRouter:
     @router.post(
         "/metrics/input-set-cells/batch",
         response_model=InputSetCellsBatchResponse,
-        response_class=ORJSONResponse,
     )
     def metrics_input_set_cells_batch(batch: InputSetCellsBatchRequest):
         """Several ``/metrics/input-set-cells`` requests in one call: ``{"requests": [...]}``,
@@ -1266,7 +1250,6 @@ def create_api_router() -> APIRouter:
     @router.post(
         "/metrics/input-set-days",
         response_model=InputSetDaysResponse,
-        response_class=ORJSONResponse,
     )
     def metrics_input_set_days(request: InputSetCellsRequest):
         """The cells of ``/metrics/input-set-cells`` one station day at a time (same request and
@@ -1289,7 +1272,6 @@ def create_api_router() -> APIRouter:
     @router.post(
         "/metrics/input-sets",
         response_model=InputSetsResponse,
-        response_class=ORJSONResponse,
     )
     def metrics_input_sets(identity: MeasurementIdentity):
         """The input sets seen on one measurement identity: each one's ``input_set_code`` (as a
@@ -1300,7 +1282,6 @@ def create_api_router() -> APIRouter:
     @router.get(
         "/metrics/measurement-identities",
         response_model=MeasurementIdentitiesResponse,
-        response_class=ORJSONResponse,
     )
     def metrics_measurement_identities(
         uut_part_number: str | None = None, station_hostname: str | None = None
@@ -1314,7 +1295,6 @@ def create_api_router() -> APIRouter:
     @router.get(
         "/metrics/station-day-label",
         response_model=StationDayLabelResponse,
-        response_class=ORJSONResponse,
     )
     def metrics_station_day_label(
         uut_part_number: Annotated[list[str] | None, Query()] = None,
@@ -1343,7 +1323,6 @@ def create_api_router() -> APIRouter:
         "/metrics/input-set-values",
         response_model=InputSetValuesResponse,
         response_model_exclude={"data": {"__all__": {"file_path"}}},
-        response_class=ORJSONResponse,
     )
     def metrics_input_set_values(request: InputSetValuesRequest):
         """Raw measurement rows of one cell: its ``input_set_code``, ``outcome`` and limit set
@@ -1366,7 +1345,6 @@ def create_api_router() -> APIRouter:
     @router.get(
         "/metrics/time-loss",
         response_model=MetricsResponse,
-        response_class=ORJSONResponse,
     )
     def metrics_time_loss(
         uut_part_number: str | None = None,
