@@ -51,13 +51,13 @@ explicit and auditable with the
 marker, so every attempt is recorded rather than hidden:
 
 ```python
-@pytest.mark.testerkit_retry(max_retries=2, delay=0.5, on=["AssertionError"])
+@pytest.mark.testerkit_retry(max_retries=2, delay=0.5)
 def test_output_voltage(context, verify):
     ...
 ```
 
-TesterKit reruns the test up to `max_retries` times on the listed
-exceptions and records every attempt with an incremented
+TesterKit reruns the test up to `max_retries` times when it fails or
+raises an error, and records every attempt with an incremented
 `step_retry`. The query in the next step shows them as separate
 rows rather than hiding them.
 

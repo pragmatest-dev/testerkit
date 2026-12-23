@@ -409,7 +409,7 @@ steps:
 
 ### `on_fail:` stops the run at the first failure that matters
 
-`on_fail: continue` is the default. `on_fail: stop` ends the sequence when the step fails or errors. Set it on a step, or at the top of the file for every step; a step's own value wins.
+`on_fail: continue` is the default. `on_fail: stop` ends the sequence when the step fails. An error is separate: `on_error` decides it, and its default is `stop`. Set `on_fail` on a step, or at the top of the file for every step; a step's own value wins.
 
 ```yaml
 # sequences/buck.yaml
