@@ -98,7 +98,7 @@ class TestGetSteps:
         names = [s["step_name"] for s in steps]
         assert names == ["power", "voltage", "current"]
         # Pydantic-shaped fields, not raw dict from DuckDB
-        assert all("file_path" in s and "step_index" in s for s in steps)
+        assert all("step_index" in s and "file_path" not in s for s in steps)
 
     def test_unknown_run_404(self, client_with_nested_run):
         client, _ = client_with_nested_run

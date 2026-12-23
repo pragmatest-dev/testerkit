@@ -12,6 +12,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Added
 
+- `/api/docs` and the OpenAPI document describe the answer of the files catalog, events, sessions, channels, discovery, schema, save, read, new, validate, open and enum routes. The answers themselves are unchanged.
 - A run's status (`GET /api/runs/{run_id}/status`, `GET /api/active`, MCP `testerkit_run_status`) carries `sequence_id`, the sequence the run follows. A caller that named no sequence can now see that a profile or `default_sequence` chose one.
 - Failure history: MCP `testerkit_diagnose` and `GET /api/runs/{run_id}/diagnosis` give the evidence for why a reading failed. For each failed reading of a run (or one measurement at every condition) they return a table of every reading like it with what was recorded about each run, each variable's averages with how often chance looks as strong, the variables that always changed together, and what was never recorded, with one table of every check of every run. They name no cause: an agent or a person finds it in the evidence and confirms it with a test. It reads stored runs only and calls no model. The `testerkit-debug` skill starts a limit failure here.
 - On CPython 3.13 the run header warns once that an interruption (Ctrl-C, a step timeout) can skip a `finally` / `with` in the same function as a `while` loop ([CPython #130279](https://github.com/python/cpython/issues/130279)). Put safe states in fixture teardown or `cleanup:` steps; Python 3.12 or 3.14 avoid it.
@@ -32,6 +33,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 ### Changed
 
 - **Breaking (HTTP and MCP):** a reading has one set of names everywhere, the stored ones. `GET /api/runs/{run_id}`, its `/diagnosis`, and the MCP tools that answer the same return `measurement_value`, `measurement_unit` and `measurement_outcome` instead of `value`, `unit` and `outcome`, as `/measurements` and `/metrics/input-set-*` already did. `GET /api/events` filters by `event_type`, as MCP does, instead of `type`. Report files keep their names.
+- **Breaking (HTTP and MCP):** `GET /api/runs/{run_id}/steps`, `/steps/tree`, `/measurements` and MCP `testerkit_steps` no longer return `file_path`, the location of the run file on disk.
 - `testerkit show` prints each measurement's limit and the input values it was taken at
   (`dropout_voltage: 0.203 V [failed]  limit <= 0.198  at load_current=0.15`), and rounds
   floating-point tails.
