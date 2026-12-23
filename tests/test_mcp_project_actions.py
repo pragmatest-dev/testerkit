@@ -219,7 +219,10 @@ def test_validate_never_changes_the_working_directory(
     assert report["passed"] == 1
 
 
-def test_the_http_new_and_validate_routes_match_the_actions(project: str) -> None:
+def test_the_http_new_and_validate_routes_match_the_actions(
+    project: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(project)
     app = FastAPI()
     app.include_router(create_api_router())
     client = TestClient(app)

@@ -34,7 +34,7 @@ from collections import defaultdict
 from collections.abc import Callable, Generator, Iterator
 from contextlib import contextmanager
 from datetime import datetime
-from pathlib import Path, PurePosixPath, PureWindowsPath
+from pathlib import Path, PurePosixPath
 from typing import Any, BinaryIO
 from uuid import UUID
 
@@ -43,6 +43,7 @@ import pyarrow.ipc as ipc
 import pyarrow.parquet as pq
 
 from testerkit.data._atomic import atomic_write_table
+from testerkit.data._catalog_keys import is_plain_file_name
 from testerkit.data.backends._event_accumulator import EventAccumulator
 from testerkit.data.backends._row_helpers import (
     HAS_NUMPY,
@@ -756,9 +757,8 @@ def _resolve_ref_to_path(parquet_path: Path | None, ref: str) -> Path | None:
         if parquet_path is None:
             return None
         filename = raw[len(REF_PATH_PREFIX) :]
-        # Always a plain file name in the run's own folder. The reference can come from an
-        # HTTP caller; a path in it (Windows' rules cover both slashes) would lead elsewhere.
-        if filename in ("", "..") or PureWindowsPath(filename).name != filename:
+        # The reference can come from an HTTP caller; a path in it would lead elsewhere.
+        if not is_plain_file_name(filename):
             return None
         return parquet_path.parent / (parquet_path.stem + "_ref") / filename
 
