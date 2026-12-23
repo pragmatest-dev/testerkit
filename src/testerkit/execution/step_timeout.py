@@ -72,7 +72,9 @@ class _Clock:
         self._use_signal = hasattr(signal, "setitimer") and self._main
         self._timer: threading.Timer | None = None
         # Only the timer thread and the stopping thread use it; the signal handler never does.
-        self._lock = threading.Lock()
+        # Reentrant: a firing (or a Ctrl-C) can land just after the stopping thread took it and
+        # before its ``with`` began, which leaves it taken; stopping again must not wait for it.
+        self._lock = threading.RLock()
         self._saved: tuple[object, tuple[float, float], float] | None = None
         # The Stop handlers (SIGINT, SIGTERM) in place before the clock wrapped them.
         self._stop_handlers: dict[int, tuple[Any, Any]] = {}
