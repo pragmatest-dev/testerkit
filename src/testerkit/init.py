@@ -148,6 +148,8 @@ def init_project(
         if tier == "bringup":
             pytest_section = """[tool.pytest.ini_options]
 testpaths = ["tests"]
+# The project root, so tests import from drivers/.
+pythonpath = ["."]
 python_files = ["test_*.py"]
 python_functions = ["test_*"]
 enable_assertion_pass_hook = true
@@ -158,6 +160,8 @@ filterwarnings = ["ignore::pytest.PytestReturnNotNoneWarning"]
             addopts = "-v --mock-instruments"
             pytest_section = f'''[tool.pytest.ini_options]
 testpaths = ["tests"]
+# The project root, so tests import from drivers/.
+pythonpath = ["."]
 python_files = ["test_*.py"]
 python_functions = ["test_*"]
 enable_assertion_pass_hook = true
@@ -167,6 +171,8 @@ filterwarnings = ["ignore::pytest.PytestReturnNotNoneWarning"]
         else:
             pytest_section = """[tool.pytest.ini_options]
 testpaths = ["tests"]
+# The project root, so tests import from drivers/.
+pythonpath = ["."]
 python_files = ["test_*.py"]
 python_functions = ["test_*"]
 enable_assertion_pass_hook = true

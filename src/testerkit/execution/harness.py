@@ -968,6 +968,7 @@ class Context:
             ConfigError: When no limit is configured and the stamped phase
                 requires ``verify_limit_configured``.
         """
+        __tracebackhide__ = True
         return _perform_verify(
             name,
             value,

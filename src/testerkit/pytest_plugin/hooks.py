@@ -1637,7 +1637,8 @@ def _reorder_class_sweep_items(items: list[pytest.Item]) -> None:
 
     Walks the items list looking for runs of class-level-sweep items sharing
     the same class object. Within each run, re-sorts by
-    ``(callspec.indices, method_definition_order)``. Items outside such runs
+    (class sweep pass, method definition order), both as pytest collected them. Items outside such
+    runs
     (root-level, method-level sweeps, no-sweep) are untouched.
     """
     i = 0
@@ -1655,38 +1656,25 @@ def _reorder_class_sweep_items(items: list[pytest.Item]) -> None:
         ):
             j += 1
         group = items[i:j]
-        # Method definition order = first appearance of each originalname in
-        # the group (pytest collects methods in definition order, then expands
-        # parametrize per method).
-        method_order: dict[str, int] = {}
-        for item in group:
-            name = getattr(item, "originalname", item.name)
-            if name not in method_order:
-                method_order[name] = len(method_order)
+        # pytest collects method by method, each with its first layer changing slowest.
+        # Both orders are kept by first appearance; sorting by value or name would not.
+        methods: dict[str, int] = {}
+        passes: dict[tuple[tuple[str, str], ...], int] = {}
 
-        def _sort_key(item: pytest.Item) -> tuple:
-            # Two-level sort: outer-dim VALUES (class-level testerkit_sweeps
-            # params) establish the iteration buckets; method-definition-order
-            # keeps the sequence shape A/B/C within each bucket; inner-dim
-            # values unroll method-level sweeps within each method, preserving
-            # pytest's natural parametrize order.
-            #
-            # ``callspec.indices`` cannot be trusted here — when testerkit_sweeps
-            # lowers via multiple ``metafunc.parametrize`` calls, pytest
-            # accumulates indices across axes (every axis sees the same
-            # 0..N-1 counter), so two different parameters with the same
-            # callspec.indices value can actually have different argvalues.
-            # Sort on the actual ``params`` values instead; they are the
-            # ground truth and the values that ``inputs`` will carry in
-            # the emitted StepStarted events.
+        def _sort_key(item: pytest.Item) -> tuple[int, int]:
             outer_names = item.stash[_SWEEP_DIMS_KEY][0]
             callspec = getattr(item, "callspec", None)
             params: dict[str, Any] = dict((callspec.params or {}) if callspec is not None else {})
-            outer_vals = tuple(sorted((n, params[n]) for n in outer_names if n in params))
-            inner_vals = tuple(sorted((n, v) for n, v in params.items() if n not in outer_names))
-            method_pos = method_order.get(getattr(item, "originalname", item.name), 0)
-            return (outer_vals, method_pos, inner_vals)
+            # The values, not ``callspec.indices``: those count alike on every axis when a
+            # sweep lowers to several ``parametrize`` calls.
+            outer = tuple(sorted((n, repr(params[n])) for n in outer_names if n in params))
+            method = getattr(item, "originalname", item.name)
+            return (
+                passes.setdefault(outer, len(passes)),
+                methods.setdefault(method, len(methods)),
+            )
 
+        # A stable sort: a method's own sweeps stay in pytest's order within its pass.
         items[i:j] = sorted(group, key=_sort_key)
         i = j
 
@@ -2471,7 +2459,7 @@ def pytest_addoption(parser):
         dest="mock_instruments",
         help="Use mock instruments instead of real hardware. "
         "Resolution: this flag > TESTERKIT_MOCK_INSTRUMENTS env var > "
-        "testerkit.yaml `mock_instruments:` > false.",
+        "the profile's `mock_instruments:` > testerkit.yaml `mock_instruments:` > false.",
     )
     group.addoption(
         "--auto-confirm",
@@ -2489,7 +2477,7 @@ def pytest_addoption(parser):
         default=None,
         dest="mock_instruments",
         help="Use real hardware (overrides TESTERKIT_MOCK_INSTRUMENTS env "
-        "and testerkit.yaml `mock_instruments: true`).",
+        "and a profile's or testerkit.yaml's `mock_instruments: true`).",
     )
     group.addoption(
         "--fixture",
@@ -4214,8 +4202,16 @@ def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
     parent_marks.reverse()
 
     profile_entry, replaced = _profile_for_metafunc(metafunc)
-    outer_sweeps = [] if replaced else entries_from_marks(parent_marks)
-    inner_sweeps = [] if replaced else entries_from_marks(own_marks)
+    reasons = None
+    outer_sweeps, inner_sweeps = [], []
+    try:
+        outer_sweeps = [] if replaced else entries_from_marks(parent_marks)
+        inner_sweeps = [] if replaced else entries_from_marks(own_marks)
+    except ValidationError as exc:
+        reasons = "; ".join(e["msg"].removeprefix("Value error, ") for e in exc.errors())
+    if reasons is not None:
+        # Outside the ``except``: inside it, pytest prints the pydantic traceback too.
+        pytest.fail(f"{metafunc.definition.nodeid}: testerkit_sweeps: {reasons}", pytrace=False)
 
     outer_calls: list[tuple[Any, list[Any], dict[str, Any]]] = []
     for entry in outer_sweeps:

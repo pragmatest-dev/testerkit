@@ -435,3 +435,18 @@ def test_init_git_ignores_inherited_git_env(tmp_path: Path, monkeypatch) -> None
 
     assert bare() != "true"
     assert (target / ".git").exists()
+
+
+class TestInitNamedProject:
+    def test_the_typed_name_names_the_project(self, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)
+        with patch("testerkit.execution._git.get_git_remote", return_value="o/firmware.git"):
+            result = CliRunner().invoke(init, ["bench_a", "--no-input", "--no-git"])
+        assert load_project(tmp_path / "bench_a" / "testerkit.yaml").name == "bench_a"
+        # No --tier: no test was written, so the next steps write one first.
+        assert "testerkit new-test" in result.output
+
+    @pytest.mark.parametrize("tier", [None, "bringup", "bench"])
+    def test_tests_can_import_from_the_project_root(self, tmp_path, tier):
+        init_project(tmp_path, git=False, tier=tier)
+        assert 'pythonpath = ["."]' in (tmp_path / "pyproject.toml").read_text()

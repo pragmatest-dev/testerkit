@@ -131,7 +131,7 @@ def test_a_recovered_setup_failure_does_not_error_the_run(pytester: pytest.Pytes
     assert (ret, outcome) == (0, "done"), [(s.step_name, s.outcome) for s in steps]
 
 
-def test_a_failure_in_teardown_errors_the_step_that_passed(pytester: pytest.Pytester) -> None:
+def test_a_teardown_failure_errors_a_clean_step_not_a_failed_one(pytester: pytest.Pytester) -> None:
     ret, outcome, steps = _recorded(
         pytester,
         """
@@ -144,8 +144,18 @@ def test_a_failure_in_teardown_errors_the_step_that_passed(pytester: pytest.Pyte
 
         def test_rail(supply):
             assert True
+
+        def test_log_rail(supply):
+            pass
+
+        def test_weak_rail(supply, verify):
+            verify("v_rail", 0.1, limit={"low": 3.2, "high": 3.4})
         """,
     )
     assert (ret, outcome) == (1, "errored")
-    assert [(s.step_name, s.outcome) for s in steps] == [("test_rail", "errored")]
+    assert [(s.step_name, s.outcome) for s in steps] == [
+        ("test_rail", "errored"),
+        ("test_log_rail", "errored"),
+        ("test_weak_rail", "failed"),
+    ]
     assert steps[0].message == "RuntimeError: supply did not turn off"

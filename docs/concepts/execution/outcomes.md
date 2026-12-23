@@ -271,7 +271,7 @@ An exception in a called function (e.g. driver raises a VISA timeout) does **not
 
 ### Step level
 
-A step's outcome rolls up from its measurements and from how the test body ended; once a worse outcome is set, a less-severe later result doesn't weaken it.
+A step's outcome rolls up from its measurements and from how the test body ended; once a worse outcome is set, a less-severe later result doesn't weaken it. A fixture that raises in teardown, after the step has ended, makes a PASSED or DONE step ERRORED; a FAILED step stays FAILED. The run is ERRORED in both cases.
 
 | Outcome | Triggering conditions |
 |---|---|

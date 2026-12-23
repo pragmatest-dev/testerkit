@@ -7,6 +7,7 @@ from typing import Any
 import click
 
 from testerkit import __version__
+from testerkit.cli._common import add_pytest_pythonpath
 from testerkit.config_errors import ConfigError
 
 
@@ -26,4 +27,4 @@ class _ConfigAwareGroup(click.Group):
 @click.version_option(version=__version__, prog_name="testerkit")
 def main():
     """TesterKit hardware test platform."""
-    pass
+    add_pytest_pythonpath()

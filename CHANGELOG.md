@@ -106,7 +106,13 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 - `testerkit show` and its reports: a retried step lists only its own readings (the counts were multiplied); readings are in the order taken; the terminal and HTML report state why a step ended as it did and the values it observed; the instruments are listed in JSON and HTML; the CSV report has `vector_index`, `retry` and an `input_<name>` column per sweep input.
 - `testerkit export` names only the files it wrote, and says when it wrote none (a run with no readings). In its CSV, `retry` now counts the attempts of a test that is not swept, and limits read without floating-point tails (3.4485) in CSV and JSON.
 - A retry that recovers is no longer saved as errored when the first attempt broke in a fixture's setup.
-- A test that passes and then fails in a fixture's teardown is saved as errored, with the reason. The run was errored but the test stayed passed.
+- A test that passes, or runs without judging anything, and then fails in a fixture's teardown is saved as errored, with the reason. The run was errored but the test was not. A test that had failed stays failed.
+- A failed `verify` no longer prints TesterKit's own source. `verify` of text says to use `assert` or `observe`.
+- An unquoted serial number is no longer suggested back as the number YAML read (`0123` is read as 83).
+- Uneven sweep lists stop collection with one line. A sweep on a class runs its passes in the order written: the first layer changes slowest and lists keep their order.
+- `testerkit` commands import what pytest's `pythonpath` setting adds, so `station check` loads the project's `drivers/`; `testerkit init` writes the setting.
+- `testerkit init <name>` names the project `<name>`, and a bare project's next steps write a first test. `testerkit station check` also takes `--station`.
+- The `--mock-instruments` help names the profile's `mock_instruments`, and `testerkit forward` gives the `connect --url` form.
 - A shared instrument whose `driver:` is only in its definition file connects with that driver on a multi-site run, as on a single site. The run used to stop with a failed connect.
 - `@pytest.mark.testerkit_retry(1)` is refused with the named form to write. The positional number used to be ignored, so nothing was retried.
 - Recording one measurement name twice in a step errors the step and run instead of failing them: the mistake is in the test, not the unit. `DuplicateMeasurementError` is no longer an `AssertionError`.

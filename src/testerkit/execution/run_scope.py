@@ -1060,19 +1060,18 @@ class RunScope:
             self._event_log.emit(event)
 
     def amend_ended_step(self, step: TestStep) -> None:
-        """Record *step*'s end again when its outcome or message changed after it closed.
+        """Record a passed or done *step*'s end again when a teardown has since changed it.
 
-        A fixture that fails in teardown does so after its test's step has ended.
+        A fixture that fails in teardown does so after its test's step has ended. A step
+        recorded as anything else, a failed one among them, keeps that record.
         """
         ended = self._ended_steps.get(step.id)
-        if ended is None or self._event_log is None:
+        clean = (Outcome.PASSED.value, Outcome.DONE.value)
+        if ended is None or self._event_log is None or ended.outcome not in clean:
             return
-        changes = {
-            "outcome": step.outcome.value if step.outcome else None,
-            "message": step.message,
-        }
-        if all(getattr(ended, name) == value for name, value in changes.items()):
+        if step.outcome is None or step.outcome.value == ended.outcome:
             return
+        changes = {"outcome": step.outcome.value, "message": step.message}
         amended = ended.model_copy(update={**changes, "id": uuid4(), "received_at": None})
         self._ended_steps[step.id] = amended
         self._event_log.emit(amended)
