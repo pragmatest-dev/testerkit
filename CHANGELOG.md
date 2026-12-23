@@ -103,6 +103,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Fixed
 
+- Security: a file address with `..` in it (`GET /api/files`, `GET /api/runs/{run_id}/ref`), or a path in an older `_ref/` reference, could read a file outside TesterKit's data folder, and `GET /api/read` could read from a folder beside the project whose name starts with the project's. Such an address now reads as not found (`/api/read`: refused). `testerkit serve` listens only on this machine unless you give `--host`.
 - A run without a controlling terminal (CI, Windows) that is stopped as its last test ends no longer exits 1 with `ValueError: I/O operation on closed file`; printing the stop message no longer turns pytest's output capture off and on.
 - VS Code's test view shows the final attempt of a retried test or step. Before, one that failed once and then passed on a retry showed as an error, because VS Code's Python extension keeps the first result it sees. The run's own record was right and is unchanged.
 - A step that ended ERRORED with no exception (an empty reading, `verify("vout", None, limit=...)`) never stopped a run, whatever its `on_fail`. It now follows `on_error`.

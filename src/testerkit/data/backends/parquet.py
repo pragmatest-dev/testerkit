@@ -34,7 +34,7 @@ from collections import defaultdict
 from collections.abc import Callable, Generator, Iterator
 from contextlib import contextmanager
 from datetime import datetime
-from pathlib import Path, PurePosixPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, BinaryIO
 from uuid import UUID
 
@@ -756,6 +756,10 @@ def _resolve_ref_to_path(parquet_path: Path | None, ref: str) -> Path | None:
         if parquet_path is None:
             return None
         filename = raw[len(REF_PATH_PREFIX) :]
+        # Always a plain file name in the run's own folder. The reference can come from an
+        # HTTP caller; a path in it (Windows' rules cover both slashes) would lead elsewhere.
+        if filename in ("", "..") or PureWindowsPath(filename).name != filename:
+            return None
         return parquet_path.parent / (parquet_path.stem + "_ref") / filename
 
     # New (item 1d) FileStore refs (``file://{date}/{session_id}/{filename}``) are
