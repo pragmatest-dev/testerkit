@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import subprocess
-import sys
 import uuid
 
 import pytest
@@ -70,34 +68,45 @@ def test_a_broken_hook_partway_ends_the_run_errored(pytester: pytest.Pytester) -
 
 
 def test_losing_the_output_pipe_ends_the_run_errored(pytester: pytest.Pytester) -> None:
-    """What happens to a run whose launcher (``testerkit serve``) is killed: no reader is left."""
+    """What happens to a run whose launcher (``testerkit serve``) is killed: pytest can write
+    neither the next result nor the report of its own crash."""
     pytester.makeini(INI)
+    pytester.makeconftest(
+        """
+        import pytest
+
+        gone = []
+
+        def pytest_sessionstart(session):
+            writer = session.config.get_terminal_writer()
+            write = writer.write
+
+            def broken(msg, **kwargs):
+                if gone:
+                    raise BrokenPipeError(32, "Broken pipe")
+                write(msg, **kwargs)
+
+            writer.write = broken
+
+        @pytest.hookimpl(wrapper=True, tryfirst=True)
+        def pytest_sessionfinish():
+            gone.clear()  # so that the outer test gets a result back
+            return (yield)
+        """
+    )
     pytester.makepyfile(
         """
-        import time
-        from pathlib import Path
+        from conftest import gone
 
         def test_a():
-            Path("running").write_text("yes")
-            while not Path("reader_gone").exists():
-                time.sleep(0.02)
+            gone.append(True)
 
         def test_b():
             assert False
         """
     )
     serial = uuid.uuid4().hex
-    with subprocess.Popen(
-        [sys.executable, "-m", "pytest", "-v", f"--uut-serial={serial}"],
-        cwd=pytester.path,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-    ) as proc:
-        wait_until((pytester.path / "running").exists, timeout=60, what="test_a to start")
-        assert proc.stdout is not None
-        proc.stdout.close()
-        (pytester.path / "reader_gone").write_text("yes")
-        proc.wait(timeout=60)
+    run_pytest(pytester, "-v", f"--uut-serial={serial}", crashes=True)
 
     def ended():
         with RunsQuery() as runs:

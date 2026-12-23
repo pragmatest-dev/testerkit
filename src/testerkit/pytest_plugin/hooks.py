@@ -4064,6 +4064,7 @@ def _recorded_outcome(item: pytest.Item) -> Outcome | None:
     return step.outcome if step is not None else None
 
 
+@pytest.hookimpl(tryfirst=True)  # before the terminal reporter, whose own report can raise
 def pytest_internalerror(excinfo: Any) -> None:
     """A crash inside pytest (a broken hook, a plugin) ends the run ``errored``.
 
