@@ -21,6 +21,9 @@ set up:
   ends the run in the wait before the rerun.
 * :func:`merge_suspended_finalizers` - keep a rerun's fixture teardowns when
   pytest-rerunfailures sets the failed attempt's aside (``session._setupstate``).
+* :func:`renote_for_rerun` - have pytest-rerunfailures note a call report again after TesterKit
+  turned an ``xfail`` into a failure (a step timeout), so it keeps fixtures up for the retry
+  (its ``item._test_xfailed``).
 
 The only other private pytest use turns the assertion-pass hook on and tags the cache of
 rewritten test files (``pytest_load_initial_conftests`` in ``hooks.py``).
@@ -37,6 +40,7 @@ from __future__ import annotations
 
 import sys
 from collections.abc import Collection
+from contextlib import suppress
 from typing import Any
 
 import pytest
@@ -86,6 +90,25 @@ def restore_suspended_finalizers(item: pytest.Item) -> bool:
     item.session._setupstate.stack.update(held)  # type: ignore[attr-defined]
     held.clear()
     return True
+
+
+def renote_for_rerun(
+    item: pytest.Item, call: pytest.CallInfo[Any], report: pytest.TestReport
+) -> None:
+    """Have pytest-rerunfailures note *report* of the call again, now that it says failed.
+
+    Its report hook runs before TesterKit's and noted an ``xfail``. Left so, a retried step's
+    class, module and session fixtures (the run's own too) are torn down between the attempts.
+    """
+    plugin = sys.modules.get("pytest_rerunfailures")
+    xfailed = getattr(item, "_test_xfailed", None)
+    if plugin is None or not isinstance(xfailed, dict):
+        return
+    xfailed.pop(call.when, None)
+    note = plugin.pytest_runtest_makereport(item, call)
+    next(note)
+    with suppress(StopIteration):
+        note.send(report)
 
 
 def make_output_tolerant(config: pytest.Config) -> None:

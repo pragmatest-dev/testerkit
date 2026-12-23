@@ -164,7 +164,7 @@ from testerkit.execution.sequence import (
 )
 from testerkit.execution.site_runner import is_orchestrator_mode, is_worker_mode
 from testerkit.execution.sites import site_label
-from testerkit.execution.step_timeout import step_timeout, stop_step_timeout
+from testerkit.execution.step_timeout import StepTimeout, step_timeout, stop_step_timeout
 from testerkit.execution.vectors import Vector
 from testerkit.execution.verify import LimitFailure, exception_message
 from testerkit.instruments.loader import check_identical_models_are_pinned
@@ -266,6 +266,7 @@ from testerkit.pytest_plugin.markers import (
 from testerkit.pytest_plugin.pytest_internals import (
     fixture_is_defined,
     merge_suspended_finalizers,
+    renote_for_rerun,
     restore_suspended_finalizers,
     wider_requesters,
 )
@@ -3877,6 +3878,13 @@ def pytest_runtest_makereport(item: pytest.Item, call: Any) -> Iterator[None]:
       the run outcome so a teardown blow-up isn't silently swallowed.
     """
     report = yield
+    if call.excinfo is not None and isinstance(call.excinfo.value, StepTimeout):
+        # TesterKit stopped the step: never the failure an ``xfail`` expects. pytest, the stops
+        # and a retry all read it as they do for an unmarked test.
+        if hasattr(report, "wasxfail"):
+            del report.wasxfail
+            report.outcome = "failed"
+            renote_for_rerun(item, call, report)
     if call.when == "call" and item.stash.get(_BODY_RUNNING, False):
         if call.excinfo is not None:
             _stamp_step_from_subtest(item, call.excinfo.value)

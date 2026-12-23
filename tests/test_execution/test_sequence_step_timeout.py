@@ -100,6 +100,21 @@ TESTS = textwrap.dedent(
             time.sleep(60)
         verify("v_rail", 3.3)
 
+    @pytest.fixture(scope="module")
+    def rig():
+        with open("rig", "a") as log:
+            log.write("on ")
+        yield
+        with open("rig", "a") as log:
+            log.write("off ")
+
+    @pytest.mark.xfail(reason="known")
+    def test_xfail_hangs_the_first_time(context, verify, rig):
+        if not os.path.exists("tried_xfail"):
+            open("tried_xfail", "w").write("x")
+            time.sleep(60)
+        verify("v_rail", 3.3)
+
     def test_hangs_the_first_time_then_is_stopped(context):
         with open("tried", "a") as tries:
             tries.write("x")
@@ -477,12 +492,21 @@ def test_a_step_that_ran_out_of_time_is_retried(pytester: pytest.Pytester) -> No
     timeout_seconds: 0.5
     retry: {max_retries: 1}
   - {name: b, test: "tests/test_rail.py::test_ok"}
+  - name: c
+    test: tests/test_rail.py::test_xfail_hangs_the_first_time
+    timeout_seconds: 0.5
+    retry: {max_retries: 1}
 """,
     )
-    _, _, rows = run(pytester, want=3)
-    attempts = sorted((r.step_retry, r.outcome) for r in rows if r.step_name == "a")
-    assert attempts == [(0, "errored"), (1, "passed")]
+    _, _, rows = run(pytester, want=5)
+    for step in ("a", "c"):  # an ``xfail`` mark changes nothing about a timeout
+        attempts = sorted((r.step_retry, r.outcome) for r in rows if r.step_name == step)
+        assert attempts == [(0, "errored"), (1, "passed")]
     assert outcomes(rows)["b"] == "passed"
+    first = next(r for r in rows if r.step_name == "c" and r.step_retry == 0)
+    assert "timeout_seconds" in (first.message or "")
+    # a retry keeps the module's fixture up, as for a test with no mark
+    assert (pytester.path / "rig").read_text().split() == ["on", "off"]
 
 
 @pytest.mark.parametrize("cleanup", [False, True])
