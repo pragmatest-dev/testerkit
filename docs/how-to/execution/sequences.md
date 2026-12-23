@@ -425,7 +425,7 @@ steps:
 
 A test that loops over its own vectors follows the same rule: see [When a limit fails in the loop](vector-expansion.md#when-a-limit-fails-in-the-loop).
 
-It applies to every kind of step, including prompt steps and call steps. When a step inside a call fails, the stop ends the run unless the call step says `on_fail: continue`; see [Call another sequence](#call-another-sequence). An operator Stop, cancel or timeout at a prompt ends the run whatever `on_fail` says, and a step with `retry:` is not retried after it.
+It applies to every kind of step, including prompt steps and call steps. Inside a called sequence, a stop ends that called sequence only; the call step's own `on_fail` then decides whether the calling sequence goes on. See [Call another sequence](#call-another-sequence). An operator Stop, cancel or timeout at a prompt ends the run whatever `on_fail` says, and a step with `retry:` is not retried after it.
 
 ### Answer prompts without an operator
 
