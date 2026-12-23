@@ -77,7 +77,7 @@ print(result.outcome, result.id)
 
 ```bash
 PYTHONPATH=. python scripts/own_runner.py
-testerkit show ab952a77
+testerkit show ab952a77-3a4c
 ```
 
 ```text

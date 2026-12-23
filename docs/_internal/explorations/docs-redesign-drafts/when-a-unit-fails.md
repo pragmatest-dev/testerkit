@@ -7,7 +7,7 @@ A board fails on the line. Is it the board or the bench? Do you test it again, r
 ## Read the failure first
 
 ```bash
-testerkit show 97c9eb0a
+testerkit show 97c9eb0a-5875
 ```
 
 ```text
@@ -44,8 +44,8 @@ testerkit runs
 ```
 
 ```text
-cefb6fb0   2026-12-23T03:10:14-0700   PB-0040   power_board   bench_1   passed
-97c9eb0a   2026-12-23T03:10:12-0700   PB-0040   power_board   bench_1   failed
+cefb6fb0-6522  2026-12-23T03:10:14-0700   PB-0040   power_board   bench_1   passed
+97c9eb0a-5875  2026-12-23T03:10:12-0700   PB-0040   power_board   bench_1   failed
 ```
 
 Both runs stay. The new one doesn't replace the old, and no command marks a run as wrong.

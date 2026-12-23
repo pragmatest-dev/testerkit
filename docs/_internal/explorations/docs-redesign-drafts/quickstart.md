@@ -90,15 +90,15 @@ testerkit runs
 ```
 
 ```text
-Run ID     Started                    UUT Serial   Project      Outcome
-0360f759   2026-12-23T03:27:26-0700   PB-0002      my_project   failed
-031b63f1   2026-12-23T03:27:24-0700   PB-0001      my_project   passed
+Run ID         Started                    UUT Serial   Project      Outcome
+0360f759-c25e  2026-12-23T03:27:26-0700   PB-0002      my_project   failed
+031b63f1-4388  2026-12-23T03:27:24-0700   PB-0001      my_project   passed
 ```
 
 Open one with its ID from your own list:
 
 ```bash
-testerkit show 0360f759
+testerkit show 0360f759-c25e
 ```
 
 ```text

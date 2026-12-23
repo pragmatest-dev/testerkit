@@ -36,7 +36,7 @@ tests/test_board.py::test_crc PASSED                                     [100%]
 Same tests, same fixtures, same result. What is new is that the run is saved. `testerkit runs` lists it:
 
 ```text
-3fd13abb   2026-12-23T03:09:08-0700   PB-0001   board_tests   passed
+3fd13abb-8ff0  2026-12-23T03:09:08-0700   PB-0001   board_tests   passed
 ```
 
 ## What you don't have yet

@@ -20,7 +20,7 @@ The last four together are `pip install "testerkit[all-exporters]"`. Get the run
 ## A report
 
 ```bash
-testerkit show b436772a -f pdf -o reports/
+testerkit show b436772a-6cf5 -f pdf -o reports/
 ```
 
 ```text
@@ -45,7 +45,7 @@ To put your logo on it, or to show the customer less, write a template. It's an 
 ```
 
 ```bash
-testerkit show b436772a -f pdf -t customer
+testerkit show b436772a-6cf5 -f pdf -t customer
 ```
 
 This prints "Certificate for X4", then `v_rail 3.300 V passed` and `ripple 44.000 mV passed`. Run the command from your project folder, because that's where it looks for `reports/templates/`.
@@ -55,11 +55,11 @@ These fields are the ones you'll want most: `uut_part_number`, `uut_revision`, `
 ## A table for Excel or pandas
 
 ```bash
-testerkit export 0e88b66b -f csv
+testerkit export 0e88b66b-ad7f -f csv
 ```
 
 ```text
-Matched run 0e88b66b (10 events)
+Matched run 0e88b66b-ad7f (10 events)
 Exported: exports/csv/0e88b66b.csv
 ```
 
@@ -108,7 +108,7 @@ No format holds everything. Check the row before you promise a file to someone.
 | tdms | Which attempt a reading belongs to |
 | hdf5 | Steps that never started |
 | stdf | Step outcomes, errors, the conditions of a sweep. STDF only knows one flat list of tests |
-| mdf4 | The serial number, the run's outcome and the date. Keep the file name: it's the run ID |
+| mdf4 | The serial number, the run's outcome and the date. Keep the file name: it's the first 8 characters of the run ID |
 
 The run stays complete in TesterKit, whatever you export.
 

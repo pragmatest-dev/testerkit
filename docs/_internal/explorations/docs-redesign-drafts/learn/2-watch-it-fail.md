@@ -74,11 +74,11 @@ testerkit runs
 ```
 
 ```text
-Run ID     Started                    UUT Serial   Outcome
-17b8d3c4   2026-12-23T02:26:23-0700   PB-0004      errored
-285f18c1   2026-12-23T02:26:21-0700   PB-0003      errored
-29fa1121   2026-12-23T02:26:19-0700   PB-0002      failed
-6e055c9f   2026-12-23T02:26:15-0700   PB-0001      passed
+Run ID         Started                    UUT Serial   Outcome
+17b8d3c4-e190  2026-12-23T02:26:23-0700   PB-0004      errored
+285f18c1-52de  2026-12-23T02:26:21-0700   PB-0003      errored
+29fa1121-6ed8  2026-12-23T02:26:19-0700   PB-0002      failed
+6e055c9f-24b0  2026-12-23T02:26:15-0700   PB-0001      passed
 ```
 
 | Board | What the run says | What to do |

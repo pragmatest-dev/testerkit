@@ -13,15 +13,15 @@ testerkit runs --limit 4
 ```
 
 ```text
-Run ID     Started                    UUT Serial      Project              Station              Outcome
-----------------------------------------------------------------------------------------------------------
-2dfb28f2   2026-12-23T03:03:01-0700   X5              power_board          bench_1              terminated
-b436772a   2026-12-23T03:02:59-0700   X4              power_board          bench_1              passed
-8c060f30   2026-12-23T03:02:57-0700   X3              power_board          bench_1              errored
-00871b04   2026-12-23T03:02:55-0700   X2              power_board          bench_1              failed
+Run ID         Started                    UUT Serial      Project              Station              Outcome
+--------------------------------------------------------------------------------------------------------------
+2dfb28f2-0f5f  2026-12-23T03:03:01-0700   X5              power_board          bench_1              terminated
+b436772a-6cf5  2026-12-23T03:02:59-0700   X4              power_board          bench_1              passed
+8c060f30-e421  2026-12-23T03:02:57-0700   X3              power_board          bench_1              errored
+00871b04-ef80  2026-12-23T03:02:55-0700   X2              power_board          bench_1              failed
 ```
 
-The run ID here is the first 8 characters of a longer one. Every command accepts the short form.
+The run ID here is the first 12 characters of a longer one, with their dash. To show or export a run, any start of its ID is enough if only one run has it, such as `testerkit show 2dfb`. If several runs start that way, you get an error that names two of them. File names hold only the first 8 characters.
 
 | You want | Do this |
 |---|---|
@@ -36,18 +36,18 @@ Neither the Results screen nor `testerkit runs` can search for a serial number. 
 from testerkit.queries import RunsQuery
 
 for run in RunsQuery().list_recent(serial="PB-03"):
-    print(run.started_at, run.outcome, run.run_id[:8])
+    print(run.started_at, run.outcome, run.run_id[:13])
 ```
 
 ```text
-2026-12-23 02:57:23.633826-07:00 passed ca655e49
-2026-12-23 02:57:22.331179-07:00 failed 79effab9
+2026-12-23 02:57:23.633826-07:00 passed ca655e49-3aee
+2026-12-23 02:57:22.331179-07:00 failed 79effab9-be6c
 ```
 
 ## Read it
 
 ```bash
-testerkit show 0e88b66b
+testerkit show 0e88b66b-ad7f
 ```
 
 ```text

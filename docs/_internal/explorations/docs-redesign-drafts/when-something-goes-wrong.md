@@ -60,9 +60,9 @@ Work down this list:
 3. **Set aside.** `testerkit runs --refused` lists runs TesterKit could not show, and why:
 
    ```text
-   Run ID     UUT Serial   Reason         Detail
-   1c5d5c90   BAD          Damaged file   damaged file: Parquet magic bytes not found in footer…
-   9ff93ca9   OLD1         Older format   schema version '0.1': unsupported schema version (known: 0.2)
+   Run ID         UUT Serial   Reason         Detail
+   1c5d5c90       BAD          Damaged file   damaged file: Parquet magic bytes not found in footer…
+   9ff93ca9-126d  OLD1         Older format   schema version '0.1': unsupported schema version (known: 0.2)
    ```
 
    The **Results** screen has the same list under **Show runs**. **Try adding again** beside it reads them once more, which helps if a file was in use or out of reach.

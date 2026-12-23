@@ -24,8 +24,8 @@ On a long test, the interesting difference may be a reading that still passed. A
 Get both run IDs from `testerkit runs`, then export each run:
 
 ```bash
-testerkit export f312618e -f csv
-testerkit export 59817342 -f csv
+testerkit export f312618e-4c44 -f csv
+testerkit export 59817342-6308 -f csv
 ```
 
 The script [at the end of this page](#the-script) pairs each reading with the same reading in the other run, by test, name and input values, and prints the pairs that differ. Give it the good run first:

@@ -68,8 +68,8 @@ testerkit runs
 Each row is one run. We've left out a few columns here:
 
 ```text
-Run ID     Started                    UUT Serial   Outcome
-6e055c9f   2026-12-23T02:26:15-0700   PB-0001      passed
+Run ID         Started                    UUT Serial   Outcome
+6e055c9f-24b0  2026-12-23T02:26:15-0700   PB-0001      passed
 ```
 
 Use the ID from your own list to open the run:

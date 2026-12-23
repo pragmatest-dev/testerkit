@@ -57,7 +57,7 @@ for file in sorted(runs_dir.rglob("*.parquet")):
     run = next(r for r in pq.read_table(file, columns=columns).to_pylist() if r["record_type"] == "run")
     for instrument in run["instruments"] or []:
         if instrument["serial_number"] == serial:
-            print(run["run_id"][:8], f"{run['run_started_at']:%Y-%m-%d %H:%M}", run["uut_serial_number"], run["run_outcome"])
+            print(run["run_id"][:13], f"{run['run_started_at']:%Y-%m-%d %H:%M}", run["uut_serial_number"], run["run_outcome"])
 ```
 
 ```bash
@@ -65,8 +65,8 @@ python scripts/runs_with_instrument.py data/runs DMM001
 ```
 
 ```text
-97c9eb0a 2026-12-23 10:10 PB-0040 failed
-cefb6fb0 2026-12-23 10:10 PB-0040 passed
+97c9eb0a-5875 2026-12-23 10:10 PB-0040 failed
+cefb6fb0-6522 2026-12-23 10:10 PB-0040 passed
 ```
 
 Use your own [data folder](../fundamentals/where-your-data-goes.md#find-the-folder) in place of `data`. These times are in UTC. The list holds every run that connected the meter, whether or not it was used for a reading that mattered.

@@ -135,8 +135,8 @@ tests/test_power_board.py::test_input_current PASSED                     [100%]
 <p>Each row is one run. We've left out a few columns here:</p>
 
 <div class="codehilite">
-<pre><span></span><code>Run ID     Started            UUT Serial   Outcome
-7cff8871   2026-12-22 10:06   PB-0001      passed
+<pre><span></span><code>Run ID         Started            UUT Serial   Outcome
+7cff8871-c7a5  2026-12-22 10:06   PB-0001      passed
 </code></pre>
 </div>
 
@@ -225,10 +225,10 @@ Measurements:
 </div>
 
 <div class="codehilite">
-<pre><span></span><code>Run ID     Started            UUT Serial   Outcome
-8508b89d   2026-12-22 10:06   PB-0003      errored
-94f0df99   2026-12-22 10:06   PB-0002      failed
-7cff8871   2026-12-22 10:06   PB-0001      passed
+<pre><span></span><code>Run ID         Started            UUT Serial   Outcome
+8508b89d-7c16  2026-12-22 10:06   PB-0003      errored
+94f0df99-f895  2026-12-22 10:06   PB-0002      failed
+7cff8871-c7a5  2026-12-22 10:06   PB-0001      passed
 </code></pre>
 </div>
 
@@ -1065,11 +1065,11 @@ pytest<span class="w"> </span>--test-phase<span class="o">=</span>production<spa
 </div>
 
 <div class="codehilite">
-<pre><span></span><code>Run ID     Started            UUT Serial   Outcome
-cce24729   2026-12-22 10:06   PB-0104      passed
-9cf18c97   2026-12-22 10:06   PB-0103      failed
-b74a94a3   2026-12-22 10:06   PB-0102      passed
-14a8833d   2026-12-22 10:06   PB-0101      passed
+<pre><span></span><code>Run ID         Started            UUT Serial   Outcome
+cce24729-0ed8  2026-12-22 10:06   PB-0104      passed
+9cf18c97-e59e  2026-12-22 10:06   PB-0103      failed
+b74a94a3-cd00  2026-12-22 10:06   PB-0102      passed
+14a8833d-5135  2026-12-22 10:06   PB-0101      passed
 </code></pre>
 </div>
 
@@ -1281,8 +1281,8 @@ tests/test_rail.py::test_rail PASSED
 <p>Get both run IDs from <code>testerkit runs</code>, then export each run:</p>
 
 <div class="codehilite">
-<pre><span></span><code>testerkit<span class="w"> </span><span class="nb">export</span><span class="w"> </span>13e9dd89<span class="w"> </span>-f<span class="w"> </span>csv
-testerkit<span class="w"> </span><span class="nb">export</span><span class="w"> </span>f1ca9a7a<span class="w"> </span>-f<span class="w"> </span>csv
+<pre><span></span><code>testerkit<span class="w"> </span><span class="nb">export</span><span class="w"> </span>13e9dd89-48a6<span class="w"> </span>-f<span class="w"> </span>csv
+testerkit<span class="w"> </span><span class="nb">export</span><span class="w"> </span>f1ca9a7a-86a9<span class="w"> </span>-f<span class="w"> </span>csv
 </code></pre>
 </div>
 

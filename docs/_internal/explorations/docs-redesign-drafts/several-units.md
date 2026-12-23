@@ -70,9 +70,9 @@ Multi-UUT Results
 `testerkit runs` lists one run per board:
 
 ```text
-Run ID     UUT Serial   Project       Station    Outcome
-5700d227   PB-0002      power_board   bench_1    failed
-296e3fe9   PB-0001      power_board   bench_1    passed
+Run ID         UUT Serial   Project       Station    Outcome
+5700d227-80c6  PB-0002      power_board   bench_1    failed
+296e3fe9-e4ef  PB-0001      power_board   bench_1    passed
 ```
 
 A bad board doesn't stop the other one. The exit code is `1` if any site failed, so to know which board is good, read its run.

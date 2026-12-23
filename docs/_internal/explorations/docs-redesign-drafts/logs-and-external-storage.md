@@ -52,12 +52,12 @@ for run in reversed(runs):
     urllib.request.urlopen(request, timeout=10)
     with SENT.open("a") as f:
         f.write(run.run_id + "\n")
-    print("sent", run.run_id[:8], run.uut_serial_number, run.outcome)
+    print("sent", run.run_id[:13], run.uut_serial_number, run.outcome)
 ```
 
 ```text
-sent 97c9eb0a PB-0040 failed
-sent cefb6fb0 PB-0040 passed
+sent 97c9eb0a-5875 PB-0040 failed
+sent cefb6fb0-6522 PB-0040 passed
 ```
 
 Start it every minute with the system's scheduler (cron, or Task Scheduler on Windows), in your project folder.

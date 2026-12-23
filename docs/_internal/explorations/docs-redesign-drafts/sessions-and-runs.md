@@ -20,9 +20,9 @@ Each time you start `pytest` there is one new session, with one run in it. Testi
 If your [fixture](parts-stations-and-fixtures.md) holds two boards, one start of `pytest` makes one session and two runs. Each position is a **site**, and each board gets a run with its own serial number and outcome:
 
 ```text
-Run ID     UUT Serial   Station      Outcome
-30bff5d5   SN2          bench_dual   passed
-b7c276fe   SN1          bench_dual   passed
+Run ID         UUT Serial   Station      Outcome
+30bff5d5-c64c  SN2          bench_dual   passed
+b7c276fe-6118  SN1          bench_dual   passed
 ```
 
 See [Test several units at once](../build-tests/several-units.md#describe-the-sites).

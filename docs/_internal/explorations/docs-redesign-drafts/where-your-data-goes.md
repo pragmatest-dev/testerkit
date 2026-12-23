@@ -38,7 +38,7 @@ Inside each, files are sorted into one folder per day:
 data/runs/runs/2026-12-23/20261223T093408Z_3eb59a91_PB-0001.parquet
 ```
 
-The name holds the start time, the run's ID and the serial number. Runs sent in from [another program](../get-started/coming-from-teststand-openhtf-opentap.md#keep-your-old-tests-running) are in `data/runs/2026-12-23/`, without the second `runs`.
+The name holds the start time, the first 8 characters of the run's ID and the serial number. Runs sent in from [another program](../get-started/coming-from-teststand-openhtf-opentap.md#keep-your-old-tests-running) are in `data/runs/2026-12-23/`, without the second `runs`.
 
 [Parquet](https://parquet.apache.org/) is an open format that Python, MATLAB and most data tools can read, so your results aren't locked in. To read them from TesterKit, use the operator UI, `testerkit show` or `testerkit export`.
 

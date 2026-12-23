@@ -8,7 +8,7 @@ The agent asks TesterKit through its tools. TesterKit itself never calls an AI. 
 
 ## Ask why a unit failed
 
-> Why did run 96d27cb9 fail?
+> Why did run 96d27cb9-71e1 fail?
 
 For a reading outside its limits, the agent uses the tool `testerkit_diagnose`. It compares the reading with the same unit's other runs, with other units and with other benches. This is what the agent gets back:
 

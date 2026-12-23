@@ -81,7 +81,7 @@ The worst thing that happened decides. One failed reading makes the test failed,
 
 ```bash
 testerkit runs          # the latest runs
-testerkit show 3eb59a91
+testerkit show 3eb59a91-b687
 ```
 
 ```text

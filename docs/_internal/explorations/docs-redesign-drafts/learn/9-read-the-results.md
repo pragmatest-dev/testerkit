@@ -59,17 +59,17 @@ testerkit runs --limit 4
 ```
 
 ```text
-Run ID     Started                    UUT Serial   Outcome
-562e55c5   2026-12-23T03:26:51-0700   PB-0104      passed
-f1d99583   2026-12-23T03:26:50-0700   PB-0103      failed
-fdfea8a5   2026-12-23T03:26:48-0700   PB-0102      passed
-469b06cb   2026-12-23T03:26:47-0700   PB-0101      passed
+Run ID         Started                    UUT Serial   Outcome
+562e55c5-8837  2026-12-23T03:26:51-0700   PB-0104      passed
+f1d99583-0de5  2026-12-23T03:26:50-0700   PB-0103      failed
+fdfea8a5-d68d  2026-12-23T03:26:48-0700   PB-0102      passed
+469b06cb-bf1e  2026-12-23T03:26:47-0700   PB-0101      passed
 ```
 
 Open `PB-0103` with the ID from your own list, or click it on the **Results** screen:
 
 ```bash
-testerkit show f1d99583
+testerkit show f1d99583-0de5
 ```
 
 ```text
