@@ -1,6 +1,6 @@
 # Simulated bench: build contract (decision A9)
 
-Status: draft. The open questions at the end are the owner's; nothing is built until they are answered.
+Status: decisions complete (A9 to A14), not built. Choices marked (c) are the coordinator's; the owner can change them.
 Branch: from `build/failure-history`. Scope: the LP2985 demo slice, in the general shape.
 
 ## Three kinds of run
@@ -53,12 +53,31 @@ and the amps into the part at each pin come out. It knows no instrument, wiring 
 - No command, configuration key or public documentation sets one. A private demo script outside the project does.
 - The demo passes when the agent, not told about a fault, names the bench and the check that confirms it.
 
-## Marking
+## Choosing and marking (A10, A14)
 
-- Every simulated run is recorded as simulated, and as simulated rather than mocked. Not possible to forget.
-- What a simulated run does to the run's phase follows the ruling another agent is preparing for mocks.
-- A role that cannot be simulated stops the run before the first test and is named. Never a silent mock.
+- `--simulate-uut`; `simulate_uut` on MCP `testerkit_run` and `POST /api/runs`, because an agent starts the
+  demo's runs (c). No environment variable, project default, profile key or launch-page box in this build (c).
+- Checked before anything connects, all problems listed together with the line that fixes each: no
+  `simulation:` in the part or an instrument definition, a role with no definition, no fixture, a part with its
+  own `driver:`, `--mock-instruments`, any role with `mock: true` (c), the optional extra not installed.
+- Outside `development` the run does not start. The phases design is not built yet, so this build makes that
+  one check itself and its build takes the check over.
+- A step's `mocks:` still works, to force one reading.
+- Stored: `uut_simulated` on the run; `simulated` on each instrument. Empty in older files, read as "not
+  recorded", never as "real". The cloud has to learn both; tell its agent before merging.
+- Shown: session header (`UUT and instruments: simulated`), `testerkit show`, the runs list, the run page, MCP.
+- `testerkit_diagnose` compares simulated readings only with simulated ones, and says so.
 - An error in the part model stops the run with that error. In the trial the driver only saw a timeout.
+
+## Reaching the instruments
+
+- The station file is unchanged. TesterKit gives each driver the simulated instrument's address instead of its
+  own, through HiSLIP. Measured with only an address, as TesterKit passes it: raw socket timed out for all three
+  drivers tried (they need line endings set); HiSLIP and VXI-11 worked for all three.
+- Not known: whether NI-VISA accepts the address, which carries a port in the form PyVISA-py reads. Try it on
+  Windows before calling the feature general.
+- A driver that does not use VISA cannot be reached this way: the run stops and names the role (c).
+- One simulated bench per run, shared by its sites, started before the first connection and always stopped (c).
 
 ## `scpi-sim`
 
@@ -84,10 +103,13 @@ non-SCPI driver.
 - New tests share one started bench; report the seconds they add.
 - A project without the optional extra installed behaves exactly as today.
 
-## Open questions
+## Build order
 
-1. Answered: `--simulate-uut` (A10).
-2. Part model: `simulation:` in the part file (A11). Simulated instruments: `simulation:` in the
-   instrument definition (A12).
-3. Answered: no fault feature (A13).
-4. How the record says "simulated" (today: `mocked` true or false per instrument).
+1. `simulation:` in the part and instrument definition models, with schema and generated reference.
+2. The wiring code and the one file that imports `scpi-sim`; tests against the trial's numbers.
+3. `--simulate-uut`, its checks, start and stop, MCP and HTTP.
+4. The two stored fields, everywhere a run is shown, and `testerkit_diagnose`.
+5. The wording corrections above, and a how-to page.
+6. The demo project: part model, electronic load, private fault script; then a fresh agent run.
+
+Steps 3 and 4 ship together: a simulated run must never be saved unmarked.

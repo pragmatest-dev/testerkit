@@ -32,6 +32,7 @@ hardware test".
 | A11 | 2026-12-22 | **The part file names the part model** in one line, `simulation: <module.Class>`, beside the unit's own `driver:`. Without it, `--simulate-uut` stops and says which line to add. |
 | A12 | 2026-12-22 | **The instrument definition names its simulated instrument** in the same form, `simulation: <module.Class>`, for library and home-made ones alike. No automatic matching. Without it the run stops before the first test, and the error gives the line to paste when `scpi-sim` has that model. A role with no definition cannot be simulated. |
 | A13 | 2026-12-22 | **No fault feature** (narrows A9). TesterKit's wiring code can carry a lead or contact resistance, with no command, key or documentation to set one. For the demo a private script outside the project sets it, and the agent has to work the fault out from the evidence. If users later want to check that their tests catch faults, that is a separate design, where the results say which fault was set. |
+| A14 | 2026-12-22 | **Marking.** The run saves `uut_simulated`, and each entry in its `instruments` saves `simulated` beside `mocked`. Shown wherever a run is shown, and the failure history keeps simulated and real readings apart. A simulated run is allowed only in `development`, as mocks are (phases-design.md, rule 2, on `docs/redesign`). |
 
 **A5 facts were re-read from the datasheet by the coordinator (2026-12-21)**; the first shortlist came
 from a model the owner no longer trusts. It had missed one thing that matters: **the datasheet covers
