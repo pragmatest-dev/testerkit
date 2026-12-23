@@ -101,6 +101,29 @@ def test_an_unreachable_role_is_reported_and_the_rest_still_run(project, connect
     assert "dmm: reachable" in result.output
 
 
+def test_the_projects_own_driver_is_found_as_a_run_finds_it(project):
+    """It said ``No module named`` for a driver that both pytest and ``validate`` found."""
+    (project / "testerkit.yaml").write_text("name: demo\n")
+    (project / "bench_drivers_x").mkdir()
+    (project / "bench_drivers_x" / "acme.py").write_text(
+        "class Psu:\n"
+        "    manufacturer, model, serial = 'Acme', 'PSU-1', 'S1'\n"
+        "    def __init__(self, resource): pass\n"
+        "    def disconnect(self): pass\n"
+    )
+    (project / "stations" / "bench.yaml").write_text(
+        "instruments:\n"
+        "  psu: {type: psu, definition: acme_psu_1, resource_name: R1, serial_number: S1,"
+        " driver: bench_drivers_x.acme.Psu}\n"
+    )
+
+    result = _check()
+
+    assert result.exit_code == 0, result.output
+    assert "psu: reachable" in result.output
+    assert "bench_drivers_x.acme" not in sys.modules
+
+
 def test_a_station_copy_by_serial_lays_its_resource_names_over_the_roles(project, connected):
     (project / "assets" / "bench_02.yaml").write_text(
         "station: bench\nserial_number: '02'\ninstruments:\n  psu: {resource_name: R9}\n"

@@ -16,8 +16,8 @@ STDF → `testerkit export -f stdf`.
 ## Prerequisites
 
 - At least one completed run on disk
-- A run ID or session ID (prefix match works for both — get one
-  from `testerkit runs` or the operator UI's
+- A run ID or session ID, or the start of one. A start that several runs
+  have is an error; give more characters. Get a run ID from `testerkit runs` or the operator UI's
   [Results list](../../reference/operator-ui/results/list.md))
 
 ## Reports — `testerkit show -f`

@@ -19,9 +19,10 @@ from testerkit.data.measurement_text import (
     number_text,
     observed_lines,
 )
+from testerkit.data.run_ids import AmbiguousRunIdError, short_run_id
 
 if TYPE_CHECKING:
-    from testerkit.analysis.runs_query import RunsQuery
+    from testerkit.analysis.runs_query import RunRow, RunsQuery
 
 
 def _wait_for_index(q: RunsQuery) -> None:
@@ -36,6 +37,25 @@ def _wait_for_index(q: RunsQuery) -> None:
         time.sleep(0.25)
 
 
+def _run_named(q: RunsQuery, run_id: str) -> RunRow | None:
+    """The run *run_id* names. Several runs that start with it end the command with that message."""
+    try:
+        return q.get(run_id)
+    except AmbiguousRunIdError as exc:
+        raise click.ClickException(str(exc)) from None
+
+
+def _whole_run_id(run_id: str, data_dir: str) -> str:
+    """The whole id of the run *run_id* names, once the index has read every run file; *run_id*
+    itself when there is no such run."""
+    from testerkit.analysis.runs_query import RunsQuery
+
+    with RunsQuery(_data_dir=data_dir) as q:
+        _wait_for_index(q)
+        run = _run_named(q, run_id)
+    return run.run_id if run is not None and run.run_id else run_id
+
+
 def _find_parquet_for_run(run_id: str, data_dir: str) -> Path | None:
     """Find the measurement parquet path for a run ID via the daemon's index.
 
@@ -47,7 +67,7 @@ def _find_parquet_for_run(run_id: str, data_dir: str) -> Path | None:
     from testerkit.analysis.runs_query import RunsQuery
 
     with RunsQuery(_data_dir=data_dir) as q:
-        row = q.get(run_id)
+        row = _run_named(q, run_id)
     return Path(row.file_path) if row is not None and row.file_path else None
 
 
@@ -176,7 +196,7 @@ def add_again(ctx: click.Context, data_dir: str | None) -> None:
         click.echo("No refused runs to try again.")
         return
     for run in result.runs:
-        who = f"{(run.run_id or '')[:8]} {run.uut_serial_number or ''}".strip() or run.file
+        who = f"{short_run_id(run.run_id)} {run.uut_serial_number or ''}".strip() or run.file
         if run.outcome is TryAddingAgainOutcome.ADDED:
             click.echo(f"{who}: now listed")
         elif run.outcome is TryAddingAgainOutcome.NO_LONGER_ON_DISK:
@@ -195,15 +215,15 @@ def _echo_refused_table(refused_runs: list[Any], utc_mode: bool) -> None:
         click.echo("No refused runs.")
         return
     click.echo(
-        f"{'Run ID':<10} {'Started':<26} {'UUT Serial':<15} {'Project':<20} "
+        f"{'Run ID':<14} {'Started':<26} {'UUT Serial':<15} {'Project':<20} "
         f"{'Station':<20} {'Reason':<13} Detail"
     )
-    click.echo("-" * 120)
+    click.echo("-" * 124)
     for run in refused_runs:
         started = format_ts(run.started_at, utc=utc_mode) if run.started_at else ""
         detail = (run.error or "").splitlines()[0] if run.error else ""
         click.echo(
-            f"{(run.run_id or '')[:8]:<10} {started:<26} {run.uut_serial_number or '':<15} "
+            f"{short_run_id(run.run_id):<14} {started:<26} {run.uut_serial_number or '':<15} "
             f"{run.project_name or '':<20} {run.station_name or '':<20} "
             f"{run.reason_label:<13} {detail}  [{run.file}]"
         )
@@ -213,20 +233,20 @@ def _echo_runs_table(test_runs: list[Any], utc_mode: bool) -> None:
     """Print the runs as a fixed-width table."""
 
     click.echo(
-        f"{'Run ID':<10} {'Started':<26} {'UUT Serial':<15} "
+        f"{'Run ID':<14} {'Started':<26} {'UUT Serial':<15} "
         f"{'Project':<20} {'Station':<20} {'Outcome':<10} {'Phase':<16}"
     )
-    click.echo("-" * 123)
+    click.echo("-" * 127)
 
     for run in test_runs:
-        run_id = (run.run_id or "")[:8]
+        run_id = short_run_id(run.run_id)
         started = format_ts(run.started_at, utc=utc_mode)
         uut = run.uut_serial_number or ""
         project = run.project_name or ""
         station = run.station_definition or ""
         outcome = run.outcome or "RUNNING"
         click.echo(
-            f"{run_id:<10} {started:<26} {uut:<15} {project:<20} {station:<20} {outcome:<10} "
+            f"{run_id:<14} {started:<26} {uut:<15} {project:<20} {station:<20} {outcome:<10} "
             f"{run.test_phase or '':<16}"
         )
 
@@ -285,12 +305,10 @@ def show(
     """
     data_dir = _get_data_dir(data_dir)
 
-    from testerkit.analysis.runs_query import RunsQuery
     from testerkit.execution.run_config import read_rehearsal
     from testerkit.reports.core import load_run_data
 
-    with RunsQuery(_data_dir=data_dir) as q:
-        _wait_for_index(q)
+    run_id = _whole_run_id(run_id, data_dir)
 
     if fmt:
         # Report generation mode
@@ -405,7 +423,7 @@ def _read_events_by_id(
     """Read events matching an ID prefix from the durable event store.
 
     Auto-detects whether the prefix matches a run_id or session_id.
-    UUIDs never collide, so a prefix match on either column is unambiguous.
+    Several runs that match are an error, as for every run lookup.
 
     Reads through the ``EventStore`` seam (the durable index) rather than the
     rotating Arrow IPC outbox: that outbox is bounded to a crash-loss window
@@ -417,6 +435,8 @@ def _read_events_by_id(
     """
     from testerkit.data.event_store import EventStore
 
+    if not id_prefix:
+        return [], ""
     with EventStore(_data_dir=data_dir) as es:
         # ``events()`` returns the *parsed* event dicts (JSON payload merged with
         # writer_key/event_offset) — already the shape ``replay_to_subscriber``
@@ -425,6 +445,9 @@ def _read_events_by_id(
         # only thing we need, never the whole store.
         rows = es.events(run_id_prefix=id_prefix)
         matched_col = "run_id"
+        runs = sorted({str(row["run_id"]) for row in rows})
+        if len(runs) > 1:
+            raise click.ClickException(str(AmbiguousRunIdError(id_prefix, runs[:2])))
         if not rows:
             rows = es.events(session_id_prefix=id_prefix)
             matched_col = "session_id"
@@ -458,8 +481,8 @@ def export(
 ):
     """Export a test run or session to a different format via event replay.
 
-    ID can be a run_id or session_id (prefix match). Auto-detected from
-    stored events — UUIDs never collide.
+    ID is a run's or a session's id, or the start of one; runs are looked up
+    first. A start that several runs have is an error.
 
     Examples:
 
@@ -487,7 +510,7 @@ def export(
         output_dir = f"exports/{fmt}"
 
     # Find events by run_id or session_id
-    events, matched_col = _read_events_by_id(id, data_dir)
+    events, matched_col = _read_events_by_id(_whole_run_id(id, data_dir), data_dir)
     if not events:
         click.echo(f"No events found for '{id}'.", err=True)
         raise SystemExit(1)

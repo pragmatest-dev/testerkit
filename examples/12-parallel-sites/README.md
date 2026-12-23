@@ -69,10 +69,10 @@ uv run testerkit runs --limit 5
 ```
 
 ```
-Run ID     Started                    UUT Serial      Project              Station              Outcome
-----------------------------------------------------------------------------------------------------------
-a3a0978f   2026-07-01T17:48:28-0600   SN-B            parallel-sites-example bench_dual           passed
-78a953bc   2026-07-01T17:48:28-0600   SN-A            parallel-sites-example bench_dual           passed
+Run ID         Started                    UUT Serial      Project              Station              Outcome
+--------------------------------------------------------------------------------------------------------------
+a3a0978f-4d71  2026-07-01T17:48:28-0600   SN-B            parallel-sites-example bench_dual           passed
+78a953bc-49e2  2026-07-01T17:48:28-0600   SN-A            parallel-sites-example bench_dual           passed
 ```
 
 Each run's parquet carries the `site_index` / `site_name` it was recorded

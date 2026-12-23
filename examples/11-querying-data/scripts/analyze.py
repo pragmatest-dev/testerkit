@@ -70,7 +70,7 @@ def main() -> None:
         sn_runs = [r for r in runs if r.uut_serial_number == target_serial]
         print(f"\nRuns for UUT {target_serial}: {len(sn_runs)}")
         for r in sn_runs:
-            run_short = (r.run_id or "?")[:8]
+            run_short = (r.run_id or "?")[:13]
             started = r.started_at.isoformat(timespec="seconds") if r.started_at else "?"
             print(f"  {run_short}  {r.outcome}  at {started}")
 

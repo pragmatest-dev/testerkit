@@ -9,8 +9,12 @@ from __future__ import annotations
 
 import importlib
 import logging
+import sys
 import warnings
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, date, datetime
+from pathlib import Path
 from typing import Any
 from uuid import UUID
 
@@ -20,6 +24,25 @@ from testerkit.instruments.observer import DriverObserver
 from testerkit.models.instrument import InstrumentInfo, InstrumentRecord
 
 logger = logging.getLogger(__name__)
+
+
+@contextmanager
+def project_drivers(root: Path) -> Iterator[None]:
+    """Find the project's own drivers from its *root*, as a run does, for a command that is
+    not a run; afterwards drop the project's modules it imported, so they do not outlive it."""
+    imported_before = set(sys.modules)
+    sys.path.insert(0, str(root))
+    try:
+        yield
+    finally:
+        sys.path.remove(str(root))
+        for name in set(sys.modules) - imported_before:
+            file = getattr(sys.modules[name], "__file__", None)
+            if not file:
+                continue
+            path = Path(file).resolve()
+            if path.is_relative_to(root.resolve()) and "site-packages" not in path.parts:
+                del sys.modules[name]
 
 
 def load_driver_class(driver_path: str | None) -> type | None:

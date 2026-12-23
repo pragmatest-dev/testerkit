@@ -120,7 +120,7 @@ def load_run_data(run_id: str, data_dir: str | None = None) -> ReportData:
 
     # Extras not on RunView — sniff from the first measurement parquet
     # row when available. Empty defaults are fine for measurement-less runs.
-    extras = _load_extras_from_parquet(run_id, data_dir)
+    extras = _load_extras_from_parquet(run_view.run_id or run_id, data_dir)
 
     outcomes = [m.get("outcome") or "" for m in measurements]
     passed = sum(1 for o in outcomes if o == "passed")

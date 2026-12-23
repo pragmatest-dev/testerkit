@@ -1892,7 +1892,7 @@ def steps_tool(
     """Query the steps table for a run.
 
     Args:
-        run_id: Full UUID or 8-char prefix of the run.
+        run_id: The run's id, or a start of it that only one run has.
         action: ``list`` for flat ordered rows; ``tree`` for the
             ``step_path``-derived hierarchy.
         project: Project root path.
@@ -1928,7 +1928,8 @@ def runs_tool(
             returns); ``try_adding_again`` re-reads every refused run file once and
             returns what happened to each (what ``POST /runs/refused/try-adding-again``
             returns; never deletes a file).
-        run_id: Required when ``action='get'`` — full UUID or 8-char prefix.
+        run_id: Required when ``action='get'``: the run's id, or a start of it that only one
+            run has.
         limit: Cap on rows returned by ``list`` (default 50).
         project: Project root path.
     """
@@ -1966,7 +1967,7 @@ def diagnose_tool(
     ``GET /api/runs/{run_id}/diagnosis`` gives.
 
     Args:
-        run_id: Full UUID or 8-char prefix of the run.
+        run_id: The run's id, or a start of it that only one run has.
         measurement_name: Look at this measurement at every condition, passed or failed.
             Left out, every failed reading of the run.
         project: Project root path.

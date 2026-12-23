@@ -31,6 +31,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- `testerkit runs`, the operator UI, HTML reports and the failure history show the first 12 characters of a run id (`3f9a1c2b-4d5e`) instead of 8, so two runs rarely look the same. Paste it back wherever a run id is taken. File names keep 8.
 - **Breaking:** FastAPI 0.130 or newer is required. The API routes no longer use `ORJSONResponse`,
   which newer FastAPI deprecates; a NaN value is still served as `null`.
 - **Breaking (HTTP and MCP):** a reading has one set of names everywhere, the stored ones. `GET /api/runs/{run_id}`, its `/diagnosis`, and the MCP tools that answer the same return `measurement_value`, `measurement_unit` and `measurement_outcome` instead of `value`, `unit` and `outcome`, as `/measurements` and `/metrics/input-set-*` already did. `GET /api/events` filters by `event_type`, as MCP does, instead of `type`. Report files keep their names.
@@ -162,6 +163,9 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 - Making a new project where another one was moved away from a few seconds earlier could end its first run with a lock timeout, and store nothing. The moved project's daemons, on quitting, deleted the new project's daemon files.
 - A project folder copied while its background daemons run no longer uses the original's daemons, which stored the copy's new runs in the original project with no message. The copy starts its own and leaves the original's running. A daemon started by an earlier version does not record its folder: once after upgrading, close TesterKit in the original and wait five minutes before copying it, so its daemons have stopped (`testerkit daemon stop --all` leaves the files daemon running).
 - A date or `period` the API cannot use is a `422` that names the parameter, on HTTP and MCP. On the metrics routes a bad date gave a `500` or no data, and an unknown `period` read as daily. A date is `2026-01-31` or `2026-01-31T14:00:00Z`; the metrics routes no longer take other forms, such as `2026/01/31` or `2026-1-31`. A bad id is the same `422` for events and sessions, which gave a `500`, and for dialogs, which gave a `400`; so is a `uri` that is not `file://` on `GET /api/files`.
+- Recording a run's git commit no longer takes a lock in your repository. A run killed at that moment left `.git/index.lock` behind, and `git commit` then refused to work until it was deleted.
+- Runs that start together on a busy computer no longer crash with `The file lock ... could not be acquired`. Each run that got no answer from a data service restarted it, even one another run had just restarted, and a run waited 10 seconds for a start that may take 30.
+- `testerkit station check` and `fixture check` find the project's own drivers, as a run and `testerkit validate` do. They reported `No module named 'drivers'` unless `PYTHONPATH` was set.
 - MCP answers an argument that does not exist, or that it cannot use, with a problem object as HTTP does, not plain text.
 - MCP `testerkit_steps` answers `404` for a run it has no steps for, as HTTP does; it gave an empty list.
 - `GET /api/discover` takes `protocols`, as MCP does; it was refused as an unknown parameter.
@@ -248,7 +252,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 - The runs service no longer crashes when one run records an input or output while another run
   is being read ("Attempting to dereference an optional pointer that is not set"). The cause is
   a DuckDB 2.0.1 fault in reading stored maps; TesterKit no longer stores any.
-- A run looked up by its full id is that run. Only the first 8 characters were compared, so a mistyped id could show another run without saying so. A shorter start of the id still finds the run.
+- A run looked up by its full id is that run. Only the first 8 characters were compared, so a mistyped id could show another run without saying so. A shorter start of the id, of any length, still finds the run when only one run has it. When several do it is an error that names two of them (HTTP and MCP: 422), where one of them was shown before. An empty id finds nothing. The status of a run (`GET /api/runs/{run_id}/status`, MCP `testerkit_run_status`) takes a short id too.
 - `testerkit show` on a run that does not exist prints the message to stderr and exits 1, as it already did with `-f`.
 - The instructions the MCP server gives an agent show their part and station examples again, also in an installed copy. They said "example file not found".
 - Recording a measurement name twice in one vector no longer advises `allow_repeat=True`, which `measure` and `verify` do not take. It names the `vectors` fixture, separate names and `stream`.

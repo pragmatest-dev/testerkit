@@ -127,6 +127,7 @@ from testerkit.data.refused_runs import (
     refused_runs_report,
     try_adding_refused_runs_again,
 )
+from testerkit.data.run_ids import AmbiguousRunIdError
 from testerkit.matching.service import MatchAllResponse, MatchSingleResponse
 from testerkit.models.config_problem import (
     DefinitionProblemResponse,
@@ -276,6 +277,10 @@ class _DefinitionAwareRoute(APIRoute):
                     body.body(),
                     status_code=body.status,
                     media_type="application/problem+json",
+                )
+            except AmbiguousRunIdError as exc:
+                return _request_not_valid_response(
+                    RequestNotValidResponse.from_errors([], parameter_errors=[("run_id", str(exc))])
                 )
             except HTTPException as exc:
                 return JSONResponse(
@@ -548,9 +553,10 @@ def create_api_router() -> APIRouter:
     )
     def get_measurements(run_id: str):
         """Get measurements for a test run."""
-        if backend.get_run(run_id) is None:
+        run = backend.get_run(run_id)
+        if run is None:
             raise HTTPException(status_code=404, detail=f"Run '{run_id}' not found")
-        measurements = backend.get_measurements(run_id)
+        measurements = backend.get_measurements(str(run.test_run_id))
         # ``file_path`` is a storage path, not part of the answer.
         return {
             "measurements": [

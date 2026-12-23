@@ -29,9 +29,13 @@ def _run_git(
 
     ``GIT_*`` variables are not passed on: under a git hook or a CI step they name another
     repository than the one at *cwd*.
+
+    ``--no-optional-locks``: ``git status`` otherwise takes ``index.lock`` to save what it
+    learned. Killed while it holds it (with the run, or by the timeout here), it leaves the
+    file, and the user's next ``git commit`` refuses to work.
     """
     return subprocess.run(
-        ["git", *args],
+        ["git", "--no-optional-locks", *args],
         capture_output=True,
         text=True,
         timeout=GIT_TIMEOUT_SECONDS,

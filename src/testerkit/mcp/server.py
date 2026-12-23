@@ -76,6 +76,7 @@ except ImportError:  # FastMCP 4 has it only here; FastMCP 2 has it only in the 
 from testerkit.api.models import DialogRespondRequest, InlineSequence
 from testerkit.api.params import IsoTime, Period, UuidText
 from testerkit.config_errors import ConfigError
+from testerkit.data.run_ids import AmbiguousRunIdError
 from testerkit.mcp.tools import (
     channels_tool,
     definition_problem,
@@ -174,6 +175,11 @@ class _DefinitionProblems(Middleware):
             # FastMCP wraps what a tool raised; the definition error is its cause.
             if isinstance(error.__cause__, ConfigError):
                 return _ToolError(structured_content=definition_problem(error.__cause__))
+            if isinstance(error.__cause__, AmbiguousRunIdError):
+                refused = RequestNotValidResponse.from_errors(
+                    [], parameter_errors=[("run_id", str(error.__cause__))]
+                )
+                return _ToolError(structured_content=refused.model_dump(mode="json"))
             arguments = _argument_error(error)
             if arguments is not None:
                 return _ToolError(
@@ -1261,7 +1267,8 @@ def create_mcp_server() -> FastMCP:
                 runs the index could not show, with the reason each was refused) or
                 ``try_adding_again`` (re-read every refused run file once and report what
                 happened to each; never deletes a file).
-            run_id: Required when ``action='get'``; full UUID or 8-char prefix.
+            run_id: Required when ``action='get'``: the run's id, or a start of it that
+                only one run has.
             limit: Max rows when ``action='list'`` (default 50).
             project: Project root path.
         """
@@ -1288,7 +1295,7 @@ def create_mcp_server() -> FastMCP:
         """Query the steps table for one run.
 
         Args:
-            run_id: Full UUID or 8-char prefix of the run.
+            run_id: The run's id, or a start of it that only one run has.
             action: ``list`` for flat ordered rows; ``tree`` for the
                 ``step_path``-derived hierarchy.
             project: Project root path.
@@ -1321,7 +1328,7 @@ def create_mcp_server() -> FastMCP:
         test that would, and run it only with the user's approval.
 
         Args:
-            run_id: Full UUID or 8-char prefix of the run.
+            run_id: The run's id, or a start of it that only one run has.
             measurement_name: Look at this measurement at every condition, passed or failed.
                 Left out, every failed reading of the run.
             project: Project root path.

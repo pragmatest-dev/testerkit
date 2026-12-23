@@ -1507,7 +1507,7 @@ class TestManyQuitsAtRandomMoments:
                 run.stop(signal.SIGQUIT)
                 code = run.finish(timeout=40)
             except BaseException as exc:  # noqa: BLE001 - reported with the others
-                return f"run {i}: {exc}"[:400]
+                return f"run {i}: {str(exc)[:60]} ... {str(exc)[-1500:]}"  # the error is at the end
             marker = found.path / f"disc_LLL-{found.tag}.txt"
             if code != 2 or not marker.exists():
                 return f"run {i}: exit {code}, disconnected={marker.exists()}\n{run.text[-600:]}"

@@ -350,6 +350,7 @@ def load_run_view(
         run = runs_q.get(run_id)
         if run is None:
             return None
+        run_id = run.run_id or run_id
         steps = steps_q.list_for_run(run_id)
     finally:
         runs_q.close()

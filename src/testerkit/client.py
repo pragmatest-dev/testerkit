@@ -484,7 +484,7 @@ class TesterKitClient:
         """Get a test run by ID.
 
         Args:
-            run_id: Test run ID (can be partial, at least 8 chars).
+            run_id: Test run ID, or a start of it that only one run has.
 
         Returns:
             Test run record or None if not found.
@@ -495,7 +495,7 @@ class TesterKitClient:
         """Get measurements for a test run.
 
         Args:
-            run_id: Test run ID (can be partial).
+            run_id: Test run ID, or a start of it that only one run has.
 
         Returns:
             List of measurement records.
