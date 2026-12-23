@@ -11,14 +11,16 @@ import os
 import signal
 import threading
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
 import pytest
-from filelock import FileLock, Timeout
+from filelock import BaseFileLock, FileLock, Timeout
 
+from testerkit.instruments import locks
 from testerkit.instruments.locks import (
     ResourceInUse,
     ResourceMeta,
@@ -133,3 +135,51 @@ def test_a_bounded_wait_gives_up_the_turn_when_it_runs_out() -> None:
         assert not _held(_turn_file(key))
     finally:
         release_resource(key, holder)
+
+
+@pytest.mark.parametrize("after", ["turn taken", "lock taken", "turn released", "note written"])
+def test_an_interrupted_take_leaves_nothing_locked(
+    after: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A Ctrl-C inside a take must not stop the cleanup steps from taking the key again."""
+    key, meta = f"T::{uuid4().hex}", _meta()
+
+    def interrupting(real: Any, here: Callable[..., bool]) -> Callable[..., Any]:
+        def call(*args: Any, **kwargs: Any) -> Any:
+            result = real(*args, **kwargs)
+            if here(*args):
+                raise KeyboardInterrupt
+            return result
+
+        return call
+
+    def is_turn(lock: BaseFileLock, *_: Any) -> bool:
+        return lock.lock_file.endswith(".turn.lock")
+
+    with monkeypatch.context() as patch:
+        if after == "note written":
+            patch.setattr(
+                locks, "_write_holder", interrupting(locks._write_holder, lambda *_: True)
+            )
+        elif after == "turn released":
+            once = iter([True])  # only the take's own release, not the undoing one
+            patch.setattr(
+                FileLock,
+                "release",
+                interrupting(
+                    FileLock.release, lambda lock, *_: is_turn(lock) and next(once, False)
+                ),
+            )
+        else:
+            wanted = after == "turn taken"
+            patch.setattr(
+                FileLock,
+                "acquire",
+                interrupting(FileLock.acquire, lambda lock, *_: is_turn(lock) is wanted),
+            )
+        with pytest.raises(KeyboardInterrupt) as interrupted:  # keeps the frames, as pytest does
+            acquire_resource(key, meta, timeout=-1)
+    assert interrupted.value is not None
+    assert locks.lock_holder(key) is None
+    assert not _held(_turn_file(key))
+    release_resource(key, acquire_resource(key, meta, timeout=-1))
