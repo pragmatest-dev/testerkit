@@ -921,7 +921,7 @@ def _gate_shared_calibration(
     if requirement is None:
         return
     try:
-        enforce_calibration(records, requirement)
+        enforce_calibration(records, requirement, phase_rules(config).rules_phase)
     except ConfigError:
         for role, driver in drivers.items():
             disconnect(driver, role)

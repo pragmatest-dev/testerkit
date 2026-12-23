@@ -43,6 +43,11 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
   a run to its phase's rules and records it as `development`.
 - The results client records `development` when no phase is passed, and warns on a phase name that
   `testerkit.yaml` does not declare.
+- `testerkit runs` and `testerkit show` print each run's phase. `required_inputs:` are asked after the
+  launch check, so a run that does not start asks for nothing. The check for committed files covers
+  drivers named in instrument definitions and the calibration records. A question nobody can answer
+  under `CI` names the flag, the variable and the requirement, and does not suggest auto-confirm
+  where it cannot answer. The warning for a `verify` with no limit names a similar name that has one.
 - **Breaking:** `phases.<phase>.require: [...]` in `testerkit.yaml` is replaced by one yes/no setting per
   requirement (`phases.production.instruments_in_calibration: true`). A setting left out keeps its
   default, so a line left out no longer switches a requirement off; loading a `require:` list fails and

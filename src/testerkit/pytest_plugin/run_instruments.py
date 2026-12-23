@@ -371,7 +371,7 @@ def connect_before_step_one(session: pytest.Session) -> None:
         if pool is not None:
             pool.disconnect_all()
         if isinstance(exc, (ConfigError, IdentityMismatch)):
-            pytest.exit(str(exc), returncode=pytest.ExitCode.USAGE_ERROR)
+            raise pytest.UsageError(str(exc)) from exc
         raise
 
 
@@ -391,6 +391,7 @@ def _judge_calibration(
             if not records[role].mocked and role not in served
         },
         requirement,
+        phase_rules(config).rules_phase,
     )
 
 

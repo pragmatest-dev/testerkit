@@ -39,7 +39,14 @@ from testerkit.pytest_plugin.helpers import (
 from testerkit.pytest_plugin.markers import field_markers, mock_entries
 from testerkit.pytest_plugin.run_config import chain_files
 from testerkit.pytest_plugin.run_instruments import run_roles
-from testerkit.store import kind_yaml_files, load_part, load_sequence, load_strict
+from testerkit.store import (
+    kind_yaml_files,
+    load_part,
+    load_sequence,
+    load_strict,
+    resolve_catalog_ref,
+)
+from testerkit.utils.paths import get_asset_paths
 
 
 def check_launch(
@@ -218,13 +225,18 @@ def _loaded_files(session: pytest.Session) -> set[Path]:
         except (ConfigError, LookupError, OSError):
             return  # not a file of this project; the run reports a missing one itself
 
+    root = config.rootpath
     drivers: list[str] = []
     station = load_run_station(config)
     if station is not None:
         definition("station", station.id)
         for instrument in station.instruments.values():
             definition("instrument", instrument.definition)
-            drivers.append(instrument.driver or "")
+            drivers.append(instrument.driver or _definition_driver(instrument.definition, root))
+        if not all(instrument.mock for instrument in station.instruments.values()):
+            # A real instrument's calibration is looked up in every asset record.
+            for folder in get_asset_paths(root):
+                files.update(kind_yaml_files(folder))
     fixture = load_chosen_fixture(config)
     if fixture is not None:
         definition("fixture", fixture.id)
@@ -270,13 +282,28 @@ def _sequence_files(path: Path) -> set[Path]:
     return files
 
 
-def _module_file(driver: str) -> list[Path]:
-    """The source file of a ``driver:`` string (``pkg.module.Class``), when it can be found."""
-    module = driver.partition(":")[0] if ":" in driver else driver.rpartition(".")[0]
-    if not module:
-        return []
+def _definition_driver(definition_id: str | None, root: Path) -> str:
+    """The ``driver:`` an instrument definition names, empty when none."""
+    if not definition_id:
+        return ""
     try:
-        spec = importlib.util.find_spec(module)
-    except (ImportError, ValueError, AttributeError):
-        return []  # connecting reports it
-    return [Path(spec.origin)] if spec is not None and spec.origin else []
+        definition = resolve_catalog_ref(definition_id, project_root=root)
+    except ConfigError:
+        return ""  # loading the station reports it
+    return (definition.driver if definition else None) or ""
+
+
+def _module_file(driver: str) -> list[Path]:
+    """The source files of a ``driver:`` string (``pkg.module.Class``) that can be found:
+    the module and the packages it is in."""
+    module = driver.partition(":")[0] if ":" in driver else driver.rpartition(".")[0]
+    parts = module.split(".") if module else []
+    files: list[Path] = []
+    for end in range(1, len(parts) + 1):
+        try:
+            spec = importlib.util.find_spec(".".join(parts[:end]))
+        except (ImportError, ValueError, AttributeError):
+            break  # connecting reports it
+        if spec is not None and spec.has_location and spec.origin:
+            files.append(Path(spec.origin))
+    return files

@@ -26,6 +26,7 @@ from testerkit.execution._state import (
 from testerkit.execution.inline import INLINE_NAME, inline_profile_path, load_inline_bodies
 from testerkit.execution.phase_policy import requirement_in_force
 from testerkit.models.project import ProfileConfig, ProjectConfig
+from testerkit.prompts import UnansweredInCIError
 from testerkit.prompts import ask as ask_prompt
 from testerkit.store import load_profile, load_project_config
 
@@ -223,11 +224,14 @@ def resolve_required_inputs(
         try:
             value = asker(prompt_config, field=key)
         except Exception as exc:
+            why = str(exc)
+            if isinstance(exc, UnansweredInCIError):
+                why = "CI is set, so nothing would answer its prompt"
             raise ConfigError(
                 file=requirement.file,
                 line=requirement.line,
                 field=requirement.describe(),
-                problem=f"required input {key!r} was not supplied ({exc})",
+                problem=f"required input {key!r} was not supplied ({why})",
                 fix=f"pass {flag}=<value>, set {env_var}, or run interactively",
             ) from exc
         if value is None or value == "":

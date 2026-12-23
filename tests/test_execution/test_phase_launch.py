@@ -9,7 +9,9 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from click.testing import CliRunner
 
+from testerkit.cli import main
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.execution.run_config import read_rehearsal
 from tests.test_api.test_match_api import _BANDED_INSTRUMENT
@@ -266,6 +268,8 @@ def test_a_rehearsal_checks_calibration_when_it_connects(
     result, text = _rehearse(pytester, *args)
     assert result.ret != 0, text
     assert "dmm: calibration past due" in text
+    assert "set `instruments_in_calibration: false` under phases.production" in text
+    assert "outcomes.Exit" not in text
 
 
 def test_which_launches_rehearse_and_override(pytester: pytest.Pytester) -> None:
@@ -287,6 +291,11 @@ def test_which_launches_rehearse_and_override(pytester: pytest.Pytester) -> None
         result, text = run(*args)
         _refused(result, text, expected)
 
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("TESTERKIT_TEST_PHASE", "development")
+        result, text = run("--test-profile=prod")
+    _refused(result, text, "TESTERKIT_TEST_PHASE 'development' conflicts", "unset TESTERKIT_TEST_")
+
     result, text = run("--test-profile=prod", "--test-phase=development", "-q")
     result.assert_outcomes(passed=1)
     assert "testerkit: phase 'development'" in text
@@ -302,3 +311,94 @@ def test_a_rehearsal_asks_which_fixture_as_its_phase_does(pytester: pytest.Pytes
     _write(pytester, "test_rail.py", "def test_x(pins):\n    pass\n")
     result, text = _rehearse(pytester, "--station=bench", "--uut-serial=A1", crashes=True)
     assert "asked: 'Which fixture is on the bench?'" in text, text
+
+
+# Stands for a repository that does not track drivers/ and assets/.
+_UNTRACKED = textwrap.dedent(
+    """
+    import testerkit.execution._git as git
+    from testerkit.prompts import set_prompt_handler
+
+    git.commit_problems = lambda cwd, loaded: sorted(
+        f"{f.parent.name}/{f.name} is not tracked by git"
+        for f in loaded
+        if f.parent.name in ("bench_drivers", "assets")
+    )
+
+    def _fail(config):
+        raise AssertionError(f"asked: {config.message!r}")
+
+    set_prompt_handler(_fail)
+    """
+)
+
+
+def test_every_loaded_file_is_checked_before_anything_is_asked(pytester: pytest.Pytester) -> None:
+    """A driver only the instrument definition names and the calibration records count, and
+    the refusal comes before the operator is asked for a required input."""
+    _project(
+        pytester,
+        conftest=_UNTRACKED,
+        extra="required_inputs:\n  wafer_id:\n    message: Wafer?\n    prompt_type: text\n",
+    )
+    _write(pytester, "bench_drivers/__init__.py", "")
+    _write(pytester, "bench_drivers/dmm.py", _DRIVERS)
+    _write(
+        pytester,
+        "instruments/acme_m1.yaml",
+        "manufacturer: Acme\nmodel: M1\ntype: dmm\ndriver: bench_drivers.dmm.Dmm\n",
+    )
+    station = pytester.path / "stations" / "bench.yaml"
+    station.write_text(station.read_text().replace("    driver: drivers.Dmm\n", ""))
+
+    result, text = _rehearse(pytester, "--station=bench", "--uut-serial=A1")
+
+    _refused(
+        result,
+        text,
+        "bench_drivers/__init__.py is not tracked",
+        "bench_drivers/dmm.py is not tracked",
+        "assets/dmm_sn1.yaml is not tracked",
+    )
+    assert "asked:" not in text, text
+
+
+def test_under_ci_a_missing_serial_names_the_flag_and_the_rule(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CI", "true")
+    _project(pytester, conftest=_COMMITTED.partition("def _fail")[0], station=False)
+
+    result, text = _rehearse(pytester)
+
+    _refused(
+        result,
+        text,
+        "--uut-serial <serial> or set TESTERKIT_UUT_SERIAL",
+        "requirement 'unit_serial_recorded' (built in) asks for it",
+    )
+    assert "AUTO_CONFIRM=1" not in text and "--auto-confirm" not in text, text
+
+
+def test_a_near_name_is_suggested_and_the_cli_says_the_phase(pytester: pytest.Pytester) -> None:
+    _project(pytester, station=False)
+    _write(
+        pytester,
+        "test_rail.py",
+        "import pytest\n\n"
+        "@pytest.mark.testerkit_limits(v_rial={'low': 0, 'high': 5})\n"
+        "def test_volts(verify):\n    verify('v_rail', 3.3)\n",
+    )
+    serial = uuid.uuid4().hex
+
+    result = run_pytest(pytester, f"--uut-serial={serial}")
+
+    text = "\n".join(result.outlines + result.errlines)
+    assert "Did you mean 'v_rial', which has a limit under limits:?" in text, text
+    run, _ = read_back(serial, want=1)
+    cli = CliRunner()
+    shown = cli.invoke(main, ["show", str(run.run_id)])
+    assert "Phase: development" in shown.output, shown.output
+    listed = cli.invoke(main, ["runs", "--limit", "200"])
+    [line] = [line for line in listed.output.splitlines() if serial in line]
+    assert "Phase" in listed.output and line.rstrip().endswith("development"), line

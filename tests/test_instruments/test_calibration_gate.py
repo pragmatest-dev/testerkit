@@ -102,7 +102,7 @@ class TestEnforce:
             "scope": _record("scope", due=_FUTURE),
         }
         with pytest.raises(ConfigError) as info:
-            enforce_calibration(records, requirement)
+            enforce_calibration(records, requirement, "production")
         text = str(info.value)
         assert "dmm: no calibration record" in text
         assert f"psu: calibration past due ({_PAST})" in text
@@ -110,7 +110,7 @@ class TestEnforce:
         assert "requirement 'instruments_in_calibration' (testerkit.yaml:6)" in text
 
     def test_nothing_wrong_passes(self) -> None:
-        enforce_calibration({"dmm": _record(due=_FUTURE)}, self._REQUIREMENT)
+        enforce_calibration({"dmm": _record(due=_FUTURE)}, self._REQUIREMENT, "production")
 
 
 class TestCheckCalibration:

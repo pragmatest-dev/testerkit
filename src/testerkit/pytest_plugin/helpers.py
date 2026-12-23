@@ -40,6 +40,7 @@ from testerkit.execution.inline import (
 )
 from testerkit.execution.phase_policy import (
     PhaseRules,
+    RequirementInForce,
     check_phase_name,
     rehearsal_line,
     requirements_for,
@@ -59,6 +60,7 @@ from testerkit.prompts import (
     UnansweredInCIError,
     ask,
 )
+from testerkit.prompts.core import TESTERKIT_AUTO_CONFIRM
 from testerkit.pytest_plugin.markers import field_markers
 from testerkit.store import (
     check_fixture_fit,
@@ -404,6 +406,22 @@ def resolve_part_choice(config) -> tuple[Path, str] | None:
     return choice  # type: ignore[return-value]  # ask=True never defers
 
 
+def part_question_pending(config) -> bool:
+    """Whether the part under test still waits for an answer: the operator will be asked for
+    it, or it is a ``required_inputs`` value not yet given."""
+    project = config.stash[PROJECT_KEY]
+    for key in ("uut_part_number", "uut_revision"):
+        if key in project.required_inputs and not (
+            config.getoption(f"--{key.replace('_', '-')}", None)
+            or os.environ.get(f"TESTERKIT_{key.upper()}")
+        ):
+            return True
+    stash = getattr(config, "stash", None)
+    if stash is not None and _PART_CHOICE_KEY in stash:
+        return False
+    return _choose_part(config, ask=False) is _ASK_LATER
+
+
 def _part_files(config) -> list[Path]:
     """Every part definition file under the project's search roots, each file once."""
     return _kind_files(config, "parts")
@@ -428,6 +446,7 @@ def _choose_part(config, *, ask: bool) -> tuple[Path, str] | None:
         part_number = ask_identity(
             config,
             "Part number of the unit under test",
+            given_by="--uut-part-number <number> or set TESTERKIT_UUT_PART_NUMBER",
             choices=sorted({d.part_number for _, d in parts if d.part_number}),
             field="part_number",
         )
@@ -443,7 +462,11 @@ def _choose_part(config, *, ask: bool) -> tuple[Path, str] | None:
             if not ask:
                 return _ASK_LATER
             revision = ask_identity(
-                config, f"Revision of part {part_number}", choices=revisions, field="revision"
+                config,
+                f"Revision of part {part_number}",
+                given_by="--uut-revision <rev> or set TESTERKIT_UUT_REVISION",
+                choices=revisions,
+                field="revision",
             )
     # What was found in the environment or asked for is what a flag would have said.
     if part_number and part_number != config.getoption("--uut-part-number"):
@@ -1017,8 +1040,17 @@ def _pick_among(config, fitting: list[Path]) -> tuple[Path, str] | None:
                 choices=[path.stem for path in fitting],
             )
         )
-    except UnansweredInCIError:
-        raise
+    except UnansweredInCIError as exc:
+        raise UnansweredInCIError(
+            field="prompt",
+            problem=(
+                "'Which fixture is on the bench?' is asked: CI is set, so nothing would answer it"
+            ),
+            fix=(
+                "pass --fixture <id>, or set default_fixture in testerkit.yaml "
+                f"({TESTERKIT_AUTO_CONFIRM} never answers this)"
+            ),
+        ) from exc
     except (PromptUnavailableError, ConfigError) as exc:
         raise error from exc
     chosen = next((path for path in fitting if path.stem == answer), None)
@@ -1134,13 +1166,16 @@ def requested_test_phase(config: pytest.Config) -> str | None:
     if typed_option(config, "--test-phase") == DEVELOPMENT:
         return DEVELOPMENT
     if given and given != chosen:
+        flag = config.getoption("--test-phase")
+        source = "--test-phase" if flag else "TESTERKIT_TEST_PHASE"
+        stop = "drop the flag" if flag else "unset TESTERKIT_TEST_PHASE"
         raise ConfigError(
             field="test_phase",
             problem=(
-                f"--test-phase {given!r} conflicts with profile {get_active_profile_name()!r}, "
+                f"{source} {given!r} conflicts with profile {get_active_profile_name()!r}, "
                 f"which sets test_phase {chosen!r}"
             ),
-            fix="drop the flag (the profile picks the phase), give --test-phase development "
+            fix=f"{stop} (the profile picks the phase), give --test-phase development "
             "to run it without the phase's rules, or pick another profile",
         )
     return chosen
@@ -1293,6 +1328,8 @@ def ask_identity(
     config: pytest.Config,
     message: str,
     *,
+    given_by: str,
+    requirement: RequirementInForce | None = None,
     choices: list[str] | None = None,
     field: str | None = None,
 ) -> str | None:
@@ -1302,6 +1339,9 @@ def ask_identity(
     pytest's output capture suspended so a terminal prompt is seen. Auto-confirm never
     supplies an identity value: with no operator to ask, the answer is ``None``. *field*
     names a non-serial input (part number, revision) so its recent answers come first.
+
+    Under ``CI`` nothing can answer: the message says how to give the value up front
+    (*given_by*) and which *requirement* asked for it.
     """
     prompt = PromptConfig(
         message=message,
@@ -1310,6 +1350,13 @@ def ask_identity(
     )
     try:
         answer = ask(prompt, field=field)
+    except UnansweredInCIError as exc:
+        why = f", and {requirement.describe()} asks for it" if requirement else ""
+        raise UnansweredInCIError(
+            field="prompt",
+            problem=f"{message!r} is asked{why}: CI is set, so nothing would answer it",
+            fix=f"pass {given_by} ({TESTERKIT_AUTO_CONFIRM} never answers this)",
+        ) from exc
     except PromptCancelledError:
         raise
     except PromptUnavailableError:

@@ -124,7 +124,8 @@ def test_two_fitting_fixtures_in_ci_fail_at_once_naming_auto_confirm(
     pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Y218 (120): in CI the fixture choice has no timeout and nobody to answer it, so the run
-    ends before any test, naming TESTERKIT_AUTO_CONFIRM."""
+    ends before any test, naming the flag that answers it and TESTERKIT_AUTO_CONFIRM, which
+    is not suggested."""
     monkeypatch.setenv("CI", "true")
     monkeypatch.delenv("TESTERKIT_AUTO_CONFIRM", raising=False)
     _project(pytester, _PINS, "bench", "bench_hv")
@@ -137,7 +138,8 @@ def test_two_fitting_fixtures_in_ci_fail_at_once_naming_auto_confirm(
 
     output = _output(result)
     assert result.ret == pytest.ExitCode.USAGE_ERROR, output
-    assert "TESTERKIT_AUTO_CONFIRM" in output
+    assert "--fixture <id>" in output and "TESTERKIT_AUTO_CONFIRM" in output
+    assert "TESTERKIT_AUTO_CONFIRM=1" not in output
     assert "Traceback" not in output
     assert "test_wired" not in output.replace("test_probe.py", ""), "no test ran"
 

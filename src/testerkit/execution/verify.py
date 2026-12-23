@@ -26,8 +26,9 @@ from collections.abc import Mapping
 from types import TracebackType
 from typing import Any, Protocol
 
-from testerkit.config_errors import ConfigError, ConfigWarning, ConnectFailure
+from testerkit.config_errors import ConfigError, ConfigWarning, ConnectFailure, did_you_mean
 from testerkit.data.models import Measurement, Outcome
+from testerkit.execution._state import get_active_limits
 from testerkit.execution.phase_policy import run_requirement
 from testerkit.execution.step_timeout import StepTimeout
 from testerkit.instruments.lifecycle import IdentityMismatch
@@ -182,8 +183,11 @@ def _record_unjudged(run_scope: Any, name: str, value: Any, unit: str | None) ->
                 fix=fix,
             )
         run_scope.unlimited_names.add(name)
+        limited = [key for key, limit in get_active_limits().items() if limit is not None]
+        near = did_you_mean(name, limited)
+        hint = f"Did you mean {near!r}, which has a limit under limits:? " if near else ""
         warnings.warn(
-            f"verify({name!r}, ...) has no limit, so it was recorded without judging. {fix}",
+            f"verify({name!r}, ...) has no limit, so it was recorded without judging. {hint}{fix}",
             ConfigWarning,
             stacklevel=3,
         )

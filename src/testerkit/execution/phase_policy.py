@@ -170,7 +170,7 @@ def enforce_band_coverage(match: MatchResult, requirement: RequirementInForce) -
 
 
 def enforce_calibration(
-    records: Mapping[str, InstrumentRecord], requirement: RequirementInForce
+    records: Mapping[str, InstrumentRecord], requirement: RequirementInForce, phase: str
 ) -> None:
     """Stop the run when a connected role is not known to be in calibration.
 
@@ -189,7 +189,8 @@ def enforce_calibration(
         field=requirement.describe(),
         problem="instruments are not in calibration:\n" + "\n".join(lines),
         fix="record a calibration due date for each (an asset file; a date the driver reports "
-        "is not a record), pin or report its serial, or remove the requirement from testerkit.yaml",
+        "is not a record), pin or report its serial, or set "
+        f"`{requirement.name}: false` under phases.{phase} in testerkit.yaml",
     )
 
 

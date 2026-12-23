@@ -236,6 +236,7 @@ from testerkit.pytest_plugin.helpers import (
     mocks_active,
     no_sequence_tip,
     node_cls_func,
+    part_question_pending,
     phase_line,
     phase_rules,
     requested_test_phase,
@@ -503,6 +504,7 @@ _PROJECT_ROOT_TOKEN = pytest.StashKey[Token[Path | None]]()
 _AGENT_ANSWERS_TOKEN = pytest.StashKey[Token[Callable[[], bool] | None]]()
 _TERMINAL_SCOPE_KEY = pytest.StashKey[Callable[[], AbstractContextManager[None]]]()
 _TERMINAL_KEY = pytest.StashKey["_Terminal"]()
+_INPUTS_PENDING_KEY = pytest.StashKey[bool]()
 
 
 class _Terminal:
@@ -1057,34 +1059,68 @@ def _close_session_after_failed_start(session) -> None:
 
 
 def _resolve_identity(config: pytest.Config) -> None:
-    """Ask for the identity values that do not depend on the fixture, once, at session start
-    (Y32): the operator (when ``operator_id`` is a required input), the part number, the
-    revision, the lot and the other ``required_inputs``, each from a flag, then the
-    environment, then a prompt. The fixture and unit serials come last, once the fixture is
-    decided: :func:`_resolve_serials`."""
+    """Settle the part and the station wiring at session start.
+
+    The ``required_inputs`` are asked after the launch check (:func:`_ask_run_inputs`), so a
+    run that does not start asks for nothing. When the part is itself still a question, the
+    tests cannot be checked before it is answered: the inputs are asked here, in their order
+    around it (Y32).
+    """
     if config.getoption("--collect-only", default=False):
         return
-    project = config.stash[PROJECT_KEY]
-    phase = phase_rules(config).rules_phase
+    first, later = required_input_stages(config.stash[PROJECT_KEY])
     try:
         with _config_errors_as_usage(), _profile_errors_as_usage():
-
-            def asker(prompt, field):
-                # A site worker never asks: the orchestrator passes what it resolved.
-                if is_worker_mode():
-                    raise PromptUnavailableError(f"{field!r} was not passed to this process")
-                return ask_prompt(prompt, field=field)
-
-            first, later = required_input_stages(project)
-            install_session_inputs(project, config, phase=phase, asker=asker, keys=first)
-            if not is_worker_mode():  # a worker records what the orchestrator resolved
-                fill_operator(config)
+            ask_now = part_question_pending(config)
+            if ask_now:
+                _ask_inputs(config, first)
+                if not is_worker_mode():  # a worker records what the orchestrator resolved
+                    fill_operator(config)
             if select_part(config) is None and (choice := resolve_part_choice(config)):
                 add_selection_line("part", choice[0].stem, choice[1])
             _check_station_wiring(config)
-            install_session_inputs(
-                project, config, phase=phase, asker=asker, keys=later, merge=True
-            )
+            if ask_now:
+                _ask_inputs(config, later, merge=True)
+            else:
+                config.stash[_INPUTS_PENDING_KEY] = True
+    except BaseException:
+        _disconnect_unit(config)
+        raise
+
+
+def _ask_inputs(config: pytest.Config, keys: list[str], *, merge: bool = False) -> None:
+    """Resolve the declared ``required_inputs`` in *keys*, each from a flag, then the
+    environment, then a prompt."""
+
+    def asker(prompt, field):
+        # A site worker never asks: the orchestrator passes what it resolved.
+        if is_worker_mode():
+            raise PromptUnavailableError(f"{field!r} was not passed to this process")
+        return ask_prompt(prompt, field=field)
+
+    install_session_inputs(
+        config.stash[PROJECT_KEY],
+        config,
+        phase=phase_rules(config).rules_phase,
+        asker=asker,
+        keys=keys,
+        merge=merge,
+    )
+
+
+def _ask_run_inputs(config: pytest.Config) -> None:
+    """Ask for the operator (when ``operator_id`` is a required input), the lot and the other
+    ``required_inputs`` that session start left for after the launch check."""
+    if not config.stash.get(_INPUTS_PENDING_KEY, False):
+        return
+    config.stash[_INPUTS_PENDING_KEY] = False
+    first, later = required_input_stages(config.stash[PROJECT_KEY])
+    try:
+        with _config_errors_as_usage(), _profile_errors_as_usage():
+            _ask_inputs(config, first)
+            if not is_worker_mode():
+                fill_operator(config)
+            _ask_inputs(config, later, merge=True)
     except BaseException:
         _disconnect_unit(config)
         raise
@@ -1197,7 +1233,12 @@ def _resolve_fixture_serial(config: pytest.Config, required: RequirementInForce 
     def prompt() -> str | None:
         if not identity_prompts_allowed(config):
             return None
-        return ask_identity(config, "Fixture serial number")
+        return ask_identity(
+            config,
+            "Fixture serial number",
+            given_by="--fixture-serial <serial> or set TESTERKIT_FIXTURE_SERIAL",
+            requirement=required,
+        )
 
     reported = None
     if fixture is not None and fixture.driver and not is_worker_mode():
@@ -1250,7 +1291,12 @@ def _resolve_unit_serial(
                 reported=None,
                 required=required,
                 prompt=lambda label=label: (
-                    ask_identity(config, f"Serial number of the unit at site {label}")
+                    ask_identity(
+                        config,
+                        f"Serial number of the unit at site {label}",
+                        given_by="--uut-serials <site=serial,...>",
+                        requirement=required,
+                    )
                     if identity_prompts_allowed(config)
                     else None
                 ),
@@ -1267,7 +1313,12 @@ def _resolve_unit_serial(
         reported=reported.serial_number,
         required=required,
         prompt=lambda: (
-            ask_identity(config, "Serial number of the unit under test")
+            ask_identity(
+                config,
+                "Serial number of the unit under test",
+                given_by="--uut-serial <serial> or set TESTERKIT_UUT_SERIAL",
+                requirement=required,
+            )
             if identity_prompts_allowed(config)
             else None
         ),
@@ -1427,6 +1478,7 @@ def pytest_collection_finish(session) -> None:
             check_identical_models_are_pinned(station_model, mocks_active(config))
     # What can be known now is checked before anything connects or anyone is asked for a serial.
     _check_launch(session)
+    _ask_run_inputs(config)
     _resolve_serials(config)
     _refuse_opposite_nesting(session)
     # Last: connects the run's instruments and runs the pre-run checks (calibration, bands,

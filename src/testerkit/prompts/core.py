@@ -57,6 +57,7 @@ from testerkit.execution.sites import site_label
 from testerkit.execution.step_timeout import paused_step_timeout
 from testerkit.models.bounds import COMPARATOR_CHECKS
 from testerkit.models.names_and_units import get_project_root
+from testerkit.models.project import DEVELOPMENT
 from testerkit.models.test_config import ParamRef, PromptConfig, is_param_ref
 from testerkit.prompts.relay import OfferWatch, OpenDialog, answer_problem, parse_number_text
 from testerkit.store import load_local_state, save_local_state
@@ -731,6 +732,15 @@ def _ask_interactively(config: PromptConfig, recent: list[str]) -> Any:
     with no timeout fails at once (Y218 (120)): nobody is there to answer it.
     """
     if config.timeout_seconds is None and _in_ci():
+        rules = getattr(get_current_run_scope(), "phase_rules", None)
+        stand_in = f"set {TESTERKIT_AUTO_CONFIRM}=1 (--auto-confirm) with a stand-in answer, "
+        refused = ""
+        if rules is not None and rules.rules_phase != DEVELOPMENT:
+            stand_in = ""
+            refused = (
+                f". {TESTERKIT_AUTO_CONFIRM} cannot answer it: phase {rules.rules_phase!r} "
+                "refuses auto-confirm"
+            )
         raise UnansweredInCIError(
             field="prompt",
             problem=(
@@ -738,9 +748,8 @@ def _ask_interactively(config: PromptConfig, recent: list[str]) -> Any:
                 "nothing would answer it"
             ),
             fix=(
-                f"set {TESTERKIT_AUTO_CONFIRM}=1 (--auto-confirm) with a stand-in answer, pass "
-                "the answer up front (an identity flag, --fixture), or give the prompt a "
-                "timeout_seconds"
+                f"{stand_in}pass the answer up front (an identity flag, --fixture), or give "
+                f"the prompt a timeout_seconds{refused}"
             ),
         )
     with _terminal_scope():
