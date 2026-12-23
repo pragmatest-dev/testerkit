@@ -40,9 +40,9 @@ required_inputs:                  # optional — dict[name, PromptConfig] (opera
     message: "Scan operator badge"
     prompt_type: text
 
-phases:                           # optional — what a run of each phase requires (see Phase requirements)
+phases:                           # optional — the phases besides development (see Phase requirements)
   production:
-    require: [unit_serial_recorded, verify_limit_configured]
+    instruments_in_calibration: true
 
 multi_site:                       # optional — multi-UUT orchestrator knobs
   child_grace_seconds: 5.0        # after Ctrl-\\: seconds a site has to disconnect before it is killed
@@ -53,7 +53,7 @@ units:                            # optional — extra unit symbols
   krpm: {quantity: frequency}
 ```
 
-- `required_inputs:` is `dict[str, PromptConfig]`, not a list. Each value is resolved once, at session start: the `--<key>` flag (`operator_id` is `--operator-id`), then the environment variable `TESTERKIT_<KEY>`, then the prompt. A value not given is asked only when the run's phase requires `required_inputs_recorded` (built in for every phase except `development`; `development` asks too when its own `require:` lists it); then the run publishes the question and waits for an answer like any prompt; when the prompt's `timeout_seconds` runs out unanswered, the run stops before step 1 with an error naming the flag, the environment variable and the requirement's line. Give the flag or the variable in CI. Without the requirement the input is never asked and never warned about: a value given by flag or environment is still recorded, otherwise it is left out (the `operator_id` column still falls back to the OS login user).
+- `required_inputs:` is `dict[str, PromptConfig]`, not a list. Each value is resolved once, at session start: the `--<key>` flag (`operator_id` is `--operator-id`), then the environment variable `TESTERKIT_<KEY>`, then the prompt. A value not given is asked only when the run's phase requires `required_inputs_recorded` (on by default in every phase except `development`); then the run publishes the question and waits for an answer like any prompt; when the prompt's `timeout_seconds` runs out unanswered, the run stops before step 1 with an error naming the flag, the environment variable and the requirement's line. Give the flag or the variable in CI. Without the requirement the input is never asked and never warned about: a value given by flag or environment is still recorded, otherwise it is left out (the `operator_id` column still falls back to the OS login user).
 - A prompt offers the last three values answered for that key, newest first: a text or number prompt as an editable dropdown in the operator UI, a hint at the terminal and a `suggestions` list in `testerkit dialogs list` and the `testerkit_dialogs` tool, a choice prompt (part number, revision) with those choices listed first. The operator always picks or types; an empty answer takes no recent value. They are kept per checkout, and never for an input whose name contains `serial`.
 - A site worker of a multi-site run never prompts: the values the orchestrator resolved reach it as flags.
 - A `required_inputs:` key named like a run column also fills that column: `operator_id` fills the run's `operator_id` and `uut_lot_number` fills `uut_lot_number`. Any other key is recorded in the run's session inputs only. A value given with `--operator` (or the launch page's Operator field) or `--uut-lot-number` wins, and that input is then not asked. A phase that needs a named person lists `operator_id` here, so the operator is always asked.
@@ -66,7 +66,31 @@ units:                            # optional — extra unit symbols
 
 ### Phase requirements
 
-A phase (`development`, `characterization`, `validation`, `production`, or any name you use; only `development` means anything to TesterKit, the others are examples) says how far the data of a run can be trusted. `phases.<phase>.require` lists what a run of that phase must satisfy. A run is held to the list of the phase it is **recorded** with: a run that cannot produce trustworthy data (mock instruments, `--auto-confirm`, or uncommitted changes or no git) is recorded as `development` whatever was requested, and `development`'s list applies.
+A phase is a stage in a product's testing, plus the rules a run must meet to count as that stage. `development` is the default and requires nothing. Every other phase (`production`, `validation`, `characterization` are example names) is declared under `phases:`, and an unknown name stops the run with the closest declared one. A run is saved in the phase it asked for, or it does not start.
+
+Each requirement is a yes/no setting under the phase. Write only what you want to change:
+
+```yaml
+# testerkit.yaml (under phases:)
+phases:
+  production:
+    instruments_in_calibration: true
+  characterization:
+    verify_limit_configured: false
+  golden:
+```
+
+| Setting | `development` | other phases |
+|---------|---------------|--------------|
+| `verify_limit_configured` | off | on |
+| `unit_serial_recorded` | off | on |
+| `required_inputs_recorded` | off | on |
+| `files_committed` | off | on |
+| `all_steps_selected` | off | on |
+| `fixture_serial_recorded` | off | off |
+| `instruments_in_calibration` | off | off |
+| `measurements_linked_to_spec` | off | off |
+| `bands_covered` | off | off |
 
 | Requirement | Checks | When | If not met |
 |-------------|--------|------|------------|
@@ -74,26 +98,30 @@ A phase (`development`, `characterization`, `validation`, `production`, or any n
 | `fixture_serial_recorded` | The serial of a `serialized: true` fixture is known: reported by the fixture's own `driver:` (connected at session start, before the fixture-serial prompt; a serial given as well must match; only a `serialized: true` fixture is read or asked), given with `--fixture-serial` or `TESTERKIT_FIXTURE_SERIAL`, or typed at a prompt. | Before step 1 | The run does not start |
 | `required_inputs_recorded` | Every key declared under `required_inputs:` has a value: its flag, its environment variable, or the operator's answer. No effect when `required_inputs:` is empty. | Session start, before step 1 | The run does not start; the error names the flag, the environment variable and this requirement's line |
 | `instruments_in_calibration` | Every instrument that is not mocked has a calibration record (an [asset](data/models.md#instrumentasset) due date) that is not past, the date the instrument reports (when it reports one) agrees with the record, and its identity is reported by the instrument or pinned by the role's `serial_number`. A date the instrument reports about itself is never a record. The record is found through the role's `definition:` and serial. The instruments judged are those the run uses (the roles its selected tests take as arguments and its sequence steps name) that are not mocked; an instrument no selected test uses is not judged. In a multi-site run the shared instruments are judged by the orchestrator before any site starts. | After collection, before step 1 — before the run opens | The session stops before the first step and no step runs; the error lists each instrument with its reason |
-| `measurements_linked_to_spec` | With a part in use, every measurement of the step names a `characteristic` or a `uut_pin`. | End of each step | That step is `FAILED` |
+| `measurements_linked_to_spec` | Every measurement of the step names a `characteristic` or a `uut_pin`. A run with no part selected cannot be checked, so it does not start. | End of each step | That step is `FAILED` |
 | `verify_limit_configured` | A `verify` has a limit, or a `name: null` that removes it (see [`verify` with no limit](../how-to/execution/limits.md#verify-with-no-limit--the-phase-decides)). | When the step runs | That step is `ERRORED` |
-| `bands_covered` | The station's instruments cover every point the part needs: a point counts as a gap when the part gives every condition the instrument's bands use and no band (or top-level value) covers it. A point that lacks one of those condition names cannot be checked and is a warning. In no built-in list. | After collection, before step 1 | The run does not start; the error lists each gap |
+| `bands_covered` | The station's instruments cover every point the part needs: a point counts as a gap when the part gives every condition the instrument's bands use and no band (or top-level value) covers it. A point that lacks one of those condition names cannot be checked and is a warning. A run with no part selected cannot be checked. | At launch, before anything connects | The run does not start; the error lists each gap |
+| `files_committed` | The test files are committed: no file git tracks in the repository differs from the commit, every repository file the run loaded is tracked, and the run uses no inline sequence or profile. Untracked files nothing loaded (notes, exports, caches, virtual environments) do not matter. No git means not committed. | At launch, before anything connects | The run does not start |
+| `all_steps_selected` | The sequence had no step left out for this launch, by `-k`, `-m`, a test path or `--no-sequence`. A `skip:` written in the sequence or profile is allowed. A project where no sequence would have run is not checked. | At launch, before anything connects | The run does not start; the error names the steps |
 
-A serial is never prompted for in `development`, which does not prompt for any identity value: with a requirement written for it and no serial given, the run stops and names the flag and the environment variable.
+Outside `development`, a run with a mock of any kind (`--mock-instruments` or `mock_instruments:`, a station role with `mock: true`, a test's, sequence's or profile's `mocks:`) or with auto-confirm on does not start. No setting changes this.
 
-Without a `phases:` entry a phase uses its built-in list:
+`development` does not prompt for any identity value: with a serial requirement turned on there and no serial given, the run stops and names the flag and the environment variable.
 
-| Phase | Built-in `require` |
-|-------|--------------------|
-| `development` | `verify_limit_configured` |
-| any other name (`production`, `validation`, `characterization` are examples) | `unit_serial_recorded`, `verify_limit_configured`, `required_inputs_recorded` |
+All problems that can be known at launch are listed together, each with its fix, before anything connects. The complete settings of each phase, defaults included, are saved in the run's `run_config.json`.
 
-A list you write **replaces** the built-in list for that phase; it is not added to it. An unknown requirement is a load error that names the closest match and lists the seven. The phase keys `calibration`, `limits`, `traceability`, `guardband_pct` and `tur_min` are no longer accepted and are a load error. The policy is repo-wide: a profile picks a phase but cannot change its list, and there is no command-line switch that loosens it.
+Two launch options run a phase's work without saving it in that phase. Both are for one launch: a typed flag or a launch request, never a file or an environment variable.
 
-The start banner lists every requirement in force with the `testerkit.yaml` line that turned it on (`built in` for a default), and names any built-in requirement that a written list leaves out:
+- `--rehearse` enforces the rules of the run's own phase, mocks and auto-confirm refused, and saves the run as `development`. Run details, the end-of-run line and the run status say `Rehearsal of <phase>, saved as development`.
+- `--test-phase development` runs the profile's settings with `development`'s rules, and saves the run there.
+
+The phase keys `require`, `calibration`, `limits`, `traceability`, `guardband_pct` and `tur_min` are a load error. The policy is repo-wide: a profile picks a phase but cannot change its settings.
+
+The start banner names the phase and lists every requirement in force with the `testerkit.yaml` line that turned it on (`built in` for a default), and names any default that is turned off:
 
 ```text
-testerkit: requires unit_serial_recorded (testerkit.yaml:6)
-testerkit: verify_limit_configured is built in for 'production' but not in phases.production.require
+testerkit: requires instruments_in_calibration (testerkit.yaml:4)
+testerkit: unit_serial_recorded is off for 'production' (phases.production.unit_serial_recorded)
 ```
 
 Every stop or failure names the requirement, that line, what was found and the fix. When `instruments_in_calibration` is not required, every one of its findings (no calibration record, no identity, a due date that is past, a reported date that disagrees with the record) is a warning instead.

@@ -165,7 +165,7 @@ def resolve_serial(
             field="serial_number",
             problem=f"no unit serial was supplied, and {required.describe()} needs one",
             fix=f"pass {flag} <serial>{f' or set {env_var}' if env_var else ''}, or take "
-            "unit_serial_recorded out of the phase's `require:` list in testerkit.yaml",
+            "`unit_serial_recorded: false` under the phase in testerkit.yaml",
         )
     return SerialChoice(serial=answered, source="entered")
 
@@ -238,6 +238,6 @@ def resolve_fixture_serial(
             field="fixture_serial",
             problem=f"no fixture serial was supplied, and {required.describe()} needs one",
             fix="pass --fixture-serial <serial> or set TESTERKIT_FIXTURE_SERIAL, or take "
-            "fixture_serial_recorded out of the phase's `require:` list in testerkit.yaml",
+            "`fixture_serial_recorded: false` under the phase in testerkit.yaml",
         )
     return answered

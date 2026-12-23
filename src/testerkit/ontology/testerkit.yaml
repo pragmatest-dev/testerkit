@@ -121,9 +121,8 @@ concepts:
   - id: phase_policy
     category: primitive
     summary: >
-      What a run of one phase requires (`phases.<phase>.require` in
-      testerkit.yaml): a list of the five named requirements. A written list
-      replaces the built-in one for that phase.
+      The settings of one phase (`phases.<phase>` in testerkit.yaml): a yes/no
+      setting per requirement. One left out keeps its default.
     model: testerkit.models.project.PhasePolicy
     authored_at: testerkit.yaml (under phases:)
 

@@ -393,10 +393,10 @@ Values show up in the parquet output for post-hoc analysis.
 
 For "nothing is set", the phase's `verify_limit_configured` requirement (see [phase requirements](../../reference/configuration.md#phase-requirements)) decides:
 
-- **The phase requires it.** The run's stamped phase decides. Every built-in list includes it. The step ends `ERRORED`, a configuration mistake rather than a failed unit. The message names the measurement, the phase, the requirement with the `testerkit.yaml` line that turned it on (or `built in`), and the fix.
-- **The phase does not require it.** A phase whose written `require:` list leaves it out does not. The value is recorded and the step ends `DONE`, with one warning per measurement name for the run.
+- **The phase requires it.** It is on by default in every phase except `development`. The step ends `ERRORED`, a configuration mistake rather than a failed unit. The message names the measurement, the phase, the requirement with the `testerkit.yaml` line that turned it on (or `built in`), and the fix.
+- **The phase does not require it.** `development`, and a phase that sets `verify_limit_configured: false`. The value is recorded and the step ends `DONE`, with one warning per measurement name for the run.
 
-An `ERRORED` step is not a failure of the unit, but an `ERRORED` run is not a pass, so the yield views count it against yield. To run a phase without the check, write that phase's `require:` list without `verify_limit_configured`; to record one measurement without judging it, remove its limit with `name: null` or use `measure(name, value)`, which always records the value with `outcome = DONE`. The two methods divide cleanly: `verify` if a pass/fail decision belongs on the row, `measure` if not.
+An `ERRORED` step is not a failure of the unit, but an `ERRORED` run is not a pass, so the yield views count it against yield. To run a phase without the check, set `verify_limit_configured: false` under it; to record one measurement without judging it, remove its limit with `name: null` or use `measure(name, value)`, which always records the value with `outcome = DONE`. The two methods divide cleanly: `verify` if a pass/fail decision belongs on the row, `measure` if not.
 
 ## Best practices
 

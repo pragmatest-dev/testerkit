@@ -229,7 +229,7 @@ _LOT_PROMPT_CONFTEST = textwrap.dedent(
 )
 
 _LOT_YAML = (
-    "name: demo\nphases:\n  development:\n    require: [required_inputs_recorded]\n"
+    "name: demo\nphases:\n  development:\n    required_inputs_recorded: true\n"
     "required_inputs:\n  uut_lot_number:\n    message: Lot?\n    prompt_type: text\n"
 )
 
@@ -300,9 +300,7 @@ def test_development_still_never_prompts_for_a_serial_with_the_requirement(
 def test_development_with_a_written_requirement_and_no_serial_stops(
     pytester: pytest.Pytester,
 ) -> None:
-    _project(
-        pytester, yaml="name: demo\nphases:\n  development:\n    require: [unit_serial_recorded]\n"
-    )
+    _project(pytester, yaml="name: demo\nphases:\n  development:\n    unit_serial_recorded: true\n")
     result = run_pytest(pytester)
     assert result.ret != 0
     text = "\n".join(result.outlines + result.errlines)
@@ -313,9 +311,7 @@ def test_development_with_a_written_requirement_and_no_serial_stops(
 def test_environment_serial_satisfies_the_requirement(
     pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _project(
-        pytester, yaml="name: demo\nphases:\n  development:\n    require: [unit_serial_recorded]\n"
-    )
+    _project(pytester, yaml="name: demo\nphases:\n  development:\n    unit_serial_recorded: true\n")
     serial = uuid.uuid4().hex
     monkeypatch.setenv("TESTERKIT_UUT_SERIAL", serial)
     result, back = _run(pytester, serial=serial)
@@ -470,7 +466,8 @@ def test_a_required_input_missing_headless_stops_naming_flag_env_and_requirement
         pytester,
         conftest=_GIT_CLEAN_CONFTEST,
         yaml=(
-            "name: demo\nphases:\n  production:\n    require: [required_inputs_recorded]\n"
+            "name: demo\nphases:\n  production:\n    unit_serial_recorded: false\n"
+            "    required_inputs_recorded: true\n"
             "required_inputs:\n  wafer_id:\n    message: Wafer?\n    prompt_type: text\n"
             "    timeout_seconds: 2\n"
         ),
@@ -607,7 +604,10 @@ _JIG_DRIVER = textwrap.dedent(
     """
 )
 
-_JIG_YAML = "name: demo\nphases:\n  production:\n    require: [fixture_serial_recorded]\n"
+_JIG_YAML = (
+    "name: demo\nphases:\n  production:\n    fixture_serial_recorded: true\n"
+    "    unit_serial_recorded: false\n"
+)
 
 
 def _jig_project(pytester: pytest.Pytester, test_src: str, *, serialized: bool = True) -> None:

@@ -154,7 +154,7 @@ def test_not_required_is_never_asked(monkeypatch: pytest.MonkeyPatch) -> None:
 
     project = ProjectConfig(
         name="p",
-        phases={"production": PhasePolicy(require=["unit_serial_recorded"])},
+        phases={"production": PhasePolicy(required_inputs_recorded=False)},
         required_inputs={"lot_number": _text("lot?")},
     )
     assert resolve_required_inputs(project, _StubConfig({}), phase="production", asker=asker) == {}
@@ -175,7 +175,7 @@ def test_development_may_require_inputs(monkeypatch: pytest.MonkeyPatch) -> None
 
     project = ProjectConfig(
         name="p",
-        phases={"development": PhasePolicy(require=["required_inputs_recorded"])},
+        phases={"development": PhasePolicy(required_inputs_recorded=True)},
         required_inputs={"lot_number": _text("lot?")},
     )
     resolved = resolve_required_inputs(project, _StubConfig({}), phase="development", asker=asker)

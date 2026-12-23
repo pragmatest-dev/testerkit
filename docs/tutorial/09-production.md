@@ -285,31 +285,26 @@ pytest --sequence production \
 
 ## Requiring More of a Production Run
 
-A run's phase says how far its data can be trusted. Until now every run was `development`, which asks little of a run. To hold production runs to a higher standard, add what a production run requires to `testerkit.yaml`:
+A run's phase says what stage it counts as. Until now every run was `development`, which requires nothing. A production run has to be declared, and already asks for the unit serial, a limit on every `verify`, the required inputs, committed test files and every step of the sequence. To ask for more, turn settings on in `testerkit.yaml`:
 
 ```yaml
 # testerkit.yaml (under phases:)
 phases:
   production:
-    require:
-      - unit_serial_recorded         # each unit's serial is known
-      - fixture_serial_recorded      # a serialized fixture's serial is known
-      - instruments_in_calibration   # every real instrument is in calibration
-      - measurements_linked_to_spec  # every measurement names a characteristic or a pin
-      - verify_limit_configured      # every verify() has a limit
-      - required_inputs_recorded     # every declared required input is recorded
+    fixture_serial_recorded: true      # a serialized fixture's serial is known
+    instruments_in_calibration: true   # every real instrument is in calibration
+    measurements_linked_to_spec: true  # every measurement names a characteristic or a pin
 ```
 
-A list you write replaces the built-in one for that phase, so write every requirement you want. [Phase requirements](../reference/configuration.md#phase-requirements) lists the seven and each phase's defaults.
+A setting left out keeps its default. [Phase requirements](../reference/configuration.md#phase-requirements) lists them all.
 
 Start a production run with `--test-phase=production` (or a profile that sets `test_phase: production`). The start banner lists every requirement in force with the `testerkit.yaml` line that turned it on:
 
 ```text
-testerkit: requires unit_serial_recorded (testerkit.yaml:12)
-testerkit: requires instruments_in_calibration (testerkit.yaml:14)
+testerkit: requires instruments_in_calibration (testerkit.yaml:4)
 ```
 
-The line numbers are those of your own file, and a further line names any built-in requirement your list leaves out. A run only counts as production when its data can be trusted. With `--mock-instruments`, `--auto-confirm`, uncommitted changes or no git, the run is stamped `development` whatever you asked for, and `development`'s requirements apply instead of production's (by default only `verify_limit_configured`). That is why a production run on a simulated bench still works: it runs as `development`.
+The line numbers are those of your own file. A production run does not start with mocks or `--auto-confirm`, with uncommitted test files, or with steps left out: the message lists each problem and its fix. To try the run without it counting, add `--rehearse` (real hardware, production's rules, saved as `development`). On a simulated bench, use `--test-phase=development`.
 
 What each requirement does on a real production run:
 

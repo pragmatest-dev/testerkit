@@ -42,7 +42,7 @@ def test_rail_inline(dmm, verify):
            limit={"low": 3.2, "high": 3.4, "unit": "V"})          # inline dict literal
 ```
 
-Same record-side effect as `measure`; the only difference is `verify` raises on FAIL. Use `verify` when a fail should stop the line. With no resolvable limit the run's phase decides: a phase that requires `verify_limit_configured` (every built-in list does) ends the step `ERRORED`, and a phase whose `require:` list leaves it out records the value as `DONE` with a warning (see [`verify` with no limit](../../how-to/execution/limits.md#verify-with-no-limit--the-phase-decides)). Use `measure` to record a value without judging it.
+Same record-side effect as `measure`; the only difference is `verify` raises on FAIL. Use `verify` when a fail should stop the line. With no resolvable limit the run's phase decides: a phase that requires `verify_limit_configured` (every phase except `development` by default) ends the step `ERRORED`, and one that does not records the value as `DONE` with a warning (see [`verify` with no limit](../../how-to/execution/limits.md#verify-with-no-limit--the-phase-decides)). Use `measure` to record a value without judging it.
 
 ### `measure` — function
 

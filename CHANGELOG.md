@@ -30,6 +30,14 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- **Breaking:** `phases.<phase>.require: [...]` in `testerkit.yaml` is replaced by one yes/no setting per
+  requirement (`phases.production.instruments_in_calibration: true`). A setting left out keeps its
+  default, so a line left out no longer switches a requirement off; loading a `require:` list fails and
+  says what to write instead. `development` now requires nothing by default, `verify_limit_configured`
+  included. New settings `files_committed` and `all_steps_selected`, on in every other phase. The
+  complete settings of each phase are saved in the run's `run_config.json`.
+- The `-dirty` mark on `git_commit` means a file git tracks differs, or the run loaded a file git does
+  not track. Other untracked files (exports, notes) no longer count.
 - `testerkit show` prints each measurement's limit and the input values it was taken at
   (`dropout_voltage: 0.203 V [failed]  limit <= 0.198  at load_current=0.15`), and rounds
   floating-point tails.

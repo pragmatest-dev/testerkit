@@ -9,10 +9,9 @@ import os
 import shutil
 import subprocess
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
-if TYPE_CHECKING:
-    from testerkit.models.project import Requirement
+from testerkit.models.project import PhasePolicy
 
 
 def _sanitize_name(name: str) -> str:
@@ -43,40 +42,36 @@ def check_command(cmd: str) -> bool:
 
 TIER_CHOICES = ("bringup", "bench", "factory")
 
-# The factory tier's phase policy: the six requirements of a production run, written through
-# the store with a comment on each. (The scaffold runs on mocks, so a production run is
-# relabelled development and none of these engage until real instruments and git are in play.)
-_FACTORY_REQUIREMENTS: list[Requirement] = [
-    "unit_serial_recorded",
-    "fixture_serial_recorded",
-    "instruments_in_calibration",
-    "measurements_linked_to_spec",
-    "verify_limit_configured",
-    "required_inputs_recorded",
-]
+# The factory tier's phase policy: the requirements written for a production run, through the
+# store with a comment on each. (The scaffold runs on mocks, so a production run does not
+# start until real instruments and git are in play.)
+_FACTORY_REQUIREMENTS = PhasePolicy(
+    unit_serial_recorded=True,
+    fixture_serial_recorded=True,
+    instruments_in_calibration=True,
+    measurements_linked_to_spec=True,
+    verify_limit_configured=True,
+    required_inputs_recorded=True,
+)
 _FACTORY_NOTES: dict[tuple[str | int, ...], str] = {
-    ("phases",): "What a production run requires. A list written here replaces the built-in one.",
-    (
-        "phases",
-        "production",
-        "require",
-        0,
-    ): "each unit's serial is known (reported, given, or asked)",
-    ("phases", "production", "require", 1): "a serialized fixture's serial is scanned or reported",
-    (
-        "phases",
-        "production",
-        "require",
-        2,
-    ): "every real instrument has a calibration record not past due",
-    ("phases", "production", "require", 3): "every measurement names a characteristic or uut_pin",
-    ("phases", "production", "require", 4): "every verify() has a limit, or an explicit null",
-    (
-        "phases",
-        "production",
-        "require",
-        5,
-    ): "every declared required input is recorded (flag, env var, or asked)",
+    ("phases",): "The phases besides development, and what each requires beyond the defaults.",
+    **{
+        ("phases", "production", name): note
+        for name, note in (
+            ("unit_serial_recorded", "each unit's serial is known (reported, given, or asked)"),
+            ("fixture_serial_recorded", "a serialized fixture's serial is scanned or reported"),
+            (
+                "instruments_in_calibration",
+                "every real instrument has a calibration record not past due",
+            ),
+            ("measurements_linked_to_spec", "every measurement names a characteristic or uut_pin"),
+            ("verify_limit_configured", "every verify() has a limit, or an explicit null"),
+            (
+                "required_inputs_recorded",
+                "every declared required input is recorded (flag, env var, or asked)",
+            ),
+        )
+    },
 }
 
 
@@ -155,7 +150,9 @@ filterwarnings = ["ignore::pytest.PytestReturnNotNoneWarning"]
 """
         elif starter:
             # Starter mode: include pytest defaults so users can just run "pytest"
-            addopts = "-v --mock-instruments"
+            # The factory tier's mocks come from testerkit.yaml and the station alone: a
+            # flag here would mock every run, and a production run would never start.
+            addopts = "-v" if tier == "factory" else "-v --mock-instruments"
             pytest_section = f'''[tool.pytest.ini_options]
 testpaths = ["tests"]
 python_files = ["test_*.py"]
@@ -279,7 +276,7 @@ Run with --mock-instruments for hardware-free testing:
     # Create testerkit.yaml
     testerkit_yaml_path = path / "testerkit.yaml"
     if not testerkit_yaml_path.exists():
-        from testerkit.models.project import PhasePolicy, ProjectConfig
+        from testerkit.models.project import ProjectConfig
         from testerkit.store import dump_yaml
 
         proj_data: dict[str, Any] = {"name": project_name}
@@ -303,7 +300,11 @@ Run with --mock-instruments for hardware-free testing:
                 }
             )
         if tier == "factory":
-            proj_data["phases"] = {"production": PhasePolicy(require=_FACTORY_REQUIREMENTS)}
+            proj_data["phases"] = {
+                "production": _FACTORY_REQUIREMENTS,
+                "validation": PhasePolicy(),
+                "characterization": PhasePolicy(),
+            }
         proj = ProjectConfig(**proj_data)
         # exclude_defaults: the starter only ever sets a handful of
         # user-relevant fields (name/data_dir/default_station/

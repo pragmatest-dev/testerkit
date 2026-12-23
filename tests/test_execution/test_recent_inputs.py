@@ -16,7 +16,12 @@ import pytest
 from pydantic import ValidationError
 
 import testerkit.prompts.core as prompts_core
-from testerkit.execution._git import file_source_kinds, is_git_clean
+from testerkit.execution._git import (
+    commit_problems,
+    file_source_kinds,
+    get_git_commit,
+    is_git_clean,
+)
 from testerkit.execution.profiles import resolve_required_inputs
 from testerkit.init import init_project
 from testerkit.models.local_state import RECENT_LIMIT, LocalState
@@ -278,11 +283,19 @@ def test_a_config_file_is_committed_modified_or_untracked_in_its_project_dir(
     with monkeypatch.context() as m:
         m.chdir(elsewhere)
         assert file_source_kinds([alone], committed_project) == {alone: "committed"}
+    assert commit_problems(committed_project, [committed, alone]) == []
     try:
         edited.write_text("id: b\nname: changed\n")
         untracked.write_text("id: c\n")
         kinds = file_source_kinds([committed, edited, untracked], committed_project)
         assert kinds == {committed: "committed", edited: "modified", untracked: "modified"}
+        # What makes the run's code "not committed": a changed tracked file, a loaded
+        # untracked one. An untracked file nothing loaded (an export, a note) does not.
+        assert commit_problems(committed_project) == ["stations/b.yaml is changed"]
+        assert commit_problems(committed_project, [untracked])[1:] == [
+            "stations/c.yaml is not tracked by git"
+        ]
+        assert (get_git_commit(committed_project) or "").endswith("-dirty")
     finally:
         edited.write_text("id: b\n")
         untracked.unlink(missing_ok=True)

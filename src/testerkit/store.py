@@ -3015,6 +3015,7 @@ def dump_yaml(
             node.fa.set_block_style()
             node.yaml_add_eol_comment(text, path[-1], column=_NOTE_COLUMN)
         else:
+            node.fa.set_block_style()
             node.yaml_set_comment_before_after_key(
                 path[-1], before=text, indent=2 * (len(path) - 1)
             )

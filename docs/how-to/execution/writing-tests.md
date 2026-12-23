@@ -32,7 +32,7 @@ Both record the same measurement row (value, units, limits, traceability). They 
 
 Rule of thumb: _would a fail here stop the line?_ → `verify`. Else → `measure`.
 
-When no limit can be resolved for a `verify` — markers, the sequence step, profile, and part spec are all checked — the run's phase decides: a phase that requires `verify_limit_configured` (every built-in list) ends the step `ERRORED` with a message naming the measurement, and a phase whose written `require:` list leaves it out records the value as `DONE` with a warning. See [`verify` with no limit](limits.md#verify-with-no-limit--the-phase-decides). Switch to `measure` if you intentionally want to record a value without judging it.
+When no limit can be resolved for a `verify` — markers, the sequence step, profile, and part spec are all checked — the run's phase decides: a phase that requires `verify_limit_configured` (every phase except `development` by default) ends the step `ERRORED` with a message naming the measurement, and one that does not records the value as `DONE` with a warning. See [`verify` with no limit](limits.md#verify-with-no-limit--the-phase-decides). Switch to `measure` if you intentionally want to record a value without judging it.
 
 ## The core per-test fixtures
 

@@ -1,9 +1,8 @@
 """Phase policy: what a run of each phase requires.
 
-``testerkit.yaml`` ``phases.<phase>.require`` lists the requirements of a phase; a phase
-with no entry uses the built-in list. Only ``development`` has its own built-in list; every
-other phase name shares one (Y185). Requirements follow the phase the run is *stamped*
-with (after demotion to ``development``), never the requested one.
+A phase is a stage in a product's testing plus the rules a run must meet to count as that
+stage. ``testerkit.yaml`` ``phases.<phase>`` declares the name and turns requirements on
+or off; ``development`` needs no entry and requires nothing by default.
 """
 
 from __future__ import annotations
@@ -11,23 +10,23 @@ from __future__ import annotations
 import warnings
 from collections.abc import Mapping
 from pathlib import Path
+from typing import get_args
 
 from pydantic import BaseModel
 
-from testerkit.config_errors import ConfigError, ConfigWarning
+from testerkit.config_errors import ConfigError, ConfigWarning, did_you_mean
 from testerkit.instruments.lifecycle import calibration_problems
 from testerkit.matching.service import MatchResult
 from testerkit.models.instrument import InstrumentRecord
 from testerkit.models.names_and_units import get_project_root
-from testerkit.models.project import ProjectConfig, Requirement
+from testerkit.models.project import (
+    DEFAULT_ON,
+    DEVELOPMENT,
+    PhasePolicy,
+    ProjectConfig,
+    Requirement,
+)
 from testerkit.store import load_project_config, read_yaml_line
-
-_BUILT_IN: dict[str, list[Requirement]] = {"development": ["verify_limit_configured"]}
-_BUILT_IN_OTHER: list[Requirement] = [
-    "unit_serial_recorded",
-    "verify_limit_configured",
-    "required_inputs_recorded",
-]
 
 
 class RequirementInForce(BaseModel):
@@ -53,11 +52,6 @@ class RequirementInForce(BaseModel):
         return f"requirement '{self.name}' ({self.source})"
 
 
-def built_in_requirements(phase: str) -> list[Requirement]:
-    """The built-in list for *phase*."""
-    return list(_BUILT_IN.get(phase, _BUILT_IN_OTHER))
-
-
 def project_file() -> Path | None:
     """The ``testerkit.yaml`` of the project in use, if it has one."""
     root = get_project_root()
@@ -70,26 +64,46 @@ def active_project() -> ProjectConfig:
     return load_project_config(get_project_root())
 
 
+def policy_for(phase: str, project: ProjectConfig) -> PhasePolicy:
+    """The settings written for *phase* (empty when nothing is)."""
+    return project.phases.get(phase) or PhasePolicy()
+
+
 def requirements_for(
     phase: str, project: ProjectConfig, file: Path | None = None
 ) -> list[RequirementInForce]:
     """The requirements in force for *phase*, each with the line that turned it on.
 
-    A list written under ``phases.<phase>.require`` replaces the built-in one.
     *file* is the ``testerkit.yaml`` the policy was read from (default: the project in
     use); without it a written requirement has no line.
     """
-    policy = project.phases.get(phase)
-    if policy is None:
-        return [RequirementInForce(name=name) for name in built_in_requirements(phase)]
-    file = file if file is not None else project_file()
-    forced: dict[str, RequirementInForce] = {}
-    for index, name in enumerate(policy.require):
-        if name in forced:  # a repeated name counts once, at its first line
+    policy = policy_for(phase, project)
+    if phase in project.phases:
+        file = file if file is not None else project_file()
+    in_force: list[RequirementInForce] = []
+    for name in get_args(Requirement):
+        if not policy.setting(name, phase):
             continue
-        line = read_yaml_line(file, ["phases", phase, "require", index]) if file else None
-        forced[name] = RequirementInForce(name=name, file=file, line=line)
-    return list(forced.values())
+        if getattr(policy, name) is None:
+            in_force.append(RequirementInForce(name=name))
+            continue
+        line = read_yaml_line(file, ["phases", phase, name]) if file else None
+        in_force.append(RequirementInForce(name=name, file=file, line=line))
+    return in_force
+
+
+def check_phase_name(phase: str, project: ProjectConfig) -> None:
+    """Refuse a phase that is neither ``development`` nor named under ``phases:``."""
+    if phase == DEVELOPMENT or phase in project.phases:
+        return
+    declared = [DEVELOPMENT, *project.phases]
+    hint = did_you_mean(phase, declared)
+    raise ConfigError(
+        field="test_phase",
+        problem=f"unknown phase {phase!r}",
+        fix=(f"did you mean {hint!r}? " if hint else "")
+        + f"declared: {', '.join(declared)}. To add it, name it under `phases:` in testerkit.yaml",
+    )
 
 
 def requirement_in_force(
@@ -141,22 +155,22 @@ def enforce_calibration(
     )
 
 
-def left_out(phase: str, project: ProjectConfig) -> list[Requirement]:
-    """Built-in requirements of *phase* that a written list leaves out."""
-    if phase not in project.phases:
+def turned_off(phase: str, project: ProjectConfig) -> list[Requirement]:
+    """Requirements *phase* would have by default that a setting turns off."""
+    if phase == DEVELOPMENT:
         return []
-    written = set(project.phases[phase].require)
-    return [name for name in built_in_requirements(phase) if name not in written]
+    policy = policy_for(phase, project)
+    return [name for name in DEFAULT_ON if not policy.setting(name, phase)]
 
 
 def banner_lines(phase: str, project: ProjectConfig, file: Path | None = None) -> list[str]:
-    """The start-banner lines: one per requirement in force, one per built-in left out."""
+    """The start-banner lines: one per requirement in force, one per default turned off."""
     lines = [
         f"testerkit: requires {requirement.name} ({requirement.source})"
         for requirement in requirements_for(phase, project, file)
     ]
     lines.extend(
-        f"testerkit: {name} is built in for {phase!r} but not in phases.{phase}.require"
-        for name in left_out(phase, project)
+        f"testerkit: {name} is off for {phase!r} (phases.{phase}.{name})"
+        for name in turned_off(phase, project)
     )
     return lines
