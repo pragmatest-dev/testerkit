@@ -835,3 +835,55 @@ def test_a_check_is_not_taken_at_another_characteristics_pin(pytester: pytest.Py
     result.assert_outcomes(passed=4)
     warned = "ConfigWarning: test_plain_loop, test_explicit_limit_only_labels: a loop over"
     assert str(result.stdout).count(warned) == 1
+
+
+def test_a_pin_two_characteristics_share_is_visited_for_each(pytester: pytest.Pytester) -> None:
+    """Output voltage and dropout on one pin and connection: the dropout check once never ran,
+    so a dead part passed. A loop with nothing to visit is an error for the same reason."""
+    pytester.makeini(_INI)
+    _write_two_char_part(pytester)
+    _write_fixture(pytester)
+    part = pytester.path / "parts" / "mini.yaml"
+    more = """characteristics:
+  dropout: {function: dc_voltage, direction: output, unit: V, pin: TP_VOUT, bands: [{value: 0.18}]}
+  noise: {function: dc_voltage, direction: output, unit: V, net: VOUT_3V3, bands: [{value: 0.05}]}
+"""
+    part.write_text(part.read_text().replace("characteristics:\n", more))
+    pytester.makepyfile(
+        test_seq=textwrap.dedent(
+            """
+            import pytest
+
+            pytestmark = [
+                pytest.mark.testerkit_characteristics(
+                    ["rail_3v3", "dropout", "idle_current", "noise"]
+                ),
+                pytest.mark.testerkit_limits(
+                    v_rail={"characteristic": "rail_3v3", "tolerance_pct": 2},
+                    dropout={"characteristic": "dropout", "tolerance_pct": 10},
+                    noise={"characteristic": "noise", "tolerance_pct": 10},
+                ),
+            ]
+
+            def test_shared(context, verify):
+                for conn in context.connections.for_characteristic("rail_3v3"):
+                    verify("v_rail", 3.31)
+                for conn in context.connections.for_characteristic("dropout"):
+                    verify("dropout", 2.5)
+
+            def test_own_net(context, verify):
+                for conn in context.connections:
+                    if conn.uut_pin == "TP_VOUT":
+                        verify("noise", 0.05)
+
+            def test_nothing_to_visit(context, verify):
+                for conn in context.connections.for_characteristic("typo"):
+                    verify("v_rail", 3.31)
+            """
+        )
+    )
+    result = pytester.runpytest("-v", "--fixture=fixtures/mini.yaml")
+    result.assert_outcomes(passed=1, failed=2)
+    text = str(result.stdout)
+    result.stdout.fnmatch_lines(["*test_shared FAILED*", "E *dropout*2.5*"])
+    assert "no connection of this step is on a pin of typo" in text

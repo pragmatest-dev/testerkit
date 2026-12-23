@@ -177,9 +177,12 @@ def warn_of_shared_loops(session: pytest.Session) -> None:
             connections, owners = resolve_test_connections(characteristics, None, spec, fixture)
         except (ConfigError, ConnectionResolutionError, ValidationError):
             continue  # the step itself reports it
-        if len({c.uut_pin or c.net for c in connections}) > 1 and len(set(owners.values())) > 1:
+        found = dict.fromkeys(char for chars in owners.values() for char in chars)
+        # A characteristic that is not at every connection has a pin that is not its own.
+        partial = any(char not in chars for chars in owners.values() for char in found)
+        if len({c.uut_pin or c.net for c in connections}) > 1 and partial:
             steps[item.nodeid.split("[")[0].rsplit("::", 1)[-1]] = None
-            named.update(dict.fromkeys(owners.values()))
+            named.update(found)
     if steps:
         show_config_warning(
             f"{', '.join(steps)}: a loop over `context.connections` visits the pins of "
@@ -367,7 +370,7 @@ def _testerkit_resolve_connections(
     spec_ctx = get_active_part_context()
     fixture_cfg = safe_get_session_fixture(request, "fixture_config")
     try:
-        connections, conn_to_char = resolve_test_connections(
+        connections, conn_to_chars = resolve_test_connections(
             test_chars, conn_marker, spec_ctx, fixture_cfg
         )
     except ConnectionResolutionError as exc:
@@ -376,8 +379,9 @@ def _testerkit_resolve_connections(
     ctx: Context = request.getfixturevalue("context")
     iterator = ConnectionIterator(
         connections,
-        conn_to_char,
+        conn_to_chars,
         no_fixture_for=test_chars if fixture_cfg is None and conn_marker is None else (),
+        characteristics=test_chars,
     )
     ctx.connections = iterator
 

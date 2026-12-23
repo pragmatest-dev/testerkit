@@ -275,15 +275,20 @@ def _refuse_another_pin(name: str, characteristic: str | None) -> None:
         return
     owner, pins = spec.part.characteristics.get(characteristic), spec.part.pins
     place = connection.uut_pin or connection.net
-    if owner is None or place is None or place in owner.resolved_pins:
+    if owner is None or place is None:
+        return
+    group = spec.part.signal_groups.get(owner.signal_group) if owner.signal_group else None
+    own = owner.resolved_pins or ([signal.pin for signal in group.signals] if group else [])
+    if place in own:
         return
     # Pins on one net are one place, and a connection may name only its net.
     here = {connection.net, pins[place].net if place in pins else None} - {None}
-    if any(pin in pins and pins[pin].net in here for pin in owner.resolved_pins):
+    if owner.net in here or any(pin in pins and pins[pin].net in here for pin in own):
         return
+    where = f"pin {', '.join(own)}" if own else f"net {owner.net}"
     raise ConfigError(
         field=name,
-        problem=f"characteristic {characteristic!r} is on pin {', '.join(owner.resolved_pins)}, "
+        problem=f"characteristic {characteristic!r} is on {where}, "
         f"but the loop over `context.connections` is at {connection.name!r}, on {place}",
         fix=f"loop over `context.connections.for_characteristic({characteristic!r})`, or keep "
         "the limits of other characteristics off this step",
