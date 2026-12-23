@@ -28,12 +28,18 @@ cd examples/07-profiles
 # Development: ±5 % limits, 3-row sweep
 uv run pytest -v
 
-# Production: ±1 % limits
-uv run pytest --test-profile production -v
+# Production's limits, on mocks: ±1 %
+uv run pytest --test-profile production --test-phase development -v
 
-# Characterization: 8-row sweep, no rail limit
-uv run pytest --test-profile characterization -v
+# Characterization's sweep, on mocks: 8 rows, no rail limit
+uv run pytest --test-profile characterization --test-phase development -v
 ```
+
+This chapter runs on mock instruments, and a phase other than `development` does not start
+with mocks. `--test-phase development` runs a profile's limits, sweeps and steps with
+`development`'s rules, and saves the run there. On a bench with real instruments and
+committed test files, drop the flag: `uv run pytest --test-profile production -v`.
+`--rehearse` runs it with every rule of its phase and saves the run as `development`.
 
 ## Why profiles
 
