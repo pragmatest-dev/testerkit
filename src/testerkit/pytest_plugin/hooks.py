@@ -4032,6 +4032,19 @@ def _recorded_outcome(item: pytest.Item) -> Outcome | None:
     return step.outcome if step is not None else None
 
 
+def pytest_internalerror(excinfo: Any) -> None:
+    """A crash inside pytest (a broken hook, a plugin) ends the run ``errored``.
+
+    Pytest still tears the fixtures down and finishes the session, where the run is closed with
+    the tests it never reached listed as not started. Without this it would close on what had
+    run so far, which can all have passed.
+    """
+    run = get_current_run_scope()
+    if run is not None:
+        run.record_run_message(f"pytest crashed: {exception_message(excinfo.value)}")
+        run.record_external_outcome(Outcome.ERRORED)
+
+
 def pytest_keyboard_interrupt(excinfo: Any) -> None:
     """Stamp TERMINATED on any in-flight step + the active run on Ctrl-C.
 

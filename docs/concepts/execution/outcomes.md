@@ -202,7 +202,7 @@ These paths land here, and they're not interchangeable:
 
 Exceptions do not produce ERRORED measurements — they produce a step-level ERRORED with no measurement row.
 
-- **Run-level**: rolls up from any ERRORED step or measurement.
+- **Run-level**: rolls up from any ERRORED step or measurement. A run is also ERRORED when pytest itself crashes partway (a broken `conftest.py` hook or plugin, or its output closing early): the run's message says `pytest crashed: ...`, fixtures are torn down, and the tests that did not run are listed as never run. A sequence whose `cleanup:` steps did not run is ABORTED instead.
 
 ### `TERMINATED` — someone stopped the run
 
