@@ -118,6 +118,30 @@ def test_a_pattern_says_how_often_chance_looks_as_strong() -> None:
     assert min(p.chance for p in _diagnose(noise).patterns) > 0.05
 
 
+@pytest.mark.parametrize("bad", [float("nan"), float("inf")])
+def test_a_reading_that_is_no_number_does_not_make_noise_look_like_a_cause(bad: float) -> None:
+    rows = [(f"U{i}", _BENCHES[i % 12], 180.0 + (i * 7) % 5) for i in range(24)]
+    without = _diagnose(_readings(*rows))
+    found = _diagnose(_readings(("U99", _A, bad), *rows))
+    assert [(p.variable, p.chance) for p in found.patterns] == [
+        (p.variable, p.chance) for p in without.patterns
+    ]
+    assert "read 180 to 184 mV" in found.summary
+
+
+def test_a_recorded_value_does_not_replace_a_stored_field() -> None:
+    readings = _recorded(
+        _readings(("U1", _A, 180.0), ("U2", _B, 181.0)), station_definition=["left", "right"]
+    )
+    row = next(csv.DictReader(io.StringIO(_diagnose(readings).table)))
+    together = _diagnose(readings).always_together
+    assert row["station_definition"] == _A
+    assert "station_definition (recorded)" in {
+        *row,
+        *(n for names in together.values() for n in names),
+    }
+
+
 def test_a_lot_comes_before_the_units_in_it() -> None:
     """Units measured twice agree with themselves; that must not hide what they share."""
     units = [("U1", 186.8), ("U1", 186.7), ("U2", 180.1), ("U3", 178.0), ("U3", 178.1)]

@@ -198,7 +198,9 @@ def _variables(readings: Sequence[ConditionedReading]) -> dict[str, list[Recorde
     }
     variables["git_commit"] = [r.row.git_commit and _commit(r.row.git_commit) for r in readings]
     for name in dict.fromkeys(name for r in readings for name in r.recorded):
-        variables[name] = [r.recorded.get(name) for r in readings]
+        # A value the run recorded under a stored field's name stands beside the field.
+        shown = f"{name} (recorded)" if name in variables else name
+        variables[shown] = [r.recorded.get(name) for r in readings]
     return {
         name: [None if value == "" else value for value in values]
         for name, values in variables.items()
@@ -208,9 +210,10 @@ def _variables(readings: Sequence[ConditionedReading]) -> dict[str, list[Recorde
 def _groups(values: Sequence[Recorded | None]) -> list[Recorded | None]:
     """The values as groups to compare: numbers with more than three values as thirds, low to
     high; anything else as it is."""
+    values = [None if type(v) is float and not math.isfinite(v) else v for v in values]
     known = [v for v in values if v is not None]
     if len(set(known)) <= 3 or any(isinstance(v, str | bool) for v in known):
-        return list(values)
+        return values
     low, high = statistics.quantiles([float(v) for v in known], n=3)
     return [
         None if v is None else "low" if float(v) <= low else "high" if float(v) > high else "middle"
@@ -253,7 +256,11 @@ def _strength(members: Sequence[Sequence[int]], values: Sequence[float]) -> floa
 def _patterns(
     variables: dict[str, list[Recorded | None]], values: Sequence[float], unit: str | None
 ) -> list[Pattern]:
-    """Every variable, the strongest first."""
+    """Every variable, the strongest first. A reading that is not a number (NaN, infinite) has
+    no average and compares with nothing, so it is left out."""
+    kept = [i for i, value in enumerate(values) if math.isfinite(value)]
+    values = [values[i] for i in kept]
+    variables = {name: [column[i] for i in kept] for name, column in variables.items()}
     middle = statistics.fmean(values) if values else 0.0
     centred = [value - middle for value in values]
     groups = {name: _groups(column) for name, column in variables.items()}
@@ -320,7 +327,11 @@ def _summary(row: MeasurementRow, others: Sequence[MeasurementRow], repeats: int
         said = "No other unit has been measured at these conditions."
     else:
         failed = {r.uut_serial_number for r in others if r.measurement_outcome == "failed"}
-        values = [r.measurement_value for r in others if r.measurement_value is not None]
+        values = [
+            r.measurement_value
+            for r in others
+            if r.measurement_value is not None and math.isfinite(r.measurement_value)
+        ]
         span = (
             f" and read {_quantity(min(values), None)} to "
             f"{_quantity(max(values), row.measurement_unit)}"
@@ -707,7 +718,9 @@ def _overview(query: RunsQuery, run: RunRow) -> tuple[str, int]:
         others = [
             read[r["run_id"], check]["measurement_value"]
             for r in history
-            if (r["run_id"], check) in read and r["uut_serial_number"] != run.uut_serial_number
+            if (r["run_id"], check) in read
+            and r["uut_serial_number"] != run.uut_serial_number
+            and math.isfinite(read[r["run_id"], check]["measurement_value"])
         ]
         row = checks[check]
         return row["measurement_outcome"] == "failed", _differs(row["measurement_value"], others)
@@ -756,12 +769,11 @@ def _entry_value(entry: dict[str, Any]) -> Recorded | None:
     return None
 
 
-def _add_recorded(runs: RunsQuery, readings: Sequence[ConditionedReading]) -> None:
-    """Fill ``recorded``: the run's configuration and instruments, what it recorded for the
-    whole run, and what was observed with the reading."""
-    ids = ", ".join(f"'{sql_escape(i)}'" for i in dict.fromkeys(r.row.run_id for r in readings))
+def _run_facts(runs: RunsQuery, run_ids: Sequence[str]) -> dict[str, dict[str, Recorded]]:
+    """Each run's configuration and instruments, and what it recorded for the whole run."""
+    ids = ", ".join(f"'{sql_escape(i)}'" for i in run_ids)
     if not ids:
-        return
+        return {}
     by_run: dict[str, dict[str, Recorded]] = {}
     for run in runs._query_dicts(f"SELECT run_id, config_hash FROM runs WHERE run_id IN ({ids})"):
         if run["config_hash"]:
@@ -797,6 +809,22 @@ def _add_recorded(runs: RunsQuery, readings: Sequence[ConditionedReading]) -> No
             facts[f"{role}.resource_name"] = used["resource_name"]
     for run_id, roles in mocked.items():
         by_run[run_id]["mocked instruments"] = ", ".join(roles) or "none"
+    return by_run
+
+
+def _add_recorded(
+    runs: RunsQuery,
+    readings: Sequence[ConditionedReading],
+    by_run: dict[str, dict[str, Recorded]],
+) -> None:
+    """Fill ``recorded``: what is known of the run, and what was observed with the reading.
+    ``by_run`` keeps the runs already read, as each file is opened for it."""
+    run_ids = list(dict.fromkeys(r.row.run_id for r in readings))
+    ids = ", ".join(f"'{sql_escape(i)}'" for i in run_ids)
+    if not ids:
+        return
+    unread = [i for i in run_ids if i not in by_run]
+    by_run.update({i: {} for i in unread} | _run_facts(runs, unread))
 
     observed: dict[tuple[Any, ...], dict[str, Recorded]] = {}
     for entry in runs._query_dicts(
@@ -867,9 +895,10 @@ def load_diagnosis(
     overview, left_out = "", 0
     if wanted:
         with MeasurementsQuery(_data_dir=data_dir) as query, RunsQuery(_data_dir=data_dir) as runs:
+            by_run: dict[str, dict[str, Recorded]] = {}
             for measurement in wanted:
                 rows = _readings_of(query, measurement, run)
-                _add_recorded(runs, rows)
+                _add_recorded(runs, rows, by_run)
                 targets = sorted(
                     (
                         r
