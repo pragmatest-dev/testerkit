@@ -350,6 +350,7 @@ class DaemonManager:
         self._daemon_identity()
 
         with self._hold_lock():
+            self._drop_copied_state()
             if state.exists():
                 try:
                     data = json.loads(state.read_text())
@@ -381,7 +382,13 @@ class DaemonManager:
             self._spawn()
             pid = self._read_pid()
 
-            data = {"pid": pid, "refs": [os.getpid()], **self._daemon_identity()}
+            data = {
+                "pid": pid,
+                "refs": [os.getpid()],
+                "daemon_dir": str(self._dir),
+                "daemon_dir_id": self._dir_id(),
+                **self._daemon_identity(),
+            }
             data.update(self._post_spawn_state())
             write_state_atomic(state, data)
 
@@ -394,14 +401,41 @@ class DaemonManager:
         return
 
     def read_state(self) -> dict:
-        """Read the current state file. Returns empty dict if missing."""
+        """Read the current state file. Returns empty dict if missing, or if it came with a
+        copy of another folder."""
         state = self._dir / self._state_name
         if not state.exists():
             return {}
         try:
-            return json.loads(state.read_text())
+            data = json.loads(state.read_text())
         except (json.JSONDecodeError, OSError):
             return {}
+        return {} if self._is_copied(data) else data
+
+    def _is_copied(self, data: dict[str, Any]) -> bool:
+        """Whether this state describes the daemon of another folder: the project this one was
+        copied from. A copy is a new folder on the disk; one that was moved, renamed or is
+        reached by a second path is still the same, whatever is at its old path now."""
+        served = data.get("daemon_dir_id")
+        if served is None or served == self._dir_id():
+            return False
+        try:  # the id of one folder can change when its disk is mounted again
+            return not os.path.samefile(data["daemon_dir"], self._dir)
+        except (KeyError, TypeError, OSError):
+            return True
+
+    def _dir_id(self) -> list[int]:
+        """What the file system knows the folder by."""
+        found = self._dir.stat()
+        return [found.st_dev, found.st_ino]
+
+    def _drop_copied_state(self) -> None:
+        """Forget a daemon that belongs to the folder this one was copied from. It is still
+        serving that folder, so it is left running. Called with the lock held."""
+        state = self._dir / self._state_name
+        if state.exists() and not self.read_state():
+            for name in (self._state_name, self._ready_name, self._pid_name):
+                (self._dir / name).unlink(missing_ok=True)
 
     @staticmethod
     def _kill_daemon(pid: int) -> None:
@@ -425,6 +459,7 @@ class DaemonManager:
         state = self._dir / self._state_name
 
         with lock:
+            self._drop_copied_state()
             if state.exists():
                 try:
                     data = json.loads(state.read_text())
@@ -559,6 +594,8 @@ class DaemonManager:
                     break
                 try:
                     data = json.loads(state.read_text())
+                    if data.get("pid") != os.getpid():
+                        break  # another daemon's: this one's folder was moved
                     refs: list[int] = data.get("refs", [])
                     # The daemon is never its own client: work it does through its own
                     # client code (the events daemon sealing abandoned sessions) registers
@@ -579,9 +616,26 @@ class DaemonManager:
             else:
                 idle_since = None
 
-    def cleanup_state_files(self) -> None:
-        """Remove state, ready, and PID files. Called from daemon on shutdown."""
+    def replaced(self, pid: int | None = None) -> bool:
+        """Whether a live daemon other than *pid* (default: this process) serves this path. A
+        project was moved and a new one made at its old path: the files here are the new
+        project's, which would lose its daemon if this one removed them."""
+        try:
+            owner = int((self._dir / self._pid_name).read_text().strip())
+        except (OSError, ValueError):
+            return False
+        return owner != (pid or os.getpid()) and _pid_alive(owner)
+
+    def cleanup_state_files(self, pid: int | None = None) -> None:
+        """Remove the state, ready and PID files of daemon *pid*: by default this process, on
+        its way out. ``daemon stop`` names the one it killed, which may still count as alive.
+
+        Another live daemon's files stay: see :meth:`replaced`."""
+        if not self._dir.is_dir():
+            return
         with FileLock(self._dir / self._lock_name, timeout=5):
+            if self.replaced(pid):
+                return
             (self._dir / self._state_name).unlink(missing_ok=True)
             (self._dir / self._ready_name).unlink(missing_ok=True)
             (self._dir / self._pid_name).unlink(missing_ok=True)
