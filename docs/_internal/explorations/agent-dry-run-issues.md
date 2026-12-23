@@ -52,9 +52,10 @@ Severity: **blocks** (the demo stops), **wrong** (a wrong result or claim), **sl
 | 39 | Plan | wrong | user | It asked "How should I proceed with the plan above?" and no plan was on the screen, nor found in its log. The user approves something unseen. | second rehearsal, 19:54:38 | open |
 | 40 | Results | wrong | agent | Failures caused by the bench stay in the yield figures, and nothing can mark them as the bench's fault or record the repair. The agent warned about it twice. | second rehearsal, final answer | open |
 | 41 | Demo | polish | user | The first unit after a diagnosis needs three approvals (run, label, seated) before anything moves. Allow the run tool beforehand on stage. | second rehearsal, 20:06:57 | open |
-| 42 | Data | **wrong** | coordinator | Copy a project folder while its background service runs, and the copy's new runs are saved into the original project, with no message. The copied `data/` holds the original service's port and process files. Four eval projects shared one history this way. | `p1` to `p4` listed the same runs; `base/data` held all of them | open |
+| 42 | Data | **wrong** | coordinator | Copy a project folder while its background service runs, and the copy's new runs are saved into the original project, with no message. The copied `data/` holds the original service's port and process files. Four eval projects shared one history this way. | `p1` to `p4` listed the same runs; `base/data` held all of them | fixed on `fix/copied-project-daemon` |
 | 43 | Analyze | **wrong** | coordinator | Once one bad unit is on record on both benches, `testerkit_diagnose` blamed "the design, or the limit or test" for later bench faults (199 of 200 made-up histories). Two agents disagreed with it. | scored evals | fixed on `build/diagnosis-evals` |
 | 44 | Analyze | **wrong** | coordinator | A bad lot tested on one bench only was blamed on the bench (185 of 200). | scored evals | fixed on `build/diagnosis-evals` |
+| 45 | Data | slow | agent | It chose `data_dir: data` without being asked and never said where results are saved. On a real bench that splits the history project by project. | `testerkit.yaml`, 19:57 | direction adopted (A16) |
 
 ## What worked
 
