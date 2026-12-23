@@ -48,3 +48,15 @@ def test_start_run_rejects_station_id_naming_station_definition(tmp_path):
     client = TesterKitClient(data_dir=tmp_path)
     with pytest.raises(TypeError, match="station_definition"):
         client.start_run(uut_serial="SN-OLD", station_id="bench")  # pyright: ignore[reportCallIssue]
+
+
+def test_finished_run_is_listed_while_the_runs_service_is_up():
+    from testerkit.data.run_store import RunStore
+
+    with RunStore() as store:
+        run = TesterKitClient().start_run(uut_serial="SN-LIVE", station_definition="bench_1")
+        with run.step("s") as step:
+            step.measure("v", 1.0)
+        run.finish()
+        assert store.find_run_file(str(run.id)) is not None
+        assert store.get_run(str(run.id)) is not None

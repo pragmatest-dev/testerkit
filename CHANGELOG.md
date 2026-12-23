@@ -103,6 +103,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Fixed
 
+- A run finished with `TesterKitClient` shows in `testerkit runs` at once when the runs service is already up. It used to stay out until the service restarted.
 - `TestHarness.run_vector` used without `harness.step()`, or outside pytest, records its vector rows, inputs and observed values. The vectors go in one step named by `step_name`, which closes with the run.
 - `--site` with `--uut-serials` is refused. Both serials used to be dropped and the run saved as `UUT001`. Serials from a project's `addopts` still give way to `--site` with `--uut-serial`.
 - Under mock instruments, a step's `mocks:` target that the role's driver does not have is refused, as with real hardware. A misspelled method used to be accepted, so the faked fault never happened and the step passed. Nothing is checked when the driver cannot be imported or makes up attributes (`__getattr__`).

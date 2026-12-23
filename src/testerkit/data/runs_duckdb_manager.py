@@ -13,7 +13,12 @@ import warnings
 from pathlib import Path
 from typing import Any
 
-from testerkit.data._daemon_lifecycle import DaemonManager, _installed_version, wait_for_location
+from testerkit.data._daemon_lifecycle import (
+    DaemonManager,
+    _installed_version,
+    _pid_alive,
+    wait_for_location,
+)
 from testerkit.data._flight_query import probe_sql
 from testerkit.data.schema_dispatch import cached_fingerprint
 from testerkit.data.schema_versions import SchemaStore
@@ -100,6 +105,12 @@ def acquire(runs_dir: Path) -> str:
         location = wait_for_location(mgr, runs_dir, "runs")
 
     return location
+
+
+def is_running(runs_dir: Path) -> bool:
+    """Whether a runs daemon is up for *runs_dir* (none is started)."""
+    pid = RunsDuckDBManager(runs_dir).read_state().get("pid")
+    return isinstance(pid, int) and _pid_alive(pid)
 
 
 def release(runs_dir: Path) -> None:

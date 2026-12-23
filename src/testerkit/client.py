@@ -57,6 +57,7 @@ from testerkit.data.models import (
     TestVector,
     escalate_outcome,
 )
+from testerkit.data.run_store import announce_run_file
 from testerkit.utils.renamed_keywords import renamed_keywords
 
 
@@ -341,7 +342,8 @@ class RunBuilder:
             The completed TestRun object.
         """
         self._test_run.ended_at = datetime.now(UTC)
-        self._client._backend.save_test_run(self._test_run)
+        backend = self._client._backend
+        announce_run_file(backend.data_dir, backend.save_test_run(self._test_run))
         return self._test_run
 
     def abort(self, message: str | None = None) -> TestRun:

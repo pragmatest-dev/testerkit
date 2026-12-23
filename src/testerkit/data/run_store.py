@@ -344,3 +344,22 @@ class RunStore:
 
     def __exit__(self, *_: object) -> None:
         self.close()
+
+
+def announce_run_file(data_dir: Path, parquet_path: Path) -> None:
+    """Index a run file written without events, if a runs daemon is already up.
+
+    A daemon that starts later reads the file itself, so none is started for it. The run is
+    saved by now, so a failure here is a warning.
+    """
+    if not runs_duckdb_manager.is_running(data_dir / "runs"):
+        return
+    try:
+        with RunStore(_data_dir=data_dir) as store:
+            store.notify_new_run(parquet_path)
+    except Exception as exc:
+        warnings.warn(
+            f"The run is saved at {parquet_path}, but the running runs service was not told "
+            f"of it ({exc}); it lists the run after it restarts.",
+            stacklevel=2,
+        )
