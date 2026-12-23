@@ -282,3 +282,44 @@ def test_a_ctrl_c_in_a_wait_is_acted_on_at_once(raising: bool) -> None:
         signal.signal(signal.SIGINT, previous)
         let_go.set()
         holder.join(30)
+
+
+@pytest.mark.parametrize("lands", ["before the swap back", "after the swap back"])
+def test_a_second_stop_while_handlers_go_back_loses_none(
+    lands: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A held Ctrl-C is delivered, and both handlers are back, though a SIGTERM raises then."""
+    seen: list[int] = []
+
+    def on_int(*_: object) -> None:
+        seen.append(signal.SIGINT)
+
+    def on_term(*_: object) -> None:
+        seen.append(signal.SIGTERM)
+        raise KeyboardInterrupt
+
+    previous = [(n, signal.getsignal(n)) for n in (signal.SIGINT, signal.SIGTERM)]
+    real, once = signal.signal, iter([True])
+
+    def swap(signum: int, handler: Any) -> Any:
+        second = handler is on_int and next(once, False)
+        if second and lands == "before the swap back":
+            signal.raise_signal(signal.SIGTERM)  # raises before SIGINT's handler is back
+        result = real(signum, handler)
+        if second and lands == "after the swap back":
+            signal.raise_signal(signal.SIGTERM)
+        return result
+
+    try:
+        real(signal.SIGINT, on_int)
+        real(signal.SIGTERM, on_term)
+        with pytest.raises(KeyboardInterrupt), locks._stops_held():
+            signal.raise_signal(signal.SIGINT)  # held
+            monkeypatch.setattr(signal, "signal", swap)
+        assert seen == [signal.SIGTERM, signal.SIGINT]
+        assert signal.getsignal(signal.SIGINT) is on_int
+        assert signal.getsignal(signal.SIGTERM) is on_term
+    finally:
+        monkeypatch.undo()
+        for signum, handler in previous:
+            real(signum, handler)

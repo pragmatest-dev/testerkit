@@ -142,10 +142,25 @@ def _stops_held() -> Iterator[dict[int, FrameType | None] | None]:
                 signal.signal(signum, hold)
         yield held
     finally:
-        holding = False
-        for signum, handler in previous.items():
-            signal.signal(signum, handler)
-        _deliver([(signum, previous[signum], frame) for signum, frame in held.items()])
+        try:
+            holding = False
+            _restore(list(previous.items()))
+        finally:  # a stop that lands during the restore may raise: the held ones still go
+            _deliver([(signum, previous[signum], frame) for signum, frame in held.items()])
+
+
+def _restore(handlers: list[tuple[int, Any]]) -> None:
+    """Put each signal's handler back; a stop that raises meanwhile leaves none behind."""
+    if not handlers:
+        return
+    signum, handler = handlers[0]
+    try:
+        signal.signal(signum, handler)
+    except BaseException:  # ``signal.signal`` ran a pending handler before it swapped
+        signal.signal(signum, handler)
+        raise
+    finally:
+        _restore(handlers[1:])
 
 
 def _take(lock: BaseFileLock, timeout: float, record: Callable[[], None] | None = None) -> None:

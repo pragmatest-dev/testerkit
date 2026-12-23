@@ -1,12 +1,17 @@
 """Tests for InstrumentServer and RemoteInstrumentProxy."""
 
 import os
+import signal
+import subprocess
+import sys
 import threading
 import time
 from multiprocessing.connection import Client
+from types import SimpleNamespace
 
 import pytest
 
+from testerkit.instruments import locks
 from testerkit.instruments.locks import ResourceInUse
 from testerkit.instruments.server import (
     InstrumentServer,
@@ -435,6 +440,76 @@ class TestPoolIntegration:
         pool.disconnect_all()
 
 
+@pytest.fixture(scope="class")
+def set_then_read(tmp_path_factory):
+    """One server and two worker processes, run once: worker 1 sets a voltage; worker 2, a
+    plain script, reads it and then takes instrument locks while being stopped."""
+    driver = FakeDriver()
+    driver.voltage = 1.0
+    server = InstrumentServer({"dmm": driver})
+    server.start()
+    try:
+        # Worker 1: set voltage to 9.9
+        set_script = f"""
+from testerkit.instruments.server import RemoteInstrumentProxy, connect_to_server
+addr = connect_to_server("{server.address_str}")
+proxy = RemoteInstrumentProxy(addr, "dmm")
+proxy.set_voltage(9.9)
+proxy._disconnect()
+"""
+        # Worker 2: read voltage (runs after worker 1)
+        read_script = f"""
+from testerkit.instruments.server import RemoteInstrumentProxy, connect_to_server
+addr = connect_to_server("{server.address_str}")
+proxy = RemoteInstrumentProxy(addr, "dmm")
+v = proxy.measure_voltage()
+print(f"{{v}}", flush=True)
+proxy._disconnect()
+
+import fcntl, os, signal
+from datetime import UTC, datetime
+from uuid import uuid4
+from testerkit.instruments.locks import ResourceMeta, acquire_resource, release_resource
+
+meta = ResourceMeta(pid=os.getpid(), session_id=uuid4(), station_definition="b",
+    role="x", acquired_at=datetime.now(UTC))
+real = fcntl.flock
+
+def stop_inside_flock(signum):
+    def flock(fd, operation):
+        real(fd, operation)
+        name = os.readlink(f"/proc/self/fd/{{fd}}")
+        if name.endswith(".lock") and not name.endswith(".turn.lock"):
+            fcntl.flock = real
+            signal.raise_signal(signum)
+    fcntl.flock = flock
+
+stop_inside_flock(signal.SIGINT)
+try:
+    acquire_resource("PLAIN::int", meta, timeout=-1)
+except KeyboardInterrupt:
+    release_resource("PLAIN::int", acquire_resource("PLAIN::int", meta, timeout=0))
+    print("free", flush=True)
+stop_inside_flock(signal.SIGTERM)
+acquire_resource("PLAIN::term", meta, timeout=-1)
+"""
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setenv("TESTERKIT_HOME", str(tmp_path_factory.mktemp("home")))
+            # Run sequentially to prove state is shared
+            writer = subprocess.run(
+                [sys.executable, "-c", set_script], capture_output=True, text=True, timeout=10
+            )
+            assert writer.returncode == 0, f"Set failed: {writer.stderr}"
+            reader = subprocess.run(
+                [sys.executable, "-c", read_script], capture_output=True, text=True, timeout=10
+            )
+            orphans = [note.key for note in locks.orphaned_keys("PLAIN::")]
+        yield SimpleNamespace(reader=reader, orphans=orphans)
+    finally:
+        server.stop(force=True)
+
+
+@pytest.mark.xdist_group("instrument-server-workers")
 class TestSubprocessSerialization:
     """Two subprocess workers serialize through the server."""
 
@@ -487,90 +562,21 @@ proxy._disconnect()
         finally:
             server.stop(force=True)
 
-    def test_two_workers_mutations_visible(self, tmp_path, monkeypatch):
-        """Worker 1 sets voltage, worker 2 reads the updated value.
+    def test_two_workers_mutations_visible(self, set_then_read):
+        """Worker 1 sets voltage, worker 2 reads the updated value."""
+        reader = set_then_read.reader
+        assert reader.stdout.split(), f"Read failed: {reader.stderr}"
+        assert float(reader.stdout.split()[0]) == pytest.approx(9.9)
 
-        Worker 2, a plain script with no pytest, then takes instrument locks with a Ctrl-C and a
-        SIGTERM landing inside ``filelock``: nothing is stranded, and the SIGTERM ends the
-        process only once the lock is recorded.
-        """
-        import signal
-        import subprocess
-        import sys
-
-        from testerkit.instruments import locks
-
-        monkeypatch.setenv("TESTERKIT_HOME", str(tmp_path))
-
-        driver = FakeDriver()
-        driver.voltage = 1.0
-        server = InstrumentServer({"dmm": driver})
-        server.start()
-        try:
-            # Worker 1: set voltage to 9.9
-            set_script = f"""
-from testerkit.instruments.server import RemoteInstrumentProxy, connect_to_server
-addr = connect_to_server("{server.address_str}")
-proxy = RemoteInstrumentProxy(addr, "dmm")
-proxy.set_voltage(9.9)
-proxy._disconnect()
-"""
-            # Worker 2: read voltage (runs after worker 1)
-            read_script = f"""
-from testerkit.instruments.server import RemoteInstrumentProxy, connect_to_server
-addr = connect_to_server("{server.address_str}")
-proxy = RemoteInstrumentProxy(addr, "dmm")
-v = proxy.measure_voltage()
-print(f"{{v}}", flush=True)
-proxy._disconnect()
-
-import fcntl, os, signal
-from datetime import UTC, datetime
-from uuid import uuid4
-from testerkit.instruments.locks import ResourceMeta, acquire_resource, release_resource
-
-meta = ResourceMeta(pid=os.getpid(), session_id=uuid4(), station_definition="b",
-    role="x", acquired_at=datetime.now(UTC))
-real = fcntl.flock
-
-def stop_inside_flock(signum):
-    def flock(fd, operation):
-        real(fd, operation)
-        name = os.readlink(f"/proc/self/fd/{{fd}}")
-        if name.endswith(".lock") and not name.endswith(".turn.lock"):
-            fcntl.flock = real
-            signal.raise_signal(signum)
-    fcntl.flock = flock
-
-stop_inside_flock(signal.SIGINT)
-try:
-    acquire_resource("PLAIN::int", meta, timeout=-1)
-except KeyboardInterrupt:
-    release_resource("PLAIN::int", acquire_resource("PLAIN::int", meta, timeout=0))
-    print("free", flush=True)
-stop_inside_flock(signal.SIGTERM)
-acquire_resource("PLAIN::term", meta, timeout=-1)
-"""
-            # Run sequentially to prove state is shared
-            p1 = subprocess.run(
-                [sys.executable, "-c", set_script],
-                capture_output=True,
-                timeout=10,
-            )
-            assert p1.returncode == 0, f"Set failed: {p1.stderr.decode()}"
-
-            p2 = subprocess.run(
-                [sys.executable, "-c", read_script],
-                capture_output=True,
-                timeout=10,
-            )
-            assert p2.returncode == -signal.SIGTERM, f"Read failed: {p2.stderr.decode()}"
-            v, freed = p2.stdout.decode().split()
-            assert float(v) == pytest.approx(9.9) and freed == "free"
-            # The SIGTERM waited for the holder note; the death it then caused freed the lock.
-            assert [note.key for note in locks.orphaned_keys("PLAIN::")] == ["PLAIN::term"]
-        finally:
-            server.stop(force=True)
+    def test_a_stop_inside_a_plain_scripts_lock_take_strands_no_lock(self, set_then_read):
+        """Worker 2 goes on to take instrument locks, with no pytest around it, and a Ctrl-C
+        then a SIGTERM land inside ``filelock``: nothing is stranded, and the SIGTERM ends the
+        process only once the lock is recorded."""
+        reader = set_then_read.reader
+        assert reader.returncode == -signal.SIGTERM, f"Locks failed: {reader.stderr}"
+        assert reader.stdout.split()[1:] == ["free"]
+        # The SIGTERM waited for the holder note; the death it then caused freed the lock.
+        assert set_then_read.orphans == ["PLAIN::term"]
 
 
 class TestConnectToServer:
