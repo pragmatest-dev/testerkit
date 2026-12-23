@@ -98,9 +98,9 @@ class SameRunReading(BaseModel):
     """This measurement at another condition of the same run."""
 
     conditions: str
-    value: float | None = None
-    unit: str | None = None
-    outcome: str | None = None
+    measurement_value: float | None = None
+    measurement_unit: str | None = None
+    measurement_outcome: str | None = None
     limit_low: float | None = None
     limit_high: float | None = None
     limit_nominal: float | None = None
@@ -131,9 +131,9 @@ class ReadingDiagnosis(BaseModel):
     characteristic: str | None = None
     uut_pin: str | None = None
     conditions: str
-    value: float | None = None
-    unit: str | None = None
-    outcome: str | None = None
+    measurement_value: float | None = None
+    measurement_unit: str | None = None
+    measurement_outcome: str | None = None
     limit_low: float | None = None
     limit_high: float | None = None
     limit_nominal: float | None = None
@@ -429,9 +429,9 @@ def diagnose_reading(
         characteristic=row.characteristic,
         uut_pin=row.uut_pin,
         conditions=target.conditions,
-        value=row.measurement_value,
-        unit=unit,
-        outcome=row.measurement_outcome,
+        measurement_value=row.measurement_value,
+        measurement_unit=unit,
+        measurement_outcome=row.measurement_outcome,
         limit_low=row.limit_low,
         limit_high=row.limit_high,
         limit_nominal=row.limit_nominal,
@@ -440,9 +440,9 @@ def diagnose_reading(
         same_run=[
             SameRunReading(
                 conditions=r.conditions,
-                value=r.row.measurement_value,
-                unit=r.row.measurement_unit,
-                outcome=r.row.measurement_outcome,
+                measurement_value=r.row.measurement_value,
+                measurement_unit=r.row.measurement_unit,
+                measurement_outcome=r.row.measurement_outcome,
                 limit_low=r.row.limit_low,
                 limit_high=r.row.limit_high,
                 limit_nominal=r.row.limit_nominal,
@@ -490,21 +490,28 @@ def diagnosis_text(diagnosis: ReadingDiagnosis, unit_name: str | None = None) ->
     """One reading's evidence as short lines, without the table."""
     d = diagnosis
     title = d.measurement_name + (f" at {d.conditions}" if d.conditions else "")
-    title += f": {unit_name or 'the unit'} read {_quantity(d.value, d.unit)}"
-    title += f" [{d.outcome or 'not judged'}]"
+    title += (
+        f": {unit_name or 'the unit'} read {_quantity(d.measurement_value, d.measurement_unit)}"
+    )
+    title += f" [{d.measurement_outcome or 'not judged'}]"
     limit = limit_text(d.limit_low, d.limit_high, d.limit_nominal, d.limit_comparator)
     if limit:
-        title += f", limit {limit}" + (f" {d.unit}" if d.unit else "")
+        title += f", limit {limit}" + (f" {d.measurement_unit}" if d.measurement_unit else "")
     lines = [title, d.summary]
     if d.same_run or d.limit_nominal is not None:
         lines.append("In this run:")
         lines.extend(
-            f"- {_against_nominal(r.conditions, r.value, r.limit_nominal, r.unit)}"
-            f" [{r.outcome or 'not judged'}]"
+            "- "
+            + _against_nominal(
+                r.conditions, r.measurement_value, r.limit_nominal, r.measurement_unit
+            )
+            + f" [{r.measurement_outcome or 'not judged'}]"
             for r in d.same_run
         )
-        this = _against_nominal(d.conditions, d.value, d.limit_nominal, d.unit)
-        lines.append(f"- {this} [{d.outcome or 'not judged'}]")
+        this = _against_nominal(
+            d.conditions, d.measurement_value, d.limit_nominal, d.measurement_unit
+        )
+        lines.append(f"- {this} [{d.measurement_outcome or 'not judged'}]")
     if d.patterns:
         lines.append("Strongest patterns, with how often chance looks as strong:")
         lines.extend(f"- {p.variable}: {p.averages}. Chance {p.chance:.1%}" for p in d.patterns[:3])
@@ -888,7 +895,11 @@ def load_diagnosis(
     wanted = dict.fromkeys(
         _Measurement.of(m.measurement_name, m.characteristic, m.uut_pin, step_path)
         for step_path, m in recorded
-        if (m.measurement_name == measurement_name if measurement_name else m.outcome == "failed")
+        if (
+            m.measurement_name == measurement_name
+            if measurement_name
+            else m.measurement_outcome == "failed"
+        )
     )
 
     readings: list[ReadingDiagnosis] = []

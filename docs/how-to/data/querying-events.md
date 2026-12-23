@@ -33,7 +33,7 @@ curl http://localhost:8000/api/events
 curl "http://localhost:8000/api/events?session_id=<session-id>"
 
 # Filter by type and role
-curl "http://localhost:8000/api/events?type=channel.started&role=dmm"
+curl "http://localhost:8000/api/events?event_type=channel.started&role=dmm"
 
 # Events at or after a time (`since` is inclusive; UTC)
 curl "http://localhost:8000/api/events?since=2026-03-10T14:00:00Z&limit=50"

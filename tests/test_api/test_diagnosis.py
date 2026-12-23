@@ -288,7 +288,7 @@ def test_stored_runs_give_the_same_object_over_mcp_and_http(dry_run: str) -> Non
     assert (rows[0]["room"], rows[1]["room"]) == ("21.5", "22.5")
     assert failed[1]["never_changed"]["reel"] == "R1"
     assert "reel" not in reading["never_changed"]
-    assert [(r["conditions"], r["value"]) for r in reading["same_run"]] == [
+    assert [(r["conditions"], r["measurement_value"]) for r in reading["same_run"]] == [
         ("load_current=0.05", 60.0)
     ]
     assert failed[1]["text"].startswith("dropout_voltage at load_current=0.15: LP-030 read")

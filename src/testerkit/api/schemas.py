@@ -3,7 +3,7 @@
 Field names mirror the write-side event hierarchy in testerkit/data/events.py:
   RunView       ← RunStarted + RunEnded folded together
   StepView      ← StepStarted + StepEnded folded together
-  MeasurementView ← MeasurementRecorded
+  MeasurementView ← one measurement row, under its column names
   InstrumentView  ← InstrumentConnected
 
 build_run_view() composes the entity tree from typed sources:
@@ -58,15 +58,15 @@ class InstrumentView(BaseModel):
 class MeasurementView(BaseModel):
     """A single measurement.
 
-    Mirrors MeasurementRecorded (testerkit/data/events.py), minus step context
-    (lifted to StepView) and EventBase fields.
+    One stored measurement row under its column names (Y208), minus step context
+    (lifted to StepView).
     """
 
     measurement_name: str
     measurement_timestamp: datetime | None = None
-    value: float | None = None
-    unit: str | None = None
-    outcome: str | None = None
+    measurement_value: float | None = None
+    measurement_unit: str | None = None
+    measurement_outcome: str | None = None
     limit_low: float | None = None
     limit_high: float | None = None
     limit_nominal: float | None = None
@@ -188,9 +188,9 @@ def _measurements_for_step(
         MeasurementView(
             measurement_name=row.get("measurement_name") or "",
             measurement_timestamp=row.get("measurement_timestamp"),
-            value=row.get("measurement_value"),
-            unit=row.get("measurement_unit"),
-            outcome=row.get("measurement_outcome"),
+            measurement_value=row.get("measurement_value"),
+            measurement_unit=row.get("measurement_unit"),
+            measurement_outcome=row.get("measurement_outcome"),
             limit_low=row.get("limit_low"),
             limit_high=row.get("limit_high"),
             limit_nominal=row.get("limit_nominal"),
