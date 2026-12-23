@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import difflib
+import warnings
 from collections.abc import Iterable
 from pathlib import Path
 
@@ -58,6 +59,17 @@ def with_file(exc: ConfigError, file: Path) -> ConfigError:
 
 class ConfigWarning(UserWarning):
     """A configuration warning the design names."""
+
+
+def show_config_warning(text: str) -> None:
+    """Show *text* as a :class:`ConfigWarning` that never stops the run, not even with
+    ``-W error``: for a point where an exception would end a session that is not at fault."""
+    try:
+        warnings.warn(text, ConfigWarning, stacklevel=2)
+    except ConfigWarning:
+        with warnings.catch_warnings():
+            warnings.simplefilter("always")
+            warnings.warn(text, ConfigWarning, stacklevel=2)
 
 
 def did_you_mean(word: str, choices: Iterable[str], *, cutoff: float = 0.6) -> str | None:
