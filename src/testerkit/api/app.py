@@ -88,7 +88,7 @@ from testerkit.api.schemas import CapabilitySummary, RequirementSummary, RunView
 from testerkit.config_errors import ConfigError
 from testerkit.data.backends.parquet import ParquetBackend, is_file_reference, load_ref
 from testerkit.data.data_dir import project_data_dir, resolve_data_dir
-from testerkit.data.models import Waveform
+from testerkit.data.models import Outcome, Waveform
 from testerkit.data.read_models import (
     InputSetCell,
     InputSetCellsBatchRequest,
@@ -478,13 +478,32 @@ def create_api_router() -> APIRouter:
     # -------------------------------------------------------------------------
 
     @router.get("/runs", response_model=RunsListResponse, response_class=ORJSONResponse)
-    def list_runs(limit: int = 50):
-        """List recent test runs."""
+    def list_runs(
+        limit: int = 50,
+        uut_serial_number: str | None = None,
+        uut_part_number: str | None = None,
+        uut_lot_number: str | None = None,
+        station_definition: str | None = None,
+        station_hostname: str | None = None,
+        test_phase: str | None = None,
+        outcome: Outcome | None = None,
+    ):
+        """List recent test runs, newest first. Each filter is a run column, matched exactly."""
         from testerkit.analysis.runs_query import RunsQuery
 
         q = RunsQuery(_data_dir=data_dir)
         try:
-            rows = q.list_recent(limit=limit, include_incomplete=True)
+            rows = q.list_recent(
+                limit=limit,
+                include_incomplete=True,
+                serial=uut_serial_number,
+                part=uut_part_number,
+                lot=uut_lot_number,
+                station_definition=station_definition,
+                station=station_hostname,
+                phase=test_phase,
+                outcome=outcome,
+            )
         finally:
             q.close()
         return {"runs": [r.model_dump(exclude={"file_path"}) for r in rows]}

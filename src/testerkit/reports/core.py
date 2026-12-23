@@ -100,21 +100,17 @@ def load_run_data(run_id: str, data_dir: str | None = None) -> ReportData:
     for step in run_view.steps:
         for meas in step.measurements:
             flat = meas.model_dump(mode="json")
+            # Report files and templates name these three without the prefix.
+            for name in ("value", "unit", "outcome"):
+                flat[name] = flat.pop(f"measurement_{name}")
             flat["step_name"] = step.step_name
             flat["step_path"] = step.step_path
             flat["step_index"] = step.step_index
             flat["step_section"] = step.step_section
+            flat["step_retry"] = step.step_retry
             measurements.append(flat)
 
-    # Deduplicate instruments across all steps.
-    seen_instr: set[str] = set()
-    instruments: list[dict[str, Any]] = []
-    for step in run_view.steps:
-        for instr in step.instruments:
-            key = f"{instr.role}:{instr.definition}"
-            if key not in seen_instr:
-                seen_instr.add(key)
-                instruments.append(instr.model_dump(mode="json"))
+    instruments = [i.model_dump(mode="json") for i in run_view.instruments]
 
     # Extras not on RunView — sniff from the first measurement parquet
     # row when available. Empty defaults are fine for measurement-less runs.

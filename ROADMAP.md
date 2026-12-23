@@ -104,6 +104,31 @@ Design: `docs/_internal/explorations/0.3.0-analytics-metrics.md`.
 | Per-condition Ppk grouping — extend the homogeneous-population grain (0.2.0 splits by characteristic / pin / limit pair) to also split/pool by condition values (e.g. temperature / vin) via the `measurements_dynamic` EAV join; decide whether `spec_ref` joins the grain | medium | 2 | 0.6 | 2.0 | medium |
 | Colab analytics notebook — no-install, notebook-native test-data analytics (Query API + DuckDB + plotting); distinct from the Codespace starter eval | medium | 1.5 | 0.8 | 1.5 | medium |
 
+### 0.8.0 — API cleanup (blocks the release)
+
+Owner, 2026-12-22: the rest of the API cleanup follows the use-case fixes at once and blocks 0.8.0.
+`tests/test_api/test_use_cases.py` walks the API as its callers use it; a gap found here gets a
+case there.
+
+- **Answers that mislead.** Input values that look like numbers or booleans change type
+  (`"00123"` reads `123.0`). A measurement query that fails reads as "no measurements". An event
+  `role` filter can miss newer matches. An unknown `period` on `/metrics/trend` silently means daily.
+- **Just-ended runs.** For about 0.2 s after `/runs/{run_id}/status` says `ended`,
+  `/runs/{run_id}` can be a 404 or lack inputs, outputs and instruments. Decide: status says
+  `ended` only once the run is stored, or the run route waits.
+- **Runs that were killed.** A step that never ended is left out of `/runs/{run_id}` and reports
+  together with every reading it stored, so a run with 899 readings can answer with none.
+- **Errors.** A bad date or session id is a 500 on some routes; an unknown run is a 404, an empty
+  list or `null` depending on the route or tool; a launch naming a sequence that does not exist
+  returns 200 and later says only "usage error".
+- **Not visible.** Steps that never ran are not in `/steps`; why a run's phase was demoted.
+- **One convention (Y144).** Paging everywhere as `limit` + `cursor` in, `next_cursor` + `total` out
+  (Y218 (182)); filters named as the field they filter (`/events` takes `type`); `since` / `until`
+  meaning the same day on every route, then on `/runs`; no `file_path` in `/steps` or
+  `/measurements`.
+- **Described responses.** 18 routes have no response shape in `/api/docs`.
+- **HTML report.** The Units column is always blank and outcomes are never coloured.
+
 ### Later — strategic but not pre-1.0
 
 Big architectural moves or features that depend on adoption signals

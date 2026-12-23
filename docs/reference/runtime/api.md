@@ -82,7 +82,7 @@ All tools are prefixed `testerkit_`. Each tool's parameter shape and full docstr
 | `testerkit_project` | `action`, `type`, `id`, `path`, `content`, `create`, `scaffold`, `project`, `test_phase`, `sequence`, `template` | Unified TesterKit operations: init, list, get, save, read, new, validate. |
 | `testerkit_run` | `project`, `mock_instruments`, `uut_part_number`, `uut_revision`, `uut_serial_number`, `uut_serial_numbers`, `uut_lot_number`, `station_definition`, `station_serial_number`, `fixture_definition`, `fixture_serial_number`, `site`, `test_path`, `keyword`, `sequence`, `no_sequence`, `test_profile`, `no_test_profile`, `test_phase`, `operator_id`, `auto_confirm`, `inputs`, `inline_sequence`, `inline_profile` | Start a run and return at once with `{run_id, status}`. |
 | `testerkit_run_status` | `run_id`, `project` | Status of any run in the project, however it was started (this server, `testerkit serve`, a terminal, CI), read from the event log: `status` (pending, running or ended, derived from the rest), `outcome` (passed, failed, skipped, errored, terminated, aborted or done; empty while the run is going), `message` (why a run that could not finish ended), `started_at`, `ended_at`, `progress_pct`, `current_step`. A run whose unit failed is ended with outcome `failed`; a run that could not finish is ended with outcome `errored`; a run whose process died is ended with outcome `aborted`. |
-| `testerkit_runs` | `action`, `run_id`, `limit`, `project` | Query the runs table — denormalized run-level summaries. |
+| `testerkit_runs` | `action`, `run_id`, `limit`, `project`, `uut_serial_number`, `uut_part_number`, `uut_lot_number`, `station_definition`, `station_hostname`, `test_phase`, `outcome` | Query the runs table — denormalized run-level summaries. |
 | `testerkit_schema` | `yaml_type` | Get JSON Schema for a TesterKit YAML file type. |
 | `testerkit_sessions` | `project` | List known sessions with metadata. |
 | `testerkit_station_day_label` | `uut_part_number`, `station_hostname`, `since`, `until`, `project` | The label for the station days of the runs of ``uut_part_number`` and ``station_hostname``. |
@@ -121,7 +121,7 @@ Every route is mounted under the `/api/` prefix. Field shapes for request / resp
 
 | Method | Path | Response model | Summary |
 |---|---|---|---|
-| `GET` | `/api/runs` | `RunsListResponse` | List recent test runs. |
+| `GET` | `/api/runs` | `RunsListResponse` | List recent test runs, newest first. Each filter is a run column, matched exactly. |
 | `GET` | `/api/runs/refused` | `RefusedRunsReport` | List the runs the index could not show, with the reason each was refused. |
 | `POST` | `/api/runs/refused/try-adding-again` | `TryAddingAgainResult` | Re-read every refused run file once and report what happened to each run. |
 | `GET` | `/api/runs/{run_id}` | `RunView` | Get a specific test run with steps, instruments, and measurements. |
@@ -260,6 +260,19 @@ All JSON responses use camelCase for envelope fields (`runs`, `events`, `metrics
 The `status` member repeats the HTTP status code, which carries the category (`400` request not understood, `404` not found, `422` a value that cannot be used, `500` server error). An error that carries helper data has a TesterKit `type` that defines the extra members and names them in `detail` too: `not-found` defines `suggestions` and `searched`; `definition-not-loaded` defines `problems`; `request-not-valid` (a malformed request or a save whose content fails the schema, status 422) defines `errors`, a list of `{pointer, detail}` with a JSON Pointer to the field; a wrong query parameter is an entry `{parameter, detail}` that names the parameter instead. A request body with a field the endpoint does not take is a `request-not-valid` error too, with a pointer to the unknown field. A save that cannot be written because a test has no `code` is a `request-not-valid` error with the pointer `#/content/code`. Only routes under `/api/` answer with these objects; the operator UI pages keep their own error pages. The MCP tools return the same object, marked as a tool error.
 
 A definition body (station, fixture, part, instrument), from a single fetch or as a row of the list, has the merged values and no `base`; `files` names the files merged — the definition first, then each base — with paths relative to `files.relative_to`.
+
+### One run in one call
+
+`GET /api/runs/{run_id}` returns the run with its `instruments` (filled when the run has ended) and its `steps`. A retried step has one entry per attempt: `step_retry` is `0` for the first attempt and counts up, `message` says why the attempt ended as it did when a reason was given, and `measurements` holds only what that attempt recorded. MCP `testerkit_project(action="get", type="run")` returns the same object.
+
+```json
+{"step_name": "intermittent_glitch", "step_retry": 1, "outcome": "passed", "message": null,
+ "measurements": [{"measurement_name": "v_rail", "measurement_value": 3.31, "measurement_unit": "V", "measurement_outcome": "passed"}]}
+```
+
+### Finding runs
+
+`GET /api/runs` takes `limit` (default 50) and these filters, each a run field matched exactly: `uut_serial_number`, `uut_part_number`, `uut_lot_number`, `station_definition`, `station_hostname`, `test_phase`, `outcome`. Several together narrow the list. An outcome that does not exist is refused with `422`. MCP `testerkit_runs(action="list")` takes the same filters.
 
 ### Authentication
 

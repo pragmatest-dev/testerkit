@@ -12,6 +12,10 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Added
 
+- `GET /api/runs` and MCP `testerkit_runs` find runs by `uut_serial_number`, `uut_part_number`,
+  `uut_lot_number`, `station_definition`, `station_hostname`, `test_phase` and `outcome`.
+- `GET /api/runs/{run_id}` gives each step attempt's `step_retry`, `message` and `duration_s`, and the
+  run's `message`, `sequence_id`, `profile_id`, `fixture_definition` and `instruments`.
 - Failure history: MCP `testerkit_diagnose` and `GET /api/runs/{run_id}/diagnosis` answer why a reading failed. For each failed reading of a run (or one measurement at every condition) they give its history across units and benches, every cause still possible with evidence for and against, a likely cause only when the data supports one, and the next check. `text` says it in short lines. It reads stored runs only and calls no model. The `testerkit-debug` skill starts a limit failure here.
 - On CPython 3.13 the run header warns once that an interruption (Ctrl-C, a step timeout) can skip a `finally` / `with` in the same function as a `while` loop ([CPython #130279](https://github.com/python/cpython/issues/130279)). Put safe states in fixture teardown or `cleanup:` steps; Python 3.12 or 3.14 avoid it.
 - `on_error: continue | stop` on a sequence step, at the top of a sequence or profile, and in a profile's `steps:` entry (see Changed). It shows in `profile show`, the profile pages and the MCP and HTTP profile views with the layer it comes from. A step that both failed and errored (a missed limit, then a teardown that breaks) stops the run if either `on_fail` or `on_error` says `stop`; what is recorded for it stays as it was. A call step counts as failed if the final attempts of its steps (cleanup included) hold a failure, and as errored if they hold an error, and stops its caller if either key says `stop`. A missed limit the test caught stops nothing, and an expected failure (`xfail`) stops nothing.
@@ -30,6 +34,11 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- **Breaking:** readings in `GET /api/runs/{run_id}` and MCP `testerkit_project` (get run) use the names
+  every other route uses: `measurement_value`, `measurement_unit`, `measurement_outcome` (were `value`,
+  `unit`, `outcome`). `instruments` moved from each step, where it was always empty, to the run.
+  Report files keep their column names.
+- MCP `testerkit_runs(action="list")` no longer returns `file_path`, as `GET /api/runs` does not.
 - `testerkit show` prints each measurement's limit and the input values it was taken at
   (`dropout_voltage: 0.203 V [failed]  limit <= 0.198  at load_current=0.15`), and rounds
   floating-point tails.
@@ -103,6 +112,9 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Fixed
 
+- `GET /api/runs/{run_id}`, MCP and reports no longer show a retried step's readings under every
+  attempt. A reading is under the attempt that took it, and a report counts it once.
+- Reports list the run's instruments with their calibration dates; the list was always empty.
 - A run without a controlling terminal (CI, Windows) that is stopped as its last test ends no longer exits 1 with `ValueError: I/O operation on closed file`; printing the stop message no longer turns pytest's output capture off and on.
 - VS Code's test view shows the final attempt of a retried test or step. Before, one that failed once and then passed on a retry showed as an error, because VS Code's Python extension keeps the first result it sees. The run's own record was right and is unchanged.
 - A step that ended ERRORED with no exception (an empty reading, `verify("vout", None, limit=...)`) never stopped a run, whatever its `on_fail`. It now follows `on_error`.

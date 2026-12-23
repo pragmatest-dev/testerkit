@@ -17,6 +17,8 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from testerkit.api.app import create_api_router
+from testerkit.api.schemas import InstrumentView, MeasurementView, RunView, StepView
+from testerkit.data.backends._row_helpers import INSTRUMENT_STRUCT_FIELDS
 from testerkit.data.backends.parquet import ParquetBackend
 from testerkit.data.models import (
     UUT,
@@ -26,6 +28,35 @@ from testerkit.data.models import (
     TestStep,
     TestVector,
 )
+from testerkit.data.read_models import MeasurementRow, RunRow, StepRow
+
+# Stored columns GET /api/runs/{run_id} leaves out on purpose. A new column belongs in the
+# response or here.
+_RUN_LEFT_OUT = {  # in `GET /api/runs`, except where the run is stored
+    *("config_hash", "duration_s", "env_fingerprint", "file_path", "fixture_manufacturer"),
+    *("fixture_model", "fixture_serial_number", "git_branch", "git_commit", "git_remote"),
+    *("machine_id", "num_measurements", "num_steps", "operator_id", "operator_name"),
+    *("part_name", "part_revision", "project_name", "python_version", "site_index", "site_name"),
+    *("station_hostname", "station_location", "station_manufacturer", "station_model"),
+    *("station_name", "station_serial_number", "station_timezone", "station_utc_offset_minutes"),
+    *("testerkit_version", "uut_identity_source", "uut_lot_number", "uut_revision"),
+}
+_STEP_LEFT_OUT = {  # in `/steps`; `run_outcome` is the run's own `outcome`
+    *("markers", "measurement_count", "run_outcome", "step_target", "step_type"),
+}
+_READING_LEFT_OUT = {  # in `/measurements`; the `run_` and `step_` ones are on the parent
+    *("index", "ordinal", "vector_outcome", "run_started_at", "run_ended_at"),
+    *("step_outcome", "step_started_at", "step_ended_at"),
+}
+
+
+def test_every_stored_column_is_returned_or_left_out_on_purpose() -> None:
+    run, step, reading = (set(row.model_fields) for row in (RunRow, StepRow, MeasurementRow))
+    assert run - set(RunView.model_fields) == _RUN_LEFT_OUT
+    # A step row repeats the run's columns, and a reading row both.
+    assert step - run - set(StepView.model_fields) == _STEP_LEFT_OUT
+    assert reading - run - step - set(MeasurementView.model_fields) == _READING_LEFT_OUT
+    assert set(INSTRUMENT_STRUCT_FIELDS) == set(InstrumentView.model_fields)
 
 
 def _make_run(*, run_id, steps):

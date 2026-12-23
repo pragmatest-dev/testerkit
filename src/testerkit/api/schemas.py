@@ -1,19 +1,12 @@
-"""Wire DTOs for parquet read endpoints.
+"""Wire DTOs for one run's detail.
 
-Field names mirror the write-side event hierarchy in testerkit/data/events.py:
-  RunView       ← RunStarted + RunEnded folded together
-  StepView      ← StepStarted + StepEnded folded together
-  MeasurementView ← MeasurementRecorded
-  InstrumentView  ← InstrumentConnected
+The nested shape of a run as a caller reads it: the run, each attempt of each step, and the
+readings that attempt took. Field names are the stored column names; which columns are left out
+is a choice, listed in ``tests/test_api/test_run_detail.py``.
 
-build_run_view() composes the entity tree from typed sources:
-- Run-level fields from a RunRow (the daemon's ``runs`` table).
-- Step list from a list[StepRow] (the daemon's ``steps`` table).
-- Measurements per step from flat parquet measurement rows,
-  filtered by step_index.
-
-Each layer is sourced independently so measurement-less runs
-(setup-only / all-skipped) still render their step list.
+:func:`build_run_view` composes it from a RunRow, the run's StepRows (one per attempt), its
+measurement rows and its instrument rows. Each is read on its own, so a run without measurements
+(setup-only / all-skipped) still renders its step list.
 """
 
 from __future__ import annotations
@@ -21,9 +14,15 @@ from __future__ import annotations
 from collections import defaultdict
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel
+
+from testerkit.data._sql_helpers import sql_escape
+
+if TYPE_CHECKING:
+    from testerkit.analysis.runs_query import RunRow
+    from testerkit.analysis.steps_query import StepRow
 
 
 def _opt_str(v: Any) -> str | None:
@@ -31,7 +30,7 @@ def _opt_str(v: Any) -> str | None:
 
 
 class InstrumentView(BaseModel):
-    """An instrument as connected during a test step.
+    """An instrument the run used.
 
     Mirrors the run's ``instruments`` entry (``INSTRUMENT_STRUCT_FIELDS``).
     """
@@ -56,24 +55,23 @@ class InstrumentView(BaseModel):
 
 
 class MeasurementView(BaseModel):
-    """A single measurement.
-
-    Mirrors MeasurementRecorded (testerkit/data/events.py), minus step context
-    (lifted to StepView) and EventBase fields.
-    """
+    """One reading, under the step attempt that took it. Run and step fields are not repeated."""
 
     measurement_name: str
     measurement_timestamp: datetime | None = None
-    value: float | None = None
-    unit: str | None = None
-    outcome: str | None = None
+    measurement_value: float | None = None
+    measurement_unit: str | None = None
+    measurement_outcome: str | None = None
+    # Which sweep point of the attempt, and which in-body retry of that point.
+    vector_index: int | None = None
+    vector_retry: int | None = None
     limit_low: float | None = None
     limit_high: float | None = None
     limit_nominal: float | None = None
     limit_comparator: str | None = None
     characteristic: str | None = None
     spec_ref: str | None = None
-    # Per-measurement signal path (distinct from per-step instruments list)
+    # Per-measurement signal path (distinct from the run's instruments list)
     uut_pin: str | None = None
     fixture_connection: str | None = None
     instrument_role: str | None = None
@@ -84,20 +82,23 @@ class MeasurementView(BaseModel):
 
 
 class StepView(BaseModel):
-    """A test step with its instruments and measurements.
-
-    Mirrors StepStarted + StepEnded folded together (testerkit/data/events.py).
-    """
+    """One attempt of a step, with the measurements that attempt took."""
 
     step_name: str
     step_index: int
     step_path: str = ""
     # "setup", "steps" or "cleanup" for a sequence run; None for plain pytest and older runs.
     step_section: str | None = None
+    # 0 for the first attempt, N for the Nth retry; each attempt is its own entry.
+    step_retry: int = 0
+    # The enclosing class sweep's point, for a step inside a swept class.
+    vector_outer_index: int | None = None
     started_at: datetime | None = None
     ended_at: datetime | None = None
+    duration_s: float | None = None
     outcome: str | None = None
-    instruments: list[InstrumentView] = []
+    # Why the attempt ended as it did (error text, skip reason), when one was stated.
+    message: str | None = None
     measurements: list[MeasurementView] = []
 
 
@@ -120,9 +121,9 @@ class CapabilitySummary(BaseModel):
 
 
 class RunView(BaseModel):
-    """A complete test run with nested steps, instruments, and measurements.
+    """A test run with its instruments, its steps (one entry per attempt) and their measurements.
 
-    Mirrors RunStarted + RunEnded folded together (testerkit/data/events.py).
+    ``instruments`` is filled when the run has ended.
     Returned by GET /api/runs/{run_id} and MCP _get_run.
     """
 
@@ -132,25 +133,21 @@ class RunView(BaseModel):
     uut_serial_number: str | None = None
     uut_part_number: str | None = None
     part_definition: str | None = None
+    fixture_definition: str | None = None
+    sequence_id: str | None = None
+    profile_id: str | None = None
     test_phase: str | None = None
     started_at: datetime | None = None
     ended_at: datetime | None = None
     outcome: str | None = None
+    # Why the run ended early, when it did.
+    message: str | None = None
+    instruments: list[InstrumentView] = []
     steps: list[StepView] = []
 
 
-def _instruments_from_step_rows(rows: list[dict[str, Any]]) -> list[InstrumentView]:
-    """Reconstruct InstrumentView list from the nested ``instruments`` list on step rows.
-
-    All rows within a step share the same ``instruments`` list (written once per step).
-    Uses the first row that has a non-empty list.
-    """
-    records: list[dict[str, Any]] = []
-    for row in rows:
-        candidate = row.get("instruments")
-        if candidate:
-            records = candidate
-            break
+def _instrument_views(rows: list[dict[str, Any]]) -> list[InstrumentView]:
+    """The run's instruments, one per role, from rows of the ``instruments`` view."""
     return [
         InstrumentView(
             role=str(rec.get("role") or ""),
@@ -171,7 +168,7 @@ def _instruments_from_step_rows(rows: list[dict[str, Any]]) -> list[InstrumentVi
             identity_source=_opt_str(rec.get("identity_source")),
             cal_source=_opt_str(rec.get("cal_source")),
         )
-        for rec in records
+        for rec in rows
         if rec.get("role") is not None
     ]
 
@@ -188,9 +185,11 @@ def _measurements_for_step(
         MeasurementView(
             measurement_name=row.get("measurement_name") or "",
             measurement_timestamp=row.get("measurement_timestamp"),
-            value=row.get("measurement_value"),
-            unit=row.get("measurement_unit"),
-            outcome=row.get("measurement_outcome"),
+            measurement_value=row.get("measurement_value"),
+            measurement_unit=row.get("measurement_unit"),
+            measurement_outcome=row.get("measurement_outcome"),
+            vector_index=row.get("vector_index"),
+            vector_retry=row.get("vector_retry"),
             limit_low=row.get("limit_low"),
             limit_high=row.get("limit_high"),
             limit_nominal=row.get("limit_nominal"),
@@ -208,63 +207,53 @@ def _measurements_for_step(
     ]
 
 
+def _attempt_key(step_path: Any, step_retry: Any, vector_outer_index: Any) -> tuple[str, int, Any]:
+    """The key one step attempt has within a run (``STEPS_KEY`` without ``run_id``)."""
+    return (step_path or "", int(step_retry or 0), vector_outer_index)
+
+
 def build_run_view(
-    run: Any,
-    steps: list[Any],
+    run: RunRow,
+    steps: list[StepRow],
     measurement_rows: list[dict[str, Any]],
+    instrument_rows: list[dict[str, Any]],
 ) -> RunView:
-    """Compose a RunView from typed inputs.
+    """Compose a RunView from one run's rows.
 
-    Args:
-        run: ``RunRow`` from ``RunsQuery.get(run_id)`` — the run-level
-            metadata source. Typed as ``Any`` to avoid a hard import
-            cycle (``api.schemas`` is imported by paths that don't
-            need ``testerkit.analysis.runs_query``).
-        steps: ``list[StepRow]`` from
-            ``StepsQuery.list_for_run(run_id)`` — the step list. One
-            ``StepView`` is rendered per ``StepRow`` regardless of
-            whether the step has measurements.
-        measurement_rows: Flat measurement parquet rows (from
-            ``ParquetBackend.get_measurements``). May be empty for
-            setup-only / all-skipped runs.
-
-    Each step's ``MeasurementView``s come from ``measurement_rows``
-    filtered by ``step_index``; instruments are reconstructed from
-    the per-step ``instruments`` list carried on those
-    rows. Measurement-less steps render with empty instruments and
-    measurements but still appear in the view.
+    One ``StepView`` per ``StepRow`` (each attempt is a row), with the measurements that attempt
+    took; an attempt that took none has an empty list.
     """
-    # Group measurement rows by step_index. Steps without measurements
-    # get an empty list — the step still renders.
-    #
-    # Filter out the placeholder "empty row" written by
-    # ``ParquetBackend._build_empty_row`` for measurement-less runs.
-    # That row exists only to keep the measurement parquet schema
-    # well-formed; it has no real measurement (``measurement_name``
-    # is None) and shouldn't show up as a measurement in the view.
-    rows_by_step: dict[int, list[dict[str, Any]]] = defaultdict(list)
+    # ``ParquetBackend._build_empty_row`` writes a row without a ``measurement_name`` for a
+    # measurement-less run; it is not a measurement.
+    rows_by_attempt: dict[tuple[str, int, Any], list[dict[str, Any]]] = defaultdict(list)
     for row in measurement_rows:
-        if not row.get("measurement_name"):
-            continue
-        rows_by_step[int(row.get("step_index") or 0)].append(row)
-
-    step_views: list[StepView] = []
-    for step in sorted(steps, key=lambda s: s.step_index or 0):
-        step_idx = int(step.step_index or 0)
-        step_rows = rows_by_step.get(step_idx, [])
-        step_views.append(
-            StepView(
-                step_name=step.step_name or "",
-                step_index=step_idx,
-                step_path=step.step_path or "",
-                step_section=step.step_section,
-                started_at=step.started_at,
-                ended_at=step.ended_at,
-                outcome=step.outcome,
-                instruments=_instruments_from_step_rows(step_rows),
-                measurements=_measurements_for_step(step_rows),
+        if row.get("measurement_name"):
+            key = _attempt_key(
+                row.get("step_path"), row.get("step_retry"), row.get("vector_outer_index")
             )
+            rows_by_attempt[key].append(row)
+
+    step_views = [
+        StepView(
+            step_name=step.step_name or "",
+            step_index=int(step.step_index or 0),
+            step_path=step.step_path or "",
+            step_section=step.step_section,
+            step_retry=int(step.step_retry or 0),
+            vector_outer_index=step.vector_outer_index,
+            started_at=step.started_at,
+            ended_at=step.ended_at,
+            duration_s=step.duration_s,
+            outcome=step.outcome,
+            message=step.message,
+            measurements=_measurements_for_step(
+                rows_by_attempt.get(
+                    _attempt_key(step.step_path, step.step_retry, step.vector_outer_index), []
+                )
+            ),
         )
+        for step in sorted(steps, key=lambda s: s.step_index or 0)
+    ]
 
     return RunView(
         run_id=run.run_id or "",
@@ -273,10 +262,15 @@ def build_run_view(
         uut_serial_number=run.uut_serial_number,
         uut_part_number=run.uut_part_number,
         part_definition=run.part_definition,
+        fixture_definition=run.fixture_definition,
+        sequence_id=run.sequence_id,
+        profile_id=run.profile_id,
         test_phase=run.test_phase,
         started_at=run.started_at,
         ended_at=run.ended_at,
         outcome=run.outcome,
+        message=run.message,
+        instruments=_instrument_views(instrument_rows),
         steps=step_views,
     )
 
@@ -309,10 +303,14 @@ def load_run_view(
         if run is None:
             return None
         steps = steps_q.list_for_run(run_id)
+        instrument_rows = runs_q._query_dicts(  # noqa: SLF001 — direct SQL is the escape hatch
+            f"SELECT * FROM instruments WHERE run_id = '{sql_escape(run.run_id or '')}' "
+            "ORDER BY role"
+        )
     finally:
         runs_q.close()
         steps_q.close()
 
     backend = ParquetBackend(data_dir=data_dir)
     measurement_rows = backend.get_measurements(run_id)
-    return build_run_view(run, steps, measurement_rows)
+    return build_run_view(run, steps, measurement_rows, instrument_rows)

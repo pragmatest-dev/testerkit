@@ -136,10 +136,10 @@
     {% for inst in data.instruments %}
     <tr>
       <td>{{ inst.get('role', '') }}</td>
-      <td>{{ inst.get('manufacturer', '') }}</td>
-      <td>{{ inst.get('model', '') }}</td>
-      <td>{{ inst.get('serial_number', '') }}</td>
-      <td>{{ inst.get('cal_due', '') }}</td>
+      <td>{{ inst.get('manufacturer') or '' }}</td>
+      <td>{{ inst.get('model') or '' }}</td>
+      <td>{{ inst.get('serial_number') or '' }}</td>
+      <td>{{ inst.get('cal_due') or '' }}</td>
     </tr>
     {% endfor %}
   </tbody>

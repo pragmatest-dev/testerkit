@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import pytest
 from click.testing import CliRunner
 
-from testerkit.api.schemas import _instruments_from_step_rows
+from testerkit.api.schemas import _instrument_views
 from testerkit.cli import data_cmd
 from testerkit.cli.root import main
 from testerkit.data.backends._row_helpers import build_run_metadata
@@ -39,17 +39,13 @@ def test_batch_save_sets_profile_id_from_the_run_profile() -> None:
 
 
 def test_instrument_view_exposes_the_new_instrument_fields() -> None:
-    (view,) = _instruments_from_step_rows(
+    (view,) = _instrument_views(
         [
             {
-                "instruments": [
-                    {
-                        "role": "dmm",
-                        "connected": True,
-                        "identity_source": "declared",
-                        "cal_source": "instrument",
-                    }
-                ]
+                "role": "dmm",
+                "connected": True,
+                "identity_source": "declared",
+                "cal_source": "instrument",
             }
         ]
     )

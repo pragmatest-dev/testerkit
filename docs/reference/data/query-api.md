@@ -46,7 +46,7 @@ Whether the index has read every run file once. Until then a list can be missing
 
 ### `RunsQuery.list_recent`
 
-`list_recent(limit: int = 50, *, offset: int = 0, include_incomplete: bool = False, phase: str | list[str] | None = None, part: str | list[str] | None = None, station: str | list[str] | None = None, lot: str | list[str] | None = None, outcome: str | list[str] | None = None, serial: str | list[str] | None = None, since: str | None = None, until: str | None = None) → list[RunRow]`
+`list_recent(limit: int = 50, *, offset: int = 0, include_incomplete: bool = False, phase: str | list[str] | None = None, part: str | list[str] | None = None, station: str | list[str] | None = None, lot: str | list[str] | None = None, outcome: str | list[str] | None = None, serial: str | list[str] | None = None, station_definition: str | list[str] | None = None, since: str | None = None, until: str | None = None) → list[RunRow]`
 
 Return one page of recent runs, most recent first.
 
