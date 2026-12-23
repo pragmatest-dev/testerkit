@@ -50,9 +50,17 @@ from testerkit.api.responses import (
     ActiveRunsResponse,
     AssetRow,
     AssetsResponse,
+    ChannelDataResponse,
+    ChannelsListResponse,
+    ChannelsRecentResponse,
+    ChannelStreamsResponse,
+    DiscoverResponse,
+    EnumLookupResponse,
+    EnumReferenceResponse,
+    EventsResponse,
+    FilesCatalogResponse,
     FixtureResponse,
     FixturesListResponse,
-    GenericObjectResponse,
     InputSetCellsBatchResponse,
     InputSetCellsResponse,
     InputSetDaysResponse,
@@ -64,21 +72,31 @@ from testerkit.api.responses import (
     MeasurementIdentitiesResponse,
     MeasurementsListResponse,
     MetricsResponse,
+    NewEntityResponse,
+    OpenEntityResponse,
     PartRequirementsResponse,
     PartResponse,
     PartsListResponse,
     ProfileDetail,
     ProfilesListResponse,
+    ReadDirectoryResponse,
+    ReadFileResponse,
+    ReadTemplateResponse,
     RunLaunchResponse,
     RunsListResponse,
+    SaveResponse,
     SequenceResponse,
     SequencesListResponse,
+    SessionDetailResponse,
+    SessionsResponse,
     StationCapabilitiesResponse,
     StationDayLabelResponse,
     StationResponse,
     StationsListResponse,
     StepsListResponse,
     StepsTreeResponse,
+    ValidateResponse,
+    YamlSchemaResponse,
     definition_response,
     with_id,
 )
@@ -533,7 +551,12 @@ def create_api_router() -> APIRouter:
         if backend.get_run(run_id) is None:
             raise HTTPException(status_code=404, detail=f"Run '{run_id}' not found")
         measurements = backend.get_measurements(run_id)
-        return {"measurements": measurements}
+        # ``file_path`` is a storage path, not part of the answer.
+        return {
+            "measurements": [
+                {k: v for k, v in row.items() if k != "file_path"} for row in measurements
+            ]
+        }
 
     @router.get(
         "/runs/{run_id}/steps",
@@ -618,7 +641,7 @@ def create_api_router() -> APIRouter:
 
     @router.get(
         "/files/catalog",
-        response_model=GenericObjectResponse,
+        response_model=FilesCatalogResponse,
     )
     def list_files(
         uri: str | None = None,
@@ -747,7 +770,7 @@ def create_api_router() -> APIRouter:
     # Events & Sessions
     # -------------------------------------------------------------------------
 
-    @router.get("/events", response_model=GenericObjectResponse)
+    @router.get("/events", response_model=EventsResponse)
     def list_events(
         session_id: UuidText | None = None,
         event_type: str | None = None,
@@ -767,7 +790,7 @@ def create_api_router() -> APIRouter:
             data_dir=data_dir,
         )
 
-    @router.get("/sessions", response_model=GenericObjectResponse)
+    @router.get("/sessions", response_model=SessionsResponse)
     def list_sessions():
         """List known sessions."""
         from testerkit.mcp.tools import sessions_query
@@ -776,7 +799,7 @@ def create_api_router() -> APIRouter:
 
     @router.get(
         "/sessions/{session_id}",
-        response_model=GenericObjectResponse,
+        response_model=SessionDetailResponse,
     )
     def get_session(session_id: UuidText):
         """Get events for a specific session."""
@@ -791,7 +814,7 @@ def create_api_router() -> APIRouter:
     # Channels
     # -------------------------------------------------------------------------
 
-    @router.get("/channels", response_model=GenericObjectResponse)
+    @router.get("/channels", response_model=ChannelsListResponse)
     def list_channels():
         """List known channels from the channel registry."""
         from testerkit.mcp.tools import channels_list_query
@@ -800,7 +823,7 @@ def create_api_router() -> APIRouter:
 
     @router.get(
         "/channels/_recent",
-        response_model=GenericObjectResponse,
+        response_model=ChannelsRecentResponse,
     )
     def list_channels_recent(last_n: int = 50):
         """Channel registry + recent samples per channel.
@@ -815,7 +838,8 @@ def create_api_router() -> APIRouter:
 
     @router.get(
         "/channels/{channel_id}",
-        response_model=GenericObjectResponse,
+        response_model=ChannelDataResponse | ChannelStreamsResponse,
+        response_model_exclude_unset=True,
     )
     def get_channel_data(
         channel_id: str,
@@ -1376,7 +1400,7 @@ def create_api_router() -> APIRouter:
     # MCP parity endpoints (testerkit_discover, testerkit_open, testerkit_schema, save)
     # -------------------------------------------------------------------------
 
-    @router.get("/discover", response_model=GenericObjectResponse)
+    @router.get("/discover", response_model=DiscoverResponse)
     def discover_instruments(protocols: Annotated[list[str] | None, Query()] = None):
         """Scan for connected instruments across all protocols.
 
@@ -1386,7 +1410,7 @@ def create_api_router() -> APIRouter:
 
         return _tool_reply(discover_tool(protocols))
 
-    @router.get("/open", response_model=GenericObjectResponse)
+    @router.get("/open", response_model=OpenEntityResponse)
     def open_entity(type: str, id: str, base_url: str = "http://localhost:8000"):
         """Get URL to view/edit an entity in the browser UI.
 
@@ -1396,7 +1420,7 @@ def create_api_router() -> APIRouter:
 
         return _tool_reply(open_tool(type, id, base_url))
 
-    @router.get("/schema/{yaml_type}", response_model=GenericObjectResponse)
+    @router.get("/schema/{yaml_type}", response_model=YamlSchemaResponse)
     def get_yaml_schema(yaml_type: str):
         """Get JSON Schema for a TesterKit YAML file type.
 
@@ -1406,7 +1430,11 @@ def create_api_router() -> APIRouter:
 
         return _tool_reply(schema_tool(yaml_type))
 
-    @router.post("/save/{entity_type}/{entity_id}", response_model=GenericObjectResponse)
+    @router.post(
+        "/save/{entity_type}/{entity_id}",
+        response_model=SaveResponse,
+        response_model_exclude_unset=True,
+    )
     def save_entity(entity_type: str, entity_id: str, request: SaveRequest):
         """Create or update an entity (station, part, sequence, fixture, etc.).
 
@@ -1430,7 +1458,11 @@ def create_api_router() -> APIRouter:
             )
         return result
 
-    @router.get("/read", response_model=GenericObjectResponse)
+    @router.get(
+        "/read",
+        response_model=ReadTemplateResponse | ReadDirectoryResponse | ReadFileResponse,
+        response_model_exclude_unset=True,
+    )
     def read_file(path: str, project: str | None = None):
         """Read a project file or template.
 
@@ -1442,7 +1474,7 @@ def create_api_router() -> APIRouter:
         result = testerkit_tool(action="read", path=path, project=project)
         return _tool_reply(result)
 
-    @router.post("/new/{entity_type}", response_model=GenericObjectResponse)
+    @router.post("/new/{entity_type}", response_model=NewEntityResponse)
     def new_entity(entity_type: str, request: NewRequest):
         """Create an entity from a shipped template (an instrument definition).
 
@@ -1460,7 +1492,7 @@ def create_api_router() -> APIRouter:
             )
         )
 
-    @router.get("/validate", response_model=GenericObjectResponse)
+    @router.get("/validate", response_model=ValidateResponse, response_model_exclude_unset=True)
     def validate_file(path: str, project: str | None = None):
         """Validate a project file or folder, as ``testerkit validate --json`` does.
 
@@ -1470,7 +1502,9 @@ def create_api_router() -> APIRouter:
 
         return _tool_reply(testerkit_tool(action="validate", path=path, project=project))
 
-    @router.get("/enum/{abbrev}", response_model=GenericObjectResponse)
+    @router.get(
+        "/enum/{abbrev}", response_model=EnumLookupResponse, response_model_exclude_unset=True
+    )
     def lookup_enum(abbrev: str):
         """Resolve a datasheet abbreviation to its MeasurementFunction enum value(s).
 
@@ -1481,7 +1515,7 @@ def create_api_router() -> APIRouter:
 
         return _tool_reply(testerkit_tool(action="lookup_enum", id=abbrev))
 
-    @router.get("/enum-reference", response_model=GenericObjectResponse)
+    @router.get("/enum-reference", response_model=EnumReferenceResponse)
     def enum_reference():
         """Get the full abbreviation-to-enum reference table as markdown.
 
