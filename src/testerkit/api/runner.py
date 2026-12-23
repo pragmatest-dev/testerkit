@@ -5,6 +5,7 @@ import logging
 import os
 import shlex
 import socket
+import sys
 import time
 import uuid
 from collections.abc import AsyncIterator
@@ -330,11 +331,11 @@ class TestRunner:
         # follows the project's ``default_sequence`` (or ``--sequence``) like the CLI does.
         test_targets = _test_targets(req)
 
-        # Use uv run to ensure pytest (dev dependency) is available
+        # The launcher's own Python, so the run uses the TesterKit, plugins and instrument
+        # drivers installed beside the server. Never `uv run`: it can build a second
+        # environment in the project, holding another TesterKit.
         cmd = [
-            "uv",
-            "run",
-            "python",
+            sys.executable,
             "-m",
             "pytest",
             *test_targets,

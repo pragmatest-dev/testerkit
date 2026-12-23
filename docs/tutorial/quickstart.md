@@ -90,7 +90,7 @@ Step Results:
    0. test_rail_within_spec: passed (1 measurements)
 
 Measurements:
-  v_rail: 3.3 V [passed]
+  v_rail: 3.3 V [passed]  limit 3.2 to 3.4
 ```
 
 Run IDs and timestamps differ on your machine. The operator UI shows the same run:
