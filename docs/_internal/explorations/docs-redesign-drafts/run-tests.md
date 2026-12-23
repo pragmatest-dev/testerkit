@@ -2,7 +2,7 @@
 
 You type `pytest`, and TesterKit has to decide which steps, on which bench, for which unit. This page shows how it decides and how you change it. If you start tests from the screens, read [Launch a test](launch-a-test.md) instead.
 
-> **Draft note, remove before publishing.** Run on 0.7.2 (main `87c5dabd`), 2026-12-23. WAITS: phases, and question 1 in docs-plan.md.
+> **Draft note, remove before publishing.** Run on 0.7.2 (main `87c5dabd`), 2026-12-23.
 
 ## Read the first lines
 
@@ -84,11 +84,13 @@ E       fixture 'vin' not found
 
 ## Good to know
 
-- **Skipped steps don't prepare the bench.** Setup and cleanup steps still belong to the run, but if `input_current` relies on an earlier test to turn the supply on, it reads 0 A alone. Put such work in [setup](order-dependencies-and-stopping.md).
+- **Skipped steps don't prepare the bench.** Setup and cleanup steps still belong to the run, but if `input_current` relies on an earlier test to turn the supply on, it reads 0 A alone. Put such work in [setup](../build-tests/order-dependencies-and-stopping.md).
 - **Part of a sequence isn't a full test.** Leave the filters out when the result decides whether a unit ships.
-- **Give the serial number.** Without `--uut-serial`, the unit is saved as `UUT001`.
+- **Give the serial number.** In `development`, a run without `--uut-serial` is saved with none. In any other phase you are asked for it.
 - **A wrong name stops the run** and lists the names that exist: `--sequence 'nope' matches no sequence (available: led_check, power_board, seat)`.
 
-All options are in the [command line reference](../../reference/cli.md) and [pytest reference](../../reference/pytest/index.md).
+All options are in the [command line reference](../reference/cli.md) and [pytest reference](../reference/pytest/index.md).
 
 OPEN: question 1. If a path names every test of a sequence, do its prompt steps still run?
+
+WAITS: phases. Today a run without a serial number is saved under `UUT001`.

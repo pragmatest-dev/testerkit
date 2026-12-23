@@ -101,6 +101,8 @@ A fixture is needed only when a test uses `pins` or a connection. TesterKit then
 3. The `default_fixture` in `testerkit.yaml`
 4. The only one that fits this part and this station
 
+[How each file is picked](../run-and-operate/run-tests.md#how-each-file-is-picked) has the full order, for the other files too.
+
 ## Measure every pin in one test
 
 Several outputs with the same check don't need several tests. Name the connections, and go through them:
@@ -123,25 +125,7 @@ If one meter reaches several pins through relays, the connection says which ones
 
 ## Hold several boards
 
-A fixture with places for several boards lists them under `sites`. Each writes only what differs:
-
-```yaml
-# fixtures/two_up.yaml
-connections:
-  vout:
-    uut_pin: VOUT
-    instrument_role: dmm
-    instrument_channel: "1"
-
-sites:
-  - name: left
-  - name: right
-    connections:
-      vout:
-        instrument_channel: "2"
-```
-
-See [Test several units at once](../build-tests/several-units.md).
+A fixture with places for several boards lists them under `sites`, and each one states only what differs. See [Test several units at once](../build-tests/several-units.md#describe-the-sites).
 
 ## Good to know
 
@@ -151,4 +135,4 @@ See [Test several units at once](../build-tests/several-units.md).
 - **A fixture can have a serial number.** Two copies of one fixture wear differently. Record each in `assets/` with `fixture: power_board_bench`, and name it with `--fixture-serial`.
 - **Some fixtures have electronics of their own,** such as a relay board or an ID chip. List them under `instruments:` in the fixture file. Start without: most fixtures are only wires.
 
-Every key is in the [configuration reference](../../reference/configuration.md).
+Every key is in the [configuration reference](../reference/configuration.md).

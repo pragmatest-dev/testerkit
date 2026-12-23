@@ -97,23 +97,9 @@ To use one whenever you don't name another, set `default_profile` in `testerkit.
 
 A profile chooses a phase. It can't change the phase's rules, which are in `testerkit.yaml` for everybody. The name must be declared there.
 
-A profile that asks for production can be run three ways:
+You can also try such a profile without the run counting: see [Try a production run without it counting](../fundamentals/phases.md#try-a-production-run-without-it-counting). Mocks and auto-confirm are only for `development`.
 
-| Command | Rules | Saved as |
-|---|---|---|
-| `pytest --test-profile line` | production's | `production` |
-| `pytest --test-profile line --rehearse` | production's, on the real bench | `development` |
-| `pytest --test-profile line --test-phase development` | none; mocks are allowed | `development` |
-
-The last line of each says where it went:
-
-```text
-testerkit: phase 'production'
-testerkit: Rehearsal of production, saved as development
-testerkit: phase 'development'
-```
-
-`development` is the only phase you can switch to, and only by typing the flag or in a launch request. Any other name is refused, because the limits in the profile were chosen for its own phase:
+`development` is the only phase you can switch to, and only by typing the flag, or when you start the run from the operator UI, the HTTP API or an AI tool. Any other name is refused, because the limits in the profile were chosen for its own phase:
 
 ```text
 ERROR: test_phase: --test-phase 'golden' conflicts with profile 'line', which sets test_phase 'production'
@@ -141,7 +127,7 @@ A profile does two things:
 - **Under `steps` it changes one step, and it wins** over the sequence, the step and the test's marker. (A marker is the `@pytest.mark...` line above a test, a pytest idea: [marking test functions](https://docs.pytest.org/en/stable/how-to/mark.html). In pytest a marker only labels a test. TesterKit's own markers also carry settings.)
 - **At the top, `on_fail`, `on_error` and `timeout_seconds` are for steps that don't choose for themselves.** A step that does choose keeps its own.
 
-A limit written inside the call, as in `verify("v_rail", value, limit=…)`, beats all of them. The call is the last thing to run, and a profile can't reach inside the test. Nothing tells you, so keep limits out of the test if a profile has to change them. `testerkit profile show line --json` shows which limits come from the sequence, the step or the profile.
+A limit written inside `verify` beats every file, so keep limits out of the test if a profile has to change them. See [Where a setting comes from](../fundamentals/where-a-setting-comes-from.md#combined-or-replaced). `testerkit profile show line --json` shows which limits come from the sequence, the step or the profile.
 
 ## Good to know
 
@@ -149,5 +135,11 @@ A limit written inside the call, as in `verify("v_rail", value, limit=…)`, bea
 - **A param replaces a sweep of the same name.** `params: {vin: 5.0}` holds `vin` at 5 V. The step's other sweeps still run.
 - **A step skipped in a profile is allowed in production.** It is written down and committed. Leaving a step out with `-k` is not.
 - **A name that isn't in the sequence stops the run,** so you notice when a step was renamed. A misspelled reading name under `limits` isn't caught, and that limit is never used.
-- **You can use one without a sequence.** Leave `sequence` out and use the test names under `steps`. `params`, `requires`, `on_fail`, `on_error` and `timeout_seconds` need a sequence. At the top of the profile, the last three are ignored without a warning.
+- **You can use one without a sequence.** Leave `sequence` out and use the test names under `steps`. `params`, `requires`, `on_fail`, `on_error` and `timeout_seconds` need a sequence.
 - **The profile's name is saved with the run.** You can always tell which settings a unit was tested with, and filter metrics by profile.
+
+WAITS: a fix. Today `on_fail`, `on_error` and `timeout_seconds` at the top of a profile without a sequence are ignored without a warning. They must be refused.
+
+WAITS: Y218 (191). `testerkit sequence show power_board --test-profile line --resolved` will be the one place that shows where each setting comes from.
+
+WAITS: phases. Today a profile that asks for production can be saved as `development`, and there is no `--rehearse`.

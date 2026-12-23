@@ -41,7 +41,7 @@ steps:
     verify("v_rail", dmm.measure_dc_voltage())
 ```
 
-> **Take the limit out of the test when you move it.** A limit inside `verify` always wins, and nothing tells you that the one in the file isn't used.
+> **Take the limit out of the test when you move it.** A limit written inside `verify` beats every file, and nothing tells you.
 
 ## Choose how to say it
 
@@ -63,9 +63,9 @@ TesterKit works out the edges and saves them. After a run, look at the limit it 
   ripple: 61 mV [failed]  limit <= 50
 ```
 
-The two tolerance forms work in a sequence, a [profile](profiles.md) and a [marker](../../reference/pytest/markers.md), not inside `verify`.
+The two tolerance forms work in a sequence, a [profile](profiles.md) and a [marker](../reference/pytest/markers.md), not inside `verify`.
 
-A `comparator` is only needed for something unusual, such as a limit whose edge fails. The [reference](../../reference/data/models.md#comparator) lists them.
+A `comparator` is only needed for something unusual, such as a limit whose edge fails. The [reference](../reference/data/models.md#comparator) lists them.
 
 **Don't use `EQ` for a voltage.** A meter almost never returns exactly 3.3.
 
@@ -83,9 +83,9 @@ steps:
       v_rail: {low: 3.25, high: 3.35, unit: V}
 ```
 
-**Write the whole limit again, not only the part that changes.** The new one replaces the old one completely. With `v_rail: {low: 3.25, unit: V}` there is no high limit left, and 3.9 V passes.
+**Write the whole limit again, not only the part that changes.** A limit replaces the weaker one whole. With `v_rail: {low: 3.25, unit: V}` there is no high limit left, and 3.9 V passes.
 
-To stop judging a reading and only record it, write `v_rail: null`. [Where a setting comes from](../fundamentals/where-a-setting-comes-from.md) has the full order.
+To stop judging a reading and only record it, write `v_rail: null`. [Where a setting comes from](../fundamentals/where-a-setting-comes-from.md#combined-or-replaced) has the full order.
 
 ## Allow for the meter's error
 
@@ -130,4 +130,4 @@ If the limit depends on temperature, load or input voltage, see [Limits that cha
 - OPEN: Should a name under `limits:` that no test uses be an error? (docs-plan.md, question 4; issue 49)
 - OPEN: Should a limit inside `verify` that hides one in a file give a warning? (docs-plan.md, question 5; issue 50)
 - WAITS: the limits rule (Y230). `nominal` alone will be an error. Today it means "exactly equal" in a file, and passes every reading inside `verify`.
-- WAITS: the pages for bands and for part specs. Both links are to pages nobody has written yet.
+- WAITS: Limits from a part spec. Nobody has written that page yet.

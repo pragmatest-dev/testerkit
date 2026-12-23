@@ -1,6 +1,6 @@
 # Who can reach TesterKit
 
-Who can open the operator screens, start a run or read your results. Read it before you open TesterKit to another PC.
+Who can open the operator UI, start a run or read your results. Read it before you open TesterKit to another PC.
 
 **TesterKit has no login.** Whoever can open the screens can do everything on them. By default, that is only someone using this PC.
 
@@ -61,7 +61,7 @@ The operator name is what somebody typed, or else the name of the PC account. No
 
 ## What leaves the PC
 
-Nothing, unless you ask for it. Results stay in your [data folder](keep-move-and-clean-up-data.md#find-the-folder). They leave when:
+Nothing, unless you ask for it. Results stay in your [data folder](../fundamentals/where-your-data-goes.md#find-the-folder). They leave when:
 
 - you run `testerkit forward`, which uploads them to the server you connected
 - you open a door above

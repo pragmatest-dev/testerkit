@@ -22,7 +22,7 @@ steps:
     prompt:
       message: "Read the thermometer on the bench."
       prompt_type: number
-      unit: degC
+      unit: "°C"
       limit: {low: 15, high: 30}
     auto_answer: 23
 
@@ -90,7 +90,7 @@ def test_reset(prompt, dmm, verify):
 
 ## Run without an operator
 
-Nobody is there to answer in an automated build. Write the answer to use in their place, a **stand-in**, with `auto_answer` as above, and run with auto-confirm:
+Nobody is there to answer in an automated build. Write the answer to use in their place with `auto_answer`, as above, and run with **auto-confirm**, which answers every prompt for the operator:
 
 ```bash
 pytest -v --sequence bringup --auto-confirm
@@ -105,7 +105,7 @@ sequences/bringup.yaml::rail PASSED                                      [100%]
 4 passed
 ```
 
-A plain message is confirmed for you. Any other prompt step needs a stand-in, or the run stops before the first step. A stand-in that isn't one of the `choices` stops it too.
+A plain message is confirmed for you. Any other prompt step needs an `auto_answer`, or the run stops before the first step. One that isn't among the `choices` stops it too.
 
 For a question inside a test, put the answer on its step:
 
@@ -121,20 +121,9 @@ A missing one is noticed only when the test asks, and that step is errored.
 
 ### Only in development
 
-Nobody looked at that LED, yet the step says passed. So a run with auto-confirm on starts only in the `development` [phase](../fundamentals/phases.md). Everywhere else it is refused, and so is a rehearsal:
+Nobody looked at that LED, yet the step says passed. That's why mocks and auto-confirm are only for `development`, and a rehearsal refuses them too. See [What is always refused](../fundamentals/phases.md#what-is-always-refused).
 
-```bash
-pytest -v --sequence bringup --auto-confirm --test-phase production --uut-serial PB-0002
-```
-
-```text
-ERROR: phase 'production': the run does not start:
-  - auto-confirm is on. Fix: drop --auto-confirm / TESTERKIT_AUTO_CONFIRM / the profile's auto_confirm
-```
-
-Without the flag, a production run asks the operator, and stand-ins are not used. You can leave them in the sequence.
-
-To try a production profile without an operator, add `--test-phase development`.
+Without the flag, a production run asks the operator, and the automatic answers are not used. You can leave them in the sequence.
 
 ## Write prompts people can act on
 
@@ -152,3 +141,7 @@ To try a production profile without an operator, add `--test-phase development`.
 - **Put quotes around `"yes"` and `"no"` in `choices`.** Without them, YAML reads them as true and false.
 
 OPEN: Does a test path that names every test of a sequence still run its prompt steps? If not, such a run can't start as production. (docs-plan.md, question 1)
+
+WAITS: Y227. A choice prompt will open with nothing selected. Delete the box "The first choice is already selected" then.
+
+WAITS: phases. Today a production run with auto-confirm on starts, and is saved as `development`.

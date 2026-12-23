@@ -1,6 +1,6 @@
 # Parts, stations and fixtures
 
-Three kinds of file describe your bench. Together they let one test say "measure VOUT" and run on any bench, without naming an instrument or a channel.
+Three kinds of file describe your bench. Together they let one test say "measure VOUT" and run on any bench, without naming an instrument or one of its inputs.
 
 > **Draft note, remove before publishing.** Checked against main `87c5dabd` (TesterKit 0.7.2), run 2026-12-23. Outputs are trimmed to the lines that matter.
 
@@ -29,7 +29,7 @@ characteristics:
     direction: output
     function: dc_voltage
     unit: V
-    pin: VOUT
+    pins: [VOUT]
     bands:
       - value: 3.3
         accuracy: {pct_reading: 2}
@@ -93,13 +93,7 @@ The run also saves the wiring of this reading: pin `J1.3`, connection `vout`, ro
 
 ## Which one is used
 
-If there's only one, TesterKit takes it. Otherwise:
-
-| | Name it with | Or let it be found |
-|---|---|---|
-| Station | `--station bench_1` | by this computer's name, or `default_station` |
-| Part | `--uut-part-number PB-100` | no default, so a unit is never tested as the wrong part |
-| Fixture | `--fixture board_fixture` | by a [profile](../build-tests/profiles.md), `default_fixture`, or the only one that fits the part and the station |
+If there's only one of a kind, TesterKit takes it. With several, you name one or set a default. A part has no default, so a unit is never tested as the wrong part. [How each file is picked](../run-and-operate/run-tests.md#how-each-file-is-picked) has the full order.
 
 A fixture is loaded only when a test needs one, for example because it takes `pins`.
 
@@ -122,7 +116,7 @@ ERROR: fixture: step 'tests/test_wiring.py::test_output_voltage' needs a fixture
 | replace the meter with another model | the station |
 | move the board to another bench | nothing in the part; write that bench's station, and its fixture if the wiring differs |
 | get a new board revision with other limits | the part |
-| test two boards at once | the fixture: give it [sites](sessions-and-runs.md#test-several-units-at-once) |
+| test two boards at once | the fixture: give it [sites](../build-tests/several-units.md#describe-the-sites) |
 
 ## Good to know
 
@@ -137,4 +131,4 @@ ERROR: fixture: step 'tests/test_wiring.py::test_output_voltage' needs a fixture
 
 ## Next
 
-Every key is in the [configuration reference](../../reference/configuration.md).
+Every key is in the [configuration reference](../reference/configuration.md).

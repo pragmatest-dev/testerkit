@@ -62,7 +62,7 @@ testerkit: phase 'production'
 
 The start lists each rule and where it comes from: `built in`, or a line in your file. The last lines say where the run was saved.
 
-Without a profile that names a phase, use `--test-phase production`, the `TESTERKIT_TEST_PHASE` environment variable, or the phase in a launch request. If nothing names one, the run is `development`. A sequence never sets the phase, because the same sequence runs in several.
+Without a profile that names a phase, use `--test-phase production`, the `TESTERKIT_TEST_PHASE` environment variable, or the phase in a launch request: a start from the [operator UI](../run-and-operate/launch-a-test.md), the HTTP API or an AI tool. If nothing names one, the run is `development`. A sequence never sets the phase, because the same sequence runs in several.
 
 **A run is saved in the phase it asked for, or it doesn't start.** TesterKit never saves it under another phase. If it did, production's checks would be switched off for a real unit, and the run could still pass.
 
@@ -228,4 +228,6 @@ In `development` the phase says little about a run. The profile's name, also sav
 
 ## Next
 
-[Production runs](../run-and-operate/production-runs.md) sets up a line step by step. Every key is in the [configuration reference](../../reference/configuration.md#phase-requirements).
+[Production runs](../run-and-operate/production-runs.md) sets up a line step by step. Every key is in the [configuration reference](../reference/configuration.md#phase-requirements).
+
+WAITS: phases. Today a run that breaks a rule starts anyway and is saved as `development`, the rules are a `require:` list, and there is no `--rehearse`.

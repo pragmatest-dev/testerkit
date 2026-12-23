@@ -53,6 +53,8 @@ Run it in the project folder, so it finds the project's data.
 | You want | Add |
 |---|---|
 | One run | `session_id=run.session_id` |
+| One of several units tested at once | `site="left"`, the site's name in the fixture file. The boards share a session, so `session_id` alone gives you all of them |
+| One wire, if a channel was read through several | `uut_pin="VOUT"`, `instrument_role=` or `instrument_channel=` |
 | A period | `start=` and `end=`, as Python `datetime` values with a time zone |
 | A small set to plot | `max_points=500` |
 
@@ -116,10 +118,11 @@ table = table.sort_by("received_at")
 ## Good to know
 
 - **A misspelled channel name gives an empty table, not an error.** Check `num_rows` before you decide that nothing was recorded.
+- **Each board has a file of its own when you test several at once,** and so has each wire. The name then has a mark after the channel, as in `v_rail_soak~b8fa661d_3ffc4c10.arrow`. The pattern in the script above doesn't find those.
 - **A station's instrument is recorded without asking.** `dmm.dc_voltage` is the channel of every voltage the `dmm` read.
 - **The folder's date is in UTC,** so an evening run can be in tomorrow's folder.
 - **The Session column on the screen is in UTC,** while the times beside it are local.
 
-Every argument is in the [API reference](../../reference/runtime/api.md).
+Every argument is in the [API reference](../reference/runtime/api.md).
 
 WAITS: a fix for `last_n`. `channels.query(name, last_n=10)` returns 5 samples, so this page doesn't mention it. See the findings.

@@ -73,6 +73,8 @@ ERROR: station: 2 station definitions found (bench_1, bench_2) and nothing selec
   Fix: pass --station <id>, or set default_station in testerkit.yaml
 ```
 
+[How each file is picked](../run-and-operate/run-tests.md#how-each-file-is-picked) has the full order, for the other files too.
+
 Put `hostname` in each station file and nobody has to remember the flag. The start of a run says which station it used and why, unless you use `pytest -q`:
 
 ```text
@@ -154,11 +156,13 @@ To name it yourself, use `pytest --station-serial BENCH-0002`. A copy can change
 - **Instruments connect before the first step.** A meter that's switched off should stop the run at the start, not three hours in. If one doesn't answer, no step runs, and neither does cleanup.
 - **An instrument no test asks for isn't connected.** A broken load doesn't stop a voltage check.
 - **`fixture 'scope' not found` usually means this bench has no `scope`.** pytest calls it a fixture because every role becomes a [pytest fixture](../get-started/the-pytest-you-need.md). Look in the station file.
-- **Don't define `dmm` in `conftest.py` as well.** Your tests would read from that one, while the run saves the station's meter as the one that was used.
+- **Don't define `dmm` in `conftest.py` as well.** An instrument has one home, and with a station that is the station file.
 - **A file with no `hostname`, `location`, address or serial number, that another file uses as its `base`, isn't a station.** It's a design with no bench behind it. It's never picked, and naming it is an error.
 - **The time zone decides which day a run counts in.** TesterKit uses the PC's own. Set `timezone: America/Denver` only when the PC's clock is on another zone. If you copy a file from another site, remove that line, or runs land on the wrong day.
-- **Making a disk image of a PC?** First [delete its machine id](set-up-a-station-pc.md#copy-a-pc), or every PC made from it counts as one machine.
+- **Making a disk image of a PC?** First [delete its machine id](../run-and-operate/set-up-a-station-pc.md#copy-a-pc), or every PC made from it counts as one machine.
 - **To check the instruments themselves,** see [Serial numbers and calibration](serial-numbers-and-calibration.md).
 - **To run without a bench,** see [Mock instruments](../build-tests/mock-instruments.md).
 
-Every key is in the [configuration reference](../../reference/configuration.md).
+Every key is in the [configuration reference](../reference/configuration.md).
+
+WAITS: Y226. The same name in both places will be an error in the test list, in `testerkit validate` and in pytest, and a warning when you save the station. Today your tests read from the one in `conftest.py`, while the run saves the station's meter.

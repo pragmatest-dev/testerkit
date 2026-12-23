@@ -2,14 +2,16 @@
 
 Your tests already run somewhere else, and you want their results in the same place as the rest. A short Python script can save them, and they show up in the same lists, screens and metrics.
 
-You don't have to move the tests. If they're written in Python already, look at [Add it to an existing pytest project](existing-pytest-project.md) first: it records more.
+You don't have to move the tests. If they're written in Python already, look at [Add it to an existing pytest project](../get-started/existing-pytest-project.md) first: it records more.
 
 ## Save a result
 
 ```python
 from testerkit import TesterKitClient
 
-run = TesterKitClient().start_run(uut_serial="SN12345", station_definition="labview_bench")
+run = TesterKitClient().start_run(
+    uut_serial="SN12345", station_definition="labview_bench", test_phase="production"
+)
 with run.step("rails") as step:
     step.measure("v_3v3", 3.31, unit="V", low=3.2, high=3.4)
     step.measure("v_5v0", 5.60, unit="V", low=4.75, high=5.25)
@@ -70,6 +72,7 @@ run = TesterKitClient().start_run(
     station_definition=result["station"],
     uut_part_number=result.get("part_number"),
     operator=result.get("operator"),
+    test_phase="production",
 )
 for name, readings in result["steps"].items():
     with run.step(name) as step:
@@ -93,7 +96,7 @@ python save_result.py result.json
 failed 0cd349d9-5146-4ee3-a047-1e878940d615
 ```
 
-Run it in your project folder, so the result goes to that project's [data folder](keep-move-and-clean-up-data.md#find-the-folder).
+Run it in your project folder, so the result goes to that project's [data folder](../fundamentals/where-your-data-goes.md#find-the-folder).
 
 - **LabVIEW:** write the JSON file at the end of the test, then call the script with System Exec.
 - **TestStand:** do the same in a step that runs whatever the result was, so that failed units are saved too.
@@ -143,13 +146,19 @@ with run.step("load_sweep") as step:
 ## Good to know
 
 - **A run may not be in the list yet.** If TesterKit's services were already running, it can stay out until you run `testerkit data reindex`. The file is saved.
-- **Give a range or a one-sided limit.** With only `nominal`, any value passes.
+- **Give a range or a one-sided limit.** `nominal` alone doesn't say how far off a reading may be. Today every value then passes.
 - **The run is dated when you send it.** You can't give an earlier date, so old results loaded today look like today's.
-- **`test_phase="production"` is only a label here.** TesterKit wasn't there for the test, so it checks nothing: no serial, no calibration, no committed files.
+- **Say which [phase](../fundamentals/phases.md) the results belong to.** Leave `test_phase` out and the run is saved as `development`, which doesn't count. `test_phase="production"` is only a label here. TesterKit wasn't there for the test, so it checks nothing: no serial, no calibration, no committed files.
 - **Only numbers are judged.** Waveforms, images and text answers have no place in this client.
-- **These runs are never uploaded** by `testerkit forward`. To move them, [copy the data folder](keep-move-and-clean-up-data.md#move-to-a-new-pc-or-bring-benches-together).
-- **All arguments** are in the [client reference](../../reference/runtime/client.md).
+- **These runs are never uploaded** by `testerkit forward`. To move them, [copy the data folder](../run-and-operate/keep-move-and-clean-up-data.md#move-to-a-new-pc-or-bring-benches-together).
+- **All arguments** are in the [client reference](../reference/runtime/client.md).
 
 ## Move over a piece at a time
 
 Run both for a while. Save the old tool's results with this script, rewrite one test for TesterKit, and compare the readings for the same units. When they agree, do the next.
+
+WAITS: Y229. Once the first step has started there will always be a run, also when the script crashes or calls `abort()`. The box "Nothing is saved until `finish()`" goes then.
+
+WAITS: the limits rule (Y230). A number with only `nominal` will be an error.
+
+WAITS: phases. Today a run sent without a phase has none, and counts in the metrics unless you filter.

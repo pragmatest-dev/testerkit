@@ -51,7 +51,7 @@ A test that passes on its second try can be an early sign of trouble, so TesterK
 
 The last attempt decides the result, so this run **passed**.
 
-First-pass yield looks at the result of each unit's first run, so a unit that passes on a retry still counts as a first-pass success. Rolled yield (RTY) and DPMO count every attempt, so the failed first try makes both look worse. Use [Find flaky tests](../analyze-results/find-flaky-tests.md) to see which tests only pass the second time.
+First-pass yield looks at the result of each unit's first run, so a unit that passes on a retry still counts as a first-pass success. [Rolled yield (RTY) and DPMO](../analyze-results/yield-and-metrics.md#rolled-yield-rty) count every attempt, so the failed first try makes both look worse. Use [Find flaky tests](../analyze-results/find-flaky-tests.md) to see which tests only pass the second time.
 
 ## Set it outside the test
 
@@ -80,9 +80,13 @@ A step's `retry` replaces the one in the test. A profile's replaces both. `max_r
 
 ## Good to know
 
-- **Any failure is retried,** including a timeout or a typo in the test. A typo costs you the extra tries, then fails as it should. The exception is an empty reading: if the meter returns nothing, the step is [errored](outcomes.md) without another try. The [marker reference](../../reference/pytest/markers.md#testerkit_retry) covers retrying only some errors.
+- **Any failure is retried,** including a timeout or a typo in the test. A typo costs you the extra tries, then fails as it should. The exception is an empty reading: if the meter returns nothing, the step is [errored](../fundamentals/outcomes.md) without another try.
 - **`measure` never triggers a retry on its value.** It records a reading without judging it. Use [`verify`](record-a-value.md) when an out-of-limit reading should count as a failure.
 - **A [sweep](sweeps.md) retries only the vector that failed.** If 5.0 V fails out of 4.5, 5.0 and 5.5 V, only 5.0 V runs again. A test that loops over [`vectors`](sweeps.md#good-to-know) itself starts again from the first vector.
 - **Only fixtures created for that test are set up again.** A module or session fixture keeps its state, so a supply it turned on stays on.
 - **[`on_fail: stop`](order-dependencies-and-stopping.md#stop-the-run) waits for the retries.** The run stops only if the last attempt fails. In a sequence, a step that still errors on its last attempt stops the run by default.
-- **An operator's Stop is never retried.** Neither is a cancelled [prompt](operator-prompts.md) or one that times out.
+- **A run that somebody stops is never retried.** Neither is a cancelled [prompt](operator-prompts.md) or one that times out.
+
+WAITS: Y224. `when: failed` or `when: errored` will choose what is retried; left out, both are. Add it to the settings table: `when` / Retry only after a missed limit or a false `assert` (`failed`), or only after any other error (`errored`) / both. It replaces `on`, which these pages don't teach.
+
+OPEN: With `when`, is an empty reading retried? It is saved as errored, and today it gets no other try. Y224 doesn't say.

@@ -109,7 +109,7 @@ Measurements:
   v_rail: 3.05 V [failed]  limit 3.2 to 3.4
 ```
 
-To see the same in a browser, start the screens, open `http://localhost:8000` and choose **Results**. Ctrl-C in the terminal stops them:
+To see the same in a browser, start the **operator UI**, TesterKit's own web pages. Open `http://localhost:8000` and choose **Results**. Ctrl-C in the terminal stops it:
 
 ```bash
 testerkit serve

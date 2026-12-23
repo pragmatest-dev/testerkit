@@ -117,4 +117,4 @@ To read a long one comfortably, turn it into a page with `testerkit instrument d
 - **TesterKit ships no definitions of real models.** It only looks in your project's `instruments/` folder.
 - **Two files can't have the same name,** also not in different subfolders.
 
-Every key, including accuracy that changes with range or frequency, is in the [instrument definition reference](../../reference/instruments/schema.md).
+Every key, including accuracy that changes with range or frequency, is in the [instrument definition reference](../reference/instruments/schema.md).

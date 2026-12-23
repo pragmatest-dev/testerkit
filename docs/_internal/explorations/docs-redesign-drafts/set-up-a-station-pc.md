@@ -14,9 +14,9 @@ OPEN: Which section does this page belong to? (docs-plan.md, question 7)
 
 You need:
 
-- the test project in git, with a [station file](stations.md) for this PC
+- the test project in git, with a [station file](../set-up-the-bench/stations.md) for this PC
 - [uv](https://docs.astral.sh/uv/getting-started/installation/), which installs Python and the packages
-- the [VISA library](find-and-address-instruments.md#install-a-visa-library) and vendor drivers your instruments need. uv doesn't install those, so write their versions down
+- the [VISA library](../set-up-the-bench/find-and-address-instruments.md#install-a-visa-library) and vendor drivers your instruments need. uv doesn't install those, so write their versions down
 
 Use one user account for everything on this page. Results are saved in that user's own folder unless the project says otherwise, so a second account wouldn't see them.
 
@@ -95,7 +95,7 @@ The first two also work on a build server, so run them there before you release 
   v_rail: — V [errored]
 ```
 
-For a line, also do the list in [Production runs](../build-tests/production-runs.md#before-the-first-unit).
+For a line, also do the list in [Production runs](production-runs.md#before-the-first-unit).
 
 ## Start the operator UI at boot
 
@@ -127,7 +127,7 @@ On Windows (**not tested**), make a task in Task Scheduler that starts when the 
 
 Open `http://localhost:8000` in the browser and set it as the start page. The operator chooses the test there and presses Start.
 
-> **The UI has no login.** By default only this PC can open it. With `testerkit serve --host 0.0.0.0`, anybody on the network can start a run on your bench. Leave it off unless the network itself is closed.
+> **There is no login.** By default only this PC can open the UI. Read [Who can reach TesterKit](who-can-reach-testerkit.md) before you open it to others.
 
 ## Update, and go back
 
@@ -141,11 +141,11 @@ uv sync --locked
 systemctl --user restart testerkit
 ```
 
-Then repeat the checks. Update one bench first, test some units, and then do the others.
+Then repeat the checks. If the new tag also brings a new TesterKit, read [Upgrade TesterKit](upgrade.md) first.
 
 If it's bad, do the same with the old tag. The code, the limits and the packages all go back together, because they're all in that tag. Results aren't touched.
 
-OPEN: Can an older TesterKit read results that a newer one saved? If not, going back past a TesterKit update needs its own instructions.
+If the update changed TesterKit's data format, the old version doesn't list the runs made in between. They are still on disk. See [Go back](upgrade.md#go-back).
 
 ## Work without a network
 
@@ -169,11 +169,11 @@ Python itself and uv have to be there already. Afterwards, start programs from `
 
 Each PC gets a random **machine id** the first time TesterKit saves something. It's stored with every run, and tells two PCs apart even when they have the same name.
 
-If you make a disk image, delete the `machine_id` file first, or all copies count as one machine. It's in TesterKit's user folder: `~/.local/share/testerkit/machine_id` on Linux, or in `TESTERKIT_HOME` if you set that. Then give each PC its own name and its own [station file or asset](stations.md#record-a-second-identical-bench).
+If you make a disk image, delete the `machine_id` file first, or all copies count as one machine. It's in TesterKit's user folder: `~/.local/share/testerkit/machine_id` on Linux, or in `TESTERKIT_HOME` if you set that. Then give each PC its own name and its own [station file or asset](../set-up-the-bench/stations.md#record-a-second-identical-bench).
 
 ## Good to know
 
 - **The only station file is used on any PC.** A second PC without its own saves results under the first bench's name.
-- **The operator's name isn't checked.** The run saves who is logged in to the PC, unless you [ask for a badge](../build-tests/production-runs.md#ask-for-more-than-a-serial-number).
+- **The operator's name isn't checked.** The run saves who is logged in to the PC, unless you [ask for a badge](production-runs.md#ask-for-more-than-a-serial-number).
 - **Back up the results folder.** The PC has the only copy.
 - **Check the PC's clock and time zone.** They decide which day a run counts in.

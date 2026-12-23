@@ -69,7 +69,7 @@ def bench_facts(context):
     context.observe("lab_temp", 21.5, unit="°C")
 ```
 
-**You'll find these in an export and nowhere else today.** `testerkit export <run_id> -f json` has them. `testerkit show` and the results page don't. If somebody has to see the value beside the reading, leave out `level`.
+**You'll find these in an export and nowhere else today.** `testerkit export <run_id> -f json` has them. `testerkit show` and the run's page don't. If somebody has to see the value beside the reading, leave out `level`.
 
 ## `changed` and `last`
 
@@ -92,6 +92,6 @@ No error, no warning. An `observe` of the real temperature beside the reading is
 - **The serial number is `context.run.uut.serial`.** There's no `context.uut`.
 - **Don't change the test by serial number.** Two units tested in two ways can't be compared. Use a [profile](profiles.md).
 
-Everything on `context` is in the [fixtures reference](../../reference/pytest/fixtures.md).
+Everything on `context` is in the [fixtures reference](../reference/pytest/fixtures.md).
 
-OPEN: `context.changed` is going to remember only what a test asks about (Y228). That isn't built. Check this page when it is.
+WAITS: Y228. `context.changed` will remember a value only if the test asked about it, and forget it when the vector breaks right after the change. Then add to "`changed` and `last`": "If a vector breaks right after the change, the next one sees 'changed' again, so the setting is made once more."

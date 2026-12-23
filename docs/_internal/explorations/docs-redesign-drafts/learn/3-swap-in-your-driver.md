@@ -97,7 +97,7 @@ Two settings need to change. `conftest.py` imports from `drivers/`, and pytest d
 pythonpath = ["."]
 ```
 
-The project was created with mock instruments turned on. We have drivers now, so take that line out of `testerkit.yaml`. This is all that's left:
+The project was created with [mock instruments](../build-tests/mock-instruments.md) turned on: they take the place of real ones and return the fixed values we used so far. We have drivers now, so take that line out of `testerkit.yaml`. This is all that's left:
 
 ```yaml
 # testerkit.yaml

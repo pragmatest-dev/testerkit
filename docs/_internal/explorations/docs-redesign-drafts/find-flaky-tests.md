@@ -96,7 +96,7 @@ Is the unit on the edge, or is it the meter? The readings differ by 0.7 mV. Meas
 
 ## The script
 
-It uses the [Query API](../../reference/data/query-api.md), the Python way to read your results.
+It uses the [Query API](../reference/data/query-api.md), the Python way to read your results.
 
 ```python
 # flaky_tests.py

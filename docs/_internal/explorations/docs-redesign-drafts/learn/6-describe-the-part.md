@@ -120,3 +120,5 @@ If a limit has to differ from the spec, put it back in the sequence. A limit the
 ## Next
 
 The part is described and the bench isn't. Next we'll [connect real instruments](7-connect-real-instruments.md).
+
+WAITS: part shape. `bands:` with `accuracy:` becomes `nominal` and `tolerance_pct` on the characteristic.

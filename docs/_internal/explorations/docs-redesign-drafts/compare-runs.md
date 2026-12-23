@@ -98,6 +98,6 @@ for name in good | bad:
         print(f"{name}: limits changed, {limits_1} -> {limits_2}")
 ```
 
-WAITS: phases. Until they are in main, a script git doesn't know about, or an `exports/` folder it doesn't ignore, turns the next production run into a `development` one.
+WAITS: phases. Delete this line when they are in main: a new script or an `exports/` folder then doesn't matter. Until then it turns the next production run into a `development` one.
 
 WAITS: issue 17. A command that compares two runs would replace the exports and the script.

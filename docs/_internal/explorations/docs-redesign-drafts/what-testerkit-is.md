@@ -43,7 +43,7 @@ You can start with one test and no hardware, and add a [station](../set-up-the-b
 
 - **You need something finished and supported today.** TesterKit is alpha and has no support contract. Pin the version if you use it on a line.
 - **Nobody in the team writes Python.** Limits and order can be changed in YAML, but each test and driver is Python.
-- **You need user accounts or approval by role.** There is no login. Everyone who can reach the screens can use all of them.
+- **You need user accounts or approval by role.** There is no login. See [Who can reach TesterKit](../run-and-operate/who-can-reach-testerkit.md).
 - **You need a safety function.** TesterKit can switch outputs off after a test. It can't promise that when the computer, the cable or the program fails. Use hardware for that.
 - **You want to control something in real time.** Python on a normal computer doesn't keep exact timing. Let the instrument do it, and read the result.
 - **You only test software.** Plain pytest is enough.

@@ -111,7 +111,7 @@ def test_rail(temp, load, chamber, eload, dmm, observe, verify):
 ```
 
 - **`temp` is what you asked for, not what you got.** TesterKit saves the value from the list. The `observe` line saves the real one beside it.
-- **A chamber that's off isn't the unit's fault.** So the test raises an error and doesn't use `verify`. The vector is saved as [errored](outcomes.md).
+- **A chamber that's off isn't the unit's fault.** So the test raises an error and doesn't use `verify`. The vector is saved as [errored](../fundamentals/outcomes.md).
 
 ### When you can't ask
 
@@ -199,7 +199,7 @@ This runs three vectors, one for each `vin`.
 
 - **Use one `testerkit_sweeps` per test.** Two of them stop the run with an error, because nothing would say which is the outer loop. Put both entries in one list.
 - **A sweep on a class repeats the whole class.** Every test runs at 25 °C, then every test runs at 85 °C, so the chamber moves once. Put only one entry on the class, and sweep the rest on the tests. With two entries on a class, the first one changes at every vector today, so the chamber would soak each time.
-- **If several boards share a chamber, reserve it for the whole class.** A single test has the chamber to itself for its whole sweep. Between two tests it's free, so another board can change the temperature, and nothing warns you. Add `@pytest.mark.usefixtures("chamber")` to the class, or `reserve: [chamber]` at the top of the sequence. The other board then waits until your class or sequence is finished.
+- **If several boards share a chamber, reserve it for the whole class.** Between two tests it's free, so another board can change the temperature, and nothing warns you. See [Two boards in one chamber](several-units.md#two-boards-in-one-chamber).
 - **A [retry](retries.md) repeats one vector,** not the sweep.
 - **You can write the loop yourself.** Take `vectors` as an argument and loop over it. A failed `verify` lets the loop go on unless the step says `on_fail: stop`. Any other error ends it, and the remaining vectors don't run. An empty reading is the exception: the loop finishes, then the step is errored. A retry starts the loop again from the beginning.
 

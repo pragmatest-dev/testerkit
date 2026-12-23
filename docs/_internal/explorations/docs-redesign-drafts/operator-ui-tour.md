@@ -10,7 +10,7 @@ TesterKit comes with a set of screens that run in a web browser. Operators start
 testerkit serve
 ```
 
-Run it in your project folder and open `http://localhost:8000`. Only this PC can open the screens until you [change that](who-can-reach-testerkit.md). There is no login.
+Run it in your project folder and open `http://localhost:8000`. By default only this PC can open it, and there is no login. See [Who can reach TesterKit](who-can-reach-testerkit.md).
 
 ## Run something
 
@@ -25,7 +25,7 @@ Run it in your project folder and open `http://localhost:8000`. Only this PC can
 | Screen | Use it to |
 |---|---|
 | **Results** | Find a run and open it. See [Find and read a run](../analyze-results/find-and-read-a-run.md) |
-| **Metrics** | See yield, the most common failures, Ppk, retests, lost time and how much each instrument is used |
+| **Metrics** | See yield, the most common failures, Ppk, retests, lost time and how much each instrument is used. See [Yield and metrics](../analyze-results/yield-and-metrics.md) |
 | **Measurements** | Plot one value over many units |
 | **Events** | See everything that happened, in order |
 | **Channels** | See what the instruments read and were set to |

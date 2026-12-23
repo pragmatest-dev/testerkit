@@ -24,7 +24,7 @@ steps:
 
 ## Take the settings out of the test
 
-Don't leave the old limit in the test. TesterKit uses the limit nearest to the reading, and nothing is nearer than the `verify` call itself. The old limit would win, and changing the sequence would do nothing, with no message to tell you.
+Don't leave the old limit in the test. A limit written inside `verify` beats every file, so changing the sequence would do nothing, with no message to tell you. [Where a setting comes from](../fundamentals/where-a-setting-comes-from.md#combined-or-replaced) has the rule.
 
 What's left says how to measure, and nothing about how much is enough:
 

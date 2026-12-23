@@ -40,7 +40,7 @@ The names under `mock_config` are the methods of your driver. A real run ignores
 
 Only a method your test reads from needs a value. Setting a voltage on a mock does nothing, and that's fine.
 
-> **Check the spelling.** A reading from a method you didn't list, or misspelled, comes back empty. It is saved as [errored](../fundamentals/outcomes.md), though pytest prints `PASSED`. A sequence stops there. Plain pytest carries on as if all was well. After changing `mock_config`, look at the run with `testerkit show`.
+> **Check the spelling.** A reading from a method you didn't list, or misspelled, comes back empty. With `verify` it is saved as errored, [though pytest prints `PASSED`](../fundamentals/outcomes.md#when-pytest-and-testerkit-disagree), and a sequence stops there. With `measure` it is saved as done with no value, and nothing stops. After changing `mock_config`, look at the run with `testerkit show`.
 
 ### Make the readings vary
 
@@ -94,25 +94,11 @@ The electronic load is away for calibration and the rest of the bench is here. M
 | One bad reading, to test the test | `mocks` on the step |
 | One instrument missing | `mock: true` on its entry in the station file |
 
-None of them starts outside `development`.
-
 ## A production run refuses mocks
 
-Say the meter was left on `mock: true` after a repair:
+Mocks and auto-confirm are only for `development`. With the meter faked at 3.31 V, a board putting out 2.0 V would pass. So the run doesn't start, and the message names each faked instrument. See [What is always refused](../fundamentals/phases.md#what-is-always-refused).
 
-```bash
-pytest -v --test-profile line --uut-serial PB-0002
-```
-
-```text
-ERROR: phase 'production': the run does not start:
-  - mocked in station 'bench_1': dmm. Fix: remove `mock: true` from those roles,
-    or use a station with the real instruments
-```
-
-With the meter faked at 3.31 V, a board putting out 2.0 V would pass. No setting turns this off.
-
-To run a production profile with mocks, on a laptop for example, add `--test-phase development`. The profile's limits and steps apply, and the run is saved as `development`. [`--rehearse`](../fundamentals/phases.md#try-a-production-run-without-it-counting) won't do: it needs the real hardware.
+To run a production profile with mocks, on a laptop for example, add `--test-phase development`. A [rehearsal](../fundamentals/phases.md#try-a-production-run-without-it-counting) won't do: it needs the real hardware.
 
 If a sequence has `mocks` you want to keep, clear them in the production profile with `mocks: []` on that step.
 
@@ -123,3 +109,5 @@ If a sequence has `mocks` you want to keep, clear them in the production profile
 - **Mocks skip the identity and calibration checks,** because there's nothing to check.
 - **A mock doesn't test your driver.** It takes the driver's place, so none of the driver's code runs. Test a driver on the instrument itself.
 - **A fake you write in Python isn't seen.** pytest has its own way to replace code during a test, [`monkeypatch`](https://docs.pytest.org/en/stable/how-to/monkeypatch.html). TesterKit can't tell that a value came from it, so nothing stops a production run. Use `mocks` instead.
+
+WAITS: phases. Today a production run with a mock starts, and is saved as `development`.

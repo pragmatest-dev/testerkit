@@ -71,7 +71,7 @@ for event in store.events(run_id=run.run_id, event_type="test.measurement"):
 v_rail_lowest 3.02 V failed
 ```
 
-[Event types](../../reference/data/event-types.md) lists every kind and what it carries.
+[Event types](../reference/data/event-types.md) lists every kind and what it carries.
 
 ## Read them from another program
 
@@ -87,3 +87,5 @@ curl "http://localhost:8000/api/events?type=test.measurement&limit=20"
 - **A misspelled type gives an empty list, not an error.** Copy the name from the list of event types.
 - **The samples of a channel aren't events.** You see that a recording started and ended. The samples are in [the channel](read-channel-data.md).
 - **For yield, or to compare many runs, don't count events.** [Yield and metrics](yield-and-metrics.md) and [Explore measurements](explore-measurements.md) already know which attempts count.
+
+WAITS: Y144. In the events request, the filter `type` will have the name of the column, `event_type`.

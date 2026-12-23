@@ -37,7 +37,7 @@ Measurements:
   v_rail: 3.05 V [failed]  limit 3.2 to 3.4  at vin=5
 ```
 
-`input_current` is **done**: it's on file and nobody judged it. The room temperature and `vin` are saved with the **step**, which is what the results call one test. You'll see them under **Outputs** and **Inputs** on the results page.
+`input_current` is **done**: it's on file and nobody judged it. The room temperature and `vin` are saved with the **step**, which is what the results call one test. You'll see them under **Outputs** and **Inputs** on the run's page.
 
 `context.configure` writes the setting down. It doesn't change the supply; `psu.set_voltage` does. TesterKit can't see what you send to your own driver, so you tell it. In a [sweep](sweeps.md) you don't have to, because the swept values come from TesterKit and it saves them itself.
 
@@ -62,29 +62,14 @@ Both save a number under a name. The rest follows from one fact: **`verify` give
 |---|---|---|
 | The reading is saved as | passed, failed or errored | done, always |
 | A value outside the limit | Ends the test | The test goes on |
-| No limit anywhere | The step is [errored](outcomes.md), because there's nothing to judge by | Fine |
+| No limit anywhere | The step is [errored](../fundamentals/outcomes.md), because there's nothing to judge by | Fine |
 | Nothing came back (`None`) | errored, and the test goes on | done, with an empty value |
 
 **Don't give `measure` a limit.** It accepts one and doesn't judge by it. The reading says done, but today the step then says **passed**, whatever the value was. If you know the limit, you want `verify`.
 
 ## When the meter returns nothing
 
-Some drivers return `None` when they get no reply. `verify` can't judge that, so the step is errored. pytest doesn't show it:
-
-```text
-tests/test_rail.py::test_rail PASSED
-1 passed
-```
-
-```text
-Step Results:
-   0. test_rail: errored (2 measurements)
-Measurements:
-  input_current: 0.42 A [done]  at vin=5
-  v_rail: — V [errored]  limit 3.2 to 3.4  at vin=5
-```
-
-pytest reports a test that stopped, and this one ran to its end. Trust the saved run. Better still, have your driver raise an error when it gets no reply.
+Some drivers return `None` when they get no reply, and `verify` can't judge that. An empty reading can print `PASSED` and still be saved as errored. See [When pytest and TesterKit disagree](../fundamentals/outcomes.md#when-pytest-and-testerkit-disagree). Better still, have your driver raise an error when it gets no reply.
 
 ## Name it for the person reading the results
 
@@ -100,7 +85,7 @@ Limits, charts and comparisons all find a reading by its name. Rename `v_rail` t
 - **`verify` and `measure` take one number.** For a waveform, save it with `observe`, then `verify` a number you worked out from it, such as its overshoot. See [Waveforms](waveforms.md).
 - **For text, use `assert`.** To check a firmware version, save it with `observe` and compare it with `assert`.
 - **`verify` can get its limit from** the call, the [sequence](sequences.md), a [profile](profiles.md) or the [part](limits-from-a-part-spec.md).
-- **A value can belong to the whole run.** For something that's true from start to finish, such as the humidity that day, write `context.observe("humidity", 41, unit="%", level="run")`. `context.configure` takes `level="run"` too. The short form `observe(…)` doesn't.
+- **A value can belong to the whole run.** For something that's true from start to finish, such as the humidity that day, write `context.observe("humidity", 41, unit="%", level="run")`. `context.configure` takes `level="run"` too. The short form `observe(…)` doesn't. Today such a value shows only in an export. See [Test context](test-context.md#tell-it-something).
 
 WAITS: phases. In `development`, a `verify` with no limit will be saved as done, with a warning. It stays errored in other phases.
 

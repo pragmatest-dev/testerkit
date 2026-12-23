@@ -27,25 +27,15 @@ You don't need `testerkit serve` for this.
 | Who can use it | Assistants that support MCP | Assistants that can use a terminal |
 | Start a run | `testerkit_run` | `pytest` |
 | Read results | `testerkit_runs`, `testerkit_diagnose` | `testerkit runs`, `testerkit show`, `testerkit metrics` |
-| Check files | Checked each time it saves one | `testerkit validate` |
+| Check files | `testerkit_project`, action `validate` | `testerkit validate` |
 | Answer a prompt | `testerkit_dialogs` | `testerkit dialogs list`, `testerkit dialogs answer` |
-| Look things up | The tools describe themselves | `testerkit docs list`, `testerkit schema` |
+| Look things up | `testerkit_project`, action `read`, path `docs:<page>` | `testerkit docs list`, `testerkit schema` |
 
 An assistant with a terminal has both. Results are the same either way.
 
 ## A failed unit, for example
 
-Ask: "Why did PB-0002 fail?" The assistant finds the run and calls `testerkit_diagnose`. TesterKit answers from your saved results, with no AI of its own:
-
-```text
-Not enough data to know the cause yet…
-
-Next checks:
-1. Reseat PB-0002 and retest…
-2. Retest … on another bench
-```
-
-The assistant puts that into words. Check them against the readings in `testerkit show <run_id>`.
+Ask: "Why did PB-0002 fail?" The assistant finds the run and puts TesterKit's answer into words. See [Ask why a unit failed](../analyze-results/ask-an-agent-about-results.md#ask-why-a-unit-failed).
 
 You can also let it try an idea without changing your files. It can send a sequence or a profile along with the run instead of saving it.
 

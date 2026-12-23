@@ -90,7 +90,7 @@ If a step errored, go to the **Steps** tab. **Message** holds the error, such as
 
 | What you see | What it means |
 |---|---|
-| `RUNNING` | It's still going, or its program was killed. A killed run turns into `aborted`, which can take up to a minute |
+| `RUNNING` | It's still going, or its program was killed. A killed run turns into `aborted`, usually within a minute. [After a power cut](../fundamentals/where-your-data-goes.md#when-something-goes-wrong) it can take 15 minutes or more |
 | `terminated` | Someone stopped it. [Stop a run safely](../run-and-operate/stop-a-run-safely.md) says what to check on the bench |
 | `aborted` | The program was killed before cleanup finished. Check the bench before you touch it |
 | A start with a reason and no steps | It was refused before anything was powered. Each reason names its fix. See [Phases](../fundamentals/phases.md#when-a-run-doesnt-start) |
@@ -102,6 +102,7 @@ A run you expected isn't there at all? Work down the list in [The run is missing
 
 - **A run can pass with steps left out.** `skipped` and `never_ran` don't change the outcome. Read the step list before you ship.
 - **The Overview's "Passed" isn't a verdict.** It counts every step that didn't fail, so errored and skipped steps are in it.
+- **Did the cleanup work?** If the sequence has `setup` or `cleanup`, the **Steps** tab has a **Section** column, and `testerkit show` writes `[cleanup]` behind the step's name. Look there after a failure or a stop.
 - **Readings of a sweep** show the input they were taken at, such as `at load=2`.
 - **Station is two different things.** `testerkit runs` shows the name of the station file. The Results screen shows the computer's hostname.
 

@@ -77,5 +77,7 @@ Delete the **TesterKit** data source in Grafana before this. Setup keeps an exis
 - **"First-Pass Yield Over Time" isn't first-pass yield.** It is the share of all runs that passed, retests included. Take the real number from **Metrics** or `testerkit metrics summary`.
 - **Import again after an upgrade** to get new versions. Save your own changes under another name first, or they are overwritten.
 - **Grafana in Docker** can't reach `127.0.0.1` on your PC. Tell setup which address to use with `--host`, and start the data server on that address.
-- **Want another view?** Copy a dashboard in Grafana and change its panels. For other numbers, use the [Query API](../../reference/data/query-api.md) in Python.
+- **Want another view?** Copy a dashboard in Grafana and change its panels. For other numbers, use the [Query API](../reference/data/query-api.md) in Python.
 - **The data server shows one project.** Start it in that project's folder.
+
+WAITS: phases. Totals must never mix phases, and the Grafana dashboards still do under "All".

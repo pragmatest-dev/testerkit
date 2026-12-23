@@ -17,7 +17,7 @@ sequences/board_check.yaml::led SKIPPED (not started: the run is stopping)
 sequences/board_check.yaml::power_off PASSED
 ```
 
-pytest calls the interrupted step failed. TesterKit saves the step and the run as [terminated](outcomes.md): someone stopped it. That says nothing bad about the unit.
+pytest calls the interrupted step failed. TesterKit saves the step and the run as [terminated](../fundamentals/outcomes.md): someone stopped it. That says nothing bad about the unit.
 
 **Terminated doesn't mean safe.** It means cleanup was tried. Look at the `power_off` step, then at the supply itself, before you touch the board.
 
@@ -37,13 +37,16 @@ Switching off is your code's job. This table says when your code gets the chance
 | `kill <pid>` on a pytest run | Yes | Yes | terminated |
 | **Ctrl-\\** (Linux and macOS) | **No** | Yes | aborted |
 | **You close the terminal window**, or a remote login drops | **No** | **No** | aborted |
-| **You stop `testerkit serve`** while a run it started is going | **No** | **No** | aborted |
-| `kill -9`, or the system kills the process | **No** | **No** | aborted |
+| **Ctrl-C in the terminal of `testerkit serve`**, while a run it started is going | Usually. **No**, if that terminal was opened only to run `serve` and switching off takes longer than about a second | The same | terminated, or aborted if cleanup was cut off |
+| **`testerkit serve` is killed or crashes** while a run it started is going | Not then, see below | The same | what it ends as, or aborted |
+| `kill -9` on the pytest process, or the system kills it | **No** | **No** | aborted |
 | The PC loses power | **No** | **No** | see below |
 
-"Cleanup" is every step under `cleanup:` in a [sequence](sequences.md#turn-things-on-and-off), and the code after `yield` in a fixture.
+"Cleanup" is every step under `cleanup:` in a [sequence](../build-tests/sequences.md#turn-things-on-and-off), and the code after `yield` in a fixture.
 
 An aborted run reads `RUNNING` until TesterKit notices that it ended, usually within a minute. After a power cut it can be missing from the list until you start another run in that project. It then reads `RUNNING` for 15 minutes or more.
+
+**When `testerkit serve` is gone, its run usually isn't.** It goes on with nobody watching, and cleans up when it ends. If it's waiting at a prompt, it keeps waiting, with the output on. Only if the terminal was opened just to run `serve`, for example by a shortcut, is the run killed too, without cleanup.
 
 These rows were tried on Linux with a simulated supply that remembers its output, except the power cut and the remote login, which follow from how the others behave. For the power cut, every TesterKit process was killed at once instead.
 
@@ -51,49 +54,10 @@ OPEN: closing the window leaves the bench on. Nothing in the decision log says w
 
 ## Put the switch-off where it always runs
 
-Here is a mistake that looks fine:
+A test that turns the supply off on its last line leaves it on for every bad board. When the reading misses its limit, `verify` ends the test there, and the last line never runs.
 
-```python
-def test_rail(psu, verify):
-    psu.output_on()
-    verify("v_rail", psu.measure_voltage(), limit={"low": 3.2, "high": 3.4, "unit": "V"})
-    psu.output_off()
-```
-
-When the reading misses its limit, `verify` ends the test there. The last line never runs, and the supply stays on with a bad board attached.
-
-**In a sequence,** use `setup` and `cleanup`:
-
-```yaml
-# sequences/board_check.yaml
-setup:
-  - {name: power_on, action: tests/bench.py::power_on}
-
-steps:
-  - {name: rail, test: tests/test_board.py::test_rail}
-  - {name: soak, test: tests/test_board.py::test_soak}
-
-cleanup:
-  - {name: power_off, action: tests/bench.py::power_off}
-```
-
-**In plain pytest,** use a fixture. The code after `yield` runs when the test is over, however it ended ([more in the pytest docs](https://docs.pytest.org/en/stable/how-to/fixtures.html#yield-fixtures-recommended)):
-
-```python
-# tests/conftest.py
-import pytest
-
-
-@pytest.fixture
-def powered(psu):
-    try:
-        psu.output_on()
-        yield psu
-    finally:
-        psu.output_off()
-```
-
-The `try` matters. Without it, a stop or an error in `output_on()` itself skips the switch-off. If you switch on several things, [give each its own fixture](https://docs.pytest.org/en/stable/how-to/fixtures.html#safe-teardowns).
+- **In a sequence,** use `setup` and `cleanup`. [Turn things on and off](../build-tests/sequences.md#turn-things-on-and-off) shows both.
+- **In plain pytest,** use a fixture. [Turn the board off, whatever happens](../build-tests/write-a-test.md#turn-the-board-off-whatever-happens) has it. If you switch on several things, [give each its own fixture](https://docs.pytest.org/en/stable/how-to/fixtures.html#safe-teardowns).
 
 TesterKit differs from plain pytest here: in plain pytest, a second Ctrl-C cuts cleanup short and can leave the supply on. With TesterKit it doesn't.
 
@@ -139,7 +103,7 @@ Treat the bench as live.
 
 ## Good to know
 
-- **The operator screens have no Stop button for a run.** Only a [prompt](operator-prompts.md) has one. To stop a run started there, find its pytest process and use `kill <pid>`; cleanup then runs. Don't stop `testerkit serve` itself until the run has ended.
+- **The operator UI has no Stop button for a run.** You can only cancel a [prompt](../build-tests/operator-prompts.md), which ends the run after cleanup. To stop a run started there, find its pytest process and use `kill <pid>`; cleanup then runs. Don't stop `testerkit serve` itself until the run has ended. If it has stopped, treat the bench as live, because the run may still be going. Don't trust a **passed** result from that run if any test is listed as `never_ran`.
 - **`kill <pid>` doesn't stop a script that uses `connect()`.** It closes the instruments, and the script carries on without them. Use Ctrl-C there.
 - **If an instrument doesn't connect, no step runs and neither does cleanup.** Something you left on earlier stays on.
 - **If one cleanup step breaks, the others still run.** The run is errored, or stays terminated if you stopped it.
@@ -148,4 +112,6 @@ Treat the bench as live.
 - **Python 3.13 can skip a `finally`** in a function that also has a `while` loop, when a stop or a timeout lands in that loop. The start of the run warns you. Fixtures and `cleanup:` steps are not affected. Python 3.12 and 3.14 don't have the problem.
 - **`pytest.exit()` and `--stepwise` end a sequence without its cleanup steps.** Use `on_fail: stop` or `-x`, which run them.
 
-See also [Order, dependencies and stopping](order-dependencies-and-stopping.md) for stopping by rule, and [Several units at once](several-units.md).
+See also [Order, dependencies and stopping](../build-tests/order-dependencies-and-stopping.md) for stopping by rule, and [Test several units at once](../build-tests/several-units.md).
+
+WAITS: `testerkit stop <run>` (decided 2026-12-19). It stops a run from any terminal and lets cleanup finish. With `--now` it skips the rest of cleanup. It replaces `kill <pid>` on this page.

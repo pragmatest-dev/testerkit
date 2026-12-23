@@ -151,4 +151,4 @@ rail(channel=1, vin=5.0, v_low=3.2, v_high=3.4)
 - **The two calls save the same reading name.** Both are `v_out` above. The step they're in and the inputs beside them tell them apart, so give each call a name that means something.
 - **`testerkit show` leaves the call's name off its steps.** You see `rail_3v3`, then `output`. The step belongs to the call above it.
 
-Every key of a call step is in the [configuration reference](../../reference/configuration.md).
+Every key of a call step is in the [configuration reference](../reference/configuration.md).

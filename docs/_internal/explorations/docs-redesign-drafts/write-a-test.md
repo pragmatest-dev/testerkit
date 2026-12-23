@@ -105,7 +105,7 @@ A lid left open says nothing about the board. Raise an error and don't use `veri
         raise RuntimeError("the lid is open")
 ```
 
-pytest prints `FAILED` for this too, but the saved run says **errored**, so it doesn't count as a bad unit. [Outcomes](outcomes.md) has the difference.
+pytest prints `FAILED` for this too, but the saved run says **errored**, so you know to fix the bench and test the unit again. [Outcomes](../fundamentals/outcomes.md) has the difference.
 
 ## Then let it grow
 
@@ -125,6 +125,6 @@ pytest prints `FAILED` for this too, but the saved run says **errored**, so it d
 - **Station instruments stay as the last test left them.** They connect once for the whole run. Set everything you rely on.
 - **A Python fake such as `MagicMock` isn't seen by TesterKit.** The run looks real. Use [mock instruments](mock-instruments.md).
 
-Every pytest fixture TesterKit gives you is in the [fixtures reference](../../reference/pytest/fixtures.md).
+Every pytest fixture TesterKit gives you is in the [fixtures reference](../reference/pytest/fixtures.md).
 
 WAITS: phases. In `production`, a `verify` without a limit will be an error; in `development` it will be saved as done. The examples here have limits.

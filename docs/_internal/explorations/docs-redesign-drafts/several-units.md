@@ -91,7 +91,7 @@ pytest -v --sequence board_check --site right --uut-serial PB-0002
 | Run, serial number, outcome | **No.** One per board |
 | Variables, pytest fixtures, class attributes | **No.** Each site is a separate Python program |
 | Retries and stopping on a failure | **No.** Each site decides for itself |
-| Recorded [channels](live-streams.md) | **No.** Each site has its own |
+| Recorded [channels](live-streams.md) | **No.** Each site has its own. [Read one site's samples](../analyze-results/read-channel-data.md#ask-for-less) |
 | A meter that both sites are wired to | **Yes.** There's one, and they take turns |
 | Its settings, such as range | **Yes.** The other site may have changed them since your last test |
 | A chamber, a supply for both boards, an air line | **Yes,** and so is the temperature |
@@ -187,7 +187,7 @@ It also refuses a test that takes `instrument` or `instruments`, because nobody 
 
 ## Good to know
 
-- **Always give the serial numbers.** Started without them and with nobody to ask, both boards are saved as `UUT001`.
+- **Always give the serial numbers.** In `development`, boards started without them are saved with no number, and you can't tell the two runs apart.
 - **Give a number for every site, and a different one for each.** Leave one out and the run stops with a long Python error. Give the same number twice and TesterKit accepts it.
 - **Don't use `--uut-serials` with `--site`.** The numbers are dropped. One site takes `--uut-serial`.
 - **Waiting for an instrument has no time limit.** If one site hangs while it holds the meter, the others wait. [Give the step a time limit](order-dependencies-and-stopping.md#end-a-step-that-hangs).
@@ -195,8 +195,10 @@ It also refuses a test that takes `instrument` or `instruments`, because nobody 
 - **Ctrl-C stops every site,** and each one does its cleanup first. On Windows the sites end at once, without cleanup, so make the bench safe by hand.
 - **Name the driver in the station file.** With several sites, a `driver:` that's only in the instrument's definition file isn't used, and the run stops.
 
-How a relay is shared, and how to lock an instrument for longer, is in [Shared instruments and switching](../set-up-the-bench/shared-instruments-and-switching.md). All site settings are in the [configuration reference](../../reference/configuration.md).
+How a relay is shared, and how to lock an instrument for longer, is in [Shared instruments and switching](../set-up-the-bench/shared-instruments-and-switching.md). All site settings are in the [configuration reference](../reference/configuration.md).
 
-WAITS: fixes branch, for `--site` with `--uut-serials` (issue 10), the ignored `driver:` (issue 66) and `UUT001` (issue 16). Delete those lines when they're fixed.
+WAITS: fixes branch, for `--site` with `--uut-serials` (issue 10) and the ignored `driver:` (issue 66). Delete those lines when they're fixed.
+
+WAITS: phases. Today both boards started without serial numbers are saved as `UUT001` (issue 16).
 
 OPEN: issue 67. Should TesterKit warn, or refuse to start, when a shared instrument is set in one test and only read in the next, and nothing keeps it? Until that's settled, this page is the only protection.

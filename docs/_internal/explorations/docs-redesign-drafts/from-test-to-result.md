@@ -49,7 +49,7 @@ ERROR: --station: --station 'nope' matches no station definition (found: bench_1
 
 ## 2. The instruments connect
 
-Only the instruments your tests ask for are connected, and before the first test. If one doesn't answer, no test runs and no result is saved:
+Only the instruments your tests ask for are connected, and before the first test. If one doesn't answer, no test runs. The reason is on your screen, and later in **Results**:
 
 ```text
 stations/bench_1.yaml: instruments.dmm: instrument at TCPIP::192.168.1.100::INSTR could not connect
@@ -116,12 +116,12 @@ You didn't write any code to save this. With each run TesterKit also saves:
 
 - **`assert` saves no value.** It can fail a test, but the reading is not in the results. Use `verify` for anything you'd want to look up.
 - **A name is permanent.** Results are found by the test's and the reading's name. See [Runs, steps, vectors and measurements](runs-steps-vectors-measurements.md#a-name-is-an-identity).
-- **Without `--uut-serial`,** the run is saved under `UUT001`. Give the real serial number if you want to find the unit again.
+- **Without `--uut-serial`,** the run has no serial number. Give the real one if you want to find the unit again.
 - **A commit ending in `-dirty`** means there were changes not yet committed, so the commit alone doesn't describe the test.
 
 ## Open
 
-- OPEN: The adopted phases design saves an empty serial number instead of `UUT001`, and saves a start that was refused. Update the `UUT001` line, and "no result is saved" in part 2, when that build is in main.
+- WAITS: phases (Y223, Y229). Today a run without a serial number is saved under `UUT001`, and a start that was refused leaves nothing.
 
 ## Next
 

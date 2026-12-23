@@ -30,7 +30,7 @@ Period       Part     Runs  Pass  Fail    FPY  Final    RTY     DPMO     DPPM
 | How many of my runs passed? | The yield trend | 9 of 12 runs = 75% |
 | How likely is a board to get through every step without a miss? | Rolled yield (RTY) | 75% |
 | How many readings are out of limits? | DPMO | 3 of 24 readings = 125,000 per million |
-| How many runs fail? | DPPM | 3 of 12 runs = 250,000 per million |
+| How many runs fail? | DPPM | 3 of 12 runs with a verdict = 250,000 per million |
 
 FPY and final yield count **units**. The others count runs, attempts or readings, so testing a bad board five more times makes them worse and leaves FPY alone. When somebody asks for "the yield", say which one you give.
 
@@ -73,9 +73,9 @@ Every run and every attempt counts, so a retry lowers it. A step that never judg
 
 > DPMO = failed readings ÷ all readings × 1,000,000
 >
-> DPPM = runs that failed or errored ÷ all runs × 1,000,000
+> DPPM = failed runs ÷ runs with a verdict × 1,000,000
 
-In the example 3 of 24 readings failed: 125,000. And 3 of 12 runs: 250,000.
+In the example 3 of 24 readings failed: 125,000. And 3 of 12 runs with a verdict failed: 250,000.
 
 **DPPM here counts runs, not parts.** Only one of the ten boards is bad in the end, which would be 100,000 defective parts per million. Don't put this number in a customer report as it is.
 
@@ -109,7 +109,7 @@ For `ripple`, only the high limit exists: (50 − 44.583) ÷ (3 × 9.356) = 0.19
 
 **It is Ppk, not Cpk.** Cpk uses only the short-term spread, within a group of boards made together. Ppk uses the spread of everything you selected, drift and differences between lots included. TesterKit doesn't calculate Cpk. If a customer asks for it, [export the readings](export-results.md).
 
-What is counted: every reading that has a value and a limit, also from a run that was stopped later. Readings with different limits, parts, stations, pins or conditions get a line each. A line needs at least 10 readings; `--min-samples` changes that. With fewer than 30, treat Ppk as a hint.
+What is counted: every reading that was judged, also from a run that was stopped later. Readings with different limits, parts, stations, pins or conditions get a line each. A line needs at least 10 readings; `--min-samples` changes that. With fewer than 30, treat Ppk as a hint.
 
 ## Where failures and time go
 
@@ -140,9 +140,9 @@ What is counted: every reading that has a value and a limit, also from a run tha
 - **With `metrics summary`, a unit retested on another day is split.** Its first run counts on one line and its latest on another. Use the **Yield** tab for one number over the whole period.
 - **Renaming a sequence starts a new count.** Every unit has a first run again.
 - **Runs with no part number** are shown as `unknown`.
-- **There are no alerts.** TesterKit doesn't tell you when yield drops. [Grafana](../connect-other-tools/grafana.md) can.
+- **There are no alerts.** TesterKit doesn't tell you when yield drops. If you use [Grafana](../connect-other-tools/grafana.md), its own alert rules can.
 
-From Python, `MeasurementsQuery` in the [Query API](../../reference/data/query-api.md) gives the same numbers.
+From Python, `MeasurementsQuery` in the [Query API](../reference/data/query-api.md) gives the same numbers.
 
 OPEN: Should DPPM count units, as its name says? If so, by their first run or their latest?
 
@@ -150,7 +150,7 @@ OPEN: Does Ppk use the attempts that a retry replaced? Today it does, and the Me
 
 OPEN: Should first-pass yield look for a unit's first run outside the chosen dates?
 
-WAITS: metrics rules (Y229). Today an errored or stopped run counts against yield, and a run that ended before its first reading isn't counted anywhere, also not in Time loss. The program shows 7 s and 1 s errored for the four runs above, not 10 s and 4 s. The number of units with no verdict isn't shown.
+WAITS: metrics rules (Y229). Today an errored or stopped run counts against yield, and a run that ended before its first reading isn't counted anywhere, also not in Time loss. The program shows 7 s and 1 s errored for the four runs above, not 10 s and 4 s. The number of units with no verdict isn't shown. DPPM counts an errored run as a failed one, and divides by all runs. Ppk also counts a `measure` that has a limit.
 
 WAITS: issue 76. Today a unit counts as good if it passed any one of its sequences.
 

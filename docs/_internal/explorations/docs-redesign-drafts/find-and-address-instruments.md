@@ -58,7 +58,7 @@ It scans every bus it can, asks each instrument `*IDN?`, and changes nothing. Na
 
 > **"No instruments found" may mean a missing library.** The scan doesn't say when it had nothing to scan with. Run `pyvisa-info` first.
 
-A bus it doesn't know can be added with a [discovery plugin](../../integration/runtime/instruments.md#writing-a-discovery-plugin).
+A bus it doesn't know can be added with a discovery plugin.
 
 ## Let station setup write the addresses
 
@@ -152,4 +152,6 @@ If this fails as well, the problem is the address, the cable or the VISA library
 - **A scan can miss an instrument.** Many network instruments don't announce themselves. Write their address by hand.
 - **`--protocol` is only on `station setup`.** `testerkit station setup --protocol visa` is what `testerkit discover --visa` is for the scan. A misspelled name isn't reported: it finds nothing.
 
-Every flag is in the [command reference](../../reference/cli.md).
+Every flag is in the [command reference](../reference/cli.md).
+
+WAITS: a place in the reference for the section on writing a discovery plugin. Link to it when it has one.

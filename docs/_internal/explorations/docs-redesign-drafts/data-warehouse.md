@@ -113,4 +113,4 @@ Copy the files to your cloud storage, and load them with the warehouse's own Par
 - **An upgrade can add columns.** Each file carries its `schema_version`. Name the columns you want, as the script does for runs.
 - **Waveforms and images aren't in these files.** The run holds only a link to them.
 
-All columns are in the [Parquet reference](../../reference/data/parquet-schema.md).
+All columns are in the [Parquet reference](../reference/data/parquet-schema.md).

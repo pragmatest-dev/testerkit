@@ -23,7 +23,7 @@ def test_ripple(powered, scope, dmm, observe, verify, tmp_path):
 
 On the run's page, the **Measurements** tab has a list of **Artifacts** with a button for each file. A `.png` opens as an image and a `.log` or `.txt` as text.
 
-A file that isn't there stops the test, and the step is [errored](outcomes.md):
+A file that isn't there stops the test, and the step is [errored](../fundamentals/outcomes.md):
 
 ```text
 E   FileNotFoundError: [Errno 2] No such file or directory: 'nope.png'
@@ -67,4 +67,4 @@ The `observe` line, inside the `with`, links the file to the test. Without it th
 - **A test that has files and no reading isn't in the Artifacts list.** Find its files under **Outputs** on the **Steps** tab, or on the **Files** page.
 - **`testerkit show` doesn't list files.** Use the run's page.
 
-Formats, and how to save a type of your own, are in the [data reference](../../reference/data/index.md).
+Formats, and how to save a type of your own, are in the [data reference](../reference/data/index.md).

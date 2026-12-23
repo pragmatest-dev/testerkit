@@ -10,7 +10,7 @@ You have a program of your own that decides what to test: a production system, a
 |---|---|
 | Your program to start tests written for TesterKit | [The HTTP request](#start-tests-from-your-program), from any language |
 | Your program to run the test, with TesterKit's bench and results | [`connect()` and the results client](#run-the-test-yourself), in Python |
-| Only to save results you already have | [Results from other tools](results-from-other-tools.md) |
+| Only to save results you already have | [Results from LabVIEW, TestStand and scripts](results-from-other-tools.md) |
 
 If you are starting fresh, take the first. You keep limits, sequences, prompts, cleanup and live screens, and your program only says when and for which unit.
 
@@ -46,7 +46,7 @@ The readings are at `/api/runs/<run_id>/measurements`.
 {"status": "ended", "outcome": null, "message": "launch ended before a run started: pytest exit 4 (usage error)", …}
 ```
 
-A misspelled field is refused, so it can't be lost without notice: `serial: Extra inputs are not permitted`. All fields are in the [HTTP reference](../../reference/runtime/api.md).
+A misspelled field is refused, so it can't be lost without notice: `serial: Extra inputs are not permitted`. All fields are in the [HTTP reference](../reference/runtime/api.md).
 
 ## Run the test yourself
 
@@ -95,9 +95,11 @@ Everything else is now your program's work: the order of steps, retries, prompts
 ## Good to know
 
 - **There is no bridge to OpenHTF.** Move its tests over, or save its results with the client.
-- **Give every run a phase.** `start_run(..., test_phase="development")` keeps trial runs apart from production ones. Without it, they count in the metrics by default.
+- **Give the runs that count a [phase](../fundamentals/phases.md).** Without `test_phase`, a run is saved as `development` and stays out of production numbers. For real units write `start_run(..., test_phase="production")`, and declare that name in `testerkit.yaml`.
 - **Your own runner isn't checked.** Phase rules, calibration and the instrument's identity against production needs are checked when pytest runs the test, not here.
 - **Only one program can use an instrument at a time.** Leave the `with` block before you start a TesterKit run on the same bench.
 - **Your program and TesterKit on different PCs?** Read [Who can reach TesterKit](../run-and-operate/who-can-reach-testerkit.md) first. The request has no password.
 
 OPEN: the published docs also describe the test harness, a class that runs a function over a list of vectors. Outside pytest it needs about 25 lines of event code before anything is saved, and the saved run has no project or phase. Leave it out here, or make it simpler first?
+
+WAITS: phases. Today a run sent without a phase has none, and counts in the metrics unless you filter.

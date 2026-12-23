@@ -435,7 +435,7 @@ Until 1, 3 and 80 are decided, the Limits page cannot be final.
 **Issues 122 to 136** were found while writing the pages about stopping, data, CI and other tools (2026-12-23, `87c5dabd`, Linux, simulated instruments). The writer searched the decision log and found no row for 122 to 125.
 
 122. **Safety. Closing the terminal leaves the equipment on.** No cleanup step, no fixture teardown, no instrument closed; the run is saved as aborted. Ctrl-C and `kill` do run cleanup. No ruling in the session transcripts since November either.
-123. **Safety. Stopping `testerkit serve` ends a run it started, without cleanup.** Output left on, connection open.
+123. **Safety. What stopping `testerkit serve` does to its run depends on how `serve` was started** (tested again, three tries per case). Typed at a shell prompt: Ctrl-C ends the run with cleanup; when only `serve` is killed, the run goes on unwatched, and a run at a prompt waits with the output on. When `serve` is the terminal's own program, as with a shortcut: the run is killed, and a cleanup that takes more than about a second is cut off.
 124. **Safety. The screens have no way to stop a run.** `testerkit stop` is decided and not built.
 125. **Safety. `kill` on a script that uses `connect()` closes the instruments and lets the script go on,** so its own switch-off comes after the connection is gone. Exit code 0.
 126. **Can pass a bad unit.** Results client: an exception inside a step, then `finish()`, is saved as `passed`.
@@ -449,6 +449,7 @@ Until 1, 3 and 80 are decided, the Limits page cannot be final.
 134. `testerkit serve` prints "ready to go" and then fails when the port is taken.
 135. A second run on a busy instrument waits without a message under `-q`.
 136. Wording: "1 run file ... They are still on disk".
+137. **Can pass a bad unit.** When `serve` is killed, a plain pytest run it started loses its output, ends after the test in progress and is saved as **passed**, three times out of three, although a failing test had not run yet (`never_ran`). Same cause as 52; whether the fix for 52 covers it is being checked.
 
 Added to known issues: **28 and 38**, `--junitxml` also shows an errored reading as passed, in a sequence that exits 1 too; **103**, there is no way to free space on the shared folder; **4** is still true.
 

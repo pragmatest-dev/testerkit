@@ -74,5 +74,3 @@ def test_load_step(load, eload, scope, observe):
 - **`verify` and `measure` refuse a waveform.** They take one number.
 
 To read traces back in Python, see [Read channel data](../analyze-results/read-channel-data.md).
-
-OPEN: the link to the page that reads channels back must be checked when that page exists.

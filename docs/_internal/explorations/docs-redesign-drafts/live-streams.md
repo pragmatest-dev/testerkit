@@ -29,6 +29,7 @@ def test_soak(powered, dmm, observe, verify, minutes=60):
     verify("v_rail_lowest", lowest, limit={"low": 3.2, "high": 3.4, "unit": "V"})
 ```
 
+- **`v_rail_soak`** is the name of the **channel**, where TesterKit keeps the samples of one signal over time.
 - **`rec.write`** adds one sample.
 - **`observe`** links the recording to this test, so you find it from the run. Without that line the samples are saved, but the test doesn't mention them.
 - **`verify`** judges what you worked out. A stream has no limit.
@@ -45,7 +46,7 @@ To stop at the first bad sample, and not after eight hours, call `verify` inside
 
 Open **Channels** in the operator UI and choose `v_rail_soak`. It grows while the test runs.
 
-Above 20,000 rows the plot is thinned: for each strip of the screen it keeps the first, last, lowest and highest sample, so a spike still shows. The saved data isn't touched. [Read channel data](read-channel-data.md) gets every sample. You can change the number with `display_max_points` under `channels` in `testerkit.yaml`.
+Above 20,000 rows the plot is thinned: for each strip of the screen it keeps the first, last, lowest and highest sample, so a spike still shows. The saved data isn't touched. [Read channel data](../analyze-results/read-channel-data.md) gets every sample. You can change the number with `display_max_points` under `channels` in `testerkit.yaml`.
 
 **A slow screen can miss samples. The saved data doesn't.** Each viewer has room for 10,000 waiting samples. If it falls further behind, the oldest are dropped for that viewer only.
 
@@ -77,7 +78,5 @@ To lose less, lower `writer_flush_threshold` (samples) or `writer_flush_interval
 - **Every run that uses a name adds to the same channel.** On the Channels page you see them together; from a run you see only that run's.
 
 To follow a stream from a script, or read it back, see [Read channel data](../analyze-results/read-channel-data.md).
-
-OPEN: the link to Read channel data must be checked when that page exists.
 
 OPEN: a power cut wasn't tested. The table shows a killed program, where the computer keeps running.

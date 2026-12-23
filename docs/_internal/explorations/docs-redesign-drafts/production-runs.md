@@ -110,7 +110,7 @@ Nothing was measured, so there is no doubtful result to discuss later. The start
 
 An overdue meter also stops the run, after connecting and before the first step. [Serial numbers and calibration](../set-up-the-bench/serial-numbers-and-calibration.md) shows that message.
 
-To see what a run has, use `testerkit runs` and `testerkit show`, or open it in [Runs](../analyze-results/find-and-read-a-run.md).
+To see what a run has, use `testerkit runs` and `testerkit show`, or open it on the **Results** screen. See [Find and read a run](../analyze-results/find-and-read-a-run.md).
 
 ## Good to know
 
@@ -118,8 +118,13 @@ To see what a run has, use `testerkit runs` and `testerkit show`, or open it in 
 - **A serial number's format isn't checked.** A scan of the wrong label is accepted as it is.
 - **Leaving steps out stops the run.** `pytest -k` or a test path that skips a step is refused. To leave a step out for good, write `skip:` in the profile and commit it.
 - **A failed unit is a normal result.** The run is saved as production and counts in yield. Test the unit again as production too, not as a rehearsal, or the record of the second try won't count.
+- **An errored run gives no verdict.** Units without one are [shown beside the yield](../analyze-results/yield-and-metrics.md#first-pass-and-final-yield), so watch that number too.
 - **Commit the calibration dates too.** `testerkit asset cal` changes a file, and an uncommitted change stops the next run.
 
 OPEN: Does the launch form offer a choice between the real run, a rehearsal and `development`? (docs-morning.md, question 2)
 
-Every key is in the [configuration reference](../../reference/configuration.md).
+Every key is in the [configuration reference](../reference/configuration.md).
+
+WAITS: metrics rules (Y229). Today an errored run counts against yield, and the number of units with no verdict isn't shown.
+
+WAITS: phases. Today a run that breaks a rule starts anyway and is saved as `development`.

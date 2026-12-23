@@ -69,6 +69,6 @@ These limits say "like the boards I measured", not "good enough for the customer
 - **Days are the station's own.** A run counts on the day it started where the bench is.
 - **The address of the page holds your choices.** Copy it to show somebody the same view.
 
-Every control is in the [Measurements reference](../../reference/operator-ui/measurements.md).
+Every control is in the [Measurements reference](../reference/operator-ui/measurements.md).
 
 WAITS: phases. Today a `verify` without a limit is errored in `development` too.

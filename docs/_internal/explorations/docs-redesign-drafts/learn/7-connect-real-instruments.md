@@ -43,7 +43,7 @@ On a real bench, `testerkit discover` lists the instruments it can see, and `tes
 
 ## Remove psu and dmm from conftest.py
 
-This step is easy to miss. If `conftest.py` still defines `psu` and `dmm`, your tests keep using those and ignore the station. Replace the file:
+This step is easy to miss. `psu` and `dmm` may be defined in one place only, and that is now the station. Replace the file:
 
 ```python
 # tests/conftest.py
@@ -131,33 +131,11 @@ The warnings are gone. Each time it connects, TesterKit reads the `manufacturer`
 
 ## On your real bench
 
-The tutorial's drivers only pretend. For a real meter you need a class that talks to it, and often somebody has written most of it already. This one uses [PyMeasure](https://pymeasure.readthedocs.io/en/latest/tutorial/connecting.html) for a Keysight 34410A:
-
-```python
-# drivers/meter.py
-from pymeasure.instruments.agilent import Agilent34410A
-
-
-class Meter:
-    def __init__(self, resource: str) -> None:
-        self.resource = resource
-
-    def connect(self) -> None:
-        self._meter = Agilent34410A(self.resource)
-        self.manufacturer, self.model, self.serial, self.firmware = self._meter.id.split(",")
-
-    def disconnect(self) -> None:
-        self._meter.adapter.close()
-
-    def measure_dc_voltage(self) -> float:
-        return self._meter.voltage_dc
-```
-
-Install it with `pip install "testerkit[pymeasure]"`, and put `driver: drivers.meter.Meter` and the real manufacturer and model in the instrument's file. The tests don't change, because the method still has the name they use.
-
-> **Check each setting on the instrument itself the first time.** Python accepts `supply.voltage = 5.0` on any object. If the class has no `voltage`, nothing is sent, nothing complains, and your supply stays off. PyMeasure's `KeysightE36312A` is one of these: it wants `supply.ch_1.voltage_setpoint = 5.0` and `supply.ch_1.output_enabled = True`.
+The tutorial's drivers only pretend. For a real meter you need a class that talks to it, and often somebody has written most of it already. To use a PyMeasure class, see [PyMeasure](../set-up-the-bench/instrument-drivers.md#pymeasure).
 
 Your instrument isn't in PyMeasure? [Instrument drivers](../set-up-the-bench/instrument-drivers.md) shows the other ways.
+
+Put your class and the real manufacturer and model in the instrument's file. The tests don't change, as long as your method has the name they use.
 
 ## No bench today?
 
@@ -175,3 +153,5 @@ Do the same for `psu`, with `measure_current: 0.11`. A role without `mock_config
 ## Next
 
 The bench and the part are both described. Next we'll connect the two and [run it in production](8-run-it-in-production.md).
+
+WAITS: Y226. `psu` or `dmm` in both places will be an error before anything connects. Today nothing tells you: the tests use the ones in `conftest.py`, and the run is saved with the station's.

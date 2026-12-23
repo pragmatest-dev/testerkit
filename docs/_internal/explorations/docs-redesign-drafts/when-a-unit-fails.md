@@ -2,7 +2,7 @@
 
 A board fails on the line. Is it the board or the bench? Do you test it again, repair it or scrap it, and which result counts in the end? This page is for whoever decides.
 
-> **Draft note, remove before publishing.** Run on 0.7.2 (main `87c5dabd`), 2026-12-23. WAITS: the metrics rules, which may change what counts as a retest.
+> **Draft note, remove before publishing.** Run on 0.7.2 (main `87c5dabd`), 2026-12-23.
 
 ## Read the failure first
 
@@ -64,6 +64,8 @@ testerkit metrics retest --test-phase all
 - **First-pass yield (FPY)** uses each unit's first run. PB-0040 counts as a failure.
 - **Final yield** uses its last run. PB-0040 counts as a pass.
 
+A unit that only has errored or stopped runs may have no verdict yet. It isn't in either number, but is shown beside them: see [which runs count](../analyze-results/yield-and-metrics.md#first-pass-and-final-yield).
+
 First-pass yield tells you how healthy the line is. The last run says whether this unit may ship, if your rules allow a retest. Decide that rule in advance: say how many retests are allowed. "Until it passes" sooner or later ships a bad unit, because a marginal one passes now and then.
 
 ## Record a repair
@@ -87,3 +89,5 @@ The answer is saved with the run. You find it in **Results**: open the run and c
 - **The same test fails and passes on one unit without a repair?** Look at the test. See [Find flaky tests](../analyze-results/find-flaky-tests.md).
 
 OPEN: should TesterKit have a repair record, or a limit on retests? The plan says no repair record today.
+
+WAITS: the metrics rules (Y229). An errored or stopped run will count only if something had already failed. Today it counts against yield, and units with no verdict aren't shown. What a retest is doesn't change (Y83).

@@ -30,7 +30,7 @@ old-testerkit/bin/testerkit runs
 
 0.6.0 needs the older `filelock` named there. Without it, it no longer starts.
 
-If you must keep results for years, export the runs that matter to a format that doesn't depend on TesterKit, [CSV, STDF or a report](export-results.md), before you upgrade.
+If you must keep results for years, export the runs that matter to a format that doesn't depend on TesterKit, [CSV, JSON or a report](../analyze-results/export-results.md#what-each-format-leaves-out), before you upgrade.
 
 > **Don't prune straight after an upgrade.** [Prune](keep-move-and-clean-up-data.md#free-some-space) deletes old-format runs by age, although the lists no longer show them.
 

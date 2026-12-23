@@ -67,7 +67,7 @@ The file has one row for each reading, and Excel opens it. The conditions of a [
 
 Use `export`, not `testerkit show -f csv`. That one leaves the conditions out.
 
-To get many runs, pick them with the [Query API](../../reference/data/query-api.md) and export each one:
+To get many runs, pick them with the [Query API](../reference/data/query-api.md) and export each one:
 
 ```python
 # export_failed.py
@@ -94,7 +94,7 @@ PB-07             ripple                2  62.00
                   v_rail                2   3.29
 ```
 
-A BI tool can read a folder of these files. To load everything into a data warehouse, use the run files themselves. They are Parquet, a table format most data tools open. See [Data warehouse](../connect-other-tools/data-warehouse.md) and the [file format](../../reference/data/parquet-schema.md).
+A BI tool can read a folder of these files. To load everything into a data warehouse, use the run files themselves. They are Parquet, a table format most data tools open. See [Data warehouse](../connect-other-tools/data-warehouse.md) and the [file format](../reference/data/parquet-schema.md).
 
 ## What each format leaves out
 

@@ -62,7 +62,7 @@ SKIPPED [1] … step 'load_response' requires 'output', which failed
 
 `led` still ran, because it doesn't depend on the output.
 
-The required step must have passed, or be [done](outcomes.md), in this run. A pass from an earlier run doesn't count, because the unit may have changed since. If the required step was skipped, the step that needs it is skipped too, and so on down the line: a check that didn't run hasn't proved anything.
+The required step must have passed, or be [done](../fundamentals/outcomes.md), in this run. A pass from an earlier run doesn't count, because the unit may have changed since. If the required step was skipped, the step that needs it is skipped too, and so on down the line: a check that didn't run hasn't proved anything.
 
 ## Stop the run
 
@@ -82,7 +82,7 @@ To stop at the first failure of any step, put `on_fail: stop` at the top of the 
 
 ### Failed or errored?
 
-`on_fail` is for a missed limit or a failed `assert`. `on_error` is for everything else: a meter that didn't answer, a reading that came back empty, a typo in the test. [Outcomes](outcomes.md) explains the difference.
+`on_fail` is for a missed limit or a failed `assert`. `on_error` is for everything else: a meter that didn't answer, a reading that came back empty, a typo in the test. [Outcomes](../fundamentals/outcomes.md) explains the difference.
 
 Use `on_error: continue` for a step that can break without spoiling the ones after it, such as reading a room thermometer. The later steps run, except those that `requires` this one. The run is still saved as errored, because one of its answers is missing. With it on `output`, the third row of the table becomes:
 

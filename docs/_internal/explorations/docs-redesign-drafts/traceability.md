@@ -69,7 +69,7 @@ python scripts/runs_with_instrument.py data/runs DMM001
 cefb6fb0 2026-12-23 10:10 PB-0040 passed
 ```
 
-Use your own [data folder](keep-move-and-clean-up-data.md#find-the-folder) in place of `data`. These times are in UTC. The list holds every run that connected the meter, whether or not it was used for a reading that mattered.
+Use your own [data folder](../fundamentals/where-your-data-goes.md#find-the-folder) in place of `data`. These times are in UTC. The list holds every run that connected the meter, whether or not it was used for a reading that mattered.
 
 This works only if TesterKit knows the meter's serial number, from the [driver or an asset file](../set-up-the-bench/serial-numbers-and-calibration.md).
 
@@ -85,6 +85,8 @@ To be able to answer this later, commit a file with exact versions (`uv.lock`, o
 
 - **Commit before you test.** Otherwise the commit on the run doesn't match what ran.
 - **A dashboard is not proof of who tested.** The operator's name is whatever was typed.
-- **A meter defined in `conftest.py` isn't checked.** If the station has one with the same name, the run saves the station's serial number, though your test read the other. Define instruments in the station only.
+- **A meter defined in `conftest.py` isn't recorded.** Define instruments in the station.
 - **To link a reading to a pin and a specification,** see [Fixtures and wiring](../set-up-the-bench/fixtures-and-wiring.md).
 - **Nothing here is signed.** Somebody with access to the data folder can change a file. Keep [a backup](keep-move-and-clean-up-data.md#back-up) they can't reach.
+
+WAITS: Y226. The same name in both places will be an error. Today the run saves the station's serial number, though your test read the other meter.

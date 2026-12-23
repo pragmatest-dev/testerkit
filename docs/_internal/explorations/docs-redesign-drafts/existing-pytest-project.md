@@ -2,7 +2,7 @@
 
 You have hardware tests in pytest and want their results kept, with serial numbers and readings. You can add TesterKit without rewriting them. Then you change the tests one by one, where it helps.
 
-> **Draft note, remove before publishing.** Run on 0.7.2 (main `87c5dabd`), 2026-12-23, on a small project with its own fixtures. WAITS: phases.
+> **Draft note, remove before publishing.** Run on 0.7.2 (main `87c5dabd`), 2026-12-23, on a small project with its own fixtures.
 
 ## Install it and change nothing
 
@@ -96,14 +96,18 @@ Start with the readings you would want to see in a chart. The rest can wait.
 | [A sequence](../build-tests/sequences.md) | A fixed order, limits outside the code, and cleanup after a failure |
 | [Sweeps](../build-tests/sweeps.md) | One saved result per set of conditions |
 
-When you add a station, remove the instrument fixtures with the same names from `conftest.py`. While both exist, your test uses the one in `conftest.py`, but the run saves the station's.
+When you add a station, remove the instrument fixtures with the same names from `conftest.py`.
 
 ## Good to know
 
 - **A fixture of yours with the same name wins.** If your `conftest.py` already has a `verify`, `prompt` or `measure`, your tests use yours, and TesterKit records nothing from it. Rename yours.
 - **An option with the same name stops pytest.** If you added `--station` or `--operator` yourself, you get `argparse.ArgumentError: argument --station: conflicting option string`. Rename yours, or drop it: TesterKit's does the same.
-- **Without `--uut-serial`** the unit is saved as `UUT001`.
+- **Without `--uut-serial`** the run is saved with no serial number, so you can't find the unit later.
 - **Every pytest run is saved,** quick tries too. To leave TesterKit out once: `pytest -p no:testerkit`. That works only while your tests don't use its fixtures.
 - **Other projects with the same Python** get TesterKit too. Give each project its own environment.
 
 New to parts of pytest? See [The pytest you need](the-pytest-you-need.md).
+
+WAITS: Y226. The same name in both places will be an error before anything connects. Today your test uses the one in `conftest.py`, but the run saves the station's.
+
+WAITS: phases. Today a run without a serial number is saved under `UUT001`.

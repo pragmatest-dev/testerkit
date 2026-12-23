@@ -87,7 +87,7 @@ Extras are added in square brackets: `pip install "testerkit[pdf]"`.
 | Extra | For |
 |---|---|
 | `pdf` | reports as PDF |
-| `ni` | NI-DAQmx devices. The NI driver has to be installed too. |
+| `ni` | using NI-DAQmx devices. The NI driver has to be installed too. Finding them with `testerkit discover` [needs one more package](../set-up-the-bench/find-and-address-instruments.md#scan-the-bench). |
 | `lxi` | finding network instruments with `testerkit discover` |
 | `pymeasure` | the PyMeasure driver library |
 | `stdf`, `hdf5`, `tdms`, `mdf4` | exporting in that format. `all-exporters` is all four. |

@@ -6,7 +6,7 @@ The same limit can be written in the test, in a sequence and in a profile. This 
 
 ## The rule
 
-1. **A file beats a marker in the test code.** Markers are starting values.
+1. **A file beats a [marker](../get-started/the-pytest-you-need.md#a-marker-is-a-setting-above-the-test) in the test code.** A marker, the `@pytest.mark.` line above a test, is a starting value.
 2. **In the files, a setting for one step beats a setting for every step.**
 3. **If that's a tie, the profile beats the sequence.**
 
@@ -64,11 +64,11 @@ sequences/power_board.yaml::rail FAILED
 LimitFailure: v_rail = 3.32 V fails limit 3.28 ≤ v_rail ≤ 3.31 V
 ```
 
-`testerkit show <run>` prints the limit each reading was judged against. It doesn't say which file the limit came from.
+`testerkit show <run>` prints the limit each reading was judged against. It doesn't say which file the limit came from. For a run with a profile, open the profile on the **Profiles** screen, or use `testerkit profile show tight --json`: each limit names the place it comes from.
 
 ## Combined or replaced
 
-When two places set the same thing, the stronger one either adds to the weaker one or takes its place.
+When two places set the same thing, the stronger one either adds to the weaker one or takes its place. You don't need to know every setting here. [What a step can set](../build-tests/sequences.md#what-a-step-can-set) says what each is for.
 
 | Setting | What happens |
 |---|---|
@@ -111,7 +111,7 @@ Some settings belong to the run, not to a step. The one closest to this launch w
 | Auto-confirm | `--auto-confirm` | `TESTERKIT_AUTO_CONFIRM` | `auto_confirm` | |
 | Serial number | `--uut-serial` | `TESTERKIT_UUT_SERIAL` | | |
 
-An empty cell means you can't set it there. A [station file whose `hostname` is this computer](../set-up-the-bench/stations.md#choose-the-station) beats `default_station`. A run started from the operator UI, the HTTP API or an AI tool follows the same order: each field it fills in counts as the matching command-line option. The [phase](phases.md#choose-the-phase-of-a-run) has stricter rules of its own.
+An empty cell means you can't set it there. A [station file whose `hostname` is this computer](../set-up-the-bench/stations.md#choose-the-station) beats `default_station`. A run started from the operator UI, the HTTP API or an AI tool follows the same order: each field it fills in counts as the matching command-line option. The [phase](phases.md#choose-the-phase-of-a-run) has stricter rules of its own. [How each file is picked](../run-and-operate/run-tests.md#how-each-file-is-picked) says what happens when nothing names a station, a part or a fixture.
 
 ## Good to know
 
@@ -121,7 +121,7 @@ These are the places where the rule alone would mislead you.
 - **A sequence-wide setting beats the marker on a single test.** `limits`, `mocks` or `retry` at the top of a sequence is still a file, so rule 1 applies.
 - **A file's `sweeps` replaces `@pytest.mark.parametrize` only for the same argument.** For another argument both apply, and the vectors multiply. Use `testerkit_sweeps` if a file should be able to change the whole [sweep](../build-tests/sweeps.md).
 - **A profile can't point at one sequence while you name another.** `--sequence` with a different sequence is an error, not an override.
-- **`null` doesn't cancel a timeout.** For `timeout_seconds`, `on_fail` and `on_error` it means "not set here", so the weaker value still applies. `retry: null` does switch retries off.
+- **`null` doesn't cancel a timeout yet.** For `timeout_seconds`, `on_fail` and `on_error` the weaker value still applies. `retry: null` does switch retries off.
 - **`mock: true` on one instrument in the station file always holds.** `--no-mock-instruments` doesn't undo it.
 - **The data folder is the other way around.** `data_dir` in `testerkit.yaml` beats the `TESTERKIT_HOME` variable. `--data-dir` beats both.
 - **Run pytest from the project folder.** From a subfolder such as `tests/`, the defaults in `testerkit.yaml` are ignored: no default profile, no default sequence, no mock setting.
@@ -129,9 +129,10 @@ These are the places where the rule alone would mislead you.
 
 ## Open
 
-- OPEN: Y218 (191) also adopts `testerkit sequence show <name> --test-profile <p> --resolved`, which would show where each value came from. It isn't built. When it is, it replaces the last line of "See it happen".
-- OPEN: Should these exceptions stay? They are listed with their decision rows in the findings: the inline limit, `parametrize`, `null`, `roles`, and starting from a subfolder.
+- WAITS: Y218 (191). `testerkit sequence show power_board --test-profile tight --resolved` will print each step's final settings and where each came from. It replaces the last lines of "See it happen".
+- WAITS: Y218 (95) and (96). `null` clears a plain setting too. The rule is older than `timeout_seconds`; confirm that it covers it.
+- OPEN: Should these exceptions stay? They are listed with their decision rows in the findings: the inline limit, `parametrize`, `roles`, and starting from a subfolder.
 
 ## Next
 
-Every key is in the [configuration reference](../../reference/configuration.md).
+Every key is in the [configuration reference](../reference/configuration.md).

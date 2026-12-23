@@ -66,7 +66,7 @@ psu.disable_output()
 station.stop()
 ```
 
-Until `station.stop()`, or until you shut the notebook's kernel down, these two instruments are yours. A test on the same bench can't use them:
+Until `station.stop()`, or until you shut the notebook's kernel down, these two instruments are yours. A test on the same bench waits for them, with no message and no time limit, so it looks as if it hangs. A second script is refused at once:
 
 ```text
 ResourceInUse: Resource 'TCPIP::192.168.1.101::INSTR' in use by PID 51234 (station_definition='bench_1', role='psu', …)
@@ -99,4 +99,4 @@ Turn the supply off in a [cleanup step](../build-tests/order-dependencies-and-st
 - **Stop it with Ctrl-C.** `kill <pid>` closes the instruments, and the script carries on without them.
 - **Leaving out the station name** uses `default_station` from `testerkit.yaml`.
 
-All methods are in the [connect reference](../../reference/runtime/connect.md).
+All methods are in the [connect reference](../reference/runtime/connect.md).

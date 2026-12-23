@@ -40,7 +40,7 @@ data/runs/runs/2026-12-23/20261223T093408Z_3eb59a91_PB-0001.parquet
 
 The name holds the start time, the run's ID and the serial number. Runs sent in from [another program](../get-started/coming-from-teststand-openhtf-opentap.md#keep-your-old-tests-running) are in `data/runs/2026-12-23/`, without the second `runs`.
 
-[Parquet](https://parquet.apache.org/) is an open format that Python, MATLAB and most data tools can read, so your results aren't locked in. To read them from TesterKit, use the results pages, `testerkit show` or `testerkit export`.
+[Parquet](https://parquet.apache.org/) is an open format that Python, MATLAB and most data tools can read, so your results aren't locked in. To read them from TesterKit, use the operator UI, `testerkit show` or `testerkit export`.
 
 Files starting with `_` are TesterKit's index. It's rebuilt from the other files when needed.
 
@@ -57,7 +57,7 @@ Files starting with `_` are TesterKit's index. It's rebuilt from the other files
 |---|---|
 | A test raises an error | The run is saved as [errored](outcomes.md), with every reading |
 | pytest is killed | After about a minute the run shows as **aborted**. The steps that finished are there. The step that was running shows as `never_ran`, without its readings. |
-| pytest is killed within its first half second | Nothing |
+| pytest is killed before the first step or fixture starts | No run, because nothing was tested |
 | The computer loses power | The run is missing until the next test starts on this bench. Then it shows as **RUNNING**, and turns to **aborted** about 15 minutes after its last reading. If the power goes in the first moments, there is nothing. |
 | The disk is full before the start | No test runs. It takes about half a minute, then pytest stops with `INTERNALERROR` |
 | The disk fills up during the run | pytest stops with `INTERNALERROR … No space left on device`. **The run is not in the list,** whatever it had measured. |
@@ -68,7 +68,7 @@ If the disk was full, free some space and start the run again.
 
 ## Back up or move
 
-Copy the whole folder. To add the results of another computer to this one:
+Don't just copy the folder: some files in it belong to this PC only, and importing such a copy can end an unrelated program on the other one. [Keep, move and clean up your data](../run-and-operate/keep-move-and-clean-up-data.md#back-up) has the command that leaves them out. To add a copy made that way to this computer's results:
 
 ```bash
 testerkit data import /path/to/other/data
@@ -80,7 +80,7 @@ Runs you already have are skipped. Do it when no test is running on either compu
 
 There is no way to edit or delete one run. A record you could change isn't evidence. If a unit was tested by mistake, test it again; both runs stay.
 
-You can clear by age. Look first:
+You can clear by age, if the project has a `data_dir` of its own. On the shared folder TesterKit refuses, because other projects use it too. Look first:
 
 ```bash
 testerkit data prune --store all --older-than 90d --dry-run
@@ -96,14 +96,15 @@ Trial runs can't be cleared separately, only by age. To keep them out of the rea
 ## Good to know
 
 - **Don't commit the data folder to git.** `testerkit init` puts it in `.gitignore`.
-- **Don't delete single files by hand.** The index, and files that belong to the same run, would no longer match.
+- **Don't delete single files by hand.** Lists, and files that belong to the same run, would no longer match. If one run must leave the list, [move its file out](../run-and-operate/keep-move-and-clean-up-data.md#good-to-know).
 - **`data_dir` beats `TESTERKIT_HOME`.** A project that names its own folder ignores the variable.
 
 ## Open
 
-- OPEN: Issues 42, 52, 60 and 130, and a new finding about the disk filling up, would change the table in "When something goes wrong". Power loss was tested by killing every TesterKit process at once, not by switching a computer off.
-- OPEN: The adopted "shared store by default" (2026-12-22) changes "Find the folder" when it is built.
+- WAITS: Y229 and Y225 (issues 42 and 52). Once the first step or fixture has started there will always be a run, and a run in which pytest itself crashes but cleanup runs will be errored. Today a run killed in its first half second leaves nothing.
+- OPEN: Issues 60 and 130, and a new finding about the disk filling up, would change the table in "When something goes wrong" too. Power loss was tested by killing every TesterKit process at once, not by switching a computer off.
+- WAITS: shared store by default (adopted 2026-12-22). It changes "Find the folder", and the sentence about `testerkit init`.
 
 ## Next
 
-Every path and format is in the [data reference](../../reference/data/parquet-schema.md).
+Every path and format is in the [data reference](../reference/data/parquet-schema.md).

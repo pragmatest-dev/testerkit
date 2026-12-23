@@ -8,6 +8,7 @@ Started 2026-12-23. This page holds what needs an answer or a look.
 - **Published pages:** corrections on `docs/fix-wrong-text`, among them two PyMeasure drivers that don't exist or do nothing.
 - **Decision log:** ten missing rows, Y223 to Y232, on `docs/decision-rows-y223`.
 - **Issues:** checked by two fresh agents and grouped in [issues-by-cause.md](issues-by-cause.md). Most need building, not deciding.
+- **Fix branches:** `build/docs-check-plain` is finished (14 commits, about 34 issues, on `main` `87c5dabd`) and under review. `build/docs-check-decided` goes on top of it, then `build/docs-check-phases`; then one full suite, and one yes for all three.
 - **Working in parallel:** [parallel-plan.md](parallel-plan.md).
 
 ## Questions
@@ -43,4 +44,5 @@ One at a time, in this order. "No ruling found" means the decision log and the s
 16. **Our own examples leave the supply on:** 18 published files, the README's first example included. Add a fixture that switches it off, which makes that example a few lines longer?
 17. **Words.** "Reading" or "measurement" in the pages? Suggested: measurement, as the screens and commands say. The table of clashes is under "Words that clash" in [docs-redesign.md](docs-redesign.md).
 18. **From the docs plan** ([docs-plan.md](docs-plan.md), "Questions for the owner"): prompt steps when a test path names every test; uneven windows and typical values; guardband on a one-sided limit; a misspelled name under `limits:`; a limit inside `verify()` that wins silently; a data folder on a network drive; a "Deploy and maintain" section; three renames and three splits; which operating systems we promise; the style guide.
-19. **Single issues that need a word:** 40, 60, 62, 91, 104, 110, 115, 128, 31, and the missing features 14, 15, 17.
+19. **Two gaps in decisions already made:** does `null` also cancel an inherited `timeout_seconds` (Y218 (96) is older than that key)? Does `when` retry an empty reading, which is errored (Y224)?
+20. **Single issues that need a word:** 40, 60, 62, 91, 104, 110, 115, 128, 31, and the missing features 14, 15, 17.

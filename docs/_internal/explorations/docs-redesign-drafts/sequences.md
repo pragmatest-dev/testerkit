@@ -60,12 +60,9 @@ By name. `verify("v_rail", …)` in the test looks for `v_rail`, first in the st
 | `output` | none | 3.2 to 3.4 V | 3.2 to 3.4 V |
 | `output_low_line` | 3.1 to 3.4 V | 3.2 to 3.4 V | 3.1 to 3.4 V |
 
-Two things follow from this rule, and both can let a bad board through:
+Two things can let a bad board through. A limit replaces the weaker one whole, so with only `v_rail: {low: 3.1}` in the step there's no upper limit left. And a limit written inside `verify` beats every file, so leave limits out of the test. See [Where a setting comes from](../fundamentals/where-a-setting-comes-from.md#combined-or-replaced).
 
-- **A limit is replaced whole, never in part.** Write only `v_rail: {low: 3.1}` in the step and there's no upper limit left. TesterKit doesn't mix two limits, so what you read in one place is what gets used.
-- **A limit inside `verify(…, limit=…)` beats the sequence,** because nothing is nearer than the call itself. If the test says 3.2 to 3.4 V and you tighten the sequence, the board is still judged by 3.2 to 3.4 V and nothing tells you. Leave limits out of the test.
-
-If no limit has that name, `verify` has nothing to judge by and the step is [errored](outcomes.md). To record a reading in one step without judging it, write `v_rail: null` there. It's saved as done.
+If no limit has that name, `verify` has nothing to judge by and the step is [errored](../fundamentals/outcomes.md). To record a reading in one step without judging it, write `v_rail: null` there. It's saved as done.
 
 ## Check it before you run it
 
@@ -154,7 +151,7 @@ cleanup:
     action: tests/bench.py::power_off
 ```
 
-An `action` runs a function that does something and judges nothing, so its outcome is [done](outcomes.md):
+An `action` runs a function that does something and judges nothing, so its outcome is [done](../fundamentals/outcomes.md):
 
 ```python
 # tests/bench.py

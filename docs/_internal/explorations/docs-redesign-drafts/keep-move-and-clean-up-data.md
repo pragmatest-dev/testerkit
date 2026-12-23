@@ -6,27 +6,9 @@ TesterKit never deletes results by itself, and it never backs them up either.
 
 ## Find the folder
 
-```text
-testerkit: results → data (local — remove data_dir from testerkit.yaml for global storage)
-```
+[Find the folder](../fundamentals/where-your-data-goes.md#find-the-folder) shows how to see which one your project uses. It is the project's own `data_dir`, or the **shared folder** of your user account, which every project without a `data_dir` uses.
 
-That line is at the start of every run. TesterKit takes the first of these:
-
-1. `--data-dir` on the command line
-2. `data_dir` in `testerkit.yaml`
-3. `data` inside the folder named by the `TESTERKIT_HOME` environment variable
-4. The **shared folder** for your user account, used by every project that doesn't set `data_dir`
-
-Inside are four folders that belong together:
-
-| Folder | Holds |
-|---|---|
-| `runs` | One file per run: steps, readings, limits, outcomes |
-| `events` | What happened, in order. A run cut short is rebuilt from here |
-| `channels` | Waveforms and live streams |
-| `files` | Images, attachments and the settings each run used |
-
-Keep all four. A run without `channels` and `files` still opens, but its waveforms and pictures are gone.
+Inside are four folders that belong together: `runs`, `events`, `channels` and `files`. Keep all four. A run without `channels` and `files` still opens, but its waveforms and pictures are gone. A run cut short is rebuilt from `events`.
 
 **How much space?** A small run with five steps and no waveforms took about 80 KB. The files that make lists fast came on top: about 8 MB for a handful of runs. Waveforms and images will outweigh all of it, so measure your own: run ten units and look at the folder.
 
@@ -72,7 +54,7 @@ testerkit data promote --dry-run
 testerkit data promote
 ```
 
-This copies the project's runs, leaves out the starter examples, and removes `data_dir` from `testerkit.yaml`, so later runs go to the shared folder too. The old folder stays until you delete it.
+This copies everything the project saved: runs, events, channels and files. The starter examples stay behind, and so does any run this version can't read; the command says how many and why. It then removes `data_dir` from `testerkit.yaml`, so later runs go to the shared folder too. Nothing in the old folder is deleted. Look at what stayed behind before you delete it.
 
 ## Free some space
 
@@ -109,5 +91,5 @@ To remove only the big things, name them: `--store channels --store files`. Thos
 
 - **You can't delete or change one run.** That's what makes the record worth trusting. A wrong serial number stays, so test the unit again under the right one.
 - **Moving a run's file out of the folder** and running `testerkit data reindex` takes it off the list, if you must.
-- **A full disk has not been tested.** Don't let it get that far: check the free space along with your backup.
-- **The files are ordinary Parquet,** which many tools can read without TesterKit. The [format is documented](../../reference/data/parquet-schema.md).
+- **A full disk loses the run.** pytest stops with an error and the run isn't in the list. See [When something goes wrong](../fundamentals/where-your-data-goes.md#when-something-goes-wrong). Check the free space along with your backup.
+- **The files are ordinary Parquet,** which many tools can read without TesterKit. The [format is documented](../reference/data/parquet-schema.md).

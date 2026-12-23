@@ -10,7 +10,7 @@ pytest -v --sequence board_check --mock-instruments --uut-serial CI
 ```
 
 - **`testerkit validate`** finds mistakes in your files, and drivers that don't load.
-- **`--mock-instruments`** replaces every instrument in the [station file](stations.md) with a stand-in. The values come from [`mock_config`](mock-instruments.md).
+- **`--mock-instruments`** replaces every instrument in the [station file](../set-up-the-bench/stations.md) with a mock. The values come from [`mock_config`](../build-tests/mock-instruments.md).
 - **`--uut-serial CI`** gives these runs a serial number that no real unit has.
 - **`--sequence`** matters more than it looks. See [the exit code](#dont-trust-a-green-tick-alone).
 
@@ -37,11 +37,11 @@ jobs:
 
 The commands were run as shown. The workflow file itself has not been run on GitHub.
 
-These runs are [`development`](profiles.md), so they stay out of production numbers.
+These runs are [`development`](../fundamentals/phases.md), so they stay out of production numbers.
 
 ## Don't trust a green tick alone
 
-A CI server looks at pytest's **exit code**: 0 is green, anything else is red ([the full list](https://docs.pytest.org/en/stable/reference/exit-codes.html#exit-codes)). TesterKit adds a case pytest doesn't know about: a reading that came back empty.
+A CI server looks at pytest's **exit code**: 0 is green, anything else is red ([the full list](https://docs.pytest.org/en/stable/reference/exit-codes.html#exit-codes)). But an empty reading can print `PASSED` and still be saved as errored. See [When pytest and TesterKit disagree](../fundamentals/outcomes.md#when-pytest-and-testerkit-disagree).
 
 Here `dmm` has no `mock_config`, so the meter returns nothing. In plain pytest:
 
@@ -60,11 +60,11 @@ step 'led' errored and its `on_error` is `stop`
 2 passed            → exit code 1, red
 ```
 
-So run a [sequence](sequences.md) in CI, and don't set `on_error: continue` in it.
+So run a [sequence](../build-tests/sequences.md) in CI, and don't set `on_error: continue` in it.
 
 | Exit code | Usually means |
 |---|---|
-| 0 | Everything passed. In plain pytest, also an empty reading |
+| 0 | Everything passed. Also when a `skip:` in your files left out every step, and in plain pytest an empty reading |
 | 1 | A test failed. In a sequence, also a step that errored |
 | 2 | The run was stopped, for example at a prompt nobody could answer |
 | 4 | A wrong option, a station that doesn't load, or an instrument that didn't connect |
@@ -81,7 +81,7 @@ sequences/asks.yaml::seat FAILED
 the prompt 'Seat the board' has no timeout_seconds and CI is set, so nothing would answer it
 ```
 
-Add `--auto-confirm`. It presses Confirm on plain messages. Any other question needs an answer written in the sequence; see [Operator prompts](operator-prompts.md#run-without-an-operator).
+Add `--auto-confirm`. It presses Confirm on plain messages. Any other question needs an answer written in the sequence; see [Operator prompts](../build-tests/operator-prompts.md#run-without-an-operator).
 
 ## Prove that a bad unit fails
 

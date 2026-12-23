@@ -17,45 +17,7 @@ Each time you start `pytest` there is one new session, with one run in it. Testi
 
 ## Test several units at once
 
-If your [fixture](parts-stations-and-fixtures.md) holds two boards, give it **sites**. A site is one position for a unit. The connections are the same for all, and a site states only what differs:
-
-```yaml
-# fixtures/dual_site_bench.yaml
-connections:
-  vout:
-    instrument_role: dmm
-    instrument_channel: "1"
-    uut_pin: TP_VOUT
-  vin:
-    instrument_role: psu
-    instrument_channel: "1"
-    uut_pin: TP_VIN
-sites:
-  - name: left
-  - name: right
-    connections:
-      vout: {instrument_channel: "2"}
-      vin: {instrument_channel: "2"}
-```
-
-Then give each unit its serial number. The tests don't change:
-
-```bash
-pytest -q --uut-serials left=SN1,right=SN2
-```
-
-```text
-[site:0] 1 passed in 0.96s
-[site:1] 1 passed in 0.96s
-
-Multi-UUT Results
-  site[0]: PASS  1 passed in 0.96s
-  site[1]: PASS  1 passed in 0.96s
-
-2 sites: 2 passed in 3.13s
-```
-
-There are two runs, one for each unit, with their own outcome. They share one session, and each knows its site:
+If your [fixture](parts-stations-and-fixtures.md) holds two boards, one start of `pytest` makes one session and two runs. Each position is a **site**, and each board gets a run with its own serial number and outcome:
 
 ```text
 Run ID     UUT Serial   Station      Outcome
@@ -63,15 +25,7 @@ Run ID     UUT Serial   Station      Outcome
 b7c276fe   SN1          bench_dual   passed
 ```
 
-Both sites run at the same time. When they share an instrument, one waits while the other uses it.
-
-You need a serial number for each site. If one is missing, nothing is tested:
-
-```text
-UUTProviderError: --uut-serials has 1 serial(s) but fixture has 2 site(s)
-```
-
-To work on one position alone, use `--site left --uut-serial SN1`.
+See [Test several units at once](../build-tests/several-units.md#describe-the-sites).
 
 ## Use the bench without testing a unit
 
@@ -94,14 +48,14 @@ Leaving the `with` block ends the session and disconnects the instruments.
 
 ## Good to know
 
-- **Always type the serial numbers, or have them scanned.** Don't put `--uut-serials` in `addopts` in your pytest settings. The runs are then all saved under `UUT001` instead of the serials you gave.
-- **Without serial numbers, both units are `UUT001`** in `development`, and you can't tell them apart afterwards. Other [phases](phases.md) ask for one per site.
+- **Always type the serial numbers, or have them scanned.** Don't put `--uut-serials` in `addopts` in your pytest settings. The numbers you gave are then lost.
+- **Without serial numbers, you can't tell the two units apart afterwards.** `development` lets you leave them out. Other [phases](phases.md) ask for one per site.
 - **pytest uses "session" too,** for `scope="session"` fixtures. That means one start of pytest, which here is the same thing. With several sites, each site has its own.
 - **Two people, two sessions.** If they need the same instrument at the same moment, one waits.
 
 ## Open
 
-- OPEN: The phases work changes serial numbers: an unknown one stays empty instead of becoming `UUT001`.
+- WAITS: phases. An unknown serial number will stay empty. Today both units are saved as `UUT001`.
 - OPEN: `testerkit export` also takes a session's ID, but with two units it writes both readings into one file, under one unit's serial number. Left out of this page until that's fixed; export each run by its own ID. See the findings.
 
 ## Next

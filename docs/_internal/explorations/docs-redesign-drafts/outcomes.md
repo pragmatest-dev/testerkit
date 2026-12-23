@@ -26,7 +26,7 @@ Did it run to the end?
 | **passed** | Check that no step was skipped or never ran, then ship it |
 | **failed** | Repair the unit |
 | **errored** | Fix the bench or the test, then test again. The unit may be fine |
-| **done** | Check that this was the plan. It's normal for an [action](sequences.md#turn-things-on-and-off) |
+| **done** | Check that this was the plan. It's normal for an [action](../build-tests/sequences.md#turn-things-on-and-off) |
 | **skipped** | Check the reason |
 | **terminated** | Check the cleanup steps, look for a failed step, then test again |
 | **aborted** | Check that the bench is safe before you touch it. Cleanup didn't finish |
@@ -86,7 +86,7 @@ If a driver returns `None` where a reading should be, pytest and the saved run t
 | `tests/test_rail.py::test_rail PASSED` | `test_rail: errored` |
 | `1 passed`, exit code 0 | `Outcome: errored` |
 
-pytest only reports a test that stopped. An empty reading doesn't stop it. **Trust the saved run,** and don't let a script ship a unit on pytest's exit code. In a [sequence](sequences.md) the run stops after such a step and the exit code is 1, although pytest still prints `PASSED` beside it.
+pytest only reports a test that stopped. An empty reading doesn't stop it. **Trust the saved run,** and don't let a script ship a unit on pytest's exit code. In a [sequence](../build-tests/sequences.md) the run stops after such a step and the exit code is 1, although pytest still prints `PASSED` beside it.
 
 The other way round, pytest prints `FAILED` for a failed step and an errored one alike. The saved run tells you which.
 
@@ -106,14 +106,15 @@ The four tests above make a run that is **errored**. Without `test_errored` it w
 
 Cleanup counts too. If the code after `yield` in a fixture breaks, the run is errored, even though the test itself still says passed. The unit was good, and the supply may still be on.
 
-With [retries](retries.md), only the last attempt counts. The earlier ones keep their own outcomes.
+With [retries](../build-tests/retries.md), only the last attempt counts. The earlier ones keep their own outcomes.
+
 ## What an errored run does to yield
 
 Today it counts against yield, as if the unit had failed. So a bad cable makes your product look worse than it is. Test the unit again once the bench is fixed: final yield uses each unit's latest run. See [Yield and metrics](../analyze-results/yield-and-metrics.md).
 
 ## Steps that never ran
 
-A run can [stop early](order-dependencies-and-stopping.md): a step in a sequence errored, a step with `on_fail: stop` failed, or someone pressed Ctrl-C. The steps that hadn't started are still listed, so you can see what wasn't tested:
+A run can [stop early](../build-tests/order-dependencies-and-stopping.md): a step in a sequence errored, a step with `on_fail: stop` failed, or someone pressed Ctrl-C. The steps that hadn't started are still listed, so you can see what wasn't tested:
 
 ```text
 Step Results:
@@ -125,12 +126,14 @@ Step Results:
 
 ## Good to know
 
-- **A failed `verify` ends the test there.** The lines after it don't run, so later readings in that test are missing. [Record first, judge last](record-a-value.md#record-first-judge-last). The exception is a test that [loops over its own vectors](sweeps.md#good-to-know).
+- **A failed `verify` ends the test there.** The lines after it don't run, so later readings in that test are missing. [Record first, judge last](../build-tests/record-a-value.md#record-first-judge-last). The exception is a test that [loops over its own vectors](../build-tests/sweeps.md#good-to-know).
 - **A test marked `xfail` is saved as passed** when it fails, because you said you expected it. Don't use it on a unit.
-- **An aborted run can take up to a minute to appear.** Until then it's listed as `RUNNING`.
+- **An aborted run says `RUNNING` at first,** usually for less than a minute, and for 15 minutes or more after a power cut. See [Where your data goes](where-your-data-goes.md#when-something-goes-wrong).
 
 WAITS: phases. In `development`, a `verify` with no limit will be done, with a warning. It stays errored in other phases.
 
-WAITS: metrics rules. An errored run with no failure in it will no longer count against yield.
+WAITS: metrics rules. Yield and metrics already describes them: an errored run with no failure in it will no longer count against yield. When they are built, replace the section "What an errored run does to yield" with: "An errored run with no failed reading is left out of yield, because it says nothing about the unit. Fix the bench and test the unit again. See [Yield and metrics](../analyze-results/yield-and-metrics.md#first-pass-and-final-yield)."
+
+WAITS: Y225. A run in which pytest itself crashes, but cleanup still runs, will be saved as errored.
 
 WAITS: issue 1. When it's fixed, a `measure` with a limit leaves the step done, and the warning about it goes.

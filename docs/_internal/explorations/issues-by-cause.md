@@ -35,11 +35,13 @@ Made on 2026-12-23 from a double check by two fresh agents, who found and fixed 
 | **Matching a part to instruments** | 82, 90, 96, 97 | none | No (Y27, Y206) |
 | **Phases** | 16, 30, 32, 33, 45, 46, 69, 75, 109, LAST-13 | phases | See docs-morning.md |
 
+Found after the double check, not rerun: **COND-1**, a `bench` project turns simulation on in three places, and with two of them off real addresses are still simulated without a word (with 30); **COND-2**, a misspelled condition in a marker's band (with 91). COND-3 to COND-13 are smaller; see [the findings](docs-redesign-reviews/findings-2026-12-23.md).
+
 ## Loses or mislabels data, or gives a wrong number
 
 | Cause, and the one change | Issues | Branch | Owner |
 |---|---|---|---|
-| **How a run or step ends.** Y225 and Y229 for every way of ending, in pytest and the results client. 126 passes a bad unit | 1, 9, 20, 39, 40, 42, 44, 52, 60, 71, 73, 126, 127, BASE-4, BASE-5 | 9, 39, 44, 73 plain; 52 decided | 40, 60 |
+| **How a run or step ends.** Y225 and Y229 for every way of ending, in pytest and the results client. 126 and 137 pass a bad unit | 1, 9, 20, 39, 40, 42, 44, 52, 60, 71, 73, 126, 127, 137, BASE-4, BASE-5 | 9, 39, 44, 73 plain; 52 decided | 40, 60 |
 | **Runs whose process is gone** | 4, 130, BUILD-18, BASE-14, BASE-15 | 4, plain | No |
 | **Serial numbers with several sites.** Two boards can share one | BASE-3, BUILD-3, BUILD-5, BASE-12 | none | No |
 | **Metrics count the wrong thing.** One counting rule (Y83, Y229) for every metric and dashboard | 13, 76, 77, 78, RES-5 to 8, 13, 14, 15, 19, TOOL-3, TOOL-4 | none | Q6 |
@@ -83,7 +85,7 @@ Smaller: 3, 40, 50, 60, 62, 91, 104, 110, 115, 128, 31, and the missing features
 - **40:** the `xfail` half is decided (Y232). **42:** a run killed after a few seconds kept its failed reading.
 - **43:** observed values are in the JSON when the step also has a measurement. **66:** only when the sites' connections name the role.
 - **101:** the `signals:` form was not found in the datasheets skill. **109:** by the rule; only the hint is missing.
-- **123:** being tested again; the two checks disagree on what a run does when `serve` stops.
+- **123:** depends on how `serve` was started; corrected in the list. 137 was found in the same test.
 - **131:** index files were not listed as differing in the second try.
 - **BASE-8:** Y218 (95) and (96) do rule on `null`. **BASE-10:** a sweep replaces `parametrize` for the same argument; for another argument both apply.
 - **RES-10:** the overall outcome is coloured, only the rows are not. **TOOL-18:** only when `mock_instruments` is left out.

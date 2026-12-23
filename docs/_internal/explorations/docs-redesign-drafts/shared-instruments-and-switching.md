@@ -4,49 +4,11 @@ One good meter often serves two boards, or ten pins through relays. This page sh
 
 If two tests use one meter at the same time, one of them can read the other's board. The number looks normal, so a bad board can pass. TesterKit prevents this on one PC. If every site has its own instruments and nothing is switched, you don't need this page.
 
-> **Draft note, remove before publishing.** Checked on main `87c5dabd` (0.7.2), 2026-12-23, with simulated instruments and a simulated relay card. Outputs are trimmed to the lines that matter. What happens after a crash was read in the code, not run. WAITS: product issue 66 (the note below the first example).
+> **Draft note, remove before publishing.** Checked on main `87c5dabd` (0.7.2), 2026-12-23, with simulated instruments and a simulated relay card. Outputs are trimmed to the lines that matter. What happens after a crash was read in the code, not run.
 
 ## Share a meter between two boards
 
-The [fixture file](fixtures-and-wiring.md#hold-several-boards) has two places, or **sites**, and both use the role `dmm` on different channels:
-
-```yaml
-# fixtures/two_up.yaml
-name: "Two boards side by side"
-
-connections:
-  vout:
-    uut_pin: VOUT
-    instrument_role: dmm
-    instrument_channel: "1"
-
-sites:
-  - name: left
-  - name: right
-    connections:
-      vout:
-        instrument_channel: "2"
-```
-
-```yaml
-# stations/bench_2up.yaml
-name: "Two-up bench"
-
-instruments:
-  dmm:
-    type: dmm
-    driver: drivers.bench.DMM
-    resource_name: "TCPIP::192.168.1.100::INSTR"
-```
-
-The test says nothing about sharing:
-
-```python
-# tests/test_board.py
-def test_output_voltage(pins, measure):
-    channel = pins.channel("VOUT")
-    measure("v_rail", pins["VOUT"].measure_dc_voltage(channel))
-```
+A fixture that holds two boards has two places, or **sites**. Here both use the role `dmm`, on different channels. [Test several units at once](../build-tests/several-units.md#describe-the-sites) shows the files. The test itself says nothing about sharing:
 
 ```bash
 pytest -v --uut-serials left=PB-0001,right=PB-0002
@@ -61,11 +23,9 @@ fixture:  two_up   (the only fixture that fits)
 
 The simulated meter takes one second to read. The second site waited for the first, so it took a second longer.
 
-> **Name the driver in the station file here.** With several sites, a `driver` that's only in the `instruments/` file isn't found yet, and the run stops.
-
 ## How long an instrument is kept
 
-A test **reserves** every instrument it takes, before its setup, and gives them back after its teardown. In between, nobody else can use them. That covers all values of a [sweep](../build-tests/sweeps.md) and all retries.
+A test **reserves** every instrument it takes, before its pytest fixtures are set up, and gives them back after its cleanup. In between, nobody else can use them. That covers all values of a [sweep](../build-tests/sweeps.md) and all retries.
 
 Between two tests, another site can use the instrument and change its range. To keep it for longer:
 
@@ -84,7 +44,7 @@ steps:
     test: tests/test_board.py::test_output_voltage
 ```
 
-Keep it only as long as you must. The other sites are waiting.
+Keep it only as long as you must. The other sites are waiting. [Two boards in one chamber](../build-tests/several-units.md#two-boards-in-one-chamber) shows what goes wrong if you let go too early.
 
 ## What is refused
 
@@ -189,4 +149,4 @@ def test_both(dmm, routes, measure):
 - **After a crash, relays can stay closed.** The next run that uses the card opens the ones the crashed run left. It opens only those, never the whole card, because another run may be using the rest.
 - **Two roles with one address count as one instrument.** Use one role name for it anyway.
 
-All the rules are in [Multi-UUT testing](../../how-to/execution/multi-uut-testing.md).
+To set up and run several sites, see [Test several units at once](../build-tests/several-units.md).

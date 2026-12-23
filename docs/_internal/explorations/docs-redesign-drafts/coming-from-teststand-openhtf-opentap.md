@@ -15,7 +15,7 @@ You already have tests that work. This page translates your words into TesterKit
 | UUT | UUT | DUT | DUT |
 | [site](../fundamentals/sessions-and-runs.md#test-several-units-at-once) | test socket | | |
 | [profile](../build-tests/profiles.md) | | | external parameters come closest |
-| saved for you, or [exported](../../reference/cli.md) | report and database options | output callbacks | result listener |
+| saved for you, or [exported](../reference/cli.md) | report and database options | output callbacks | result listener |
 
 Three words mean something else here:
 
@@ -38,7 +38,7 @@ TesterKit is younger than all three and still [alpha](what-testerkit-is.md).
 | A graphical sequence editor | You edit YAML in a text editor. |
 | Operator, technician and developer accounts | None. Everyone who can open the screens can do everything. Git decides who changes a limit. |
 | A tool that builds an installer | None. A station gets the project with git and TesterKit with `pip`. |
-| A stop button on the operator screen | None yet. Stop with Ctrl-C in the terminal. |
+| A stop button in the operator UI | None yet. Cancel a prompt, or see [Stop a run safely](../run-and-operate/stop-a-run-safely.md). |
 | A check that the unit passed the previous station | None. If your line needs it, ask your own system from a test before the first measurement. |
 | LabVIEW VIs as steps | None. A step is a Python function. |
 
@@ -70,13 +70,13 @@ Measurements:
 
 - **From OpenHTF,** call it where you handle the finished test record. There is no ready-made adapter.
 - **From LabVIEW, TestStand or OpenTAP,** start such a script after each unit and hand it the results.
-- **From a spreadsheet,** read the rows with Python and send one run for each unit. Results go back to a spreadsheet with `testerkit export <run> -f csv`.
+- **From a spreadsheet,** read the rows with Python and send one run for each unit. `testerkit show <run_id> -f csv` gives the readings back as a spreadsheet. `testerkit export` doesn't work for runs sent this way.
 
 TesterKit judges the value against the limits you send. It doesn't run or check the old test.
 
 ## An order that works
 
-1. **Send results from the old tests.** Nothing on the line changes, and you learn whether the results pages help you.
+1. **Send results from the old tests.** Nothing on the line changes, and you learn whether the operator UI helps you.
 2. **Pick one short test that changes often.** Not the largest one.
 3. **Bring your drivers.** A Python class that talks to the instrument can be used as it is: name it in the [station file](../set-up-the-bench/stations.md). An OpenHTF plug or a PyVISA script is most of the way there.
 4. **Write the measurement as a pytest test** with `verify`, and use the same names for the readings as before.
@@ -94,7 +94,8 @@ TesterKit judges the value against the limits you send. It doesn't run or check 
 
 - OPEN: Results sent with `TesterKitClient` don't appear in the list while TesterKit's background service is running (issue 4), and a step that raises an error is saved as passed (issue 126). Step 1 of the order needs both fixed.
 - OPEN: The TestStand user groups are cited from NI's 2012 manual, the newest one that could be read. NI's current online help didn't load. Check before publishing.
-- OPEN: The owner decided on a stop command and a stop button; the table changes when they are built (issue 124).
+- WAITS: `testerkit stop <run>` (decided 2026-12-19; issue 124). The table then says: "None yet. Cancel a prompt, or use `testerkit stop <run>` in any terminal."
+- OPEN: Does the operator UI get a Stop button? No ruling was found.
 
 ## Next
 

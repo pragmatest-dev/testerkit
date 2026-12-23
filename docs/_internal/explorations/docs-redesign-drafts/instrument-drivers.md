@@ -238,7 +238,7 @@ If the driver belongs to the unit and not to the bench, name it with `driver:` i
 - **Some methods are never recorded,** whatever they return: `connect`, `disconnect`, `close`, `shutdown` and `reset`.
 - **A driver that can't be imported stops the run,** if a test uses it.
 - **Mocks don't run your driver.** [Mock instruments](../build-tests/mock-instruments.md) take its place, so test a driver on the real thing.
-- **TesterKit has base classes, and you don't need them.** `VisaInstrument` does the PyVISA part of the first example for you. See [Custom drivers](../../how-to/configuration/custom-drivers.md).
+- **TesterKit has base classes, and you don't need them.** `testerkit.instruments.visa.VisaInstrument` does the PyVISA part of the first example for you.
 - **A library with its own naming can have its own recording rules,** through a plugin in the `testerkit.observers` group.
 
-OPEN: `testerkit.observers` has no reference page. Is it public, so that this page may link to it?
+WAITS: a reference page for `testerkit.observers`. It is the entry point for plugin authors (Y135); link to the page when it exists.
