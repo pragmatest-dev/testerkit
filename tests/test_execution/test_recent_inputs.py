@@ -113,6 +113,7 @@ class TestAsk:
         assert offered == [["PN-2", "PN-3", "PN-1", "PN-4"]]
         assert load_local_state(project).recent["part_number"] == ["PN-2", "PN-3"]
 
+    @pytest.mark.usefixtures("prompts_may_wait")
     def test_the_operator_always_picks_an_empty_answer_takes_no_recent(
         self, project: Path, monkeypatch: pytest.MonkeyPatch, terminal: Any
     ) -> None:

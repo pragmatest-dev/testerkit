@@ -189,17 +189,32 @@ def _spin(seconds: float) -> None:
 def test_a_timeout_just_as_the_step_ends_is_one_clean_result_either_way() -> None:
     """Whichever side wins, the step ends once, no alarm outlives it and none fires later."""
     timed_out = 0  # either result is fine
-    for _ in range(300):
+    for i in range(3000):
         try:
             try:
-                with step_timeout(0.005, "a"):
-                    _spin(0.005)
+                with step_timeout(0.0002, "a"):
+                    _spin(0.00015 + (i % 60) * 1e-6)
             finally:
                 stop_step_timeout()
         except StepTimeout:
             timed_out += 1
         assert signal.getitimer(signal.ITIMER_REAL) == (0.0, 0.0)
     time.sleep(0.05)
+
+
+def test_a_clock_whose_lock_an_interruption_left_taken_still_stops() -> None:
+    """A firing between taking the lock and the ``with`` beginning leaves it taken by the thread
+    that stops the clock again: that must not wait for itself for ever."""
+
+    def stop_twice() -> None:
+        clock = clocks._Clock("a", 5, None)
+        clock._lock.acquire()
+        clock.stop()
+
+    stopping = threading.Thread(target=stop_twice, daemon=True)
+    stopping.start()
+    stopping.join(5)
+    assert not stopping.is_alive()
 
 
 @posix_main
