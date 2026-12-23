@@ -151,16 +151,8 @@ class _EventIPCWriter(BufferedIPCWriter):
         self._segment_rows = 0
         if self._writer is not None:
             self._closed_paths.append(self.path)
-            self._writer.close()
-            self._writer = None
             self._segment += 1
-
-    def release_file(self) -> None:
-        """Write what is buffered and close the file. The writer stays usable."""
-        with self._lock:
-            self._cancel_timer()
-            self._flush_unlocked()
-            self._end_segment()
+            self._close_stream()
 
 
 class EventSubscriber:
@@ -277,6 +269,17 @@ class EventLog:
         Returns the flushed batch if the buffer hit the threshold, or
         None if the event was just buffered.
         """
+        return self._emit(event, release_file=False)
+
+    def emit_and_release(self, event: EventBase) -> None:
+        """:meth:`emit`, with the event written and the file closed before returning.
+
+        This writer is kept: a later emit opens the next segment with the same
+        ``writer_key`` and the next ``event_offset``.
+        """
+        self._emit(event, release_file=True)
+
+    def _emit(self, event: EventBase, *, release_file: bool) -> pa.RecordBatch | None:
         event.received_at = datetime.now(UTC)
 
         row = {
@@ -292,7 +295,7 @@ class EventLog:
         row.update(event.typed_payload_values())
         with self._append_lock:
             row["event_offset"] = next(self._offset_counter)
-            batch = self._ipc.append(row)
+            batch = self._ipc.append(row, release_file=release_file)
 
         for sub in self._subscribers:
             if sub in self._failed:
@@ -320,14 +323,6 @@ class EventLog:
     def flush(self) -> pa.RecordBatch | None:
         """Flush buffered events to IPC file. Returns the batch, or None."""
         return self._ipc.flush()
-
-    def release_file(self) -> None:
-        """Write buffered events and close the file, keeping this writer.
-
-        A later emit opens the next segment with the same ``writer_key`` and the
-        next ``event_offset``.
-        """
-        self._ipc.release_file()
 
     def add_subscriber(self, sub: EventSubscriber) -> None:
         """Register a subscriber and call open().

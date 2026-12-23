@@ -330,9 +330,10 @@ class EventStore:
             raise ValueError("Event must have session_id or pass session_id to emit()")
 
         log = self._event_log(sid)
-        log.emit(event)
-        if sid not in self._held:
-            log.release_file()
+        if sid in self._held:
+            log.emit(event)
+        else:
+            log.emit_and_release(event)
 
         # Note: _notify_subscribers is called by EventLog.on_emit callback,
         # and _flight_put is called by EventLog.on_flush callback.
