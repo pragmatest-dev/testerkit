@@ -116,6 +116,9 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 - `GET /api/discover` takes `protocols`, as MCP does; it was refused as an unknown parameter.
 - MCP reads an instrument definition from the `project` it is given, not from the folder it runs in.
 - MCP `testerkit_project(action="new")` and `POST /api/new` return the new definition's `id`.
+- `context.connections.for_characteristic(...)` visits a connection that several characteristics share, for each of them. Only the first one listed had it, so a loop over another ran zero times and its check was skipped while the test passed. A loop over connections with none to visit now raises a `ConfigError`. Tests that passed because checks were skipped can now fail.
+- A check is no longer stored as a reading of another characteristic's pin. Limits on several characteristics make `context.connections` visit all their pins, and one `verify` in that loop was recorded at each of them. It now raises a `ConfigError` naming the check, its pin and the active connection's pin, and pytest's warnings summary names the steps set up this way.
+- Leaving nested loops over connections with `break` no longer keeps a connection active for the tests that follow, which stored their readings at that connection's pin.
 - A run without a controlling terminal (CI, Windows) that is stopped as its last test ends no longer exits 1 with `ValueError: I/O operation on closed file`; printing the stop message no longer turns pytest's output capture off and on.
 - VS Code's test view shows the final attempt of a retried test or step. Before, one that failed once and then passed on a retry showed as an error, because VS Code's Python extension keeps the first result it sees. The run's own record was right and is unchanged.
 - A step that ended ERRORED with no exception (an empty reading, `verify("vout", None, limit=...)`) never stopped a run, whatever its `on_fail`. It now follows `on_error`.

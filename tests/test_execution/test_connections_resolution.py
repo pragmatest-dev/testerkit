@@ -777,3 +777,123 @@ def test_raising_inner_characteristic_loop_does_not_leak_into_next_test(
     )
     result = pytester.runpytest("-v", "--fixture=fixtures/mini.yaml")
     result.assert_outcomes(passed=1, failed=1)
+
+
+def test_a_check_is_not_taken_at_another_characteristics_pin(pytester: pytest.Pytester) -> None:
+    """Limits on two characteristics: the plain loop stops, ``for_characteristic`` does not.
+
+    One run holds every case, and the run warns before the first step.
+    """
+    pytester.makeini(_INI)
+    _write_two_char_part(pytester)
+    _write_fixture(pytester)
+    pytester.makepyfile(
+        test_seq=textwrap.dedent(
+            """
+            import pytest
+            from testerkit.config_errors import ConfigError
+
+            pytestmark = pytest.mark.testerkit_limits(
+                v_rail={"characteristic": "rail_3v3", "tolerance_pct": 2},
+                i_idle={"characteristic": "idle_current", "tolerance_pct": 20},
+            )
+
+            @pytest.mark.parametrize("verb", ["verify", "measure"])
+            def test_plain_loop(context, request, verb):
+                check = request.getfixturevalue(verb)
+                taken, refused = [], []
+                for conn in context.connections:
+                    try:
+                        check("i_idle", 0.05)
+                        taken.append(conn.uut_pin)
+                    except ConfigError as exc:
+                        assert "is on pin TP_VIN" in str(exc)
+                        assert "'vout_measure', on TP_VOUT, is the active one" in str(exc)
+                        refused.append(conn.uut_pin)
+                assert (taken, refused) == (["TP_VIN"], ["TP_VOUT"])
+
+            def test_own_pins(context, verify):
+                for conn in context.connections.for_characteristic("idle_current"):
+                    assert verify("i_idle", 0.05).uut_pin == "TP_VIN"
+
+            def test_break_in_nested_loops(context, verify):
+                for _ in context.connections.for_characteristic("rail_3v3"):
+                    for _ in context.connections.for_characteristic("idle_current"):
+                        break
+
+            def test_after_it_no_pin_is_active(context, verify, measure):
+                assert measure("volts", 5.0).uut_pin is None
+                for _ in context.connections:
+                    break
+
+            def test_explicit_limit_only_labels(context, verify):
+                for conn in context.connections:
+                    verify("seen", 1.0, limit={"low": 0, "characteristic": "idle_current"})
+            """
+        )
+    )
+    write_default_profile(
+        pytester,
+        textwrap.dedent(
+            """
+            steps:
+              test_own_pins:
+                characteristics: [rail_3v3, idle_current]
+            """
+        ),
+    )
+    result = pytester.runpytest("-v", "--fixture=fixtures/mini.yaml")
+    result.assert_outcomes(passed=6)
+    assert str(result.stdout).count("ConfigWarning: test_plain_loop, ") == 1
+
+
+def test_a_pin_two_characteristics_share_is_visited_for_each(pytester: pytest.Pytester) -> None:
+    """Output voltage and dropout on one pin and connection: the dropout check once never ran,
+    so a dead part passed. A loop with nothing to visit is an error for the same reason."""
+    pytester.makeini(_INI)
+    _write_two_char_part(pytester)
+    _write_fixture(pytester)
+    part = pytester.path / "parts" / "mini.yaml"
+    more = """characteristics:
+  dropout: {function: dc_voltage, direction: output, unit: V, pin: TP_VOUT, bands: [{value: 0.18}]}
+  noise: {function: dc_voltage, direction: output, unit: V, net: VOUT_3V3, bands: [{value: 0.05}]}
+"""
+    part.write_text(part.read_text().replace("characteristics:\n", more))
+    pytester.makepyfile(
+        test_seq=textwrap.dedent(
+            """
+            import pytest
+
+            pytestmark = [
+                pytest.mark.testerkit_characteristics(
+                    ["rail_3v3", "dropout", "idle_current", "noise"]
+                ),
+                pytest.mark.testerkit_limits(
+                    v_rail={"characteristic": "rail_3v3", "tolerance_pct": 2},
+                    dropout={"characteristic": "dropout", "tolerance_pct": 10},
+                    noise={"characteristic": "noise", "tolerance_pct": 10},
+                ),
+            ]
+
+            def test_shared(context, verify):
+                for conn in context.connections.for_characteristic("rail_3v3"):
+                    verify("v_rail", 3.31)
+                for conn in context.connections.for_characteristic("dropout"):
+                    verify("dropout", 2.5)
+
+            def test_own_net(context, verify):
+                for conn in context.connections:
+                    if conn.uut_pin == "TP_VOUT":
+                        verify("noise", 0.05)
+
+            def test_nothing_to_visit(context, verify):
+                for conn in context.connections.for_characteristic("typo"):
+                    verify("v_rail", 3.31)
+            """
+        )
+    )
+    result = pytester.runpytest("-v", "--fixture=fixtures/mini.yaml")
+    result.assert_outcomes(passed=1, failed=2)
+    text = str(result.stdout)
+    result.stdout.fnmatch_lines(["*test_shared FAILED*", "E *dropout*2.5*"])
+    assert "none is in this step for typo" in text
