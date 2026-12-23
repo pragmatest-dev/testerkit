@@ -872,11 +872,7 @@ def load_diagnosis(
     wanted = dict.fromkeys(
         _Measurement.of(m.measurement_name, m.characteristic, m.uut_pin, step_path)
         for step_path, m in recorded
-        if (
-            m.measurement_name == measurement_name
-            if measurement_name
-            else m.measurement_outcome == "failed"
-        )
+        if (m.measurement_name == measurement_name if measurement_name else m.outcome == "failed")
     )
 
     readings: list[ReadingDiagnosis] = []

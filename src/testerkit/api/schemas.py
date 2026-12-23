@@ -1,8 +1,9 @@
 """Wire DTOs for one run's detail.
 
 The nested shape of a run as a caller reads it: the run, each attempt of each step, and the
-readings that attempt took. Field names are the stored column names; which columns are left out
-is a choice, listed in ``tests/test_api/test_run_detail.py``.
+readings that attempt took. Field names are the stored column names, except a reading's ``value``,
+``unit`` and ``outcome``; which columns are left out is a choice, listed in
+``tests/test_api/test_run_detail.py``.
 
 :func:`build_run_view` composes it from a RunRow, the run's StepRows (one per attempt), its
 measurement rows and its instrument rows. Each is read on its own, so a run without measurements
@@ -59,9 +60,9 @@ class MeasurementView(BaseModel):
 
     measurement_name: str
     measurement_timestamp: datetime | None = None
-    measurement_value: float | None = None
-    measurement_unit: str | None = None
-    measurement_outcome: str | None = None
+    value: float | None = None
+    unit: str | None = None
+    outcome: str | None = None
     # Which sweep point of the attempt, and which in-body retry of that point.
     vector_index: int | None = None
     vector_retry: int | None = None
@@ -185,9 +186,9 @@ def _measurements_for_step(
         MeasurementView(
             measurement_name=row.get("measurement_name") or "",
             measurement_timestamp=row.get("measurement_timestamp"),
-            measurement_value=row.get("measurement_value"),
-            measurement_unit=row.get("measurement_unit"),
-            measurement_outcome=row.get("measurement_outcome"),
+            value=row.get("measurement_value"),
+            unit=row.get("measurement_unit"),
+            outcome=row.get("measurement_outcome"),
             vector_index=row.get("vector_index"),
             vector_retry=row.get("vector_retry"),
             limit_low=row.get("limit_low"),

@@ -47,6 +47,8 @@ _STEP_LEFT_OUT = {  # in `/steps`; `run_outcome` is the run's own `outcome`
 _READING_LEFT_OUT = {  # in `/measurements`; the `run_` and `step_` ones are on the parent
     *("index", "ordinal", "vector_outcome", "run_started_at", "run_ended_at"),
     *("step_outcome", "step_started_at", "step_ended_at"),
+    # Returned as `value`, `unit` and `outcome` (ROADMAP, 0.8.0 API cleanup: one set of names).
+    *("measurement_value", "measurement_unit", "measurement_outcome"),
 }
 
 

@@ -100,9 +100,6 @@ def load_run_data(run_id: str, data_dir: str | None = None) -> ReportData:
     for step in run_view.steps:
         for meas in step.measurements:
             flat = meas.model_dump(mode="json")
-            # Report files and templates name these three without the prefix.
-            for name in ("value", "unit", "outcome"):
-                flat[name] = flat.pop(f"measurement_{name}")
             flat["step_name"] = step.step_name
             flat["step_path"] = step.step_path
             flat["step_index"] = step.step_index

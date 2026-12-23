@@ -34,10 +34,8 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
-- **Breaking:** readings in `GET /api/runs/{run_id}` and MCP `testerkit_project` (get run) use the names
-  every other route uses: `measurement_value`, `measurement_unit`, `measurement_outcome` (were `value`,
-  `unit`, `outcome`). `instruments` moved from each step, where it was always empty, to the run.
-  Report files keep their column names.
+- **Breaking:** in `GET /api/runs/{run_id}` and MCP `testerkit_project` (get run), `instruments` moved
+  from each step, where it was always empty, to the run.
 - MCP `testerkit_runs(action="list")` no longer returns `file_path`, as `GET /api/runs` does not.
 - `testerkit show` prints each measurement's limit and the input values it was taken at
   (`dropout_voltage: 0.203 V [failed]  limit <= 0.198  at load_current=0.15`), and rounds

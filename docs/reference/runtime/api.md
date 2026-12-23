@@ -267,7 +267,7 @@ A definition body (station, fixture, part, instrument), from a single fetch or a
 
 ```json
 {"step_name": "intermittent_glitch", "step_retry": 1, "outcome": "passed", "message": null,
- "measurements": [{"measurement_name": "v_rail", "measurement_value": 3.31, "measurement_unit": "V", "measurement_outcome": "passed"}]}
+ "measurements": [{"measurement_name": "v_rail", "value": 3.31, "unit": "V", "outcome": "passed"}]}
 ```
 
 ### Finding runs

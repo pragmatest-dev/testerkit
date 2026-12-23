@@ -184,8 +184,8 @@ def test_a_debugger_reads_each_attempt_with_only_its_own_readings(bench: _Bench)
     assert "simulated VISA timeout" in first["message"]
     assert (second["step_retry"], second["outcome"], second["message"]) == (1, "passed", None)
     (reading,) = second["measurements"]
-    assert (reading["measurement_name"], reading["measurement_value"]) == ("vout", 3.3)
-    assert (reading["measurement_outcome"], reading["measurement_unit"]) == ("passed", "V")
+    assert (reading["measurement_name"], reading["value"]) == ("vout", 3.3)
+    assert (reading["outcome"], reading["unit"]) == ("passed", "V")
     assert (
         bench.mcp(
             "testerkit_project",
@@ -201,7 +201,7 @@ def test_a_debugger_reads_each_attempt_with_only_its_own_readings(bench: _Bench)
 def test_a_sweep_reading_carries_its_inputs_limits_and_the_flat_list_agrees(bench: _Bench) -> None:
     run = bench.get(f"/runs/{bench.debug}")
     (line,) = [s for s in run["steps"] if s["step_name"] == "line"]
-    nested = [(m["inputs"]["vin"], m["measurement_outcome"]) for m in line["measurements"]]
+    nested = [(m["inputs"]["vin"], m["outcome"]) for m in line["measurements"]]
     assert nested and nested[0] == (4.5, "failed")
     reading = line["measurements"][0]
     assert (reading["limit_low"], reading["limit_high"]) == (3.5, 3.6)

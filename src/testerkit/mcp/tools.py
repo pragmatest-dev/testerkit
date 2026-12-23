@@ -1937,7 +1937,7 @@ def runs_tool(
         "outcome": outcome,
     }
     if action != "list" and any(filters.values()):
-        return problem(400, f"Filters work only with action='list', not '{action}'")
+        return problem(422, f"Filters work only with action='list', not '{action}'")
     if outcome and outcome not in list(Outcome):
         return problem(422, f"Unknown outcome '{outcome}'. Valid: {[o.value for o in Outcome]}")
 

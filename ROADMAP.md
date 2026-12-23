@@ -122,6 +122,10 @@ case there.
   list or `null` depending on the route or tool; a launch naming a sequence that does not exist
   returns 200 and later says only "usage error".
 - **Not visible.** Steps that never ran are not in `/steps`; why a run's phase was demoted.
+- **One set of names for a reading (Y208).** `/runs/{run_id}`, its diagnosis and their MCP twins return
+  `value`, `unit`, `outcome`; `/runs/{run_id}/measurements` and `/metrics/input-set-*` return
+  `measurement_value`, `measurement_unit`, `measurement_outcome`. Change every route and MCP tool to
+  the data names in one change, with a test that fails when one differs. Never route by route.
 - **One convention (Y144).** Paging everywhere as `limit` + `cursor` in, `next_cursor` + `total` out
   (Y218 (182)); filters named as the field they filter (`/events` takes `type`); `since` / `until`
   meaning the same day on every route, then on `/runs`; no `file_path` in `/steps` or
