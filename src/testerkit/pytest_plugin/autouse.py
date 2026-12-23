@@ -27,6 +27,7 @@ from testerkit.config_errors import ConfigError, show_config_warning
 from testerkit.execution._state import (
     get_active_part_context,
     get_current_context,
+    get_current_site_index,
     push_active_characteristic,
     reset_active_characteristic,
     set_active_limits,
@@ -163,6 +164,9 @@ def warn_of_shared_loops(session: pytest.Session) -> None:
     fixture, chosen = load_chosen_fixture(config), select_part(config)
     if fixture is None or chosen is None:
         return
+    site = get_current_site_index()
+    if site < len(fixture.sites):
+        fixture = fixture.model_copy(update={"connections": fixture.site_connections(site)})
     spec = SimpleNamespace(part=load_part(chosen[0]))
     steps: dict[str, None] = {}
     named: dict[str, None] = {}

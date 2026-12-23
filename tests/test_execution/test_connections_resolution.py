@@ -808,12 +808,23 @@ def test_a_check_is_not_taken_at_another_characteristics_pin(pytester: pytest.Py
                         taken.append(conn.uut_pin)
                     except ConfigError as exc:
                         assert "is on pin TP_VIN" in str(exc)
+                        assert "'vout_measure', on TP_VOUT, is the active one" in str(exc)
                         refused.append(conn.uut_pin)
                 assert (taken, refused) == (["TP_VIN"], ["TP_VOUT"])
 
             def test_own_pins(context, verify):
                 for conn in context.connections.for_characteristic("idle_current"):
                     assert verify("i_idle", 0.05).uut_pin == "TP_VIN"
+
+            def test_break_in_nested_loops(context, verify):
+                for _ in context.connections.for_characteristic("rail_3v3"):
+                    for _ in context.connections.for_characteristic("idle_current"):
+                        break
+
+            def test_after_it_no_pin_is_active(context, verify, measure):
+                assert measure("volts", 5.0).uut_pin is None
+                for _ in context.connections:
+                    break
 
             def test_explicit_limit_only_labels(context, verify):
                 for conn in context.connections:
@@ -832,9 +843,8 @@ def test_a_check_is_not_taken_at_another_characteristics_pin(pytester: pytest.Py
         ),
     )
     result = pytester.runpytest("-v", "--fixture=fixtures/mini.yaml")
-    result.assert_outcomes(passed=4)
-    warned = "ConfigWarning: test_plain_loop, test_explicit_limit_only_labels: a loop over"
-    assert str(result.stdout).count(warned) == 1
+    result.assert_outcomes(passed=6)
+    assert str(result.stdout).count("ConfigWarning: test_plain_loop, ") == 1
 
 
 def test_a_pin_two_characteristics_share_is_visited_for_each(pytester: pytest.Pytester) -> None:
@@ -886,4 +896,4 @@ def test_a_pin_two_characteristics_share_is_visited_for_each(pytester: pytest.Py
     result.assert_outcomes(passed=1, failed=2)
     text = str(result.stdout)
     result.stdout.fnmatch_lines(["*test_shared FAILED*", "E *dropout*2.5*"])
-    assert "no connection of this step is on a pin of typo" in text
+    assert "none is in this step for typo" in text

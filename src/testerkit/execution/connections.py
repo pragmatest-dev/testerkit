@@ -22,6 +22,8 @@ from typing import TYPE_CHECKING, Any
 
 from testerkit.config_errors import ConfigError
 from testerkit.execution._state import (
+    get_active_characteristic,
+    get_active_connection,
     push_active_characteristic,
     push_active_connection,
     reset_active_characteristic,
@@ -80,10 +82,9 @@ class ConnectionIterator:
         # actual iteration, not iterator construction, is what the
         # consumption guard cares about.
         self._parent: ConnectionIterator | None = _parent
-        # Sub-iterators handed out by ``for_characteristic``; their
-        # pushed tokens are reset by ``cleanup`` even if a loop body
-        # raised or broke out before the sub-iterator was exhausted.
-        self._children: list[ConnectionIterator] = []
+        # What was active before the test: ``cleanup`` puts it back, however
+        # loops were nested and left.
+        self._before = (get_active_connection(), get_active_characteristic())
         self._idx = 0
         self._conn_token: Token[FixtureConnection | None] | None = None
         self._char_token: Token[str | None] | None = None
@@ -107,11 +108,15 @@ class ConnectionIterator:
                 self._parent.started = True
             raise ConfigError(
                 field="connections",
-                problem="this loop has no connection to visit, so its checks would be skipped: no "
-                "connection of this step is on a pin of "
-                + (", ".join(self._characteristics) or "a characteristic"),
-                fix="check the name, that the characteristic states a `pin:` or `pins:`, and that "
-                "the fixture connects that pin with a matching `function:`",
+                problem="this loop has no connection to visit, so its checks would be skipped: "
+                + (
+                    f"none is in this step for {', '.join(self._characteristics)}"
+                    if self._characteristics
+                    else "the step's `connections:` selects none"
+                ),
+                fix="check the name; list it in the step's `characteristics:`, or give it a limit; "
+                "state its `pin:` or `pins:` in the part; and connect that pin in the fixture, "
+                "with a matching `function:`",
             )
         return self
 
@@ -163,15 +168,13 @@ class ConnectionIterator:
         subset = [
             conn for conn in self._connections if char_id in self._conn_to_chars.get(conn.name, ())
         ]
-        child = ConnectionIterator(
+        return ConnectionIterator(
             subset,
             {c.name: [char_id] for c in subset},
             _parent=self,
             no_fixture_for=self._no_fixture_for,
             characteristics=[char_id],
         )
-        self._children.append(child)
-        return child
 
     def _reset_tokens(self) -> None:
         if self._char_token is not None:
@@ -182,15 +185,14 @@ class ConnectionIterator:
             self._conn_token = None
 
     def cleanup(self) -> None:
-        """Pop any lingering active-connection / active-char tokens on teardown.
+        """On teardown, end what a loop left by ``break`` or an exception still holds active.
 
-        Sub-iterators reset first: they pushed after this iterator, so
-        unwinding inner-to-outer restores each prior value in order.
+        Not by its tokens: nested loops left in another order than they were entered would
+        restore a value from inside the test, and the next test would run at that pin.
         """
-        for child in reversed(self._children):
-            child.cleanup()
-        self._children.clear()
-        self._reset_tokens()
+        connection, characteristic = self._before
+        push_active_connection(connection)
+        push_active_characteristic(characteristic)
 
 
 def _per_char_pins(characteristics: Sequence[str], spec_ctx: Any) -> dict[str, list[str]]:

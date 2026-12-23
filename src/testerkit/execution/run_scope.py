@@ -266,7 +266,8 @@ def _refuse_another_pin(name: str, characteristic: str | None) -> None:
 
     One loop over the pins of several characteristics runs a check on each of them, so without
     this a ground current is also stored as a reading of the output pin. A characteristic the
-    test names itself (``verify(..., characteristic=)``, ``for_characteristic``) is taken as given.
+    test names itself (``verify(..., characteristic=)``, ``for_characteristic``) is taken as given
+    when it is the limit's own.
     """
     if characteristic == get_active_characteristic():
         return
@@ -289,9 +290,10 @@ def _refuse_another_pin(name: str, characteristic: str | None) -> None:
     raise ConfigError(
         field=name,
         problem=f"characteristic {characteristic!r} is on {where}, "
-        f"but the loop over `context.connections` is at {connection.name!r}, on {place}",
+        f"but connection {connection.name!r}, on {place}, is the active one",
         fix=f"loop over `context.connections.for_characteristic({characteristic!r})`, or keep "
-        "the limits of other characteristics off this step",
+        "the limits of other characteristics off this step. A loop left by `break` keeps its "
+        "connection active: take the check inside its own loop",
     )
 
 
