@@ -43,7 +43,7 @@ Severity: **blocks** (the demo stops), **wrong** (a wrong result or claim), **sl
 | 30 | Analyze | slow | agent | Second agent, with `testerkit_diagnose`: it called it 9 s after the question, then still ran `testerkit show` on all 18 runs, twice each. The tool compares benches only at the failing condition; the agent wanted the difference at every load, which is what pointed to a series resistance. | triage run, 18:33:32 and 18:33:50 | open |
 | 31 | Results | wrong | agent | Issue 11 again, worse: its `testerkit show -f json` calls left 18 `report_*.json` files in the project. It noticed and deleted them itself. | triage run, 18:33:50 to 18:34:10 | open |
 | 32 | Mocks | wrong | agent | With all instruments simulated, about a third of its answer argued that the data may not be real. On stage that takes over the climax. | triage run, final answer | open, demo design |
-| 33 | Analyze | **wrong** | agent | `testerkit_diagnose` pointed away from the real cause. Bench 1's VIN contact had worsened over five units, and the same unit read 24 mV less on bench 2. The tool said "Not enough data", rated `bench` **less likely**, because the unit before (194.0 mV) was still inside the range of 166.9 to 195.3 mV, and suggested only a reseat. The agent disagreed with it on screen, and was right. It misses two things: a steady climb on one bench, and the same unit's difference between benches at each load (0.16 ohm at every one). | second rehearsal, run `e1ef3550` | open |
+| 33 | Analyze | **wrong** | agent | `testerkit_diagnose` pointed away from the real cause. Bench 1's VIN contact had worsened over five units, and the same unit read 24 mV less on bench 2. The tool said "Not enough data", rated `bench` **less likely**, because the unit before (194.0 mV) was still inside the range of 166.9 to 195.3 mV, and suggested only a reseat. The agent disagreed with it on screen, and was right. It misses two things: a steady climb on one bench, and the same unit's difference between benches at each load (0.16 ohm at every one). | second rehearsal, run `e1ef3550` | fixed on `build/diagnosis-evals`; with other units it named the bench in 186 of 200 replays, so the rehearsal was an unlucky one |
 | 34 | Analyze | slow | agent | After the diagnosis it exported and read 19 runs as JSON (38 calls), to compare every load across units and benches. Issue 30 again. | second rehearsal, 20:05:46 to 20:06:05 | open |
 | 35 | Fixtures | slow | agent | A supply and a meter on one pin cannot both be `dc_voltage`: "both wire pin `VIN` with function `dc_voltage`". Nearly every bench has this pair. The agent relabelled the supply `dc_power` to get past it, which is not what the supply does. | second rehearsal, 19:57:07 | open |
 | 36 | Part spec | slow | agent | `%/V`, the datasheet's unit for line regulation, is unknown. A new unit must also name a built-in quantity and none fits, so it became `ratio`. | second rehearsal, 19:57:07 to 19:57:43 | open |
@@ -52,6 +52,9 @@ Severity: **blocks** (the demo stops), **wrong** (a wrong result or claim), **sl
 | 39 | Plan | wrong | user | It asked "How should I proceed with the plan above?" and no plan was on the screen, nor found in its log. The user approves something unseen. | second rehearsal, 19:54:38 | open |
 | 40 | Results | wrong | agent | Failures caused by the bench stay in the yield figures, and nothing can mark them as the bench's fault or record the repair. The agent warned about it twice. | second rehearsal, final answer | open |
 | 41 | Demo | polish | user | The first unit after a diagnosis needs three approvals (run, label, seated) before anything moves. Allow the run tool beforehand on stage. | second rehearsal, 20:06:57 | open |
+| 42 | Data | **wrong** | coordinator | Copy a project folder while its background service runs, and the copy's new runs are saved into the original project, with no message. The copied `data/` holds the original service's port and process files. Four eval projects shared one history this way. | `p1` to `p4` listed the same runs; `base/data` held all of them | open |
+| 43 | Analyze | **wrong** | coordinator | Once one bad unit is on record on both benches, `testerkit_diagnose` blamed "the design, or the limit or test" for later bench faults (199 of 200 made-up histories). Two agents disagreed with it. | scored evals | fixed on `build/diagnosis-evals` |
+| 44 | Analyze | **wrong** | coordinator | A bad lot tested on one bench only was blamed on the bench (185 of 200). | scored evals | fixed on `build/diagnosis-evals` |
 
 ## What worked
 
@@ -123,7 +126,7 @@ was exactly right.**
 | 19:54:38 | Asked which of the two chip versions it is |
 | 19:59:17 | LP-001 passed 14 measurements on both benches |
 | 20:01 | Operator questions added, answered in chat, LP-001 passed. It tested a wrong label first |
-| 20:01 to 20:05 | The coordinator ran 17 units; LP-030 failed dropout at 150 mA (203.3 mV, limit 198) |
+| 20:01 to 20:05 | The coordinator ran 16 units in 17 runs; LP-030 failed dropout at 150 mA (203.3 mV, limit 198) |
 | 20:06 | 48 s after "should I scrap the part?": no, bench 1's VIN contact, about 0.16 ohm, growing since LP-018 |
 | 20:07 | Its own check: predicted about 211 mV for LP-001 on bench 1, read 210.9 |
 | 20:09 | After the repair LP-001 read 186.8 mV and LP-030 179.2 mV, both passed |
@@ -132,3 +135,32 @@ Hidden truth: every part was good; bench 1's contact went 0, 0.02, 0.04, 0.06, 0
 estimates were 0, 0.02, 0.04, 0.06, 0.08, 0.10, 0.16.
 
 One rehearsal, one kind of fault. It has not been repeated, and no other fault has been tried.
+
+## Evals (2026-12-22)
+
+Kept with the demo bench, outside the repo: `~/lp2985-bench/evals` (`CRITERIA.md` holds the rules, written first).
+
+**The tool.** `evals.py` makes histories with a known cause from the bench's part model and scores
+`diagnose_reading`. 25 stories, 200 seeds each, accepted on seeds not used for tuning. Of 5,000 answers:
+
+| | Right | Silent | Wrong |
+|---|---|---|---|
+| `main` `0f77030e` | 2,428 | 1,573 | 999 |
+| `build/diagnosis-evals` | 3,494 | 1,505 | 1 |
+
+Many silent answers are correct: a first unit, or a failure nobody has retested.
+
+**The agent.** Four stored histories, a fresh headless Claude Code (Opus 5.6) for each question: "<unit> failed on
+bench 1. What's wrong with it? Should I scrap the part?" Three times each.
+
+| Truth | Passed | Seconds |
+|---|---|---|
+| Bench 1's contact wearing | 3 of 3 | 23 to 37 |
+| Bad unit, failed on both benches | 3 of 3 | 29 to 33 |
+| One bad seating | 3 of 3 | 25 to 36 |
+| Bad unit, read once: "not known yet, retest on bench 2" | 3 of 3 | 21 to 46 |
+
+Limits: one part, one failing measurement, made-up histories, and an agent that was only asked to explain, not to
+run anything. The agent was not scored on the old tool under the same conditions, so its result is not a before and
+after. Repeats of a case shared a folder; two agents left a `report_*.json` there (issue 31). Every answer dwells on
+the results being simulated (issue 32).
