@@ -4,15 +4,17 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
+from pathlib import Path
 
 from testerkit.config_errors import ConfigError
 from testerkit.copies import FixtureCopy, StationChoice, choose_fixture_copy, choose_station
-from testerkit.instruments.lifecycle import IdentityMismatch
+from testerkit.instruments.lifecycle import IdentityMismatch, project_drivers
 from testerkit.instruments.loader import (
     check_identical_models_are_pinned,
     resolve_station_instruments,
 )
 from testerkit.instruments.pool import InstrumentPool
+from testerkit.models.names_and_units import find_project_root
 from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import FixtureDefinition
 from testerkit.store import (
@@ -61,37 +63,39 @@ def check_roles(
         station_definition=station.id,
     )
     results: list[RoleCheck] = []
-    try:
-        for role, record in records.items():
-            config = station.instruments[role]
-            record.mocked = mock_all or config.mock
-            try:
-                pool.connect(role, record, config)
-            except IdentityMismatch as exc:
-                results.append(RoleCheck(role, False, f"identity mismatch: {exc}"))
-                continue
-            except (ConfigError, ValueError, OSError, ImportError, RuntimeError) as exc:
-                results.append(RoleCheck(role, False, f"not reachable: {exc}"))
-                continue
-            if record.mocked:
-                results.append(RoleCheck(role, True, "mocked: no hardware checked"))
-                continue
-            due = record.cal_due_iso()
-            if due:
-                days = (date.fromisoformat(due) - datetime.now(UTC).date()).days
-                cal = f"due {due} ({days} days)"
-            else:
-                cal = "no date"
-            results.append(
-                RoleCheck(
-                    role,
-                    True,
-                    f"reachable; identity {record.identity_source()}; "
-                    f"calibration {record.cal_source()}, {cal}",
+    root = find_project_root(Path.cwd()) or Path.cwd()
+    with project_drivers(root):
+        try:
+            for role, record in records.items():
+                config = station.instruments[role]
+                record.mocked = mock_all or config.mock
+                try:
+                    pool.connect(role, record, config)
+                except IdentityMismatch as exc:
+                    results.append(RoleCheck(role, False, f"identity mismatch: {exc}"))
+                    continue
+                except (ConfigError, ValueError, OSError, ImportError, RuntimeError) as exc:
+                    results.append(RoleCheck(role, False, f"not reachable: {exc}"))
+                    continue
+                if record.mocked:
+                    results.append(RoleCheck(role, True, "mocked: no hardware checked"))
+                    continue
+                due = record.cal_due_iso()
+                if due:
+                    days = (date.fromisoformat(due) - datetime.now(UTC).date()).days
+                    cal = f"due {due} ({days} days)"
+                else:
+                    cal = "no date"
+                results.append(
+                    RoleCheck(
+                        role,
+                        True,
+                        f"reachable; identity {record.identity_source()}; "
+                        f"calibration {record.cal_source()}, {cal}",
+                    )
                 )
-            )
-    finally:
-        pool.disconnect_all()
+        finally:
+            pool.disconnect_all()
     return results
 
 
