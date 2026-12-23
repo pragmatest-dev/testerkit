@@ -215,6 +215,8 @@ def test_all_rails(self, context, dmm, verify):
             verify(f"{char_id}.voltage", dmm.measure_dc_voltage())
 ```
 
+A check whose limit names a `characteristic:` is only taken at that characteristic's own pins. When the loop is at a pin of another one, `verify` and `measure` raise a `ConfigError` and store nothing for that check, so the step ends as errored.
+
 If the test declares connections but never iterates them, the run fails — silent skips are worse than errors. The `connections` fixture is also available as a direct argument when you'd rather not reach through `context`.
 
 See [Spec-driven testing](spec-driven-testing.md) for the characteristic / connection / spec workflow.

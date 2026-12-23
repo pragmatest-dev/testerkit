@@ -17,10 +17,13 @@ not user-facing." Test authors interact through the public surface
 from __future__ import annotations
 
 from collections.abc import Iterator
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from pydantic import ValidationError
 
+from testerkit.config_errors import ConfigError, show_config_warning
 from testerkit.execution._state import (
     get_active_part_context,
     get_current_context,
@@ -44,8 +47,10 @@ from testerkit.models.test_config import MeasurementLimitConfig, MockEntry
 from testerkit.pytest_plugin.helpers import (
     STEP_PARAMS,
     item_vector_params,
+    load_chosen_fixture,
     resolve_answers,
     safe_get_session_fixture,
+    select_part,
     state_node,
 )
 from testerkit.pytest_plugin.markers import (
@@ -55,6 +60,7 @@ from testerkit.pytest_plugin.markers import (
     mock_entries,
 )
 from testerkit.pytest_plugin.reservation import RESERVATION_FAILURE, requests_unguarded
+from testerkit.store import load_part
 
 # Stash key for chaining ``Context._prev`` across parametrize cases of
 # the same ``(parent_node, method)``. Lives at module level so the
@@ -117,6 +123,71 @@ def _scope_characteristics(
             )
         return list(marker_ids)
     return limit_chars
+
+
+def _limits_of(item: pytest.Item) -> tuple[dict[str, MeasurementLimitConfig], set[str]]:
+    """The limits a test runs with, every layer merged, and the names a layer removed."""
+    # Walk listchain root-to-leaf so later (more-specific) markers win
+    # via ``update``. Within a node, ``own_markers`` preserves insertion
+    # order — class-level markers are added before per-test ones,
+    # so per-test correctly overrides.
+    merged: dict[str, MeasurementLimitConfig] = {}
+    removed: set[str] = set()
+    for node in item.listchain():
+        for marker in node.own_markers:
+            if marker.name != "testerkit_limits":
+                continue
+            for name, spec in marker.kwargs.items():
+                if spec is None:
+                    # A layer removed this limit (``name: null``): recorded, not judged.
+                    merged.pop(name, None)
+                    removed.add(name)
+                elif isinstance(spec, MeasurementLimitConfig):
+                    merged[name] = spec
+                    removed.discard(name)
+                else:
+                    # Inline decorator passed a raw dict — Pydantic validates.
+                    merged[name] = MeasurementLimitConfig.model_validate(spec)
+                    removed.discard(name)
+    return merged, removed
+
+
+def warn_of_shared_loops(session: pytest.Session) -> None:
+    """Before anything is powered: name the steps whose loop would visit pins of several
+    characteristics only because their limits do, as limits at the top of a sequence make every
+    step's. A check in such a loop stops the step (:func:`run_scope._refuse_another_pin`). A
+    test may handle it, so this is a warning, and stating ``characteristics:`` or
+    ``connections:`` on the step answers it.
+    """
+    config = session.config
+    fixture, chosen = load_chosen_fixture(config), select_part(config)
+    if fixture is None or chosen is None:
+        return
+    spec = SimpleNamespace(part=load_part(chosen[0]))
+    steps: dict[str, None] = {}
+    named: dict[str, None] = {}
+    for item in session.items:
+        if any(
+            next(iter(field_markers(item, f"testerkit_{key}")), None) is not None
+            for key in ("characteristics", "connections")
+        ):
+            continue
+        try:
+            characteristics = _scope_characteristics(item, _limits_of(item)[0])
+            connections, owners = resolve_test_connections(characteristics, None, spec, fixture)
+        except (ConfigError, ConnectionResolutionError, ValidationError):
+            continue  # the step itself reports it
+        if len({c.uut_pin or c.net for c in connections}) > 1 and len(set(owners.values())) > 1:
+            steps[item.nodeid.split("[")[0].rsplit("::", 1)[-1]] = None
+            named.update(dict.fromkeys(owners.values()))
+    if steps:
+        show_config_warning(
+            f"{', '.join(steps)}: a loop over `context.connections` visits the pins of "
+            f"{', '.join(named)}, because the step has limits on all of them. A check in that "
+            "loop stops the step at a pin that is not its own. Fix: put each limit on the step "
+            "that uses it. If the test loops over `context.connections.for_characteristic(...)`, "
+            "list them in the step's `characteristics:` and this warning goes away.",
+        )
 
 
 @pytest.fixture(autouse=True)
@@ -249,28 +320,7 @@ def _testerkit_push_limits(
     must use ``ctx.connections.for_characteristic(...)`` or
     ``verify(..., characteristic=...)`` to bind a char per measurement.
     """
-    # Walk listchain root-to-leaf so later (more-specific) markers win
-    # via ``update``. Within a node, ``own_markers`` preserves insertion
-    # order — class-level markers are added before per-test ones,
-    # so per-test correctly overrides.
-    merged: dict[str, MeasurementLimitConfig] = {}
-    removed: set[str] = set()
-    for node in request.node.listchain():
-        for marker in node.own_markers:
-            if marker.name != "testerkit_limits":
-                continue
-            for name, spec in marker.kwargs.items():
-                if spec is None:
-                    # A layer removed this limit (``name: null``): recorded, not judged.
-                    merged.pop(name, None)
-                    removed.add(name)
-                elif isinstance(spec, MeasurementLimitConfig):
-                    merged[name] = spec
-                    removed.discard(name)
-                else:
-                    # Inline decorator passed a raw dict — Pydantic validates.
-                    merged[name] = MeasurementLimitConfig.model_validate(spec)
-                    removed.discard(name)
+    merged, removed = _limits_of(request.node)
     set_active_limits(merged)
     set_removed_limits(frozenset(removed))
     chars = _scope_characteristics(request.node, merged)

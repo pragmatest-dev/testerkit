@@ -777,3 +777,61 @@ def test_raising_inner_characteristic_loop_does_not_leak_into_next_test(
     )
     result = pytester.runpytest("-v", "--fixture=fixtures/mini.yaml")
     result.assert_outcomes(passed=1, failed=1)
+
+
+def test_a_check_is_not_taken_at_another_characteristics_pin(pytester: pytest.Pytester) -> None:
+    """Limits on two characteristics: the plain loop stops, ``for_characteristic`` does not.
+
+    One run holds every case, and the run warns before the first step.
+    """
+    pytester.makeini(_INI)
+    _write_two_char_part(pytester)
+    _write_fixture(pytester)
+    pytester.makepyfile(
+        test_seq=textwrap.dedent(
+            """
+            import pytest
+            from testerkit.config_errors import ConfigError
+
+            pytestmark = pytest.mark.testerkit_limits(
+                v_rail={"characteristic": "rail_3v3", "tolerance_pct": 2},
+                i_idle={"characteristic": "idle_current", "tolerance_pct": 20},
+            )
+
+            @pytest.mark.parametrize("verb", ["verify", "measure"])
+            def test_plain_loop(context, request, verb):
+                check = request.getfixturevalue(verb)
+                taken, refused = [], []
+                for conn in context.connections:
+                    try:
+                        check("i_idle", 0.05)
+                        taken.append(conn.uut_pin)
+                    except ConfigError as exc:
+                        assert "is on pin TP_VIN" in str(exc)
+                        refused.append(conn.uut_pin)
+                assert (taken, refused) == (["TP_VIN"], ["TP_VOUT"])
+
+            def test_own_pins(context, verify):
+                for conn in context.connections.for_characteristic("idle_current"):
+                    assert verify("i_idle", 0.05).uut_pin == "TP_VIN"
+
+            def test_explicit_limit_only_labels(context, verify):
+                for conn in context.connections:
+                    verify("seen", 1.0, limit={"low": 0, "characteristic": "idle_current"})
+            """
+        )
+    )
+    write_default_profile(
+        pytester,
+        textwrap.dedent(
+            """
+            steps:
+              test_own_pins:
+                characteristics: [rail_3v3, idle_current]
+            """
+        ),
+    )
+    result = pytester.runpytest("-v", "--fixture=fixtures/mini.yaml")
+    result.assert_outcomes(passed=4)
+    warned = "ConfigWarning: test_plain_loop, test_explicit_limit_only_labels: a loop over"
+    assert str(result.stdout).count(warned) == 1

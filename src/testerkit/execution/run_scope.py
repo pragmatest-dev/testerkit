@@ -16,6 +16,7 @@ from zoneinfo import ZoneInfo
 
 from tzlocal import get_localzone_name
 
+from testerkit.config_errors import ConfigError
 from testerkit.data._json_safe import coerce_dict
 from testerkit.data.backends._row_helpers import build_input_columns, build_output_columns
 from testerkit.data.data_dir import get_or_create_machine_id
@@ -258,6 +259,35 @@ def _resolve_measurement_limit(
         return resolve_limit(cfg, test_char=get_active_characteristic(), name=name)
 
     return resolve_characteristic_limit(get_active_part_context(), name, get_active_vector_params())
+
+
+def _refuse_another_pin(name: str, characteristic: str | None) -> None:
+    """Stop a reading whose characteristic is not on the connection the test's loop is at.
+
+    One loop over the pins of several characteristics runs a check on each of them, so without
+    this a ground current is also stored as a reading of the output pin. A characteristic the
+    test names itself (``verify(..., characteristic=)``, ``for_characteristic``) is taken as given.
+    """
+    if characteristic == get_active_characteristic():
+        return
+    connection, spec = get_active_connection(), get_active_part_context()
+    if connection is None or spec is None or characteristic is None:
+        return
+    owner, pins = spec.part.characteristics.get(characteristic), spec.part.pins
+    place = connection.uut_pin or connection.net
+    if owner is None or place is None or place in owner.resolved_pins:
+        return
+    # Pins on one net are one place, and a connection may name only its net.
+    here = {connection.net, pins[place].net if place in pins else None} - {None}
+    if any(pin in pins and pins[pin].net in here for pin in owner.resolved_pins):
+        return
+    raise ConfigError(
+        field=name,
+        problem=f"characteristic {characteristic!r} is on pin {', '.join(owner.resolved_pins)}, "
+        f"but the loop over `context.connections` is at {connection.name!r}, on {place}",
+        fix=f"loop over `context.connections.for_characteristic({characteristic!r})`, or keep "
+        "the limits of other characteristics off this step",
+    )
 
 
 def instrument_cal_fields(rec: InstrumentRecord) -> dict[str, Any]:
@@ -1320,6 +1350,8 @@ class RunScope:
             nom = numeric_nominal(resolved_limit)
             meas_unit = resolved_limit.unit
             meas_char_id = resolved_limit.characteristic
+            if limit is None:  # an explicit limit's characteristic only labels the row
+                _refuse_another_pin(name, meas_char_id)
             meas_spec_ref = resolved_limit.spec_ref
             cmp_str = _stringify_comparator(resolved_limit.comparator)
 
