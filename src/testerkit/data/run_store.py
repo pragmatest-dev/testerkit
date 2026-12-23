@@ -342,6 +342,13 @@ class RunStore:
 _ANNOUNCE_TIMEOUT_S = 2.0
 
 
+def _run_file_path(path: Path) -> str:
+    """The one form a run file's path is sent in: what the runs daemon's scan of the data folder
+    lists, so the same file is never indexed under two names. The data folder is made absolute
+    and free of links; the date folder and file name stay as they are."""
+    return str(path.parent.parent.resolve() / path.parent.name / path.name)
+
+
 def _put_run_file(
     client: flight.FlightClient,
     parquet_path: Path,
@@ -351,7 +358,9 @@ def _put_run_file(
 ) -> None:
     """Send one run file's path to the runs daemon and wait until it has indexed it."""
     descriptor = flight.FlightDescriptor.for_command(b"runs\0runs")
-    table = pa.table({"file_path": [str(parquet_path)], "single_attempt": [single_attempt]})
+    table = pa.table(
+        {"file_path": [_run_file_path(parquet_path)], "single_attempt": [single_attempt]}
+    )
     batches = table.to_batches()
     writer, reader = client.do_put(descriptor, table.schema, options=options)
     for batch in batches:

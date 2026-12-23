@@ -54,9 +54,13 @@ def test_start_run_rejects_station_id_naming_station_definition(tmp_path):
         client.start_run(uut_serial="SN-OLD", station_id="bench")  # pyright: ignore[reportCallIssue]
 
 
-def test_finished_run_is_listed_while_the_runs_service_is_up():
+def test_finished_run_is_listed_while_the_runs_service_is_up(monkeypatch):
+    from testerkit.data import run_store
     from testerkit.data.run_store import RunStore
 
+    # What is checked is that the service is told, not how soon it answers: a full test run
+    # keeps the shared service busy for longer than finish() waits.
+    monkeypatch.setattr(run_store, "_ANNOUNCE_TIMEOUT_S", 60.0)
     with RunStore() as store:
         run = TesterKitClient().start_run(uut_serial="SN-LIVE", station_definition="bench_1")
         with run.step("s") as step:

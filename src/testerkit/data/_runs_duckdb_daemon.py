@@ -1906,31 +1906,15 @@ def _ingest_parquet_files(
     # materialise path; this covers files written while no daemon ran. A file in an
     # older folder is picked up only by the explicit rebuild. The ledger is probed
     # per path — never loaded whole.
+    # The cascade-delete candidates (used at the bottom) are FROZEN here, before the disk is
+    # listed: only rows already in _ingested now (and under a scanned folder) can be deleted, so
+    # a run a concurrent notify ingests during the sweep is never wrongly pruned and stays
+    # live-served (issue 141). Refused rows are candidates too, so deleting a refused file
+    # clears its entry from the notice.
     with lock:
         watermark = None if every_folder else _index_epoch.get_scan_watermark(conn)
-    folders, full = _index_epoch.runs_folders_to_scan(runs_dir, watermark)
-    disk_entries: list[tuple[str, float, int, os.stat_result]] = []
-    for folder in folders:
-        for pq_file in folder.glob("*.parquet"):
-            if pq_file.name.endswith(".tmp.parquet"):
-                continue
-            try:
-                stat = pq_file.stat()
-                disk_entries.append((str(pq_file), stat.st_mtime, stat.st_size, stat))
-            except OSError:
-                continue
-
-    # Ledger rows for exactly the files under the scanned folders, read under the
-    # lock. FREEZES the cascade-delete candidate set (used at the bottom): only
-    # rows already in _ingested at sweep start (and under a scanned folder) are
-    # deletion candidates, so a run a concurrent notify ingests mid-sweep is never
-    # wrongly pruned and stays live-served. Refused rows are candidates too, so
-    # deleting a refused file clears its entry from the notice.
-    with lock:
-        known = _index_epoch.ledger_rows(
-            conn, "_ingested", [e[0] for e in disk_entries], "mtime, size, status"
-        )
-        frozen: dict[str, str] = {p: str(r[2]) for p, r in known.items()}
+        folders, full = _index_epoch.runs_folders_to_scan(runs_dir, watermark)
+        frozen: dict[str, str] = {}
         if full:
             frozen.update(
                 (str(r[0]), str(r[1]))
@@ -1945,6 +1929,22 @@ def _ingest_parquet_files(
                         [_index_epoch.folder_prefix(folder)],
                     ).fetchall()
                 )
+    disk_entries: list[tuple[str, float, int, os.stat_result]] = []
+    for folder in folders:
+        for pq_file in folder.glob("*.parquet"):
+            if pq_file.name.endswith(".tmp.parquet"):
+                continue
+            try:
+                stat = pq_file.stat()
+                disk_entries.append((str(pq_file), stat.st_mtime, stat.st_size, stat))
+            except OSError:
+                continue
+
+    # Ledger rows for exactly the files under the scanned folders, read under the lock.
+    with lock:
+        known = _index_epoch.ledger_rows(
+            conn, "_ingested", [e[0] for e in disk_entries], "mtime, size, status"
+        )
     needs_ingest = sorted(
         (e for e in disk_entries if known.get(e[0], (None, None))[:2] != (e[1], e[2])),
         key=lambda e: e[1],  # sort by mtime
@@ -1975,7 +1975,7 @@ def _ingest_parquet_files(
 
     # Cascade-delete rows whose source parquet is gone from disk. The
     # candidate set is FROZEN to the sweep-start _ingested snapshot (read
-    # above, before this sweep's own ingest ran), so a run a concurrent
+    # above, before this sweep listed the disk), so a run a concurrent
     # notify ingested mid-sweep is never a candidate — it can't be wrongly
     # pruned, and live/warm serving is never disrupted. Same cost as a plain
     # set-difference; no per-candidate stat.

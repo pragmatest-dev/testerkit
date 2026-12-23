@@ -143,6 +143,11 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Fixed
 
+- A run saved while the runs service was starting could be dropped from the run list until the
+  service restarted (issue 141).
+- A run file announced to the runs service by a relative path, or through a linked data folder,
+  is indexed once; its measurements were counted twice after a restart of the service.
+
 - An event file cut off mid-write (a killed process) keeps its complete events; most cuts made
   the whole file unreadable.
 - A run that had just ended (stopped, failed or passed) could be reported as ABORTED (live view,

@@ -35,6 +35,8 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
+from typing import cast
 from uuid import uuid4
 
 import pyarrow as pa
@@ -42,8 +44,9 @@ import pyarrow.flight as flight
 import pyarrow.parquet as pq
 import pytest
 
-from testerkit.data import runs_duckdb_manager
+from testerkit.data import _index_epoch, runs_duckdb_manager
 from testerkit.data._runs_duckdb_daemon import _ingest_one_file, _ingest_parquet_files, _open_index
+from testerkit.data.run_store import _put_run_file
 from testerkit.data.runs_duckdb_manager import RunsDuckDBManager
 from testerkit.data.schemas import RUN_ROW_SCHEMA
 
@@ -312,5 +315,61 @@ def test_concurrent_notify_during_sweep_is_queryable_after_sweep(tmp_path: Path)
             "SELECT run_id FROM runs_materialized WHERE run_id = ?", [run_id_b]
         ).fetchone()
         assert row is not None, f"run {run_id_b} not queryable after sweep completed"
+    finally:
+        conn.close()
+
+
+def test_run_announced_between_listing_and_ledger_read_stays(tmp_path: Path, monkeypatch) -> None:
+    """Issue 141: a run announced after the sweep listed the disk, before it read what it has
+    indexed, is not taken for a deleted file."""
+    runs_dir = tmp_path / "runs"
+    runs_dir.mkdir()
+    conn, _ = _open_index(tmp_path / "_index.duckdb")
+    landed: list[Path] = []
+    real = _index_epoch.ledger_rows
+
+    def announce_then_read(cur, *args, **kwargs):
+        if not landed:  # the sweep's first ledger read after it listed the files
+            path = _write_run_parquet(runs_dir, run_id=f"race-{uuid4()}", started=datetime.now(UTC))
+            _ingest_one_file(conn, path, path.stat())
+            landed.append(path)
+        return real(cur, *args, **kwargs)
+
+    monkeypatch.setattr(_index_epoch, "ledger_rows", announce_then_read)
+    try:
+        _ingest_parquet_files(conn, runs_dir, threading.Lock())
+        assert str(landed[0]) in _ingested_paths(conn)
+    finally:
+        conn.close()
+
+
+def test_a_run_file_announced_by_a_relative_path_is_indexed_once(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """The announced path takes the form the start-up scan lists, so a restart does not index
+    the same file again under a second name."""
+    monkeypatch.chdir(tmp_path)
+    written = _write_run_parquet(
+        Path("data") / "runs", run_id=f"relative-{uuid4()}", started=datetime.now(UTC)
+    )
+    assert not written.is_absolute()
+    conn, _ = _open_index(tmp_path / "_index.duckdb")
+
+    class _Daemon:
+        """Takes the announcement and indexes the path it was sent."""
+
+        def do_put(self, _descriptor, _schema, options=None):
+            def write_batch(batch):
+                for sent in batch.column("file_path").to_pylist():
+                    _ingest_one_file(conn, Path(sent), Path(sent).stat())
+
+            writer = SimpleNamespace(write_batch=write_batch, close=lambda: None)
+            return writer, SimpleNamespace(read=lambda: None)
+
+    try:
+        _put_run_file(cast(flight.FlightClient, _Daemon()), written, flight.FlightCallOptions())
+        _ingest_parquet_files(conn, (tmp_path / "data" / "runs").resolve(), threading.Lock())
+        assert _ingested_paths(conn) == {str(written.resolve())}
+        assert _materialized_count(conn) == 1
     finally:
         conn.close()
