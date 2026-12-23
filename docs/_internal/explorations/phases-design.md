@@ -81,7 +81,7 @@ For the builder:
 - Every requirement check reads the phase the run is saved in today (limits, spec links, calibration, bands, serials, required inputs, and the fixture question). A rehearsal needs the phase whose rules apply kept apart from the phase it is saved in. One missed check makes a rehearsal silently too lenient, so each gets a test. Every site of a multi-site run must be told.
 - The launch page offers both choices, rehearse and `development`; it has no phase field today.
 - Judge `all_steps_selected` from the sequence plan, not pytest's deselected count, before anyone is asked for a serial. It covers sweep values and any cause that is not a `skip:`.
-- Merge `build/sequence-selection` first. Its message recommending `--no-sequence` must recommend `--test-phase development` instead when the run is for another phase.
+- `build/sequence-selection` is in local `main` (checked 2026-12-22, `85c46816`), so a test path narrows the default sequence. Its message recommending `--no-sequence` must recommend `--test-phase development` instead when the run is for another phase.
 - Calibration cannot be checked before connecting (contradicts rule 9). `files_committed` and `all_steps_selected` start on (exception to rule 5's last sentence).
 
 ## Accepted limits, to document
