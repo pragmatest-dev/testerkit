@@ -32,6 +32,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- Every `required_inputs` answer is saved with its run, as an input of the run itself, and failure diagnosis compares it between units. A `number` is saved as a number with the prompt's `unit`, and a flag or variable that is not a number stops the run before step 1. Before, only `operator_id` and `uut_lot_number` were saved; any other answer, such as a room temperature, was lost when the run ended.
 - `testerkit runs`, the operator UI, HTML reports and the failure history show the first 12 characters of a run id (`3f9a1c2b-4d5e`) instead of 8, so two runs rarely look the same. Paste it back wherever a run id is taken. File names keep 8.
 - **Breaking:** FastAPI 0.130 or newer is required. The API routes no longer use `ORJSONResponse`,
   which newer FastAPI deprecates; a NaN value is still served as `null`.
