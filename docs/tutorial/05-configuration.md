@@ -146,7 +146,7 @@ Available expanders: `linear` (with `step` or `count`), `logarithmic` and `repea
 
 ## Part with Change Detection
 
-Put slow-changing parameters first. Use `context.changed(key)` — True on the first iteration and whenever this iteration's value differs from the previous one — to skip work when an outer loop hasn't moved:
+Put slow-changing parameters first, and skip slow setup when it is not needed. Ask the instrument whenever it can answer:
 
 ```yaml
 # sequences/power.yaml
@@ -160,13 +160,15 @@ import time
 
 
 def test_temp_sweep(context, chamber, dmm, measure, temperature, load):
-    if context.changed("temperature"):
-        # Only reconfigure when temperature changes
-        chamber.set_temp(context.get_param("temperature"))
+    if abs(chamber.read_temperature() - temperature) > 1.0:
+        # Only reconfigure when the chamber is not there yet
+        chamber.set_temp(temperature)
         time.sleep(60)  # Wait for stabilization
 
     measure("output_voltage", dmm.measure_voltage())
 ```
+
+For a setting that cannot be read back, use `context.changed(key)` instead: `if context.changed("temperature"):`. It is True on the first call and when the value differs from the last one the test asked about. A vector that breaks (an error or a failed `assert`, not a missed limit) right after the change forgets it, so the setup runs again.
 
 ## Retries
 

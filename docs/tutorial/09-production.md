@@ -157,7 +157,7 @@ steps:
     retry:
       max_retries: 2
       delay: 0.5
-      "on": [AssertionError]  # quoted: a bare on: is read as a boolean; retries only failures matching this pattern
+      when: failed  # only a missed limit or assert; errored for no verdict; left out, both
 ```
 
 ### prompts: Operator Prompts

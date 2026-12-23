@@ -207,12 +207,12 @@ The pytest plugin's `connections` fixture exposes the resolved `FixtureConnectio
 
 ## `testerkit_retry`
 
-Per-test retry policy. Applied as `pytest-rerunfailures`' `flaky` marker (`max_retries` becomes `reruns`, `delay` becomes `reruns_delay`, `on` becomes `only_rerun`); `pytest-rerunfailures` is a runtime dependency, installed with TesterKit.
+Per-test retry policy. Applied as `pytest-rerunfailures`' `flaky` marker (`max_retries` becomes `reruns`, `delay` becomes `reruns_delay`, `when` chooses which outcome is rerun); `pytest-rerunfailures` is a runtime dependency, installed with TesterKit.
 
-**Signature:** `@pytest.mark.testerkit_retry(max_retries=, delay=, on=)`
+**Signature:** `@pytest.mark.testerkit_retry(max_retries=, delay=, when=)`
 
 ```python
-@pytest.mark.testerkit_retry(max_retries=2, delay=0.5, on=["LimitFailure"])
+@pytest.mark.testerkit_retry(max_retries=2, delay=0.5, when="errored")
 def test_flaky_settling(dmm, verify): ...
 ```
 
@@ -220,13 +220,15 @@ def test_flaky_settling(dmm, verify): ...
 |---|---|---|---|
 | `max_retries` | `int >= 0` | `0` | 0 = single execution, 2 = up to 2 retries beyond original (3 total) |
 | `delay` | `float >= 0` | `0.0` | Seconds between attempts |
-| `on` | `list[str] \| None` | `None` (any) | Regex patterns (`re.search`) matched against `"<ExceptionClassName>: <message>"`; a failure whose text matches any pattern is retried; chained exceptions (cause and context) are checked too, except the context of a `raise ... from None` |
+| `when` | `"failed" \| "errored" \| None` | `None` (both) | `failed` retries a missed limit or `assert`; `errored` retries an attempt where no verdict was possible (an exception, or an empty reading). Any other word is an error |
 
-**Sequence step equivalent** (quote `"on"`: a bare `on:` is read as a boolean and the sequence fails to load):
+An empty reading does not raise, so pytest shows the last attempt as passed while TesterKit records it as errored.
+
+**Sequence step equivalent:**
 
 ```yaml
 # sequences/rail.yaml
-retry: {max_retries: 2, delay: 0.5, "on": [LimitFailure]}
+retry: {max_retries: 2, delay: 0.5, when: errored}
 ```
 
 `verify` raises `LimitFailure`, so `on=["LimitFailure"]` retries limit failures. `on=["AssertionError"]` does not: the pattern is matched against the text `LimitFailure: <message>`, which does not contain it. A bare `assert` failure has the text `AssertionError: ...` and is matched by `"AssertionError"`.

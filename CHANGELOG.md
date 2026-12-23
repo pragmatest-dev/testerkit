@@ -34,6 +34,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 - **Breaking (HTTP and MCP):** a reading has one set of names everywhere, the stored ones. `GET /api/runs/{run_id}`, its `/diagnosis`, and the MCP tools that answer the same return `measurement_value`, `measurement_unit` and `measurement_outcome` instead of `value`, `unit` and `outcome`, as `/measurements` and `/metrics/input-set-*` already did. `GET /api/events` filters by `event_type`, as MCP does, instead of `type`. Report files keep their names.
 - **Breaking (HTTP and MCP):** `GET /api/runs/{run_id}/steps`, `/steps/tree`, `/measurements` and MCP `testerkit_steps` no longer return `file_path`, the location of the run file on disk.
+- **Breaking:** `retry` and `testerkit_retry` take `when: failed` (a missed limit or `assert`) or `when: errored` (no verdict was possible) in place of `on`. Left out, both are retried. A file that still uses `on` stops at load with an error naming `when`. An empty reading counts as errored and is now retried.
 - `testerkit show` prints each measurement's limit and the input values it was taken at
   (`dropout_voltage: 0.203 V [failed]  limit <= 0.198  at load_current=0.15`), and rounds
   floating-point tails.
@@ -116,6 +117,12 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 - `GET /api/discover` takes `protocols`, as MCP does; it was refused as an unknown parameter.
 - MCP reads an instrument definition from the `project` it is given, not from the folder it runs in.
 - MCP `testerkit_project(action="new")` and `POST /api/new` return the new definition's `id`.
+- A step or vector that was running when its run was aborted (a later vector of a swept test too) was listed as never run or as its earlier vectors read, and its readings were not shown. It reads `aborted` and keeps its readings.
+- `run.abort(reason)` in the Python client saved no run. It saves the run as aborted, with the reason and what was recorded so far.
+- `context.changed` returned False after the setup it guarded had failed, so a retry or the next vector skipped the setup and could pass at the wrong condition. A value is now remembered only when the test asked about it, and forgotten when the vector breaks (an error, an empty reading or a failed `assert`; a missed limit does not count) right after it changed.
+- A `choice` prompt in the operator UI opened with the first choice selected, so OK without looking recorded it. Nothing is selected now, and OK is refused until the operator picks an answer.
+- A crash inside pytest (a broken `conftest.py` hook or plugin, or output closed early, with `-n` too) saved the unfinished run as passed. It is now errored, with the message `pytest crashed: ...`; a sequence whose `cleanup:` steps did not run stays aborted.
+- A `conftest.py` fixture with the name of a station instrument is refused: the run stops when it lists the tests, before anything connects, `testerkit validate` reports it, and saving the station warns. A test read from the `conftest.py` fixture while the run recorded the station's instrument. Give a wrapper its own name that takes the role.
 - `testerkit show` and its reports: a retried step lists only its own readings (the counts were multiplied); readings are in the order taken; the terminal and HTML report state why a step ended as it did and the values it observed; the instruments are listed in JSON and HTML; the CSV report has `vector_index`, `retry` and an `input_<name>` column per sweep input.
 - `testerkit export` names only the files it wrote, and says when it wrote none (a run with no readings). In its CSV, `retry` now counts the attempts of a test that is not swept, and limits read without floating-point tails (3.4485) in CSV and JSON.
 - A retry that recovers is no longer saved as errored when the first attempt broke in a fixture's setup.

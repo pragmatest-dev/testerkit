@@ -66,7 +66,7 @@ When a run reaches an operator prompt, whether a [`prompt:` step](../../how-to/e
 of the sequence or a prompt a test asks for through a
 [`testerkit_prompts`](../pytest/markers.md#testerkit_prompts) marker, the
 prompt renders as a modal on this page, and as the question in that site's row of the sites table: the message with a Cancel button
-and a confirm button (Confirm on a confirm prompt, OK otherwise), plus a radio list for a choice or an input field for text or a
+and a confirm button (Confirm on a confirm prompt, OK otherwise), plus a radio list for a choice (nothing is selected until the operator picks, and OK is refused before that) or an input field for text or a
 number; a number prompt asks again when the operator types something that is not a number. In a
 multi-site launch the modal is titled with the site it asks for, and every site's question is listed in the table whether or not the modal is open. Questions are matched to the launch by its session, so a question a site asks before its run exists is shown too, and a line above the table names it until the site's row appears. **Answer** opens that site's question, also after the modal was dismissed. The same
 session is also pushed to the

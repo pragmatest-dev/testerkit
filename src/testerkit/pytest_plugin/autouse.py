@@ -21,6 +21,7 @@ from typing import Any
 
 import pytest
 
+from testerkit.data.models import Outcome
 from testerkit.execution._state import (
     get_active_part_context,
     get_current_context,
@@ -37,7 +38,7 @@ from testerkit.execution.connections import (
     ConnectionResolutionError,
     resolve_test_connections,
 )
-from testerkit.execution.harness import Context
+from testerkit.execution.harness import ChangeMemory, Context, attempt_broke
 from testerkit.execution.mocks import install_mocks
 from testerkit.execution.run_scope import RunScope
 from testerkit.models.test_config import MeasurementLimitConfig, MockEntry
@@ -61,6 +62,30 @@ from testerkit.pytest_plugin.reservation import RESERVATION_FAILURE, requests_un
 # fixture can read/write it on the parent node's stash without
 # re-creating the key per test.
 _PREV_STASH_KEY: pytest.StashKey[dict[str, Context]] = pytest.StashKey()
+# What ``context.changed`` remembers: per test function on its parent node, the one in use
+# on the item, and whether this attempt of the item broke.
+_MEMORIES_KEY: pytest.StashKey[dict[str, ChangeMemory]] = pytest.StashKey()
+_MEMORY_KEY: pytest.StashKey[ChangeMemory] = pytest.StashKey()
+_BROKE_KEY: pytest.StashKey[bool] = pytest.StashKey()
+
+
+def note_break(
+    item: pytest.Item, exc_type: type[BaseException] | None, outcome: Outcome | None = None
+) -> None:
+    """Keep that the item's attempt broke (see ``attempt_broke``); a skip does not break it."""
+    if exc_type is not None and issubclass(exc_type, pytest.skip.Exception):
+        exc_type = None
+    if attempt_broke(outcome, exc_type):
+        item.stash[_BROKE_KEY] = True
+
+
+def end_item_vector(item: pytest.Item) -> None:
+    """Settle what the item's vector asked ``context.changed`` about, once it has ended."""
+    broke = item.stash.get(_BROKE_KEY, False)
+    item.stash[_BROKE_KEY] = False  # a rerun is a new attempt
+    memory = item.stash.get(_MEMORY_KEY, None)
+    if memory is not None:
+        memory.end_vector(broke=broke)
 
 
 def _extract_characteristic_marker_ids(node: pytest.Item) -> list[str]:
@@ -197,6 +222,9 @@ def _testerkit_push_params(request: pytest.FixtureRequest) -> Iterator[None]:
         prev = prev_map.get(key)
         if prev is not None:
             ctx._prev = prev
+        memories = parent.stash.setdefault(_MEMORIES_KEY, {})
+        memory = memories.setdefault(key, ChangeMemory())
+        ctx._changes = request.node.stash[_MEMORY_KEY] = memory
         try:
             yield
         finally:

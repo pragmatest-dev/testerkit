@@ -314,7 +314,7 @@ steps:
     retry:
       max_retries: 2                  # not "max_attempts"
       delay: 1.0                      # seconds; not "delay_seconds"
-      "on": [AssertionError, TimeoutError]  # quote the key: an unquoted on: is read as a boolean and the load fails; omitted = retry on any failure
+      when: errored                   # failed | errored; omitted = retry both
     prompts:
       confirm_uut_seated:
         message: "Confirm UUT is seated correctly"
@@ -386,7 +386,7 @@ Keys of a test step (a step with `test:`):
 | `sweeps` | List of layers. Keys in one layer step together; layers multiply; a key in two layers is a load error. A value is a list, `{param: name}`, or a generator: `linear` (`start`, `stop`, and `step` or `count`), `logarithmic` (`start`, `stop`, `count`; real values, both above 0), `repeat` (`value`, `count`). |
 | `limits` | See [the limit entry model](data/models.md#measurementlimitconfig). Supports direct `{low, high, nominal, unit}`, characteristic-driven `{characteristic, tolerance_pct}`, conditional `{bands: [...]}`, and `callable:`, each with an optional `guardband_pct` — see [how-to/limits.md](../how-to/execution/limits.md). `name: null` removes an inherited limit. In a sequence, `{param: name}` is accepted in `low`, `high`, `nominal` and `characteristic:` (also inside `bands:`) and is a load error in any other limit field. |
 | `mocks` | List of mock entries: `target:` plus the keyword arguments of `unittest.mock.patch.object`. |
-| `retry` | `max_retries`, `delay`, `on`. Each entry in `on` is a regex matched against `"<ExceptionClassName>: <message>"`; see [markers](pytest/markers.md#testerkit_retry). |
+| `retry` | `max_retries`, `delay`, `when` (`failed` or `errored`; left out, both are retried); see [markers](pytest/markers.md#testerkit_retry). |
 | `prompts` | `dict[name, PromptConfig]`. `name: null` removes an inherited prompt. |
 | `characteristics` | List of part characteristic ids the test binds to. |
 | `connections` | A list of fixture-connection names, or a mapping of instrument to channels. |

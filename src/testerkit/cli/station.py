@@ -10,6 +10,7 @@ from testerkit.cli._check import check_roles, select_station
 from testerkit.cli._common import load_or_exit, with_base_suffix
 from testerkit.cli._setup import confirm_plan, plan_instrument_setup, scan
 from testerkit.cli.root import main
+from testerkit.execution.role_clashes import station_save_warnings
 from testerkit.models.asset import StationAsset
 from testerkit.models.station import StationDefinition
 from testerkit.store import (
@@ -149,6 +150,8 @@ def station_setup(protocols: tuple[str, ...], assume_yes: bool):
         if not update_station_in_place(changed):
             save_station(changed)
     click.echo("Written. Check them with: testerkit validate")
+    for warning in station_save_warnings(station_id):
+        click.echo(f"Warning: {warning}", err=True)
 
 
 def _new_copy(station_id: str, host: str, copies: list[StationAsset]) -> StationAsset:

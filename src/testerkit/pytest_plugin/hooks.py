@@ -132,6 +132,7 @@ from testerkit.execution.profiles import (
     required_input_stages,
     validate_phase_wiring,
 )
+from testerkit.execution.role_clashes import role_clash
 from testerkit.execution.sequence import (
     NameLevel,
     SkipChoice,
@@ -203,6 +204,7 @@ from testerkit.prompts.core import (
     set_terminal_scope,
 )
 from testerkit.pytest_plugin import nesting, run_records, xdist_workers
+from testerkit.pytest_plugin.autouse import end_item_vector, note_break
 from testerkit.pytest_plugin.helpers import (
     FIXTURE_DRIVER_KEY,
     PROJECT_FILE_KEY,
@@ -264,6 +266,7 @@ from testerkit.pytest_plugin.markers import (
     replace_code_markers,
 )
 from testerkit.pytest_plugin.pytest_internals import (
+    conftest_definition,
     fixture_is_defined,
     merge_suspended_finalizers,
     restore_suspended_finalizers,
@@ -279,7 +282,12 @@ from testerkit.pytest_plugin.reservation import (
     release_role_requests,
     wired_as_site,
 )
-from testerkit.pytest_plugin.retry import retry_config_to_flaky_kwargs
+from testerkit.pytest_plugin.retry import (
+    apply_when,
+    judge_report,
+    new_attempt,
+    retry_config_to_flaky_kwargs,
+)
 from testerkit.pytest_plugin.run_instruments import RunRoles, connect_before_step_one
 from testerkit.pytest_plugin.sequence_cleanup import (
     CLEANUP_PLUGIN,
@@ -657,7 +665,7 @@ def pytest_configure(config):
         "multi-key dict = zipped axes (paired argvalues). Stacking "
         "multiple testerkit_sweeps markers on one test is an error; put "
         "every level in the one list.",
-        "testerkit_retry(max_retries=N, delay=S, on=[...]): Declare retry "
+        "testerkit_retry(max_retries=N, delay=S, when='failed'|'errored'): Declare retry "
         "policy — runner-neutral alias for retry markers. Translates to "
         "pytest-rerunfailures' @pytest.mark.flaky in pytest; OpenHTF / "
         "unittest wrappers map to their own retry primitives. "
@@ -1024,6 +1032,7 @@ def pytest_sessionstart(session):
 def pytest_configure_node(node) -> None:
     """The xdist controller of a launched run, before each worker starts: it ends the launched
     session, so on Ctrl-\\ it ends its workers first (``xdist_workers``)."""
+    xdist_workers.hand_notes(node.config, node.workerinput, crash_message)
     session = node.config.stash.get(_CONTROLLER_KEY, None)
     if session is None or not xdist_workers.hand_directory(node.config, node.workerinput):
         return
@@ -1452,6 +1461,8 @@ def pytest_collection_finish(session) -> None:
     treated like one named up front (Y67, Y182, Y179).
     """
     config = session.config
+    # First: before anything connects or a serial number is asked for.
+    _refuse_conftest_instruments(session)
     with _config_errors_as_usage():
         if decide_implicit_fixture(config, session.items) is not None:
             _resolve_and_install_site(config)
@@ -1470,6 +1481,25 @@ def pytest_collection_finish(session) -> None:
         from testerkit.pytest_plugin import open_skipped_run  # circular at module level
 
         open_skipped_run(session)
+
+
+def _refuse_conftest_instruments(session: pytest.Session) -> None:
+    """Stop the run when a ``conftest.py`` defines a fixture a station instrument is named for."""
+    choice = select_station(session.config)
+    station = load_run_station(session.config) if choice else None
+    if choice is None or station is None:
+        return
+    clashes: list[str] = []
+    for role in sorted(station.instruments or {}):
+        for item in session.items:
+            conftest = conftest_definition(item, role)
+            if conftest is not None:
+                clashes.append(str(role_clash(role, Path(conftest), choice[0])))
+                break
+    if clashes:
+        message = "\n".join(clashes)
+        xdist_workers.note_refusal(session.config, message)
+        raise pytest.UsageError(message)
 
 
 def _all_skipped_by_config(session: pytest.Session) -> bool:
@@ -1969,9 +1999,9 @@ def _translate_retry_markers(items: list[pytest.Item]) -> None:
         from_file = any(marker is own for own in item.own_markers) and not any(
             marker is code for code in marks_of(getattr(item, "obj", None))
         )
-        item.add_marker(
-            pytest.mark.flaky(**retry_config_to_flaky_kwargs(retry_config)), append=not from_file
-        )
+        flaky_kwargs = retry_config_to_flaky_kwargs(retry_config)
+        apply_when(item, retry_config, flaky_kwargs)
+        item.add_marker(pytest.mark.flaky(**flaky_kwargs), append=not from_file)
 
 
 def _warn_method_mocks_in_non_dev_phase(items: list[pytest.Item], config: pytest.Config) -> None:
@@ -2261,6 +2291,10 @@ def _end_session(session: pytest.Session) -> None:
             # then finalize the run (RunEnded) before the stores close below.
             _close_open_class_container(run)
             _end_sequence_hold(session)
+            crash = xdist_workers.noted_crash(session.config)
+            if crash is not None:
+                run.record_run_message(crash)
+                run.record_external_outcome(Outcome.ERRORED)
             run.finalize()
             set_current_run_scope(None)
     finally:
@@ -2591,7 +2625,11 @@ def pytest_runtest_teardown(item, nextitem):
         merge_suspended_finalizers(item.session)
     try:
         return (yield)
+    except BaseException as exc:
+        note_break(item, type(exc))
+        raise
     finally:
+        end_item_vector(item)
         _release_after_teardown(item)
 
 
@@ -3891,6 +3929,17 @@ def _stamp_step_from_exception(logger_inst: Any, exc: BaseException) -> None:
     _escalate_step_and_run(logger_inst, step, new_outcome)
 
 
+# Innermost, so pytest-rerunfailures sees the report as this leaves it.
+@pytest.hookimpl(specname="pytest_runtest_makereport", wrapper=True, trylast=True)
+def pytest_runtest_makereport_retry(item: pytest.Item, call: Any) -> Iterator[None]:
+    report = yield
+    if report.when == "setup":
+        new_attempt(item)
+    step = get_current_step() if report.when == "call" else None
+    judge_report(item, call, report, step.outcome if step is not None else None)
+    return report
+
+
 @pytest.hookimpl(wrapper=True, tryfirst=True)
 def pytest_runtest_makereport(item: pytest.Item, call: Any) -> Iterator[None]:
     """Give the step the verdict of pytest's report: end the step the call left open, and
@@ -4009,6 +4058,24 @@ def _recorded_outcome(item: pytest.Item) -> Outcome | None:
     logger_inst = get_current_run_scope()
     step = _find_step_for_item(logger_inst, item) if logger_inst is not None else None
     return step.outcome if step is not None else None
+
+
+def crash_message(exc: BaseException) -> str:
+    return f"pytest crashed: {exception_message(exc)}"
+
+
+@pytest.hookimpl(tryfirst=True)  # before the terminal reporter, whose own report can raise
+def pytest_internalerror(excinfo: Any) -> None:
+    """A crash inside pytest (a broken hook, a plugin) ends the run ``errored``.
+
+    Pytest still tears the fixtures down and finishes the session, where the run is closed with
+    the tests it never reached listed as not started. Without this it would close on what had
+    run so far, which can all have passed.
+    """
+    run = get_current_run_scope()
+    if run is not None:
+        run.record_run_message(crash_message(excinfo.value))
+        run.record_external_outcome(Outcome.ERRORED)
 
 
 def pytest_keyboard_interrupt(excinfo: Any) -> None:

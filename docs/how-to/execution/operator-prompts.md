@@ -44,7 +44,7 @@ With `--auto-confirm` (the same switch as `TESTERKIT_AUTO_CONFIRM=confirm`) nobo
 
 A one-line string is a `confirm` prompt: `prompt: "Insert UUT, then click Confirm."`. The old type name `input` is a load error that says to use `text`.
 
-A `number` prompt that gets something that is not a number asks again, in the operator UI dialog and at the terminal. `testerkit dialogs answer`, the `testerkit_dialogs` tool and the HTTP route refuse an answer that does not fit the question (a text for a number, a choice index out of range, no answer at all) with the same error, and the question stays open.
+A `number` prompt that gets something that is not a number asks again, in the operator UI dialog and at the terminal. A `choice` prompt in the operator UI opens with nothing selected, and OK is refused until the operator picks an answer. `testerkit dialogs answer`, the `testerkit_dialogs` tool and the HTTP route refuse an answer that does not fit the question (a text for a number, a choice index out of range, no answer at all) with the same error, and the question stays open.
 
 A text or number prompt for a named input (a lot number, say) comes with the last three values answered for it, newest first: a hint at the terminal, an editable dropdown in the operator UI, and a `suggestions` list in `testerkit dialogs list` and the `testerkit_dialogs` tool that an agent can offer the user.
 

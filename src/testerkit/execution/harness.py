@@ -140,6 +140,44 @@ class LimitsView(Mapping[str, MeasurementLimitConfig]):
         }
 
 
+def attempt_broke(outcome: Outcome | None, exc_type: type[BaseException] | None = None) -> bool:
+    """Whether an attempt, or a vector, broke: it is recorded errored (an empty reading too), or
+    an error or a failed ``assert`` left it. A missed limit does not break it.
+
+    ``context.changed``, retries and the recorded outcome all go by this.
+    """
+    if outcome == Outcome.ERRORED:
+        return True
+    return exc_type is not None and not issubclass(exc_type, LimitFailure)
+
+
+class ChangeMemory:
+    """What ``context.changed`` compares against, kept across the vectors of one test.
+
+    A value is remembered only when the test asked about it. When a vector breaks (an error or
+    a failed ``assert``; a missed limit does not count) every value it saw change is forgotten,
+    so the setup it guards runs again.
+    """
+
+    def __init__(self) -> None:
+        self._values: dict[str, Any] = {}
+        # The keys this vector asked about: the value, and whether it had changed.
+        self._asked: dict[str, tuple[Any, bool]] = {}
+
+    def changed(self, key: str, value: Any) -> bool:
+        differs = key not in self._values or self._values[key] != value
+        self._asked[key] = (value, differs or self._asked.get(key, (None, False))[1])
+        return differs
+
+    def end_vector(self, *, broke: bool) -> None:
+        for key, (value, differed) in self._asked.items():
+            if broke and differed:
+                self._values.pop(key, None)
+            else:
+                self._values[key] = value
+        self._asked.clear()
+
+
 class Context:
     """Hierarchical context with scoped inheritance.
 
@@ -192,6 +230,7 @@ class Context:
         """
         self._parent = parent
         self._prev = prev
+        self._changes: ChangeMemory | None = None
         self._harness = harness
         self._channel_store = channel_store
         # session_id: single resolution rule lives in
@@ -264,7 +303,9 @@ class Context:
         Returns:
             New Context with this context as parent.
         """
-        return Context(parent=self, harness=self._harness, channel_store=self._channel_store)
+        child = Context(parent=self, harness=self._harness, channel_store=self._channel_store)
+        child._changes = self._changes
+        return child
 
     # -------------------------------------------------------------------------
     # Semantic API (preferred)
@@ -979,20 +1020,25 @@ class Context:
         )
 
     def changed(self, key: str) -> bool:
-        """Check if an input parameter changed from the previous vector.
+        """Check whether an input differs from the last value this test asked about.
+
+        A vector that breaks (an error or a failed ``assert``; a missed limit does not count)
+        right after the value changed forgets it, so a retry or the next vector sees it as
+        changed again. Ask the instrument when it can answer; this is for settings that cannot
+        be read back.
 
         Args:
             key: Parameter name to check.
 
         Returns:
-            True if the value changed or this is the first vector, False otherwise.
+            True on the first call for *key*, when its value differs from the remembered one,
+            or when the vector that changed it broke.
         """
+        if self._changes is not None:
+            return self._changes.changed(key, self.get_param(key))
         if self._prev is None:
-            return True  # First vector - everything is "changed"
-
-        current_value = self.get_param(key)
-        prev_value = self._prev.get_param(key)
-        return current_value != prev_value
+            return True
+        return self.get_param(key) != self._prev.get_param(key)
 
     def last(self, key: str, default: Any = None) -> Any:
         """Return the value of ``key`` recorded on the previous vector.
@@ -1502,6 +1548,7 @@ class TestHarness:
         self._step_context: Context | None = None
         self._vector_context: Context | None = None
         self._prev_vector_context: Context | None = None
+        self._changes = ChangeMemory()
 
     @property
     def vectors(self) -> list[Vector]:
@@ -1921,6 +1968,9 @@ class TestHarness:
             channel_store=self._channel_store,
         )
 
+        self._vector_context._changes = self._changes
+        left_by: type[BaseException] | None = None
+
         # Seed the per-vector context with this vector's params; the
         # ``.params`` property below then merges them with parent-chain
         # values, which is why set() and read() look redundant but aren't.
@@ -1951,12 +2001,14 @@ class TestHarness:
         try:
             yield test_vector
         except AssertionError as e:
-            test_vector.outcome = Outcome.FAILED
+            left_by = type(e)
+            test_vector.outcome = escalate_outcome(test_vector.outcome, Outcome.FAILED)
             # A failure judged by limits is explained by its measurements: no message.
             if not isinstance(e, LimitFailure):
                 test_vector.message = str(e) or None
             raise
         except Exception as e:
+            left_by = type(e)
             test_vector.outcome = Outcome.ERRORED
             test_vector.message = exception_message(e)
             raise
@@ -1980,6 +2032,7 @@ class TestHarness:
             reset_current_context(context_token)
             reset_current_vector(vector_token)
             # Save current context for next vector's change detection
+            self._changes.end_vector(broke=attempt_broke(test_vector.outcome, left_by))
             self._prev_vector_context = self._vector_context
             self._vector_context = None
             self._current_vector = None
@@ -2027,6 +2080,8 @@ class TestHarness:
             assert last_vector is not None
             # Check if passed
             if last_vector.outcome == Outcome.PASSED:
+                break
+            if self._retry.when is not None and last_vector.outcome != self._retry.when:
                 break
 
             # Retry delay — only sleep if there's another retry left

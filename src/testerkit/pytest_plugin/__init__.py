@@ -35,7 +35,7 @@ from testerkit.execution._state import (
 )
 from testerkit.execution.accessors import InstrumentAccessor
 from testerkit.execution.connections import ConnectionIterator
-from testerkit.execution.harness import Context, _ScopedContext
+from testerkit.execution.harness import Context, _ScopedContext, attempt_broke
 from testerkit.execution.instrument_events import emit_instrument_events
 from testerkit.execution.metadata import build_run_metadata
 from testerkit.execution.run_config import write_run_config
@@ -123,6 +123,7 @@ from testerkit.pytest_plugin.hooks import (
     pytest_configure_node,
     pytest_generate_tests,
     pytest_hide_replaced_parametrize,
+    pytest_internalerror,
     pytest_keyboard_interrupt,
     pytest_load_initial_conftests,
     pytest_pycollect_makeitem,
@@ -132,6 +133,7 @@ from testerkit.pytest_plugin.hooks import (
     pytest_runtest_logfinish,
     pytest_runtest_logreport,
     pytest_runtest_makereport,
+    pytest_runtest_makereport_retry,
     pytest_runtest_protocol,
     pytest_runtest_setup,
     pytest_runtest_teardown,
@@ -166,6 +168,7 @@ __all__ = [
     "pytest_configure_node",
     "pytest_generate_tests",
     "pytest_hide_replaced_parametrize",
+    "pytest_internalerror",
     "pytest_keyboard_interrupt",
     "pytest_load_initial_conftests",
     "pytest_pycollect_makeitem",
@@ -175,6 +178,7 @@ __all__ = [
     "pytest_runtest_logfinish",
     "pytest_runtest_logreport",
     "pytest_runtest_makereport",
+    "pytest_runtest_makereport_retry",
     "pytest_runtest_protocol",
     "pytest_runtest_setup",
     "pytest_runtest_teardown",
@@ -1131,6 +1135,9 @@ class _VectorIterator:
                     body_exited_early = True
                     raise
                 finally:
+                    if not body_exited_early and child_ctx._changes is not None:
+                        # A loop left early is settled by the test's outcome at its teardown.
+                        child_ctx._changes.end_vector(broke=attempt_broke(new_vector.outcome))
                     if body_exited_early and new_vector.outcome is None:
                         self._ctx._defer_vector_end(child_ctx, new_vector)
                     else:

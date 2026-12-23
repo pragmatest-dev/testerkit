@@ -54,7 +54,7 @@ class TestPowerUp:
         verify("output_voltage", dmm.measure_dc_voltage())
 ```
 
-`verify` resolves the limit from the part YAML (the part must define a characteristic of that name), writes a measurement row, and raises `AssertionError` on fail. Instrument fixtures (`psu`, `dmm`) are auto-registered from the station config — define a same-named `conftest.py` fixture only if you need custom setup/teardown.
+`verify` resolves the limit from the part YAML (the part must define a characteristic of that name), writes a measurement row, and raises `AssertionError` on fail. Instrument fixtures (`psu`, `dmm`) are auto-registered from the station config. Do not define a `conftest.py` fixture with the same name: the run stops when it lists the tests, and `testerkit validate` reports it, because a test would read from your fixture while the run records the station's instrument. For custom setup and teardown, give a wrapper its own name that takes the role, for example `def powered_psu(psu):`.
 
 ## Set up and clean up
 
@@ -246,7 +246,7 @@ note for migrating projects from `@pytest.mark.parametrize`.
 
 ### Skip expensive reconfiguration with `context.changed()`
 
-Hardware reconfig dominates multi-parameter sweeps (PSU settle 500 ms, DMM range switch 1 s, chamber soak 5–30 min). `context.changed(key)` returns `True` on the first test case and afterwards only when the parameter differs from the previous one. Pair this with the top-to-bottom outer-to-inner ordering so the slow setup only runs when it actually rolls over:
+Hardware reconfig dominates multi-parameter sweeps (PSU settle 500 ms, DMM range switch 1 s, chamber soak 5–30 min). Ask the instrument whether it is already where the vector needs it. For a setting that cannot be read back, `context.changed(key)` returns `True` on the first call and afterwards only when the value differs from the last one the test asked about; a vector that breaks (an error or a failed `assert`, not a missed limit) right after the change forgets it, so the setup runs again. Pair either with the top-to-bottom outer-to-inner ordering so the slow setup only runs when it rolls over:
 
 ```python
 @pytest.mark.testerkit_sweeps([
@@ -255,9 +255,9 @@ Hardware reconfig dominates multi-parameter sweeps (PSU settle 500 ms, DMM range
     {"load": [0.1, 0.4]},             # inner
 ])
 def test_rails(temp, vin, load, context, psu, chamber, uut_load, dmm, verify):
-    if context.changed("temp"):
+    if abs(chamber.read_temperature() - temp) > 1.0:
         chamber.set_temperature(temp)
-        chamber.wait_for_soak()          # 20 min — skipped when temp unchanged
+        chamber.wait_for_soak()          # 20 min — skipped when already there
     if context.changed("vin"):
         psu.set_voltage(vin)
     uut_load.set(load)

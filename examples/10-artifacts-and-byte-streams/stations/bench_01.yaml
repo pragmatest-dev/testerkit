@@ -5,3 +5,6 @@ instruments:
     type: psu
     driver: drivers.PSU
     resource_name: TCPIP::192.168.1.101::INSTR
+    mock_config:  # the readings under --mock-instruments
+      measure_voltage: 5.0
+      measure_current: 0.06

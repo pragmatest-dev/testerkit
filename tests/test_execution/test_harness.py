@@ -248,6 +248,26 @@ class TestHarnessRunWithRetry:
         assert tv.retry == 2  # 0-based: third execution = retry 2
         assert tv.outcome == Outcome.PASSED
 
+    @pytest.mark.parametrize("then_assert", [False, True])
+    def test_an_empty_reading_breaks_the_attempt(self, then_assert):
+        config = {
+            "retry": {"max_retries": 1, "delay": 0, "when": "errored"},
+            "limits": {"voltage": {"low": 3.0, "high": 4.0}},
+        }
+        harness = TestHarness(config=config)
+        changed = []
+
+        def test_fn(vector):
+            changed.append(harness.context.changed("temp"))
+            if len(changed) == 1:
+                harness.measure("voltage", None)
+                assert not then_assert, "no"
+
+        with harness.step():
+            tv = harness.run_with_retry(Vector(_index=0, temp=85), test_fn)
+
+        assert (tv.retry, changed) == (1, [True, True])
+
     def test_no_retry_on_pass(self):
         config = {
             "retry": {"max_retries": 2, "delay": 0},
