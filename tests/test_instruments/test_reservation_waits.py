@@ -216,7 +216,7 @@ class TestReservationFailures:
             def __init__(self, *args, **kwargs):
                 pass
 
-            def acquire(self, timeout):
+            def acquire(self, **_):
                 raise RuntimeError("Deadlock: lock already held by this thread")
 
             def release(self, force=False):
