@@ -57,6 +57,7 @@ Found after the double check, not rerun: **COND-1**, a `bench` project turns sim
 |---|---|---|---|
 | Retry | 6, 7, 8, 35 | 6 plain; the rest decided | No (Y224, Y228) |
 | Choosing steps | 113, 114, 115 | none | 115 |
+| A run nobody can answer waits forever | 139 | none | No |
 | Declared connections must be looped over | 31 | none | Is the rule still wanted? |
 | Preselected answer in a prompt | 48 | decided | No (Y227) |
 | Waiting for an instrument in silence | 135, BENCH-10 | none | Show it? Recorded as open |

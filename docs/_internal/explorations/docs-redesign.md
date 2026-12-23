@@ -451,6 +451,7 @@ Until 1, 3 and 80 are decided, the Limits page cannot be final.
 136. Wording: "1 run file ... They are still on disk".
 137. **Can pass a bad unit.** When `serve` is killed, a plain pytest run it started loses its output, ends after the test in progress and is saved as **passed**, three times out of three, although a failing test had not run yet (`never_ran`). Same cause as 52; whether the fix for 52 covers it is being checked.
 138. **Can hide a failed switch-off.** When the session's last test has a retry and its fixture fails in teardown, the run splits in two: one stays `RUNNING`, the other says **passed** and doesn't mention the failed teardown. Found by the reviewer of the plain fixes; the same before and after them. The cause is being looked for on `build/docs-check-plain`.
+139. With `-n 2` in `production`, no serial number and no terminal, the run waits forever and shows no question. Found by the reviewer of the phases build; the same on `main`.
 
 Added to known issues: **28 and 38**, `--junitxml` also shows an errored reading as passed, in a sequence that exits 1 too; **103**, there is no way to free space on the shared folder; **4** is still true.
 
