@@ -58,8 +58,8 @@ def test_output_voltage(context, verify):
 
 TesterKit reruns the test up to `max_retries` times when it fails (a missed
 limit or `assert`) and records every attempt with an incremented
-`vector_retry` — so the step tree and the query in the next step
-show them as separate retries rather than hiding them.
+`step_retry`. The query in the next step shows them as separate
+rows rather than hiding them.
 
 ## 4. Confirm with a parquet query
 
@@ -71,17 +71,19 @@ across the project, query the parquet store directly. Resolve
 
 ```bash
 duckdb -c "
-SELECT run_id, uut_serial_number, step_path, vector_index, vector_retry,
+SELECT run_id, uut_serial_number, step_path, vector_index, step_retry,
        m.outcome AS measurement_outcome, m.value AS measurement_value
 FROM read_parquet('<data_dir>/runs/**/*.parquet'), UNNEST(measurements) AS t(m)
 WHERE step_path = 'test_output_voltage'
   AND uut_serial_number = 'DPB001-0001'
-  AND record_type = 'vector'
-ORDER BY run_started_at DESC, vector_retry ASC
+  AND record_type IN ('step', 'vector')
+ORDER BY run_started_at DESC, step_retry ASC
 "
 ```
 
-A row where `vector_retry` increments past 0 is a retried attempt.
+A row where `step_retry` is above 0 is a retried attempt. The query reads
+both record types because a test with no sweep has its measurements on the
+`step` row, and a swept test on its `vector` rows.
 A row where the final retry's `measurement_outcome` is `passed`
 but earlier retries were `failed` is a real intermittent — the
 unit is right, the test just had to try again. A row where every
@@ -103,6 +105,6 @@ failing window is a smoking gun.
 - [Metrics — Retest tab](../../reference/operator-ui/metrics.md) — the chart used in step 1
 - [Results — detail view](../../reference/operator-ui/results/detail.md) — the step tree used in step 2
 - [`testerkit_retry` marker](../../reference/pytest/markers.md#testerkit_retry) — the retry policy in step 3
-- [Parquet schema → Retries](../../reference/data/parquet-schema.md#retries) — `vector_retry` column semantics
+- [Parquet schema → Retries](../../reference/data/parquet-schema.md#retries) — `step_retry` and `vector_retry` column semantics
 - [Data stores](../../concepts/data/data-stores.md) — EventStore, ChannelStore, FileStore, RunStore
 - [Compare two runs](compare-runs.md) — what to do once you've narrowed it to two specific runs

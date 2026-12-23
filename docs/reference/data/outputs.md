@@ -62,8 +62,8 @@ Bundle: `pip install testerkit[all-exporters]` installs `stdf`, `hdf5`, `tdms`, 
 
 For shipping data to cloud destinations or lakehouse formats (Snowflake, Delta, Iceberg), TesterKit does not ship a built-in transport in the current release. The parquet files in `runs/` are the contract. Consumers run their own pipeline:
 
-- **DuckDB / Polars / Pandas:** read directly from `data/runs/{date}/*.parquet`. Rows are typed by `record_type` (`run` / `step` / `vector`); measurements are nested under the vector rows, so `UNNEST(measurements)` to flatten them.
-- **Snowflake / Databricks / Trino-Iceberg:** copy parquets to your storage layer and ingest with a `record_type`-keyed split (`run` / `step` / `vector`), unnesting the vector rows' `measurements` list into your measurement fact table.
+- **DuckDB / Polars / Pandas:** read directly from `data/runs/**/*.parquet`, which matches pytest runs (`runs/runs/{date}/`) and `TesterKitClient` runs (`runs/{date}/`). Rows are typed by `record_type` (`run` / `step` / `vector`); measurements are nested under the vector rows, and under the step row for a test with no sweep, so `UNNEST(measurements)` to flatten them.
+- **Snowflake / Databricks / Trino-Iceberg:** copy parquets to your storage layer and ingest with a `record_type`-keyed split (`run` / `step` / `vector`), unnesting the `measurements` list of the step and vector rows into your measurement fact table.
 
 Canonical recipes — see [Lakehouse Import](../../integration/data/lakehouse-import.md).
 

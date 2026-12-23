@@ -3,8 +3,9 @@
 **TesterKit does not ship instrument drivers.** Bring your own — any of:
 
 * `PyMeasure <https://pymeasure.readthedocs.io/>`_ — 100+ ready-made
-  drivers for common bench instruments. ``from pymeasure.instruments.keysight
-  import Keysight34461A`` and you're done.
+  drivers for common bench instruments, for example
+  ``pymeasure.instruments.keysight.KeysightE36312A``. Each has its own
+  property names, so check them against the class.
 * `PyVISA <https://pyvisa.readthedocs.io/>`_ — raw SCPI access; write
   your own thin class on top.
 * Vendor SDKs — most major instrument vendors ship Python bindings.

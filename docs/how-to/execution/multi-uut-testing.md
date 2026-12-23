@@ -126,7 +126,7 @@ WHERE record_type IN ('step', 'vector')
 ORDER BY site_index, step_index
 ```
 
-Per-run parquet files live under `<data_dir>/runs/{date}/{timestamp}_{run_id8}_{serial}.parquet`. `<data_dir>` is the active project's data dir — resolved from `--data-dir` → project `testerkit.yaml` → `TESTERKIT_HOME` → platform default. See [reference/parquet-schema.md](../../reference/data/parquet-schema.md) for the column shape and the `record_type` discriminator (`run` / `step` / `vector`); measurements are nested under the vector rows, and under the step row for a test with no sweep, so filter on `record_type IN ('step', 'vector')`.
+Per-run parquet files live under `<data_dir>/runs/runs/{date}/{timestamp}_{run_id8}_{serial}.parquet`. `<data_dir>` is the active project's data dir — resolved from `--data-dir` → project `testerkit.yaml` → `TESTERKIT_HOME` → platform default. See [reference/parquet-schema.md](../../reference/data/parquet-schema.md) for the column shape and the `record_type` discriminator (`run` / `step` / `vector`); measurements are nested under the vector rows, and under the step row for a test with no sweep, so filter on `record_type IN ('step', 'vector')`.
 
 ### Events
 

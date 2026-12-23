@@ -20,7 +20,7 @@ Leaving the `with` block ends the session for you. In a notebook where a `with` 
 
 ### With pytest
 
-Sessions are created automatically by the TesterKit pytest plugin. Each test run gets a session with full context (station, UUT, operator).
+Sessions are created automatically by the TesterKit pytest plugin. Each pytest run gets its own session, which records the station and operator; the UUT is on the test run. In a multi-site launch all sites share one session, with one test run per site.
 
 ## Session Metadata
 

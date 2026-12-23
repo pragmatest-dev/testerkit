@@ -27,8 +27,8 @@ TesterKit tests are **plain pytest** — pytest classes or loose module-level fu
 
 Both record the same measurement row (value, units, limits, traceability). They differ in the outcome and in what happens on FAIL:
 
-- **`verify(name, value)`** — records the measurement row (value, units, limits, traceability), resolves a limit, stamps `measurement_outcome`, and **raises `AssertionError`** when the value is out of range. Same record-side effect as `measure`; the only difference is that `verify` raises on FAIL.
-- **`measure(name, value)`** — records a row with `outcome = DONE` and **never raises**. Use this for characterization sweeps where you want all points captured regardless of pass/fail.
+- **`verify(name, value)`** — records the measurement row (value, units, limits, traceability), resolves a limit, stamps `measurement_outcome`, and **raises `AssertionError`** when the value is out of range. `None` as the value is recorded as `errored`.
+- **`measure(name, value)`** — records the same row with `outcome = DONE`, whatever the value and its limit, and **never raises** on a limit. Use this for characterization sweeps where you want all points captured regardless of pass/fail.
 
 Rule of thumb: _would a fail here stop the line?_ → `verify`. Else → `measure`.
 
@@ -325,7 +325,7 @@ Marker fields can be authored three ways:
 
 1. Inline Python — `@pytest.mark.testerkit_limits(...)` on the method/class
 2. Sequence YAML — the same fields as keys on a step (or sequence-wide defaults) in `sequences/<id>.yaml`; see [How-to → Sequences](sequences.md)
-3. Profile YAML — marker fields in a profile under `profiles/*.yaml`, applied to bare `pytest` runs
+3. Profile YAML — marker fields in a profile under `profiles/*.yaml`, applied to a sequence's steps or to a bare `pytest` run; it wins over the other two
 
 For pytest's own markers and ecosystem plugins:
 
@@ -373,7 +373,7 @@ steps:
       efficiency: {low: 55, high: 100, unit: "%"}
 ```
 
-Layers, least → most specific: the test's inline markers → the sequence's top-level keys → the step. `limits` merge by name; a step that states `sweeps`, `mocks`, `retry`, `characteristics` or `connections` replaces the test's own marker for that field. The full rules are in [Concepts → Sequences](../../concepts/execution/sequences.md).
+Layers, least → most specific: the test's inline markers → the sequence's top-level keys → the step → the active profile's entry for the step. `limits` merge by name; a step that states `sweeps`, `mocks`, `retry`, `characteristics` or `connections` replaces the test's own marker for that field. The full rules are in [Concepts → Sequences](../../concepts/execution/sequences.md).
 
 Limits that depend on the active sweep values can use a **list of
 condition-indexed bands** instead of a flat dict:
@@ -390,7 +390,7 @@ steps:
           - {when: {vin: 3.3}, low: 3.1,   high: 3.5}
 ```
 
-The first band whose `when:` matches the current row wins; no match is a `ConfigError` that names the measurement and the conditions the bands apply to. See [Test Limits → Condition-indexed bands](limits.md#condition-indexed-bands) for details.
+When more than one band matches the current row, the innermost one wins (`{vin: 5.0}` beats a range that contains 5.0), whatever the order of the list. No match is a `ConfigError` that names the measurement and the conditions the bands apply to. See [Test Limits → Condition-indexed bands](limits.md#condition-indexed-bands) for details.
 
 ## Structuring drivers across multiple test folders
 

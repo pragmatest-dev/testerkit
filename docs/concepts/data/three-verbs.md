@@ -43,7 +43,7 @@ observe("scope_cap", scope.capture())              # → output role, Waveform
 |---|---|---|
 | Scalar (`int` / `float` / `bool` / `str`) | Inline on the measurement row | `FieldRef.output("v_rail")` |
 | Array of scalars (list / ndarray) | ChannelStore | `/channels/{id}` chart panel |
-| `Waveform` (Y + `sample_interval`) | ChannelStore | `/channels/{id}` chart panel |
+| `Waveform` (`Y` + `dt`) | ChannelStore | `/channels/{id}` chart panel |
 | `XYData` (paired x/y arrays with per-axis units) | FileStore as `.npz` | `FieldRef.output("iv_curve")` → URI |
 | File / object (image / `bytes` / `Path` / Pydantic model) | FileStore (via a registered serializer) | `FieldRef.output("setup_photo")` → URI |
 

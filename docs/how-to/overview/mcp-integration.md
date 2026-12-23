@@ -357,7 +357,7 @@ Beside `readings`, the result has an `overview`: CSV with one line per run of th
 
 **`chance`.** The readings are shuffled 200 times. `chance` is how often at least one variable in the table goes with the shuffled readings as strongly as this one goes with the real ones. Near 0 is unlikely to be chance; near 1 is what chance gives. Numbers with more than three values are compared as thirds, low to high. It looks at one variable at a time, so drift, a combination of two variables or a fault that comes and goes may show only in the table. A low `chance` says a variable goes with the readings, not that it causes them.
 
-Repairs and reseating are not recorded unless your test records them. Mock runs are recorded as `development`, so they are not compared with `production` readings, but they are compared with other `development` readings; the table shows which instruments were mocked.
+Repairs and reseating are not recorded unless your test records them. Mocks run only in `development`, so mock runs are not compared with `production` readings, but they are compared with other `development` readings; the table shows which instruments were mocked.
 
 ## See also
 

@@ -850,23 +850,6 @@ A run is never recorded in a phase other than the one it asked for. Outside `dev
 
 A rehearsal says so where the run is shown: the end of the run, `testerkit show`, the run page and the run status the MCP server and HTTP API return read `Rehearsal of production, saved as development`.
 
-### Query by phase
-
-```python
-import duckdb
-
-duckdb.sql("""
-    SELECT * FROM read_parquet('data/runs/**/*.parquet')
-    WHERE test_phase = 'production'
-""")
-
-# Exclude dev work
-duckdb.sql("""
-    SELECT * FROM read_parquet('data/runs/**/*.parquet')
-    WHERE test_phase != 'development'
-""")
-```
-
 See [Profiles](../how-to/execution/profiles.md) for the profile YAML shape.
 
 ## Environment variables
@@ -886,7 +869,8 @@ See [Profiles](../how-to/execution/profiles.md) for the profile YAML shape.
 | `TESTERKIT_DAEMON_IDLE_TIMEOUT` | Seconds a background daemon (events, runs, channels) waits idle before self-shutting-down (default: `300`). |
 | `TESTERKIT_DAEMON_SPAWN_TIMEOUT` | Seconds to wait for a daemon to report ready after spawning (default: `30`). |
 | `TESTERKIT_CHANNELS_SYNC_PUSH` | Set to `1` to force channel-sample writes to push synchronously instead of the default async push (determinism / debugging). |
-| `TESTERKIT_SKIP_DAEMON_NOTIFY` | Suppresses the daemon-notify hop — useful in tooling scripts that read stored runs without serving them. |
+| `TESTERKIT_DAEMON_CPU_CAP` | How many CPU cores each background daemon may use (default: `4`; `0` turns the limit off). Applies on Linux where the `taskset` command is installed. |
+| `TESTERKIT_RUN_ORPHAN_TIMEOUT` | Seconds without an event after which an unfinished run is closed as `aborted` (default: `900`). It decides only when TesterKit cannot check the process that started the run, such as a run from another machine. On the same machine, a run whose process has died is closed without this wait, and one whose process is alive is left open. |
 
 ## Exit codes
 

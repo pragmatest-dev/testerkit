@@ -208,12 +208,12 @@ name: "Production Bench 1"
 instruments:
   psu:
     type: psu
-    driver: pymeasure.instruments.keysight.KeysightE36312A
+    driver: drivers.psu.PSU
     resource_name: "GPIB0::5::INSTR"
     mock_config: {measure_voltage: 5.0}
   dmm:
     type: dmm
-    driver: pymeasure.instruments.keysight.Keysight34461A
+    driver: drivers.dmm.DMM
     resource_name: "TCPIP::192.168.1.100::INSTR"
     mock_config: {measure_dc_voltage: 3.31}
 ```

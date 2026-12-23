@@ -45,12 +45,13 @@ def my_setup(mock_instruments):
         yield {"mode": "hardware"}
 ```
 
-All four sources are checked in this priority order — first match wins:
+The sources are checked in this priority order — first match wins:
 
 1. `--mock-instruments` / `--no-mock-instruments` CLI flag (either explicit flag wins).
 2. `TESTERKIT_MOCK_INSTRUMENTS=1` env var.
-3. `testerkit.yaml: mock_instruments:` project default.
-4. `False` if nothing else set.
+3. The selected [profile](../execution/profiles.md)'s `mock_instruments:`.
+4. `testerkit.yaml: mock_instruments:` project default.
+5. `False` if nothing else set.
 
 ## Give a mock a value — station `mock_config:`
 
@@ -63,7 +64,7 @@ name: "Production Bench 1"
 instruments:
   dmm:
     type: dmm
-    driver: pymeasure.instruments.keysight.Keysight34461A
+    driver: drivers.dmm.DMM
     resource_name: "TCPIP::192.168.1.100::INSTR"
     mock_config:
       measure_dc_voltage: 3.31
@@ -72,7 +73,7 @@ instruments:
 
   psu:
     type: psu
-    driver: pymeasure.instruments.keysight.KeysightE36312A
+    driver: drivers.psu.PSU
     resource_name: "GPIB0::5::INSTR"
     mock_config:
       measure_voltage: 5.0
@@ -142,7 +143,7 @@ steps:
         return_value: 0.5
 ```
 
-A `mocks:` stated by the step, or by the sequence's top level, replaces the `testerkit_mocks` marker on the step's test; when neither states it, the marker stays in force. A step's `mocks:` list is not merged by `target`: list every target the step needs. Profile `mocks:` apply to bare `pytest` runs, not to sequence steps.
+A `mocks:` stated by the step, or by the sequence's top level, replaces the `testerkit_mocks` marker on the step's test; when neither states it, the marker stays in force. A step's `mocks:` list is not merged by `target`: list every target the step needs. A profile's `steps:` entry that states `mocks:` replaces the step's list whole in turn; `mocks: []` there turns the step's mocks off.
 
 #### `side_effect`: sequence of values
 
@@ -217,7 +218,7 @@ name: "Mixed Mode Bench"
 instruments:
   psu:
     type: psu
-    driver: pymeasure.instruments.keysight.KeysightE36312A
+    driver: drivers.psu.PSU
     resource_name: "GPIB0::5::INSTR"
     # Real hardware
 
@@ -371,6 +372,6 @@ A sequence supports sequence-level and per-step `mocks:` entries, but not per-ve
 - [Configuration reference → Station YAML](../../reference/configuration.md#station--stationsidyaml) — `mock_config:`, `mock:` field shapes
 - [Limits](../execution/limits.md) — limit resolution chain (what the nominal you matched feeds into)
 - [Sequences](../execution/sequences.md) — where a step's `mocks:` sit among the sequence defaults and the test's own marker
-- [Profiles](../execution/profiles.md) — profile cascade rules for bare `pytest` runs, including how `mocks:` lists merge
+- [Profiles](../execution/profiles.md) — what a profile's `steps:` entry overrides, `mocks:` included
 - [Configuring stations](configuring-stations.md) — full station YAML reference
 - [Writing tests](../execution/writing-tests.md) — pytest-test authoring patterns

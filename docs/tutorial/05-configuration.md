@@ -9,7 +9,7 @@ Test configuration (vectors, limits, mocks) can come from two places:
 1. **A sequence file** — `sequences/<id>.yaml` lists the tests a run executes and the limits, sweeps, mocks and retries each one uses. It is the form an operator edits.
 2. **Inline pytest markers** — `@pytest.mark.parametrize(...)`, `@pytest.mark.testerkit_limits` on the test function. Bare `pytest` runs use them.
 
-A step of a sequence that states `sweeps`, `mocks` or `retry` replaces the test's own marker for it; `limits` and `prompts` merge by name. (Profiles add a layer for bare `pytest` runs; see [profiles](../how-to/execution/profiles.md).)
+A step of a sequence that states `sweeps`, `mocks` or `retry` replaces the test's own marker for it; `limits` and `prompts` merge by name. (A profile adds one more layer on top, for a sequence's steps or a bare `pytest` run; see [profiles](../how-to/execution/profiles.md).)
 
 ## A one-step sequence
 
@@ -142,7 +142,7 @@ sweeps:
   - {pin: {linear: {start: 1, stop: 16, step: 1}}}      # 1..16
 ```
 
-Available expanders: `linear` (with `step` or `count`), `logarithmic` and `repeat`, each with named arguments. They work in a sequence step's `sweeps:`; see [Generators](../how-to/execution/sequences.md#generators). In code, `testerkit_sweeps` takes plain lists.
+Available expanders: `linear` (with `step` or `count`), `logarithmic` and `repeat`, each with named arguments. They work in a sequence step's `sweeps:`; see [Generators](../how-to/execution/sequences.md#generators). In code, import the functions of the same names from `testerkit`; they return lists, so they work in `testerkit_sweeps`: `{"voltage": linear(start=3.0, stop=5.0, count=5)}`.
 
 ## Part with Change Detection
 
@@ -172,16 +172,18 @@ For a setting that cannot be read back, use `context.changed(key)` instead: `if 
 
 ## Retries
 
-A measurement can occasionally fail for a genuinely transient reason — a slow-settling rail, an intermittent comms link. The `testerkit_retry` marker re-runs the test before recording a fail:
+A measurement can occasionally fail for a genuinely transient reason — a slow-settling rail, an intermittent comms link. The `testerkit_retry` marker runs the test again when it fails or raises an error, and records every attempt:
 
 ```python
 import pytest
 
 
 @pytest.mark.testerkit_retry(max_retries=2, delay=0.5)
-def test_voltage(dmm, measure):
-    measure("voltage", dmm.measure_voltage())
+def test_voltage(dmm, verify):
+    verify("voltage", dmm.measure_voltage(), limit={"low": 3.2, "high": 3.4, "unit": "V"})
 ```
+
+The reading is checked with `verify`: `measure` does not judge its value, so a bad reading there never starts a retry.
 
 `max_retries=2` allows up to two retries (three runs total); `delay` is the wait between them. On a sequence step, the same config goes under the step as a `retry:` block:
 
