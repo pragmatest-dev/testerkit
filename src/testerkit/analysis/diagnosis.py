@@ -617,7 +617,7 @@ def _add_recorded(runs: RunsQuery, readings: Sequence[ConditionedReading]) -> No
     mocked: dict[str, list[str]] = {}
     for used in runs._query_dicts(
         "SELECT DISTINCT run_id, role, serial_number, resource_name, firmware, cal_due, mocked "
-        f"FROM instruments WHERE run_id IN ({ids}) ORDER BY role"
+        f"FROM instruments WHERE run_id IN ({ids}) ORDER BY role, resource_name, serial_number"
     ):
         facts, role = by_run.setdefault(used["run_id"], {}), used["role"]
         roles = mocked.setdefault(used["run_id"], [])
@@ -638,6 +638,7 @@ def _add_recorded(runs: RunsQuery, readings: Sequence[ConditionedReading]) -> No
             "vector_retry, name, value_int, value_double, value_bool, value_text "
             f"FROM {table} WHERE run_id IN ({ids})"
             + (" AND step_path IS NULL" if table == "inputs" else "")
+            + " ORDER BY name"
         ):
             value = _entry_value(entry)
             if value is None:

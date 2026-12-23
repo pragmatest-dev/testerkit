@@ -25,6 +25,20 @@ What it returns for each reading: `table` (CSV, every variable that changed), `p
 shuffles in which any variable does as well, so it already allows for how many variables were tried; on 200
 histories with no cause it was under 5% in 12.
 
+**Checked through the tool itself (2026-12-22).** Fresh Claude Code sessions with only TesterKit's tools, scored blind.
+The 24 sealed cases: 19 right, 5 partly (agents given the plain files: 24 and 23). The five leaned towards seeing too
+much, so the `testerkit-debug` skill now says to stop when nothing stands out. Old against new wording on 16 new cases,
+one session per case and wording:
+
+| | Old wording | New wording |
+|---|---|---|
+| No cause (7) | 0 right, 5 partly, 2 wrong | 5 right, 1 partly, 1 wrong |
+| Strong cause (6) | 6 right | 6 right |
+| Weak cause (3) | 2 partly, 1 wrong | 2 missed, 1 wrong |
+
+The price of fewer false leads is silence about weak causes. No high-confidence answer was wrong with either. Small
+numbers: treat the direction as the finding, not the figures. Cases and answers are outside the repo.
+
 Two numbers are choices, not findings: 150 readings (the result has to fit an agent's context; the rest are counted)
 and 200 shuffles.
 
