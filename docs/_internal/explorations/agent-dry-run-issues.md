@@ -43,6 +43,15 @@ Severity: **blocks** (the demo stops), **wrong** (a wrong result or claim), **sl
 | 30 | Analyze | slow | agent | Second agent, with `testerkit_diagnose`: it called it 9 s after the question, then still ran `testerkit show` on all 18 runs, twice each. The tool compares benches only at the failing condition; the agent wanted the difference at every load, which is what pointed to a series resistance. | triage run, 18:33:32 and 18:33:50 | open |
 | 31 | Results | wrong | agent | Issue 11 again, worse: its `testerkit show -f json` calls left 18 `report_*.json` files in the project. It noticed and deleted them itself. | triage run, 18:33:50 to 18:34:10 | open |
 | 32 | Mocks | wrong | agent | With all instruments simulated, about a third of its answer argued that the data may not be real. On stage that takes over the climax. | triage run, final answer | open, demo design |
+| 33 | Analyze | **wrong** | agent | `testerkit_diagnose` pointed away from the real cause. Bench 1's VIN contact had worsened over five units, and the same unit read 24 mV less on bench 2. The tool said "Not enough data", rated `bench` **less likely**, because the unit before (194.0 mV) was still inside the range of 166.9 to 195.3 mV, and suggested only a reseat. The agent disagreed with it on screen, and was right. It misses two things: a steady climb on one bench, and the same unit's difference between benches at each load (0.16 ohm at every one). | second rehearsal, run `e1ef3550` | open |
+| 34 | Analyze | slow | agent | After the diagnosis it exported and read 19 runs as JSON (38 calls), to compare every load across units and benches. Issue 30 again. | second rehearsal, 20:05:46 to 20:06:05 | open |
+| 35 | Fixtures | slow | agent | A supply and a meter on one pin cannot both be `dc_voltage`: "both wire pin `VIN` with function `dc_voltage`". Nearly every bench has this pair. The agent relabelled the supply `dc_power` to get past it, which is not what the supply does. | second rehearsal, 19:57:07 | open |
+| 36 | Part spec | slow | agent | `%/V`, the datasheet's unit for line regulation, is unknown. A new unit must also name a built-in quantity and none fits, so it became `ratio`. | second rehearsal, 19:57:07 to 19:57:43 | open |
+| 37 | Tests | slow | agent | Its first run on each bench errored: the steps listed `connections:` and the test did not loop over `context.connections`. `testerkit validate` had passed the sequence. It then read our source to learn the loop. | second rehearsal, 19:57:43 | open |
+| 38 | Run | slow | user | 20 s per unit, mostly 44 ms per command that is followed by a query on a raw socket (0.2 ms for a query alone). PyVISA-py has no setting for it. Fixed in the demo bench; a real instrument on PyVISA-py may show the same. | second rehearsal, measured | open |
+| 39 | Plan | wrong | user | It asked "How should I proceed with the plan above?" and no plan was on the screen, nor found in its log. The user approves something unseen. | second rehearsal, 19:54:38 | open |
+| 40 | Results | wrong | agent | Failures caused by the bench stay in the yield figures, and nothing can mark them as the bench's fault or record the repair. The agent warned about it twice. | second rehearsal, final answer | open |
+| 41 | Demo | polish | user | The first unit after a diagnosis needs three approvals (run, label, seated) before anything moves. Allow the run tool beforehand on stage. | second rehearsal, 20:06:57 | open |
 
 ## What worked
 
@@ -100,3 +109,26 @@ resistance grew from LP-018 on: 0.02, 0.04, 0.06, 0.08, 0.095, then 0.16 ohm for
 | 00:46:32 | Diagnosis |
 | 00:47:41 | One-off sweep approved |
 | 00:48:07 | Finished |
+
+## Second rehearsal (2026-12-22, decision A15)
+
+The same story against a bench the agent did not write: a separate program with two benches of five instruments on
+network addresses. TesterKit from `main` `0f77030e`, Claude Code 2.1.356, Opus 5.6. The agent got the datasheet, a
+list of the instruments and what `testerkit setup claude-code` installs. **It completed every stage and its diagnosis
+was exactly right.**
+
+| Time | Stage |
+|---|---|
+| 19:53:44 | "I need to test a new part" |
+| 19:54:38 | Asked which of the two chip versions it is |
+| 19:59:17 | LP-001 passed 14 measurements on both benches |
+| 20:01 | Operator questions added, answered in chat, LP-001 passed. It tested a wrong label first |
+| 20:01 to 20:05 | The coordinator ran 17 units; LP-030 failed dropout at 150 mA (203.3 mV, limit 198) |
+| 20:06 | 48 s after "should I scrap the part?": no, bench 1's VIN contact, about 0.16 ohm, growing since LP-018 |
+| 20:07 | Its own check: predicted about 211 mV for LP-001 on bench 1, read 210.9 |
+| 20:09 | After the repair LP-001 read 186.8 mV and LP-030 179.2 mV, both passed |
+
+Hidden truth: every part was good; bench 1's contact went 0, 0.02, 0.04, 0.06, 0.08, 0.095, 0.16 ohm. The agent's
+estimates were 0, 0.02, 0.04, 0.06, 0.08, 0.10, 0.16.
+
+One rehearsal, one kind of fault. It has not been repeated, and no other fault has been tried.
