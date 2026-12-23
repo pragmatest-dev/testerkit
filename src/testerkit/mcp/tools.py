@@ -50,6 +50,7 @@ from testerkit.api.runner import get_runner, served_project_root
 from testerkit.cli.docs_cmd import docs_page_text
 from testerkit.cli.validate import validate_project
 from testerkit.config_errors import ConfigError, did_you_mean
+from testerkit.data._catalog_keys import is_plain_file_name
 from testerkit.data.channels.models import (
     ChannelDescriptor,
     ChannelQueryResult,
@@ -643,6 +644,11 @@ def _save_entity(
     """Validate and save an entity."""
     if entity_type not in SAVEABLE_TYPES:
         return problem(400, f"Unknown type '{entity_type}'. Saveable: {SAVEABLE_TYPES}")
+    # A test's id is its path under the project, which its own save checks.
+    if entity_type != "test" and not is_plain_file_name(id):
+        return problem(
+            422, f"id {id!r} is not a plain name: it becomes the file name, without .yaml"
+        )
 
     # Validate content against schema before saving
     schema_errors = _validate_against_schema(entity_type, id, content)

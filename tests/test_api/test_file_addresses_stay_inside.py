@@ -76,3 +76,48 @@ def test_reading_a_project_file_stops_at_the_project_folder(tmp_path: Path) -> N
     assert "bench" in str(
         tools.testerkit_tool(action="read", path="notes.txt", project=str(project))
     )
+
+
+def test_a_server_works_only_on_the_project_it_serves(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    served, other = tmp_path / "served", tmp_path / "other"
+    for folder in (served, other):
+        folder.mkdir()
+        (folder / "testerkit.yaml").write_text("name: demo\n")
+        (folder / "notes.txt").write_text(folder.name)
+    monkeypatch.chdir(served)
+    app = FastAPI()
+    app.include_router(create_api_router())
+    client = TestClient(app)
+    test = {"content": {"code": "def test_x(): pass\n"}}
+    new = {"template": "generic_dmm", "id": "d1"}
+    for folder in (other, Path("/")):
+        named = {"project": str(folder)}
+        for response in (
+            client.get("/api/read", params={"path": "notes.txt", **named}),
+            client.get("/api/validate", params={"path": "testerkit.yaml", **named}),
+            client.post("/api/save/test/test_x", json={**test, **named}),
+            client.post("/api/new/instrument", json={**new, **named}),
+        ):
+            assert response.status_code == 422
+            assert "the project it was started in" in response.json()["detail"]
+    assert sorted(p.name for p in other.iterdir()) == ["notes.txt", "testerkit.yaml"]
+    # Named or left out, the served project works.
+    for named in ({}, {"project": str(served)}):
+        read = client.get("/api/read", params={"path": "notes.txt", **named})
+        assert read.json()["content"] == "served"
+    assert client.post("/api/new/instrument", json=new).status_code == 200
+    assert (served / "instruments" / "d1.yaml").exists()
+
+
+@pytest.mark.parametrize("name", ["../../out", "..\\out", "/tmp/out", "C:out"])
+def test_a_definition_is_saved_under_a_plain_name_only(tmp_path: Path, name: str) -> None:
+    project = tmp_path / "a" / "project"
+    project.mkdir(parents=True)
+    part = {"name": "x", "characteristics": {}}
+    saved = tools.testerkit_tool(
+        action="save", type="part", id=name, content=part, project=str(project)
+    )
+    assert saved["status"] == 422
+    assert list(tmp_path.rglob("*.yaml")) == []

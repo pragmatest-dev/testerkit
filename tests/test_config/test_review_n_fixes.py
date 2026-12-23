@@ -105,7 +105,8 @@ class TestSaveTakesTheIdFromTheCall:
         assert right["success"] is True
         assert (tmp_path / "assets" / "a.yaml").exists()
 
-    def test_http_save_rejects_it_with_422(self, tmp_path):
+    def test_http_save_rejects_it_with_422(self, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)
         app = FastAPI()
         app.include_router(create_api_router())
 
