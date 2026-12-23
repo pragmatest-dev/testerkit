@@ -346,6 +346,8 @@ For each reading in `readings`:
 | `same_run` | This measurement at the run's other conditions, with limit and nominal |
 | `readings_left_out` | The table holds at most the 150 readings nearest in time; how many more there are |
 
+Beside `readings`, the result has an `overview`: CSV with one line per run of the part in this test phase and one column per check the run made, a check being a measurement at one set of conditions. It shows whether a unit is off in one check or in many. A value that failed ends in `F`, and after a retry the last value counts. It holds at most 2,400 values from the 150 runs nearest in time. When a run made more checks than fit, it keeps the failed ones and those where the run differs most from the other units, and `overview_checks_left_out` counts the rest.
+
 `text` at the top level says the summary, the three strongest patterns and what changed together as short lines, without the table.
 
 **Which readings are compared.** Finished runs with the same part number and test phase, and the same measurement name, characteristic, pin and conditions (input values). A measurement with a characteristic is compared across steps; one without is compared only within its step.

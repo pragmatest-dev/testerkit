@@ -251,6 +251,15 @@ def test_stored_runs_give_the_same_object_over_mcp_and_http(dry_run: str) -> Non
     assert (retest["station_definition"], retest["step_path"]) == (_B, "sweep/step")
     # Values observed with the reading, and the run's instruments, are variables too.
     assert rows[0]["vin_actual"] == "3.2"
+    # Every check of every run of the part, each run once.
+    overview = list(csv.DictReader(io.StringIO(failed[1]["overview"])))
+    heavy, light = (f"dropout_voltage load_current={load} (mV)" for load in ("0.15", "0.05"))
+    assert len(overview) == 18
+    assert [(r[heavy], r[light]) for r in overview if r["uut_serial_number"] == "LP-030"] == [
+        ("203.2 F", "60"),
+        ("179.2", "60"),
+    ]
+    assert failed[1]["overview_checks_left_out"] == 0
     # So is what the run recorded for itself; what never changed is said once, not per reading.
     assert (rows[0]["room"], rows[1]["room"]) == ("21.5", "22.5")
     assert failed[1]["never_changed"]["reel"] == "R1"

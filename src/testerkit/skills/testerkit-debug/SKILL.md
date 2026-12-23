@@ -47,7 +47,9 @@ finding the variable that matters is your job:
    bad readings: unit, lot, station, fixture, an instrument, operator, code
    version, time of day, an observed value. Look too for drift, a step at one
    date, two variables only in combination, one unit that is always bad, and a
-   fault that comes and goes. `same_run` shows whether other conditions moved.
+   fault that comes and goes. `overview` has every check of every run side by
+   side: whether the unit, or its whole lot or bench, is off in one check or in
+   many, and by how much at each condition. Do not write a query for this.
 2. **Decide whether anything stands out.** `patterns` gives each single
    variable's averages and `chance`, how often shuffled readings look as strong.
    It does not see drift, combinations or intermittent faults, so judge those

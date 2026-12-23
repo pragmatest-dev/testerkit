@@ -1247,7 +1247,9 @@ def create_mcp_server() -> FastMCP:
         ``table`` is CSV, one line per reading of this measurement at these conditions, with
         every recorded variable that changed. Read it for drift, one bad unit, combinations and
         faults that come and go, which ``patterns`` (one variable at a time, with how often
-        chance looks as strong) does not find. ``always_together`` lists variables the data
+        chance looks as strong) does not find. ``overview`` is every check of every run side by
+        side, to see whether the unit is odd in one check or many, so you need no query of your
+        own. ``always_together`` lists variables the data
         cannot tell apart; ``never_recorded`` what to ask the user, along with repairs,
         reseating and room temperature. Say "suspected" until a test confirms it. Offer the one
         test that would, and run it only with the user's approval.

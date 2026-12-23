@@ -41,6 +41,8 @@ _EVERY_DAY = date(1970, 1, 1)
 # The table is read by a person or an agent, so it holds the readings nearest in time to the one
 # asked about, not a whole production history. The result says how many were left out.
 _TABLE_READINGS = 150
+# Readings in the overview, for the same reason: 150 runs of 16 checks, or 20 runs of 120.
+_OVERVIEW_READINGS = 2400
 # Shuffles behind ``Pattern.chance``: its smallest value is 1 in 201.
 _SHUFFLES = 200
 
@@ -148,13 +150,21 @@ class ReadingDiagnosis(BaseModel):
 
 class Diagnosis(BaseModel):
     """The evidence for a run's readings. ``message`` says why there is none. ``never_changed``
-    holds what every reading's own ``never_changed`` would repeat."""
+    holds what every reading's own ``never_changed`` would repeat.
+
+    ``overview`` is CSV, oldest first: one line per run of the part in this test phase and one
+    column per check this run made, a check being a measurement at one set of conditions. A
+    value that failed ends in ``F``. ``overview_checks_left_out`` counts the checks there was no
+    room for: those where this run is closest to the other units.
+    """
 
     run_id: str
     uut_serial_number: str | None = None
     message: str | None = None
     never_changed: dict[str, Recorded] = {}
     readings: list[ReadingDiagnosis] = []
+    overview: str = ""
+    overview_checks_left_out: int = 0
     text: str
 
 
@@ -175,11 +185,10 @@ def _cell(value: Recorded | None) -> str:
     return number_text(value) if type(value) is float else str(value)
 
 
-def _station_time(row: MeasurementRow) -> datetime | None:
-    started = row.run_started_at
-    if started is None or row.station_utc_offset_minutes is None:
+def _station_time(started: datetime | None, offset_minutes: int | None) -> datetime | None:
+    if started is None or offset_minutes is None:
         return started
-    return started.astimezone(UTC) + timedelta(minutes=row.station_utc_offset_minutes)
+    return started.astimezone(UTC) + timedelta(minutes=offset_minutes)
 
 
 def _variables(readings: Sequence[ConditionedReading]) -> dict[str, list[Recorded | None]]:
@@ -369,7 +378,7 @@ def diagnose_reading(
         else:
             always_together.setdefault(first, []).append(name)
 
-    started = [_station_time(r.row) for r in shown]
+    started = [_station_time(r.row.run_started_at, r.row.station_utc_offset_minutes) for r in shown]
     table = io.StringIO()
     writer = csv.writer(table, lineterminator="\n")
     unit = row.measurement_unit
@@ -519,7 +528,7 @@ class _InputEntry(BaseModel):
 _INPUT_SET = TypeAdapter(list[_InputEntry])
 
 
-def _input_set_conditions(input_set: str) -> str:
+def _input_set_values(input_set: str) -> dict[str, object]:
     values: dict[str, object] = {}
     for entry in _INPUT_SET.validate_json(input_set):
         value = next(
@@ -541,7 +550,7 @@ def _input_set_conditions(input_set: str) -> str:
         if entry.unit and not stored_file:
             value = f"{number_text(value)} {entry.unit}"
         values[entry.name] = value
-    return conditions_text(values)
+    return values
 
 
 class _Measurement(BaseModel, frozen=True):
@@ -597,7 +606,7 @@ def _readings_of(
                     test_phase=[run.test_phase] if run.test_phase else None,
                 )
             )
-            conditions = _input_set_conditions(input_set.input_set)
+            conditions = conditions_text(_input_set_values(input_set.input_set))
             readings.extend(
                 ConditionedReading(
                     input_set_code=input_set.input_set_code, conditions=conditions, row=row
@@ -606,6 +615,135 @@ def _readings_of(
                 if row.uut_part_number == run.uut_part_number and row.test_phase == run.test_phase
             )
     return readings
+
+
+class _Check(BaseModel, frozen=True):
+    """One column of the overview: a measurement at one set of conditions."""
+
+    measurement: _Measurement
+    input_set_code: str | None
+
+
+def _differs(value: float, others: Sequence[float]) -> float:
+    """How far ``value`` is from ``others``, in their own scatter."""
+    if len(others) < 2:
+        return 0.0
+    distance, scatter = abs(value - statistics.fmean(others)), statistics.stdev(others)
+    return distance / scatter if scatter else math.inf if distance else 0.0
+
+
+def _check_names(checks: dict[_Check, dict[str, Any]]) -> dict[_Check, str]:
+    """A short name for each check: its measurement and the conditions that tell it apart from
+    the measurement's other checks, then its pin and step if two would still read the same."""
+    alike: dict[_Measurement, list[dict[str, object]]] = {}
+    for check, row in checks.items():
+        alike.setdefault(check.measurement, []).append(_input_set_values(row["input_set"] or "[]"))
+    names: dict[_Check, str] = {}
+    for check, row in checks.items():
+        conditions = conditions_text(
+            {
+                name: value
+                for name, value in _input_set_values(row["input_set"] or "[]").items()
+                if any(other.get(name) != value for other in alike[check.measurement])
+            }
+        )
+        names[check] = " ".join(filter(None, (check.measurement.name, conditions)))
+    for part in ("uut_pin", "step_path"):
+        taken = list(names.values())
+        names = {
+            check: f"{name} [{checks[check][part]}]"
+            if taken.count(name) > 1 and checks[check][part]
+            else name
+            for check, name in names.items()
+        }
+    return {
+        check: f"{name} ({checks[check]['measurement_unit']})"
+        if checks[check]["measurement_unit"]
+        else name
+        for check, name in names.items()
+    }
+
+
+def _overview(query: RunsQuery, run: RunRow) -> tuple[str, int]:
+    """The run's checks beside the same checks of the part's other runs, and how many checks
+    there was no room for. Empty when the run made only one."""
+    same = [f"uut_part_number = '{sql_escape(run.uut_part_number or '')}'"]
+    same.append(f"test_phase = '{sql_escape(run.test_phase)}'" if run.test_phase else "true")
+    history = query._query_dicts(
+        "SELECT run_id, started_at, station_utc_offset_minutes, uut_serial_number, "
+        "uut_lot_number, station_definition, fixture_serial_number FROM runs "
+        f"WHERE {' AND '.join(same)} AND outcome IS NOT NULL ORDER BY started_at, run_id"
+    )
+    here = next((i for i, r in enumerate(history) if r["run_id"] == run.run_id), None)
+    if here is None:
+        return "", 0
+    start = max(0, min(here - _TABLE_READINGS // 2, len(history) - _TABLE_READINGS))
+    history = history[start : start + _TABLE_READINGS]
+
+    ids = ", ".join(f"'{sql_escape(r['run_id'])}'" for r in history)
+    checks: dict[_Check, dict[str, Any]] = {}
+    read: dict[tuple[str, _Check], dict[str, Any]] = {}
+    # In the order they were taken, so a retry replaces the attempt before it.
+    for row in query._query_dicts(
+        "SELECT run_id, step_path, measurement_name, characteristic, uut_pin, input_set, "
+        "input_set_code, measurement_value, measurement_unit, measurement_outcome "
+        # The table under the ``measurements`` view, which leaves the conditions out.
+        f"FROM measurements_materialized WHERE run_id IN ({ids}) AND measurement_value IS NOT NULL "
+        "ORDER BY measurement_timestamp, step_retry, vector_retry, ordinal"
+    ):
+        check = _Check(
+            measurement=_Measurement.of(
+                row["measurement_name"], row["characteristic"], row["uut_pin"], row["step_path"]
+            ),
+            input_set_code=row["input_set_code"],
+        )
+        read[row["run_id"], check] = row
+        if row["run_id"] == run.run_id:
+            checks[check] = row
+    if len(checks) < 2:
+        return "", 0
+
+    def stands_out(check: _Check) -> tuple[bool, float]:
+        others = [
+            read[r["run_id"], check]["measurement_value"]
+            for r in history
+            if (r["run_id"], check) in read and r["uut_serial_number"] != run.uut_serial_number
+        ]
+        row = checks[check]
+        return row["measurement_outcome"] == "failed", _differs(row["measurement_value"], others)
+
+    room = max(1, _OVERVIEW_READINGS // len(history))
+    kept = set(sorted(checks, key=stands_out, reverse=True)[:room])
+    names = {check: name for check, name in _check_names(checks).items() if check in kept}
+    about = [
+        name
+        for name in (
+            "uut_serial_number",
+            "uut_lot_number",
+            "station_definition",
+            "fixture_serial_number",
+        )
+        if any(r[name] for r in history)
+    ]
+    table = io.StringIO()
+    writer = csv.writer(table, lineterminator="\n")
+    writer.writerow(["run", "started", *about, *names.values()])
+    for r in history:
+        cells = []
+        for check in names:
+            row = read.get((r["run_id"], check))
+            failed = " F" if row and row["measurement_outcome"] == "failed" else ""
+            cells.append(f"{row['measurement_value']:.5g}{failed}" if row else "")
+        when = _station_time(r["started_at"], r["station_utc_offset_minutes"])
+        writer.writerow(
+            [
+                r["run_id"][:8],
+                when.strftime("%Y-%m-%d %H:%M") if when else "",
+                *(r[name] or "" for name in about),
+                *cells,
+            ]
+        )
+    return table.getvalue(), len(checks) - len(kept)
 
 
 def _entry_value(entry: dict[str, Any]) -> Recorded | None:
@@ -726,6 +864,7 @@ def load_diagnosis(
     )
 
     readings: list[ReadingDiagnosis] = []
+    overview, left_out = "", 0
     if wanted:
         with MeasurementsQuery(_data_dir=data_dir) as query, RunsQuery(_data_dir=data_dir) as runs:
             for measurement in wanted:
@@ -741,6 +880,8 @@ def load_diagnosis(
                     key=lambda r: _order(r.row),
                 )
                 readings.extend(diagnose_reading(t, rows) for t in targets)
+            if readings:
+                overview, left_out = _overview(runs, run)
 
     if not readings:
         if not measurement_name:
@@ -768,5 +909,7 @@ def load_diagnosis(
         uut_serial_number=run.uut_serial_number,
         never_changed=shared,
         readings=readings,
+        overview=overview,
+        overview_checks_left_out=left_out,
         text="\n\n".join(diagnosis_text(r, run.uut_serial_number) for r in readings),
     )
