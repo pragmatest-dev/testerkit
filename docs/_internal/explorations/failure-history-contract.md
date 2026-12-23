@@ -92,6 +92,12 @@ apart). Leave out checks already done.
 5. Bench likely: take the bench out of use, check its leads and contacts, then retest a named unit that read
    inside on another bench.
 
+Added 2026-12-22, because following the checks could end with no cause and nothing left to do:
+
+- The unit reads normally on another bench and no other unit has run here since: test a unit that has read normally on this bench.
+- The unit is outside, and its lot has not been tried on both benches: test another unit of the lot. A unit is not named the cause while another unit of its lot is outside too.
+- The reading failed and there are too few units for a normal range: measure another unit on the other bench, with the number so far.
+
 ## Text and skill
 
 - The tool also returns `text`: summary, causes and checks as short lines, for hosts without widgets. Every

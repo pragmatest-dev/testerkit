@@ -219,6 +219,40 @@ def test_what_the_summary_and_the_checks_say_when_nothing_is_likely() -> None:
     assert "more than one cause: bench and batch" in both.summary
 
 
+@pytest.mark.parametrize(
+    ("readings", "check"),
+    [
+        pytest.param(
+            _readings(*_NORMAL, ("SN", _A, 215), ("SN", _A, 215), ("SN", _B, 180)),
+            f"Test N6 on {_A}.",
+            id="normal-elsewhere-so-try-a-good-unit-here",
+        ),
+        pytest.param(
+            _readings(
+                *_NORMAL,
+                ("A1", _A, 180),
+                ("SN", _A, 215),
+                ("SN", _A, 215),
+                ("SN", _B, 215),
+                lots={"SN": "7"},
+            ),
+            f"Test another unit of lot 7 on {_A}.",
+            id="one-unit-of-a-lot-so-try-another",
+        ),
+        pytest.param(
+            _readings(("N0", _B, 180), ("SN", _A, 215), ("SN", _A, 215), ("SN", _B, 215)),
+            f"Measure another unit on {_B} (1 unit so far).",
+            id="too-few-units-for-a-normal-range",
+        ),
+    ],
+)
+def test_there_is_a_next_check_after_the_unit_was_tried_on_both_benches(
+    readings: list[ConditionedReading], check: str
+) -> None:
+    first_failure = next(i for i, r in enumerate(readings) if r.row.measurement_value == 215)
+    assert check in [c.check for c in _diagnose(readings, first_failure).next_checks]
+
+
 def test_the_bench_is_compared_at_every_condition_and_a_good_unit_before_does_not_clear_it() -> (
     None
 ):

@@ -409,14 +409,19 @@ def diagnose_reading(
     for other in others:
         if other.station_definition:
             benches.setdefault(other.station_definition, []).append(other)
-    # A unit that also reads outside, or fails, on another bench says nothing about this one.
-    known_bad = {
-        r.uut_serial_number
-        for r in others
-        if r.station_definition not in (None, bench)
-        and (_side(r, limits) or r.measurement_outcome == "failed")
-    }
-    here = [r for r in benches.get(bench or "", []) if r.uut_serial_number not in known_bad]
+
+    def on(name: str | None) -> list[MeasurementRow]:
+        """The other units' readings on a bench, without the units that also read outside, or
+        fail, on another one: those say nothing about this bench."""
+        bad_elsewhere = {
+            r.uut_serial_number
+            for r in others
+            if r.station_definition not in (None, name)
+            and (_side(r, limits) or r.measurement_outcome == "failed")
+        }
+        return [r for r in benches.get(name or "", []) if r.uut_serial_number not in bad_elsewhere]
+
+    here = on(bench)
     beside_here = _beside(here, row)
     unit_here = [r for r in unit_all if bench and r.station_definition == bench]
     unit_elsewhere = [r for r in unit_all if bench and r.station_definition not in (None, bench)]
@@ -447,13 +452,7 @@ def diagnose_reading(
 
     benches_out = {r.station_definition for r in unit_elsewhere if _side(r, limits)}
     unit_out = [r for r in unit_all if r.station_definition and _side(r, limits)]
-    units_beside = [_beside(benches.get(r.station_definition or "", []), r) for r in unit_out]
-    unit_holds = bool(
-        sum(1 for r in unit_here if _side(r, limits)) >= 2
-        and benches_out
-        and all(rows and all(_inside(r, limits) for r in rows) for rows in units_beside)
-    )
-
+    units_beside = [_beside(on(r.station_definition), r) for r in unit_out]
     lot_limits = _control_limits([r for r in reference if r.uut_lot_number != lot]) if lot else None
     lot_side = _side(row, lot_limits)
     lot_latest = {
@@ -463,6 +462,12 @@ def diagnose_reading(
     }
     lot_out = {b: r for b, r in lot_latest.items() if lot_side and _side(r, lot_limits) == lot_side}
     batch_holds = len(lot_out) >= 2
+    unit_holds = bool(
+        sum(1 for r in unit_here if _side(r, limits)) >= 2
+        and benches_out
+        and not lot_out  # another unit of the lot is outside too: not this unit alone
+        and all(rows and all(_inside(r, limits) for r in rows) for rows in units_beside)
+    )
 
     design_holds = units_fail_alike and _inside(row, limits)
 
@@ -659,11 +664,9 @@ def diagnose_reading(
                 why="Tells a contact problem at this one reading from a failure that repeats.",
             )
         )
+    known = sorted((b for b in benches if b != bench), key=lambda b: (-len(benches[b]), b))
+    target = next(iter(known or sorted(b for b in stations if b != bench)), "another bench")
     if not unit_elsewhere:
-        known = sorted(
-            (b for b in benches if b != bench), key=lambda b: (-len(benches[b]), b)
-        ) or sorted(b for b in stations if b != bench)
-        target = known[0] if known else "another bench"
         checks.append(
             NextCheck(
                 check=f"Retest {unit_name} on {target}.",
@@ -676,6 +679,34 @@ def diagnose_reading(
             NextCheck(
                 check=f"Test a second unit for {name} on {bench_name}.",
                 why="Tells this unit from the design, the limit and the test.",
+            )
+        )
+    if not likely and limits and unit_elsewhere and not benches_out:
+        # Normal elsewhere, so it is this bench or its contact: a good unit tells which.
+        normal = [r for r in others if _inside(r, limits)]
+        if side and normal and not any(_order(r) > _order(row) for r in here):
+            checks.append(
+                NextCheck(
+                    check=f"Test {_serial(normal[-1])} on {bench_name}.",
+                    why="It has read normally, so if it reads outside here too, the bench is the "
+                    "cause.",
+                )
+            )
+    if lot and problem and unit_out and lot_out.keys() != benches.keys() | {bench}:
+        untried = next((b for b in (bench, target) if b and b not in lot_latest), None)
+        if untried:
+            checks.append(
+                NextCheck(
+                    check=f"Test another unit of lot {lot} on {untried}.",
+                    why="Tells this unit from its lot.",
+                )
+            )
+    if not likely and row.measurement_outcome == "failed" and side is None and other_units:
+        so_far = limits.units if limits else len({r.uut_serial_number for r in reference})
+        checks.append(
+            NextCheck(
+                check=f"Measure another unit on {target} ({_count(so_far, 'unit')} so far).",
+                why="There are too few units there to know the normal range.",
             )
         )
     if "bench" in likely:
