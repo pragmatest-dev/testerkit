@@ -296,7 +296,7 @@ Run-level values (an operator badge, a fixture serial) are written with [`contex
 
 ### `mock_instruments` — session
 
-Returns `bool`. The first source that is set decides: `--mock-instruments` (True) or `--no-mock-instruments` (False), then the `TESTERKIT_MOCK_INSTRUMENTS` environment variable (`1` is True, any other value False), then `mock_instruments:` in `testerkit.yaml`, then False. The same value drives the `instruments` fixture's behavior; tests rarely take it directly except for diagnostic branches.
+Returns `bool`. The first source that is set decides: `--mock-instruments` (True) or `--no-mock-instruments` (False), then the `TESTERKIT_MOCK_INSTRUMENTS` environment variable (`1` is True, any other value False), then the selected profile's `mock_instruments:`, then `mock_instruments:` in `testerkit.yaml`, then False. The same value drives the `instruments` fixture's behavior; tests rarely take it directly except for diagnostic branches.
 
 ---
 

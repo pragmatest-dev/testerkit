@@ -98,6 +98,25 @@ testerkit: verify_limit_configured is built in for 'production' but not in phase
 
 Every stop or failure names the requirement, that line, what was found and the fix. When `instruments_in_calibration` is not required, every one of its findings (no calibration record, no identity, a due date that is past, a reported date that disagrees with the record) is a warning instead.
 
+### Session, file, stream and server options
+
+These sections of `testerkit.yaml` are optional, and so is every key in them.
+
+```yaml
+# testerkit.yaml (under session:)
+idle_lease_seconds: 1800   # a script may pause up to 30 minutes between readings
+```
+
+| Key | Default | Meaning |
+|---|---|---|
+| `session.idle_lease_seconds` | `900` | A session that records nothing for this many seconds is treated as abandoned. Less than `900` is a load error, because a session must outlast its runs. |
+| `session.abandon_grace_seconds` | `300` | Seconds to wait after that before the session is closed. A new event in this time keeps it open. |
+| `session.abandon_reason` | `abandoned` | The reason recorded on a session closed this way. |
+| `files.backend` | `files/` in the data directory | Where captured files (images, vendor files) are stored: a root URI such as `s3://bucket/path`. `TESTERKIT_FILES_BACKEND` wins over it. |
+| `files.frame_push_max_rows`, `files.frame_push_max_wait`, `files.frame_push_queue_max` | `256`, `0.05`, `1024` | Live view of a streamed file: frames per batch, seconds to wait for a batch, and frames held before the oldest are dropped from the live view. |
+| `stream.checkpoint_cadence` | a third of `session.idle_lease_seconds` | Seconds between the events that show a long stream is still alive. Must be shorter than `session.idle_lease_seconds`. |
+| `server.url` | none | The TesterKit server that `testerkit connect` and `testerkit forward` use. `--url` and `TESTERKIT_SERVER_URL` win over it. The login token is never stored in the project. |
+
 ## Station — `stations/<id>.yaml`
 
 Concrete station deployment. Validated by [`StationDefinition`](data/models.md#stationdefinition). The file name is the station's id.
@@ -363,11 +382,13 @@ Top-level keys of a sequence file:
 | `limits`, `prompts` | Defaults for every step; merge by name with the step's own. |
 | `retry`, `mocks` | Defaults for every step; a step that states the field replaces the default whole. |
 | `auto_answers` | Stand-in answers for CI, a default for every test step and prompt step; a step's own value wins. A call step cannot set it, and the calling sequence's `auto_answers` do not reach inside the called sequence. A key is a prompt step's name or the name of a prompt a test step asks; a key that names neither is a load error. |
-| `on_fail` | `continue` (default) or `stop`; the default for every step inside it. A step's own value wins. |
+| `on_fail` | `continue` (default) or `stop`: what follows a step that fails (a missed limit or a failed `assert`). The default for every step inside it. A step's own value wins. |
+| `on_error` | `stop` (default) or `continue`: what follows a step that errors (any other exception, a fixture error, an empty reading). The default for every step inside it. A step's own value wins. |
+| `timeout_seconds` | The time limit for every test and action step inside it, in seconds. No limit when left out. A step's own value wins. |
 | `marks` | pytest marks for every step; see [Other pytest marks](#other-pytest-marks). |
 | `setup` | Steps that run before `steps:`. A failed setup step skips the setup steps after it and every step in `steps:`; `cleanup:` still runs. |
 | `steps` | The ordered list of steps. |
-| `cleanup` | Steps that run after `steps:`. Every cleanup step is attempted, whatever the others did and in every way a run ends (a first stop included). `on_fail: stop`, `requires:` and `{output: ...}` on a cleanup step are load errors. |
+| `cleanup` | Steps that run after `steps:`. Every cleanup step is attempted, whatever the others did and in every way a run ends (a first stop included). `on_fail: stop`, `on_error: stop`, `requires:` and `{output: ...}` on a cleanup step are load errors. |
 
 A step name is unique across `setup`, `steps` and `cleanup`. A call, a sweep, `-k` and a profile's `steps:` treat the three lists as one ordered list; a step in `steps:` may `requires:` a setup step, and none may require a cleanup step. See [How-to → Set up and clean up](../how-to/execution/sequences.md#set-up-and-clean-up).
 
@@ -378,7 +399,9 @@ Keys of a test step (a step with `test:`):
 | `name` | Required. Letters, digits and underscores, starting with a letter or underscore; unique in the sequence. |
 | `test` | Required. `path/to/file.py::function`, `path/to/file.py::TestClass::method` or `package.module::function`. |
 | `requires` | Names of earlier steps of this sequence that must have passed (or ended `DONE`, with no verdict), or the step is skipped. A name that is no step, a later step or a cycle is a load error. |
-| `on_fail` | `continue` or `stop`. `stop` ends the run when the step fails after its retries. Unset: the sequence's `on_fail`, else `continue`. |
+| `on_fail` | `continue` or `stop`. `stop` ends the run when the step fails after its retries. Unset: the profile's top-level `on_fail`, then the sequence's, else `continue`. |
+| `on_error` | `continue` or `stop`. `stop` ends the run when the step errors after its retries. Unset: the profile's top-level `on_error`, then the sequence's, else `stop`. |
+| `timeout_seconds` | A number above 0. A test body that runs longer is interrupted and the step is ERRORED; `on_error` decides what follows. It times one attempt at one vector: fixture setup and teardown and the wait for a shared instrument do not count, and the clock stops while a prompt waits for a person. Unset: the profile's top-level value, then the sequence's, else no limit. |
 | `skip` | `true`, or a reason (`skip: "no load fitted"`): the step is recorded as SKIPPED with the reason `skipped by sequence <id>[: <reason>]`, and no fixture of its own sets up. A profile can override it (`skip: false` runs it). A step that `requires:` a skipped step is skipped too. Call steps and prompt steps take `skip` too; a skipped call skips every step in it. |
 | `auto_answers` | `{prompt name: answer}`: the stand-in answers `--auto-confirm` gives the test's prompts. A value may be `{param: name}`, where `name` is one of the step's own `params:` or sweep keys (pass a sequence param on with `params: {name: {param: name}}`). A name that is no prompt of the step is a load error. |
 | `description` | Free text, shown by `testerkit sequence show`. |
@@ -402,7 +425,7 @@ Keys of a prompt step (a step with `prompt:`):
 | `name` | Required; as for a test step. |
 | `prompt` | Required. A message string (a confirm prompt) or a [`PromptConfig`](data/models.md#promptconfig): `message`, `prompt_type` (`confirm`, `choice`, `text` or `number`), `choices`, `timeout_seconds`, `unit` and `limit`. A `limit:` judges the answer: a number against `low` / `high`; a text or choice answer with a text `nominal` and `comparator: EQ` (the default) or `NE` (one of `choices`). A confirm prompt takes no `limit:`. |
 | `params`, `sweeps` | Values that fill `{name}` placeholders in the message. A prompt with `sweeps:` asks once per vector. |
-| `requires`, `on_fail`, `description` | As for a test step. |
+| `requires`, `on_fail`, `on_error`, `description` | As for a test step. There is no `timeout_seconds` on the step: set it inside `prompt:`. |
 | `skip` | As for a test step: `true` or a reason; the prompt is not asked and the step is recorded as SKIPPED. |
 | `level` | `run` records the answer on the run instead of the step. |
 | `auto_answer` | The one stand-in answer `--auto-confirm` gives. A number prompt needs a number, a choice prompt one of its `choices`; a value may be `{param: name}`. With the switch on, a prompt step with no stand-in is a load error (a confirm needs none). |
@@ -418,6 +441,7 @@ Keys of a call step (a step with `sequence:`):
 | `params`, `sweeps` | Must name params the callee declares. A call's `params:` are recorded as inputs on the call's group row. |
 | `roles` | `{callee_role: caller_role}`. When the callee lists `roles:`, the key must be one of them; when the calling sequence lists `roles:`, the value must be one of them. |
 | `on_fail` | `continue` or `stop`, like any step. It acts on the call's result: `stop` ends the calling sequence when the call ends failed; `continue` (the default) carries on. Inside the call only the callee's own steps and its top-level `on_fail` decide; a `stop` there ends the call, which returns failed. The calling sequence's top-level `on_fail` is the default of its own steps, call steps included, and never reaches inside the callee. `propagate` is a load error. |
+| `on_error` | `continue` or `stop` (the default), acting in the same way when the call ends errored. A call step takes no `timeout_seconds`. |
 
 Any other key (`limits`, `retry`, `prompts`, `mocks`, `characteristics`, `connections`, `marks`, `auto_answers`) is a load error: "a call step cannot set `<key>:`". The called sequence sets its own, and the call passes values through its `params:`. How a call combines its fields with the callee's is in [How-to → Sequences](../how-to/execution/sequences.md#call-another-sequence).
 
@@ -434,7 +458,7 @@ default_sequence: buck
 
 ### How a step's fields combine
 
-Lowest first: the test's own markers, the sequence's top-level values, the step.
+Lowest first: the test's own markers, the sequence's top-level values, the step, the active profile's `steps:` entry for the step. The profile's entry follows the same rules as the step.
 
 | Field | Combination |
 |---|---|
@@ -490,6 +514,8 @@ fixture: buck_3v3_bench                # bind a fixture (--fixture wins)
 mock_instruments: false                # mocks on or off for this profile
 auto_confirm: false                    # answer prompts with their stand-ins
 on_fail: stop                          # default for a step with no on_fail of its own
+on_error: stop                         # the same for on_error
+timeout_seconds: 60                    # the same for timeout_seconds
 steps:                                 # overrides keyed by step path
   rail:
     limits:

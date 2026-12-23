@@ -32,9 +32,11 @@ The difference between PASSED and DONE on a step that ran cleanly: did the body 
 A step has **verdict intent** if either fires during the test:
 
 - A passing `assert` ran in the test body.
-- A measurement with a limit was recorded — the limit is the thing that gets judged.
+- A measurement with a `low` or `high` limit was recorded, by `verify` or by `measure`.
 
 At step end, the plugin picks PASSED if the step had any verdict intent, DONE if not.
+
+`measure` does not compare its value with the limit, but a `low` or `high` limit on it still counts as verdict intent. So `measure("v_rail", 9.9, limit={"low": 3.2, "high": 3.4, "unit": "V"})` records a DONE measurement, and the step is PASSED although the value is outside the limit. A limit from a sequence, a profile, a marker or the part spec counts in the same way. Use `verify` for a value that must be in range.
 
 A prompt step in a sequence follows the same rule: its `limit:` is the verdict. With a `limit:` the step is PASSED when the operator's answer meets it and FAILED when it misses; a number is judged against `low` and `high`, a text or choice answer against a text `nominal`. Without a `limit:` the step is DONE, because the answer was recorded and nothing judged it. An operator Stop, cancel or timeout at a prompt lands TERMINATED. A test step with `retry:` whose test asks a prompt is not retried after a Stop, cancel or timeout.
 
@@ -70,7 +72,7 @@ Whether a measurement is judged depends on its limit, and a `verify` can find on
 
 "Nothing is set" is `ERRORED` when the run's phase requires `verify_limit_configured` (by default every built-in list; `phases.<phase>.require` in `testerkit.yaml` replaces it), because a `verify` with no limit is a configuration mistake, not a unit that failed. The error names the measurement, the phase and the requirement, and says how to fix it. An `ERRORED` run is not a pass, so the yield views count it against yield today; how yield is defined belongs to the planned metrics redesign. In a phase whose written list leaves it out, the value is recorded and the step is `DONE`. See [`verify` with no limit](../../how-to/execution/limits.md#verify-with-no-limit--the-phase-decides) and [Phase requirements](../../reference/configuration.md#phase-requirements).
 
-`measure` always records and never judges, so it is `DONE` whatever the phase. A prompt step without a `limit:` is `DONE`, and a run where nothing was judged rolls up `DONE`.
+`measure` always records and never judges, so its measurement is `DONE` whatever the phase. Its step can still be PASSED (see [verdict intent](#verdict-intent--what-separates-passed-from-done)). A prompt step without a `limit:` is `DONE`, and a run where nothing was judged rolls up `DONE`.
 
 ## Work that did not run
 
@@ -181,7 +183,7 @@ The call's own row (`inner_call`) rolls up from its steps, so it reads `FAILED` 
 
 The "I logged data" outcome. Not a "good" outcome and not a "bad" one — judgment never happened.
 
-- **Measurement-level**: a value was recorded with no `low`/`high`/`nominal` (no limit to check against).
+- **Measurement-level**: a value was recorded and not judged: by `measure`, with or without a limit, or by a `verify` with no limit to check against.
 - **Step-level**: the body exited cleanly AND no verdict intent fired.
 - **Run-level**: rolls up from DONE steps with nothing worse.
 
@@ -239,7 +241,7 @@ The tables below list what triggers each outcome at each level, worst → least 
 
 ### Measurement level
 
-A measurement has no outcome until its value is checked against a limit.
+A measurement gets its outcome when it is recorded: `verify` judges the value, `measure` does not.
 
 | Outcome | Triggering conditions |
 |---|---|
@@ -248,7 +250,7 @@ A measurement has no outcome until its value is checked against a limit.
 | `ERRORED` | A `None` value reached the check — typically a driver returned `None` silently (e.g. `verify("vout", None)`) |
 | `FAILED` | Value checked against its limit and out of range |
 | `PASSED` | Value checked against its limit and in range |
-| `DONE` | Value recorded with no limit to judge against — e.g. `measure(...)` with no limit |
+| `DONE` | Value recorded and not judged: any `measure(...)`, with or without a limit, or a `verify` with no limit to judge against |
 | `SKIPPED` | *(never produced at this level)* |
 | `None` | Default; row constructed but limit check not invoked |
 
@@ -280,7 +282,7 @@ A step's outcome rolls up from its measurements and from how the test body ended
 | `ERRORED` | Test body raised any non-`AssertionError`, non-skip exception; setup or teardown raised any non-skip exception; or rolls up from an ERRORED measurement or vector |
 | `FAILED` | Test body raised `AssertionError`; or rolls up from a FAILED measurement or vector; or `StepBuilder.fail(...)` was called (results-API path) |
 | `PASSED` | Test body exited cleanly AND verdict intent was recorded for this step; or rolls up from a PASSED measurement with nothing worse |
-| `DONE` | Test body exited cleanly with **no** verdict intent (no asserts ran, no measurements with limits) |
+| `DONE` | Test body exited cleanly with **no** verdict intent (no asserts ran, no measurements with a `low` or `high` limit) |
 | `SKIPPED` | Test body raised `pytest.skip.Exception` (`pytest.skip(...)`, `@pytest.mark.skip`, `skipif`); setup-phase skip exception (e.g. `skipif` from a fixture); `StepBuilder.skip(...)` explicit call |
 | `None` | Default; the step opened but never ran (e.g. an upstream failure stopped the session, or an earlier sequence step with `on_fail: stop` failed) |
 

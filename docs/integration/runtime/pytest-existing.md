@@ -301,7 +301,7 @@ Pick what you need. The plugin doesn't force any of it — without YAMLs, you st
 ## See also
 
 - [TesterKit fixtures](../../reference/pytest/fixtures.md) — the fixtures the plugin contributes (and the per-role auto-fixtures from station YAML)
-- [TesterKit markers](../../reference/pytest/markers.md) — `testerkit_limits`, `testerkit_sweeps`, `testerkit_mocks`, `testerkit_characteristics`, `testerkit_connections`, `testerkit_retry`, `testerkit_prompts`
+- [TesterKit markers](../../reference/pytest/markers.md) — `testerkit_limits`, `testerkit_sweeps`, `testerkit_mocks`, `testerkit_characteristics`, `testerkit_connections`, `testerkit_retry`, `testerkit_prompts`, `testerkit_auto_answers`, `testerkit_params`
 - [pytest-native reference](../../reference/overview/pytest-native.md) — how TesterKit tests use pytest's own collection / fixtures / markers / CLI flags
 - [Writing tests](../../how-to/execution/writing-tests.md) — end-to-end patterns for new TesterKit-flavored tests
 - [Configuration reference](../../reference/configuration.md) — full YAML schemas for `testerkit.yaml`, station, fixture, sequence, profile

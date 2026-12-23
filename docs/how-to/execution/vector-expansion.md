@@ -24,9 +24,9 @@ Three places to declare vectors, all using the same shape:
 
 - **Sequence step** — `sweeps: [...]` on a step of a [sequence](sequences.md). The usual home for operator-edited sweeps.
 - **Inline Python** — `@pytest.mark.testerkit_sweeps(...)` on the test function. Bare `pytest` runs use it.
-- **Profile YAML** — same shape, applied via the active profile to bare `pytest` runs (see [profiles guide](profiles.md))
+- **Profile YAML** — same shape, in the active profile's `steps:` entry for a sequence step or a plain test (see [profiles guide](profiles.md))
 
-A step that states `sweeps:` uses its own value and replaces the test's inline marker for it. See [Concepts → Sequences](../../concepts/execution/sequences.md).
+A step that states `sweeps:` uses its own value and replaces the test's inline marker for it. A profile's entry that states `sweeps:` replaces both. See [Concepts → Sequences](../../concepts/execution/sequences.md).
 
 `testerkit_sweeps` is the **recommended** marker for code-owned sweeps.
 Pytest's own `@pytest.mark.parametrize` keeps working unchanged for
@@ -253,7 +253,7 @@ A `linear` `step` that does not land on `stop` is a load error that suggests a s
 
 A generator argument can be a `{param: name}` reference to a [sequence param](sequences.md#sequence-params), and a whole dimension can be one: `{vin: {param: vin_list}}`.
 
-The inline `testerkit_sweeps` marker takes plain lists. Write the values out, or build the list in Python before the decorator.
+The inline `testerkit_sweeps` marker takes lists, not the YAML generator form. The functions `linear`, `logarithmic` and `repeat`, imported from `testerkit`, take the same named arguments and return a list: `@pytest.mark.testerkit_sweeps([{"vin": linear(start=3.0, stop=5.0, count=3)}])`.
 
 ### Generated paired values
 
@@ -399,7 +399,7 @@ condition before the inner loop fires off measurements.
 |---|---|
 | Code-owned sweep, IDE-friendly | Inline `@pytest.mark.testerkit_sweeps(...)` |
 | Operator-edited sweep (no code deploy) | `sweeps:` on a sequence step |
-| Different sweeps per scenario, bare `pytest` runs | Profile YAML (selected with `--test-profile`) |
+| Different sweeps per scenario | Profile YAML (selected with `--test-profile`) |
 | Test owns the loop (amortize setup) | `vectors` fixture in the signature |
 | Input / expected pairs from a spec table | Paired values (multi-kwarg or multi-key) |
 | All combinations of N parameters | Stacked decorators / multiple list items |
