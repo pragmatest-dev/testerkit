@@ -78,7 +78,7 @@ class TestResolveSerial:
         )
         assert (choice.serial, choice.source) == ("S2", "entered")
 
-    @pytest.mark.parametrize("answer", [None, "", "  ", "UUT001"])
+    @pytest.mark.parametrize("answer", [None, "", "  "])
     def test_required_and_still_unknown_stops_naming_requirement_flag_and_env(
         self, answer: str | None
     ) -> None:
@@ -200,7 +200,7 @@ _PROMPT_CONFTEST = textwrap.dedent(
     import testerkit.execution._git as git
     from testerkit.prompts import set_prompt_handler
 
-    git.is_git_clean = lambda: True
+    git.commit_problems = lambda *a, **k: []
 
     def _answer(config):
         if "Serial number" in config.message:
@@ -217,7 +217,7 @@ _LOT_PROMPT_CONFTEST = textwrap.dedent(
     import testerkit.execution._git as git
     from testerkit.prompts import set_prompt_handler
 
-    git.is_git_clean = lambda: True
+    git.commit_problems = lambda *a, **k: []
 
     def _answer(config):
         if "Lot" in config.message:
@@ -229,7 +229,7 @@ _LOT_PROMPT_CONFTEST = textwrap.dedent(
 )
 
 _LOT_YAML = (
-    "name: demo\nphases:\n  development:\n    require: [required_inputs_recorded]\n"
+    "name: demo\nphases:\n  development:\n    required_inputs_recorded: true\n"
     "required_inputs:\n  uut_lot_number:\n    message: Lot?\n    prompt_type: text\n"
 )
 
@@ -239,7 +239,7 @@ _NO_PROMPT_CONFTEST = textwrap.dedent(
     import testerkit.execution._git as git
     from testerkit.prompts import set_prompt_handler
 
-    git.is_git_clean = lambda: True
+    git.commit_problems = lambda *a, **k: []
 
     def _fail(config):
         raise AssertionError(f"must not prompt: {config.message!r}")
@@ -259,6 +259,8 @@ def _project(
     part_extra: str = "",
 ) -> None:
     pytester.makeini(INI)
+    if "phases:" not in yaml:
+        yaml += "phases:\n  production:\n"
     (pytester.path / "testerkit.yaml").write_text(yaml)
     (pytester.path / "conftest.py").write_text(conftest)
     (pytester.path / "unit_driver.py").write_text(_DRIVER)
@@ -300,9 +302,7 @@ def test_development_still_never_prompts_for_a_serial_with_the_requirement(
 def test_development_with_a_written_requirement_and_no_serial_stops(
     pytester: pytest.Pytester,
 ) -> None:
-    _project(
-        pytester, yaml="name: demo\nphases:\n  development:\n    require: [unit_serial_recorded]\n"
-    )
+    _project(pytester, yaml="name: demo\nphases:\n  development:\n    unit_serial_recorded: true\n")
     result = run_pytest(pytester)
     assert result.ret != 0
     text = "\n".join(result.outlines + result.errlines)
@@ -313,9 +313,7 @@ def test_development_with_a_written_requirement_and_no_serial_stops(
 def test_environment_serial_satisfies_the_requirement(
     pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _project(
-        pytester, yaml="name: demo\nphases:\n  development:\n    require: [unit_serial_recorded]\n"
-    )
+    _project(pytester, yaml="name: demo\nphases:\n  development:\n    unit_serial_recorded: true\n")
     serial = uuid.uuid4().hex
     monkeypatch.setenv("TESTERKIT_UUT_SERIAL", serial)
     result, back = _run(pytester, serial=serial)
@@ -442,7 +440,9 @@ def test_development_neither_asks_nor_warns_about_a_missing_required_input(
     assert "required input 'wafer_id'" not in "\n".join(result.errlines)
 
 
-_GIT_CLEAN_CONFTEST = "import testerkit.execution._git as git\n\ngit.is_git_clean = lambda: True\n"
+_GIT_CLEAN_CONFTEST = (
+    "import testerkit.execution._git as git\n\ngit.commit_problems = lambda *a, **k: []\n"
+)
 
 
 def test_a_missing_required_input_is_a_usage_error_not_a_traceback(
@@ -470,7 +470,8 @@ def test_a_required_input_missing_headless_stops_naming_flag_env_and_requirement
         pytester,
         conftest=_GIT_CLEAN_CONFTEST,
         yaml=(
-            "name: demo\nphases:\n  production:\n    require: [required_inputs_recorded]\n"
+            "name: demo\nphases:\n  production:\n    unit_serial_recorded: false\n"
+            "    required_inputs_recorded: true\n"
             "required_inputs:\n  wafer_id:\n    message: Wafer?\n    prompt_type: text\n"
             "    timeout_seconds: 2\n"
         ),
@@ -607,7 +608,10 @@ _JIG_DRIVER = textwrap.dedent(
     """
 )
 
-_JIG_YAML = "name: demo\nphases:\n  production:\n    require: [fixture_serial_recorded]\n"
+_JIG_YAML = (
+    "name: demo\nphases:\n  production:\n    fixture_serial_recorded: true\n"
+    "    unit_serial_recorded: false\n"
+)
 
 
 def _jig_project(pytester: pytest.Pytester, test_src: str, *, serialized: bool = True) -> None:
@@ -751,7 +755,7 @@ _SITE_CONFTEST = textwrap.dedent(
     import testerkit.execution._git as git
     from testerkit.prompts import set_prompt_handler
 
-    git.is_git_clean = lambda: True
+    git.commit_problems = lambda *a, **k: []
     asked = []
 
     def _answer(config):

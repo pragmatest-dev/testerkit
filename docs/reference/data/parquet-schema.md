@@ -193,7 +193,7 @@ WHERE record_type = 'run';
 
 | Column | Type | Description |
 |--------|------|-------------|
-| `test_phase` | string | Free-form string; `--test-phase` help lists `production`, `characterization`, `development`, and `validation`. A run on a dirty git tree, with mock instruments active, or with the auto-confirm switch (`--auto-confirm`, or `TESTERKIT_AUTO_CONFIRM`) on is stamped `development` whatever was requested |
+| `test_phase` | string | `development`, or a phase named under `phases:` in `testerkit.yaml` (the results client keeps any name it is sent). A rehearsal (`--rehearse`) is `development` |
 | `sequence_id` | string | Id (file name without extension) of the selected sequence; NULL on a run with no sequence |
 | `profile_id` | string | Name of the active profile (`--test-profile`); NULL when no profile is active |
 | `project_name` | string | Project name from `testerkit.yaml` |

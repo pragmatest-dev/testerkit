@@ -37,9 +37,8 @@ class TestCLIUUTProvider:
         with pytest.raises(ValueError, match="not both"):
             CLIUUTProvider(serial="SN001", serials={0: "SN002"})
 
-    def test_neither_serial_nor_serials_raises(self):
-        with pytest.raises(ValueError, match="must be provided"):
-            CLIUUTProvider()
+    def test_neither_serial_nor_serials_leaves_it_empty(self):
+        assert CLIUUTProvider().get_uut(1).serial == ""
 
     def test_metadata_fields_passed_through(self):
         provider = CLIUUTProvider(
@@ -114,7 +113,7 @@ class TestCLIUUTProvider:
 
     def test_from_cli_args_default_serial(self):
         provider = CLIUUTProvider.from_cli_args(uut_serial=None, uut_serials=None)
-        assert provider.get_uut(0).serial == "UUT001"
+        assert provider.get_uut(0).serial == ""
 
 
 class TestEnvironmentUUTProvider:

@@ -98,7 +98,8 @@ def build_run_metadata(
         uut_identity_source = "reported"
 
     return {
-        "uut_serial": uut_serial,
+        # A serial nobody gave stays empty; it is never filled with a made-up one.
+        "uut_serial": uut_serial or "",
         "uut_part_number": uut_part_number,
         "uut_revision": uut_revision,
         "uut_lot_number": uut_lot_number,

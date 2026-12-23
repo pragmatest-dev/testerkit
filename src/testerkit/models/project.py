@@ -40,7 +40,7 @@ _PROFILE_RETIRED_KEYS: dict[str, str] = {
     "tests": "use `steps:` (one entry per step path of the profile's sequence)",
     "sequences": "use `sequence:` (a profile names one sequence)",
     "station_type": "use `stations:` (a list of station definition names)",
-    "verify_requires_limit": "use `phases.<phase>.require` in testerkit.yaml",
+    "verify_requires_limit": "use `phases.<phase>.verify_limit_configured` in testerkit.yaml",
     "runner": "put pytest options in pytest.ini or pyproject.toml, and marks in a step's `marks:`",
     "markexpr": "pass -m on the command line; a profile does not select tests",
     "keyword": "pass -k on the command line; a profile does not select tests",
@@ -199,58 +199,109 @@ class MultiSiteConfig(BaseModel):
 
 
 Requirement = Literal[
+    "verify_limit_configured",
     "unit_serial_recorded",
+    "required_inputs_recorded",
+    "files_committed",
+    "all_steps_selected",
     "fixture_serial_recorded",
     "instruments_in_calibration",
     "measurements_linked_to_spec",
-    "verify_limit_configured",
-    "required_inputs_recorded",
     "bands_covered",
 ]
+
+# The phase that requires nothing unless its settings say otherwise, and needs no entry.
+DEVELOPMENT = "development"
+
+# What every other phase requires unless a setting turns it off.
+DEFAULT_ON: tuple[Requirement, ...] = (
+    "verify_limit_configured",
+    "unit_serial_recorded",
+    "required_inputs_recorded",
+    "files_committed",
+    "all_steps_selected",
+)
 
 _RETIRED_PHASE_KEYS = ("calibration", "limits", "traceability", "guardband_pct", "tur_min")
 
 
 class PhasePolicy(BaseModel):
-    """What a run of one phase requires: ``phases.<phase>.require`` in ``testerkit.yaml``.
+    """The settings of one phase: ``phases.<phase>`` in ``testerkit.yaml``.
 
-    A written list replaces the built-in list for that phase.
+    Each setting is yes or no. One that is left out keeps its default: off in
+    ``development``; in every other phase on for the serial, the required inputs, the
+    limit, committed files and all steps selected, off for the rest. A phase with nothing
+    under it declares the phase name.
     """
 
     model_config = ConfigDict(extra="forbid")
 
-    require: list[Requirement] = Field(default_factory=list)
+    verify_limit_configured: bool | None = None
+    unit_serial_recorded: bool | None = None
+    required_inputs_recorded: bool | None = None
+    files_committed: bool | None = None
+    all_steps_selected: bool | None = None
+    fixture_serial_recorded: bool | None = None
+    instruments_in_calibration: bool | None = None
+    measurements_linked_to_spec: bool | None = None
+    bands_covered: bool | None = None
 
     @model_validator(mode="before")
     @classmethod
     def _check_raw(cls, data: Any) -> Any:
+        if data is None:
+            return {}
         if not isinstance(data, dict):
             return data
-        for key in _RETIRED_PHASE_KEYS:
-            if key in data:
+        known = get_args(Requirement)
+        for key in data:
+            if key in _RETIRED_PHASE_KEYS:
                 raise ConfigError(
                     field=key,
                     problem=f"`{key}:` is no longer a phase key",
-                    fix="list what the phase requires: `require: [<requirement>, ...]`",
+                    fix="set what the phase requires: `<requirement>: true`",
                 )
-        return data
-
-    @field_validator("require", mode="before")
-    @classmethod
-    def _check_names(cls, names: Any) -> Any:
-        if not isinstance(names, list):
-            return names
-        known = get_args(Requirement)
-        for index, name in enumerate(names):
-            if name not in known:
-                hint = did_you_mean(str(name), known)
+            if key not in known and key != "require":
+                hint = did_you_mean(str(key), known)
                 raise ConfigError(
-                    field=f"require[{index}]",
-                    problem=f"unknown requirement {name!r}",
+                    field=str(key),
+                    problem=f"unknown requirement {key!r}",
                     fix=(f"did you mean {hint!r}? " if hint else "")
                     + f"choose from: {', '.join(known)}",
                 )
-        return names
+        return data
+
+    def setting(self, name: Requirement, phase: str) -> bool:
+        """Whether *phase* with these settings requires *name*."""
+        written = getattr(self, name)
+        if written is not None:
+            return written
+        return phase != DEVELOPMENT and name in DEFAULT_ON
+
+    def complete(self, phase: str) -> PhasePolicy:
+        """These settings with every default filled in, as a run of *phase* records them."""
+        return PhasePolicy(**{name: self.setting(name, phase) for name in get_args(Requirement)})
+
+
+def _require_conversion(phase: str, names: Any) -> ConfigError:
+    """The error for a ``require:`` list, saying what to write in its place."""
+    written = [names] if isinstance(names, str) else names
+    named = [str(n) for n in written] if isinstance(written, list) else []
+    listed = [n for n in named if n in get_args(Requirement)]
+    unknown = [n for n in named if n not in listed]
+    # The list replaced the defaults, so a default it left out is written off.
+    was_on = ("verify_limit_configured",)
+    if phase != DEVELOPMENT:
+        was_on += ("unit_serial_recorded", "required_inputs_recorded")
+    lines = [f"{name}: true" for name in listed]
+    lines += [f"{name}: false" for name in was_on if name not in listed]
+    return ConfigError(
+        field=f"phases.{phase}.require",
+        problem="`require:` is no longer a key; a phase has one yes/no setting per requirement",
+        fix=f"write instead, under phases.{phase}:\n"
+        + "\n".join(f"    {x}" for x in lines)
+        + "".join(f"\nand leave out {n!r}, which is not a requirement" for n in unknown),
+    )
 
 
 class ServerConfig(BaseModel):
@@ -289,6 +340,7 @@ REFUSED_INPUT_KEYS: dict[str, tuple[str | None, str | None]] = {
     "mock_instruments": ("--mock-instruments", "TESTERKIT_MOCK_INSTRUMENTS"),
     "no_mock_instruments": ("--no-mock-instruments", None),
     "auto_confirm": ("--auto-confirm", "TESTERKIT_AUTO_CONFIRM"),
+    "rehearse": ("--rehearse", None),
     "fixture": ("--fixture", None),
     "fixture_serial": ("--fixture-serial", "TESTERKIT_FIXTURE_SERIAL"),
     "test_phase": ("--test-phase", "TESTERKIT_TEST_PHASE"),
@@ -391,14 +443,25 @@ class ProjectConfig(BaseModel):
     # and units added to the shipped list; a clash with a shipped unit is a load error.
     dimensions: dict[str, ConditionName] = Field(default_factory=dict)
     units: dict[str, Unit] = Field(default_factory=dict)
-    # What each phase requires, once for the whole repo; a phase with no entry uses the
-    # built-in list (``execution/phase_policy.py``).
+    # The phases besides ``development``, each with what it requires, once for the whole repo
+    # (``execution/phase_policy.py``).
     phases: dict[str, PhasePolicy] = Field(default_factory=dict)
 
     @model_validator(mode="before")
     @classmethod
     def _check_retired_keys(cls, data: Any) -> Any:
         if isinstance(data, dict):
+            phases = data.get("phases")
+            if isinstance(phases, dict):
+                for phase, policy in phases.items():
+                    if not str(phase or "").strip():
+                        raise ConfigError(
+                            field="phases",
+                            problem="a phase has an empty name",
+                            fix="name the phase, or remove the entry",
+                        )
+                    if isinstance(policy, dict) and "require" in policy:
+                        raise _require_conversion(str(phase), policy["require"])
             profiles = data.get("profiles")
             # Built in code from loaded ProfileConfig objects is fine; written in YAML is not.
             if "profiles" in data and not (

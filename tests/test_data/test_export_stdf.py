@@ -129,6 +129,19 @@ class TestStdfSubscriber:
         assert mir.get_value("NODE_NAM") == "station_alpha"
         assert mir.get_value("PART_TYP") == "PN-200"
 
+    @pytest.mark.parametrize(("phase", "mode"), [("development", "D"), ("production", "P")])
+    def test_mir_mode_is_the_runs_phase(
+        self,
+        phase: str,
+        mode: str,
+        realistic_test_run: TestRun,
+        tmp_path: Path,
+        replay_events: Callable[[TestRun, Any], None],
+    ):
+        realistic_test_run.test_phase = phase
+        result = self._write_via_subscriber(realistic_test_run, tmp_path, replay_events)
+        assert _read_records(result)[1].get_value("MODE_COD") == mode
+
     def test_far_version(
         self,
         realistic_test_run: TestRun,

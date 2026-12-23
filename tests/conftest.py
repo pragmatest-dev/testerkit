@@ -37,6 +37,7 @@ from typing import TextIO
 import pytest
 
 from testerkit.models.names_and_units import reset_project_root, set_project_root
+from testerkit.prompts import core as prompts_core
 from testerkit.prompts.core import set_terminal_scope
 
 pytest_plugins = ["pytester", "tests.event_loop_guard"]
@@ -388,6 +389,16 @@ def prompts_may_wait(monkeypatch: pytest.MonkeyPatch) -> None:
     """For a test about waiting for an answer, and nothing else: ``CI`` is unset, so a prompt
     waits. The test must answer it or give it a timeout (``tests/test_conventions.py``)."""
     monkeypatch.delenv("CI", raising=False)
+
+
+@pytest.fixture(autouse=True)
+def _auto_confirm_not_held() -> Iterator[None]:
+    """A run holds the auto-confirm switch it was launched with. A test that sets the switch
+    and asks in this process stands for a launch of its own."""
+    held = prompts_core._held_auto_confirm[:]
+    prompts_core._held_auto_confirm.clear()
+    yield
+    prompts_core._held_auto_confirm[:] = held
 
 
 class _TerminalStdin(io.TextIOWrapper):

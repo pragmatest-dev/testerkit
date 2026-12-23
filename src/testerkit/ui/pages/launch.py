@@ -26,7 +26,14 @@ logger = logging.getLogger(__name__)
 
 
 @ui.page("/launch")
-def launch_page(part: str = "", station: str = "", test_profile: str = "", mock: str = ""):
+def launch_page(
+    part: str = "",
+    station: str = "",
+    test_profile: str = "",
+    mock: str = "",
+    rehearse: str = "",
+    test_phase: str = "",
+):
     """Test launch page.
 
     Args:
@@ -37,6 +44,8 @@ def launch_page(part: str = "", station: str = "", test_profile: str = "", mock:
             opens with the right profile already chosen.
         mock: Set the mock checkbox: ``1``/``true`` on, ``0``/``false`` off; absent →
             the value the run would use.
+        rehearse: ``1`` pre-selects a rehearsal.
+        test_phase: ``development`` pre-selects a development run.
     """
     create_layout("Launch Test")
 
@@ -77,6 +86,8 @@ def launch_page(part: str = "", station: str = "", test_profile: str = "", mock:
         "sequence": "",
         "station_id": station or (station_choice[0] if station_choice else ""),
         "test_profile": test_profile,
+        # "" (the profile's own phase), "rehearse" or "development"
+        "run_as": "rehearse" if rehearse else "development" if test_phase == "development" else "",
         "operator": "",
         "mock": mock_default,
     }
@@ -175,6 +186,8 @@ def launch_page(part: str = "", station: str = "", test_profile: str = "", mock:
             "part": form["part_id"],
             "station": form["station_id"],
             "test_profile": form["test_profile"],
+            "rehearse": "1" if form["run_as"] == "rehearse" else "",
+            "test_phase": "development" if form["run_as"] == "development" else "",
         }
         if mock_state["explicit"]:
             params["mock"] = "1" if form["mock"] else "0"
@@ -232,6 +245,8 @@ def launch_page(part: str = "", station: str = "", test_profile: str = "", mock:
             sequence=form["sequence"] or None,
             test_profile=form["test_profile"] or None,
             operator_id=form["operator"] or None,
+            rehearse=form["run_as"] == "rehearse",
+            test_phase="development" if form["run_as"] == "development" else None,
             mock_instruments=form["mock"],
             inputs={k: v for k, v in input_values.items() if v} or None,
         )
@@ -272,6 +287,18 @@ def launch_page(part: str = "", station: str = "", test_profile: str = "", mock:
                 _labeled_input(
                     form, "uut_serial", "UUT Serial Number (optional)", "e.g., DPB001-0001"
                 )
+
+                with ui.column().classes("gap-1"):
+                    ui.label("Run as").classes("text-sm font-medium text-slate-700")
+                    ui.select(
+                        options={
+                            "": "The profile's phase",
+                            "rehearse": "Rehearsal (the phase's rules, saved as development)",
+                            "development": "Development",
+                        },
+                    ).bind_value(form, "run_as").on_value_change(
+                        lambda _: _mirror_to_url()
+                    ).classes("w-full").props("outlined dense")
 
                 # 3. Sequence and test path (both optional: with no sequence, the
                 # project's default_sequence runs, as `pytest` does; a path narrows it)

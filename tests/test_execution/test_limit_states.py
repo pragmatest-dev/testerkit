@@ -34,11 +34,10 @@ _COUNT_WARNINGS = textwrap.dedent(
 
 
 def _project(pytester: pytest.Pytester, test_src: str, *, not_required: bool = False) -> None:
-    """A project whose test body is *test_src*; ``development`` requires nothing when asked."""
+    """A project whose test body is *test_src*; The limit is required unless *not_required*."""
     pytester.makeini(INI)
-    yaml = "name: demo\n"
-    if not_required:
-        yaml += "phases:\n  development:\n    require: []\n"
+    wanted = "false" if not_required else "true"
+    yaml = f"name: demo\nphases:\n  development:\n    verify_limit_configured: {wanted}\n"
     (pytester.path / "testerkit.yaml").write_text(yaml)
     (pytester.path / "conftest.py").write_text(_COUNT_WARNINGS)
     (pytester.path / "test_rail.py").write_text(textwrap.dedent(test_src))
@@ -103,7 +102,7 @@ def test_nothing_set_with_the_requirement_errors_the_step(pytester: pytest.Pytes
     assert steps[0].outcome == "errored"
     message = steps[0].message or ""
     assert "verify_limit_configured" in message
-    assert "built in" in message
+    assert "testerkit.yaml:4" in message
     assert "v_rail" in message
     assert "null" in message  # the fix names the explicit-null way out
 
@@ -111,11 +110,11 @@ def test_nothing_set_with_the_requirement_errors_the_step(pytester: pytest.Pytes
 def test_the_error_names_the_line_of_a_written_requirement(pytester: pytest.Pytester) -> None:
     _project(pytester, 'def test_rail(verify):\n    verify("v_rail", 3.3)\n')
     (pytester.path / "testerkit.yaml").write_text(
-        "name: demo\nphases:\n  development:\n    require:\n      - verify_limit_configured\n"
+        "name: demo\nphases:\n  development:\n    verify_limit_configured: true\n"
     )
     _, _, steps = _run(pytester)
     assert steps[0].outcome == "errored"
-    assert "testerkit.yaml:5" in (steps[0].message or "")
+    assert "testerkit.yaml:4" in (steps[0].message or "")
 
 
 def test_nothing_set_without_the_requirement_is_done_and_warns_once_per_name(

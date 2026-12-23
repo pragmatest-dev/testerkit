@@ -10,7 +10,7 @@ from testerkit.pytest_plugin.hooks import _refuse_site_with_serials
 
 
 class _Config:
-    def __init__(self, args: list[str], serial: str) -> None:
+    def __init__(self, args: list[str], serial: str | None) -> None:
         self.invocation_params = type("Params", (), {"args": args})()
         self._options = {"--uut-serials": "SN1,SN2", "--uut-serial": serial}
 
@@ -23,10 +23,11 @@ class _Config:
     [
         (["--site=0", "--uut-serials", "SN1,SN2"], "UUT001"),
         (["--site=0", "--uut-serials=SN1,SN2"], "SN9"),
-        (["--site=0"], "UUT001"),  # from addopts, with no serial for this unit
+        (["--site=0"], None),  # from addopts, with no serial for this unit
+        (["--site=0"], "  "),
     ],
 )
-def test_refused(args: list[str], serial: str, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_refused(args: list[str], serial: str | None, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("TESTERKIT_UUT_SERIAL", raising=False)
     with pytest.raises(pytest.UsageError, match="--uut-serial\\."):
         _refuse_site_with_serials(_Config(args, serial))

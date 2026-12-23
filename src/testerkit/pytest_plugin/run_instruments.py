@@ -25,9 +25,7 @@ from testerkit.execution._state import (
 )
 from testerkit.execution.connections import ConnectionResolutionError, marked_connections
 from testerkit.execution.phase_policy import (
-    enforce_band_coverage,
     enforce_calibration,
-    requirement_in_force,
 )
 from testerkit.execution.site_runner import is_orchestrator_mode
 from testerkit.instruments.lifecycle import IdentityMismatch
@@ -35,14 +33,12 @@ from testerkit.instruments.loader import resolve_station_instruments
 from testerkit.instruments.locks import ResourceMeta
 from testerkit.instruments.pool import InstrumentPool, served_roles
 from testerkit.instruments.route_manager import recover_switch_orphans
-from testerkit.matching.service import band_findings
 from testerkit.models.instrument import CalibrationInfo, InstrumentRecord
+from testerkit.models.project import DEVELOPMENT
 from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import FixtureConnection, FixtureDefinition, SwitchRoute
 from testerkit.pytest_plugin.helpers import (
     FIXTURE_DRIVER_KEY,
-    PROJECT_FILE_KEY,
-    PROJECT_KEY,
     RUN_POOL_KEY,
     RUN_RECORDS_KEY,
     RUN_SESSION_KEY,
@@ -50,18 +46,17 @@ from testerkit.pytest_plugin.helpers import (
     SESSION_SCOPE_KEY,
     STEP_ROLE_ARGS_KEY,
     STEP_ROLES_KEY,
-    current_test_phase,
     load_chosen_fixture,
     load_chosen_station,
     load_run_station,
     mocks_active,
+    phase_rules,
     select_fixture,
-    select_part,
     select_station,
 )
 from testerkit.pytest_plugin.markers import field_markers, mock_entries
 from testerkit.pytest_plugin.sequence_cleanup import request_stop
-from testerkit.store import declaring_file, load_part
+from testerkit.store import declaring_file
 
 logger = logging.getLogger(__name__)
 
@@ -269,6 +264,7 @@ def connect_role(config: pytest.Config, role: str) -> Any:
             return pool.active[role]
         records = config.stash[RUN_RECORDS_KEY]
         try:
+            _refuse_mocked_role(config, role, records[role])
             return _connect(config, pool, role, records[role])
         except (IdentityMismatch, ConfigError) as exc:
             text = str(exc)
@@ -283,6 +279,20 @@ def connect_role(config: pytest.Config, role: str) -> Any:
             raise ConnectFailure(
                 file=exc.file, line=exc.line, field=exc.field, problem=exc.problem, fix=exc.fix
             ) from exc
+
+
+def _refuse_mocked_role(config: pytest.Config, role: str, record: InstrumentRecord) -> None:
+    """A role looked up by name is first seen here: a phase with rules does not run it mocked."""
+    if not record.mocked:
+        return
+    phase = phase_rules(config).rules_phase
+    if phase != DEVELOPMENT:
+        raise ConfigError(
+            file=role_file(config, role),
+            field=f"instruments.{role}",
+            problem=f"{role!r} is mocked, and phase {phase!r} does not run with mocks",
+            fix="remove `mock: true` from the role, or use a station with the real instrument",
+        )
 
 
 class RunRoles(Mapping[str, Any]):
@@ -356,48 +366,20 @@ def connect_before_step_one(session: pytest.Session) -> None:
         for role in up_front:
             _connect(config, pool, role, records[role])
         _judge_calibration(config, records, up_front)
-        _check_band_coverage(config, station)
         _recover_orphans(session, pool, station)
     except BaseException as exc:
         if pool is not None:
             pool.disconnect_all()
         if isinstance(exc, (ConfigError, IdentityMismatch)):
-            pytest.exit(str(exc), returncode=pytest.ExitCode.USAGE_ERROR)
+            raise pytest.UsageError(str(exc)) from exc
         raise
-
-
-def _check_band_coverage(config: pytest.Config, station: StationDefinition) -> None:
-    """`bands_covered` (Y206/Y207): stop before step 1 on a band gap; warn on an unchecked point."""
-    project = config.stash.get(PROJECT_KEY, None)
-    if project is None:
-        return
-    requirement = requirement_in_force(
-        "bands_covered",
-        current_test_phase(config),
-        project,
-        config.stash.get(PROJECT_FILE_KEY, None),
-    )
-    if requirement is None:
-        return  # not required: no check, no warning (Y206)
-    part_choice = select_part(config)
-    if part_choice is None:
-        return
-    enforce_band_coverage(band_findings(load_part(part_choice[0]), station), requirement)
 
 
 def _judge_calibration(
     config: pytest.Config, records: dict[str, InstrumentRecord], up_front: list[str]
 ) -> None:
     """``instruments_in_calibration`` judges the run's real instruments only (Y218 (6))."""
-    project = config.stash.get(PROJECT_KEY, None)
-    if project is None:
-        return
-    requirement = requirement_in_force(
-        "instruments_in_calibration",
-        current_test_phase(config),
-        project,
-        config.stash.get(PROJECT_FILE_KEY, None),
-    )
+    requirement = phase_rules(config).requirement("instruments_in_calibration")
     if requirement is None:
         return
     # A served role is judged where it connects, by the multi-site orchestrator.
@@ -409,6 +391,7 @@ def _judge_calibration(
             if not records[role].mocked and role not in served
         },
         requirement,
+        phase_rules(config).rules_phase,
     )
 
 

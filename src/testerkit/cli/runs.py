@@ -214,9 +214,9 @@ def _echo_runs_table(test_runs: list[Any], utc_mode: bool) -> None:
 
     click.echo(
         f"{'Run ID':<10} {'Started':<26} {'UUT Serial':<15} "
-        f"{'Project':<20} {'Station':<20} {'Outcome':<10}"
+        f"{'Project':<20} {'Station':<20} {'Outcome':<10} {'Phase':<16}"
     )
-    click.echo("-" * 106)
+    click.echo("-" * 123)
 
     for run in test_runs:
         run_id = (run.run_id or "")[:8]
@@ -226,7 +226,8 @@ def _echo_runs_table(test_runs: list[Any], utc_mode: bool) -> None:
         station = run.station_definition or ""
         outcome = run.outcome or "RUNNING"
         click.echo(
-            f"{run_id:<10} {started:<26} {uut:<15} {project:<20} {station:<20} {outcome:<10}"
+            f"{run_id:<10} {started:<26} {uut:<15} {project:<20} {station:<20} {outcome:<10} "
+            f"{run.test_phase or '':<16}"
         )
 
 
@@ -285,6 +286,7 @@ def show(
     data_dir = _get_data_dir(data_dir)
 
     from testerkit.analysis.runs_query import RunsQuery
+    from testerkit.execution.run_config import read_rehearsal
     from testerkit.reports.core import load_run_data
 
     with RunsQuery(_data_dir=data_dir) as q:
@@ -317,6 +319,10 @@ def show(
     click.echo(f"  UUT Serial: {data.uut_serial_number}")
     click.echo(f"  Station: {data.station_definition}")
     click.echo(f"  Outcome: {data.outcome}")
+    click.echo(f"  Phase: {data.test_phase or ''}")
+    rehearsal = read_rehearsal(data.run_id, data_dir=data_dir)
+    if rehearsal:
+        click.echo(f"  {rehearsal}")
     click.echo(f"  Started: {format_ts(data.started_at, utc=utc_mode)}")
     click.echo(f"  Ended:   {format_ts(data.ended_at, utc=utc_mode)}")
     click.echo(f"  Steps: {len(data.step_names)}")

@@ -2044,6 +2044,7 @@ def metrics_tool(
     min_samples: int = 10,
     project: str | None = None,
     uut_lot_number: str | None = None,
+    profile_id: str | None = None,
 ) -> dict[str, Any]:
     """Query manufacturing-test analytics (DuckDB SQL aggregated from parquet rows).
 
@@ -2055,6 +2056,7 @@ def metrics_tool(
         uut_part_number: Filter by part number.
         station_hostname: Filter by station hostname.
         uut_lot_number: Filter by lot number.
+        profile_id: Filter by the test profile the run used.
         test_phase: Filter by test phase. With none, development is hidden only when the other
             filters leave data from another phase; 'all' = no filter.
         since: Start date (ISO 8601 date or UTC timestamp, inclusive). The server is
@@ -2081,6 +2083,7 @@ def metrics_tool(
         "since": since,
         "until": until,
         "lot": uut_lot_number,
+        "profile": profile_id,
     }
 
     with MeasurementsQuery(_data_dir=data_dir) as store:

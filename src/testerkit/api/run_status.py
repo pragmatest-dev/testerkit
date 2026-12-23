@@ -19,6 +19,7 @@ from testerkit.analysis.runs_query import RunsQuery
 from testerkit.api.models import RunStatus
 from testerkit.data.event_store import EventStore
 from testerkit.data.models import Outcome, escalate_outcome, summarize_site_outcomes
+from testerkit.execution.run_config import read_rehearsal
 
 # A planned step has one entry; a step run again (under a swept class, or retried) writes a
 # StepStarted/StepEnded pair per execution, told apart by the sweep vector and the retry.
@@ -214,4 +215,10 @@ def status_of_run(
                     current_step=logged.current_step,
                     sequence_id=logged.sequence_id,
                 )
-    return logged if logged is not None else launched
+    if logged is None:
+        return launched
+    rehearsal = read_rehearsal(run_id, data_dir=data_dir)
+    if rehearsal is None:
+        return logged
+    message = f"{rehearsal}. {logged.message}" if logged.message else rehearsal
+    return logged.model_copy(update={"message": message})

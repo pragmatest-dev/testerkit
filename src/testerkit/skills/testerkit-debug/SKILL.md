@@ -149,15 +149,15 @@ the prompt ends the run `TERMINATED` instead of hanging forever — see
 
 Every stop or failure from a phase requirement names the requirement, the
 `testerkit.yaml` line that turned it on (or `built in`), what was found, and
-the fix. The start banner lists the requirements in force. A run is held to its
-**stamped** phase: mock instruments, `--auto-confirm`, uncommitted changes or no
-git stamp it `development` whatever was requested, and `development`'s list
-applies (the stamped phase is in the HTML and JSON reports, `testerkit show
-<run_id> -f html`).
+the fix. The start banner lists the requirements in force. A run is held to the
+rules of the phase it asked for, also under `--rehearse`, which records it as
+`development`. Everything knowable at launch stops the run before anything
+connects, with every problem listed (mocks, auto-confirm, uncommitted files,
+steps left out).
 
 | Requirement named | What happened | Fix |
 |---|---|---|
-| `unit_serial_recorded` / `fixture_serial_recorded` | run stopped before step 1: no serial from the unit's driver (or, for a `serialized: true` fixture, the fixture's own driver), `--uut-serial` / `--fixture-serial`, their `TESTERKIT_*` variables, or a prompt (`development` never prompts; `UUT001` is not a serial) | give the serial; a serial the unit reports must match one given |
+| `unit_serial_recorded` / `fixture_serial_recorded` | run stopped before step 1: no serial from the unit's driver (or, for a `serialized: true` fixture, the fixture's own driver), `--uut-serial` / `--fixture-serial`, their `TESTERKIT_*` variables, or a prompt (`development` never prompts) | give the serial; a serial the unit reports must match one given |
 | `instruments_in_calibration` | session stopped before the first step, listing each real instrument with its reason: no calibration record (a date the instrument reports itself is not one), past due, reported date differs from the record, or no identity | `testerkit asset cal <asset> --due YYYY-MM-DD`, pin `serial_number` on the role, or take the requirement out of the phase |
 | `measurements_linked_to_spec` | a test failed at its end: a measurement names neither a `characteristic` nor a `uut_pin` (only with a part in use) | give it a limit with `characteristic:` or measure on a fixture connection's pin |
 | `verify_limit_configured` | a step is `ERRORED` (a configuration mistake, not a failed unit; yield views count it with failures today, and yield definitions belong to the planned metrics redesign): `verify('<name>', ...)` found no limit | give it a limit, or `<name>: null` under `limits:` to record it unjudged, or use `measure` |

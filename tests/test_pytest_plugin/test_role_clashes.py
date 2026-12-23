@@ -52,7 +52,8 @@ def test_listing_the_tests_refuses_a_name_both_define(pytester: pytest.Pytester)
 
 def test_the_refusal_reaches_the_user_under_xdist(pytester: pytest.Pytester) -> None:
     _write(pytester.path)
-    result = run_pytest(pytester, "-n", "2", "--station=bench", crashes=True)
+    result = run_pytest(pytester, "-n", "2", "--station=bench")
+    assert result.ret == pytest.ExitCode.USAGE_ERROR
     text = "\n".join([*result.outlines, *result.errlines])
     assert text.count("`dmm` is a fixture in") == 1
 

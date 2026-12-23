@@ -70,6 +70,7 @@ from testerkit.pytest_plugin.autouse import (
     _testerkit_resolve_connections,  # noqa: F401
 )
 from testerkit.pytest_plugin.helpers import (
+    RAN_KEY,
     RUN_POOL_KEY,
     RUN_RECORDS_KEY,
     SESSION_ID_KEY,
@@ -82,6 +83,7 @@ from testerkit.pytest_plugin.helpers import (
     current_test_phase,
     item_vector_params,
     markers_by_precedence,
+    phase_rules,
     resolve_answers,
     select_part,
     state_node,
@@ -140,6 +142,7 @@ from testerkit.pytest_plugin.hooks import (
     pytest_runtestloop,
     pytest_sessionfinish,
     pytest_sessionstart,
+    pytest_terminal_summary,
     pytest_testnodedown,
     pytest_unconfigure,
 )
@@ -174,6 +177,7 @@ __all__ = [
     "pytest_pycollect_makeitem",
     "pytest_report_collectionfinish",
     "pytest_report_header",
+    "pytest_terminal_summary",
     "pytest_runtest_call",
     "pytest_runtest_logfinish",
     "pytest_runtest_logreport",
@@ -403,6 +407,12 @@ def _open_run(session: pytest.Session, get: Callable[[str], Any]) -> RunScope:
         meta["machine_id"] = scope.machine_id
 
     run_scope = RunScope(**meta)
+    rules = phase_rules(session.config)
+    run_scope.phase_rules = rules
+    commit = run_scope.test_run.git_commit
+    if commit and not rules.committed and not commit.endswith("-dirty"):
+        run_scope.test_run.git_commit = f"{commit}-dirty"
+    session.config.stash[RAN_KEY] = True
     # The selected sequence's params are the run's own inputs.
     for name, value in session.config.stash.get(SEQUENCE_PARAMS_KEY, {}).items():
         run_scope.record_run_input(name, value)
@@ -582,10 +592,8 @@ def _part_for(
 def mock_instruments(request) -> bool:
     """Return whether to use mock instruments instead of real hardware.
 
-    Mocks do not block any test_phase; ``resolve_test_phase`` demotes
-    the run's data stamp to ``"development"`` when mocks are active, so
-    profile-driven limits/markers still apply but dashboards ignore
-    the row. See ``resolve_test_phase`` for the demotion rule.
+    A run with mocks on starts only in ``development``; ``--test-phase development`` runs a
+    profile of another phase with them.
     """
     return _mocks_active(request.config)
 

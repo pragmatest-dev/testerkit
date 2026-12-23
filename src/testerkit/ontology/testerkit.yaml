@@ -121,9 +121,8 @@ concepts:
   - id: phase_policy
     category: primitive
     summary: >
-      What a run of one phase requires (`phases.<phase>.require` in
-      testerkit.yaml): a list of the five named requirements. A written list
-      replaces the built-in one for that phase.
+      The settings of one phase (`phases.<phase>` in testerkit.yaml): a yes/no
+      setting per requirement. One left out keeps its default.
     model: testerkit.models.project.PhasePolicy
     authored_at: testerkit.yaml (under phases:)
 
@@ -1524,4 +1523,4 @@ ontology_ignored:
   - model: testerkit.models.run_config.LaunchValue
     reason: One name and value (an override or launch value) inside a run's config manifest.
   - model: testerkit.models.run_config.PhaseDecision
-    reason: The stamped phase and the reasons it was demoted, inside a run's config manifest.
+    reason: The requested phase and the recorded one, inside a run's config manifest.

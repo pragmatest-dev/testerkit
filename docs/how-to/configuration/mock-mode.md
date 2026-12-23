@@ -275,7 +275,7 @@ Three signals to check before you trust a mock-mode result:
        assert mock_instruments
    ```
 
-2. **Under a session-wide mock setting, the run record's `test_phase` is `"development"`** — a session-wide mock setting (`--mock-instruments`, `TESTERKIT_MOCK_INSTRUMENTS=1` or `mock_instruments: true` in `testerkit.yaml`) auto-demotes the phase to `development`; a `mock: true` on one role does not. Read it from the parquet row, or via:
+2. **The run record's `test_phase` is `"development"`**. A run with any mock on (`--mock-instruments`, `TESTERKIT_MOCK_INSTRUMENTS=1`, `mock_instruments: true`, a `mock: true` role the run uses, or a test or sequence `mocks:`) starts only in `development`. Read it from the parquet row, or via:
    ```python
    from testerkit.queries import RunsQuery
    with RunsQuery() as q:
@@ -308,7 +308,7 @@ What the platform skips for mocked instruments:
 What still runs:
 
 - **Calibration check.** Runs on the calibration facts the run already holds. A mocked role never looks up an asset record, so its `cal_source` is `none` and no asset calibration date warns for it; a real role's asset (found by definition and serial) warns when its `cal_due` is expired or near.
-- **`test_phase` auto-demotion to `"development"`.** Only the session-wide mock setting demotes the run's `test_phase`, regardless of what `--test-phase=` requested; a run that mocks one role with `mock: true` and uses real hardware for the rest keeps the requested phase. Dashboards and queries can filter mock data out of production yield by `WHERE test_phase = 'production'`.
+- **The phase's rules.** A run in any phase other than `development` does not start while a mock is on, including one `mock: true` role among real ones. To try such a phase's rules you need the hardware (`--rehearse`); to run a profile of that phase with mocks, add `--test-phase development`.
 
 The station entry has no field that points at an asset file; a real role's asset is found by the instrument definition and serial number, never by role name. A mocked role looks up no asset.
 

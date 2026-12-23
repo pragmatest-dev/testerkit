@@ -307,11 +307,19 @@ Multi-site orchestration knobs.
 
 #### `PhasePolicy`
 
-What a run of one phase requires: ``phases.<phase>.require`` in ``testerkit.yaml``.
+The settings of one phase: ``phases.<phase>`` in ``testerkit.yaml``.
 
 | Field | Type | Default |
 |---|---|---|
-| `require` | `list[Literal['unit_serial_recorded', 'fixture_serial_recorded', 'instruments_in_calibration', 'measurements_linked_to_spec', 'verify_limit_configured', 'required_inputs_recorded', 'bands_covered']]` | `[]` |
+| `verify_limit_configured` | `bool \| None` | `None` |
+| `unit_serial_recorded` | `bool \| None` | `None` |
+| `required_inputs_recorded` | `bool \| None` | `None` |
+| `files_committed` | `bool \| None` | `None` |
+| `all_steps_selected` | `bool \| None` | `None` |
+| `fixture_serial_recorded` | `bool \| None` | `None` |
+| `instruments_in_calibration` | `bool \| None` | `None` |
+| `measurements_linked_to_spec` | `bool \| None` | `None` |
+| `bands_covered` | `bool \| None` | `None` |
 
 #### `ServerConfig`
 
@@ -1379,6 +1387,7 @@ Request to launch a test run.
 | `test_profile` | `str \| None` | `None` |
 | `no_test_profile` | `bool` | `False` |
 | `test_phase` | `str \| None` | `None` |
+| `rehearse` | `bool` | `False` |
 | `operator_id` | `str \| None` | `None` |
 | `mock_instruments` | `bool \| None` | `None` |
 | `auto_confirm` | `bool` | `False` |

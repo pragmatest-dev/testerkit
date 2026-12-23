@@ -44,6 +44,7 @@ def lot_part() -> str:
             outcome="failed",
             output_dir=runs_dir,
             lot=lot,
+            profile="lot-a-profile" if lot == "LOT-A" else None,
         )
         notifier = RunStore()
         try:

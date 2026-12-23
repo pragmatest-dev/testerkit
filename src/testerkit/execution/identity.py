@@ -24,9 +24,6 @@ from testerkit.models.part import PartDefinition
 from testerkit.models.test_config import FixtureDefinition
 from testerkit.parts.loader import load_part_driver
 
-# The serial ``--uut-serial`` defaults to; it never counts as a recorded serial.
-DEFAULT_SERIAL = "UUT001"
-
 IdentitySource = Literal["reported", "entered", "config"]
 
 
@@ -142,7 +139,7 @@ def resolve_serial(
 ) -> SerialChoice:
     """Decide the unit serial: reported, else given, else prompted when the phase requires it.
 
-    *given* is a flag, environment or scan value (the ``UUT001`` default is not one).
+    *given* is a flag, environment or scan value.
     A reported serial needs no prompt; one given as well must match it. When nothing is
     known and *required* (the in-force ``unit_serial_recorded``) is set, *prompt* is asked;
     an empty answer stops the run naming the requirement.
@@ -160,12 +157,12 @@ def resolve_serial(
     if required is None:
         return SerialChoice()
     answered = (prompt() or "").strip()
-    if not answered or answered == DEFAULT_SERIAL:
+    if not answered:
         raise ConfigError(
             field="serial_number",
             problem=f"no unit serial was supplied, and {required.describe()} needs one",
-            fix=f"pass {flag} <serial>{f' or set {env_var}' if env_var else ''}, or take "
-            "unit_serial_recorded out of the phase's `require:` list in testerkit.yaml",
+            fix=f"pass {flag} <serial>{f' or set {env_var}' if env_var else ''}, or set "
+            "`unit_serial_recorded: false` under the phase in testerkit.yaml",
         )
     return SerialChoice(serial=answered, source="entered")
 
@@ -237,7 +234,7 @@ def resolve_fixture_serial(
         raise ConfigError(
             field="fixture_serial",
             problem=f"no fixture serial was supplied, and {required.describe()} needs one",
-            fix="pass --fixture-serial <serial> or set TESTERKIT_FIXTURE_SERIAL, or take "
-            "fixture_serial_recorded out of the phase's `require:` list in testerkit.yaml",
+            fix="pass --fixture-serial <serial> or set TESTERKIT_FIXTURE_SERIAL, or set "
+            "`fixture_serial_recorded: false` under the phase in testerkit.yaml",
         )
     return answered

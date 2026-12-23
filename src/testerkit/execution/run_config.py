@@ -15,8 +15,9 @@ from uuid import UUID
 from pydantic import BaseModel
 
 from testerkit.data.data_dir import resolve_data_dir
-from testerkit.data.files import get_filestore
+from testerkit.data.files import FileStore, catalog_manager, get_filestore
 from testerkit.execution._git import file_source_kinds
+from testerkit.execution.phase_policy import rehearsal_line
 from testerkit.execution.redaction import redact_section, redact_value
 from testerkit.models.run_config import (
     ConfigSection,
@@ -126,6 +127,27 @@ def inline_section(kind: SectionKind, name: str, content: BaseModel) -> ConfigSe
     return ConfigSection(
         kind=kind, name=name, source="inline", path=None, content_hash=store_section(content)
     )
+
+
+def read_rehearsal(run_id: str, *, data_dir: Path | str | None = None) -> str | None:
+    """ "Rehearsal of production, saved as development" for a run that rehearsed a phase
+    (phases design rule 8), read from the run's ``run_config.json``; ``None`` for any other
+    run and for one without that file."""
+    base = resolve_data_dir(data_dir)
+    if not (base / "files").exists():
+        return None
+    rows = catalog_manager.list_artifacts(base / "files", run_id=run_id)
+    # A multi-site launch id is its session's id: any of its site runs says it.
+    rows = rows or catalog_manager.list_artifacts(base / "files", session_id=run_id)
+    uri = next((row["uri"] for row in rows if MANIFEST_NAME in row["uri"]), None)
+    raw = FileStore(_data_dir=base).read(uri) if uri else None
+    if raw is None:
+        return None
+    decision = RunConfigManifest.model_validate_json(raw).phase
+    # A file with reasons is from before phases refused a run: a demotion, not a rehearsal.
+    if decision is None or decision.reasons or decision.requested in (None, decision.phase):
+        return None
+    return rehearsal_line(decision.requested)
 
 
 def write_run_config(manifest: RunConfigManifest, *, run_id: UUID, session_id: UUID) -> str:

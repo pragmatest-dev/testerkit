@@ -60,7 +60,8 @@ asked, a confirm is pressed Continue, and every other prompt answers with its
 on a test step (or the top of the sequence, for every step including prompt steps), or
 `@pytest.mark.testerkit_auto_answers(<prompt>=v)` on a test. A prompt with no
 stand-in is a `ConfigError`; the first choice or the limit's nominal is never
-supplied. A run that used it is stamped `test_phase: development`.
+supplied. Auto-confirm is for `development` only: a run in
+any other phase does not start with it.
 
 **Session-level prompts are a different thing.** `required_inputs:` in
 `testerkit.yaml` asks once, at session start, before any test runs — for a
@@ -81,7 +82,7 @@ an empty answer takes none. They are kept in `.testerkit/local.yaml` (with its o
 `.gitignore`), never for a key whose name contains `serial`.
 Don't reach for this to gate a single test — that's `testerkit_prompts`.
 
-The unit serial is asked for separately, at session start, when the stamped phase
+The unit serial is asked for separately, at session start, when the run's phase
 requires `unit_serial_recorded` (flag `--uut-serial`, env `TESTERKIT_UUT_SERIAL`,
 or a serial the unit's driver reports, otherwise a prompt). Auto-confirm never
 supplies an identity value, and the serial is never offered from a previous run.

@@ -28,13 +28,43 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 - `testerkit_run`, `POST /api/runs` and `LaunchRequest` take `inline_sequence` and `inline_profile`: a whole sequence and/or profile (the file schemas) given in the launch, validated in memory and run without saving anything to the project. Each rides to the pytest process, and its per-site children, as a run-scoped file under `<data_dir>/files/_inline/<run_id>/`, and is recorded as an `inline` section of the run's config manifest (the run's `sequence_id` and `profile_id` are `inline`). Only the launching user can read those files, and they are deleted when the run ends; `testerkit data prune` removes any a stopped launcher left behind. Each excludes its named field (`sequence` / `no_sequence`, `test_profile` / `no_test_profile`). An inline sequence with a call step is refused (422). An inline profile's `auto_confirm` and `mock_instruments` count in the agent-launch check, and the MCP approval shows the bodies. They run in a project with no station, part, fixture or instrument files.
 - An inline sequence or profile body with `marks:` (sequence top level, a step, or a profile step) is refused with a 422 (the plugin refuses it too if the run's environment variable is set by hand): pytest evaluates string `skipif`/`xfail` conditions, so marks are not accepted in inline bodies for now. Committed files are unchanged.
 - In an inline sequence or profile body, a `callable:` limit must be the dotted name of a function (`my_limits.vout`); Python text (`"Limit(high=...)"`) is refused with a 422, and by the plugin too. A launch can name code that is already on the machine, but cannot contain code. Committed files keep both forms.
-- An inline body that carries `mocks:` stamps a production-class run `development`, with the reason `inline mocks` in the manifest's phase reasons; the agent auto-confirm refusal on real instruments is unchanged.
 
 ### Changed
 
 - **Breaking (HTTP and MCP):** a reading has one set of names everywhere, the stored ones. `GET /api/runs/{run_id}`, its `/diagnosis`, and the MCP tools that answer the same return `measurement_value`, `measurement_unit` and `measurement_outcome` instead of `value`, `unit` and `outcome`, as `/measurements` and `/metrics/input-set-*` already did. `GET /api/events` filters by `event_type`, as MCP does, instead of `type`. Report files keep their names.
 - **Breaking (HTTP and MCP):** `GET /api/runs/{run_id}/steps`, `/steps/tree`, `/measurements` and MCP `testerkit_steps` no longer return `file_path`, the location of the run file on disk.
 - **Breaking:** `retry` and `testerkit_retry` take `when: failed` (a missed limit or `assert`) or `when: errored` (no verdict was possible) in place of `on`. Left out, both are retried. A file that still uses `on` stops at load with an error naming `when`. An empty reading counts as errored and is now retried.
+- **Breaking:** a run is no longer relabelled `development`. Outside `development`, a run with mocks
+  (mock instruments, one mocked role, or a test's or sequence's `mocks:`) or auto-confirm on does
+  not start, nor does one that misses a requirement knowable at launch; every problem is listed at
+  once. `--test-phase` naming `development` over a profile of another phase runs its settings
+  without the rules.
+- **Breaking:** `--uut-serial` no longer defaults to `UUT001`; a serial nobody gave is saved empty. Yield,
+  retest, diagnosis and the run page treat each run with no serial as a unit of its own.
+- Metrics filter by test profile: a Profile filter on `/metrics`, `--profile-id` on `testerkit metrics`,
+  `profile_id` on `/api/metrics/*` and `testerkit_metrics`, and `profile=` on the query methods.
+- STDF export writes `MODE_COD` `D` for a `development` run (was always `P`).
+- `--rehearse` (and `rehearse` on the launch request, MCP `testerkit_run` and the launch page) holds
+  a run to its phase's rules and records it as `development`.
+- The results client records `development` when no phase is passed, and warns on a phase name that
+  `testerkit.yaml` does not declare.
+- `testerkit runs` and `testerkit show` print each run's phase. `required_inputs:` are asked after the
+  launch check, so a run that does not start asks for nothing. The check for committed files covers
+  drivers named in instrument definitions and the calibration records. A question nobody can answer
+  under `CI` names the flag, the variable and the requirement, and does not suggest auto-confirm
+  where it cannot answer. The warning for a `verify` with no limit names a similar name that has one.
+- A file git was told to ignore changes in (`skip-worktree`, `assume-unchanged`) and a loaded file that
+  is a link to outside the repository are not committed. A launch that goes on past a collection error
+  is checked too, and every site's serial is checked before any site starts. A unit serial of only
+  spaces is none. Auto-confirm is read at launch and holds for the run.
+- **Breaking:** `phases.<phase>.require: [...]` in `testerkit.yaml` is replaced by one yes/no setting per
+  requirement (`phases.production.instruments_in_calibration: true`). A setting left out keeps its
+  default, so a line left out no longer switches a requirement off; loading a `require:` list fails and
+  says what to write instead. `development` now requires nothing by default, `verify_limit_configured`
+  included. New settings `files_committed` and `all_steps_selected`, on in every other phase. The
+  complete settings of each phase are saved in the run's `run_config.json`.
+- The `-dirty` mark on `git_commit` means a file git tracks differs or is marked for git to ignore its
+  changes, or the run loaded a file git does not track or a link to outside the repository. Other untracked files (exports, notes) no longer count.
 - `testerkit show` prints each measurement's limit and the input values it was taken at
   (`dropout_voltage: 0.203 V [failed]  limit <= 0.198  at load_current=0.15`), and rounds
   floating-point tails.
