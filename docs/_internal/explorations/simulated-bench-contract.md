@@ -32,7 +32,7 @@ simulation"), and in docs `overview.md`, `tutorial/index.md`, `tutorial/09-produ
 | Real drivers | the user, unchanged; a driver cannot tell the bench is simulated |
 | Simulated instruments | an outside library; `scpi-sim` first, optional extra, exact version pinned |
 | Part model | the user's project, one Python class |
-| Wiring, faults, marking | TesterKit |
+| Wiring, marking | TesterKit |
 
 ## Part model
 
@@ -46,11 +46,12 @@ and the amps into the part at each pin come out. It knows no instrument, wiring 
   connections on one pin may not both say `dc_voltage`.
 - DC volts and amps per pin only. No waveforms, AC or RF. No stable answer is an error that says so.
 
-## Faults
+## Faults (A13)
 
-- A resistance on a connection (lead: a meter on the pin sees the drop) or on a pin (contact: it does not).
-- Can change between two readings, and stay until cleared, across runs.
-- Never written in the project's files, where an agent would read the answer.
+- The wiring code holds a resistance per connection (lead: a meter on the pin sees the drop) and per pin
+  (contact: it does not), zero unless set, read again for every reading.
+- No command, configuration key or public documentation sets one. A private demo script outside the project does.
+- The demo passes when the agent, not told about a fault, names the bench and the check that confirms it.
 
 ## Marking
 
@@ -88,5 +89,5 @@ non-SCPI driver.
 1. Answered: `--simulate-uut` (A10).
 2. Part model: `simulation:` in the part file (A11). Simulated instruments: `simulation:` in the
    instrument definition (A12).
-3. How a fault is set, and what keeps it between runs.
+3. Answered: no fault feature (A13).
 4. How the record says "simulated" (today: `mocked` true or false per instrument).
