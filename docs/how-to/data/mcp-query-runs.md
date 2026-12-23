@@ -70,8 +70,8 @@ Overview tab renders.
 
 See [Operator UI → Metrics](../../reference/operator-ui/metrics.md) for how these map to UI tabs.
 
-Filters available on every action: `part`, `station`, `phase`,
-`since`, `until`. Plus per-action tuning: `top_n` (Pareto cutoff),
+Filters available on every action: `uut_part_number`,
+`station_hostname`, `test_phase`, `since`, `until`. Plus per-action tuning: `top_n` (Pareto cutoff),
 `min_samples` (Ppk minimum-N filter).
 
 Common asks:
