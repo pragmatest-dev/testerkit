@@ -22,6 +22,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
 import warnings
 import zlib
@@ -281,12 +282,14 @@ def _pid_alive(pid: int) -> bool:
 # its process runs warns "subprocess is still running", which fails a run under
 # ``filterwarnings = error``; holding the handle prevents that.
 _started: list[subprocess.Popen] = []
+_started_lock = threading.Lock()  # daemons of different dirs start from different threads
 
 
 def _keep(proc: subprocess.Popen) -> None:
     """Hold *proc*'s handle, and let go of (and reap) the daemons that have since ended."""
-    _started[:] = [kept for kept in _started if kept.poll() is None]
-    _started.append(proc)
+    with _started_lock:
+        _started[:] = [kept for kept in _started if kept.poll() is None]
+        _started.append(proc)
 
 
 class DaemonManager:
