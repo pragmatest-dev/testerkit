@@ -183,7 +183,7 @@ testerkit_project(action="save", type="test", id="tests/test_<part>.py", content
 </step>
 
 <step id="2.6">
-Run it on the mock instruments: testerkit_run(project=project_root, test_path="tests/test_<part>.py", uut_serial_number="TEST001"), poll testerkit_run_status(run_id=...), then show the results table and suggest next steps. The fixtures from step 2.2 are mocks, so no hardware is needed.
+Run it on the mock instruments: testerkit_run(project=project_root, test_path="tests/test_<part>.py", no_sequence=True, uut_serial_number="TEST001"), poll testerkit_run_status(run_id=...), then show the results table and suggest next steps. The fixtures from step 2.2 are mocks, so no hardware is needed.
 </step>
 
 <gate id="2-run">
@@ -311,7 +311,7 @@ Save with testerkit_project(action="save", type="station", id="<station_id>", co
 </step>
 
 <step id="5.7">
-Confirm run parameters with the user, then testerkit_run(project=project_root, test_path=... or sequence=..., station_definition="<station_id>", uut_serial_number="SERIAL"). Poll testerkit_run_status(run_id=...), then read the stored run with testerkit_runs. With neither `test_path` nor `sequence` the project's `default_sequence` runs. Show results and suggest next steps.
+Confirm run parameters with the user, then testerkit_run(project=project_root, test_path=... or sequence=..., station_definition="<station_id>", uut_serial_number="SERIAL"). Poll testerkit_run_status(run_id=...), then read the stored run with testerkit_runs. With no `sequence` the project's `default_sequence` runs, and `test_path` narrows it; `no_sequence=True` runs the path without a sequence. Show results and suggest next steps.
 </step>
 
 </phase>

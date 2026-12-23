@@ -4,7 +4,7 @@ A hardware test run is an ordered list of checks. TesterKit has one idea for tha
 
 For the recipe, see [How-to → Sequences](../../how-to/execution/sequences.md).
 
-A sequence's id is its file name under `sequences/` (`sequences/buck.yaml` is `buck`). `pytest --sequence buck` runs it, and `default_sequence` in `testerkit.yaml` picks the one a plain `pytest` runs. See [How-to → Run it](../../how-to/execution/sequences.md#run-it). A step's `name:` must be unique within its sequence file, across `setup:`, `steps:` and `cleanup:`: `requires:`, `{output: <prompt step>}`, `-k` matching and the `<call>/<step>` record path all refer to a step by name.
+A sequence's id is its file name under `sequences/` (`sequences/buck.yaml` is `buck`). `pytest --sequence buck` runs it, and `default_sequence` in `testerkit.yaml` picks the one that runs when you name none. See [How-to → Run it](../../how-to/execution/sequences.md#run-it). A step's `name:` must be unique within its sequence file, across `setup:`, `steps:` and `cleanup:`: `requires:`, `{output: <prompt step>}`, `-k` matching and the `<call>/<step>` record path all refer to a step by name.
 
 ## A step is one of four things
 
@@ -158,7 +158,7 @@ The calling sequence's top-level `on_fail:` (or the active profile's) sets the d
 
 ### A test path selects into calls
 
-`pytest --sequence buck tests/test_rail.py::test_at_temp` runs the call that holds a matching step, narrowed to that step, with the call's `params:` and `sweeps:`, and everything the step or the call `requires:`. The run records the call's other steps as skipped. Selection is per step: a call is skipped only when none of its steps match. A path or `-k` that matches no step selects zero items: pytest exits with code 5 and the run records nothing. How-to: [Run part of a sequence](../../how-to/execution/sequences.md#run-part-of-a-sequence).
+`pytest --sequence buck tests/test_rail.py::test_at_temp` runs the call that holds a matching step, narrowed to that step, with the call's `params:` and `sweeps:`, and everything the step or the call `requires:`. The run records the call's other steps as skipped. Selection is per step: a call is skipped only when none of its steps match. A step id (`pytest 'sequences/buck.yaml::sub/rail'`) selects one step of the call. A path that matches no step of the project's `default_sequence` is an error; with a sequence you named, or with `-k`, no step runs. How-to: [Run part of a sequence](../../how-to/execution/sequences.md#run-part-of-a-sequence).
 
 ## Prompt steps
 

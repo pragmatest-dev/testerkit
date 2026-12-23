@@ -12,6 +12,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Added
 
+- Failure history: MCP `testerkit_diagnose` and `GET /api/runs/{run_id}/diagnosis` answer why a reading failed. For each failed reading of a run (or one measurement at every condition) they give its history across units and benches, every cause still possible with evidence for and against, a likely cause only when the data supports one, and the next check. `text` says it in short lines. It reads stored runs only and calls no model. The `testerkit-debug` skill starts a limit failure here.
 - On CPython 3.13 the run header warns once that an interruption (Ctrl-C, a step timeout) can skip a `finally` / `with` in the same function as a `while` loop ([CPython #130279](https://github.com/python/cpython/issues/130279)). Put safe states in fixture teardown or `cleanup:` steps; Python 3.12 or 3.14 avoid it.
 - `on_error: continue | stop` on a sequence step, at the top of a sequence or profile, and in a profile's `steps:` entry (see Changed). It shows in `profile show`, the profile pages and the MCP and HTTP profile views with the layer it comes from. A step that both failed and errored (a missed limit, then a teardown that breaks) stops the run if either `on_fail` or `on_error` says `stop`; what is recorded for it stays as it was. A call step counts as failed if the final attempts of its steps (cleanup included) hold a failure, and as errored if they hold an error, and stops its caller if either key says `stop`. A missed limit the test caught stops nothing, and an expected failure (`xfail`) stops nothing by default; inside a call with `on_fail: stop` it stops the caller, as before.
 - `timeout_seconds` (a positive number of seconds) on a sequence's `test:` and `action:` steps, at the top of a sequence or profile, and in a profile's `steps:` entry, with the same order as `on_fail`. A step that runs past it is ERRORED with a message naming the step and the limit, and `on_error` decides what next; a cleanup step can time out and the next one still runs. The clock covers one attempt at one sweep value of the test body: not instrument reservation, fixture setup or teardown, and it stops while a prompt waits for a person. A test is interrupted once: its own `finally:` blocks and `with` exits run to their end with no second limit, and a test that catches the timeout and carries on still ends ERRORED with the timeout message; cleanup that must have a limit belongs in a `cleanup:` step with its own `timeout_seconds`. A Ctrl-C after the timeout does not interrupt that test again (the run stops once it has ended). A Stop or Ctrl-C that interrupts the step ends the clock on every platform, and one that only notes itself (a cleanup step is running) leaves the limit in force. A step in a sequence called from `setup:` ends its call by its own `on_error`. TesterKit enforces it itself (a signal timer on Linux and macOS in the main thread, a thread exception elsewhere), with no plugin to install. A call step and a prompt step refuse it, and `marks: [{timeout: N}]` and `timeout:` are load errors that name `timeout_seconds`. A call stuck in vendor code that never returns to Python stops only when it returns.
@@ -29,6 +30,20 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- `testerkit show` prints each measurement's limit and the input values it was taken at
+  (`dropout_voltage: 0.203 V [failed]  limit <= 0.198  at load_current=0.15`), and rounds
+  floating-point tails.
+- Looking up one run (`testerkit show`, `GET /api/runs/{run_id}`, MCP, the run page,
+  `RunsQuery.get`) waits while a new or rebuilt index is still reading the run files. Before, a
+  run that was safely stored could be answered with "No run found".
+- A run started through MCP, `POST /api/runs` or the operator UI uses the Python installation of
+  the TesterKit server that starts it, not `uv run`. `uv run` could build a second environment in
+  the project and run the tests with another TesterKit version, without the instrument drivers
+  installed beside the server. It no longer needs `uv`. If you kept drivers only in a project's
+  `uv` environment, start the server from that environment (`uv run testerkit serve`).
+- **Breaking:** test paths narrow the project's `default_sequence` instead of turning it off, as they already narrow `--sequence` and a profile's sequence. `pytest tests/test_rail.py` runs the default sequence's steps in that file, with the sequence's limits, sweeps and retries. `--no-sequence` (`no_sequence` in a launch) gives the plain run of the path, and a path with no step of the default sequence is an error that says so.
+- A sequence step can be selected by the id pytest prints: `pytest sequences/buck.yaml::idle` runs that step, `'sequences/buck.yaml::load[vin=5]'` one vector and `sequences/buck.yaml::sub/rail` a step inside a call, each with what it requires and the setup and cleanup around it. `pytest sequences/buck.yaml` runs the whole sequence, as `--sequence buck` does. The id or file also chooses the sequence; another `--sequence` or profile sequence beside it is an error.
+- Narrowing a sequence that loops (top-level `sweeps:`) brings back what the kept steps require from their own pass only. Before, `-k` on one temperature also ran the required steps, setup and cleanup of the others.
 - **Breaking:** a fixed value now beats a weaker sweep of the same name, and only that name stops
   sweeping. A value in a profile's `steps:` entry replaces a sweep in the sequence step or the code,
   and a value in a sequence step replaces a sweep in the code, `@pytest.mark.parametrize`
@@ -88,6 +103,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 ### Fixed
 
 - A run without a controlling terminal (CI, Windows) that is stopped as its last test ends no longer exits 1 with `ValueError: I/O operation on closed file`; printing the stop message no longer turns pytest's output capture off and on.
+- VS Code's test view shows the final attempt of a retried test or step. Before, one that failed once and then passed on a retry showed as an error, because VS Code's Python extension keeps the first result it sees. The run's own record was right and is unchanged.
 - A step that ended ERRORED with no exception (an empty reading, `verify("vout", None, limit=...)`) never stopped a run, whatever its `on_fail`. It now follows `on_error`.
 - `dir()` of a shared instrument another site holds the reservation of returns an empty list instead of raising `TypeError`.
 - A call to a shared instrument that another site holds the reservation of raises `ResourceInUse` in the caller, like a reservation does, instead of a `RuntimeError` carrying its text; setup's reset of the stand-ins and the harness's reset between vectors skip such an instrument.

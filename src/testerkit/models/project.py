@@ -378,8 +378,8 @@ class ProjectConfig(BaseModel):
     # or a hostname match.
     default_station: str | None = None
     default_fixture: str | None = None
-    # Sequence run when no ``--sequence`` is given and the command line names no
-    # test paths; ``--no-sequence`` turns it off for one run.
+    # Sequence run when nothing else names one. Test paths narrow it; ``--no-sequence``
+    # turns it off for one run.
     default_sequence: str | None = None
     default_profile: str | None = None
     mock_instruments: bool = False

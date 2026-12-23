@@ -1205,6 +1205,7 @@ def _synthetic_run(
     zone: str | None = None,
     serial: str | None = None,
     sequence_id: str | None = None,
+    bench: str | None = None,
 ) -> tuple[Path, pa.Table]:
     """One real run Parquet (event pipeline, ``ParquetBackend`` on ``tmp_path`` — no daemon)
     holding exactly `measurements`: its path and the Arrow table read back from it. `outcome`
@@ -1220,6 +1221,7 @@ def _synthetic_run(
             "test_phase": phase,
             **({"uut_lot_number": lot} if lot else {}),
             **({"uut_serial_number": serial} if serial else {}),
+            **({"station_definition": bench} if bench else {}),
             "sequence_id": sequence_id,
             "station_utc_offset_minutes": offset,
             "station_timezone": zone,

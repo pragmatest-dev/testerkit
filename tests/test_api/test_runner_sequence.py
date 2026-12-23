@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -158,6 +159,13 @@ def test_every_launch_field_becomes_its_flag(
     assert "tests/test_x.py" in cmd[: cmd.index("--tb=short")]
 
 
+def test_a_run_uses_the_python_of_the_server_that_starts_it(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Not `uv run`: that can build a second environment in the project, with another TesterKit."""
+    assert _launched(monkeypatch, tmp_path)[:3] == [sys.executable, "-m", "pytest"]
+
+
 def test_unset_fields_and_switches_add_no_flags(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -243,10 +251,10 @@ def test_no_serial_passes_no_serial_flag(monkeypatch: pytest.MonkeyPatch, tmp_pa
 def test_a_spawn_that_fails_ends_the_launch_with_the_reason_and_no_outcome(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    async def no_uv(*_cmd: str, **_kwargs: Any) -> _FakeProcess:
-        raise FileNotFoundError("uv")
+    async def no_python(*_cmd: str, **_kwargs: Any) -> _FakeProcess:
+        raise FileNotFoundError("python-that-is-gone")
 
-    monkeypatch.setattr(asyncio, "create_subprocess_exec", no_uv)
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", no_python)
 
     async def launch() -> tuple[dict[str, Any], RunStatus | None, list[str]]:
         runner = TestRunner(data_dir=resolve_data_dir())
@@ -259,7 +267,7 @@ def test_a_spawn_that_fails_ends_the_launch_with_the_reason_and_no_outcome(
     assert status is not None
     assert (status.status, status.outcome, status.progress_pct) == ("ended", None, 100)
     assert status.message and "could not be carried out" in status.message
-    assert any("uv" in line for line in output)
+    assert any("python-that-is-gone" in line for line in output)
 
 
 def test_output_that_is_not_utf8_does_not_end_the_run_as_failed(

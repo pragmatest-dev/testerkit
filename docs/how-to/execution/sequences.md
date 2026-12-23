@@ -106,9 +106,9 @@ The session header names the sequence and why it was chosen:
 sequence:  buck   (default_sequence)
 ```
 
-`default_sequence` applies only when you give no test paths on the command line. With no `--sequence` and no default, the run is a bare pytest run and the header prints one line listing the available sequences. TesterKit never picks a lone sequence file for you.
+Test paths on the command line [narrow the default sequence](#run-part-of-a-sequence) as they narrow any other; `--no-sequence` runs the tests in that path without it. With no `--sequence` and no default, the run is a bare pytest run and the header prints one line listing the available sequences. TesterKit never picks a lone sequence file for you.
 
-`--sequence` takes an id, not a path. An id that matches no file is a startup error that lists the available ids. `--sequence` with `--no-sequence` is a usage error.
+`--sequence` takes an id, not a path; to give the path, leave the flag out (`pytest sequences/buck.yaml`). An id that matches no file is a startup error that lists the available ids. `--sequence` with `--no-sequence` is a usage error.
 
 To confirm the run recorded each step under its `name:`, use `testerkit runs` and `testerkit show <run_id>`.
 
@@ -116,9 +116,9 @@ A sequence runs its steps in order in one process, so a run with pytest-xdist wo
 
 The [operator UI](../../reference/operator-ui/launch.md), the HTTP API and MCP start a sequence the same way:
 
-- The launch form has an optional Sequence picker and an optional Test Path. With neither, the project's `default_sequence` runs.
-- [`POST /api/runs`](../../reference/runtime/api.md#runs) takes an optional `sequence` field and an optional `test_path`.
-- [`testerkit_run`](../overview/mcp-integration.md#testerkit_run)(station_definition=..., uut_serial_number=..., project=..., sequence="buck")` starts a run of `sequences/buck.yaml` and returns `{run_id, status}` at once. Its `test_path` input is optional: omit it to run `default_sequence` (or the named sequence), or pass a test path to narrow the run.
+- The launch form has an optional Sequence picker and an optional Test Path. With no Sequence, the project's `default_sequence` runs; a Test Path narrows it.
+- [`POST /api/runs`](../../reference/runtime/api.md#runs) takes an optional `sequence` field, an optional `test_path`, and `no_sequence` for a run without one.
+- [`testerkit_run`](../overview/mcp-integration.md#testerkit_run)(station_definition=..., uut_serial_number=..., project=..., sequence="buck")` starts a run of `sequences/buck.yaml` and returns `{run_id, status}` at once. Its `test_path` input is optional: omit it to run `default_sequence` (or the named sequence), or pass a test path or a step id to narrow the run. Pass `no_sequence=true` to run a test the sequence does not list.
 
 ### Run part of a sequence
 
@@ -127,11 +127,31 @@ Test paths, `-k` and `-m` narrow a sequence to the steps they match. They filter
 ```bash
 pytest --sequence buck -k idle            # only steps whose name, test class name or test file name matches "idle"
 pytest --sequence buck tests/test_rail.py # only steps whose test is in that file
+pytest sequences/buck.yaml::idle          # only the step named idle
+pytest sequences/buck.yaml                # the whole sequence, as --sequence buck
 ```
+
+A step has two names, and you can select by either:
+
+- **Its test** (`tests/test_rail.py::test_rail`) selects every step that runs that test.
+- **Its step id** (`sequences/buck.yaml::idle`, the name `pytest -v` prints) selects that step and no other step on the same test. Add the vector, as `pytest -v` prints it, to select one vector of a sweep (`'sequences/buck.yaml::load[vin=5]'`, in quotes so that the shell leaves the brackets alone; a test that loops over `vectors` itself is one step and runs all of them), or `<call>/<step>` to select a step inside a called sequence.
+
+A step id or a sequence file also chooses the sequence, so it needs no `--sequence`. Either one with another `--sequence`, with a profile that runs another sequence, or with `--no-sequence` is an error that names both. Naming two sequences in one command is an error too: run each on its own.
+
+What the selected steps `requires:`, and the `setup:` and `cleanup:` steps around them, run too.
 
 The header adds what narrowed the run (`sequence:  buck   (--sequence, narrowed by -k idle)`). pytest reports the steps that did not match as deselected; the run still shows the whole sequence and records each as `skipped`, with the reason (`not selected (narrowed by -k idle)`) as the step's `step_message` ([run data columns](../../reference/data/parquet-schema.md)).
 
-A test path or `-k` also selects into [called sequences](#call-another-sequence): the call that holds a matching step runs, narrowed to that step, with the call's `params:`, `sweeps:` and `requires:`. The run records the called steps that do not match as skipped. A test path that does not exist is a startup error (`file or directory not found`); a path or `-k` that exists but names no step of the sequence deselects every step: pytest exits with code 5 and records no run.
+A test path or `-k` also selects into [called sequences](#call-another-sequence): the call that holds a matching step runs, narrowed to that step, with the call's `params:`, `sweeps:` and `requires:`. The run records the called steps that do not match as skipped. A test path that does not exist is a startup error (`file or directory not found`); so is a step id that names no step.
+
+When no step matches the test paths, the result depends on how the sequence was chosen. Under `default_sequence` the run stops with an error that names `--no-sequence`, because the sequence may not be what you meant:
+
+```text
+ERROR: test path: tests/test_new.py names no step of sequence 'buck', which this run follows (default_sequence)
+  Fix: add a step for the test, or run it without the sequence (--no-sequence)
+```
+
+When `--sequence` or the profile chose it, or when it is `-k` that matches nothing, no step runs. pytest then exits with code 5 and records no run, unless the sequence has a step with its own `skip:`, which is still reported as skipped.
 
 ## Limits
 

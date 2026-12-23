@@ -1943,6 +1943,31 @@ def runs_tool(
         q.close()
 
 
+def diagnose_tool(
+    run_id: str, measurement_name: str | None = None, project: str | None = None
+) -> dict[str, Any]:
+    """The failure history of a run's readings: the object
+    ``GET /api/runs/{run_id}/diagnosis`` gives.
+
+    Args:
+        run_id: Full UUID or 8-char prefix of the run.
+        measurement_name: Look at this measurement at every condition, passed or failed.
+            Left out, every failed reading of the run.
+        project: Project root path.
+    """
+    from testerkit.analysis.diagnosis import load_diagnosis
+
+    diagnosis = load_diagnosis(
+        run_id,
+        measurement_name,
+        data_dir=_resolve_data_dir(project),
+        project_root=get_project_root(project) if project else served_project_root(),
+    )
+    if diagnosis is None:
+        return problem(404, f"Run '{run_id}' not found")
+    return diagnosis.model_dump(mode="json")
+
+
 def schema_tool(yaml_type: str | None = None) -> dict[str, Any]:
     """Get JSON Schema for TesterKit YAML file types.
 
