@@ -6,8 +6,10 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+from click.testing import CliRunner
 
 from testerkit.analysis.runs_query import RunRow, RunsQuery
+from testerkit.cli.runs import show
 from testerkit.data.measurement_text import conditions_text, limit_text, number_text
 
 
@@ -62,3 +64,9 @@ def test_a_run_read_as_the_index_finishes_is_found(monkeypatch: pytest.MonkeyPat
 
 def test_an_unknown_run_is_missing_once_every_file_is_read(monkeypatch: pytest.MonkeyPatch) -> None:
     assert _lookup(monkeypatch, [None, None, None], [False, True]) is None
+
+
+def test_an_unknown_run_exits_1() -> None:
+    result = CliRunner().invoke(show, ["00000000-no-such-run"])
+    assert result.exit_code == 1
+    assert "not found" in result.stderr

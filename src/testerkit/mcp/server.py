@@ -195,13 +195,13 @@ def _marked(result: _R) -> _R | ToolResult:
 def _load_example_snippet(relative_path: str, max_lines: int = 40) -> str:
     """Load an example file as a documentation snippet.
 
-    Reads from the installed package's examples/ directory so examples
-    always match the current code version.
+    The wheel ships the files under ``testerkit/_examples``; a source checkout reads them
+    from the repository, so an example always matches the installed version.
     """
-    examples_dir = Path(__file__).parent.parent.parent / "examples"
-    path = examples_dir / relative_path
+    package = Path(__file__).parent.parent
+    path = package / "_examples" / relative_path
     if not path.exists():
-        return f"(example file {relative_path} not found)"
+        path = package.parent.parent / "examples" / relative_path
     lines = path.read_text().splitlines()
     content_lines = []
     for line in lines:
@@ -238,8 +238,10 @@ def _build_instructions() -> str:
     role_values = pin_role.get("enum", [])
 
     # Load examples from examples/ files (single source of truth)
-    part_example = _load_example_snippet("parts/power_board.yaml", max_lines=50)
-    station_example = _load_example_snippet("stations/demo_station_001.yaml", max_lines=30)
+    part_example = _load_example_snippet("06-station-instruments/parts/buck_3v3.yaml", max_lines=50)
+    station_example = _load_example_snippet(
+        "06-station-instruments/stations/bench_01.yaml", max_lines=30
+    )
 
     return f"""\
 TesterKit: Hardware test platform. Creates tests from datasheets.

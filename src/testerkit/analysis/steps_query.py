@@ -259,8 +259,7 @@ class StepsQuery:
             step_section: Only steps of this section (``setup``, ``steps`` or
                 ``cleanup``), or of any of a list of them.
         """
-        prefix = run_id[:8] if len(run_id) >= 8 else run_id
-        in_run = f"run_id LIKE '{sql_escape(prefix)}%'"
+        in_run = f"run_id LIKE '{sql_escape(run_id)}%'"
         ended_clause = "" if include_incomplete else _FINALIZED_CLAUSE
         return self._rows_from(f"""
             SELECT {_STEP_IO_SELECT}
@@ -291,8 +290,7 @@ class StepsQuery:
         carries its step's ``step_section``; ``step_section`` keeps only those
         of steps in that section.
         """
-        prefix = run_id[:8] if len(run_id) >= 8 else run_id
-        in_run = f"run_id LIKE '{sql_escape(prefix)}%'"
+        in_run = f"run_id LIKE '{sql_escape(run_id)}%'"
         ended_clause = "" if include_incomplete else _FINALIZED_CLAUSE
         return self._rows_from(f"""
             SELECT {_STEP_IO_SELECT}
