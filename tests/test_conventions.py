@@ -531,7 +531,6 @@ _FILE_ACCESS_ALLOWED: dict[str, str] = {
     "cli/validate.py": "YAML sequences",
     "cli/docs_cmd.py": "shipped docs",
     "cli/setup_cmd.py": "shipped skills",
-    "cli/runs.py": "an export output folder the command just wrote",
     "execution/sequence.py": "YAML sequences",
     "grafana/cli.py": "shipped dashboard JSON",
     "instruments/locks.py": "instrument lock files",
