@@ -103,6 +103,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Fixed
 
+- `TestHarness.run_vector` used without `harness.step()`, or outside pytest, records its vector rows, inputs and observed values. The vectors go in one step named by `step_name`, which closes with the run.
 - `--site` with `--uut-serials` is refused. Both serials used to be dropped and the run saved as `UUT001`. Serials from a project's `addopts` still give way to `--site` with `--uut-serial`.
 - Under mock instruments, a step's `mocks:` target that the role's driver does not have is refused, as with real hardware. A misspelled method used to be accepted, so the faked fault never happened and the step passed. Nothing is checked when the driver cannot be imported or makes up attributes (`__getattr__`).
 - A run without a controlling terminal (CI, Windows) that is stopped as its last test ends no longer exits 1 with `ValueError: I/O operation on closed file`; printing the stop message no longer turns pytest's output capture off and on.

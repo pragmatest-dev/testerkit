@@ -508,6 +508,7 @@ class RunScope:
         # ended (resetting via the child's token leaves the parent's
         # contextvar pointing at the wrong step), so we keep a full stack.
         self._step_tokens: list[Token[TestStep | None]] = []
+        self._step_closers: dict[UUID, Callable[[], None]] = {}
         self._vector_tokens: list[Token[TestVector | None]] = []
         self._outer_vector_tokens: list[Token[TestVector | None]] = []
         self._owning_contexts: list[Any] = []
@@ -1057,11 +1058,18 @@ class RunScope:
             )
             self._event_log.emit(event)
 
+    def before_step_ends(self, step: TestStep, action: Callable[[], None]) -> None:
+        """Run *action* when ``end_step`` closes *step*, before its end is recorded."""
+        self._step_closers[step.id] = action
+
     def end_step(self):
         """Finalize current step."""
         step = get_current_step()
         if step is not None:
             step.ended_at = _utcnow()
+            closer = self._step_closers.pop(step.id, None)
+            if closer is not None:
+                closer()
         vector = get_current_vector()
         if vector is not None:
             vector.ended_at = _utcnow()
