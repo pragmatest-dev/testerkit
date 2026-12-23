@@ -239,7 +239,7 @@ def test_rail(context, psu, dmm, verify):
 | `context.observe(key, value, *, namespace=None, unit=None, level=None)` | `None` | Record an output (read-back). Same shape routing as the [`observe` fixture](#observe--function). |
 | `context.get_param(name, default=None)` | `Any` | Read a sweep / parametrize value. |
 | `context.params` | `dict` | All active params for this row. |
-| `context.changed(key)` | `bool` | True if `key` differs from the prior iteration; True on the first. |
+| `context.changed(key)` | `bool` | True if `key` differs from the last value the test asked about; True on the first call, and again after a vector that broke (an error or a failed `assert`, not a missed limit) right after the change. |
 | `context.last(key, default=None)` | `Any` | Prior iteration's value for `key`. |
 | `context.observations` | `dict` | All recorded observations. |
 | `context.get_limit(name)` | `Limit \| None` | The limit `verify` would resolve for `name`. |

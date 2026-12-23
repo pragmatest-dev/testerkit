@@ -16,9 +16,9 @@ steps:
 
 A step's `sweeps:` declares the nested loop `for temp: for vin: for load: measure()` without you
 writing it. Each combination is one **test vector** — pytest runs your
-test once per combination, logs the values, and `context.changed("temp")`
-tells you when an outer loop just rolled over so you can do the
-expensive setup (chamber soak) only when needed.
+test once per combination and logs the values. Do the expensive setup
+(chamber soak) only when needed: [ask the instrument, or use
+`context.changed`](#skip-expensive-setup-with-contextchanged).
 
 Three places to declare vectors, all using the same shape:
 
@@ -203,8 +203,11 @@ changes least often:
 
 ### Skip expensive setup with `context.changed()`
 
-`context.changed("temp")` returns `True` only when that parameter
-differs from the previous test case. Pair this with the outer-to-inner
+Ask the instrument whether it is already where the vector needs it. For a
+setting that cannot be read back, `context.changed("vin")` returns `True`
+when the value differs from the last one the test asked about. A vector that
+breaks (an error or a failed `assert`, not a missed limit) right after the
+change forgets it, so the setup runs again. Pair either with the outer-to-inner
 ordering to set up expensive things only when they actually change:
 
 ```python
@@ -214,7 +217,7 @@ ordering to set up expensive things only when they actually change:
     {"load": [0.0, 0.2, 0.4, 0.6, 0.8]},
 ])
 def test_load_regulation(temp, vin, load, context, psu, eload, chamber, dmm, verify):
-    if context.changed("temp"):                       # 3 times in 45 cases
+    if abs(chamber.read_temperature() - temp) > 1.0:  # 3 times in 45 cases
         chamber.set_temperature(temp)
         chamber.wait_for_stable(timeout=300)
     if context.changed("vin"):                        # 9 times

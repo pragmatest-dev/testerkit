@@ -204,6 +204,7 @@ from testerkit.prompts.core import (
     set_terminal_scope,
 )
 from testerkit.pytest_plugin import nesting, run_records, xdist_workers
+from testerkit.pytest_plugin.autouse import end_item_vector, note_break
 from testerkit.pytest_plugin.helpers import (
     FIXTURE_DRIVER_KEY,
     PROJECT_FILE_KEY,
@@ -2612,7 +2613,11 @@ def pytest_runtest_teardown(item, nextitem):
         merge_suspended_finalizers(item.session)
     try:
         return (yield)
+    except BaseException as exc:
+        note_break(item, type(exc))
+        raise
     finally:
+        end_item_vector(item)
         _release_after_teardown(item)
 
 
@@ -3945,6 +3950,8 @@ def pytest_runtest_makereport(item: pytest.Item, call: Any) -> Iterator[None]:
     finally:
         if timed_out:
             item.config.option.runxfail = runxfail
+    if call.excinfo is not None:
+        note_break(item, call.excinfo.type)
     if call.when == "call" and item.stash.get(_BODY_RUNNING, False):
         if call.excinfo is not None:
             _stamp_step_from_subtest(item, call.excinfo.value)

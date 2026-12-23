@@ -140,7 +140,7 @@ Notes for good generation:
 - Use `verify(name, v)` for judgment-bearing measurements — limits resolve by name from the marker, sequence or profile; raises `LimitFailure` on out-of-band
 - Use `observe(name, v)` for record-only measurements and evidence — no judgment, never raises
 - Use `stream(name, sample)` to push one time-series sample across a sweep
-- Use `context.changed(k)` in parametrized sweeps to skip expensive reconfig
+- Skip expensive reconfig in sweeps by asking the instrument; use `context.changed(k)` only for a setting that cannot be read back
 - Take only fixtures that exist (the roles saved in step 2.2, plus the TesterKit fixtures and the sweep's argument names)
 </step>
 

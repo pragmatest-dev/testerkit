@@ -1133,6 +1133,9 @@ class _VectorIterator:
                     body_exited_early = True
                     raise
                 finally:
+                    if not body_exited_early and child_ctx._changes is not None:
+                        # A loop left early is settled by the test's outcome at its teardown.
+                        child_ctx._changes.end_vector(broke=False)
                     if body_exited_early and new_vector.outcome is None:
                         self._ctx._defer_vector_end(child_ctx, new_vector)
                     else:
