@@ -249,6 +249,38 @@ async def test_the_answer_button_opens_that_sites_question(
         await user.should_see("Right question", retries=50)
 
 
+async def test_a_choice_question_has_no_preselected_answer(
+    launched: list[LaunchSite], questions: OpenDialogs, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    answers: list[int | None] = []
+    monkeypatch.setattr(
+        dialogs_module, "offer_answer", lambda _log, _dialog, answer: answers.append(answer.choice)
+    )
+    launch = str(uuid4())
+    questions.apply(
+        {
+            "event_type": "dialog.opened",
+            "dialog_id": str(uuid4()),
+            "dialog_type": "choice",
+            "title": "Select",
+            "message": "Lamp colour?",
+            "choices": ["green", "amber"],
+            "session_id": launch,
+        }
+    )
+    async with user_simulation(main_file=_MAIN) as user:
+        await user.open(f"/live/{launch}")
+        await user.should_see(kind=ui.radio, retries=50)  # the bell lists the question first
+        radio = next(iter(user.find(ui.radio).elements))
+        assert radio.value is None
+        user.find("OK").click()
+        await user.should_see("Pick an answer.")
+        assert answers == []
+        radio.set_value(1)
+        user.find("OK").click()
+        assert answers == [1]
+
+
 async def _gives_up_waiting(_launch_id: str):
     """A launch stream that completes with a run record that never ended (the cap)."""
     yield {

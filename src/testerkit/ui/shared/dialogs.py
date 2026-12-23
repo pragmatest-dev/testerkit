@@ -158,7 +158,12 @@ def create_dialog_container(session_id: str | None = None) -> Callable[[str], No
     """
 
     dialog_container = ui.column().classes("hidden")
-    state: dict[str, Any] = {"current_dialog_id": None, "wanted_id": None, "choice": 0, "input": ""}
+    state: dict[str, Any] = {
+        "current_dialog_id": None,
+        "wanted_id": None,
+        "choice": None,
+        "input": "",
+    }
     offered: dict[str, float] = {}
 
     def pending() -> list[OpenDialog]:
@@ -197,7 +202,7 @@ def create_dialog_container(session_id: str | None = None) -> Callable[[str], No
 
         if dialog and str(dialog.id) != state["current_dialog_id"]:
             state["current_dialog_id"] = str(dialog.id)
-            state["choice"] = 0
+            state["choice"] = None  # nothing selected until the operator picks
             state["input"] = ""
             dialog_container.classes(remove="hidden")
             dialog_container.clear()
@@ -266,6 +271,9 @@ def create_dialog_container(session_id: str | None = None) -> Callable[[str], No
                                 answer = DialogAnswer(confirmed=True)
                                 if captured_dialog.type == "choice":
                                     answer.choice = state["choice"]
+                                    if answer.choice is None:
+                                        ui.notify("Pick an answer.", type="warning")
+                                        return
                                 elif captured_dialog.type == "input":
                                     answer.value = state["input"]
                                     if captured_dialog.input_type == "number" and (

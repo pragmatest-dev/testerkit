@@ -12,6 +12,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Fixed
 
+- A `choice` prompt in the operator UI opened with the first choice selected, so OK without looking recorded it. Nothing is selected now, and OK is refused until the operator picks an answer.
 - A crash inside pytest (a broken `conftest.py` hook or plugin, or output closed early) saved the unfinished run as passed. It is now errored, with the message `pytest crashed: ...`; a sequence whose `cleanup:` steps did not run stays aborted.
 - A `conftest.py` fixture with the name of a station instrument is refused: the run stops when it lists the tests, before anything connects, `testerkit validate` reports it, and saving the station warns. A test read from the `conftest.py` fixture while the run recorded the station's instrument. Give a wrapper its own name that takes the role.
 
