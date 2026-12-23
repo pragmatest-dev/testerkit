@@ -21,9 +21,14 @@ def _run_git(
     *args: str,
     cwd: Path | str | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    """Run a git command, optionally in a specific directory."""
+    """Run a git command, optionally in a specific directory.
+
+    ``--no-optional-locks``: ``git status`` otherwise takes ``index.lock`` to save what it
+    learned. Killed while it holds it (with the run, or by the timeout here), it leaves the
+    file, and the user's next ``git commit`` refuses to work.
+    """
     return subprocess.run(
-        ["git", *args],
+        ["git", "--no-optional-locks", *args],
         capture_output=True,
         text=True,
         timeout=5,

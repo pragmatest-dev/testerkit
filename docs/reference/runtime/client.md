@@ -263,7 +263,7 @@ client = TesterKitClient()
 
 # List recent runs — returns list[RunSummary] (Pydantic models, use attribute access)
 for run in client.list_runs(limit=10):
-    print(f"{str(run.test_run_id)[:8]}: {run.outcome}")
+    print(f"{str(run.test_run_id)[:13]}: {run.outcome}")
 
 # Get specific run — returns RunSummary | None
 run = client.get_run("abc12345")

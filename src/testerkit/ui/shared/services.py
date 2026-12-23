@@ -1497,6 +1497,7 @@ def get_run_detail(run_id: str):
             return None, [], [], False
 
         run = _run_row_to_summary(run_row)
+        run_id = run_row.run_id or run_id
 
         is_multi_site = False
         if run.session_id:

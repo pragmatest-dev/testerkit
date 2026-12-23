@@ -24,6 +24,7 @@ from nicegui import ui
 from testerkit.config_errors import ConfigError
 from testerkit.data._flight_errors import FlightQueryError
 from testerkit.data.channels.models import WiringFilter
+from testerkit.data.run_ids import short_run_id
 from testerkit.models.config_problem import ConfigProblem
 from testerkit.store import detect_file_type
 
@@ -284,7 +285,7 @@ def lookup_run_label(run_id: str) -> tuple[str, bool]:
                 return label, True
     except (OSError, RuntimeError):
         pass
-    return run_id[:8], False
+    return short_run_id(run_id), False
 
 
 def local_time_init_script() -> str:

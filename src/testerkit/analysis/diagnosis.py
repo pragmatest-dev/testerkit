@@ -36,6 +36,7 @@ from testerkit.data.read_models import (
     MeasurementIdentity,
     MeasurementRow,
 )
+from testerkit.data.run_ids import short_run_id
 
 _EVERY_DAY = date(1970, 1, 1)
 # The table is read by a person or an agent, so it holds the readings nearest in time to the one
@@ -401,7 +402,7 @@ def diagnose_reading(
         when = started[index]
         writer.writerow(
             [
-                reading.row.run_id[:8],
+                short_run_id(reading.row.run_id),
                 when.strftime("%Y-%m-%d %H:%M") if when else "",
                 reading.row.uut_serial_number or "",
                 *(_cell(column[index]) for column in changed.values()),
@@ -757,7 +758,7 @@ def _overview(query: RunsQuery, run: RunRow) -> tuple[str, int]:
         when = _station_time(r["started_at"], r["station_utc_offset_minutes"])
         writer.writerow(
             [
-                r["run_id"][:8],
+                short_run_id(r["run_id"]),
                 when.strftime("%Y-%m-%d %H:%M") if when else "",
                 *(r[name] or "" for name in about),
                 *cells,

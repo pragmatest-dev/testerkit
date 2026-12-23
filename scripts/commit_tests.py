@@ -3,7 +3,8 @@
 Run by the ``pytest`` pre-commit hook, and with ``--merge`` by the merge hook (git writes
 ``MERGE_HEAD`` only after that hook). A merge runs everything, so a branch cannot land without
 the full suite; that includes a merge finished by ``git commit`` after conflicts, which
-``MERGE_HEAD`` shows. An ordinary commit runs:
+``MERGE_HEAD`` shows. For such a merge pre-commit passes on only the files that had conflicts, so
+the hook is ``always_run`` and this script reads the whole change itself. An ordinary commit runs:
 
 * the test files it changes;
 * every test file that names a changed ``src/testerkit`` module (``testerkit.data.run_store``);
@@ -91,10 +92,11 @@ def chosen_tests(changed: list[str], test_files: dict[str, str]) -> list[str] | 
 
 
 def main() -> int:
-    if "--merge" in sys.argv[1:] or _merging():
+    changed = _git("diff", "--cached", "--name-only", "--diff-filter=ACMR").split()
+    code = any(path.endswith(".py") or path in SHARED for path in changed)
+    if "--merge" in sys.argv[1:] or (code and _merging()):
         print("Merge: running the full suite.")
         return subprocess.call([*PYTEST, "--durations=10"])
-    changed = _git("diff", "--cached", "--name-only", "--diff-filter=ACMR").split()
     test_files = {str(p): p.read_text(errors="replace") for p in Path("tests").rglob("test_*.py")}
     tests = chosen_tests(changed, test_files)
     if tests is None:
