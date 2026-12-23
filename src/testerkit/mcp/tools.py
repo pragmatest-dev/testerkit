@@ -1946,7 +1946,7 @@ def runs_tool(
 def diagnose_tool(
     run_id: str, measurement_name: str | None = None, project: str | None = None
 ) -> dict[str, Any]:
-    """The failure history of a run's readings: the object
+    """The evidence for why a run's readings failed: the object
     ``GET /api/runs/{run_id}/diagnosis`` gives.
 
     Args:
@@ -1961,7 +1961,6 @@ def diagnose_tool(
         run_id,
         measurement_name,
         data_dir=_resolve_data_dir(project),
-        project_root=get_project_root(project) if project else served_project_root(),
     )
     if diagnosis is None:
         return problem(404, f"Run '{run_id}' not found")

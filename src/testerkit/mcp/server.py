@@ -1241,10 +1241,16 @@ def create_mcp_server() -> FastMCP:
         measurement_name: str | None = None,
         project: str | None = None,
     ) -> dict[str, Any] | ToolResult:
-        """Why did a reading fail? Its history across units and benches, every cause still
-        possible with the evidence for and against, a likely cause only when the data supports
-        one, and the next check. Start here for a limit failure. ``text`` in the result says it
-        in short lines. Offer the next check; run it only with the user's approval.
+        """The evidence for why a reading failed. Start here for a limit failure. It names no
+        cause: look for the variable that goes with the bad readings yourself.
+
+        ``table`` is CSV, one line per reading of this measurement at these conditions, with
+        every recorded variable that changed. Read it for drift, one bad unit, combinations and
+        faults that come and go, which ``patterns`` (one variable at a time, with how often
+        chance looks as strong) does not find. ``always_together`` lists variables the data
+        cannot tell apart; ``never_recorded`` what to ask the user, along with repairs,
+        reseating and room temperature. Say "suspected" until a test confirms it. Offer the one
+        test that would, and run it only with the user's approval.
 
         Args:
             run_id: Full UUID or 8-char prefix of the run.

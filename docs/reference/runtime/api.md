@@ -66,7 +66,7 @@ All tools are prefixed `testerkit_`. Each tool's parameter shape and full docstr
 | Tool | Parameters | Summary |
 |---|---|---|
 | `testerkit_channels` | `channel_id`, `session_id`, `last_n`, `max_points`, `project`, `instrument_role`, `instrument_channel`, `uut_pin`, `site` | Query channel data from the streaming channel store. |
-| `testerkit_diagnose` | `run_id`, `measurement_name`, `project` | Why did a reading fail? Its history across units and benches, every cause still possible with the evidence for and against, a likely cause only when the data supports one, and the next check. Start here for a limit failure. ``text`` in the result says it in short lines. Offer the next check; run it only with the user's approval. |
+| `testerkit_diagnose` | `run_id`, `measurement_name`, `project` | The evidence for why a reading failed. Start here for a limit failure. It names no cause: look for the variable that goes with the bad readings yourself. |
 | `testerkit_dialogs` | `action`, `dialog_id`, `run_id`, `session_id`, `confirmed`, `choice`, `value`, `cancelled`, `answered_by`, `project` | The operator questions waiting in the project: read them, answer them. |
 | `testerkit_discover` | `protocols` | Scan for connected instruments across all protocols. |
 | `testerkit_events` | `session_id`, `event_type`, `role`, `since`, `limit`, `project` | Query events from the event store. |
@@ -125,7 +125,7 @@ Every route is mounted under the `/api/` prefix. Field shapes for request / resp
 | `GET` | `/api/runs/refused` | `RefusedRunsReport` | List the runs the index could not show, with the reason each was refused. |
 | `POST` | `/api/runs/refused/try-adding-again` | `TryAddingAgainResult` | Re-read every refused run file once and report what happened to each run. |
 | `GET` | `/api/runs/{run_id}` | `RunView` | Get a specific test run with steps, instruments, and measurements. |
-| `GET` | `/api/runs/{run_id}/diagnosis` | `Diagnosis` | Why a reading failed: its history, the causes still possible and the next check. |
+| `GET` | `/api/runs/{run_id}/diagnosis` | `Diagnosis` | The evidence for why a reading failed: every reading like it, side by side. |
 | `GET` | `/api/runs/{run_id}/measurements` | `MeasurementsListResponse` | Get measurements for a test run. |
 | `GET` | `/api/runs/{run_id}/steps` | `StepsListResponse` | List steps for a run, ordered by step_index. |
 | `GET` | `/api/runs/{run_id}/steps/tree` | `StepsTreeResponse` | Hierarchical step tree built from ``step_path``. |

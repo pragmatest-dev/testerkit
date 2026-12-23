@@ -5,6 +5,29 @@ a CLI command, a button on the run page, new events or stored fields.
 
 Choices marked (c) were made by the coordinator where A8 is silent; the owner can change them.
 
+## Replaced 2026-12-22: evidence, not causes
+
+**Owner adopted ("Sure"): the tool gives the evidence table and the chance check, and leaves naming the cause to the
+agent.** The sections on control limits, causes and next checks below are history, kept for the reasons in them.
+The call, its arguments, the error cases and which readings are compared are unchanged.
+
+Why: the cause rules were tuned on made-up failures. On fault types they had not been tuned on they named a wrong
+cause in 1,742 of about 2,800 cases (62%). The owner: "it's a game of finding the important variable and agents are
+good at pattern recognition". In a sealed study (24 cases invented by a separate agent, scored by another by rules
+fixed in advance) agents reading plain tables were right on 24 and 23 of 24; a one-variable statistic on 8. On an
+earlier set with weak effects, fewer runs and blanks, agents were right on 10 and 11 of 20, so weak patterns stay
+"suspected" until a test confirms them. The setter, solvers and scorer were the same model, and the agents had tidy
+tables rather than this tool's output.
+
+What it returns for each reading: `table` (CSV, every variable that changed), `patterns` (one variable at a time, with
+`chance`), `always_together`, `never_changed`, `never_recorded`, `same_run`, `summary`. Details in
+`docs/how-to/overview/mcp-integration.md`. A column with blanks is never folded into another one. `chance` counts
+shuffles in which any variable does as well, so it already allows for how many variables were tried; on 200
+histories with no cause it was under 5% in 12.
+
+Two numbers are choices, not findings: 150 readings (the result has to fit an agent's context; the rest are counted)
+and 200 shuffles.
+
 ## What it does
 
 One call answers "why did this reading fail?" (or looks at a reading that passed): the history, every cause

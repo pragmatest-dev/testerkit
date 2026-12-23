@@ -83,7 +83,7 @@ Then hand the agent the datasheet. See [Datasheet → tests](../instruments/data
 | `testerkit_input_set_values` | Return the raw readings behind one cell | Takes a cell row from `testerkit_input_set_cells` as `cell`; optional `include` adds the vector's input or output values to each row |
 | `testerkit_runs` | Query the runs view (filtered, paginated) | Same data the operator-UI runs list reads |
 | `testerkit_steps` | Query the steps view (one row per step execution) | Step-level rollup with outcome and timing |
-| `testerkit_diagnose` | Why did a reading fail? | History, causes still possible and the next check; [details below](#testerkit_diagnose) |
+| `testerkit_diagnose` | Why did a reading fail? | Every reading like it with what was recorded, and which variables go with it; [details below](#testerkit_diagnose) |
 
 For each tool's full parameter list and return shape, see [`api.md`](../../reference/runtime/api.md#tools).
 
@@ -324,7 +324,7 @@ The HTTP route is `GET /api/metrics/station-day-label`, and the Python call is [
 
 ### `testerkit_diagnose`
 
-Answers "why did this reading fail?" from the stored history. It reads only; it runs nothing and calls no model.
+Gives the evidence for why a reading failed, from the stored history. It names no cause: the agent, or you, finds the variable that matters in the evidence, and a test confirms it. It reads only; it runs nothing and calls no model.
 
 ```python
 testerkit_diagnose(run_id="a4f8b201", project=project)
@@ -337,36 +337,24 @@ For each reading in `readings`:
 
 | Field | What it holds |
 |---|---|
-| `summary` | The likely cause, or "Not enough data to know the cause yet." and why. A reading that passed and is in the usual range says so, with no causes or checks |
-| `unit_history` | This serial number's other readings at the same conditions, oldest first |
-| `benches` | Per bench, the other units' readings, oldest first; `outside` says which are above or below `control_limits` |
-| `population` | How many other units were measured, and how many of them failed |
+| `summary` | How many other units were measured at these conditions, what they read and how many failed |
+| `table` | CSV, oldest first: one line per reading, with every recorded variable that changed. Times are station time |
+| `patterns` | Every variable with the average reading for each of its values, the strongest first, and `chance` |
+| `always_together` | Variables that changed exactly when a column of the table did. They are left out of the table, because the data cannot tell them apart from it |
+| `never_changed` | Variables with the same value in every run |
+| `never_recorded` | Lot, revision, fixture serial number, operator and git commit, when no run has them. Worth asking about |
 | `same_run` | This measurement at the run's other conditions, with limit and nominal |
-| `control_limits` | The limits described below, or `null` |
-| `causes` | `unit`, `contact`, `bench`, `batch`, `design` and `limit_or_test`, each `likely`, `possible` or `less_likely`, with `evidence_for` and `evidence_against` |
-| `next_checks` | What to do next, in order, each with `check` and `why` |
+| `readings_left_out` | The table holds at most the 150 readings nearest in time; how many more there are |
 
-`text` at the top level says the summary, causes and checks as short lines, for clients that show only text.
+`text` at the top level says the summary, the three strongest patterns and what changed together as short lines, without the table.
 
-**Which readings are compared.** Finished runs with the same part number and test phase, and the same measurement name, characteristic, pin and conditions (input values). A measurement with a characteristic is compared across steps; one without is compared only within its step. A bench is the run's station (`station_definition`), not the computer's hostname.
+**Which readings are compared.** Finished runs with the same part number and test phase, and the same measurement name, characteristic, pin and conditions (input values). A measurement with a characteristic is compared across steps; one without is compared only within its step.
 
-**Control limits.** They come from the first reading of each other unit on benches other than the one the reading was taken on: the mean plus or minus a multiple of the standard deviation, the usual 3-sigma limits widened for the number of units. A unit that failed is left out, unless units fail alike across benches (the `design` row below). With few units they are very wide, so little is flagged. With one bench, fewer than two units or no spread there are none.
+**Which variables.** The run's station, fixture, operator, lot, revisions, code version and limits; each instrument's serial number, firmware and calibration due date, as `<role>.serial_number` and so on; which instruments were mocked; values recorded for the [whole run](../execution/test-context.md#record-run-level-values), such as room temperature; and values observed with the reading. Waveforms and files are left out.
 
-**When a cause is `likely`.** "Outside" means outside those control limits.
+**`chance`.** The readings are shuffled 200 times. `chance` is how often at least one variable in the table goes with the shuffled readings as strongly as this one goes with the real ones. Near 0 is unlikely to be chance; near 1 is what chance gives. Numbers with more than three values are compared as thirds, low to high. It looks at one variable at a time, so drift, a combination of two variables or a fault that comes and goes may show only in the table. A low `chance` says a variable goes with the readings, not that it causes them.
 
-| Cause | Only when |
-|---|---|
-| `bench` | The reading is outside, and this unit was inside wherever else it was read. As well, either the unit measured just before or just after it on this bench is outside on the same side, or this unit was read on another bench and this bench's readings have been moving that way: two of the last three are past two thirds of the way to a control limit, or six in a row each went further. If the units that are outside are all of this unit's lot, that lot must also have read inside on another bench |
-| `contact` | The reading is outside, the same unit on the same bench also read inside, and no other unit on this bench is outside. A repair in between would look the same |
-| `unit` | The unit was outside on this bench at least twice and on another bench too, and the units measured just before and after it there were inside |
-| `batch` | The unit has a lot number, and on two benches the latest other unit of that lot is outside what the other lots read, on the same side as this reading |
-| `design` and `limit_or_test` | Other units on this bench, and at least two on other benches, failed the same way, not only units of one lot, and this failed reading is inside the control limits. The readings cannot tell these two apart, so both are named |
-
-A unit that also reads outside, or fails, on another bench is left out of the evidence about this one.
-
-When more than one row holds, none is `likely` and the summary names them.
-
-Repairs are not recorded, and a stored reading does not say whether its instruments were simulated. Mock runs are stamped `development`, so they are not compared with `production` readings, but they are compared with other `development` readings.
+Repairs and reseating are not recorded unless your test records them. Mock runs are stamped `development`, so they are not compared with `production` readings, but they are compared with other `development` readings; the table shows which instruments were mocked.
 
 ## See also
 

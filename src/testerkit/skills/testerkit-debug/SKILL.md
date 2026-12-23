@@ -40,12 +40,26 @@ printing. For the UI: `/results/<run_id>` (finished) or `/live/<run_id>`
 ## 2. Limit fail — why, and where did the limit come from?
 
 Start with MCP `testerkit_diagnose(run_id=...)` (HTTP:
-`GET /api/runs/{run_id}/diagnosis`). It gives the reading's history across
-units and benches, every cause still possible with evidence for and against, a
-likely cause only when the data supports one, and `next_checks`. Report what it
-says, including "Not enough data to know the cause yet." Offer the first next
-check, and run it only with the user's approval. Never start a run or retest on
-your own.
+`GET /api/runs/{run_id}/diagnosis`). It gives the evidence and names no cause;
+finding the variable that matters is your job:
+
+1. **Read `table`** (CSV, oldest first). Look for a variable that goes with the
+   bad readings: unit, lot, station, fixture, an instrument, operator, code
+   version, time of day, an observed value. Look too for drift, a step at one
+   date, two variables only in combination, one unit that is always bad, and a
+   fault that comes and goes. `same_run` shows whether other conditions moved.
+2. **Check it is not chance.** `patterns` gives each single variable's averages
+   and `chance`, how often shuffled readings look as strong. It does not see
+   drift, combinations or intermittent faults.
+3. **Say what the data cannot settle.** `always_together` lists variables that
+   changed together; name all of them. Something may matter that nobody
+   recorded: ask about `never_recorded`, repairs, reseating, a changed part or
+   lead, and room temperature.
+4. **Report it as suspected**, with the readings that show it, or say nothing
+   stands out. One good retest does not prove what fixed it.
+5. **Offer the one test that would confirm it**: change only that variable, on
+   the same units. Retest without touching anything before reseating. Run it
+   only with the user's approval. Never start a run or retest on your own.
 
 `testerkit show` prints the value, outcome, limit and the input values it was
 taken at, not the limit's origin. The
