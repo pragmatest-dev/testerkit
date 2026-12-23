@@ -217,6 +217,10 @@ def test_all_rails(self, context, dmm, verify):
             verify(f"{char_id}.voltage", dmm.measure_dc_voltage())
 ```
 
+Characteristics can share a pin and a connection: output voltage and dropout, for example. `for_characteristic` visits that connection for each of them. When it finds no connection, the loop raises a `ConfigError` instead of skipping its checks. `context.connections` can be looped over once per test: a second loop over it visits only what the first left, which is nothing unless the first ended early. Call `for_characteristic` again for each loop you need.
+
+A check whose limit names a `characteristic:` is only taken at that characteristic's own pins. When the active connection is at a pin of another one, `verify` and `measure` raise a `ConfigError` and store nothing for that check, so the step ends as errored.
+
 If the test declares connections but never iterates them, the run fails — silent skips are worse than errors. The `connections` fixture is also available as a direct argument when you'd rather not reach through `context`.
 
 See [Spec-driven testing](spec-driven-testing.md) for the characteristic / connection / spec workflow.

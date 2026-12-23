@@ -22,6 +22,8 @@ from typing import TYPE_CHECKING, Any
 
 from testerkit.config_errors import ConfigError
 from testerkit.execution._state import (
+    get_active_characteristic,
+    get_active_connection,
     push_active_characteristic,
     push_active_connection,
     reset_active_characteristic,
@@ -56,29 +58,33 @@ class ConnectionIterator:
     def __init__(
         self,
         connections: list[FixtureConnection],
-        conn_to_char: dict[str, str] | None = None,
+        conn_to_chars: dict[str, list[str]] | None = None,
         _parent: ConnectionIterator | None = None,
         *,
         no_fixture_for: Sequence[str] = (),
+        characteristics: Sequence[str] = (),
     ) -> None:
         self._connections = connections
         # Characteristics in scope while no fixture is selected: iterating would loop
         # zero times and look like a pass, so iteration is an error instead.
         self._no_fixture_for = list(no_fixture_for)
+        # What the loop is for, named when it has no connection to visit.
+        self._characteristics = list(characteristics)
         self._by_name: dict[str, FixtureConnection] = {c.name: c for c in connections}
         # Per-connection char lookup, keyed by connection name. Built
         # by ``resolve_test_connections`` from the spec; empty when no
         # chars are in scope (pure ``testerkit_connections`` bringup).
-        self._conn_to_char: dict[str, str] = conn_to_char or {}
+        # Chars that share a connection are all listed; the plain loop
+        # pushes the first.
+        self._conn_to_chars: dict[str, list[str]] = conn_to_chars or {}
         # Parent iterator (for ``for_characteristic`` sub-iterators) so
         # iterating the child also marks the parent ``started`` —
         # actual iteration, not iterator construction, is what the
         # consumption guard cares about.
         self._parent: ConnectionIterator | None = _parent
-        # Sub-iterators handed out by ``for_characteristic``; their
-        # pushed tokens are reset by ``cleanup`` even if a loop body
-        # raised or broke out before the sub-iterator was exhausted.
-        self._children: list[ConnectionIterator] = []
+        # What was active before the test: ``cleanup`` puts it back, however
+        # loops were nested and left.
+        self._before = (get_active_connection(), get_active_characteristic())
         self._idx = 0
         self._conn_token: Token[FixtureConnection | None] | None = None
         self._char_token: Token[str | None] | None = None
@@ -95,6 +101,23 @@ class ConnectionIterator:
                 fix="pass --fixture <id> or set default_fixture in testerkit.yaml, or have "
                 "the test take the `pins` fixture so the fixture that fits is chosen",
             )
+        if not self._connections:
+            # The body did use its connections: this error is the only one to show.
+            self.started = True
+            if self._parent is not None:
+                self._parent.started = True
+            raise ConfigError(
+                field="connections",
+                problem="this loop has no connection to visit, so its checks would be skipped: "
+                + (
+                    f"none is in this step for {', '.join(self._characteristics)}"
+                    if self._characteristics
+                    else "the step's `connections:` selects none"
+                ),
+                fix="check the name; list it in the step's `characteristics:`, or give it a limit; "
+                "state its `pin:` or `pins:` in the part; and connect that pin in the fixture, "
+                "with a matching `function:`",
+            )
         return self
 
     def __next__(self) -> FixtureConnection:
@@ -107,9 +130,9 @@ class ConnectionIterator:
         if self._parent is not None:
             self._parent.started = True
         self._conn_token = push_active_connection(connection)
-        char = self._conn_to_char.get(connection.name)
-        if char is not None:
-            self._char_token = push_active_characteristic(char)
+        chars = self._conn_to_chars.get(connection.name)
+        if chars:
+            self._char_token = push_active_characteristic(chars[0])
         return connection
 
     def __len__(self) -> int:
@@ -130,10 +153,11 @@ class ConnectionIterator:
         return self._by_name.values()
 
     def for_characteristic(self, char_id: str) -> ConnectionIterator:
-        """Return a fresh iterator scoped to connections owned by ``char_id``.
+        """Return a fresh iterator over the connections ``char_id`` is measured at.
 
-        Iterates only the subset whose ``conn_to_char`` mapping matches
-        ``char_id``. Each ``__next__`` pushes the active-char ContextVar
+        A connection shared with other characteristics is included. With
+        none, starting the loop is a ``ConfigError``. Each ``__next__``
+        pushes the active-char ContextVar
         to ``char_id`` (so ``verify`` stamps the right
         ``characteristic``) AND marks the parent iterator
         ``started`` — so the consumption guard in
@@ -142,16 +166,15 @@ class ConnectionIterator:
         iterating it does NOT count as consumption.
         """
         subset = [
-            conn for conn in self._connections if self._conn_to_char.get(conn.name) == char_id
+            conn for conn in self._connections if char_id in self._conn_to_chars.get(conn.name, ())
         ]
-        child = ConnectionIterator(
+        return ConnectionIterator(
             subset,
-            {c.name: char_id for c in subset},
+            {c.name: [char_id] for c in subset},
             _parent=self,
             no_fixture_for=self._no_fixture_for,
+            characteristics=[char_id],
         )
-        self._children.append(child)
-        return child
 
     def _reset_tokens(self) -> None:
         if self._char_token is not None:
@@ -162,15 +185,14 @@ class ConnectionIterator:
             self._conn_token = None
 
     def cleanup(self) -> None:
-        """Pop any lingering active-connection / active-char tokens on teardown.
+        """On teardown, end what a loop left by ``break`` or an exception still holds active.
 
-        Sub-iterators reset first: they pushed after this iterator, so
-        unwinding inner-to-outer restores each prior value in order.
+        Not by its tokens: nested loops left in another order than they were entered would
+        restore a value from inside the test, and the next test would run at that pin.
         """
-        for child in reversed(self._children):
-            child.cleanup()
-        self._children.clear()
-        self._reset_tokens()
+        connection, characteristic = self._before
+        push_active_connection(connection)
+        push_active_characteristic(characteristic)
 
 
 def _per_char_pins(characteristics: Sequence[str], spec_ctx: Any) -> dict[str, list[str]]:
@@ -199,27 +221,15 @@ def _resolve_chars_to_connections(
     characteristics: Sequence[str],
     spec_ctx: Any,
     fixture_cfg: FixtureDefinition,
-) -> tuple[list[FixtureConnection], dict[str, str]]:
+) -> tuple[list[FixtureConnection], dict[str, list[str]]]:
     """Match each char's ``(pin, function)`` against the fixture.
 
     Returns a deduplicated connection list (preserving char order, then
-    char-pin order) plus a ``conn_name → char_id`` lookup. When the
-    same fixture connection is selected by multiple chars, the
-    first-listing char owns it (matching marker order).
-
-    Edge case: when two chars share a pin but neither declares
-    ``function:`` (or both share the same function), they bind to the
-    same connection — only the first-listed char owns it in
-    ``conn_to_char``. ``ctx.connections.for_characteristic(<later_char>)``
-    will return an empty subset for the loser. To avoid this, declare
-    distinct ``function:`` values on the chars and the matching
-    connections (the per-function tie-break in
-    :meth:`FixtureDefinition.connection_for_pin`), or put the chars on different
-    pins.
+    char-pin order) plus a ``conn_name → [char_id, ...]`` lookup. Chars
+    that share a connection are all listed, in marker order.
     """
     matched: list[FixtureConnection] = []
-    conn_to_char: dict[str, str] = {}
-    seen_names: set[str] = set()
+    conn_to_chars: dict[str, list[str]] = {}
     for char_id in characteristics:
         char = spec_ctx.part.characteristics.get(char_id)
         if char is None:
@@ -228,12 +238,14 @@ def _resolve_chars_to_connections(
             pin = spec_ctx.part.pins.get(pin_id)
             net = pin.net if pin else None
             conn = fixture_cfg.connection_for_pin(pin_id, char.function, net)
-            if conn is None or conn.name in seen_names:
+            if conn is None:
                 continue
-            matched.append(conn)
-            conn_to_char[conn.name] = char_id
-            seen_names.add(conn.name)
-    return matched, conn_to_char
+            if conn.name not in conn_to_chars:
+                matched.append(conn)
+            chars = conn_to_chars.setdefault(conn.name, [])
+            if char_id not in chars:
+                chars.append(char_id)
+    return matched, conn_to_chars
 
 
 def _resolve_connections_payload(
@@ -391,7 +403,7 @@ def resolve_test_connections(
     conn_marker: pytest.Mark | None,
     spec_ctx: Any,
     fixture_cfg: FixtureDefinition | None,
-) -> tuple[list[FixtureConnection], dict[str, str]]:
+) -> tuple[list[FixtureConnection], dict[str, list[str]]]:
     """Resolve the iterable connection set + per-connection char lookup.
 
     The two markers compose:
@@ -410,9 +422,9 @@ def resolve_test_connections(
       to validate against (drop the characteristics for pure bringup,
       or load a fixture).
 
-    Returns a tuple of ``(connections, conn_to_char)`` where
-    ``conn_to_char`` maps each connection's ``name`` to the char that
-    owns it (used by ``ConnectionIterator`` to push the active-char
+    Returns a tuple of ``(connections, conn_to_chars)`` where
+    ``conn_to_chars`` maps each connection's ``name`` to the chars
+    measured at it (used by ``ConnectionIterator`` to push the active-char
     ContextVar per connection). The lookup is empty for the
     pure-``testerkit_connections`` bringup case.
     """
@@ -456,8 +468,7 @@ def resolve_test_connections(
             )
         connections = _channel_selectors(instrument_channels, fixture_cfg, union_pins)
 
-    conn_to_char = _connections_to_char_map(connections, per_char_pins, spec_ctx)
-    return connections, conn_to_char
+    return connections, _connections_to_chars_map(connections, per_char_pins, spec_ctx)
 
 
 def marked_connections(
@@ -476,21 +487,22 @@ def marked_connections(
     return _channel_selectors(instrument_channels, fixture_cfg, None)
 
 
-def _connections_to_char_map(
+def _connections_to_chars_map(
     connections: list[FixtureConnection],
     per_char_pins: dict[str, list[str]],
     spec_ctx: Any,
-) -> dict[str, str]:
-    """Build the ``conn.name → char_id`` lookup for explicit ``testerkit_connections`` paths.
+) -> dict[str, list[str]]:
+    """Build the ``conn.name → [char_id, ...]`` lookup for explicit ``testerkit_connections`` paths.
 
-    For each connection, pick the first char (in user-declared order)
-    whose pin set covers the connection's ``uut_pin``. Connections
+    For each connection, the chars (in user-declared order) whose pin set
+    covers the connection's ``uut_pin``, without those of another
+    ``function`` unless no other is left. Connections
     outside any char's pin set (only possible for fixtureless
     ``instrument_channels`` stubs without a spec) get no entry.
     """
     if not per_char_pins:
         return {}
-    out: dict[str, str] = {}
+    out: dict[str, list[str]] = {}
     for conn in connections:
         pin_id = conn.uut_pin
         if pin_id is None and spec_ctx is not None and conn.net is not None:
@@ -498,8 +510,13 @@ def _connections_to_char_map(
             pin_id = net_pins[0] if net_pins else None
         if pin_id is None:
             continue
-        for char_id, pins in per_char_pins.items():
-            if pin_id in pins:
-                out[conn.name] = char_id
-                break
+        here = [char_id for char_id, pins in per_char_pins.items() if pin_id in pins]
+        functions = {i: spec_ctx.part.characteristics[i].function for i in here}
+        same = [
+            i
+            for i in here
+            if None in (conn.function, functions[i]) or functions[i] == conn.function
+        ]
+        if here:
+            out[conn.name] = same or here
     return out

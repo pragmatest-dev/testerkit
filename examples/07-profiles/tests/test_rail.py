@@ -4,7 +4,8 @@ Each test is bound to a characteristic by a marker (``rail_3v3``,
 ``idle_current``). The body iterates ``context.connections`` so each
 measurement row stamps ``characteristic`` / ``spec_ref`` / ``uut_pin``.
 Single-pin characteristics iterate once; multi-pin ones iterate
-per-pin — same loop shape either way. ``observe`` inside the loop is
+per-pin — same loop shape either way. ``TestIdle`` has two characteristics
+in scope, so each test loops over the pins of the one it checks. ``observe`` inside the loop is
 pinned the same way — the active connection stamps ``uut_pin`` on the
 observation, not just on judged measurements.
 """
@@ -37,9 +38,9 @@ def test_rail_holds_across_input(verify, psu, dmm, context, vin: float) -> None:
 )
 class TestIdle:
     def test_idle_current(self, verify, psu, context) -> None:
-        for _ in context.connections:
+        for _ in context.connections.for_characteristic("idle_current"):
             verify("i_idle", psu.measure_current())
 
     def test_no_load_voltage(self, verify, dmm, context) -> None:
-        for _ in context.connections:
+        for _ in context.connections.for_characteristic("rail_3v3"):
             verify("v_rail", dmm.measure_dc_voltage())

@@ -9,6 +9,7 @@ refactor).
 
 from __future__ import annotations
 
+import math
 from datetime import UTC, datetime
 from uuid import uuid4
 
@@ -18,6 +19,7 @@ from fastapi.testclient import TestClient
 
 from testerkit.api.app import create_api_router
 from testerkit.data.backends.parquet import ParquetBackend
+from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.models import (
     UUT,
     Measurement,
@@ -26,6 +28,7 @@ from testerkit.data.models import (
     TestStep,
     TestVector,
 )
+from testerkit.data.run_store import RunStore
 
 
 def _make_run(*, run_id, steps):
@@ -51,9 +54,6 @@ def client_with_run_factory():
     via ``RunsQuery.get`` / ``StepsQuery.get`` so other tests' rows
     in the canonical store don't leak in.
     """
-    from testerkit.data.data_dir import resolve_data_dir
-    from testerkit.data.run_store import RunStore
-
     results_root = resolve_data_dir()
     backend = ParquetBackend(data_dir=results_root)
 
@@ -87,6 +87,21 @@ class TestMeasurementLessRun:
         used = {s["step_name"]: [i["role"] for i in s["instruments"]] for s in steps}
         assert used == {"power_on": ["dmm"], "idle": []}
 
+    def test_the_reports_read_a_runs_instruments_by_the_id_or_its_start(self):
+        run = _make_run(run_id=uuid4(), steps=[("power_on", None)])
+        records = [{"role": "dmm", "resource_name": "GPIB::16"}]
+        path = ParquetBackend(data_dir=resolve_data_dir()).save_test_run(
+            run, instrument_records=records
+        )
+        run_id = str(run.id)
+        mistyped = run_id[:-1] + ("0" if run_id[-1] != "0" else "1")
+
+        with RunStore() as store:
+            store.notify_new_run(path)
+            for given in (run_id, run_id[:12]):
+                assert [i["role"] for i in store.get_instruments(given)] == ["dmm"]
+            assert store.get_instruments(mistyped) == []
+
     def test_run_metadata_renders(self, client_with_run_factory):
         run = _make_run(
             run_id=uuid4(),
@@ -119,6 +134,20 @@ class TestMeasurementLessRun:
 
 class TestMeasurementFullRun:
     """A run with measurements — measurements attach to their steps."""
+
+    def test_nan_value_is_served_as_null(self, client_with_run_factory):
+        nan = Measurement(name="vout", value=float("nan"), outcome=Outcome.FAILED)
+        vector = TestVector(outcome=Outcome.FAILED, measurements=[nan])
+        run = _make_run(run_id=uuid4(), steps=[("voltage_check", [vector])])
+        client, run_id = client_with_run_factory(run)
+
+        resp = client.get(f"/api/runs/{run_id}")
+
+        assert resp.status_code == 200, resp.text
+        [row] = resp.json()["steps"][0]["measurements"]
+        assert row["measurement_value"] is None
+        stored = ParquetBackend(data_dir=resolve_data_dir()).get_measurements(run_id)
+        assert math.isnan(stored[0]["measurement_value"])
 
     def test_measurements_under_correct_step(self, client_with_run_factory):
         run = _make_run(

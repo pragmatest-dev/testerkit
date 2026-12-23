@@ -241,7 +241,8 @@ class TestListForSession:
     """Multi-site session: two sibling runs sharing one ``session_id``."""
 
     @pytest.fixture(scope="class")
-    def multi_site_data(self) -> dict[str, str]:
+    @classmethod
+    def multi_site_data(cls) -> dict[str, str]:
         """Two runs (different sites) sharing one unique session."""
         session_id = str(uuid4())
         run_a = str(uuid4())

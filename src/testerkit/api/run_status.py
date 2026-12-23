@@ -107,11 +107,12 @@ def run_status(run_id: str, *, data_dir: Path | None = None) -> RunStatus | None
         current = finished[-1].step_name if finished else ""
 
     # By the events' own clocks, not the order they reached the log: the first start and the
-    # last end (an orphan sweep's end and the run's own can arrive in either order).
+    # last end. The run's own end stands over one the orphan sweep wrote (``derived``).
     started_at = min(_occurred(e) for e in started)
     sequence_id = started[0].get("sequence_id")
     if ended:
-        end = max(ended, key=_occurred)
+        own = [e for e in ended if not e.get("derived")]
+        end = max(own or ended, key=_occurred)
         return RunStatus(
             run_id=run_id,
             status="ended",

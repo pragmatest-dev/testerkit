@@ -79,11 +79,6 @@ class RunStore:
 
     # --- Query API ---
 
-    @staticmethod
-    def _id_prefix(run_id: str, length: int = 8) -> str:
-        """Return an 8-char (or shorter) prefix for LIKE matching against the index."""
-        return run_id[:length] if len(run_id) >= length else run_id
-
     def list_runs(self, limit: int = 50) -> list[RunSummary]:
         """List recent test runs, most recent first."""
         rows = self._flight_query(f"""
@@ -121,10 +116,9 @@ class RunStore:
         parquet (measurement-less run — only setup / action /
         skipped steps) or when the file is missing from disk.
         """
-        prefix = self._id_prefix(run_id)
         rows = self._flight_query(f"""
             SELECT file_path FROM runs
-            WHERE run_id LIKE '{_sql_escape(prefix)}%'
+            WHERE run_id LIKE '{_sql_escape(run_id)}%'
             LIMIT 1
         """)
 
@@ -134,11 +128,10 @@ class RunStore:
         return p if p.exists() else None
 
     def get_instruments(self, run_id: str) -> list[dict[str, Any]]:
-        """The instruments a run recorded (prefix match), one row each."""
-        prefix = _sql_escape(self._id_prefix(run_id))
+        """The instruments a run recorded (the run id or its start), one row each."""
         return self._flight_query(f"""
             SELECT * FROM instruments
-            WHERE run_id LIKE '{prefix}%'
+            WHERE run_id LIKE '{_sql_escape(run_id)}%'
             ORDER BY role
         """)
 
@@ -151,10 +144,9 @@ class RunStore:
         ``site_index`` / ``site_name`` (denormalized onto every row at
         ingest, per ``_RUNS_PERSISTED_COLUMNS``).
         """
-        prefix = self._id_prefix(run_id)
         rows = self._flight_query(f"""
             SELECT * FROM runs
-            WHERE run_id LIKE '{_sql_escape(prefix)}%'
+            WHERE run_id LIKE '{_sql_escape(run_id)}%'
             LIMIT 1
         """)
         if not rows:
@@ -205,7 +197,7 @@ class RunStore:
         FK, matching historical behavior exactly). ``None`` when a run has no
         materialized rows for that (role, coordinate) — decodes to ``{}``.
         """
-        in_run = f"run_id LIKE '{_sql_escape(self._id_prefix(run_id))}%'"
+        in_run = f"run_id LIKE '{_sql_escape(run_id)}%'"
         io_join = """
             LEFT JOIN ({io_select}) AS {alias} ON {alias}.run_id = m.run_id
                 AND {alias}.step_index = m.step_index
@@ -247,7 +239,6 @@ class RunStore:
 
     def get_steps(self, run_id: str) -> list[dict[str, Any]]:
         """Get steps for a run from the daemon's ``steps`` view."""
-        prefix = self._id_prefix(run_id)
         return self._flight_query(f"""
             SELECT step_index, step_name, step_path, outcome, message,
                    CAST(started_at AT TIME ZONE 'UTC' AS VARCHAR) AS started_at,
@@ -255,7 +246,7 @@ class RunStore:
                    duration_s, measurement_count, step_retry, markers,
                    step_type, step_section, step_target
             FROM steps
-            WHERE run_id LIKE '{_sql_escape(prefix)}%'
+            WHERE run_id LIKE '{_sql_escape(run_id)}%'
             ORDER BY step_index, step_retry, vector_index
         """)
 

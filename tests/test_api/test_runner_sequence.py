@@ -21,6 +21,7 @@ from testerkit.config_errors import ConfigError
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.mcp import tools
 from testerkit.mcp.server import create_mcp_server
+from tests.mcp_tools import input_schema
 
 
 class _FakeProcess:
@@ -441,7 +442,7 @@ def test_the_mcp_run_tool_takes_every_launch_field() -> None:
     async def schema() -> dict[str, Any]:
         async with Client(server) as client:
             listed = {tool.name: tool for tool in await client.list_tools()}
-            return listed["testerkit_run"].inputSchema
+            return input_schema(listed["testerkit_run"])
 
     properties = set(asyncio.run(schema())["properties"])
     # `started_by` is not an argument: the tool always declares `agent` (E5).

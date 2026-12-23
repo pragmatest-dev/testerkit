@@ -22,6 +22,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
 import warnings
 import zlib
@@ -275,6 +276,20 @@ def _pid_alive(pid: int) -> bool:
         return True
     except (OSError, PermissionError):
         return False
+
+
+# The daemons this process started, which are meant to outlive it. A ``Popen`` collected while
+# its process runs warns "subprocess is still running", which fails a run under
+# ``filterwarnings = error``; holding the handle prevents that.
+_started: list[subprocess.Popen] = []
+_started_lock = threading.Lock()  # daemons of different dirs start from different threads
+
+
+def _keep(proc: subprocess.Popen) -> None:
+    """Hold *proc*'s handle, and let go of (and reap) the daemons that have since ended."""
+    with _started_lock:
+        _started[:] = [kept for kept in _started if kept.poll() is None]
+        _started.append(proc)
 
 
 class DaemonManager:
@@ -681,6 +696,7 @@ class DaemonManager:
             # Daemon inherits the file descriptor; we close ours so
             # the parent process doesn't keep the log file open.
             log_handle.close()
+        _keep(proc)
 
         deadline = time.monotonic() + _SPAWN_TIMEOUT
         while time.monotonic() < deadline:

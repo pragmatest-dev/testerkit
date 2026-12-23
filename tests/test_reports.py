@@ -333,7 +333,8 @@ class TestShowOfARetriedSweptRun:
     """What ``show`` reads of a run: each reading once, in order, with its attempt."""
 
     @pytest.fixture(scope="class")
-    def shown(self):
+    @classmethod
+    def shown(cls):
         run = TestRun(
             id=uuid4(),
             started_at=datetime.now(UTC),

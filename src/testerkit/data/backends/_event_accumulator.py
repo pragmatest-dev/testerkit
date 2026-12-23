@@ -368,7 +368,12 @@ class EventAccumulator:
             if prev is None or event.occurred_at > prev:
                 self._step_span_end[key] = event.occurred_at
         elif isinstance(event, RunEnded):
-            self._run_ended = event
+            # The runs service writes a ``derived`` end (ABORTED) for a process that is gone,
+            # and can do so before that process's own end has reached it. A run's own end is
+            # the truth, whichever of the two arrives first.
+            own = self._run_ended is not None and not self._run_ended.derived
+            if not (own and event.derived):
+                self._run_ended = event
 
     # ------------------------------------------------------------------
     # Snapshot — materialize current state as row dicts (no I/O)

@@ -362,6 +362,21 @@ def _keep_main_module() -> Iterator[None]:
 
 
 @pytest.fixture(autouse=True)
+def _keep_testerkit_packages() -> Iterator[None]:
+    """NiceGUI 4's user simulation drops a page's module from ``sys.modules`` when it ends, and
+    every parent package with it, ``testerkit`` included. The next import then builds a new,
+    empty ``testerkit`` beside its still-imported submodules, and
+    ``monkeypatch.setattr("testerkit.api.app...")`` fails in a later test. Put them back."""
+    packages = {
+        name: module
+        for name, module in sys.modules.items()
+        if name.partition(".")[0] == "testerkit" and hasattr(module, "__path__")
+    }
+    yield
+    sys.modules.update(packages)
+
+
+@pytest.fixture(autouse=True)
 def _reset_filestore_singleton():
     """Clear the process-wide ``get_filestore()`` singleton after each test.
 

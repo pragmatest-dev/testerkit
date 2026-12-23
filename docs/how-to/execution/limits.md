@@ -267,7 +267,9 @@ def test_rails(context, dmm, verify):
         verify("output_voltage", float(dmm.measure_dc_voltage()))
 ```
 
-The `characteristic:` limit puts that characteristic in scope, so a fixture connection on its pin makes the test iterate `context.connections`. A test that never iterates it ends with an ERROR at teardown (`declared connections but did not iterate ctx.connections`). Without a fixture connection on the pin, the loop runs zero times; with no fixture selected, iterating `context.connections` errors the step.
+The `characteristic:` limit puts that characteristic in scope, so a fixture connection on its pin makes the test iterate `context.connections`. A test that never iterates it ends with an ERROR at teardown (`declared connections but did not iterate ctx.connections`). A loop that has no connection to visit, or that starts with no fixture selected, raises a `ConfigError`: its checks would be skipped.
+
+Every limit a step has puts its characteristic in scope, including limits at the top of a sequence, which every step gets. With limits on several characteristics, `context.connections` visits the pins of all of them, and a check at a pin that is not its own raises a `ConfigError`. Put each limit on the step that uses it, or loop over `context.connections.for_characteristic("output_voltage")`, which visits the connection for each of that characteristic's pins, also when another characteristic shares it. Pytest's warnings summary names such steps, unless the step states its `characteristics:` or `connections:`.
 
 Use this when the part YAML is the source of truth and tests are thin wrappers.
 

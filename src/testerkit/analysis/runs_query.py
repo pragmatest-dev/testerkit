@@ -367,7 +367,7 @@ class RunsQuery:
         return [RunRow(**r) for r in rows]
 
     def get(self, run_id: str) -> RunRow | None:
-        """Return one run by id-prefix (8-char) or ``None`` if not found.
+        """Return the run whose id is, or starts with, ``run_id``; ``None`` if there is none.
 
         Returns whatever's in the table — including in-flight rows.
         Single-id lookup; the caller asked for this specific run.
@@ -382,11 +382,10 @@ class RunsQuery:
         return row
 
     def _row_of(self, run_id: str) -> RunRow | None:
-        prefix = run_id[:8] if len(run_id) >= 8 else run_id
         rows = self._query_dicts(f"""
             SELECT *
             FROM runs
-            WHERE run_id LIKE '{sql_escape(prefix)}%'
+            WHERE run_id LIKE '{sql_escape(run_id)}%'
             LIMIT 1
         """)
         return RunRow(**rows[0]) if rows else None

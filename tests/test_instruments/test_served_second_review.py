@@ -12,6 +12,7 @@ import time
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
 
@@ -242,7 +243,9 @@ def _channel_taken_by_another_process(resource: str, monkeypatch: pytest.MonkeyP
     """
     pid = os.getpid() + 1
     with monkeypatch.context() as other:
-        other.setattr("testerkit.instruments.switch.os.getpid", lambda: pid)
+        # Only the switch module's ``os``: filelock 4 reads the real ``os.getpid`` to detect a
+        # fork, and would take a changed one as this process being a child.
+        other.setattr("testerkit.instruments.switch.os", SimpleNamespace(getpid=lambda: pid))
         try:
             take_channels(resource, "other", ["1"], session_id=uuid4(), timeout=0)
         except RouteConflictError:

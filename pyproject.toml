@@ -47,7 +47,7 @@ dependencies = [
     "pyarrow>=14.0",
     "numpy>=1.24",
     "tsdownsample>=0.1.5",
-    "fastapi>=0.110",
+    "fastapi>=0.130",  # serializes response models itself; ORJSONResponse is deprecated
     "uvicorn[standard]>=0.27",
     "python-multipart>=0.0.9",
     "click>=8.1",
@@ -161,6 +161,9 @@ packages = ["src/testerkit"]
 "docs/how-to" = "testerkit/_docs/how-to"
 "docs/reference" = "testerkit/_docs/reference"
 "docs/_assets" = "testerkit/_docs/_assets"
+# The two examples the MCP server shows an agent.
+"examples/06-station-instruments/parts" = "testerkit/_examples/06-station-instruments/parts"
+"examples/06-station-instruments/stations" = "testerkit/_examples/06-station-instruments/stations"
 
 [tool.hatch.build.targets.sdist]
 include = [

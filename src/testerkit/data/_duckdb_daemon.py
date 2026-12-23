@@ -42,6 +42,7 @@ from testerkit.data._duckdb_flight_server import (
     start_flight_server_in_daemon,
 )
 from testerkit.data._events_prune import PRUNE_ACTION, event_file_order, run_prune_action
+from testerkit.data._flight_query import INGEST_FILES_ACTION
 from testerkit.data._ipc_writer import read_ipc_batches
 from testerkit.data._session_reaper import _GRACE_FLOOR, _LEASE_FLOOR, reap_abandoned_sessions
 from testerkit.data.duckdb_manager import DuckDBDaemonManager
@@ -926,6 +927,40 @@ def _ingest_one_file(
         _mark_file(conn, fpath, stat, "quarantined", str(exc))
 
 
+def _ingest_named_files(
+    cur: duckdb.DuckDBPyConnection, paths: list[Path]
+) -> tuple[bool, pa.Table | None]:
+    """Read the event files at *paths* into the index, as the catch-up does.
+
+    Returns whether every one of them has now been read (rows the terminal fence drops count
+    as read), and the rows this added to the index, for the live subscribers.
+    """
+    files: list[tuple[Path, os.stat_result]] = []
+    ids: list[str] = []
+    for path in paths:
+        try:
+            files.append((path, path.stat()))
+        except FileNotFoundError:
+            continue
+        table = read_ipc_batches(path)
+        if table is not None and "id" in table.column_names:
+            ids.extend(table.column("id").to_pylist())
+    cur.register("_named_ids", pa.table({"id": pa.array(ids, pa.string())}))
+    missing = cur.sql(
+        "SELECT id FROM _named_ids WHERE id NOT IN (SELECT id FROM events)"
+    ).to_arrow_table()
+    cur.unregister("_named_ids")
+    _ingest_new_files(cur, files, threading.Lock())
+    cur.register("_named_ids", missing)
+    added = cur.sql(
+        "SELECT e.* FROM events e WHERE e.id IN (SELECT id FROM _named_ids) ORDER BY e.event_number"
+    ).to_arrow_table()
+    cur.unregister("_named_ids")
+    ledger = _index_epoch.ledger_rows(cur, "_ingested", [str(p) for p, _ in files], "mtime, size")
+    read = all(ledger.get(str(p)) == (stat.st_mtime, stat.st_size) for p, stat in files)
+    return read, added if added.num_rows else None
+
+
 # ── Daemon entry point ───────────────────────────────────────────────
 
 
@@ -1018,6 +1053,15 @@ def daemon_run(events_dir: Path) -> None:
         )
         # ``testerkit data prune`` asks this daemon to drop the pruned sessions' rows.
         server.register_action(PRUNE_ACTION, lambda body: run_prune_action(_events_cursor(), body))
+
+        # The runs daemon's orphan sweep has a dead process's files read before it ends a run.
+        def _ingest_action(body: bytes) -> bytes:
+            read, added = _ingest_named_files(_events_cursor(), [Path(p) for p in json.loads(body)])
+            if added is not None:
+                server._publish("events", added)
+            return json.dumps({"read": read}).encode()
+
+        server.register_action(INGEST_FILES_ACTION, _ingest_action)
 
     server, port_file, _location = start_flight_server_in_daemon(
         mgr=mgr,

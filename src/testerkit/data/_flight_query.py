@@ -50,6 +50,9 @@ from testerkit.data._flight_retry import with_retry
 # Phase F (remote backend) will source this from ProjectConfig per deployment.
 DEFAULT_DAEMON_TIMEOUT_S = 30.0
 
+# The events daemon's ``do_action`` that reads named event files into its index.
+INGEST_FILES_ACTION = "ingest_event_files"
+
 
 def call_options(timeout_s: float = DEFAULT_DAEMON_TIMEOUT_S) -> flight.FlightCallOptions:
     """FlightCallOptions carrying a client deadline for one-shot calls."""

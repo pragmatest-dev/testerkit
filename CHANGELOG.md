@@ -31,6 +31,8 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- **Breaking:** FastAPI 0.130 or newer is required. The API routes no longer use `ORJSONResponse`,
+  which newer FastAPI deprecates; a NaN value is still served as `null`.
 - **Breaking (HTTP and MCP):** a reading has one set of names everywhere, the stored ones. `GET /api/runs/{run_id}`, its `/diagnosis`, and the MCP tools that answer the same return `measurement_value`, `measurement_unit` and `measurement_outcome` instead of `value`, `unit` and `outcome`, as `/measurements` and `/metrics/input-set-*` already did. `GET /api/events` filters by `event_type`, as MCP does, instead of `type`. Report files keep their names.
 - **Breaking (HTTP and MCP):** `GET /api/runs/{run_id}/steps`, `/steps/tree`, `/measurements` and MCP `testerkit_steps` no longer return `file_path`, the location of the run file on disk.
 - **Breaking:** `retry` and `testerkit_retry` take `when: failed` (a missed limit or `assert`) or `when: errored` (no verdict was possible) in place of `on`. Left out, both are retried. A file that still uses `on` stops at load with an error naming `when`. An empty reading counts as errored and is now retried.
@@ -141,6 +143,16 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Fixed
 
+- An event file cut off mid-write (a killed process) keeps its complete events; most cuts made
+  the whole file unreadable.
+- A run that had just ended (stopped, failed or passed) could be reported as ABORTED (live view,
+  run status, event log): the runs service saw its process gone before the run's own end had
+  reached it. It now marks a run ABORTED only once that process's event file is read to its end
+  and holds no end for the run, and a run's own end stands.
+- On pytest 9.2 a run with a station no longer warns that each instrument role fixture is
+  wrapped by `@staticmethod` (a project with `filterwarnings = error` could not start at all).
+- A run that starts a data daemon no longer raises `ResourceWarning: subprocess N is still
+  running`, which failed a test under `filterwarnings = error`.
 - A Ctrl-C or SIGTERM that arrives while TesterKit is taking an instrument lock can no longer strand the lock, which made the cleanup steps that power equipment off fail with a `Deadlock` error. The stop is held for the take and acted on as soon as it ends; one that arrives while waiting for a busy lock still acts at once. TesterKit now requires `filelock` 3.24 or newer.
 - Making a new project where another one was moved away from a few seconds earlier could end its first run with a lock timeout, and store nothing. The moved project's daemons, on quitting, deleted the new project's daemon files.
 - A project folder copied while its background daemons run no longer uses the original's daemons, which stored the copy's new runs in the original project with no message. The copy starts its own and leaves the original's running. A daemon started by an earlier version does not record its folder: once after upgrading, close TesterKit in the original and wait five minutes before copying it, so its daemons have stopped (`testerkit daemon stop --all` leaves the files daemon running).
@@ -176,6 +188,9 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 - Under mock instruments, a step's `mocks:` target that the role's driver class does not have now warns, naming the closest name the class has. A misspelled method used to be accepted without a word, so the faked fault never happened and the step passed. The mock is installed either way: a driver may set a name when it starts, and then the warning can be ignored. Nothing is checked when the driver cannot be imported or makes up attributes (`__getattr__`).
 - A retry of the last test of a run whose fixture failed in teardown stays in that run. The run used to split in two: one stayed running and the other passed without the failed teardown.
 - `GET /api/runs/{id}` and the MCP `get` action list the instruments each step used. The lists were always empty.
+- `context.connections.for_characteristic(...)` visits a connection that several characteristics share, for each of them. Only the first one listed had it, so a loop over another ran zero times and its check was skipped while the test passed. A loop over connections with none to visit now raises a `ConfigError`. Tests that passed because checks were skipped can now fail.
+- A check is no longer stored as a reading of another characteristic's pin. Limits on several characteristics make `context.connections` visit all their pins, and one `verify` in that loop was recorded at each of them. It now raises a `ConfigError` naming the check, its pin and the active connection's pin, and pytest's warnings summary names the steps set up this way.
+- Leaving nested loops over connections with `break` no longer keeps a connection active for the tests that follow, which stored their readings at that connection's pin.
 - A run without a controlling terminal (CI, Windows) that is stopped as its last test ends no longer exits 1 with `ValueError: I/O operation on closed file`; printing the stop message no longer turns pytest's output capture off and on.
 - VS Code's test view shows the final attempt of a retried test or step. Before, one that failed once and then passed on a retry showed as an error, because VS Code's Python extension keeps the first result it sees. The run's own record was right and is unchanged.
 - A step that ended ERRORED with no exception (an empty reading, `verify("vout", None, limit=...)`) never stopped a run, whatever its `on_fail`. It now follows `on_error`.
@@ -228,6 +243,10 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 - The runs service no longer crashes when one run records an input or output while another run
   is being read ("Attempting to dereference an optional pointer that is not set"). The cause is
   a DuckDB 2.0.1 fault in reading stored maps; TesterKit no longer stores any.
+- A run looked up by its full id is that run. Only the first 8 characters were compared, so a mistyped id could show another run without saying so. A shorter start of the id still finds the run.
+- `testerkit show` on a run that does not exist prints the message to stderr and exits 1, as it already did with `-f`.
+- The instructions the MCP server gives an agent show their part and station examples again, also in an installed copy. They said "example file not found".
+- Recording a measurement name twice in one vector no longer advises `allow_repeat=True`, which `measure` and `verify` do not take. It names the `vectors` fixture, separate names and `stream`.
 
 ## [0.7.2] - 2026-12-19
 

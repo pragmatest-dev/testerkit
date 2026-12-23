@@ -22,6 +22,7 @@ import signal
 import sys
 import textwrap
 import threading
+import types
 import warnings
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
@@ -36,7 +37,12 @@ import pytest
 import yaml
 from pydantic import ValidationError
 
-from testerkit.config_errors import ConfigError, ConfigWarning, did_you_mean
+from testerkit.config_errors import (
+    ConfigError,
+    ConfigWarning,
+    did_you_mean,
+    show_config_warning,
+)
 from testerkit.data import runs_duckdb_manager
 from testerkit.data._collection_indices import StepKey, assign_indices
 from testerkit.data._json_safe import json_safe
@@ -205,7 +211,7 @@ from testerkit.prompts.core import (
     set_terminal_scope,
 )
 from testerkit.pytest_plugin import nesting, run_records, xdist_workers
-from testerkit.pytest_plugin.autouse import end_item_vector, note_break
+from testerkit.pytest_plugin.autouse import end_item_vector, note_break, warn_of_shared_loops
 from testerkit.pytest_plugin.helpers import (
     FIXTURE_DRIVER_KEY,
     PHASE_RULES_ENV,
@@ -760,8 +766,9 @@ def pytest_configure(config):
     set_test_node_aliases({})
     set_test_node_configs({})
 
-    class _InstrumentFixtures:
-        pass
+    # A module object, not a class: its attributes are plain functions, so no ``staticmethod``
+    # wrapper is needed (pytest 9.2 warns about a wrapped fixture).
+    fixtures_module = types.ModuleType("testerkit_instrument_fixtures")
 
     for role in instruments_map:
 
@@ -774,7 +781,7 @@ def pytest_configure(config):
             _fix.__qualname__ = r
             return _fix
 
-        setattr(_InstrumentFixtures, role, staticmethod(_make()))
+        setattr(fixtures_module, role, _make())
 
     # A role a fixture adds is a test argument too, whichever way that fixture ends up
     # chosen: it resolves at first use, and says so when the run did not choose its fixture.
@@ -794,9 +801,9 @@ def pytest_configure(config):
             _fix.__qualname__ = r
             return _fix
 
-        setattr(_InstrumentFixtures, role, staticmethod(_make_owned()))
+        setattr(fixtures_module, role, _make_owned())
 
-    config.pluginmanager.register(_InstrumentFixtures(), "testerkit_instrument_fixtures")
+    config.pluginmanager.register(fixtures_module, fixtures_module.__name__)
 
 
 def _refuse_agent_auto_confirm(config: pytest.Config, inherited: str | None) -> None:
@@ -1562,6 +1569,7 @@ def _start_after_collection(session: pytest.Session) -> None:
         station_model = load_run_station(config)
         if station_model is not None:
             check_identical_models_are_pinned(station_model, mocks_active(config))
+        warn_of_shared_loops(session)
     # What can be known now is checked before anything connects or anyone is asked for a serial.
     _check_launch(session)
     _ask_run_inputs(config)
@@ -3932,14 +3940,9 @@ def warn_action_once(config: pytest.Config, key: str, text: str) -> None:
     warned = config.stash.setdefault(_ACTION_WARNED, set())
     if key not in warned:
         warned.add(key)
-        try:
-            warnings.warn(text, ConfigWarning, stacklevel=1)
-        except ConfigWarning:
-            # Raised as an error (-W error) here, it would fail pytest's report of a step that
-            # is already recorded: it is only shown.
-            with warnings.catch_warnings():
-                warnings.simplefilter("always")
-                warnings.warn(text, ConfigWarning, stacklevel=1)
+        # Raised as an error (-W error) here, it would fail pytest's report of a step that
+        # is already recorded: it is only shown.
+        show_config_warning(text)
 
 
 def _warn_if_action_judged(item: pytest.Item, logger_inst: Any) -> None:

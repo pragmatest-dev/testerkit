@@ -13,6 +13,7 @@ from click.testing import CliRunner
 
 from testerkit.analysis.runs_query import RunRow, RunsQuery
 from testerkit.cli import main
+from testerkit.cli.runs import show
 from testerkit.data.measurement_text import conditions_text, limit_text, number_text
 from tests.test_execution.inner_run import run_file
 
@@ -123,3 +124,9 @@ def test_show_and_export_of_a_run(pytester: pytest.Pytester, tmp_path) -> None:
     with written.open() as f:
         rows = list(csv.DictReader(f))
     assert [row["retry"] for row in rows] == ["0", "1"]
+
+
+def test_an_unknown_run_exits_1() -> None:
+    result = CliRunner().invoke(show, ["00000000-no-such-run"])
+    assert result.exit_code == 1
+    assert "not found" in result.stderr
