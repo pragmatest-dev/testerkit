@@ -9,11 +9,10 @@ is rebuilt from parquet on every daemon start.
 
 from __future__ import annotations
 
-import warnings
 from pathlib import Path
 from typing import Any
 
-from testerkit.data._daemon_lifecycle import DaemonManager, _installed_version, wait_for_location
+from testerkit.data._daemon_lifecycle import DaemonManager, _installed_version
 from testerkit.data._flight_query import probe_sql
 from testerkit.data.schema_dispatch import cached_fingerprint
 from testerkit.data.schema_versions import SchemaStore
@@ -83,23 +82,9 @@ def acquire(runs_dir: Path) -> str:
     process is alive but its Flight thread crashed), the daemon is killed
     and respawned so callers always get a working connection.
     """
-    mgr = RunsDuckDBManager(runs_dir)
-    mgr.acquire()
-    location = wait_for_location(mgr, runs_dir, "runs")
-
-    # Verify the Flight server is actually responding. The PID may be alive
-    # but the Flight thread may have crashed (e.g. port conflict, OOM).
-    # One cheap probe avoids leaving callers with a silent dead connection.
-    if not probe_sql(location, "runs"):
-        warnings.warn(
-            f"Runs daemon at {location} is not responding — killing and respawning.",
-            stacklevel=2,
-        )
-        mgr.force_restart()
-        mgr.acquire()
-        location = wait_for_location(mgr, runs_dir, "runs")
-
-    return location
+    return RunsDuckDBManager(runs_dir).acquire_answering(
+        "runs", lambda location: probe_sql(location, "runs")
+    )
 
 
 def release(runs_dir: Path) -> None:

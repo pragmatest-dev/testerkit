@@ -8,11 +8,10 @@ actual port to a file, which ``acquire()`` reads and stores in state.
 from __future__ import annotations
 
 import sys
-import warnings
 from pathlib import Path
 from typing import Any
 
-from testerkit.data._daemon_lifecycle import DaemonManager, _installed_version, wait_for_location
+from testerkit.data._daemon_lifecycle import DaemonManager, _installed_version
 from testerkit.data._flight_query import probe_sql
 from testerkit.data.channels.models import CHANNEL_SCHEMA_VERSION
 
@@ -73,17 +72,9 @@ class FlightDaemonManager(DaemonManager):
         busy daemon. Shares ``probe_sql`` with every other store on the shared
         server, differing only in the lock-free payload.
         """
-        super().acquire()
-        location = wait_for_location(self, self._dir, "channels")
-        if not probe_sql(location, "channels", payload="__ping__"):
-            warnings.warn(
-                f"Channels Flight daemon at {location} is not responding — killing and respawning.",
-                stacklevel=2,
-            )
-            self.force_restart()
-            super().acquire()
-            location = wait_for_location(self, self._dir, "channels")
-        return location
+        return self.acquire_answering(
+            "channels", lambda location: probe_sql(location, "channels", payload="__ping__")
+        )
 
 
 # Module-level convenience API
