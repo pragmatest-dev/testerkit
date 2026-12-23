@@ -130,6 +130,7 @@ def _measure_storage(data_dir: Path) -> StorageFootprint | None:
         b0 = _dir_bytes(ev)
         es = EventStore(_data_dir=data_dir)
         sid = uuid4()
+        es.get_event_log(sid)  # runs the session: its file stays open
         for i in range(2000):
             es.emit(make_measurement(sid, i))
         es.flush()

@@ -930,8 +930,11 @@ def shutdown_flight_server_in_daemon(
     connection. Connection-close errors are warned, not raised — the
     daemon is on its way out either way.
     """
+    port = server.port
     server.shutdown()
-    port_file.unlink(missing_ok=True)
+    # Another daemon may serve this path by now (see ``DaemonManager.replaced``).
+    if port_file.exists() and port_file.read_text().strip().endswith(f":{port}"):
+        port_file.unlink(missing_ok=True)
     try:
         conn.close()
     except Exception as exc:  # noqa: BLE001 — daemon-shutdown best-effort

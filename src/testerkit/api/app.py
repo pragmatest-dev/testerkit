@@ -45,6 +45,7 @@ from testerkit.api.models import (
     RunStatus,
     SaveRequest,
 )
+from testerkit.api.params import FileUri, IsoTime, Period, UuidText
 from testerkit.api.responses import (
     ActiveRunsResponse,
     AssetRow,
@@ -514,13 +515,11 @@ def create_api_router() -> APIRouter:
 
     @router.get("/runs/{run_id}/diagnosis", response_model=Diagnosis)
     def get_diagnosis(run_id: str, measurement_name: str | None = None):
-        """Why a reading failed: its history, the causes still possible and the next check.
+        """The evidence for why a reading failed: every reading like it, side by side.
 
         Every failed reading of the run, or with ``measurement_name`` that measurement at every
         condition, passed or failed."""
-        diagnosis = load_diagnosis(
-            run_id, measurement_name, data_dir=data_dir, project_root=served_project_root()
-        )
+        diagnosis = load_diagnosis(run_id, measurement_name, data_dir=data_dir)
         if diagnosis is None:
             raise HTTPException(status_code=404, detail=f"Run '{run_id}' not found")
         return diagnosis
@@ -639,7 +638,7 @@ def create_api_router() -> APIRouter:
         )
 
     @router.get("/files")
-    def get_file(uri: str, request: Request) -> Response:
+    def get_file(uri: FileUri, request: Request) -> Response:
         """Serve a FileStore artifact directly by ``file://`` URI.
 
         Companion to :func:`get_ref` for the case where there's no
@@ -657,8 +656,6 @@ def create_api_router() -> APIRouter:
         """
         from testerkit.data.files import get_filestore
 
-        if not uri.startswith("file://"):
-            raise HTTPException(status_code=400, detail=f"Not a file:// URI: {uri!r}")
         store = get_filestore()
         file_size = store.size(uri)
         if file_size is None:
@@ -752,10 +749,10 @@ def create_api_router() -> APIRouter:
 
     @router.get("/events", response_model=GenericObjectResponse)
     def list_events(
-        session_id: str | None = None,
-        type: str | None = None,
+        session_id: UuidText | None = None,
+        event_type: str | None = None,
         role: str | None = None,
-        since: str | None = None,
+        since: IsoTime | None = None,
         limit: int = 100,
     ):
         """Query events from the event store."""
@@ -763,7 +760,7 @@ def create_api_router() -> APIRouter:
 
         return events_query(
             session_id,
-            type,
+            event_type,
             role,
             since,
             limit,
@@ -781,7 +778,7 @@ def create_api_router() -> APIRouter:
         "/sessions/{session_id}",
         response_model=GenericObjectResponse,
     )
-    def get_session(session_id: str):
+    def get_session(session_id: UuidText):
         """Get events for a specific session."""
         from testerkit.mcp.tools import session_detail_query
 
@@ -823,8 +820,8 @@ def create_api_router() -> APIRouter:
     def get_channel_data(
         channel_id: str,
         session_id: str | None = None,
-        since: str | None = None,
-        until: str | None = None,
+        since: IsoTime | None = None,
+        until: IsoTime | None = None,
         last_n: int | None = None,
         max_points: int | None = None,
         instrument_role: str | None = None,
@@ -1061,9 +1058,9 @@ def create_api_router() -> APIRouter:
         station_hostname: str | None = None,
         uut_lot_number: str | None = None,
         test_phase: str | None = None,
-        since: str | None = None,
-        until: str | None = None,
-        period: str = "day",
+        since: IsoTime | None = None,
+        until: IsoTime | None = None,
+        period: Period = "day",
     ):
         """Yield summary — FPY, final yield, RTY, DPMO, DPPM per (part, station, phase, period)."""
         with _measurements_query() as q:
@@ -1091,8 +1088,8 @@ def create_api_router() -> APIRouter:
         station_hostname: str | None = None,
         uut_lot_number: str | None = None,
         test_phase: str | None = None,
-        since: str | None = None,
-        until: str | None = None,
+        since: IsoTime | None = None,
+        until: IsoTime | None = None,
         top_n: int = 10,
     ):
         """Top failure modes (DuckDB SQL)."""
@@ -1121,8 +1118,8 @@ def create_api_router() -> APIRouter:
         station_hostname: str | None = None,
         uut_lot_number: str | None = None,
         test_phase: str | None = None,
-        since: str | None = None,
-        until: str | None = None,
+        since: IsoTime | None = None,
+        until: IsoTime | None = None,
         min_samples: int = 10,
     ):
         """Process performance (DuckDB SQL)."""
@@ -1151,9 +1148,9 @@ def create_api_router() -> APIRouter:
         station_hostname: str | None = None,
         uut_lot_number: str | None = None,
         test_phase: str | None = None,
-        since: str | None = None,
-        until: str | None = None,
-        period: str = "day",
+        since: IsoTime | None = None,
+        until: IsoTime | None = None,
+        period: Period = "day",
     ):
         """Yield trend (DuckDB SQL)."""
         with _measurements_query() as q:
@@ -1181,9 +1178,9 @@ def create_api_router() -> APIRouter:
         station_hostname: str | None = None,
         uut_lot_number: str | None = None,
         test_phase: str | None = None,
-        since: str | None = None,
-        until: str | None = None,
-        period: str = "day",
+        since: IsoTime | None = None,
+        until: IsoTime | None = None,
+        period: Period = "day",
     ):
         """Retest rates (DuckDB SQL)."""
         with _measurements_query() as q:
@@ -1299,8 +1296,8 @@ def create_api_router() -> APIRouter:
     def metrics_station_day_label(
         uut_part_number: Annotated[list[str] | None, Query()] = None,
         station_hostname: Annotated[list[str] | None, Query()] = None,
-        since: str | None = None,
-        until: str | None = None,
+        since: IsoTime | None = None,
+        until: IsoTime | None = None,
     ):
         """The label for the station days of the runs of ``uut_part_number`` and
         ``station_hostname`` (each repeatable, as ``?station_hostname=a&station_hostname=b``;
@@ -1315,7 +1312,10 @@ def create_api_router() -> APIRouter:
         America/Los_Angeles; older runs in UTC)``)."""
         with _measurements_query() as q:
             label = q.station_day_label(
-                part=uut_part_number, station=station_hostname, since=since, until=until
+                part=uut_part_number,
+                station=station_hostname,
+                since=since,
+                until=until,
             )
             return {"data": label.model_dump()}
 
@@ -1351,9 +1351,9 @@ def create_api_router() -> APIRouter:
         station_hostname: str | None = None,
         uut_lot_number: str | None = None,
         test_phase: str | None = None,
-        since: str | None = None,
-        until: str | None = None,
-        period: str = "day",
+        since: IsoTime | None = None,
+        until: IsoTime | None = None,
+        period: Period = "day",
     ):
         """Time lost to failures/errors (DuckDB SQL)."""
         with _measurements_query() as q:
@@ -1377,7 +1377,7 @@ def create_api_router() -> APIRouter:
     # -------------------------------------------------------------------------
 
     @router.get("/discover", response_model=GenericObjectResponse)
-    def discover_instruments(protocols: list[str] | None = None):
+    def discover_instruments(protocols: Annotated[list[str] | None, Query()] = None):
         """Scan for connected instruments across all protocols.
 
         HTTP equivalent of the testerkit_discover MCP tool.

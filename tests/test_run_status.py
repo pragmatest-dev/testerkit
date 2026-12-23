@@ -74,6 +74,15 @@ def _project(root: Path, name: str, source: str) -> Path:
     return path
 
 
+def _with_default_sequence(path: Path) -> Path:
+    (path / "testerkit.yaml").write_text("name: demo\ndefault_sequence: rail\n")
+    (path / "sequences").mkdir()
+    (path / "sequences" / "rail.yaml").write_text(
+        "steps:\n  - {name: unit, test: 'test_x.py::test_unit_fails'}\n"
+    )
+    return path
+
+
 def _start(path: Path) -> _Project:
     run_id = str(uuid.uuid4())
     env = {**os.environ, "_TESTERKIT_RUN_ID": run_id, "_TESTERKIT_SESSION_ID": run_id}
@@ -105,7 +114,7 @@ def runs(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[str, _Projec
     root = tmp_path_factory.mktemp("status")
     started = {
         "held": _start(_project(root, "held", _GATED)),
-        "failed": _start(_project(root, "failed", _UUT_FAILS)),
+        "failed": _start(_with_default_sequence(_project(root, "failed", _UUT_FAILS))),
         "errored": _start(_project(root, "errored", _RUN_BREAKS)),
     }
     yield started
@@ -156,6 +165,11 @@ def test_a_run_reads_running_with_its_progress_then_ended_with_its_outcome(
 def test_a_run_whose_unit_failed_is_ended_failed(runs: dict[str, _Project]) -> None:
     done = _ended(runs["failed"].run_id)
     assert (done.status, done.outcome) == ("ended", Outcome.FAILED)
+
+
+def test_a_run_reports_the_sequence_its_caller_did_not_name(runs: dict[str, _Project]) -> None:
+    assert _ended(runs["failed"].run_id).sequence_id == "rail"  # the project's default
+    assert _ended(runs["errored"].run_id).sequence_id is None  # a plain run
 
 
 def test_a_run_that_broke_is_ended_errored(runs: dict[str, _Project]) -> None:
@@ -353,6 +367,7 @@ def test_a_launch_rolls_up_running_while_any_site_runs(monkeypatch: pytest.Monke
             started_at=datetime(2026, 1, 1, tzinfo=UTC),
             ended_at=datetime(2026, 1, 1, 0, 1, tzinfo=UTC) if ended else None,
             outcome=outcome,
+            sequence_id="rail",
         )
 
     class _Rows:
@@ -369,6 +384,7 @@ def test_a_launch_rolls_up_running_while_any_site_runs(monkeypatch: pytest.Monke
     status = module.launch_status("launch")
     assert status is not None
     assert (status.status, status.outcome, status.ended_at) == ("running", None, None)
+    assert status.sequence_id == "rail"
     rows[1] = row(True, "failed")
     status = module.launch_status("launch")
     assert status is not None
@@ -377,11 +393,13 @@ def test_a_launch_rolls_up_running_while_any_site_runs(monkeypatch: pytest.Monke
         Outcome.ERRORED,
         "3 sites: 1 passed, 1 failed, 1 errored",
     )
+    assert status.sequence_id == "rail"
     # A launcher whose process is still alive holds the launch running (a site may not have
     # started its run yet).
     alive = RunStatus(run_id="launch", status="running")
     held = module.status_of_run("launch", launched=alive)
     assert held is not None and (held.status, held.outcome) == ("running", None)
+    assert held.sequence_id == "rail"
 
 
 @pytest.mark.parametrize(

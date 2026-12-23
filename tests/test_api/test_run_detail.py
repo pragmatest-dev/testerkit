@@ -121,7 +121,7 @@ class TestMeasurementFullRun:
 
         assert resp.status_code == 200, resp.text
         [row] = resp.json()["steps"][0]["measurements"]
-        assert row["value"] is None
+        assert row["measurement_value"] is None
         stored = ParquetBackend(data_dir=resolve_data_dir()).get_measurements(run_id)
         assert math.isnan(stored[0]["measurement_value"])
 

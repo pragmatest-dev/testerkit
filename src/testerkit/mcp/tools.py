@@ -11,7 +11,7 @@ Tools:
 import json
 import logging
 from collections.abc import Callable
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal, cast
 from uuid import UUID
@@ -36,6 +36,7 @@ from testerkit.api.dialogs.service import (
     respond_to_dialog,
 )
 from testerkit.api.models import DialogRespondRequest, LaunchRequest
+from testerkit.api.params import IsoTime
 from testerkit.api.responses import (
     FixtureResponse,
     InstrumentResponse,
@@ -80,6 +81,7 @@ from testerkit.store import (
     check_asset_save,
     copy_instrument_template,
     get_asset,
+    get_catalog_entry,
     get_fixture,
     get_part,
     get_sequence,
@@ -281,7 +283,7 @@ def _read_docs_page(page: str) -> dict[str, Any]:
     """A shipped docs page by its path under ``docs/`` (what ``testerkit docs show`` prints)."""
     text = docs_page_text(page)
     if text is None:
-        return NotFoundProblem(detail=f"No docs page {page!r}").body()
+        return problem(404, f"No docs page {page!r}")
     return {"type": "docs", "path": f"{DOCS_PREFIX}{page}", "content": text}
 
 
@@ -292,7 +294,12 @@ def _new_instrument(template: str, name: str | None, project: str) -> dict[str, 
     except ConfigError as exc:
         return definition_problem(exc)
     root = get_project_root(project)
-    return {"success": True, "path": target.relative_to(root).as_posix(), "template": template}
+    return {
+        "success": True,
+        "id": target.stem,
+        "path": target.relative_to(root).as_posix(),
+        "template": template,
+    }
 
 
 def _validate_path(path: str, project: str) -> dict[str, Any]:
@@ -550,12 +557,10 @@ def _get_fixture(fixture_id: str, project: str) -> dict[str, Any]:
 
 def _get_catalog_entry(entry_id: str, project: str) -> dict[str, Any]:
     """Get a catalog entry by type or ID."""
-    from testerkit.ui.shared.services import load_catalog_entry_by_type
-
-    result = load_catalog_entry_by_type(entry_id)
+    root = get_project_root(project)
+    result = get_catalog_entry(entry_id, project_root=root)
     if not result:
         return problem(404, f"Instrument definition '{entry_id}' not found")
-    root = get_project_root(project)
     return definition_response(InstrumentResponse, "instrument", result, root).model_dump(
         mode="json"
     )
@@ -1144,7 +1149,7 @@ def _match(
     # Fixture: find stations with required instruments
     if fixture_id:
         if not project:
-            return problem(400, "fixture_id matching requires 'project' parameter")
+            return problem(400, "fixture_definition matching requires 'project' parameter")
 
         fixture_result = _get_fixture(fixture_id, project)
         if is_problem(fixture_result):
@@ -1180,7 +1185,9 @@ def _match(
             "stations": compatible,
         }
 
-    return problem(400, "Provide part_id, part_id+station_id, or fixture_id")
+    return problem(
+        400, "Provide part_definition, part_definition+station_definition, or fixture_definition"
+    )
 
 
 # =============================================================================
@@ -1890,9 +1897,11 @@ def steps_tool(
 
     q = StepsQuery(_data_dir=_resolve_data_dir(project))
     try:
-        if action == "tree":
-            return {"tree": [n.model_dump(mode="json") for n in q.tree_for_run(run_id)]}
-        return {"steps": [r.model_dump(mode="json") for r in q.list_for_run(run_id)]}
+        rows = q.tree_for_run(run_id) if action == "tree" else q.list_for_run(run_id)
+        if not rows:
+            return problem(404, f"Run '{run_id}' not found")
+        kind = "tree" if action == "tree" else "steps"
+        return {kind: [r.model_dump(mode="json") for r in rows]}
     finally:
         q.close()
 
@@ -1946,7 +1955,7 @@ def runs_tool(
 def diagnose_tool(
     run_id: str, measurement_name: str | None = None, project: str | None = None
 ) -> dict[str, Any]:
-    """The failure history of a run's readings: the object
+    """The evidence for why a run's readings failed: the object
     ``GET /api/runs/{run_id}/diagnosis`` gives.
 
     Args:
@@ -1961,7 +1970,6 @@ def diagnose_tool(
         run_id,
         measurement_name,
         data_dir=_resolve_data_dir(project),
-        project_root=get_project_root(project) if project else served_project_root(),
     )
     if diagnosis is None:
         return problem(404, f"Run '{run_id}' not found")
@@ -2326,12 +2334,12 @@ def station_day_label_tool(
     """
     from testerkit.analysis.measurements_query import MeasurementsQuery
 
-    day = TypeAdapter(date)
+    day = TypeAdapter(IsoTime)
     days: dict[str, str | None] = {}
     parameter_errors: list[tuple[str, str]] = []
     for name, value in (("since", since), ("until", until)):
         try:
-            days[name] = str(day.validate_python(value)) if value is not None else None
+            days[name] = day.validate_python(value) if value is not None else None
         except ValidationError as exc:
             parameter_errors.append((name, exc.errors()[0]["msg"]))
     if parameter_errors:

@@ -7,11 +7,12 @@ process); a signal in the main thread for Stop.
 
 from __future__ import annotations
 
+import fcntl
 import os
 import signal
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -24,6 +25,7 @@ from testerkit.instruments import locks
 from testerkit.instruments.locks import (
     ResourceInUse,
     ResourceMeta,
+    ServedKeys,
     _lock_dir,
     _sanitize_resource,
     acquire_resource,
@@ -183,3 +185,141 @@ def test_an_interrupted_take_leaves_nothing_locked(
     assert locks.lock_holder(key) is None
     assert not _held(_turn_file(key))
     release_resource(key, acquire_resource(key, meta, timeout=-1))
+
+
+@pytest.fixture
+def stops() -> Iterator[list[bool]]:
+    """Ctrl-C goes to a handler that notes each delivery and raises while ``raising``."""
+    seen: list[bool] = []
+
+    def handler(*_: object) -> None:
+        seen.append(raising[0])
+        if raising[0]:
+            raise KeyboardInterrupt
+
+    raising = [True]
+    previous = signal.signal(signal.SIGINT, handler)
+    try:
+        yield seen
+    finally:
+        signal.signal(signal.SIGINT, previous)
+
+
+def _ctrl_c_inside_flock(monkeypatch: pytest.MonkeyPatch, file_suffix: str) -> None:
+    """One Ctrl-C between ``flock()`` taking *file_suffix*'s lock and ``filelock`` storing it."""
+    real, once = fcntl.flock, iter([True])
+
+    def flock(fd: int, operation: int) -> None:
+        real(fd, operation)
+        name = os.readlink(f"/proc/self/fd/{fd}")
+        if operation & fcntl.LOCK_EX and name.endswith(file_suffix) and next(once, False):
+            signal.raise_signal(signal.SIGINT)
+
+    monkeypatch.setattr(fcntl, "flock", flock)
+
+
+@pytest.mark.skipif(not os.path.isdir("/proc/self/fd"), reason="names the file by /proc")
+@pytest.mark.parametrize("which", [".turn.lock", ".lock"])
+def test_a_ctrl_c_inside_filelock_strands_nothing(
+    which: str, stops: list[bool], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    key, meta = f"T::{uuid4().hex}", _meta()
+    _ctrl_c_inside_flock(monkeypatch, which)
+    with pytest.raises(KeyboardInterrupt):
+        acquire_resource(key, meta, timeout=-1)
+    assert stops == [True], "delivered once"
+    assert locks.lock_holder(key) is None
+    release_resource(key, acquire_resource(key, meta, timeout=0))  # the cleanup step's take
+
+
+@pytest.mark.skipif(not os.path.isdir("/proc/self/fd"), reason="names the file by /proc")
+def test_a_ctrl_c_inside_a_served_take_strands_nothing(
+    stops: list[bool], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    key, served = f"T::{uuid4().hex}", ServedKeys()
+    _ctrl_c_inside_flock(monkeypatch, ".lock")
+    with pytest.raises(KeyboardInterrupt):
+        served.take(key, _meta())
+    assert stops == [True] and served.holds(key), "recorded before the stop was delivered"
+    served.drop(key)
+    release_resource(key, acquire_resource(key, _meta(), timeout=0))
+
+
+@pytest.mark.parametrize("raising", [True, False])
+def test_a_ctrl_c_in_a_wait_is_acted_on_at_once(raising: bool) -> None:
+    """A handler that raises ends the wait; one that only notes the stop leaves it waiting."""
+    key, meta = f"T::{uuid4().hex}", _meta()
+    taken, let_go, seen = threading.Event(), threading.Event(), []
+
+    def other_site() -> None:
+        lock = acquire_resource(key, _meta(), timeout=0)
+        taken.set()
+        let_go.wait(30)
+        release_resource(key, lock)
+
+    def handler(*_: object) -> None:
+        seen.append(time.monotonic())
+        if raising:
+            raise KeyboardInterrupt
+        let_go.set()
+
+    holder = threading.Thread(target=other_site, daemon=True)
+    holder.start()
+    assert taken.wait(30)
+    previous = signal.signal(signal.SIGINT, handler)
+    press = threading.Timer(0.2, signal.pthread_kill, (threading.get_ident(), signal.SIGINT))
+    try:
+        press.start()
+        started = time.monotonic()
+        if raising:
+            with pytest.raises(KeyboardInterrupt):
+                acquire_resource(key, meta, timeout=-1)
+        else:
+            release_resource(key, acquire_resource(key, meta, timeout=-1))
+        assert len(seen) == 1 and seen[0] - started < 5
+    finally:
+        press.cancel()
+        signal.signal(signal.SIGINT, previous)
+        let_go.set()
+        holder.join(30)
+
+
+@pytest.mark.parametrize("lands", ["before the swap back", "after the swap back"])
+def test_a_second_stop_while_handlers_go_back_loses_none(
+    lands: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A held Ctrl-C is delivered, and both handlers are back, though a SIGTERM raises then."""
+    seen: list[int] = []
+
+    def on_int(*_: object) -> None:
+        seen.append(signal.SIGINT)
+
+    def on_term(*_: object) -> None:
+        seen.append(signal.SIGTERM)
+        raise KeyboardInterrupt
+
+    previous = [(n, signal.getsignal(n)) for n in (signal.SIGINT, signal.SIGTERM)]
+    real, once = signal.signal, iter([True])
+
+    def swap(signum: int, handler: Any) -> Any:
+        second = handler is on_int and next(once, False)
+        if second and lands == "before the swap back":
+            signal.raise_signal(signal.SIGTERM)  # raises before SIGINT's handler is back
+        result = real(signum, handler)
+        if second and lands == "after the swap back":
+            signal.raise_signal(signal.SIGTERM)
+        return result
+
+    try:
+        real(signal.SIGINT, on_int)
+        real(signal.SIGTERM, on_term)
+        with pytest.raises(KeyboardInterrupt), locks._stops_held():
+            signal.raise_signal(signal.SIGINT)  # held
+            monkeypatch.setattr(signal, "signal", swap)
+        assert seen == [signal.SIGTERM, signal.SIGINT]
+        assert signal.getsignal(signal.SIGINT) is on_int
+        assert signal.getsignal(signal.SIGTERM) is on_term
+    finally:
+        monkeypatch.undo()
+        for signum, handler in previous:
+            real(signum, handler)

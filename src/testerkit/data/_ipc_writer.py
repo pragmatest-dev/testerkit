@@ -117,9 +117,12 @@ class BufferedIPCWriter:
             self._timer = None
             self._flush_unlocked()
 
-    def append(self, row: dict[str, object]) -> pa.RecordBatch | None:
+    def append(
+        self, row: dict[str, object], *, release_file: bool = False
+    ) -> pa.RecordBatch | None:
         """Buffer a row. Returns the flushed batch if threshold was hit.
 
+        ``release_file`` writes the buffer and closes the file before returning.
         A closed writer takes nothing: its file is complete.
         """
         with self._lock:
@@ -127,6 +130,11 @@ class BufferedIPCWriter:
                 self._warn_dropped(1)
                 return None
             self._buffer.append(row)
+            if release_file:
+                self._cancel_timer()
+                batch = self._flush_unlocked()
+                self._end_segment()
+                return batch
             if len(self._buffer) >= self._flush_threshold:
                 self._cancel_timer()
                 return self._flush_unlocked()
@@ -175,6 +183,22 @@ class BufferedIPCWriter:
             self._on_flush(batch)
             return batch
 
+    def _end_segment(self) -> None:
+        """Close the file so that a later write opens a new one (lock held)."""
+        raise NotImplementedError("only a segmented writer releases its file")
+
+    def _close_stream(self) -> bool:
+        """Close the stream writer (lock held); whether one was open. A failed close still
+        lets it go."""
+        writer, self._writer = self._writer, None
+        if writer is None:
+            return False
+        try:
+            writer.close()
+        except Exception as exc:  # noqa: BLE001 — cleanup: best-effort writer close
+            warnings.warn(f"Failed to close IPC writer: {exc}", stacklevel=2)
+        return True
+
     def _on_flush(self, batch: pa.RecordBatch) -> None:
         """Hook called after each flush. Override for post-flush behavior."""
 
@@ -184,12 +208,7 @@ class BufferedIPCWriter:
             self._cancel_timer()
             self._flush_unlocked()
             self._closed = True
-        if self._writer is not None:
-            try:
-                self._writer.close()
-            except Exception as exc:  # noqa: BLE001 — cleanup: best-effort writer close
-                warnings.warn(f"Failed to close IPC writer: {exc}", stacklevel=2)
-            self._writer = None
+            self._close_stream()
         return self._row_count
 
 

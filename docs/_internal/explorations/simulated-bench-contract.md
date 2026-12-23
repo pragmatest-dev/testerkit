@@ -1,6 +1,6 @@
 # Simulated bench: build contract (decision A9)
 
-Status: decisions complete (A9 to A14), not built. Choices marked (c) are the coordinator's; the owner can change them.
+Status: shelved 2026-12-22 (A15), not to be built from. Kept for the trial results and the reasoning.
 Branch: from `build/failure-history`. Scope: the LP2985 demo slice, in the general shape.
 
 ## Three kinds of run

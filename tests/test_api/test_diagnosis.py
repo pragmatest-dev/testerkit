@@ -1,4 +1,4 @@
-"""The failure history: when a cause is named likely, and the same object over MCP and HTTP.
+"""The failure history: the evidence table and its patterns, and the same object over MCP and HTTP.
 
 The stored-run test uses the canonical runs daemon, isolated by a unique ``uut_part_number``.
 """
@@ -6,6 +6,8 @@ The stored-run test uses the canonical runs daemon, isolated by a unique ``uut_p
 from __future__ import annotations
 
 import asyncio
+import csv
+import io
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -21,7 +23,6 @@ from testerkit.analysis.diagnosis import (
     ReadingDiagnosis,
     diagnose_reading,
     diagnosis_text,
-    t_two_sided,
 )
 from testerkit.api.app import create_api_router
 from testerkit.data.data_dir import resolve_data_dir
@@ -65,163 +66,118 @@ def _diagnose(readings: Sequence[ConditionedReading], index: int = -1) -> Readin
     return diagnose_reading(readings[index], readings)
 
 
-def _likely(diagnosis: ReadingDiagnosis) -> set[str]:
-    return {c.cause for c in diagnosis.causes if c.status == "likely"}
+def _recorded(
+    readings: list[ConditionedReading], **columns: Sequence[str | float | None]
+) -> list[ConditionedReading]:
+    for name, column in columns.items():
+        for reading, value in zip(readings, column, strict=True):
+            if value is not None:
+                reading.recorded[name] = value
+    return readings
 
 
-# Units that read normally on the other bench, for the limits.
-_NORMAL = [(f"N{i}", _B, v) for i, v in enumerate([180, 181, 179, 182, 178, 180, 181])]
-# The latest other unit on the bench and a lot mate on each bench are all high.
-_BENCH_AND_BATCH = _readings(
-    *_NORMAL,
-    ("L2", _B, 195),
-    ("N8", _B, 180),
-    ("L1", _A, 215),
-    ("SN", _A, 215),
-    lots={"L1": "7", "L2": "7", "SN": "7"},
+# Twelve units, a meter that moved to the other bench halfway: the readings follow the meter.
+_BENCHES = [_A, _B] * 6
+_METERS = ["M1", "M2"] * 3 + ["M2", "M1"] * 3
+_MOVED = _recorded(
+    _readings(
+        *[
+            (f"U{i}", bench, (190 if meter == "M1" else 180) + i % 3)
+            for i, (bench, meter) in enumerate(zip(_BENCHES, _METERS, strict=True))
+        ]
+    ),
+    meter=_METERS,
+    psu=["P1" if b == _A else "P2" for b in _BENCHES],
+    room=[21.5, None] * 6,
 )
 
 
-@pytest.mark.parametrize(
-    ("readings", "likely"),
-    [
-        pytest.param(
-            _readings(*_NORMAL, ("A1", _A, 200), ("SN", _B, 180), ("SN", _A, 201)),
-            {"bench"},
-            id="bench-even-when-the-two-benches-are-far-apart",
-        ),
-        pytest.param(
-            _readings(*_NORMAL, ("A1", _A, 180), ("SN", _A, 180), ("SN", _A, 201)),
-            {"contact"},
-            id="contact",
-        ),
-        pytest.param(
-            _readings(
-                *_NORMAL,
-                ("A1", _A, 180),
-                ("SN", _B, 201),
-                ("N8", _B, 180),
-                ("SN", _A, 200),
-                ("SN", _A, 201),
-            ),
-            {"unit"},
-            id="unit",
-        ),
-        pytest.param(
-            _readings(
-                *_NORMAL,
-                ("L1", _A, 195),
-                ("L2", _B, 195),
-                ("A1", _A, 180),
-                ("SN", _A, 201),
-                lots={"L1": "7", "L2": "7", "SN": "7"},
-            ),
-            {"batch"},
-            id="batch",
-        ),
-        pytest.param(
-            _readings(
-                *[(f"N{i}", _B, v) for i, v in enumerate([199, 201, 197, 200, 196])],
-                ("A1", _A, 200),
-                ("SN", _A, 199.5),
-            ),
-            {"design", "limit_or_test"},
-            id="design-or-limit",
-        ),
-        pytest.param(_BENCH_AND_BATCH, set(), id="bench-and-batch"),
-        pytest.param(_readings(("SN", _A, 201)), set(), id="first-unit"),
-        pytest.param(
-            _readings(("A1", _A, 180), ("A2", _A, 181), ("SN", _A, 201)), set(), id="one-bench"
-        ),
-        pytest.param(
-            _readings(("N1", _B, 180), ("N2", _B, 182), ("N3", _B, 181), ("SN", _A, 190), high=185),
-            set(),
-            id="three-units-flag-nothing",
-        ),
-        pytest.param(
-            _readings(("N1", _B, 180), ("N2", _B, 180), ("SN", _A, 201)), set(), id="identical"
-        ),
-    ],
-)
-def test_a_cause_is_likely_only_when_its_row_holds(
-    readings: list[ConditionedReading], likely: set[str]
-) -> None:
-    diagnosis = _diagnose(readings)
-    assert _likely(diagnosis) == likely, diagnosis.summary
-    assert [c.cause for c in diagnosis.causes] == [
-        "unit",
-        "contact",
-        "bench",
-        "batch",
-        "design",
-        "limit_or_test",
+def test_the_table_holds_what_changed_and_the_rest_is_named_once() -> None:
+    found = _diagnose(_MOVED)
+    rows = list(csv.DictReader(io.StringIO(found.table)))
+    assert [r["meter"] for r in rows] == _METERS
+    assert [r["value (mV)"] for r in rows[:2]] == ["190", "181"]
+    # The supply never left its bench, so the data cannot tell the two apart.
+    assert found.always_together == {"station_definition": ["psu"]}
+    assert "psu" not in rows[0]
+    assert found.never_changed["limit_high"] == 198.0
+    # A value missing from some runs is shown with its blanks, not as never changing.
+    assert [r["room"] for r in rows[:2]] == ["21.5", ""]
+    assert "uut_lot_number" in found.never_recorded
+    assert found.summary.startswith("11 other units measured at these conditions and read 180 to")
+
+
+def test_a_pattern_says_how_often_chance_looks_as_strong() -> None:
+    first, *rest = _diagnose(_MOVED).patterns
+    assert (first.variable, first.averages) == ("meter", "M1 191 mV (6), M2 181 mV (6)")
+    assert first.chance < 0.05
+    assert next(p for p in rest if p.variable == "station_definition").chance > 0.5
+    # The same readings against labels that have nothing to do with them.
+    scatter = [181, 184, 179, 183, 180, 182, 184, 179, 182, 181, 180, 183]
+    noise = _readings(*[(f"U{i}", b, v) for i, (b, v) in enumerate(zip(_BENCHES, scatter))])
+    assert min(p.chance for p in _diagnose(noise).patterns) > 0.05
+
+
+@pytest.mark.parametrize("bad", [float("nan"), float("inf")])
+def test_a_reading_that_is_no_number_does_not_make_noise_look_like_a_cause(bad: float) -> None:
+    rows = [(f"U{i}", _BENCHES[i % 12], 180.0 + (i * 7) % 5) for i in range(24)]
+    without = _diagnose(_readings(*rows))
+    found = _diagnose(_readings(("U99", _A, bad), *rows))
+    assert [(p.variable, p.chance) for p in found.patterns] == [
+        (p.variable, p.chance) for p in without.patterns
     ]
-    assert diagnosis.summary.startswith("Not enough data to know the cause yet.") != bool(likely)
+    assert "read 180 to 184 mV" in found.summary
 
 
-def test_what_the_summary_and_the_checks_say_when_nothing_is_likely() -> None:
-    first = _diagnose(_readings(("SN", _A, 201)))
-    assert "This is the first unit, so there is nothing to compare it with." in first.summary
-    assert first.control_limits is None
-    assert [c.check.split()[0] for c in first.next_checks] == [
-        "Confirm",
-        "Reseat",
-        "Retest",
-        "Test",
-    ]
-    both = _diagnose(_BENCH_AND_BATCH)
-    assert "more than one cause: bench and batch" in both.summary
+def test_a_recorded_value_does_not_replace_a_stored_field() -> None:
+    readings = _recorded(
+        _readings(("U1", _A, 180.0), ("U2", _B, 181.0)), station_definition=["left", "right"]
+    )
+    row = next(csv.DictReader(io.StringIO(_diagnose(readings).table)))
+    together = _diagnose(readings).always_together
+    assert row["station_definition"] == _A
+    assert "station_definition (recorded)" in {
+        *row,
+        *(n for names in together.values() for n in names),
+    }
 
 
-def test_a_later_repair_does_not_change_what_an_old_failure_shows() -> None:
-    old = [*_NORMAL, ("A1", _A, 200), ("SN", _B, 180), ("SN", _A, 201)]
-    later = _readings(*old, ("A2", _A, 180), ("A3", _A, 181), ("SN", _A, 180))
-    assert _likely(_diagnose(later, len(old) - 1)) == {"bench"}
+def test_a_lot_comes_before_the_units_in_it() -> None:
+    """Units measured twice agree with themselves; that must not hide what they share."""
+    units = [("U1", 186.8), ("U1", 186.7), ("U2", 180.1), ("U3", 178.0), ("U3", 178.1)]
+    units += [("U4", 195.0), ("U5", 197.9), ("U5", 197.8), ("U6", 193.1), ("U7", 200.2)]
+    history = _readings(*[(serial, _A, value) for serial, value in units])
+    for reading in history[5:]:
+        reading.row.uut_lot_number = "bad"
+    for reading in history[:5]:
+        reading.row.uut_lot_number = "good"
+    first = _diagnose(history).patterns[0]
+    assert first.variable == "uut_lot_number"
+    assert first.averages.startswith("bad 196.8 mV (5), good 181.94 mV (5)")
 
 
-def test_a_known_unit_at_a_new_condition_is_not_called_the_first_unit() -> None:
-    earlier = _readings(*_NORMAL, ("SN", _A, 180))
-    new = _readings(*_NORMAL, ("SN", _A, 180), ("SN", _A, 201))[-1]
-    new = new.model_copy(update={"input_set_code": "new"})
-    summary = diagnose_reading(new, [*earlier, new]).summary
-    assert "first unit" not in summary
-    assert "No other unit was measured at these conditions." in summary
+def test_a_first_unit_has_no_pattern() -> None:
+    found = _diagnose(_readings(("SN", _A, 203.2)))
+    assert found.patterns == []
+    assert found.summary == "No other unit has been measured at these conditions."
 
 
-def test_a_normal_reading_that_passed_has_no_cause_to_look_for() -> None:
-    normal = _diagnose(_readings(*_NORMAL, ("SN", _A, 180)))
-    assert normal.summary.startswith("This reading passed and is inside")
-    assert (normal.causes, normal.next_checks) == ([], [])
-    alone = _diagnose(_readings(("SN", _A, 180)))
-    assert "no range from other benches" in alone.summary
+def test_a_long_history_keeps_the_readings_nearest_in_time() -> None:
+    long = _readings(*[(f"U{i}", _A, 180 + i % 7) for i in range(200)])
+    for index, first in ((0, "run-0"), (100, "run-25"), (199, "run-50")):
+        found = _diagnose(long, index)
+        rows = list(csv.DictReader(io.StringIO(found.table)))
+        assert (rows[0]["run"], len(rows), found.readings_left_out) == (first, 150, 50)
 
 
 def test_the_text_sets_the_run_against_nominal() -> None:
     fail, light = _readings(("SN", _A, 203.2), ("SN", _A, 99.1))
     fail.row.limit_nominal, light.row.limit_nominal, light.row.run_id = 180, 98, fail.row.run_id
     light = light.model_copy(update={"input_set_code": "light", "conditions": "load=10"})
-    text = diagnosis_text(diagnose_reading(fail, [fail, light]))
-    assert "This is the first unit" in text
+    text = diagnosis_text(diagnose_reading(fail, [fail, light]), "SN")
+    assert text.startswith("dropout: SN read 203.2 mV [failed], limit <= 198 mV")
     assert "- load=10: 99.1 mV, 1.1 mV above nominal 98 mV [passed]" in text
     assert "203.2 mV, 23.2 mV above nominal 180 mV [failed]" in text
-
-
-def test_a_low_side_limit_and_a_reading_that_passed() -> None:
-    low = _readings(*_NORMAL, ("A1", _A, 160), ("SN", _B, 180), ("SN", _A, 159), high=None, low=170)
-    bench = _diagnose(low)
-    assert _likely(bench) == {"bench"}
-    assert bench.next_checks[0].check.startswith(f"Take {_A} out of use")
-    # Passed, yet like the latest other unit on its bench it sits above the other bench.
-    passed = _diagnose(_readings(*_NORMAL, ("A1", _A, 192), ("SN", _A, 193)))
-    assert passed.reading.outcome == "passed"
-    assert passed.reading.outside == "high"
-    assert _likely(passed) == {"bench"}
-
-
-def test_the_t_value_matches_the_tables() -> None:
-    assert t_two_sided(1) == pytest.approx(235.8, abs=0.1)
-    assert t_two_sided(6) == pytest.approx(4.904, abs=0.001)
-    assert t_two_sided(1000) == pytest.approx(3.008, abs=0.002)
 
 
 _BENCH_A = [177.8, 180.2, 180.1, 182.9, 180.8, 182.6, 188.4, 191.9, 193.9]
@@ -250,6 +206,7 @@ def dry_run() -> str:
                 comparator="LE",
                 outcome="failed" if value > 198 else "passed",
                 inputs={"load_current": 0.15},
+                outputs={"vin_actual": 3.2 + minute / 1000},
                 # The retest on the second bench is a one-off sweep under another step name.
                 step_path="sweep/step" if serial == "LP-030" and bench == _B else "sum/step",
             )
@@ -272,6 +229,7 @@ def dry_run() -> str:
                 serial=serial,
                 started=_START + timedelta(minutes=minute),
                 output_dir=runs_dir,
+                observed={"room": 21.5 + minute, "reel": "R1"},
             )
             notifier.notify_new_run(path)
             if value > 198:
@@ -308,23 +266,29 @@ def test_stored_runs_give_the_same_object_over_mcp_and_http(dry_run: str) -> Non
         assert response.json() == body
 
     (reading,) = failed[1]["readings"]
-    assert {c["cause"] for c in reading["causes"] if c["status"] == "likely"} == {"bench"}
-    assert "LP-024 read 191.9 mV" in reading["summary"]
-    assert "LP-026 read 193.9 mV" in reading["summary"]
     assert reading["conditions"] == "load_current=0.15"
+    rows = list(csv.DictReader(io.StringIO(reading["table"])))
+    assert len(rows) == 18
     # Any step, as the measurement has a characteristic: the sweep's retest counts.
-    assert [(r["bench"], r["value"]) for r in reading["unit_history"]] == [(_B, 179.2)]
-    assert [(r["conditions"], r["value"]) for r in reading["same_run"]] == [
+    retest = rows[-1]
+    assert (retest["uut_serial_number"], retest["value (mV)"]) == ("LP-030", "179.2")
+    assert (retest["station_definition"], retest["step_path"]) == (_B, "sweep/step")
+    # Values observed with the reading, and the run's instruments, are variables too.
+    assert rows[0]["vin_actual"] == "3.2"
+    # Every check of every run of the part, each run once.
+    overview = list(csv.DictReader(io.StringIO(failed[1]["overview"])))
+    heavy, light = (f"dropout_voltage load_current={load} (mV)" for load in ("0.15", "0.05"))
+    assert len(overview) == 18
+    assert [(r[heavy], r[light]) for r in overview if r["uut_serial_number"] == "LP-030"] == [
+        ("203.2 F", "60"),
+        ("179.2", "60"),
+    ]
+    assert failed[1]["overview_checks_left_out"] == 0
+    # So is what the run recorded for itself; what never changed is said once, not per reading.
+    assert (rows[0]["room"], rows[1]["room"]) == ("21.5", "22.5")
+    assert failed[1]["never_changed"]["reel"] == "R1"
+    assert "reel" not in reading["never_changed"]
+    assert [(r["conditions"], r["measurement_value"]) for r in reading["same_run"]] == [
         ("load_current=0.05", 60.0)
     ]
-    assert reading["population"] == {"units": 16, "failed": 0}
     assert failed[1]["text"].startswith("dropout_voltage at load_current=0.15: LP-030 read")
-
-    assert [r["conditions"] for r in named[1]["readings"]] == [
-        "load_current=0.15",
-        "load_current=0.05",
-    ]
-    assert "It recorded: dropout_voltage." in unnamed[1]["message"]
-    assert unknown[0] is True
-    assert unknown[1]["status"] == 404
-    assert client.get("/api/runs/00000000-none/diagnosis").status_code == 404

@@ -40,12 +40,37 @@ printing. For the UI: `/results/<run_id>` (finished) or `/live/<run_id>`
 ## 2. Limit fail — why, and where did the limit come from?
 
 Start with MCP `testerkit_diagnose(run_id=...)` (HTTP:
-`GET /api/runs/{run_id}/diagnosis`). It gives the reading's history across
-units and benches, every cause still possible with evidence for and against, a
-likely cause only when the data supports one, and `next_checks`. Report what it
-says, including "Not enough data to know the cause yet." Offer the first next
-check, and run it only with the user's approval. Never start a run or retest on
-your own.
+`GET /api/runs/{run_id}/diagnosis`). It gives the evidence and names no cause;
+finding the variable that matters is your job:
+
+1. **Read `table`** (CSV, oldest first). Look for a variable that goes with the
+   bad readings: unit, lot, station, fixture, an instrument, operator, code
+   version, time of day, an observed value. Look too for drift, a step at one
+   date, two variables only in combination, one unit that is always bad, and a
+   fault that comes and goes. `overview` has every check of every run side by
+   side: whether the unit, or its whole lot or bench, is off in one check or in
+   many, and by how much at each condition. Do not write a query for this.
+2. **Decide whether anything stands out.** `patterns` gives each single
+   variable's averages and `chance`, how often shuffled readings look as strong.
+   It does not see drift, combinations or intermittent faults, so judge those
+   from the table. Among many variables one always looks strongest: being first
+   in the list is not evidence. An observed value can be the same measurement
+   seen another way (the output voltage, for a dropout): a result, not a cause.
+3. **If nothing stands out, say so and stop there**: the readings look like
+   ordinary scatter, and give the scatter against the limit. Name no weak
+   suspect and offer no test for one; that costs the user a test for nothing.
+   A limit inside the ordinary scatter is a finding; say that instead.
+4. **If something does, name the fewest variables that explain it.** Add a
+   second one only when the readings need it: compare them with the first held
+   still. `always_together` lists variables that changed together; name all of
+   those. Something may matter that nobody recorded: ask about
+   `never_recorded`, repairs, reseating, a changed part or lead, and room
+   temperature.
+5. **Report it as suspected**, with the readings that show it, and offer the one
+   test that would confirm it: change only that variable, on the same units.
+   Retest without touching anything before reseating. One good retest does not
+   prove what fixed it. Run a test only with the user's approval; never start a
+   run or retest on your own.
 
 `testerkit show` prints the value, outcome, limit and the input values it was
 taken at, not the limit's origin. The

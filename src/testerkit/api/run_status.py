@@ -108,6 +108,7 @@ def run_status(run_id: str, *, data_dir: Path | None = None) -> RunStatus | None
     # By the events' own clocks, not the order they reached the log: the first start and the
     # last end. The run's own end stands over one the orphan sweep wrote (``derived``).
     started_at = min(_occurred(e) for e in started)
+    sequence_id = started[0].get("sequence_id")
     if ended:
         own = [e for e in ended if not e.get("derived")]
         end = max(own or ended, key=_occurred)
@@ -120,6 +121,7 @@ def run_status(run_id: str, *, data_dir: Path | None = None) -> RunStatus | None
             ended_at=_occurred(end),
             progress_pct=100,
             current_step=current or None,
+            sequence_id=sequence_id,
         )
     done = len({e.step for e in finished})
     progress = min(99, round(100 * done / planned)) if planned else 0
@@ -132,6 +134,7 @@ def run_status(run_id: str, *, data_dir: Path | None = None) -> RunStatus | None
             ended_at=_occurred(session_end),
             progress_pct=progress,
             current_step=current or None,
+            sequence_id=sequence_id,
         )
     return RunStatus(
         run_id=run_id,
@@ -139,6 +142,7 @@ def run_status(run_id: str, *, data_dir: Path | None = None) -> RunStatus | None
         started_at=started_at,
         progress_pct=progress,
         current_step=current or None,
+        sequence_id=sequence_id,
     )
 
 
@@ -165,6 +169,7 @@ def launch_status(launch_id: str, *, data_dir: Path | None = None) -> RunStatus 
             status="running",
             started_at=min(started) if started else None,
             progress_pct=min(99, progress),
+            sequence_id=runs[0].sequence_id,
         )
     outcome: Outcome | None = None
     site_outcomes = [_recorded_outcome(run.outcome) for run in runs]
@@ -178,6 +183,7 @@ def launch_status(launch_id: str, *, data_dir: Path | None = None) -> RunStatus 
         started_at=min(started) if started else None,
         ended_at=max(r.ended_at for r in ended if r.ended_at),
         progress_pct=100,
+        sequence_id=runs[0].sequence_id,
     )
 
 
@@ -207,5 +213,6 @@ def status_of_run(
                     started_at=logged.started_at,
                     progress_pct=99,
                     current_step=logged.current_step,
+                    sequence_id=logged.sequence_id,
                 )
     return logged if logged is not None else launched

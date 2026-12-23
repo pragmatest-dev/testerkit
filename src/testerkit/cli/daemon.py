@@ -150,7 +150,7 @@ def daemon_stop(targets: tuple[str, ...], all_flag: bool) -> None:
             continue
         try:
             mgr._kill_daemon(pid)  # noqa: SLF001 — operator-side use of internal helper
-            mgr.cleanup_state_files()
+            mgr.cleanup_state_files(pid)
         except Exception as exc:  # noqa: BLE001
             click.echo(f"[{label}] stop failed: {exc}")
             continue

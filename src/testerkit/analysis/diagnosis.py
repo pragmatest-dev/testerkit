@@ -1,13 +1,11 @@
-"""Failure history: why did a reading fail?
+"""Failure history: the evidence for why a reading failed.
 
-For one reading it gathers the earlier and later readings of the same measurement at the same
-conditions, lists every cause still possible with the evidence for and against it, names a likely
-cause only when the data supports one, and says which check to run next. Nothing here calls a
+For one reading it puts every reading of the same measurement at the same conditions side by side
+with what was recorded about each run (unit, lot, station, fixture, instruments, operator, code
+version, observed values), and says which variables go with a different reading, how often chance
+alone would look as strong, which variables the data cannot tell apart, and what was never
+recorded. It names no cause: that is for the reader, and a test confirms it. Nothing here calls a
 model.
-
-"Outside" always means outside the control limits of units measured on benches other than the
-bench the diagnosed reading was taken on. One diagnosis has one such set of limits, and every
-reading in it is judged against that set.
 
 :func:`diagnose_reading` is pure over rows already read; :func:`load_diagnosis` reads them through
 the public query classes.
@@ -15,260 +13,295 @@ the public query classes.
 
 from __future__ import annotations
 
+import csv
+import io
 import math
+import random
 import statistics
 import time
 from collections.abc import Sequence
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
-from typing import Literal
+from typing import Any
 
 from pydantic import BaseModel, TypeAdapter
 
 from testerkit.analysis.measurements_query import MeasurementsQuery
 from testerkit.analysis.runs_query import RunRow, RunsQuery
 from testerkit.api.schemas import load_run_view
+from testerkit.data._sql_helpers import sql_escape
 from testerkit.data.measurement_text import conditions_text, limit_text, number_text
 from testerkit.data.read_models import (
     InputSetValuesRequest,
     MeasurementIdentity,
     MeasurementRow,
 )
-from testerkit.store import scan_stations
-
-Side = Literal["high", "low"]
-CauseName = Literal["unit", "contact", "bench", "batch", "design", "limit_or_test"]
-CauseStatus = Literal["possible", "likely", "less_likely"]
 
 _EVERY_DAY = date(1970, 1, 1)
-# Two-sided tail of the control limits: 99.73%, what 3 sigma covers.
-_COVERAGE = 0.9973
-_CAUSES: tuple[CauseName, ...] = ("unit", "contact", "bench", "batch", "design", "limit_or_test")
+# The table is read by a person or an agent, so it holds the readings nearest in time to the one
+# asked about, not a whole production history. The result says how many were left out.
+_TABLE_READINGS = 150
+# Readings in the overview, for the same reason: 150 runs of 16 checks, or 20 runs of 120.
+_OVERVIEW_READINGS = 2400
+# Shuffles behind ``Pattern.chance``: its smallest value is 1 in 201.
+_SHUFFLES = 200
+
+# What a stored reading says about its run, under the stored names.
+_RECORDED = (
+    "station_definition",
+    "station_hostname",
+    "station_location",
+    "site_index",
+    "fixture_definition",
+    "fixture_serial_number",
+    "fixture_connection",
+    "instrument_channel",
+    "operator_id",
+    "uut_lot_number",
+    "uut_revision",
+    "part_revision",
+    "sequence_id",
+    "profile_id",
+    "step_path",
+    "limit_low",
+    "limit_high",
+    "limit_nominal",
+    "git_commit",
+    "testerkit_version",
+    "python_version",
+    "env_fingerprint",
+    "project_name",
+)
+# The ones a person can fill in, so worth asking about when no run has them.
+_CAN_BE_ASKED = (
+    "uut_lot_number",
+    "uut_revision",
+    "fixture_serial_number",
+    "operator_id",
+    "git_commit",
+)
+
+Recorded = str | int | float | bool
 
 
 class ConditionedReading(BaseModel):
-    """A stored reading with the conditions it was taken at."""
+    """A stored reading with the conditions it was taken at, and what else its run recorded:
+    instruments, configuration and observed values."""
 
     input_set_code: str
     conditions: str
     row: MeasurementRow
-
-
-class DiagnosisReading(BaseModel):
-    """One reading in a history. ``outside`` is the side of the control limits it is on, or
-    ``None`` when it is inside them or there are none."""
-
-    run_id: str
-    uut_serial_number: str | None = None
-    run_started_at: datetime | None = None
-    bench: str | None = None
-    value: float | None = None
-    unit: str | None = None
-    outcome: str | None = None
-    outside: Side | None = None
+    recorded: dict[str, Recorded] = {}
 
 
 class SameRunReading(BaseModel):
     """This measurement at another condition of the same run."""
 
     conditions: str
-    value: float | None = None
-    unit: str | None = None
-    outcome: str | None = None
+    measurement_value: float | None = None
+    measurement_unit: str | None = None
+    measurement_outcome: str | None = None
     limit_low: float | None = None
     limit_high: float | None = None
     limit_nominal: float | None = None
     limit_comparator: str | None = None
 
 
-class BenchHistory(BaseModel):
-    """One bench's readings of other units, oldest first."""
+class Pattern(BaseModel):
+    """How the reading differs with one variable. ``chance`` is how often at least one variable in
+    the table goes with the readings this strongly when they are shuffled: near 0 is unlikely to
+    be chance, near 1 is what chance gives. It does not say the variable is the cause."""
 
-    bench: str
-    readings: list[DiagnosisReading]
-
-
-class Population(BaseModel):
-    """The other units measured at these conditions."""
-
-    units: int
-    failed: int
-
-
-class ControlLimits(BaseModel):
-    """Limits from the first reading of each other unit on the other benches."""
-
-    low: float
-    high: float
-    units: int
-    unit: str | None = None
-
-
-class Cause(BaseModel):
-    cause: CauseName
-    status: CauseStatus
-    evidence_for: list[str]
-    evidence_against: list[str]
-
-
-class NextCheck(BaseModel):
-    check: str
-    why: str
+    variable: str
+    averages: str
+    chance: float
 
 
 class ReadingDiagnosis(BaseModel):
-    """One reading: what happened before and since, what may have caused it, what to check."""
+    """One reading beside every reading like it.
+
+    ``table`` is CSV, oldest first: one line per reading with every variable that changed.
+    ``always_together`` maps a column of the table to the variables that changed exactly when it
+    did, which are left out of the table: the data cannot tell them apart. ``never_changed`` holds
+    the variables with one value in every run, ``never_recorded`` those no run has.
+    """
 
     measurement_name: str
     step_path: str | None = None
     characteristic: str | None = None
     uut_pin: str | None = None
     conditions: str
-    reading: DiagnosisReading
+    measurement_value: float | None = None
+    measurement_unit: str | None = None
+    measurement_outcome: str | None = None
     limit_low: float | None = None
     limit_high: float | None = None
     limit_nominal: float | None = None
     limit_comparator: str | None = None
     summary: str
-    unit_history: list[DiagnosisReading]
-    benches: list[BenchHistory]
-    population: Population
     same_run: list[SameRunReading]
-    control_limits: ControlLimits | None = None
-    causes: list[Cause]
-    next_checks: list[NextCheck]
+    table: str
+    readings_left_out: int = 0
+    patterns: list[Pattern]
+    always_together: dict[str, list[str]]
+    never_changed: dict[str, Recorded]
+    never_recorded: list[str]
 
 
 class Diagnosis(BaseModel):
-    """The failure history of a run's readings. ``message`` says why there are none."""
+    """The evidence for a run's readings. ``message`` says why there is none. ``never_changed``
+    holds what every reading's own ``never_changed`` would repeat.
+
+    ``overview`` is CSV, oldest first: one line per run of the part in this test phase and one
+    column per check this run made, a check being a measurement at one set of conditions. A
+    value that failed ends in ``F``. ``overview_checks_left_out`` counts the checks there was no
+    room for: those where this run is closest to the other units.
+    """
 
     run_id: str
     uut_serial_number: str | None = None
     message: str | None = None
+    never_changed: dict[str, Recorded] = {}
     readings: list[ReadingDiagnosis] = []
+    overview: str = ""
+    overview_checks_left_out: int = 0
     text: str
 
 
 # --------------------------------------------------------------------------- #
-# Control limits                                                              #
+# Variables and patterns                                                      #
 # --------------------------------------------------------------------------- #
 
 
-def _t_coverage(theta: float, df: int) -> float:
-    """P(|T| < sqrt(df) * tan(theta)) for Student's t with a whole number of degrees of
-    freedom, as the finite series (Abramowitz and Stegun 26.7.3 and 26.7.4)."""
-    cos2 = math.cos(theta) ** 2
-    odd = df % 2 == 1
-    term = math.cos(theta) if odd else 1.0
-    total = 0.0
-    for k in range(2 if odd else 1, df, 2):
-        total += term
-        term *= cos2 * k / (k + 1)
-    if odd:
-        return 2 / math.pi * (theta + math.sin(theta) * total)
-    return math.sin(theta) * total
+def _commit(value: str) -> str:
+    """A commit short enough for a table, with its ``-dirty`` mark."""
+    commit, dash, mark = value.partition("-")
+    return commit[:8] + dash + mark
 
 
-def t_two_sided(df: int, coverage: float = _COVERAGE) -> float:
-    """The t that ``coverage`` of Student's t distribution with ``df`` lies within."""
-    low, high = 0.0, math.pi / 2
-    for _ in range(60):
-        middle = (low + high) / 2
-        if _t_coverage(middle, df) < coverage:
-            low = middle
-        else:
-            high = middle
-    return math.sqrt(df) * math.tan((low + high) / 2)
+def _cell(value: Recorded | None) -> str:
+    if value is None:
+        return ""
+    return number_text(value) if type(value) is float else str(value)
 
 
-def _control_limits(rows: Sequence[MeasurementRow]) -> ControlLimits | None:
-    """Mean +/- t * s * sqrt(1 + 1/n) over the first reading of each unit in ``rows`` (oldest
-    first). ``None`` with fewer than two units or no spread."""
-    first: dict[str | None, MeasurementRow] = {}
-    for row in rows:
-        if row.measurement_value is not None:
-            first.setdefault(row.uut_serial_number, row)
-    values = [row.measurement_value for row in first.values() if row.measurement_value is not None]
-    if len(values) < 2:
-        return None
-    spread = statistics.stdev(values)
-    if spread == 0:
-        return None
-    mean = statistics.fmean(values)
-    half = t_two_sided(len(values) - 1) * spread * math.sqrt(1 + 1 / len(values))
-    unit = next(iter(first.values())).measurement_unit
-    return ControlLimits(low=mean - half, high=mean + half, units=len(values), unit=unit)
+def _station_time(started: datetime | None, offset_minutes: int | None) -> datetime | None:
+    if started is None or offset_minutes is None:
+        return started
+    return started.astimezone(UTC) + timedelta(minutes=offset_minutes)
 
 
-def _side(row: MeasurementRow, limits: ControlLimits | None) -> Side | None:
-    value = row.measurement_value
-    if limits is None or value is None:
-        return None
-    if value > limits.high:
-        return "high"
-    return "low" if value < limits.low else None
+def _variables(readings: Sequence[ConditionedReading]) -> dict[str, list[Recorded | None]]:
+    """Every variable, with its value in each reading (``None`` where it was not recorded)."""
+    variables: dict[str, list[Recorded | None]] = {
+        name: [getattr(r.row, name) for r in readings] for name in _RECORDED
+    }
+    variables["git_commit"] = [r.row.git_commit and _commit(r.row.git_commit) for r in readings]
+    for name in dict.fromkeys(name for r in readings for name in r.recorded):
+        # A value the run recorded under a stored field's name stands beside the field.
+        shown = f"{name} (recorded)" if name in variables else name
+        variables[shown] = [r.recorded.get(name) for r in readings]
+    return {
+        name: [None if value == "" else value for value in values]
+        for name, values in variables.items()
+    }
 
 
-def _inside(row: MeasurementRow, limits: ControlLimits | None) -> bool:
-    return limits is not None and row.measurement_value is not None and _side(row, limits) is None
+def _groups(values: Sequence[Recorded | None]) -> list[Recorded | None]:
+    """The values as groups to compare: numbers with more than three values as thirds, low to
+    high; anything else as it is."""
+    values = [None if type(v) is float and not math.isfinite(v) else v for v in values]
+    known = [v for v in values if v is not None]
+    if len(set(known)) <= 3 or any(isinstance(v, str | bool) for v in known):
+        return values
+    low, high = statistics.quantiles([float(v) for v in known], n=3)
+    return [
+        None if v is None else "low" if float(v) <= low else "high" if float(v) > high else "middle"
+        for v in values
+    ]
 
 
-def _failed_side(row: MeasurementRow) -> Side | None:
-    """The side of its own limit a failed reading is on."""
-    value = row.measurement_value
-    if row.measurement_outcome != "failed" or value is None:
-        return None
-    if row.limit_high is not None and value >= row.limit_high:
-        return "high"
-    if row.limit_low is not None and value <= row.limit_low:
-        return "low"
-    if row.limit_nominal is not None:
-        return "high" if value > row.limit_nominal else "low"
-    return None
+def _members(groups: Sequence[Recorded | None]) -> list[list[int]]:
+    members: dict[Recorded, list[int]] = {}
+    for index, group in enumerate(groups):
+        if group is not None:
+            members.setdefault(group, []).append(index)
+    return list(members.values())
 
 
-# --------------------------------------------------------------------------- #
-# Wording                                                                     #
-# --------------------------------------------------------------------------- #
+def _strength(members: Sequence[Sequence[int]], values: Sequence[float]) -> float:
+    """How far the groups' averages are apart against the scatter inside them: the F ratio, on
+    the Wilson-Hilferty scale so that two groups of six and ten groups of one or two compare
+    fairly. The bare ratio puts the unit first whenever a unit has been measured twice."""
+    count = sum(len(group) for group in members)
+    total = squares = between = 0.0
+    for group in members:
+        part = 0.0
+        for index in group:
+            part += values[index]
+            squares += values[index] ** 2
+        total += part
+        between += part * part / len(group)
+    between -= total * total / count
+    within = squares - total * total / count - between
+    few, many = len(members) - 1, count - len(members)
+    a, b = 2 / (9 * few), 2 / (9 * many)
+    if within <= 1e-12 * max(squares, 1e-300):
+        # No scatter inside the groups: the limit of the expression below.
+        return (1 - b) / math.sqrt(b) if between > 0 else -math.inf
+    root = max((between / few) / (within / many), 0.0) ** (1 / 3)
+    return ((1 - b) * root - (1 - a)) / math.sqrt(b * root * root + a)
 
 
-def _quantity(value: float | None, unit: str | None) -> str:
-    text = number_text(value)
-    return f"{text} {unit}" if unit and value is not None else text
-
-
-def _value(row: MeasurementRow) -> str:
-    return _quantity(row.measurement_value, row.measurement_unit)
-
-
-def _other_benches(limits: ControlLimits) -> str:
-    unit = f" {limits.unit}" if limits.unit else ""
-    return f"the other benches' range of {limits.low:.4g} to {limits.high:.4g}{unit}"
-
-
-def _spec_limit(row: MeasurementRow) -> str:
-    text = limit_text(row.limit_low, row.limit_high, row.limit_nominal, row.limit_comparator)
-    if text and row.measurement_unit:
-        text += f" {row.measurement_unit}"
-    return text
-
-
-def _serial(row: MeasurementRow) -> str:
-    return row.uut_serial_number or "the unit"
-
-
-def _bench(row: MeasurementRow) -> str:
-    return row.station_definition or "a bench with no station name"
-
-
-def _listed(items: Sequence[str]) -> str:
-    if len(items) < 2:
-        return "".join(items)
-    return f"{', '.join(items[:-1])} and {items[-1]}"
-
-
-def _count(number: int, noun: str) -> str:
-    return f"{number} {noun}{'' if number == 1 else 's'}"
+def _patterns(
+    variables: dict[str, list[Recorded | None]], values: Sequence[float], unit: str | None
+) -> list[Pattern]:
+    """Every variable, the strongest first. A reading that is not a number (NaN, infinite) has
+    no average and compares with nothing, so it is left out."""
+    kept = [i for i, value in enumerate(values) if math.isfinite(value)]
+    values = [values[i] for i in kept]
+    variables = {name: [column[i] for i in kept] for name, column in variables.items()}
+    middle = statistics.fmean(values) if values else 0.0
+    centred = [value - middle for value in values]
+    groups = {name: _groups(column) for name, column in variables.items()}
+    # Something to compare: two groups or more, and one of them with more than one reading.
+    members = {
+        name: found
+        for name, column in groups.items()
+        if 1 < len(found := _members(column)) < sum(len(group) for group in found)
+    }
+    strengths = {name: _strength(member, centred) for name, member in members.items()}
+    if not strengths:
+        return []
+    shuffled, rng = list(centred), random.Random(0)
+    best: list[float] = []
+    for _ in range(_SHUFFLES):
+        rng.shuffle(shuffled)
+        best.append(max(_strength(members[name], shuffled) for name in strengths))
+    patterns = []
+    for name in sorted(strengths, key=lambda n: -strengths[n]):
+        by_group = sorted(
+            (
+                (statistics.fmean(values[i] for i in group), len(group), groups[name][group[0]])
+                for group in members[name]
+            ),
+            key=lambda g: -g[0],
+        )
+        said = [
+            f"{group} {_quantity(float(f'{mean:.5g}'), unit)} ({count})"
+            for mean, count, group in by_group
+        ]
+        if len(said) > 6:
+            said = [*said[:3], "...", *said[-3:]]
+        reached = sum(b >= strengths[name] for b in best)
+        patterns.append(
+            Pattern(
+                variable=name,
+                averages=", ".join(said),
+                chance=round((reached + 1) / (_SHUFFLES + 1), 3),
+            )
+        )
+    return patterns
 
 
 # --------------------------------------------------------------------------- #
@@ -288,381 +321,153 @@ def _order(row: MeasurementRow) -> tuple[datetime, datetime, str, int, int, int]
     )
 
 
-def _beside(rows: Sequence[MeasurementRow], row: MeasurementRow) -> list[MeasurementRow]:
-    """The readings of ``rows`` (oldest first) just before and just after ``row``: what the bench
-    read around that time, so a later repair does not change what an old failure shows."""
-    before = [r for r in rows if _order(r) <= _order(row)][-1:]
-    after = [r for r in rows if _order(r) > _order(row)][:1]
-    return before + after
-
-
-def _key(row: MeasurementRow) -> tuple[object, ...]:
-    return (
-        row.run_id,
-        row.step_path,
-        row.step_retry,
-        row.vector_outer_index,
-        row.vector_index,
-        row.vector_retry,
-        row.ordinal,
-    )
+def _summary(row: MeasurementRow, others: Sequence[MeasurementRow], repeats: int) -> str:
+    units = {r.uut_serial_number for r in others}
+    if not units:
+        said = "No other unit has been measured at these conditions."
+    else:
+        failed = {r.uut_serial_number for r in others if r.measurement_outcome == "failed"}
+        values = [
+            r.measurement_value
+            for r in others
+            if r.measurement_value is not None and math.isfinite(r.measurement_value)
+        ]
+        span = (
+            f" and read {_quantity(min(values), None)} to "
+            f"{_quantity(max(values), row.measurement_unit)}"
+            if values
+            else ""
+        )
+        said = (
+            f"{len(units)} other unit{'' if len(units) == 1 else 's'} measured at these "
+            f"conditions{span}; {len(failed)} failed."
+        )
+    if repeats:
+        said += f" This unit has {repeats} other reading{'' if repeats == 1 else 's'} here."
+    return said
 
 
 def diagnose_reading(
-    reading: ConditionedReading,
-    readings: Sequence[ConditionedReading],
-    *,
-    stations: Sequence[str] = (),
+    target: ConditionedReading, readings: Sequence[ConditionedReading]
 ) -> ReadingDiagnosis:
-    """Diagnose ``reading`` from ``readings``: every reading of the same measurement, part and
-    test phase, at any condition (``reading`` itself may be among them). ``stations`` are the
-    bench names the project has, used to name a bench to retest on."""
-    row = reading.row
-    name = row.measurement_name or ""
-    bench = row.station_definition
-    serial = row.uut_serial_number
-    this = _key(row)
-
-    same = sorted(
-        (
-            r.row
-            for r in readings
-            if r.input_set_code == reading.input_set_code and _key(r.row) != this
-        ),
-        key=_order,
-    )
-    history = [r for r in same if serial is not None and r.uut_serial_number == serial]
-    others = [r for r in same if r.uut_serial_number not in (None, serial)]
-    unit_all = sorted([*history, row], key=_order)
-
-    reference = [r for r in others if bench and r.station_definition not in (None, bench)]
-    limits = _control_limits(reference)
-    side = _side(row, limits)
-
-    benches: dict[str, list[MeasurementRow]] = {}
-    for other in others:
-        if other.station_definition:
-            benches.setdefault(other.station_definition, []).append(other)
-    here = benches.get(bench or "", [])
-    beside_here = _beside(here, row)
-    unit_here = [r for r in unit_all if bench and r.station_definition == bench]
-    unit_elsewhere = [r for r in unit_all if bench and r.station_definition not in (None, bench)]
-
-    other_units = {r.uut_serial_number for r in others}
-    failed_units = {r.uut_serial_number for r in others if r.measurement_outcome == "failed"}
-    passed = [r for r in others if r.measurement_outcome == "passed"]
-
-    # ---- which rows of the table hold ------------------------------------ #
-    bench_holds = bool(
-        side
-        and any(_side(r, limits) == side for r in beside_here)
-        and all(_side(r, limits) is None for r in unit_elsewhere)
-    )
-    unit_inside_here = [r for r in unit_here if _key(r) != this and _inside(r, limits)]
-    contact_holds = bool(side and unit_inside_here and not any(_side(r, limits) for r in here))
-
-    benches_out = {r.station_definition for r in unit_elsewhere if _side(r, limits)}
-    unit_out = [r for r in unit_all if r.station_definition and _side(r, limits)]
-    units_beside = [_beside(benches.get(r.station_definition or "", []), r) for r in unit_out]
-    unit_holds = bool(
-        sum(1 for r in unit_here if _side(r, limits)) >= 2
-        and benches_out
-        and all(rows and all(_inside(r, limits) for r in rows) for rows in units_beside)
-    )
-
-    lot = row.uut_lot_number
-    lot_limits = _control_limits([r for r in reference if r.uut_lot_number != lot]) if lot else None
-    lot_side = _side(row, lot_limits)
-    lot_latest = {
-        b: mates[-1]
-        for b, rows in benches.items()
-        if lot and (mates := [r for r in rows if r.uut_lot_number == lot])
-    }
-    lot_out = {b: r for b, r in lot_latest.items() if lot_side and _side(r, lot_limits) == lot_side}
-    batch_holds = len(lot_out) >= 2
-
-    failed_side = _failed_side(row)
-    same_way = [r for r in others if failed_side and _failed_side(r) == failed_side]
-    same_way_benches = sorted({r.station_definition for r in same_way if r.station_definition})
-    design_holds = bool(len(same_way_benches) >= 2 and _inside(row, limits))
-
-    rows_of_the_table: tuple[tuple[str, bool, tuple[CauseName, ...]], ...] = (
-        ("bench", bench_holds, ("bench",)),
-        ("contact", contact_holds, ("contact",)),
-        ("unit", unit_holds, ("unit",)),
-        ("batch", batch_holds, ("batch",)),
-        ("design or limit/test", design_holds, ("design", "limit_or_test")),
-    )
-    holding = [(label, causes) for label, holds, causes in rows_of_the_table if holds]
-    likely = set(holding[0][1]) if len(holding) == 1 else set()
-
-    # ---- evidence -------------------------------------------------------- #
-    pro: dict[CauseName, list[str]] = {c: [] for c in _CAUSES}
-    con: dict[CauseName, list[str]] = {c: [] for c in _CAUSES}
-
-    def stands(r: MeasurementRow) -> str:
-        """A reading against the control limits, or nothing when there are none."""
-        if limits is None or r.measurement_value is None:
-            return ""
-        out = _side(r, limits)
-        where = "above" if out == "high" else "below" if out == "low" else "inside"
-        return f"{where} {_other_benches(limits)}"
-
-    def read(r: MeasurementRow) -> str:
-        where = stands(r)
-        return f"{_value(r)} on {_bench(r)}" + (f", {where}" if where else "")
-
-    def unit_read(r: MeasurementRow) -> str:
-        judged = f" and {r.measurement_outcome}" if r.measurement_outcome else ""
-        return f"This unit read {read(r)}{',' if stands(r) else ''}{judged}."
-
-    here_out = [r for r in here if side and _side(r, limits) == side]
-    if here_out and limits:
-        listed = _listed([f"{_serial(r)} read {_value(r)}" for r in here_out])
-        pro["bench"].append(
-            f"Other units on {bench} are also {'above' if side == 'high' else 'below'} "
-            f"{_other_benches(limits)}: {listed}."
-        )
-    for r in beside_here:
-        if side and _inside(r, limits):
-            when = "before" if _order(r) <= _order(row) else "after"
-            con["bench"].append(f"The unit measured just {when}, {_serial(r)}, read {read(r)}.")
-
-    failed_here = sum(1 for r in unit_here if r.measurement_outcome == "failed")
-    if failed_here >= 2:
-        pro["unit"].append(f"This unit failed {failed_here} times on {bench}.")
-    # A reading with nothing wrong has no evidence to weigh from another good one.
-    problem = side is not None or row.measurement_outcome == "failed"
-
-    def bad(r: MeasurementRow) -> bool:
-        return r.measurement_outcome == "failed" or _side(r, limits) is not None
-
-    for other in unit_elsewhere:
-        if bad(other):
-            pro["unit"].append(unit_read(other))
-            con["bench"].append(f"{unit_read(other)} The problem followed the unit.")
-            con["contact"].append(f"{unit_read(other)} That is another set of contacts.")
-        elif problem:
-            con["unit"].append(unit_read(other))
-            pro["bench"].append(unit_read(other))
-
-    for other in (r for r in unit_here if _key(r) != this):
-        if problem and bad(other):
-            con["contact"].append(f"{unit_read(other)} It happened more than once on this bench.")
-        elif bad(other):
-            pro["unit"].append(unit_read(other))
-        elif problem:
-            con["unit"].append(unit_read(other))
-            repair = " A repair in between would look the same." if side else ""
-            pro["contact"].append(f"{unit_read(other)}{repair}")
-    if here_out:
-        con["contact"].append(
-            f"{_listed([_serial(r) for r in here_out])} also read outside on {bench}."
-        )
-
-    if lot and lot_limits:
-        for b, mate in sorted(lot_latest.items()):
-            said = f"{_serial(mate)} of lot {lot} read {_value(mate)} on {b}"
-            if _side(mate, lot_limits):
-                pro["batch"].append(
-                    f"{said}, outside what other lots read: {_other_benches(lot_limits)}."
-                )
-            else:
-                con["batch"].append(
-                    f"{said}, inside what other lots read: {_other_benches(lot_limits)}."
-                )
-
-    design_causes: tuple[CauseName, ...] = ("design", "limit_or_test")
-    for cause in design_causes:
-        if len(same_way_benches) >= 2:
-            units = sorted({_serial(r) for r in same_way})
-            pro[cause].append(
-                f"{_listed(units)} failed the same way, on {_listed(same_way_benches)}."
-            )
-        if design_holds and limits:
-            pro[cause].append(f"{_value(row)} is inside {_other_benches(limits)}.")
-        passed_here = {r.uut_serial_number for r in passed if r.station_definition == bench}
-        if bench and passed_here:
-            con[cause].append(f"{_count(len(passed_here), 'other unit')} passed on {bench}.")
-
-    causes = [
-        Cause(
-            cause=cause,
-            status="likely" if cause in likely else "less_likely" if con[cause] else "possible",
-            evidence_for=pro[cause],
-            evidence_against=con[cause],
-        )
-        for cause in _CAUSES
-    ]
-
-    # ---- summary --------------------------------------------------------- #
-    if row.measurement_outcome == "passed" and side is None:
-        # Passed and nothing unusual about it: no cause to look for.
-        causes = []
-        summary = "This reading passed" + (
-            f" and is inside {_other_benches(limits)}."
-            if limits
-            else ". There is no range from other benches to compare it with yet."
-        )
-    elif likely:
-        if bench_holds and limits:
-            summary = " ".join([f"Likely cause: bench {bench}.", *pro["bench"]])
-        elif contact_holds and limits:
-            summary = (
-                "Likely cause: contact or leads at this one reading. "
-                f"{_serial(row)} also read {_value(unit_inside_here[-1])} on {bench}, inside "
-                f"{_other_benches(limits)}, and no other unit on this bench is outside it. A "
-                "repair in between would look the same."
-            )
-        elif unit_holds and limits:
-            summary = (
-                f"Likely cause: unit {_serial(row)}. It was outside {_other_benches(limits)} "
-                f"at least twice on {bench} and also on "
-                f"{_listed(sorted(b for b in benches_out if b))}, and the units measured just "
-                "before and after it there were inside."
-            )
-        elif batch_holds:
-            summary = " ".join([f"Likely cause: lot {lot}.", *pro["batch"]])
-        else:
-            summary = " ".join(
-                [
-                    "Likely cause: the design, or the limit or test; these readings cannot "
-                    "tell the two apart.",
-                    *pro["design"],
-                ]
-            )
-    else:
-        parts = ["Not enough data to know the cause yet."]
-        if not any(r.row.run_id != row.run_id for r in readings):
-            parts.append("This is the first unit, so there is nothing to compare it with.")
-        elif not other_units:
-            parts.append("No other unit was measured at these conditions.")
-        elif len(holding) > 1:
-            named = _listed([label for label, _ in holding])
-            parts.append(f"The evidence points to more than one cause: {named}.")
-        elif other_units and limits is None:
-            if reference:
-                parts.append("The units on other benches are too few or too alike to set limits.")
-            else:
-                parts.append("No other unit was measured on another bench to compare with.")
-        if row.measurement_outcome == "passed":
-            parts.append("This reading passed, but it is unusual.")
-        summary = " ".join(parts)
-
-    # ---- next checks ----------------------------------------------------- #
-    unit_name = _serial(row)
-    bench_name = bench or "this bench"
-    checks: list[NextCheck] = []
-    if not passed:
-        limit = _spec_limit(row)
-        source = f" ({row.spec_ref})" if row.spec_ref else ""
-        compare = f"compare the limit {limit}{source} with the datasheet and " if limit else ""
-        checks.append(
-            NextCheck(
-                check=f"Confirm the limit and the test for {name}: {compare}check where the "
-                "input is measured.",
-                why="No other unit has passed at these conditions, so the limit or the test may be "
-                "wrong.",
-            )
-        )
-    if not any(_order(r) > _order(row) for r in unit_here if _key(r) != this):
-        checks.append(
-            NextCheck(
-                check=f"Reseat {unit_name} and retest it on {bench_name}.",
-                why="Tells a contact problem at this one reading from a failure that repeats.",
-            )
-        )
-    if not unit_elsewhere:
-        known = sorted(
-            (b for b in benches if b != bench), key=lambda b: (-len(benches[b]), b)
-        ) or sorted(b for b in stations if b != bench)
-        target = known[0] if known else "another bench"
-        checks.append(
-            NextCheck(
-                check=f"Retest {unit_name} on {target}.",
-                why="Tells the bench from the unit: a failure that moves with the unit is not "
-                "the bench.",
-            )
-        )
-    if not other_units:
-        checks.append(
-            NextCheck(
-                check=f"Test a second unit for {name} on {bench_name}.",
-                why="Tells this unit from the design, the limit and the test.",
-            )
-        )
-    if "bench" in likely:
-        good = [r for r in others if r.station_definition != bench and _inside(r, limits)]
-        named = _serial(good[-1]) if good else "a known-good unit"
-        checks.insert(
-            0,
-            NextCheck(
-                check=f"Take {bench_name} out of use, check its leads and contacts, then retest "
-                f"{named} on it.",
-                why=f"{named} read inside on another bench, so it shows whether {bench_name} "
-                "still reads differently."
-                if good
-                else f"Shows whether {bench_name} still reads differently.",
-            ),
-        )
-    if not causes:
-        checks = []
-
-    def history_reading(r: MeasurementRow) -> DiagnosisReading:
-        return DiagnosisReading(
-            run_id=r.run_id,
-            uut_serial_number=r.uut_serial_number,
-            run_started_at=r.run_started_at,
-            bench=r.station_definition,
-            value=r.measurement_value,
-            unit=r.measurement_unit,
-            outcome=r.measurement_outcome,
-            outside=_side(r, limits),
-        )
-
-    other_conditions = sorted(
-        (
-            r
-            for r in readings
-            if r.row.run_id == row.run_id and r.input_set_code != reading.input_set_code
-        ),
+    """The evidence around ``target`` in ``readings``: the same measurement's readings, at every
+    condition, this one included."""
+    row = target.row
+    alike = sorted(
+        (r for r in readings if r.input_set_code == target.input_set_code),
         key=lambda r: _order(r.row),
     )
+    here = next(i for i, r in enumerate(alike) if r is target or r.row == row)
+    start = max(0, min(here - _TABLE_READINGS // 2, len(alike) - _TABLE_READINGS))
+    shown = alike[start : start + _TABLE_READINGS]
+    others = [r.row for r in alike if r.row.uut_serial_number not in (None, row.uut_serial_number)]
+    repeats = sum(
+        1
+        for r in alike
+        if row.uut_serial_number is not None and r.row.uut_serial_number == row.uut_serial_number
+    )
+
+    recorded = _variables(shown)
+    never_changed: dict[str, Recorded] = {}
+    always_together: dict[str, list[str]] = {}
+    changed: dict[str, list[Recorded | None]] = {}
+    split_as: dict[tuple[int, ...], str] = {}
+    for name, column in recorded.items():
+        known = {v for v in column if v is not None}
+        if not known:
+            continue
+        if len(known) == 1 and None not in column:
+            (never_changed[name],) = known
+            continue
+        numbers: dict[Recorded | None, int] = {}
+        split = tuple(numbers.setdefault(v, len(numbers)) for v in column)
+        # Not when a value is blank (the ones there are may say more) or every reading has its own.
+        comparable = None not in column and len(numbers) < len(column)
+        first = split_as.setdefault(split, name) if comparable else name
+        if first == name:
+            changed[name] = column
+        else:
+            always_together.setdefault(first, []).append(name)
+
+    started = [_station_time(r.row.run_started_at, r.row.station_utc_offset_minutes) for r in shown]
+    table = io.StringIO()
+    writer = csv.writer(table, lineterminator="\n")
+    unit = row.measurement_unit
+    writer.writerow(
+        ["run", "started", "uut_serial_number", *changed, f"value ({unit})" if unit else "value"]
+        + ["outcome"]
+    )
+    for index, reading in enumerate(shown):
+        when = started[index]
+        writer.writerow(
+            [
+                reading.row.run_id[:8],
+                when.strftime("%Y-%m-%d %H:%M") if when else "",
+                reading.row.uut_serial_number or "",
+                *(_cell(column[index]) for column in changed.values()),
+                number_text(reading.row.measurement_value),
+                reading.row.measurement_outcome or "",
+            ]
+        )
+
+    numeric = [i for i, r in enumerate(shown) if r.row.measurement_value is not None]
+    compared: dict[str, list[Recorded | None]] = {
+        "uut_serial_number": [r.row.uut_serial_number for r in shown],
+        "run order": list(range(len(shown))),
+        "time of day": [t.hour + t.minute / 60 if t else None for t in started],
+        **changed,
+    }
+    patterns = _patterns(
+        {name: [column[i] for i in numeric] for name, column in compared.items()},
+        [v for r in shown if (v := r.row.measurement_value) is not None],
+        unit,
+    )
+
     return ReadingDiagnosis(
-        measurement_name=name,
+        measurement_name=row.measurement_name or "",
         step_path=row.step_path,
         characteristic=row.characteristic,
         uut_pin=row.uut_pin,
-        conditions=reading.conditions,
-        reading=history_reading(row),
+        conditions=target.conditions,
+        measurement_value=row.measurement_value,
+        measurement_unit=unit,
+        measurement_outcome=row.measurement_outcome,
         limit_low=row.limit_low,
         limit_high=row.limit_high,
         limit_nominal=row.limit_nominal,
         limit_comparator=row.limit_comparator,
-        summary=summary,
-        unit_history=[history_reading(r) for r in history],
-        benches=[
-            BenchHistory(bench=b, readings=[history_reading(r) for r in rows])
-            for b, rows in sorted(benches.items())
-        ],
-        population=Population(units=len(other_units), failed=len(failed_units)),
+        summary=_summary(row, others, repeats - 1 if repeats else 0),
         same_run=[
             SameRunReading(
                 conditions=r.conditions,
-                value=r.row.measurement_value,
-                unit=r.row.measurement_unit,
-                outcome=r.row.measurement_outcome,
+                measurement_value=r.row.measurement_value,
+                measurement_unit=r.row.measurement_unit,
+                measurement_outcome=r.row.measurement_outcome,
                 limit_low=r.row.limit_low,
                 limit_high=r.row.limit_high,
                 limit_nominal=r.row.limit_nominal,
                 limit_comparator=r.row.limit_comparator,
             )
-            for r in other_conditions
+            for r in sorted(readings, key=lambda r: _order(r.row))
+            if r.row.run_id == row.run_id and r.input_set_code != target.input_set_code
         ],
-        control_limits=limits,
-        causes=causes,
-        next_checks=checks,
+        table=table.getvalue(),
+        readings_left_out=len(alike) - len(shown),
+        patterns=patterns,
+        always_together=always_together,
+        never_changed=never_changed,
+        never_recorded=[n for n in _CAN_BE_ASKED if all(v is None for v in recorded[n])],
     )
+
+
+# --------------------------------------------------------------------------- #
+# Text                                                                        #
+# --------------------------------------------------------------------------- #
+
+
+def _quantity(value: float | None, unit: str | None) -> str:
+    text = number_text(value)
+    return f"{text} {unit}" if unit and value is not None else text
 
 
 def _against_nominal(
@@ -681,51 +486,42 @@ def _against_nominal(
     return f"{conditions or 'no conditions'}: {text}"
 
 
-def diagnosis_text(diagnosis: ReadingDiagnosis) -> str:
-    """One reading's diagnosis as short lines: summary, this run at its other conditions,
-    causes, next checks."""
-    reading = diagnosis.reading
-    title = diagnosis.measurement_name
-    if diagnosis.conditions:
-        title += f" at {diagnosis.conditions}"
+def diagnosis_text(diagnosis: ReadingDiagnosis, unit_name: str | None = None) -> str:
+    """One reading's evidence as short lines, without the table."""
+    d = diagnosis
+    title = d.measurement_name + (f" at {d.conditions}" if d.conditions else "")
     title += (
-        f": {reading.uut_serial_number or 'the unit'} read "
-        f"{_quantity(reading.value, reading.unit)} on "
-        f"{reading.bench or 'a bench with no station name'} [{reading.outcome or 'not judged'}]"
+        f": {unit_name or 'the unit'} read {_quantity(d.measurement_value, d.measurement_unit)}"
     )
-    limit = limit_text(
-        diagnosis.limit_low,
-        diagnosis.limit_high,
-        diagnosis.limit_nominal,
-        diagnosis.limit_comparator,
-    )
+    title += f" [{d.measurement_outcome or 'not judged'}]"
+    limit = limit_text(d.limit_low, d.limit_high, d.limit_nominal, d.limit_comparator)
     if limit:
-        title += f", limit {limit}" + (f" {reading.unit}" if reading.unit else "")
-    lines = [title, diagnosis.summary]
-    if not diagnosis.causes:
-        return "\n".join(lines)
-    this = _against_nominal(
-        diagnosis.conditions, reading.value, diagnosis.limit_nominal, reading.unit
-    )
-    if diagnosis.same_run or diagnosis.limit_nominal is not None:
+        title += f", limit {limit}" + (f" {d.measurement_unit}" if d.measurement_unit else "")
+    lines = [title, d.summary]
+    if d.same_run or d.limit_nominal is not None:
         lines.append("In this run:")
         lines.extend(
-            f"- {_against_nominal(r.conditions, r.value, r.limit_nominal, r.unit)}"
-            f" [{r.outcome or 'not judged'}]"
-            for r in diagnosis.same_run
+            "- "
+            + _against_nominal(
+                r.conditions, r.measurement_value, r.limit_nominal, r.measurement_unit
+            )
+            + f" [{r.measurement_outcome or 'not judged'}]"
+            for r in d.same_run
         )
-        lines.append(f"- {this} [{reading.outcome or 'not judged'}]")
-    lines.append("Causes:")
-    for cause in diagnosis.causes:
-        lines.append(f"- {cause.cause}: {cause.status.replace('_', ' ')}")
-        lines.extend(f"    for: {evidence}" for evidence in cause.evidence_for)
-        lines.extend(f"    against: {evidence}" for evidence in cause.evidence_against)
-    if diagnosis.next_checks:
-        lines.append("Next checks:")
-        lines.extend(
-            f"{number}. {check.check} {check.why}"
-            for number, check in enumerate(diagnosis.next_checks, start=1)
+        this = _against_nominal(
+            d.conditions, d.measurement_value, d.limit_nominal, d.measurement_unit
         )
+        lines.append(f"- {this} [{d.measurement_outcome or 'not judged'}]")
+    if d.patterns:
+        lines.append("Strongest patterns, with how often chance looks as strong:")
+        lines.extend(f"- {p.variable}: {p.averages}. Chance {p.chance:.1%}" for p in d.patterns[:3])
+    if d.always_together:
+        lines.append("Changed together, so the data cannot tell them apart:")
+        lines.extend(f"- {n}: {', '.join(others)}" for n, others in d.always_together.items())
+    if d.never_recorded:
+        lines.append(f"Never recorded: {', '.join(d.never_recorded)}.")
+    if d.readings_left_out:
+        lines.append(f"{d.readings_left_out} readings further away in time are left out.")
     return "\n".join(lines)
 
 
@@ -750,7 +546,7 @@ class _InputEntry(BaseModel):
 _INPUT_SET = TypeAdapter(list[_InputEntry])
 
 
-def _input_set_conditions(input_set: str) -> str:
+def _input_set_values(input_set: str) -> dict[str, object]:
     values: dict[str, object] = {}
     for entry in _INPUT_SET.validate_json(input_set):
         value = next(
@@ -772,7 +568,7 @@ def _input_set_conditions(input_set: str) -> str:
         if entry.unit and not stored_file:
             value = f"{number_text(value)} {entry.unit}"
         values[entry.name] = value
-    return conditions_text(values)
+    return values
 
 
 class _Measurement(BaseModel, frozen=True):
@@ -828,7 +624,7 @@ def _readings_of(
                     test_phase=[run.test_phase] if run.test_phase else None,
                 )
             )
-            conditions = _input_set_conditions(input_set.input_set)
+            conditions = conditions_text(_input_set_values(input_set.input_set))
             readings.extend(
                 ConditionedReading(
                     input_set_code=input_set.input_set_code, conditions=conditions, row=row
@@ -839,14 +635,241 @@ def _readings_of(
     return readings
 
 
+class _Check(BaseModel, frozen=True):
+    """One column of the overview: a measurement at one set of conditions."""
+
+    measurement: _Measurement
+    input_set_code: str | None
+
+
+def _differs(value: float, others: Sequence[float]) -> float:
+    """How far ``value`` is from ``others``, in their own scatter."""
+    if len(others) < 2:
+        return 0.0
+    distance, scatter = abs(value - statistics.fmean(others)), statistics.stdev(others)
+    return distance / scatter if scatter else math.inf if distance else 0.0
+
+
+def _check_names(checks: dict[_Check, dict[str, Any]]) -> dict[_Check, str]:
+    """A short name for each check: its measurement and the conditions that tell it apart from
+    the measurement's other checks, then its pin and step if two would still read the same."""
+    alike: dict[_Measurement, list[dict[str, object]]] = {}
+    for check, row in checks.items():
+        alike.setdefault(check.measurement, []).append(_input_set_values(row["input_set"] or "[]"))
+    names: dict[_Check, str] = {}
+    for check, row in checks.items():
+        conditions = conditions_text(
+            {
+                name: value
+                for name, value in _input_set_values(row["input_set"] or "[]").items()
+                if any(other.get(name) != value for other in alike[check.measurement])
+            }
+        )
+        names[check] = " ".join(filter(None, (check.measurement.name, conditions)))
+    for part in ("uut_pin", "step_path"):
+        taken = list(names.values())
+        names = {
+            check: f"{name} [{checks[check][part]}]"
+            if taken.count(name) > 1 and checks[check][part]
+            else name
+            for check, name in names.items()
+        }
+    return {
+        check: f"{name} ({checks[check]['measurement_unit']})"
+        if checks[check]["measurement_unit"]
+        else name
+        for check, name in names.items()
+    }
+
+
+def _overview(query: RunsQuery, run: RunRow) -> tuple[str, int]:
+    """The run's checks beside the same checks of the part's other runs, and how many checks
+    there was no room for. Empty when the run made only one."""
+    same = [f"uut_part_number = '{sql_escape(run.uut_part_number or '')}'"]
+    same.append(f"test_phase = '{sql_escape(run.test_phase)}'" if run.test_phase else "true")
+    history = query._query_dicts(
+        "SELECT run_id, started_at, station_utc_offset_minutes, uut_serial_number, "
+        "uut_lot_number, station_definition, fixture_serial_number FROM runs "
+        f"WHERE {' AND '.join(same)} AND outcome IS NOT NULL ORDER BY started_at, run_id"
+    )
+    here = next((i for i, r in enumerate(history) if r["run_id"] == run.run_id), None)
+    if here is None:
+        return "", 0
+    start = max(0, min(here - _TABLE_READINGS // 2, len(history) - _TABLE_READINGS))
+    history = history[start : start + _TABLE_READINGS]
+
+    ids = ", ".join(f"'{sql_escape(r['run_id'])}'" for r in history)
+    checks: dict[_Check, dict[str, Any]] = {}
+    read: dict[tuple[str, _Check], dict[str, Any]] = {}
+    # In the order they were taken, so a retry replaces the attempt before it.
+    for row in query._query_dicts(
+        "SELECT run_id, step_path, measurement_name, characteristic, uut_pin, input_set, "
+        "input_set_code, measurement_value, measurement_unit, measurement_outcome "
+        # The table under the ``measurements`` view, which leaves the conditions out.
+        f"FROM measurements_materialized WHERE run_id IN ({ids}) AND measurement_value IS NOT NULL "
+        "ORDER BY measurement_timestamp, step_retry, vector_retry, ordinal"
+    ):
+        check = _Check(
+            measurement=_Measurement.of(
+                row["measurement_name"], row["characteristic"], row["uut_pin"], row["step_path"]
+            ),
+            input_set_code=row["input_set_code"],
+        )
+        read[row["run_id"], check] = row
+        if row["run_id"] == run.run_id:
+            checks[check] = row
+    if len(checks) < 2:
+        return "", 0
+
+    def stands_out(check: _Check) -> tuple[bool, float]:
+        others = [
+            read[r["run_id"], check]["measurement_value"]
+            for r in history
+            if (r["run_id"], check) in read
+            and r["uut_serial_number"] != run.uut_serial_number
+            and math.isfinite(read[r["run_id"], check]["measurement_value"])
+        ]
+        row = checks[check]
+        return row["measurement_outcome"] == "failed", _differs(row["measurement_value"], others)
+
+    room = max(1, _OVERVIEW_READINGS // len(history))
+    kept = set(sorted(checks, key=stands_out, reverse=True)[:room])
+    names = {check: name for check, name in _check_names(checks).items() if check in kept}
+    about = [
+        name
+        for name in (
+            "uut_serial_number",
+            "uut_lot_number",
+            "station_definition",
+            "fixture_serial_number",
+        )
+        if any(r[name] for r in history)
+    ]
+    table = io.StringIO()
+    writer = csv.writer(table, lineterminator="\n")
+    writer.writerow(["run", "started", *about, *names.values()])
+    for r in history:
+        cells = []
+        for check in names:
+            row = read.get((r["run_id"], check))
+            failed = " F" if row and row["measurement_outcome"] == "failed" else ""
+            cells.append(f"{row['measurement_value']:.5g}{failed}" if row else "")
+        when = _station_time(r["started_at"], r["station_utc_offset_minutes"])
+        writer.writerow(
+            [
+                r["run_id"][:8],
+                when.strftime("%Y-%m-%d %H:%M") if when else "",
+                *(r[name] or "" for name in about),
+                *cells,
+            ]
+        )
+    return table.getvalue(), len(checks) - len(kept)
+
+
+def _entry_value(entry: dict[str, Any]) -> Recorded | None:
+    """The plain value of an ``inputs`` / ``outputs`` row; ``None`` for a stored file, a
+    waveform or a structure."""
+    for name in ("value_int", "value_double", "value_bool", "value_text"):
+        value = entry[name]
+        if value is not None:
+            return None if isinstance(value, str) and "://" in value else value
+    return None
+
+
+def _run_facts(runs: RunsQuery, run_ids: Sequence[str]) -> dict[str, dict[str, Recorded]]:
+    """Each run's configuration and instruments, and what it recorded for the whole run."""
+    ids = ", ".join(f"'{sql_escape(i)}'" for i in run_ids)
+    if not ids:
+        return {}
+    by_run: dict[str, dict[str, Recorded]] = {}
+    for run in runs._query_dicts(f"SELECT run_id, config_hash FROM runs WHERE run_id IN ({ids})"):
+        if run["config_hash"]:
+            by_run.setdefault(run["run_id"], {})["config_hash"] = run["config_hash"][:8]
+    # What a run recorded for itself is in its file only; the index holds the steps' values.
+    files = ", ".join(
+        f"'{sql_escape(run['file_path'])}'"
+        for run in runs._query_dicts(f"SELECT file_path FROM runs WHERE run_id IN ({ids})")
+        if run["file_path"] and Path(run["file_path"]).exists()
+    )
+    if files:
+        for run in runs._query_dicts(
+            f"SELECT run_id, inputs, outputs FROM read_parquet([{files}], union_by_name=true) "
+            "WHERE record_type = 'run'"
+        ):
+            for entry in [*(run["inputs"] or []), *(run["outputs"] or [])]:
+                value = _entry_value(entry)
+                if value is not None:
+                    by_run.setdefault(run["run_id"], {})[entry["name"]] = value
+    mocked: dict[str, list[str]] = {}
+    for used in runs._query_dicts(
+        "SELECT DISTINCT run_id, role, serial_number, resource_name, firmware, cal_due, mocked "
+        f"FROM instruments WHERE run_id IN ({ids}) ORDER BY role, resource_name, serial_number"
+    ):
+        facts, role = by_run.setdefault(used["run_id"], {}), used["role"]
+        roles = mocked.setdefault(used["run_id"], [])
+        if used["mocked"] and role not in roles:
+            roles.append(role)
+        for name in ("serial_number", "firmware", "cal_due"):
+            if used[name]:
+                facts[f"{role}.{name}"] = str(used[name])
+        if not used["serial_number"] and used["resource_name"]:
+            facts[f"{role}.resource_name"] = used["resource_name"]
+    for run_id, roles in mocked.items():
+        by_run[run_id]["mocked instruments"] = ", ".join(roles) or "none"
+    return by_run
+
+
+def _add_recorded(
+    runs: RunsQuery,
+    readings: Sequence[ConditionedReading],
+    by_run: dict[str, dict[str, Recorded]],
+) -> None:
+    """Fill ``recorded``: what is known of the run, and what was observed with the reading.
+    ``by_run`` keeps the runs already read, as each file is opened for it."""
+    run_ids = list(dict.fromkeys(r.row.run_id for r in readings))
+    ids = ", ".join(f"'{sql_escape(i)}'" for i in run_ids)
+    if not ids:
+        return
+    unread = [i for i in run_ids if i not in by_run]
+    by_run.update({i: {} for i in unread} | _run_facts(runs, unread))
+
+    observed: dict[tuple[Any, ...], dict[str, Recorded]] = {}
+    for entry in runs._query_dicts(
+        "SELECT run_id, step_path, step_retry, vector_index, vector_outer_index, "
+        "vector_retry, name, value_int, value_double, value_bool, value_text "
+        f"FROM outputs WHERE run_id IN ({ids}) ORDER BY name"
+    ):
+        value = _entry_value(entry)
+        if value is not None:
+            observed.setdefault(_vector_key(entry), {})[entry["name"]] = value
+    for reading in readings:
+        reading.recorded = {
+            **by_run.get(reading.row.run_id, {}),
+            **observed.get(_vector_key(reading.row.model_dump(include=set(_VECTOR))), {}),
+        }
+
+
+_VECTOR = (
+    "run_id",
+    "step_path",
+    "step_retry",
+    "vector_index",
+    "vector_outer_index",
+    "vector_retry",
+)
+
+
+def _vector_key(row: dict[str, Any]) -> tuple[Any, ...]:
+    return tuple(row[name] for name in _VECTOR)
+
+
 def load_diagnosis(
     run_id: str,
     measurement_name: str | None = None,
     *,
     data_dir: Path | str | None = None,
-    project_root: Path | None = None,
 ) -> Diagnosis | None:
-    """The failure history of a run: every failed reading, or with ``measurement_name`` that
+    """The evidence for a run's readings: every failed reading, or with ``measurement_name`` that
     measurement at every condition, passed or failed. ``None`` for an unknown run."""
     with RunsQuery(_data_dir=data_dir) as runs:
         run = runs.get(run_id)
@@ -872,15 +895,21 @@ def load_diagnosis(
     wanted = dict.fromkeys(
         _Measurement.of(m.measurement_name, m.characteristic, m.uut_pin, step_path)
         for step_path, m in recorded
-        if (m.measurement_name == measurement_name if measurement_name else m.outcome == "failed")
+        if (
+            m.measurement_name == measurement_name
+            if measurement_name
+            else m.measurement_outcome == "failed"
+        )
     )
 
     readings: list[ReadingDiagnosis] = []
+    overview, left_out = "", 0
     if wanted:
-        stations = [s.id for s in scan_stations(project_root=project_root).items]
-        with MeasurementsQuery(_data_dir=data_dir) as query:
+        with MeasurementsQuery(_data_dir=data_dir) as query, RunsQuery(_data_dir=data_dir) as runs:
+            by_run: dict[str, dict[str, Recorded]] = {}
             for measurement in wanted:
                 rows = _readings_of(query, measurement, run)
+                _add_recorded(runs, rows, by_run)
                 targets = sorted(
                     (
                         r
@@ -890,7 +919,9 @@ def load_diagnosis(
                     ),
                     key=lambda r: _order(r.row),
                 )
-                readings.extend(diagnose_reading(t, rows, stations=stations) for t in targets)
+                readings.extend(diagnose_reading(t, rows) for t in targets)
+            if readings:
+                overview, left_out = _overview(runs, run)
 
     if not readings:
         if not measurement_name:
@@ -903,9 +934,22 @@ def load_diagnosis(
         return nothing(
             f"Run {full_id} has no reading of {measurement_name!r} to look at.{recorded_names}"
         )
+    first, *rest = (r.never_changed for r in readings)
+    shared = {
+        name: value
+        for name, value in first.items()
+        if all(name in other and other[name] == value for other in rest)
+    }
+    for reading in readings:
+        reading.never_changed = {
+            name: value for name, value in reading.never_changed.items() if name not in shared
+        }
     return Diagnosis(
         run_id=full_id,
         uut_serial_number=run.uut_serial_number,
+        never_changed=shared,
         readings=readings,
-        text="\n\n".join(diagnosis_text(r) for r in readings),
+        overview=overview,
+        overview_checks_left_out=left_out,
+        text="\n\n".join(diagnosis_text(r, run.uut_serial_number) for r in readings),
     )

@@ -3937,7 +3937,7 @@ requires-dist = [
     { name = "duckdb", marker = "extra == 'grafana'", specifier = ">=2.0.1" },
     { name = "fastapi", specifier = ">=0.130" },
     { name = "fastmcp", specifier = ">=2.0" },
-    { name = "filelock", specifier = ">=3.12" },
+    { name = "filelock", specifier = ">=3.24" },
     { name = "h5py", marker = "extra == 'hdf5'", specifier = ">=3.0" },
     { name = "httpx", specifier = ">=0.28.1" },
     { name = "jinja2", specifier = ">=3.1" },
