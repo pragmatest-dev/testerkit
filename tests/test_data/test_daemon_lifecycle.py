@@ -406,6 +406,6 @@ def test_a_moved_projects_daemon_leaves_the_new_project_at_its_old_path_alone(
         state.exists() and (tmp_path / "_toy_ready").exists() and (tmp_path / "_toy_pid").exists()
     )
 
-    (tmp_path / "_toy_pid").write_text(str(os.getpid()))
-    old.cleanup_state_files()
+    # `daemon stop` names the daemon it killed, which stays a live pid until its parent reaps it.
+    old.cleanup_state_files(new)
     assert not state.exists()

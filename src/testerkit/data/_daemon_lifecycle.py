@@ -616,24 +616,25 @@ class DaemonManager:
             else:
                 idle_since = None
 
-    def replaced(self) -> bool:
-        """Whether another live daemon serves this path. A project was moved and a new one made
-        at its old path: the files here are the new project's, which would lose its daemon and
-        its run if this one removed them."""
+    def replaced(self, pid: int | None = None) -> bool:
+        """Whether a live daemon other than *pid* (default: this process) serves this path. A
+        project was moved and a new one made at its old path: the files here are the new
+        project's, which would lose its daemon if this one removed them."""
         try:
             owner = int((self._dir / self._pid_name).read_text().strip())
         except (OSError, ValueError):
             return False
-        return owner != os.getpid() and _pid_alive(owner)
+        return owner != (pid or os.getpid()) and _pid_alive(owner)
 
-    def cleanup_state_files(self) -> None:
-        """Remove state, ready, and PID files. Called from daemon on shutdown.
+    def cleanup_state_files(self, pid: int | None = None) -> None:
+        """Remove the state, ready and PID files of daemon *pid*: by default this process, on
+        its way out. ``daemon stop`` names the one it killed, which may still count as alive.
 
         Another live daemon's files stay: see :meth:`replaced`."""
         if not self._dir.is_dir():
             return
         with FileLock(self._dir / self._lock_name, timeout=5):
-            if self.replaced():
+            if self.replaced(pid):
                 return
             (self._dir / self._state_name).unlink(missing_ok=True)
             (self._dir / self._ready_name).unlink(missing_ok=True)
