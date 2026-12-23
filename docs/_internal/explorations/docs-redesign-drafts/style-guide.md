@@ -33,6 +33,11 @@ The reader is a test engineer with a unit on the bench and a deadline. They know
 | passed, failed, errored, done | OK, NG, good | They are the recorded outcomes |
 | the name in the code | a friendlier synonym | The reader has to type it |
 
+## pytest
+
+1. **Explain a pytest idea in a sentence or two,** then link the exact section of pytest's documentation. Open the link and check it. (Owner, 2026-12-23)
+2. **Where TesterKit differs from pytest, say so beside the link.**
+
 ## Layout
 
 1. **Headings say what the reader wants to do:** "Set it outside the test", not "Sequence and profile configuration".

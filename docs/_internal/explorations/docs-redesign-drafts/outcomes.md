@@ -6,21 +6,32 @@ A run is made of **steps**, usually one per test. A test that runs at several co
 
 pytest only knows passed and failed. A meter that didn't answer and a rail that's out of limits look the same to it. TesterKit keeps them apart, because one is a problem with your bench and the other is a problem with the unit.
 
-## What each one means
+## Two questions decide it
 
-| Outcome | What happened | What to do |
-|---|---|---|
-| **passed** | Something was judged, and all of it was good | Check that no step was skipped or never ran, then ship it |
-| **failed** | Something was judged, and it was bad | Repair the unit |
-| **errored** | The test broke before it could judge | Fix the bench or the test, then test again |
-| **done** | It ran, but nothing was judged | Check that this was the plan. It's normal for an [action](sequences.md#turn-things-on-and-off) |
-| **skipped** | It was left out: on purpose, or because a step it needs didn't pass | Check the reason |
-| **terminated** | Someone stopped the run, and cleanup was tried | Check the cleanup steps, look for a failed step, then test again |
-| **aborted** | The program was killed before cleanup finished | Check the bench is safe first |
+```text
+Did it run to the end?
+├─ No, it was left out ........................ skipped
+├─ No, something broke ........................ errored
+├─ No, a person stopped it .................... terminated
+├─ No, the program was killed ................. aborted
+└─ Yes, or it stopped at a bad reading.
+   Was anything judged?
+   ├─ Yes, and all of it was good ............. passed
+   ├─ Yes, and something was bad .............. failed
+   └─ No ...................................... done
+```
 
-Errored doesn't mean the unit is bad. It means the run can't tell you. An errored or terminated run can still have a failed step in it, so look at the steps before you test again.
+| Outcome | What to do |
+|---|---|
+| **passed** | Check that no step was skipped or never ran, then ship it |
+| **failed** | Repair the unit |
+| **errored** | Fix the bench or the test, then test again. The unit may be fine |
+| **done** | Check that this was the plan. It's normal for an [action](sequences.md#turn-things-on-and-off) |
+| **skipped** | Check the reason |
+| **terminated** | Check the cleanup steps, look for a failed step, then test again |
+| **aborted** | Check that the bench is safe before you touch it. Cleanup didn't finish |
 
-## What causes each one
+## See each one
 
 ```python
 # tests/test_outcomes.py
@@ -50,30 +61,55 @@ Step Results:
    3. test_done: done (1 measurements)
 ```
 
-The two that surprise people are errored and done:
+**Only two things are a verdict on the unit: a `verify`, and an `assert`.** Everything else follows from that:
 
 | In the test | Outcome |
 |---|---|
 | `verify` inside its limits, or an `assert` that holds | passed |
 | `verify` outside its limits, or an `assert` that doesn't hold | failed |
 | Any other error: a timeout, a typo, a fixture that can't connect | errored |
+| `pytest.fail("…")`, in spite of its name | errored |
 | `verify` with an empty reading (`None`) | errored |
 | `verify` with no limit anywhere | errored |
-| `measure` without limits, or no check at all | done |
+| `measure`, or no check at all | done |
 
-A test that checks nothing can't pass. If you expected passed and got done, a `verify` is missing.
+A reading exactly on the limit passes. If you expected passed and got done, a `verify` is missing.
+
+> **Don't give `measure` a limit.** `measure` never judges, even if you give it one. The reading says done, but today the step then says **passed**, whatever the value was. Use `verify` when the limit matters.
+
+## When pytest and TesterKit disagree
+
+If a driver returns `None` where a reading should be, pytest and the saved run tell you different things about the same test:
+
+| pytest prints | `testerkit show` says |
+|---|---|
+| `tests/test_rail.py::test_rail PASSED` | `test_rail: errored` |
+| `1 passed`, exit code 0 | `Outcome: errored` |
+
+pytest only reports a test that stopped. An empty reading doesn't stop it. **Trust the saved run,** and don't let a script ship a unit on pytest's exit code. In a [sequence](sequences.md) the run stops after such a step and the exit code is 1, although pytest still prints `PASSED` beside it.
+
+The other way round, pytest prints `FAILED` for a failed step and an errored one alike. The saved run tells you which.
 
 ## How a run gets its outcome
 
-A run takes the worst outcome of its steps, and a step takes the worst of its readings. From worst to best:
+A step takes the worst outcome of what's in it, and a run takes the worst of its steps. From worst to best:
 
 **aborted, terminated, errored, failed, passed, done, skipped**
 
-So the run above is **errored**, although one of its steps failed. One done or skipped step doesn't stop a run from passing.
+The order answers one question: how much can you still trust this record?
 
-Cleanup counts too. If the code after `yield` in a fixture breaks, the run is errored, even though the test itself still says passed.
+- **Errored is worse than failed** because some checks gave no answer, so the record is incomplete. It doesn't cancel the failure. The failed step is still in the list, so a board that missed a limit still goes to repair.
+- **Terminated and aborted are worse still.** Someone or something ended the run, and that must not be hidden by whatever broke on the way out.
+- **Passed ranks above done and skipped,** so one step that judged nothing doesn't stop a run from passing.
+
+The four tests above make a run that is **errored**. Without `test_errored` it would be failed, and without `test_failed` as well it would be passed.
+
+Cleanup counts too. If the code after `yield` in a fixture breaks, the run is errored, even though the test itself still says passed. The unit was good, and the supply may still be on.
 
 With [retries](retries.md), only the last attempt counts. The earlier ones keep their own outcomes.
+## What an errored run does to yield
+
+Today it counts against yield, as if the unit had failed. So a bad cable makes your product look worse than it is. Test the unit again once the bench is fixed: final yield uses each unit's latest run. See [Yield and metrics](../analyze-results/yield-and-metrics.md).
 
 ## Steps that never ran
 
@@ -85,10 +121,16 @@ Step Results:
    1. ripple: never_ran
 ```
 
+`never_ran` isn't an outcome, because nothing happened to judge. It doesn't change the outcome of the run either. That's why you check the list before you ship.
+
 ## Good to know
 
-- **pytest's word can differ.** It usually reports a failed step and an errored one both as `FAILED`. Look at the saved run to tell them apart.
-- **Don't judge a unit by pytest's exit code alone.** If a driver returns `None` where a reading should be, the step is saved as errored but pytest prints `PASSED`. A sequence then stops and pytest reports a problem. Without a sequence, pytest carries on and exits as if all was well.
+- **A failed `verify` ends the test there.** The lines after it don't run, so later readings in that test are missing. [Record first, judge last](record-a-value.md#record-first-judge-last). The exception is a test that [loops over its own vectors](sweeps.md#good-to-know).
+- **A test marked `xfail` is saved as passed** when it fails, because you said you expected it. Don't use it on a unit.
 - **An aborted run can take up to a minute to appear.** Until then it's listed as `RUNNING`.
-- **A failed `verify` ends the test there,** unless the test [loops over its own vectors](sweeps.md#good-to-know) and the step doesn't say `on_fail: stop`. The lines after it don't run, so later readings in that test are missing. Put checks that don't depend on each other in separate tests.
-- **`pytest.fail()` counts as errored.** Use `verify` or `assert` when the unit is at fault.
+
+WAITS: phases. In `development`, a `verify` with no limit will be done, with a warning. It stays errored in other phases.
+
+WAITS: metrics rules. An errored run with no failure in it will no longer count against yield.
+
+WAITS: issue 1. When it's fixed, a `measure` with a limit leaves the step done, and the warning about it goes.

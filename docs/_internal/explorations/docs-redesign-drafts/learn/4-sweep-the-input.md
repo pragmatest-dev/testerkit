@@ -35,14 +35,23 @@ tests/test_power_board.py::test_output_voltage[5.0] PASSED               [ 60%]
 tests/test_power_board.py::test_output_voltage[5.5] PASSED               [ 80%]
 tests/test_power_board.py::test_input_current PASSED                     [100%]
 E   testerkit.execution.verify.LimitFailure: output_voltage = 2.9 V fails limit 3.135 ≤ output_voltage ≤ 3.465 V
-1 failed, 4 passed in 0.07s
+1 failed, 4 passed in 0.09s
 ```
 
-The line that starts with `@` is a **marker**. It gives pytest settings for the test below it.
+The line that starts with `@` is a **marker**. It gives settings to the test below it. `vin` now gets its value from the marker, where `psu` still gets it from `conftest.py`. The value in square brackets tells you which run of the test you're looking at.
 
-Each value is its own **vector**: one set of conditions, with its own result. The board is fine from 4.5 V up. At 4.0 V the regulator runs out of headroom and the output drops to 2.9 V.
+Each value is its own **vector**: one set of conditions, with its own result. `vin` is saved with every reading, so `testerkit show` gives us the pairs:
 
-One bad vector doesn't hide the others, and `vin` is saved with every reading. Later you can plot the output against the input without adding anything to the test.
+| Input | Output | Outcome |
+|---|---|---|
+| 4.0 V | 2.9 V | failed |
+| 4.5 V | 3.31 V | passed |
+| 5.0 V | 3.31 V | passed |
+| 5.5 V | 3.31 V | passed |
+
+The board passed at the three voltages we tried from 4.5 V up, and failed at 4.0 V, where the regulator runs out of headroom. The edge is somewhere between 4.0 V and 4.5 V. A sweep only tells you about the values in its list, so to find the edge, list more values there.
+
+The 4.0 V vector failed and the other three still ran. That's true for a missed limit in any run. Once we have a sequence, an instrument error will stop the run.
 
 ## Decide what it means
 

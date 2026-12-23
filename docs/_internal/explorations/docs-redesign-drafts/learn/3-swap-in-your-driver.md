@@ -58,6 +58,8 @@ class DMM:
 
 `manufacturer`, `model` and `serial` tell TesterKit exactly which instrument made a reading. Give your own drivers these three as well, because we'll need them in steps 7 and 8.
 
+One thing to remember for the next step: below about 4.4 V in, the output can't stay at 3.31 V. It follows the input down, 1.1 V below it. At 4.0 V in you get 2.9 V out.
+
 ## Use them in the tests
 
 A test asks for `psu` and `dmm` by name, and `tests/conftest.py` decides what it gets. Replace the whole file:
@@ -81,9 +83,15 @@ def dmm():
     return DMM("TCPIP::192.168.1.100::INSTR")
 ```
 
-The line after `yield` runs when the test is over, even if it failed. That's the place to turn things off.
+`yield` splits the fixture in two:
 
-Two settings need to change. Tell pytest where to find `drivers/`, by adding this line to `pyproject.toml` under `[tool.pytest.ini_options]`:
+1. Everything before it runs first. Here, that makes the supply.
+2. `yield` hands the supply to the test, and the test runs.
+3. Everything after it runs when the test is over, whether it passed, failed or broke.
+
+That makes the last part the place to turn things off.
+
+Two settings need to change. `conftest.py` imports from `drivers/`, and pytest doesn't look in the project folder by default. Without help it stops with `No module named 'drivers'`. Add this line to `pyproject.toml`, under `[tool.pytest.ini_options]`:
 
 ```toml
 pythonpath = ["."]
@@ -106,12 +114,12 @@ pytest -v --uut-serial PB-0001
 ```text
 tests/test_power_board.py::test_output_voltage PASSED                    [ 50%]
 tests/test_power_board.py::test_input_current PASSED                     [100%]
-2 passed in 0.04s
+2 passed in 0.08s
 ```
 
 The tests didn't change at all. That's the point of asking for `dmm` by name: the same test runs on fixed values, a simulator or the real meter.
 
-> **Each test sets up what it needs.** `test_input_current` turns the supply on itself, although the test before it already did. Without that, it would read 0 A and record it without complaint, because `measure` doesn't judge.
+> **Each test sets up what it needs.** `test_input_current` turns the supply on itself, although the test before it already did. The supply goes off after every test, so without that line it would read 0 A and record it without complaint, because `measure` doesn't judge.
 
 ## Next
 

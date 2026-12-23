@@ -4,18 +4,28 @@ A reading is only as good as the meter behind it. TesterKit checks that the righ
 
 When a customer asks two years later which meter tested their unit, the run has the answer.
 
+> **Draft note, remove before publishing.** Outputs come from an unfinished build of the phases design (`build/docs-check-phases`, `3efd4f37` plus uncommitted work, run 2026-12-23), trimmed to the lines that matter.
+
+Three kinds of file describe an instrument:
+
+| Folder | Describes | Holds |
+|---|---|---|
+| `instruments/` | the model | maker, model, driver |
+| `stations/` | a place on this bench | the address, and which model belongs there |
+| `assets/` | one physical instrument | its serial number and calibration date |
+
 ## Catch the wrong instrument
 
 Someone borrows the meter and puts another back at the same address. Your tests would run on it without complaint.
 
-When TesterKit connects, it compares the model the instrument reports with the one in its `instruments/` file. If they differ, the run stops before the first step:
+When TesterKit connects, it compares the model the instrument reports with the one in its `instruments/` file. If they differ, the run stops before the first step, in every [phase](../fundamentals/phases.md), `development` included. Only the instruments the run uses are checked:
 
 ```text
 dmm: the instrument at 'TCPIP::192.168.1.100::INSTR' is not the one the role
 declares (model: expected 'DMM-9', found 'DMM-1').
 ```
 
-To insist on one particular meter, add its serial number to its entry in the [station file](stations.md):
+A second meter of the same model passes this check. To insist on one particular meter, add its serial number to its entry in the [station file](stations.md):
 
 ```yaml
   dmm:
@@ -42,29 +52,66 @@ cal_certificate: CAL-2026-1234
 
 TesterKit finds it by the serial number the meter reports. Move the meter to another bench and its calibration goes with it.
 
-## See what happens when it runs out
+When it comes back from the calibration lab, enter the new date:
 
-| The date is | In development | In production, with `instruments_in_calibration` |
-|---|---|---|
-| More than 30 days away | Nothing | Nothing |
-| Less than 30 days away | A warning | A warning |
-| Past | A warning, and the run goes on | The run doesn't start |
-| Not recorded | A warning, and the run goes on | The run doesn't start |
-
-The last column only applies if you ask for it in `testerkit.yaml`:
-
-```yaml
-phases:
-  production:
-    require:
-      - instruments_in_calibration
+```bash
+testerkit asset cal bench_dmm --due 2028-01-15 --cert CAL-2026-1234
 ```
 
-This replaces the built-in list for production, so include the other requirements you rely on. [Production runs](../run-and-operate/production-runs.md) lists them.
+This changes the file in `assets/`, so commit it. A production run doesn't start with an uncommitted change. `testerkit asset list` shows all your assets, and `testerkit asset show bench_dmm` shows how many days are left.
+
+## Stop a run when it has run out
+
+By default an overdue instrument only gives a warning:
+
+```text
+ConfigWarning: dmm: calibration past due (2026-06-01)
+```
+
+To stop the run, turn the rule on for each phase where it matters:
+
+```yaml
+# testerkit.yaml
+phases:
+  production:
+    instruments_in_calibration: true
+```
+
+The other rules of the phase stay as they are. [Phases](../fundamentals/phases.md#the-rules-you-can-change) lists them.
+
+```text
+requirement 'instruments_in_calibration' (testerkit.yaml:7): instruments are not in calibration:
+  dmm: calibration past due (2026-06-01)
+```
+
+No step ran.
+
+| The date is | Rule off | Rule on |
+|---|---|---|
+| 30 days away or more | Nothing | Nothing |
+| Less than 30 days away | A warning | A warning |
+| Past | A warning, and the run goes on | No step runs |
+| Not recorded | A warning, and the run goes on | No step runs |
+
+The rule is off unless you turn it on, because a new bench has no calibration dates yet.
+
+This check comes later than the phase's other checks. TesterKit has to connect to an instrument to learn which one it is, so an overdue meter isn't in the list of problems you get at launch. It still stops the run before the first step.
+
+## See which instrument was used
+
+The run saves the model, serial number and calibration date of every instrument it used. They are in the HDF5 export, which needs an extra:
+
+```bash
+pip install "testerkit[hdf5]"
+testerkit export <run id> -f hdf5
+```
+
+The run's page and `testerkit show` don't list them yet.
 
 ## Good to know
 
 - **Put the serial number in quotes.** Without them, YAML reads `0123` as the number 83 and the run stops.
-- **A [mock](mock-instruments.md) is never checked.** It has no serial number and no calibration, and a production run doesn't object.
-- **Commit your work first.** With uncommitted changes, a production run is saved as `development`, and an overdue meter only gets a warning.
+- **A [mock](../build-tests/mock-instruments.md) is never checked.** It has no serial number and no calibration. A run with one doesn't start outside `development`.
+- **`no calibration record` means the serial number has no file in `assets/`.** Often a different meter of the same model is connected.
+- **The maker isn't compared,** only the model and serial number. Makers change their names.
 - **The date is checked when the run starts.** A result from last month keeps the date that applied then.

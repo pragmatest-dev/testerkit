@@ -23,7 +23,23 @@ def test_rail(vin, load, psu, eload, dmm, verify):
     verify("v_rail", dmm.measure_dc_voltage(), limit={"low": 3.2, "high": 3.4, "unit": "V"})
 ```
 
-Two entries make two loops, one inside the other. This one runs 3 × 3 = 9 times, and finds the corner where the board fails:
+Each entry in the list is a loop, and the next entry is a loop inside it. It's what you'd write by hand as:
+
+```python
+for vin in [4.5, 5.0, 5.5]:
+    for load in [0.0, 0.5, 1.0]:
+        ...  # the test
+```
+
+**Entries nest; names inside one entry move together.** That rule tells you how often any sweep runs. This one runs 3 × 3 = 9 times, and finds the corner where the board fails:
+
+| | 0.0 A | 0.5 A | 1.0 A |
+|---|---|---|---|
+| **4.5 V** | passed | passed | **failed** |
+| **5.0 V** | passed | passed | passed |
+| **5.5 V** | passed | passed | passed |
+
+pytest prints a line for each, with the values in square brackets:
 
 ```text
 tests/test_rail.py::test_rail[4.5-0.0] PASSED
@@ -31,6 +47,7 @@ tests/test_rail.py::test_rail[4.5-0.5] PASSED
 tests/test_rail.py::test_rail[4.5-1.0] FAILED
 tests/test_rail.py::test_rail[5.0-0.0] PASSED
 …
+E   testerkit.execution.verify.LimitFailure: v_rail = 3.12 V fails limit 3.2 ≤ v_rail ≤ 3.4 V
 1 failed, 8 passed
 ```
 
@@ -50,7 +67,7 @@ Sometimes values belong in pairs, such as a different load at each input. Put bo
 ])
 ```
 
-This runs three times, not nine. The lists must be the same length.
+This is one loop, so it runs three times, not nine: 4.5 V with 0.5 A, 5.0 V with 1.0 A and 5.5 V with 0.8 A. The lists must be the same length, or one of them would run out of partners.
 
 ## Put slow changes first
 
@@ -98,12 +115,21 @@ def test_rail(temp, load, chamber, eload, dmm, observe, verify):
 
 ### When you can't ask
 
-Some settings can't be read back. For those, `context.changed` tells you when a value differs from the vector before:
+Some settings can't be read back. For those, `context.changed` tells you when a value in the list differs from the one in the vector before:
 
 ```python
     if context.changed("load"):
         relay_box.select(load)
 ```
+
+On the first vector there's nothing before it, so everything counts as changed and the relay is always set once. For the sweep above:
+
+| Vector | `temp` changed | `load` changed |
+|---|---|---|
+| 25 °C, 0.0 A | yes | yes |
+| 25 °C, 1.0 A | no | yes |
+| 85 °C, 0.0 A | yes | yes |
+| 85 °C, 1.0 A | no | yes |
 
 It compares the values in the list and knows nothing about the hardware. If the change itself fails, a [retry](retries.md) or the next vector sees "no change" and skips it. When the instrument can answer, ask the instrument.
 
@@ -117,7 +143,14 @@ from testerkit import linear
 @pytest.mark.testerkit_sweeps([{"vin": linear(start=4.5, stop=5.5, step=0.25)}])
 ```
 
-Both ends are included. Use `count` in place of `step` for a number of values, or `logarithmic(start=10, stop=1000, count=3)` for frequencies.
+Both ends are included, so the steps must land exactly on the last value. From 0 to 1 in steps of 0.3 ends at 0.9, and TesterKit refuses it. It doesn't guess whether you wanted 0.9 or 1:
+
+```text
+linear step 0.3 does not land on stop 1 (last value 0.9)
+  Fix: use step 0.25, or count, or stop 0.9
+```
+
+When the number of values matters more than the spacing, use `count` in place of `step`. For frequencies, `logarithmic(start=10, stop=1000, count=3)` gives 10, 100 and 1000.
 
 ## Set it outside the test
 
@@ -142,11 +175,17 @@ sequences/rail_lab.yaml OK
   rail: 15 vectors = vin(5) × load(3)
 ```
 
-A step's `sweeps` replaces the whole sweep in the test, not one value of it. If you leave `load` out here, the run stops and says so, unless `params` or the test gives it a value. `testerkit validate` doesn't catch this.
+**A step's `sweeps` replaces the whole sweep in the test.** Nothing of the old one is left, so the file always shows the full set of conditions. Leave `load` out here and it has no values at all. The run then stops before the first step, unless `params` or a default in the test gives it one:
+
+```text
+step 'rail': argument `load` of `tests/test_rail.py::test_rail` is not a fixture and gets no value
+```
+
+`testerkit validate` doesn't catch this.
 
 ### Hold one value still
 
-To test only at full load, give that value in `params`. The other sweeps in the test still run:
+To test only at full load, give that value in `params`. It takes the place of that one name, and the rest of the test's sweep still runs:
 
 ```yaml
   - name: rail_full_load
@@ -158,8 +197,11 @@ This runs three vectors, one for each `vin`.
 
 ## Good to know
 
-- **Use one `testerkit_sweeps` per test.** Two of them stop the run with an error. Put both entries in one list.
-- **A sweep on a class repeats the whole class.** Every test runs at 25 °C, then every test runs at 85 °C. Put only one entry on the class, and sweep the rest on the tests.
-- **If several boards share a chamber, keep it.** Otherwise one board can change the temperature between another board's tests. Add `@pytest.mark.usefixtures("chamber")` to the class, or `reserve: [chamber]` to the sequence. A single test keeps it for its whole sweep.
+- **Use one `testerkit_sweeps` per test.** Two of them stop the run with an error, because nothing would say which is the outer loop. Put both entries in one list.
+- **A sweep on a class repeats the whole class.** Every test runs at 25 °C, then every test runs at 85 °C, so the chamber moves once. Put only one entry on the class, and sweep the rest on the tests. With two entries on a class, the first one changes at every vector today, so the chamber would soak each time.
+- **If several boards share a chamber, reserve it for the whole class.** A single test has the chamber to itself for its whole sweep. Between two tests it's free, so another board can change the temperature, and nothing warns you. Add `@pytest.mark.usefixtures("chamber")` to the class, or `reserve: [chamber]` at the top of the sequence. The other board then waits until your class or sequence is finished.
 - **A [retry](retries.md) repeats one vector,** not the sweep.
 - **You can write the loop yourself.** Take `vectors` as an argument and loop over it. A failed `verify` lets the loop go on unless the step says `on_fail: stop`. Any other error ends it, and the remaining vectors don't run. An empty reading is the exception: the loop finishes, then the step is errored. A retry starts the loop again from the beginning.
+
+WAITS: `context.changed` (Y228). It will remember a value only if the test asked about it, and forget it when the vector breaks right after the change. The sentence about a failed change goes then.
+OPEN: question 8 in docs-plan.md, whether to split this page. The part on slow changes and the chamber would be the second page.

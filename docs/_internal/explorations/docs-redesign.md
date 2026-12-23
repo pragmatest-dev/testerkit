@@ -412,3 +412,56 @@ Until 1, 3 and 80 are decided, the Limits page cannot be final.
 105. `testerkit discover` says "No instruments found" when no VISA library is installed (R261).
 106. Results tell the user to "See the upgrade notes", which do not exist (R262).
 107. `testerkit grafana serve` listens on every network address by default (R265).
+
+**Issues 108 to 121** were found while writing the Phases, Learn and pytest pages (2026-12-23, product at `87c5dabd`). Bugs of the unfinished phases build are not here: they went to its agent.
+
+108. Pytest runs are saved in `runs/runs/{date}/` and results-client runs in `runs/{date}/`. Five published pages had it wrong (read).
+109. `testerkit asset cal` changes a file git tracks, so recording a calibration makes the next production run refuse to start until it is committed. The command doesn't say so (phases build).
+110. **Loses data.** A second `observe` with the same name replaces the first without a message. `verify` and `measure` stop the test for the same mistake (issue 44).
+111. **Loses data.** A value from a test's default argument is not saved with the step (`def test_output(psu, vin=5.0)` with no `params`). Against Y13.
+112. **Decided, not a bug.** `xfail` saves a missed limit as a passed step, exit 0. Owner, 2026-12-22 19:53 UTC (TesterKit Cloud session): recorded as pytest does, "expected failure" in the message, no new field. Now Y232, on `docs/decision-rows-y223`.
+113. `--sequence X` with a test X doesn't have says only "3 deselected". With `default_sequence: X` the same path gives a clear error. Against Y219.
+114. `-k` finds a step by its own name only; a path and `-m` also find it by its test's. Y220 covers paths and node ids; Y137 says `-k` and `-m` narrow the same way.
+115. Steps left out by `-k` are `skipped` in a sequence and `never_ran` in plain pytest.
+116. A reading loses its unit when the step's limit entry has none (`v_rail: {low: 3.1}`), although the sequence's top-level entry says V. Follows from Y79, which replaces the entry whole.
+117. `testerkit show` prints a vector's inputs in changing order, and doesn't say that some vectors of a step never ran.
+118. `observe()` has no `level=`; `context.observe()` has (read).
+119. An instrument that can't connect is reported as `! _pytest.outcomes.Exit: ...`. The text after it is good.
+120. The errors from a wrong `prompt()` call don't show the marker to write.
+121. `docs/reference/overview/pytest-native.md` says every pytest concept works unchanged. A sequence replaces what pytest collects, fixes the order, changes `-k` and stops on an error.
+
+**Issues 122 to 136** were found while writing the pages about stopping, data, CI and other tools (2026-12-23, `87c5dabd`, Linux, simulated instruments). The writer searched the decision log and found no row for 122 to 125.
+
+122. **Safety. Closing the terminal leaves the equipment on.** No cleanup step, no fixture teardown, no instrument closed; the run is saved as aborted. Ctrl-C and `kill` do run cleanup. No ruling in the session transcripts since November either.
+123. **Safety. Stopping `testerkit serve` ends a run it started, without cleanup.** Output left on, connection open.
+124. **Safety. The screens have no way to stop a run.** `testerkit stop` is decided and not built.
+125. **Safety. `kill` on a script that uses `connect()` closes the instruments and lets the script go on,** so its own switch-off comes after the connection is gone. Exit code 0.
+126. **Can pass a bad unit.** Results client: an exception inside a step, then `finish()`, is saved as `passed`.
+127. Results client: a run whose only reading is empty has no outcome and is listed as RUNNING for good. So is a run with no reading.
+128. **Loses data.** `testerkit data prune` lists older-format runs for deletion by age, although Results doesn't show them and nothing says so. Compare Y218 (179) and (183).
+129. **Can end an unrelated program.** `testerkit data import` trusts the process numbers in service files copied from another PC.
+130. After everything is killed at once, the run is not listed until another run starts, and `testerkit data reindex` doesn't bring it back. Its readings are on disk.
+131. `testerkit data import` lists internal index and process files as files that "differ". An event file copied during a run stays partial.
+132. One Ctrl-C prints about 60 lines of TesterKit's own code and "1 failed", so a normal stop looks like a crash.
+133. `testerkit==0.6.0` doesn't start on a fresh install (`filelock` 3.21 or newer). People need it to read old runs (Y157).
+134. `testerkit serve` prints "ready to go" and then fails when the port is taken.
+135. A second run on a busy instrument waits without a message under `-q`.
+136. Wording: "1 run file ... They are still on disk".
+
+Added to known issues: **28 and 38**, `--junitxml` also shows an errored reading as passed, in a sequence that exits 1 too; **103**, there is no way to free space on the shared folder; **4** is still true.
+
+### Words that clash
+
+Found while writing the glossary. For one naming pass with the owner; nothing is decided here.
+
+| Word or thing | Clash |
+|---|---|
+| fixture | What holds the board, and pytest's supplier of `dmm` or `verify` |
+| a step never reached | `never_ran`, "Never Ran", "not started", "Didn't run", and pytest's `SKIPPED`, which is another outcome |
+| reading, measurement | Screens, commands and files say measurement; the new drafts say reading |
+| one set of conditions | vector (Y3), but "condition point" in the published reference and "points" on the run page |
+| Results, runs | The screen says Results; the command, API and files say runs |
+| session | A stretch of bench work, and pytest's `scope="session"`, which is one run |
+| channel | A signal over time, an instrument's input, a switch position |
+| conditions | A part's `when:` names (Y53), and the swept inputs on the Measurements page |
+| sequence | A YAML file, and the `step_type` of a test class |

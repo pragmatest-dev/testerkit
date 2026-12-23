@@ -1,6 +1,6 @@
 # Order, dependencies and stopping
 
-By default a [sequence](sequences.md) carries on after a step **fails**, and stops after a step **errors**.
+By default a [sequence](sequences.md) carries on after a step **fails**, and stops after a step **errors**. Plain pytest, without a sequence, carries on after both.
 
 A failure is about the unit, and one run should show everything that's wrong with it. An error means the bench or the test is broken, so the readings after it can't be trusted.
 
@@ -34,7 +34,16 @@ steps:
     requires: [input_short]
 ```
 
-If `input_short` fails, nothing else starts. If `output` fails, only `load_response` is left out.
+Here is what each problem does to the four steps:
+
+| What goes wrong | `input_short` | `output` | `load_response` | `led` |
+|---|---|---|---|---|
+| `input_short` **fails** | failed | not started | not started | not started |
+| `output` **fails** | passed | failed | skipped | passed |
+| `output` **errors** | passed | errored | not started | not started |
+| `led` **fails** | passed | passed | passed | failed |
+
+Rows two and three are the ones to compare. The same step goes wrong, but a low reading is news about the unit and the run goes on. A meter that doesn't answer stops the run, even though nobody wrote `on_error`.
 
 Why does a step need `requires` when `input_short` already stops the run? Because you may run one step on its own. `pytest -k led` then checks for a short first, and doesn't power a shorted board.
 
@@ -53,7 +62,7 @@ SKIPPED [1] … step 'load_response' requires 'output', which failed
 
 `led` still ran, because it doesn't depend on the output.
 
-The required step must have passed, or be [done](outcomes.md). If it was skipped, the step that needs it is skipped too, and so on down the line.
+The required step must have passed, or be [done](outcomes.md), in this run. A pass from an earlier run doesn't count, because the unit may have changed since. If the required step was skipped, the step that needs it is skipped too, and so on down the line: a check that didn't run hasn't proved anything.
 
 ## Stop the run
 
@@ -67,7 +76,7 @@ Step Results:
    3. led: never_ran
 ```
 
-pytest shows the same steps as `SKIPPED (not started: the run is stopping)`.
+`never_ran` means the run ended before the step's turn came. pytest prints the same steps as `SKIPPED (not started: the run is stopping)`. A step that is **skipped** in the results had its turn, and there was a reason to leave it out.
 
 To stop at the first failure of any step, put `on_fail: stop` at the top of the file. A step can still opt out with its own `on_fail: continue`.
 
@@ -75,7 +84,17 @@ To stop at the first failure of any step, put `on_fail: stop` at the top of the 
 
 `on_fail` is for a missed limit or a failed `assert`. `on_error` is for everything else: a meter that didn't answer, a reading that came back empty, a typo in the test. [Outcomes](outcomes.md) explains the difference.
 
-Use `on_error: continue` for a step that can break without spoiling the ones after it, such as reading a room thermometer. It works at the top of the file too.
+Use `on_error: continue` for a step that can break without spoiling the ones after it, such as reading a room thermometer. The later steps run, except those that `requires` this one. The run is still saved as errored, because one of its answers is missing. With it on `output`, the third row of the table becomes:
+
+```text
+Step Results:
+   0. input_short: passed (1 measurements)
+   1. output: errored
+   2. load_response: skipped
+   3. led: passed (1 measurements)
+```
+
+It works at the top of the file too.
 
 ## End a step that hangs
 
@@ -87,11 +106,21 @@ An instrument that never answers can hold a bench all night. Give the step a tim
     timeout_seconds: 60
 ```
 
-A step that runs past it is errored, so the run stops and cleanup runs. The limit covers one attempt at one vector. It doesn't cover connecting to instruments or setting up fixtures.
+A step that runs past it is errored, so the run stops and cleanup runs:
+
+```text
+E   testerkit.execution.step_timeout.StepTimeout: step 'load_response' ran past its limit of 60 s (`timeout_seconds`)
+```
+
+**There's no limit unless you set one.** TesterKit can't know whether twenty minutes is a hang or a soak.
+
+**The limit is for one attempt at one vector.** With 60 seconds, three vectors and one [retry](retries.md), the step can take up to six minutes, plus any retry delay.
+
+**Only the test's own time counts.** The clock doesn't run while the step sets up its fixtures, waits for an instrument another board is using, or waits for an operator to answer. None of those means that the test hangs.
 
 > **Give a slow cleanup step its own limit.** At the top of the file, `timeout_seconds` applies to every test and action, `cleanup` included. A supply that takes 30 seconds to ramp down is cut off by a limit of 10.
 
-A driver that's stuck in its vendor's code may not stop until that call returns.
+> **Set a timeout in the driver too.** TesterKit can only interrupt Python. If the driver is stuck inside its vendor's library, the step doesn't end until that call returns. On Windows, the same is true of any read that blocks.
 
 ## Leave a step out for now
 
@@ -107,8 +136,10 @@ The reason is saved with the run, so a missing result explains itself.
 
 ## Good to know
 
-- **`requires` can only name an earlier step.** `testerkit validate` reports a name that comes later or doesn't exist.
+- **`requires` can only name an earlier step.** Steps run from top to bottom, so a later one has no result yet. `testerkit validate` reports a name that comes later or doesn't exist.
 - **A skipped step doesn't fail the run.** The run can still say passed, so look for skipped steps before you release a unit.
 - **[Retries](retries.md) come first.** `on_fail` and `requires` look at the last attempt.
 - **In a [sweep](sweeps.md), `on_fail: stop` ends at the first failed vector.** A vector that errors ends it too, unless the step says `on_error: continue`.
 - **Cleanup still runs after a stop:** every step under [`cleanup`](sequences.md#turn-things-on-and-off), and the code after `yield` in a fixture.
+
+WAITS: phases. Outside `development`, a run that leaves steps out will not start (`all_steps_selected`), so running one step with `-k led` becomes something you do in `development`.

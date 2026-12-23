@@ -4,7 +4,9 @@ A prompt stops the run and asks the person at the bench to do something, or to t
 
 Some things no instrument can do: seat the board, read a label, judge the colour of an LED. If that lives in a paper instruction, nobody can prove it was done. As a prompt, the question and the answer are saved with the run.
 
-Don't use a prompt for anything an instrument can read. People get tired, and meters don't.
+Don't use a prompt for anything an instrument can read. People get tired, and meters don't. For the unit's serial number, use the question TesterKit already asks [before a production run](../run-and-operate/production-runs.md#test-a-unit), not a prompt.
+
+> **Draft note, remove before publishing.** Outputs come from an unfinished build of the phases design (`build/docs-check-phases`, `3efd4f37` plus uncommitted work, run 2026-12-23), trimmed to the lines that matter.
 
 ## Ask in a sequence
 
@@ -32,9 +34,11 @@ steps:
       limit: {nominal: "green"}
     auto_answer: "green"
 
-  - name: output
-    test: tests/test_board.py::test_output
+  - name: rail
+    test: tests/test_power_board.py::test_rail
     requires: [seat_board]
+    limits:
+      v_rail: {low: 3.2, high: 3.4, unit: V}
 ```
 
 | `prompt_type` | The operator | You get |
@@ -44,7 +48,22 @@ steps:
 | `text` | Types or scans | Text |
 | `number` | Types a number | A number |
 
-With a `limit`, the answer is judged like any reading. An amber LED fails the unit.
+With a `limit`, the answer is judged like any reading. An amber LED fails the unit:
+
+```text
+[Prompt] What colour is the status LED?
+  1. red
+  2. amber
+  3. green
+Select option: 2
+FAILED                                                                   [ 75%]
+sequences/bringup.yaml::rail PASSED                                      [100%]
+AssertionError: led_colour: answer 'amber' is not as required (EQ 'green')
+```
+
+Without a `limit`, the answer is only written down, and the step is [done](../fundamentals/outcomes.md). `seat_board` proves that somebody pressed Confirm, not that the board is seated.
+
+A wrong answer fails its own step and the run goes on, as `rail` did here. `requires: [seat_board]` protects a step that must not run unless an earlier one went well. Write it on every step that would harm the board otherwise.
 
 The operator can answer in the operator UI or in the terminal. The first valid answer counts.
 
@@ -71,23 +90,51 @@ def test_reset(prompt, dmm, verify):
 
 ## Run without an operator
 
-Nobody is there to answer in an automated build. Write the answer to use in their place, a **stand-in**, with `auto_answer` as above, and run with:
+Nobody is there to answer in an automated build. Write the answer to use in their place, a **stand-in**, with `auto_answer` as above, and run with auto-confirm:
 
 ```bash
 pytest -v --sequence bringup --auto-confirm
 ```
 
 ```text
-sequences/bringup.yaml::seat_board PASSED
-sequences/bringup.yaml::room_temp PASSED
-sequences/bringup.yaml::led_colour PASSED
-sequences/bringup.yaml::output PASSED
+testerkit: phase 'development'
+sequences/bringup.yaml::seat_board PASSED                                [ 25%]
+sequences/bringup.yaml::room_temp PASSED                                 [ 50%]
+sequences/bringup.yaml::led_colour PASSED                                [ 75%]
+sequences/bringup.yaml::rail PASSED                                      [100%]
 4 passed
 ```
 
-A plain message is confirmed for you. Any other question in a sequence needs a stand-in, or the run stops before the first step.
+A plain message is confirmed for you. Any other prompt step needs a stand-in, or the run stops before the first step. A stand-in that isn't one of the `choices` stops it too.
 
-Nobody looked at that LED, but the step still says passed. To keep such runs apart from real ones, TesterKit saves them as `development`, even if you asked for `production`.
+For a question inside a test, put the answer on its step:
+
+```yaml
+# sequences/pick.yaml
+steps:
+  - name: pick
+    test: tests/test_pick.py::test_pick
+    auto_answers: {pick: "J2"}
+```
+
+A missing one is noticed only when the test asks, and that step is errored.
+
+### Only in development
+
+Nobody looked at that LED, yet the step says passed. So a run with auto-confirm on starts only in the `development` [phase](../fundamentals/phases.md). Everywhere else it is refused, and so is a rehearsal:
+
+```bash
+pytest -v --sequence bringup --auto-confirm --test-phase production --uut-serial PB-0002
+```
+
+```text
+ERROR: phase 'production': the run does not start:
+  - auto-confirm is on. Fix: drop --auto-confirm / TESTERKIT_AUTO_CONFIRM / the profile's auto_confirm
+```
+
+Without the flag, a production run asks the operator, and stand-ins are not used. You can leave them in the sequence.
+
+To try a production profile without an operator, add `--test-phase development`.
 
 ## Write prompts people can act on
 
@@ -97,7 +144,11 @@ Nobody looked at that LED, but the step still says passed. To keep such runs apa
 
 ## Good to know
 
-- **A prompt waits for as long as it takes.** To give up after a while, set `timeout_seconds` inside `prompt`. On a build server, where `CI` is set, a prompt with no timeout ends the run at once.
-- **Cancel, Ctrl-C and a prompt's timeout end the run** as [terminated](outcomes.md). Cleanup still runs, and a [retry](retries.md) doesn't ask again.
+- **A prompt waits for as long as it takes.** To give up after a while, set `timeout_seconds` inside `prompt`. On a build server, where `CI` is set, a prompt with no timeout ends the run at once. Nobody can answer there, so waiting would hang the build for good.
+- **Cancel, Ctrl-C and a prompt's timeout end the run** as [terminated](../fundamentals/outcomes.md). Cleanup still runs, and a [retry](retries.md) doesn't ask again.
 - **You can answer from another terminal.** `testerkit dialogs list` shows what's waiting, and `testerkit dialogs answer` answers it.
+- **Past answers are offered** for text, number and choice questions, newest first. The operator still has to pick or type one, and a serial number is never offered.
+- **A confirm ignores text a scanner sent too early,** so a double scan can't press Confirm.
 - **Put quotes around `"yes"` and `"no"` in `choices`.** Without them, YAML reads them as true and false.
+
+OPEN: Does a test path that names every test of a sequence still run its prompt steps? If not, such a run can't start as production. (docs-plan.md, question 1)

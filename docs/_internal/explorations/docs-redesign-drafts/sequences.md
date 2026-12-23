@@ -46,10 +46,26 @@ steps:
 ```
 
 - **Steps run from top to bottom.** The `name` is what you'll see in the results.
-- **`limits` at the top apply to every step.** A step can replace one, as `output_low_line` does. A limit written inside `verify(…)` beats them both, so leave limits out of the test.
+- **`limits` at the top apply to every step.** A step can replace one, as `output_low_line` does.
 - **`params` fills in the test's arguments.** That's how one test serves two steps.
 
 The file name is the sequence's name, so this one is `board_check`.
+
+### How a limit finds its reading
+
+By name. `verify("v_rail", …)` in the test looks for `v_rail`, first in the step, then at the top of the file, and uses the first one it finds. The nearest one wins, because it was written with the most knowledge of what's being tested:
+
+| Step | Limit in the step | Limit at the top | `v_rail` is judged by |
+|---|---|---|---|
+| `output` | none | 3.2 to 3.4 V | 3.2 to 3.4 V |
+| `output_low_line` | 3.1 to 3.4 V | 3.2 to 3.4 V | 3.1 to 3.4 V |
+
+Two things follow from this rule, and both can let a bad board through:
+
+- **A limit is replaced whole, never in part.** Write only `v_rail: {low: 3.1}` in the step and there's no upper limit left. TesterKit doesn't mix two limits, so what you read in one place is what gets used.
+- **A limit inside `verify(…, limit=…)` beats the sequence,** because nothing is nearer than the call itself. If the test says 3.2 to 3.4 V and you tighten the sequence, the board is still judged by 3.2 to 3.4 V and nothing tells you. Leave limits out of the test.
+
+If no limit has that name, `verify` has nothing to judge by and the step is [errored](outcomes.md). To record a reading in one step without judging it, write `v_rail: null` there. It's saved as done.
 
 ## Check it before you run it
 
@@ -67,7 +83,16 @@ steps.2.limit: Extra inputs are not permitted
   Fix: remove `limit:` (or fix its spelling); a test step takes: `name`, `test`, `limits`, …
 ```
 
-It can't tell that you misspelled the name of a reading. If you write `v_rial` for `v_rail`, that limit is never used and nothing warns you. After changing a limit, check the one that was applied with `testerkit export <run_id> -f csv`.
+It can't tell that you misspelled the name of a reading. Write `v_rial` for `v_rail` in the last step and the file is OK, no limit in the step has the right name, and the one at the top is used without a word. After changing a limit, look at the one that was applied. `testerkit show <run_id>` prints it beside each reading:
+
+```text
+Measurements:
+  i_idle: 0.04 A [passed]  limit <= 0.1
+  v_rail: 3.31 V [passed]  limit 3.2 to 3.4
+  v_rail: 3.31 V [passed]  limit 3.1 to 3.4  at vin=4.5
+```
+
+In VS Code with the YAML extension, a project made by `testerkit init` also completes the keys and underlines a wrong one as you type. Run `testerkit schema refresh` after an upgrade to bring that up to date.
 
 ## Run it
 
@@ -92,26 +117,37 @@ data_dir: "data"
 default_sequence: board_check
 ```
 
-`pytest --no-sequence` runs plain pytest for once. The limits in the sequence don't apply then, so a `verify` with no limit of its own is [errored](outcomes.md).
+`pytest --no-sequence` runs plain pytest for once: the tests in `tests/`, not the list in the file. The limits in the sequence don't apply then, so a `verify` with no limit of its own is errored.
 
 ### Run one step
 
-While you chase a problem you rarely want the whole list. Name the step with `-k`:
+While you chase a problem you rarely want the whole list. Every one of these picks from the sequence, and keeps its limits and settings:
 
-```bash
-pytest --sequence board_check -k output_low_line
-```
+| You type | What runs |
+|---|---|
+| `pytest sequences/board_check.yaml::output_low_line` | That step. You can copy the name from pytest's output |
+| `pytest --sequence board_check -k output` | Steps with `output` in their name. Here, two |
+| `pytest --sequence board_check tests/test_board.py::test_output` | Every step that runs this test. Here, the same two |
 
-Setup, cleanup and any step it `requires` still run. The other steps are saved as skipped, but the run can still say passed. Don't release a unit on it.
+Setup, cleanup and any step it `requires` still run, because the one you picked can't work without them. The other steps are saved as skipped, but the run can still say passed. Don't release a unit on it.
+
+`-k` looks at the step's name, not the test's: `-k test_output` finds nothing.
 
 ## Turn things on and off
 
-The supply has to be on before the first step and off after the last one, even if something breaks in between. Put that in `setup` and `cleanup`, next to `steps`:
+The supply has to be on before the first step and off after the last one, even if something breaks in between. Put that in `setup` and `cleanup`, next to `steps`. This sequence is called `powered`:
 
 ```yaml
+# sequences/powered.yaml
 setup:
   - name: power_on
     action: tests/bench.py::power_on
+
+steps:
+  - name: output
+    test: tests/test_board.py::test_output
+    limits:
+      v_rail: {low: 3.2, high: 3.4, unit: V}
 
 cleanup:
   - name: power_off
@@ -131,8 +167,19 @@ def power_off(psu):
     psu.disable_output()
 ```
 
-- **If a setup step breaks, no test runs.** Cleanup still does.
+If the supply doesn't answer, no test runs, and cleanup still does:
+
+```text
+sequences/powered.yaml::power_on FAILED
+sequences/powered.yaml::output SKIPPED
+sequences/powered.yaml::power_off PASSED
+SKIPPED [1] … step 'output' not run: setup step 'power_on' errored
+1 failed, 1 passed, 1 skipped
+```
+
+- **If a setup step fails or breaks, the steps are skipped.** They count on it.
 - **Cleanup runs after a failure, an error or Ctrl-C.** If a cleanup step breaks, the others still run and the run doesn't count as passed. Check that the bench is safe before you touch it.
+- **An action shouldn't judge.** If it has to check something, such as a closed lid, raise an error: `raise RuntimeError("lid is open")`. The run then says errored. A false `assert` would make it **failed**, and someone would repair a good board. TesterKit prints a warning when an action judges.
 
 ## What a step can set
 
@@ -146,12 +193,19 @@ def power_off(psu):
 | `timeout_seconds` | End a step that takes too long | [Order, dependencies and stopping](order-dependencies-and-stopping.md#end-a-step-that-hangs) |
 | `prompt` | Ask the operator, in place of running a test | [Operator prompts](operator-prompts.md) |
 
-A step's `sweeps` or `retry` replaces the one in the test.
+`limits` and `params` are matched by name: the ones you write replace the ones with the same name, and the others stay. `sweeps`, `retry` and `mocks` have no names to match, so what you write in the step replaces everything the test had.
+
+## One sequence or several?
+
+Make one for each time the unit is tested: `board_check` after assembly, `final` before it ships, `debug` for the repair bench. They can share tests, as steps point at a test and don't own it. If two of them differ only in a few limits or settings, keep one sequence and use [profiles](profiles.md).
 
 ## Good to know
 
 - **A sequence only runs what it lists.** A new test in `tests/` doesn't run until you add a step for it.
 - **A test's name in the results is the step's name.** If you rename a step, its history starts again.
+- **Two steps can't have the same name.** Results, `requires` and `-k` all find a step by its name. `setup`, `steps` and `cleanup` share one set of names.
 - **Every argument needs a value** from `params`, `sweeps`, a fixture such as `dmm`, or a default. If one is missing, the run stops before the first step. `testerkit validate` doesn't catch this one.
 - **Put quotes around `"on"`, `"off"`, `"yes"` and `"no"`** if you use one as a step name. YAML reads them as true and false.
-- **One sequence runs in one process.** `pytest -n 2` is refused.
+- **One sequence runs in one process.** Its steps depend on their order, so `pytest -n 2` is refused. If your project always uses `-n`, add `-n 0` or `--no-sequence`.
+
+WAITS: phases. In `development`, a `verify` with no limit will be saved as done, with a warning. In other phases it stays errored. Outside `development`, a run that leaves steps out will not start (`all_steps_selected`), so "Don't release a unit on it" goes.

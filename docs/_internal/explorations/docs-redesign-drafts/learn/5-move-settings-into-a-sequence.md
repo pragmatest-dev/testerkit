@@ -18,11 +18,13 @@ steps:
     test: tests/test_power_board.py::test_input_current
 ```
 
-- **steps** run from top to bottom. Each one points at a test.
+- **steps** run from top to bottom. Each one points at a test, as file name, `::` and function name. The step's own `name` is yours to choose, and it's what the results show.
 - **sweeps** holds the values that were in the marker, now without 4.0 V.
-- **limits** are matched by name: `verify("output_voltage", …)` finds `output_voltage` here.
+- **limits** are matched by the name inside `verify`. `verify("output_voltage", …)` finds `output_voltage` here. Our step, test and reading share a name, but only the one inside `verify` counts.
 
 ## Take the settings out of the test
+
+Don't leave the old limit in the test. TesterKit uses the limit nearest to the reading, and nothing is nearer than the `verify` call itself. The old limit would win, and changing the sequence would do nothing, with no message to tell you.
 
 What's left says how to measure, and nothing about how much is enough:
 
@@ -62,6 +64,7 @@ sequences/power_board.yaml OK
   output_voltage: vin(3) = [4.5, 5.0, 5.5]
   output_voltage: 3 vectors = vin(3)
 testerkit.yaml OK
+
 2 passed, 0 failed
 ```
 
@@ -75,15 +78,27 @@ sequences/power_board.yaml::output_voltage[vin=4.5] PASSED               [ 25%]
 sequences/power_board.yaml::output_voltage[vin=5.0] PASSED               [ 50%]
 sequences/power_board.yaml::output_voltage[vin=5.5] PASSED               [ 75%]
 sequences/power_board.yaml::input_current PASSED                         [100%]
-4 passed in 0.07s
+4 passed in 0.11s
 ```
 
-The steps now have the names from the sequence. Try it: change `high` to 3.3 in the sequence and run again. The step fails, and you didn't touch any Python. Then change it back.
+The steps now have the names from the sequence. Try it: change `high` to 3.3 in the sequence and run again. All three vectors fail, and you didn't touch any Python. Then change it back.
 
-> **The test needs its sequence now.** It takes `vin` as an argument, and only the sequence supplies it. If you point pytest straight at the test file, `test_output_voltage` ends in `fixture 'vin' not found`.
+Now misspell the name on purpose. Write `verify("vout", …)` in the test and run:
 
-> **A sequence stops when something breaks.** A missed limit doesn't stop the steps after it, but an error does, such as a meter that doesn't answer. The bench needs attention before the next reading means anything.
+```text
+E   testerkit.config_errors.ConfigError: vout: verify('vout', ...) has no limit, and phase 'development' has requirement 'verify_limit_configured' (built in)
+E     Fix: give it a limit (pass limit=, or set one in the sequence, a profile or a part characteristic), or write `vout: null` under limits to record it without judging
+1 failed, 3 skipped in 0.14s
+```
+
+The sequence has no limit called `vout`, so there's nothing to judge by and the step is errored. Change it back.
+
+> **The test needs its sequence now.** It takes `vin` as an argument, and only the sequence supplies it. `pytest tests/test_power_board.py` still works, because the default sequence comes along. With `pytest --no-sequence` pytest is on its own, looks for a fixture called `vin` and stops with `fixture 'vin' not found`.
+
+> **A sequence stops when something breaks.** In step 2 the second test still ran after the meter died. In a sequence it wouldn't. A missed limit is news about the board, so the run carries on and tells you the rest. An error means the bench needs attention, and the readings after it can't be trusted. [Order, dependencies and stopping](../build-tests/order-dependencies-and-stopping.md) shows how to change that.
 
 ## Next
 
 We typed 3.135 and 3.465 by hand. Next we'll [describe the part](6-describe-the-part.md) and let the limits come from its spec.
+
+WAITS: phases. In `development`, a `verify` with no limit will be saved as done, with a warning, so the misspelled name above will no longer stop the run.

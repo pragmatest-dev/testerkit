@@ -31,7 +31,9 @@ def test_input_current(psu, measure):
     measure("input_current", psu.measure_current(), unit="A")
 ```
 
-The names in brackets are how a test asks for what it needs:
+The file is plain Python, run by a tool called **pytest**. pytest finds every function whose name starts with `test_`, in every file under `tests/` whose name starts with `test_`. It reads the names in brackets, prepares each one and calls the function with them. You never call a test yourself, and the order of the names doesn't matter. If pytest is new to you, [The pytest you need](../get-started/the-pytest-you-need.md) is a short read.
+
+These are the names we asked for:
 
 | Name | What you get | Where it comes from |
 |---|---|---|
@@ -43,7 +45,7 @@ We judge the output voltage because we know its limit: 3.3 V, give or take 5%. W
 
 ## Run it
 
-Give the run your board's serial number, so you can find its results later:
+Give the run your board's serial number, so you can find its results later. Leave it out and the run is saved as `UUT001`, the same as every other board you forgot to name:
 
 ```bash
 pytest -v --uut-serial PB-0001
@@ -52,7 +54,7 @@ pytest -v --uut-serial PB-0001
 ```text
 tests/test_power_board.py::test_output_voltage PASSED                    [ 50%]
 tests/test_power_board.py::test_input_current PASSED                     [100%]
-2 passed in 0.09s
+2 passed in 0.07s
 ```
 
 ## See what was saved
@@ -64,8 +66,8 @@ testerkit runs
 Each row is one run. We've left out a few columns here:
 
 ```text
-Run ID     Started            UUT Serial   Outcome
-7cff8871   2026-12-22 10:06   PB-0001      passed
+Run ID     Started                    UUT Serial   Outcome
+6e055c9f   2026-12-23T02:26:15-0700   PB-0001      passed
 ```
 
 Use the ID from your own list to open the run:
@@ -81,12 +83,16 @@ Step Results:
    0. test_output_voltage: passed (1 measurements)
    1. test_input_current: done (1 measurements)
 Measurements:
-  output_voltage: 3.3 V [passed]
+  output_voltage: 3.3 V [passed]  limit 3.135 to 3.465
   input_current: 0.1 A [done]
 ```
 
-The voltage **passed**. The current says **done**, which means it was recorded and nobody judged it.
+The results call each test a **step**. The voltage **passed**. The current says **done**, which means it was recorded and nobody judged it.
+
+So one step passed, one is done, and the run says passed. That is worth a second look: had the current been 9 A, this run would still say passed. `measure` only writes a value down. A run can only fail on what you asked it to judge, so use `verify` as soon as you know a limit.
 
 ## Next
 
 A test that always passes hasn't proved much. Next we'll [watch it fail](2-watch-it-fail.md).
+
+WAITS: phases. A run with no serial number will be saved with an empty one, not `UUT001`.

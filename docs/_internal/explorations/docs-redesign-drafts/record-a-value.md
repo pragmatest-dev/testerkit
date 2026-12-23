@@ -1,6 +1,6 @@
 # Record a value
 
-A test produces more than a pass or fail. There's the reading you judge, the reading you only want on file, the room temperature, and the voltage you set. TesterKit has one call for each, so that a year from now you can tell a promise from a note.
+A test produces more than a pass or fail. There's the reading you judge, the reading you only want on file, the room temperature, and the voltage you set. TesterKit has one call for each, so that a year from now you can tell a reading that was checked from one that was only written down.
 
 ## Pick the right one
 
@@ -10,7 +10,7 @@ A test produces more than a pass or fail. There's the reading you judge, the rea
 | Keep a reading without judging it | `measure` | No |
 | Note something about the surroundings, or keep a waveform or image | `observe` | No |
 | Record a signal the whole time, such as temperature during a soak | `stream` | No |
-| Save a setting you applied | `context.configure` | No |
+| Write down a setting you applied | `context.configure` | No |
 
 If you're unsure between `verify` and `measure`, ask whether a bad value should stop the unit from shipping. If it should, use `verify`.
 
@@ -29,17 +29,62 @@ def test_rail(psu, dmm, room, context, verify, measure, observe):
     verify("v_rail", dmm.measure_dc_voltage(), limit={"low": 3.2, "high": 3.4, "unit": "V"})
 ```
 
-`testerkit show` lists the readings and how each was judged:
+`testerkit show` lists the readings and how each was judged. This is a bad board:
 
 ```text
 Measurements:
-  input_current: 0.42 A [done]
-  v_rail: 3.31 V [passed]
+  input_current: 0.42 A [done]  at vin=5
+  v_rail: 3.05 V [failed]  limit 3.2 to 3.4  at vin=5
 ```
 
 `input_current` is **done**: it's on file and nobody judged it. The room temperature and `vin` are saved with the **step**, which is what the results call one test. You'll see them under **Outputs** and **Inputs** on the results page.
 
-In a [sweep](sweeps.md), the swept values are saved for you. You only need `context.configure` for a setting you apply yourself.
+`context.configure` writes the setting down. It doesn't change the supply; `psu.set_voltage` does. TesterKit can't see what you send to your own driver, so you tell it. In a [sweep](sweeps.md) you don't have to, because the swept values come from TesterKit and it saves them itself.
+
+## Record first, judge last
+
+A failed `verify` ends the test at that line. Nothing below it runs. Put the same two lines the other way round and the bad board gives you this:
+
+```text
+Measurements:
+  v_rail: 3.05 V [failed]  limit 3.2 to 3.4
+```
+
+The input current was never measured, and it's the reading that would have told you whether the regulator is overloaded or dead. A good board has both, so you don't notice until you need it.
+
+So record everything you want on file, then judge. When a test has two readings to judge and neither depends on the other, make them two tests.
+
+## How `verify` and `measure` differ
+
+Both save a number under a name. The rest follows from one fact: **`verify` gives a verdict and `measure` never does.**
+
+| | `verify` | `measure` |
+|---|---|---|
+| The reading is saved as | passed, failed or errored | done, always |
+| A value outside the limit | Ends the test | The test goes on |
+| No limit anywhere | The step is [errored](outcomes.md), because there's nothing to judge by | Fine |
+| Nothing came back (`None`) | errored, and the test goes on | done, with an empty value |
+
+**Don't give `measure` a limit.** It accepts one and doesn't judge by it. The reading says done, but today the step then says **passed**, whatever the value was. If you know the limit, you want `verify`.
+
+## When the meter returns nothing
+
+Some drivers return `None` when they get no reply. `verify` can't judge that, so the step is errored. pytest doesn't show it:
+
+```text
+tests/test_rail.py::test_rail PASSED
+1 passed
+```
+
+```text
+Step Results:
+   0. test_rail: errored (2 measurements)
+Measurements:
+  input_current: 0.42 A [done]  at vin=5
+  v_rail: — V [errored]  limit 3.2 to 3.4  at vin=5
+```
+
+pytest reports a test that stopped, and this one ran to its end. Trust the saved run. Better still, have your driver raise an error when it gets no reply.
 
 ## Name it for the person reading the results
 
@@ -47,12 +92,16 @@ Limits, charts and comparisons all find a reading by its name. Rename `v_rail` t
 
 - **Say what it is, not how you measured it:** `v_rail`, not `dmm_reading_2`.
 - **Keep the name the same** in every test and on every bench.
-- **Always give a unit.** `3.31` alone could be volts or amps.
+- **Use each name once in a test.** Two readings called `v_rail` couldn't be told apart, so the second `verify` or `measure` stops the test. Call them `v_rail_idle` and `v_rail_loaded`. `observe` doesn't stop: it keeps only the last value, and the first one is gone.
+- **Always give a unit.** `3.31` alone could be volts or amps. A unit TesterKit doesn't know is saved as you wrote it, with a warning.
 
 ## Good to know
 
 - **`verify` and `measure` take one number.** For a waveform, save it with `observe`, then `verify` a number you worked out from it, such as its overshoot. See [Waveforms](waveforms.md).
 - **For text, use `assert`.** To check a firmware version, save it with `observe` and compare it with `assert`.
-- **`verify` needs a limit from somewhere:** the call, the [sequence](sequences.md), a [profile](profiles.md) or the [part](limits-from-a-part-spec.md). Without one, the step is [errored](outcomes.md).
-- **An empty reading is errored, not passed.** If the meter returns nothing, `verify` saves the step as [errored](outcomes.md), though pytest prints `PASSED`.
-- **Use a new name for each reading in a test.** A second reading with the same name stops the test.
+- **`verify` can get its limit from** the call, the [sequence](sequences.md), a [profile](profiles.md) or the [part](limits-from-a-part-spec.md).
+- **A value can belong to the whole run.** For something that's true from start to finish, such as the humidity that day, write `context.observe("humidity", 41, unit="%", level="run")`. `context.configure` takes `level="run"` too. The short form `observe(…)` doesn't.
+
+WAITS: phases. In `development`, a `verify` with no limit will be saved as done, with a warning. It stays errored in other phases.
+
+WAITS: issue 1. When it's fixed, a `measure` with a limit will leave the step done, and the paragraph about it goes.
