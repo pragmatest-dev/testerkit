@@ -516,13 +516,11 @@ def create_api_router() -> APIRouter:
 
     @router.get("/runs/{run_id}/diagnosis", response_model=Diagnosis, response_class=ORJSONResponse)
     def get_diagnosis(run_id: str, measurement_name: str | None = None):
-        """Why a reading failed: its history, the causes still possible and the next check.
+        """The evidence for why a reading failed: every reading like it, side by side.
 
         Every failed reading of the run, or with ``measurement_name`` that measurement at every
         condition, passed or failed."""
-        diagnosis = load_diagnosis(
-            run_id, measurement_name, data_dir=data_dir, project_root=served_project_root()
-        )
+        diagnosis = load_diagnosis(run_id, measurement_name, data_dir=data_dir)
         if diagnosis is None:
             raise HTTPException(status_code=404, detail=f"Run '{run_id}' not found")
         return diagnosis

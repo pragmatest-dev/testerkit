@@ -66,7 +66,7 @@ All tools are prefixed `testerkit_`. Each tool's parameter shape and full docstr
 | Tool | Parameters | Summary |
 |---|---|---|
 | `testerkit_channels` | `channel_id`, `session_id`, `last_n`, `max_points`, `project`, `instrument_role`, `instrument_channel`, `uut_pin`, `site` | Query channel data from the streaming channel store. |
-| `testerkit_diagnose` | `run_id`, `measurement_name`, `project` | Why did a reading fail? Its history across units and benches, every cause still possible with the evidence for and against, a likely cause only when the data supports one, and the next check. Start here for a limit failure. ``text`` in the result says it in short lines. Offer the next check; run it only with the user's approval. |
+| `testerkit_diagnose` | `run_id`, `measurement_name`, `project` | The evidence for why a reading failed. Start here for a limit failure. It names no cause: look for the variable that goes with the bad readings yourself. |
 | `testerkit_dialogs` | `action`, `dialog_id`, `run_id`, `session_id`, `confirmed`, `choice`, `value`, `cancelled`, `answered_by`, `project` | The operator questions waiting in the project: read them, answer them. |
 | `testerkit_discover` | `protocols` | Scan for connected instruments across all protocols. |
 | `testerkit_events` | `session_id`, `event_type`, `role`, `since`, `limit`, `project` | Query events from the event store. |
@@ -81,7 +81,7 @@ All tools are prefixed `testerkit_`. Each tool's parameter shape and full docstr
 | `testerkit_open` | `type`, `id`, `base_url` | Get URL to view/edit an entity in the browser UI. |
 | `testerkit_project` | `action`, `type`, `id`, `path`, `content`, `create`, `scaffold`, `project`, `test_phase`, `sequence`, `template` | Unified TesterKit operations: init, list, get, save, read, new, validate. |
 | `testerkit_run` | `project`, `mock_instruments`, `uut_part_number`, `uut_revision`, `uut_serial_number`, `uut_serial_numbers`, `uut_lot_number`, `station_definition`, `station_serial_number`, `fixture_definition`, `fixture_serial_number`, `site`, `test_path`, `keyword`, `sequence`, `no_sequence`, `test_profile`, `no_test_profile`, `test_phase`, `operator_id`, `auto_confirm`, `inputs`, `inline_sequence`, `inline_profile` | Start a run and return at once with `{run_id, status}`. |
-| `testerkit_run_status` | `run_id`, `project` | Status of any run in the project, however it was started (this server, `testerkit serve`, a terminal, CI), read from the event log: `status` (pending, running or ended, derived from the rest), `outcome` (passed, failed, skipped, errored, terminated, aborted or done; empty while the run is going), `message` (why a run that could not finish ended), `started_at`, `ended_at`, `progress_pct`, `current_step`. A run whose unit failed is ended with outcome `failed`; a run that could not finish is ended with outcome `errored`; a run whose process died is ended with outcome `aborted`. |
+| `testerkit_run_status` | `run_id`, `project` | Status of any run in the project, however it was started (this server, `testerkit serve`, a terminal, CI), read from the event log: `status` (pending, running or ended, derived from the rest), `outcome` (passed, failed, skipped, errored, terminated, aborted or done; empty while the run is going), `message` (why a run that could not finish ended), `started_at`, `ended_at`, `progress_pct`, `current_step`, `sequence_id` (the sequence the run follows, also when a profile or the project's `default_sequence` chose it; empty for a plain run). A run whose unit failed is ended with outcome `failed`; a run that could not finish is ended with outcome `errored`; a run whose process died is ended with outcome `aborted`. |
 | `testerkit_runs` | `action`, `run_id`, `limit`, `project` | Query the runs table — denormalized run-level summaries. |
 | `testerkit_schema` | `yaml_type` | Get JSON Schema for a TesterKit YAML file type. |
 | `testerkit_sessions` | `project` | List known sessions with metadata. |
@@ -125,7 +125,7 @@ Every route is mounted under the `/api/` prefix. Field shapes for request / resp
 | `GET` | `/api/runs/refused` | `RefusedRunsReport` | List the runs the index could not show, with the reason each was refused. |
 | `POST` | `/api/runs/refused/try-adding-again` | `TryAddingAgainResult` | Re-read every refused run file once and report what happened to each run. |
 | `GET` | `/api/runs/{run_id}` | `RunView` | Get a specific test run with steps, instruments, and measurements. |
-| `GET` | `/api/runs/{run_id}/diagnosis` | `Diagnosis` | Why a reading failed: its history, the causes still possible and the next check. |
+| `GET` | `/api/runs/{run_id}/diagnosis` | `Diagnosis` | The evidence for why a reading failed: every reading like it, side by side. |
 | `GET` | `/api/runs/{run_id}/measurements` | `MeasurementsListResponse` | Get measurements for a test run. |
 | `GET` | `/api/runs/{run_id}/steps` | `StepsListResponse` | List steps for a run, ordered by step_index. |
 | `GET` | `/api/runs/{run_id}/steps/tree` | `StepsTreeResponse` | Hierarchical step tree built from ``step_path``. |

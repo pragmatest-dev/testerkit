@@ -588,7 +588,9 @@ def create_mcp_server() -> FastMCP:
         serve`, a terminal, CI), read from the event log: `status` (pending, running or ended,
         derived from the rest), `outcome` (passed, failed, skipped, errored, terminated,
         aborted or done; empty while the run is going), `message` (why a run that could not
-        finish ended), `started_at`, `ended_at`, `progress_pct`, `current_step`. A run whose
+        finish ended), `started_at`, `ended_at`, `progress_pct`, `current_step`,
+        `sequence_id` (the sequence the run follows, also when a profile or the project's
+        `default_sequence` chose it; empty for a plain run). A run whose
         unit failed is ended with outcome `failed`; a run that could not finish is ended
         with outcome `errored`; a run whose process died is ended with outcome `aborted`.
 
@@ -1241,10 +1243,18 @@ def create_mcp_server() -> FastMCP:
         measurement_name: str | None = None,
         project: str | None = None,
     ) -> dict[str, Any] | ToolResult:
-        """Why did a reading fail? Its history across units and benches, every cause still
-        possible with the evidence for and against, a likely cause only when the data supports
-        one, and the next check. Start here for a limit failure. ``text`` in the result says it
-        in short lines. Offer the next check; run it only with the user's approval.
+        """The evidence for why a reading failed. Start here for a limit failure. It names no
+        cause: look for the variable that goes with the bad readings yourself.
+
+        ``table`` is CSV, one line per reading of this measurement at these conditions, with
+        every recorded variable that changed. Read it for drift, one bad unit, combinations and
+        faults that come and go, which ``patterns`` (one variable at a time, with how often
+        chance looks as strong) does not find. ``overview`` is every check of every run side by
+        side, to see whether the unit is odd in one check or many, so you need no query of your
+        own. ``always_together`` lists variables the data
+        cannot tell apart; ``never_recorded`` what to ask the user, along with repairs,
+        reseating and room temperature. Say "suspected" until a test confirms it. Offer the one
+        test that would, and run it only with the user's approval.
 
         Args:
             run_id: Full UUID or 8-char prefix of the run.

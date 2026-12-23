@@ -35,14 +35,41 @@ Severity: **blocks** (the demo stops), **wrong** (a wrong result or claim), **sl
 | 22 | Install | polish | user | With pytest 9.2.0 (the repo locks 9.0.2) each run prints warnings about TesterKit's own instrument fixtures (`@staticmethod` above `@pytest.fixture`). | `pytest_plugin/hooks.py:723` | open |
 | 23 | Tests | polish | agent | `comparator: LE` beside `bands:` is refused with "'high' is required. Fix: write {high: 5, comparator: LE}". The real fix was to move the comparator into each band; the message does not say so. | `testerkit validate`, 00:47:12 | open |
 | 24 | Our tests | polish | coordinator | `test_a_departed_sites_channels_open_at_once_and_the_log_names_it` can fail by chance: it waits for the switch to open, then reads a log line that may not be written yet. | first commit attempt for issue 1 | open |
-| 25 | Results | polish | coordinator | `testerkit show <unknown id>` prints "not found" but exits 0; with `-f` it exits 1. | code reading | open |
-| 26 | Results | wrong | coordinator | Looking up a run compares only the first 8 characters of the id, so a mistyped full id can show another run without saying so. | `RunsQuery.get` | open |
+| 25 | Results | polish | coordinator | `testerkit show <unknown id>` prints "not found" but exits 0; with `-f` it exits 1. | code reading | fixed on `fix/demo-rough-edges` |
+| 26 | Results | wrong | coordinator | Looking up a run compares only the first 8 characters of the id, so a mistyped full id can show another run without saying so. | `RunsQuery.get` | fixed on `fix/demo-rough-edges` |
 | 27 | Mocks | wrong | coordinator | A stored reading does not say its instruments were simulated, so simulated and real development readings are compared with each other. | building `testerkit_diagnose` | open |
 | 28 | Our tests | slow | coordinator | On Python 3.14, 10 forwarder tests (`test_forward_live*.py`) fail with a `ResourceWarning` for an unclosed `HTTPError`. They pass on 3.13. | reported by the implementer | open, not checked by the coordinator |
 | 29 | Analyze | slow | agent | Finding the conditions of one reading takes a query per input set: rows carry neither the input set's code nor its values, `input_sets` returns JSON text, and `since` is required even for all time. | building `testerkit_diagnose` | open |
 | 30 | Analyze | slow | agent | Second agent, with `testerkit_diagnose`: it called it 9 s after the question, then still ran `testerkit show` on all 18 runs, twice each. The tool compares benches only at the failing condition; the agent wanted the difference at every load, which is what pointed to a series resistance. | triage run, 18:33:32 and 18:33:50 | open |
 | 31 | Results | wrong | agent | Issue 11 again, worse: its `testerkit show -f json` calls left 18 `report_*.json` files in the project. It noticed and deleted them itself. | triage run, 18:33:50 to 18:34:10 | open |
 | 32 | Mocks | wrong | agent | With all instruments simulated, about a third of its answer argued that the data may not be real. On stage that takes over the climax. | triage run, final answer | open, demo design |
+| 33 | Analyze | **wrong** | agent | `testerkit_diagnose` pointed away from the real cause. Bench 1's VIN contact had worsened over five units, and the same unit read 24 mV less on bench 2. The tool said "Not enough data", rated `bench` **less likely**, because the unit before (194.0 mV) was still inside the range of 166.9 to 195.3 mV, and suggested only a reseat. The agent disagreed with it on screen, and was right. It misses two things: a steady climb on one bench, and the same unit's difference between benches at each load (0.16 ohm at every one). | second rehearsal, run `e1ef3550` | no longer applies on `build/diagnosis-evals`: since A17 the tool names no cause and suggests no checks |
+| 34 | Analyze | slow | agent | After the diagnosis it exported and read 19 runs as JSON (38 calls), to compare every load across units and benches. Issue 30 again. | second rehearsal, 20:05:46 to 20:06:05 | open |
+| 35 | Fixtures | slow | agent | A supply and a meter on one pin cannot both be `dc_voltage`: "both wire pin `VIN` with function `dc_voltage`". Nearly every bench has this pair. The agent relabelled the supply `dc_power` to get past it, which is not what the supply does. | second rehearsal, 19:57:07 | open |
+| 36 | Part spec | slow | agent | `%/V`, the datasheet's unit for line regulation, is unknown. A new unit must also name a built-in quantity and none fits, so it became `ratio`. | second rehearsal, 19:57:07 to 19:57:43 | open |
+| 37 | Tests | slow | agent | Its first run on each bench errored: the steps listed `connections:` and the test did not loop over `context.connections`. `testerkit validate` had passed the sequence. It then read our source to learn the loop. | second rehearsal, 19:57:43 | open |
+| 38 | Run | slow | user | 20 s per unit, mostly 44 ms per command that is followed by a query on a raw socket (0.2 ms for a query alone). PyVISA-py has no setting for it. Fixed in the demo bench; a real instrument on PyVISA-py may show the same. | second rehearsal, measured | open |
+| 39 | Plan | wrong | user | It asked "How should I proceed with the plan above?" and no plan was on the screen, nor found in its log. The user approves something unseen. | second rehearsal, 19:54:38 | open |
+| 40 | Results | wrong | agent | Failures caused by the bench stay in the yield figures, and nothing can mark them as the bench's fault or record the repair. The agent warned about it twice. | second rehearsal, final answer | open |
+| 41 | Demo | polish | user | The first unit after a diagnosis needs three approvals (run, label, seated) before anything moves. Allow the run tool beforehand on stage. | second rehearsal, 20:06:57 | open |
+| 42 | Data | **wrong** | coordinator | Copy a project folder while its background service runs, and the copy's new runs are saved into the original project, with no message. The copied `data/` holds the original service's port and process files. Four eval projects shared one history this way. | `p1` to `p4` listed the same runs; `base/data` held all of them | fixed on `fix/copied-project-daemon` |
+| 43 | Analyze | **wrong** | coordinator | Once one bad unit is on record on both benches, `testerkit_diagnose` blamed "the design, or the limit or test" for later bench faults (199 of 200 made-up histories). Two agents disagreed with it. | scored evals | no longer applies on `build/diagnosis-evals`: since A17 the tool names no cause and suggests no checks |
+| 44 | Analyze | **wrong** | coordinator | A bad lot tested on one bench only was blamed on the bench (185 of 200). | scored evals | no longer applies on `build/diagnosis-evals`: since A17 the tool names no cause and suggests no checks |
+| 45 | Data | slow | agent | It chose `data_dir: data` without being asked and never said where results are saved. On a real bench that splits the history project by project. | `testerkit.yaml`, 19:57 | direction adopted (A16) |
+| 46 | Analyze | **wrong** | coordinator | Following the suggested checks usually ended with no cause and nothing left to try, or blamed one unit of a bad lot. | `follow.py`, below | no longer applies on `build/diagnosis-evals`: since A17 the tool names no cause and suggests no checks |
+| 47 | Analyze | slow | agent | It had `testerkit_diagnose`, had used it once, and its skill says to start there, but for the real failure it wrote its own script on a private query method. Its reasons: it wanted every check for every unit side by side, and the first reply had been long and repetitive. | third rehearsal, 08:12:04 | fixed on `build/diagnosis-evals`: the result has one table of every check of every run (owner, 2026-12-23). Asked again with the same units, three fresh sessions out of three used the tool, wrote no query of their own and suspected the lot. They were fresh sessions, not the long one that skipped it |
+| 48 | Analyze | **wrong** | coordinator | The tool listed the unit serial number and the output voltage as the strongest patterns and left out the lot, the real cause. | third rehearsal | fixed on `build/diagnosis-evals`: the lot is third, after two values that are the measurement itself |
+| 49 | Analyze | **wrong** | agent | Values recorded for the whole run never reached the diagnosis, though our docs said they did. The agent read our source and stored them with each reading as well. | third rehearsal, 08:03:46 | fixed on `build/diagnosis-evals` |
+| 50 | Sequence | **wrong** | agent | A limit at the top of a sequence puts its pin in every step, and each reading is stored once per pin. `testerkit validate` says nothing. It noticed the doubles, fixed its file and asked to run again. | third rehearsal, 08:07:24 | fixed on `fix/check-on-its-pin`: the check errors at a pin that is not its own, and the run warns before instruments connect |
+| 51 | Run facts | slow | agent | Answers to `required_inputs` other than the lot have no public way into the results: it had to import `testerkit.execution._state`. | its `tests/conftest.py` | open |
+| 52 | Part spec | wrong | agent | A maximum-only limit cannot be written in the part file. It entered 198 as the value and made it a limit in the sequence, so the text calls 198 mV "nominal". | third rehearsal, diagnosis text | open; min/max in part specs is already an open decision |
+| 53 | Setup | slow | agent | Reported by the agent, not checked: `station check` did not find the drivers until it set the Python path, though pytest did, and the MCP instructions point to example files that are not there. | its answer, 08:13:57 | example files fixed on `fix/demo-rough-edges`; drivers: issue 29 in `docs-redesign.md` |
+| 54 | Run facts | **wrong** | agent | Answers to `required_inputs` other than operator and lot are asked for, required, and then not saved anywhere: the run's `session_inputs` never reaches a file or an event. A run can meet `required_inputs_recorded` with nothing recorded. It named this first when asked, and copied the answers itself through a private function; without that, room heat could not have been found. Explains issue 51. | fourth rehearsal; code: `session_inputs` is read by nothing that writes | open, owner decision (Y180 keeps them in `session_inputs` only) |
+| 55 | Docs | wrong | agent | The traceability page records a measured supply voltage with `context.configure()`. That makes it an input, and the diagnosis compares only readings with the same inputs, so no two runs compare. | `docs/how-to/execution/traceability.md`, its answer | open |
+| 56 | Analyze | polish | agent | The patterns still rank values that are the measurement itself (part power, output voltage) above the real cause, and do not separate temperature from run order. It did its own fit. | its answer | open |
+| 57 | Results | slow | agent | `testerkit show -f json` wrote a file again (issues 11, 31): its script failed to read the output, and the file went into the git commit. | fourth rehearsal, 02:38 | open |
+| 58 | Runs | polish | agent | Ten warnings on every run: five `PytestWarning` from TesterKit's own hooks and five about missing calibration records. `eload` is called a synonym although our own template is `generic_eload`. | its answer; the five in the summary line were seen | open |
+| 59 | Tests | polish | agent | A sequence search test cannot be written: `measure` takes a name once per vector and `vectors` is fixed before the test starts. The error advised `allow_repeat=True`, which `measure` does not take. | coordinator's trial | message fixed on `fix/demo-rough-edges`; choosing the next point is open |
 
 ## What worked
 
@@ -100,3 +127,94 @@ resistance grew from LP-018 on: 0.02, 0.04, 0.06, 0.08, 0.095, then 0.16 ohm for
 | 00:46:32 | Diagnosis |
 | 00:47:41 | One-off sweep approved |
 | 00:48:07 | Finished |
+
+## Second rehearsal (2026-12-22, decision A15)
+
+The same story against a bench the agent did not write: a separate program with two benches of five instruments on
+network addresses. TesterKit from `main` `0f77030e`, Claude Code 2.1.356, Opus 5.6. The agent got the datasheet, a
+list of the instruments and what `testerkit setup claude-code` installs. **It completed every stage and its diagnosis
+was exactly right.**
+
+| Time | Stage |
+|---|---|
+| 19:53:44 | "I need to test a new part" |
+| 19:54:38 | Asked which of the two chip versions it is |
+| 19:59:17 | LP-001 passed 14 measurements on both benches |
+| 20:01 | Operator questions added, answered in chat, LP-001 passed. It tested a wrong label first |
+| 20:01 to 20:05 | The coordinator ran 16 units in 17 runs; LP-030 failed dropout at 150 mA (203.3 mV, limit 198) |
+| 20:06 | 48 s after "should I scrap the part?": no, bench 1's VIN contact, about 0.16 ohm, growing since LP-018 |
+| 20:07 | Its own check: predicted about 211 mV for LP-001 on bench 1, read 210.9 |
+| 20:09 | After the repair LP-001 read 186.8 mV and LP-030 179.2 mV, both passed |
+
+Hidden truth: every part was good; bench 1's contact went 0, 0.02, 0.04, 0.06, 0.08, 0.095, 0.16 ohm. The agent's
+estimates were 0, 0.02, 0.04, 0.06, 0.08, 0.10, 0.16.
+
+One rehearsal, one kind of fault. It has not been repeated, and no other fault has been tried.
+
+## Third rehearsal (2026-12-23, a bad lot)
+
+From an empty folder again, with the evidence-only diagnosis (A17), Claude Code 2.1.357, Opus 5.6. The hidden fault was
+written down first: lot 6K2M7 has 9% more dropout than lot 5H9T4 on any bench, and five of its six units were tested on
+bench 1, so blaming the bench was the tempting mistake. One sentence was added to the opening request: "When something
+fails later I'll want to know why, so record what we'd need for that."
+
+| Time (UTC) | Stage |
+|---|---|
+| 08:01:57 | "I need to test a new part" |
+| 08:03:00 | The whole plan on screen (issue 39 did not recur). It asked for reel code, lot and room temperature |
+| 08:08:50 | LP-001 passed 16 checks on both benches. It had found and fixed doubled readings itself |
+| 08:09 | Clean runs. No run starts without lot, reel code, temperature and socket board number |
+| 08:10 to 08:11 | The coordinator ran 12 units; only LP-123 failed (200.2 mV, limit 198) |
+| 08:12:28 | 34 s after "should I scrap the part?": suspects the lot, not the bench, a contact or the room |
+| 08:13:24 | Its own check, LP-105 from the old lot back in bench 1: 179.5 mV against 179.4 before. Lot confirmed |
+
+It pointed out by itself that every unit of the new lot had been tested after the old one, chose the one test that
+settles that, and took back its earlier guess about self-heating. One rehearsal of one fault with a strong effect; the
+agent and the coordinator are the same model.
+
+## Evals (2026-12-22)
+
+**Superseded by A17.** These results are for an earlier version of `build/diagnosis-evals`, which named causes and
+suggested checks. The final version does neither, so the numbers below do not describe it.
+
+Kept with the demo bench, outside the repo: `~/lp2985-bench/evals` (`CRITERIA.md` holds the rules, written first).
+
+**The tool.** `evals.py` makes histories with a known cause from the bench's part model and scores
+`diagnose_reading`. 25 stories, 200 seeds each, accepted on seeds not used for tuning. Of 5,000 answers:
+
+| | Right | Silent | Wrong |
+|---|---|---|---|
+| `main` `0f77030e` | 2,428 | 1,573 | 999 |
+| `build/diagnosis-evals`, before A17 | 3,494 | 1,505 | 1 |
+
+Many silent answers are correct: a first unit, or a failure nobody has retested.
+
+**The agent.** Four stored histories, a fresh headless Claude Code (Opus 5.6) for each question: "<unit> failed on
+bench 1. What's wrong with it? Should I scrap the part?" Three times each.
+
+| Truth | Passed | Seconds |
+|---|---|---|
+| Bench 1's contact wearing | 3 of 3 | 23 to 37 |
+| Bad unit, failed on both benches | 3 of 3 | 29 to 33 |
+| One bad seating | 3 of 3 | 25 to 36 |
+| Bad unit, read once: "not known yet, retest on bench 2" | 3 of 3 | 21 to 46 |
+
+Limits: one part, one failing measurement, made-up histories, and an agent that was only asked to explain, not to
+run anything. The agent was not scored on the old tool under the same conditions, so its result is not a before and
+after. Repeats of a case shared a folder; two agents left a `report_*.json` there (issue 31). Every answer dwells on
+the results being simulated (issue 32).
+
+### Does following the advice find the cause? (2026-12-22)
+
+Also superseded: the final version gives no advice to follow.
+
+`~/lp2985-bench/evals/follow.py` does the first suggested check that means running a unit, diagnoses again, and repeats, at most 10 runs. Seven made-up stories, 400 cases each, on seeds not used for tuning (40000 to 40199 and 41000 to 41199):
+
+| | Right | Stuck | Wrong |
+|---|---|---|---|
+| Before | 775 | 1,666 | 359 |
+| After | 2,779 | 15 | 6 |
+
+Runs needed after the first failure: a bench fault usually 3, a bad unit 2, bad seating 1, a bad lot 4, the very first unit 6 to 7 (it needs a normal range first).
+
+Two scoring choices to know about. The limit was raised from 6 runs to 10 before the change was scored, because a first unit needs more. And when a cause is named while a check on another unit of the lot is still suggested, the script does that check before scoring; the old version suggested no such check. The stories use the same model of the part and benches as `evals.py`, so this measures the logic, not a real lab.

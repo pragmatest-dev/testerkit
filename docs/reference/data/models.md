@@ -1401,6 +1401,7 @@ Where a run stands, for any run in the project however it was started.
 | `ended_at` | `datetime \| None` | `None` |
 | `progress_pct` | `int` | `0` |
 | `current_step` | `str \| None` | `None` |
+| `sequence_id` | `str \| None` | `None` |
 
 #### `ActiveRun`
 
@@ -1416,6 +1417,7 @@ Public summary of one tracked run: its ``RunStatus`` (one vocabulary for a run e
 | `ended_at` | `datetime \| None` | `None` |
 | `progress_pct` | `int` | `0` |
 | `current_step` | `str \| None` | `None` |
+| `sequence_id` | `str \| None` | `None` |
 | `uut_serial_number` | `str \| None` | `None` |
 | `station_definition` | `str \| None` | `None` |
 
