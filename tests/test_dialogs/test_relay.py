@@ -160,6 +160,7 @@ def _offer_when_asked(relay: Any, *offers: tuple[DialogAnswer, str]) -> threadin
     return thread
 
 
+@pytest.mark.usefixtures("prompts_may_wait")
 def test_a_choice_question_carries_what_an_answerer_needs(relay: Any) -> None:
     _offer_when_asked(relay, (DialogAnswer(choice=1), "operator"))
     config = PromptConfig(message="Which?", prompt_type="choice", choices=["a", "b"])
@@ -172,6 +173,7 @@ def test_a_choice_question_carries_what_an_answerer_needs(relay: Any) -> None:
     assert (responded.response_type, responded.choice) == ("answered", 1)
 
 
+@pytest.mark.usefixtures("prompts_may_wait")
 def test_a_number_question_says_so_and_ignores_an_offer_that_is_not_a_number(relay: Any) -> None:
     _offer_when_asked(
         relay, (DialogAnswer(value="abc"), "operator"), (DialogAnswer(value="12.5"), "operator")
@@ -181,6 +183,7 @@ def test_a_number_question_says_so_and_ignores_an_offer_that_is_not_a_number(rel
     assert (opened.dialog_type, opened.input_type) == ("input", "number")
 
 
+@pytest.mark.usefixtures("prompts_may_wait")
 def test_the_first_valid_offer_wins(relay: Any) -> None:
     _offer_when_asked(
         relay, (DialogAnswer(value="first"), "operator"), (DialogAnswer(value="second"), "operator")
@@ -190,6 +193,7 @@ def test_the_first_valid_offer_wins(relay: Any) -> None:
     assert responded.value == "first"
 
 
+@pytest.mark.usefixtures("prompts_may_wait")
 def test_an_agents_own_offer_is_refused_unless_the_run_allows_it(relay: Any) -> None:
     _offer_when_asked(
         relay, (DialogAnswer(value="agent"), "agent"), (DialogAnswer(value="person"), "operator")
@@ -200,6 +204,7 @@ def test_an_agents_own_offer_is_refused_unless_the_run_allows_it(relay: Any) -> 
     assert responded.response_type == "answered"
 
 
+@pytest.mark.usefixtures("prompts_may_wait")
 def test_an_agents_own_offer_is_taken_where_the_run_allows_it(relay: Any) -> None:
     token = set_agent_answers_allowed(lambda: True)
     try:
@@ -214,6 +219,7 @@ def test_an_agents_own_offer_is_taken_where_the_run_allows_it(relay: Any) -> Non
     assert responded.response_type == "agent_answered"
 
 
+@pytest.mark.usefixtures("prompts_may_wait")
 def test_a_cancel_offer_ends_the_prompt(relay: Any) -> None:
     _offer_when_asked(relay, (DialogAnswer(cancelled=True), "operator"))
     with pytest.raises(PromptCancelledError):
@@ -229,6 +235,7 @@ def test_a_prompt_timeout_ends_it(relay: Any) -> None:
     assert responded.response_type == "timed_out"
 
 
+@pytest.mark.usefixtures("prompts_may_wait")
 def test_a_multi_site_question_is_titled_with_its_site(relay: Any) -> None:
     set_current_site_name("B")
     try:
@@ -239,6 +246,7 @@ def test_a_multi_site_question_is_titled_with_its_site(relay: Any) -> None:
     assert _emitted(relay.scope, DialogOpened)[0].title == "Site B"
 
 
+@pytest.mark.usefixtures("prompts_may_wait")
 def test_an_unnamed_site_of_a_multi_site_launch_is_titled_with_its_index(
     relay: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -252,6 +260,7 @@ def test_an_unnamed_site_of_a_multi_site_launch_is_titled_with_its_index(
     assert _emitted(relay.scope, DialogOpened)[0].title == "Site 1"
 
 
+@pytest.mark.usefixtures("prompts_may_wait")
 def test_a_run_started_by_hand_with_no_terminal_publishes_its_question_and_waits(
     relay: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -273,9 +282,10 @@ def test_without_a_terminal_or_a_session_a_prompt_cannot_be_asked(
     monkeypatch.setattr("testerkit.prompts.core.relay_target", lambda _scope: None)
     monkeypatch.setattr("sys.stdin", SimpleNamespace(isatty=lambda: False))
     with pytest.raises(PromptUnavailableError, match="no session to publish"):
-        ask(PromptConfig(message="Go?"))
+        ask(PromptConfig(message="Go?", timeout_seconds=1))  # without one, CI refuses first
 
 
+@pytest.mark.usefixtures("prompts_may_wait")
 def test_the_terminal_and_an_offer_race_and_the_keyboard_can_win(relay: Any, terminal: Any) -> None:
     terminal.type("2\n")
     config = PromptConfig(message="Which?", prompt_type="choice", choices=["a", "b"])
@@ -284,6 +294,7 @@ def test_the_terminal_and_an_offer_race_and_the_keyboard_can_win(relay: Any, ter
     assert (responded.response_type, responded.choice) == ("answered", 1)
 
 
+@pytest.mark.usefixtures("prompts_may_wait")
 def test_the_terminal_and_an_offer_race_and_an_offer_can_win(relay: Any, terminal: Any) -> None:
     _offer_when_asked(relay, (DialogAnswer(choice=0), "operator"))
     config = PromptConfig(message="Which?", prompt_type="choice", choices=["a", "b"])
@@ -351,6 +362,7 @@ class TestOpenDialogs:
 # The keyboard: a thread reads typed lines into a queue (Y218 (114)).
 
 
+@pytest.mark.usefixtures("prompts_may_wait")
 def test_two_lines_typed_at_once_answer_two_prompts(relay: Any, terminal: Any) -> None:
     """A scanner or a paste sends both lines together; the second is not stranded."""
     terminal.type("LOT-1\nLOT-2\n")
@@ -380,6 +392,7 @@ def test_a_confirm_takes_a_line_typed_after_it_appeared(relay: Any, terminal: An
     assert ask(PromptConfig(message="Cover closed?", timeout_seconds=10)) is True
 
 
+@pytest.mark.usefixtures("prompts_may_wait")
 @pytest.mark.parametrize("prompt_type", ["text", "number", "choice"])
 def test_a_prompt_that_takes_input_keeps_lines_typed_ahead(
     relay: Any, terminal: Any, prompt_type: Literal["text", "number", "choice"]
@@ -442,6 +455,7 @@ def test_from_the_moment_another_answerer_takes_a_question_typing_is_discarded(
         keyboard.close(opened)
 
 
+@pytest.mark.usefixtures("prompts_may_wait")
 def test_lines_typed_after_a_taken_question_never_answer_the_next_prompt(
     relay: Any, terminal: Any, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -664,6 +678,7 @@ def test_with_two_questions_open_one_taken_elsewhere_the_other_shows_itself_agai
             thread.join(10)
 
 
+@pytest.mark.usefixtures("prompts_may_wait")
 def test_a_question_the_keyboard_answered_keeps_the_lines_typed_ahead(
     relay: Any, terminal: Any
 ) -> None:
@@ -673,6 +688,7 @@ def test_a_question_the_keyboard_answered_keeps_the_lines_typed_ahead(
     assert ask(PromptConfig(message="Lot?", prompt_type="text", timeout_seconds=5)) == "LOT-2"
 
 
+@pytest.mark.usefixtures("prompts_may_wait")
 def test_the_keyboard_is_not_read_between_prompts(relay: Any, terminal: Any) -> None:
     """A test's own input() or pdb gets its line, not a reader left running."""
     keyboard = _keyboard_for(sys.stdin)
@@ -686,6 +702,7 @@ def test_the_keyboard_is_not_read_between_prompts(relay: Any, terminal: Any) -> 
     assert sys.stdin.readline() == "for-the-test-itself\n"
 
 
+@pytest.mark.usefixtures("prompts_may_wait")
 def test_a_waiting_prompt_never_blocks_without_a_timeout(relay: Any, terminal: Any) -> None:
     """Ctrl-C is not heard in an untimed queue wait on Windows: every wait has a bound."""
     keyboard = _keyboard_for(sys.stdin)
@@ -702,6 +719,7 @@ def test_a_waiting_prompt_never_blocks_without_a_timeout(relay: Any, terminal: A
     assert waits and all(wait is not None and wait <= 0.2 for wait in waits)
 
 
+@pytest.mark.usefixtures("prompts_may_wait")
 def test_where_select_cannot_wait_on_stdin_a_blocking_reader_still_answers(
     relay: Any, terminal: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -712,6 +730,7 @@ def test_where_select_cannot_wait_on_stdin_a_blocking_reader_still_answers(
     assert ask(config) == "b"
 
 
+@pytest.mark.usefixtures("prompts_may_wait")
 def test_a_closed_keyboard_leaves_the_prompt_open_to_an_offer(relay: Any, terminal: Any) -> None:
     os.close(terminal._fd)  # Ctrl-D: the terminal has no more to give
     terminal._fd = os.open(os.devnull, os.O_WRONLY)
@@ -719,6 +738,7 @@ def test_a_closed_keyboard_leaves_the_prompt_open_to_an_offer(relay: Any, termin
     assert ask(PromptConfig(message="Lot?", prompt_type="text")) == "from-ui"
 
 
+@pytest.mark.usefixtures("prompts_may_wait")
 def test_an_offer_wins_over_an_idle_keyboard_at_once(relay: Any, terminal: Any) -> None:
     _offer_when_asked(relay, (DialogAnswer(value="from-ui"), "operator"))
     started = time.monotonic()
@@ -950,6 +970,7 @@ def test_under_ci_auto_confirm_still_answers(relay: Any, monkeypatch: pytest.Mon
     assert ask(PromptConfig(message="Go?")) is True
 
 
+@pytest.mark.usefixtures("prompts_may_wait")
 @pytest.mark.parametrize("value", ["", "0", "false", "False"])
 def test_a_ci_variable_that_is_off_changes_nothing(
     relay: Any, monkeypatch: pytest.MonkeyPatch, value: str
