@@ -133,6 +133,15 @@ class RunStore:
         p = Path(rows[0]["file_path"])
         return p if p.exists() else None
 
+    def get_instruments(self, run_id: str) -> list[dict[str, Any]]:
+        """The instruments a run recorded (prefix match), one row each."""
+        prefix = _sql_escape(self._id_prefix(run_id))
+        return self._flight_query(f"""
+            SELECT * FROM instruments
+            WHERE run_id LIKE '{prefix}%'
+            ORDER BY role
+        """)
+
     def get_run(self, run_id: str) -> RunSummary | None:
         """Get a run summary by ID (prefix match), runs-table-first.
 
@@ -221,7 +230,7 @@ class RunStore:
                 {io_join.format(alias="inputs_agg", io_select=io_select("inputs", "inputs_map"))}
                 {io_join.format(alias="outputs_agg", io_select=io_select("outputs", "outputs_map"))}
                 WHERE m.{in_run}
-                ORDER BY m.step_index, m.measurement_name
+                ORDER BY m.step_index, m.measurement_timestamp, m.measurement_name
             """)
         except Exception as exc:
             logger.debug("Failed to query measurements for %s: %s", run_id, exc)
@@ -309,21 +318,13 @@ class RunStore:
         ``single_attempt`` gives a briefly unreadable file one try and an answer at once,
         instead of the daemon's retries over about a minute; used to try a refused run again.
         """
-        paths = [str(parquet_path)]
         try:
-            client = self._flight.get_client()
-            descriptor = flight.FlightDescriptor.for_command(b"runs\0runs")
-            table = pa.table({"file_path": paths, "single_attempt": [single_attempt] * len(paths)})
-            batches = table.to_batches()
-            writer, reader = client.do_put(descriptor, table.schema, options=call_options())
-            for batch in batches:
-                writer.write_batch(batch)
-            # Drain ACKs — each ACK confirms the server committed one batch,
-            # so by the time the last ACK arrives the daemon has fully ingested
-            # the file into all index tables including measurements_materialized.
-            for _ in batches:
-                reader.read()
-            writer.close()
+            _put_run_file(
+                self._flight.get_client(),
+                parquet_path,
+                call_options(),
+                single_attempt=single_attempt,
+            )
         except Exception:
             logger.debug("Failed to notify runs daemon of new run %s", parquet_path, exc_info=True)
             self._flight.reset()
@@ -344,3 +345,50 @@ class RunStore:
 
     def __exit__(self, *_: object) -> None:
         self.close()
+
+
+# How long ``finish()`` waits for a running runs service to index its file.
+_ANNOUNCE_TIMEOUT_S = 2.0
+
+
+def _put_run_file(
+    client: flight.FlightClient,
+    parquet_path: Path,
+    options: flight.FlightCallOptions,
+    *,
+    single_attempt: bool = False,
+) -> None:
+    """Send one run file's path to the runs daemon and wait until it has indexed it."""
+    descriptor = flight.FlightDescriptor.for_command(b"runs\0runs")
+    table = pa.table({"file_path": [str(parquet_path)], "single_attempt": [single_attempt]})
+    batches = table.to_batches()
+    writer, reader = client.do_put(descriptor, table.schema, options=options)
+    for batch in batches:
+        writer.write_batch(batch)
+    # Drain ACKs — each ACK confirms the server committed one batch,
+    # so by the time the last ACK arrives the daemon has fully ingested
+    # the file into all index tables including measurements_materialized.
+    for _ in batches:
+        reader.read()
+    writer.close()
+
+
+def announce_run_file(data_dir: Path, parquet_path: Path) -> None:
+    """Index a run file written without events, if a runs daemon is already up.
+
+    A daemon that starts later reads the file itself, so none is started for it, and one that
+    does not answer is left as it is, after a short wait. The run is saved by now, so a failure
+    here is a warning.
+    """
+    location = runs_duckdb_manager.running_location(data_dir / "runs")
+    if location is None:
+        return
+    try:
+        with flight.connect(location) as client:
+            _put_run_file(client, parquet_path, call_options(_ANNOUNCE_TIMEOUT_S))
+    except Exception as exc:
+        warnings.warn(
+            f"The run is saved at {parquet_path}, but the running runs service was not told "
+            f"of it ({exc}); it lists the run after it restarts.",
+            stacklevel=2,
+        )

@@ -1374,6 +1374,7 @@ def _resolve_and_install_site(config) -> None:
     fixture_sites = _resolved_fixture_sites(config)
 
     if cli_site:
+        _refuse_site_with_serials(config)
         from testerkit.execution.sites import resolve_site_token
 
         try:
@@ -1394,6 +1395,28 @@ def _resolve_and_install_site(config) -> None:
     # No fixture / single-site fixture without --site: a real
     # single-process run. Leaving the ContextVars unset here is also
     # correct — get_current_site_index() resolves the unset case to 0.
+
+
+def _refuse_site_with_serials(config) -> None:
+    """``--uut-serials`` is never read by a ``--site`` run, so the two together are refused.
+
+    One arrangement stays: serials that only a project's ``addopts`` states, overridden on
+    this run by ``--site`` with the unit's own serial.
+    """
+    if not config.getoption("--uut-serials"):
+        return
+    typed = any(
+        str(arg) == "--uut-serials" or str(arg).startswith("--uut-serials=")
+        for arg in config.invocation_params.args
+    )
+    one_serial = config.getoption("--uut-serial") not in (None, DEFAULT_SERIAL) or os.environ.get(
+        "TESTERKIT_UUT_SERIAL"
+    )
+    if typed or not one_serial:
+        raise pytest.UsageError(
+            "--site and --uut-serials cannot be used together: a --site run tests one unit, "
+            "so give its serial with --uut-serial."
+        )
 
 
 def _resolved_fixture_sites(config) -> list[ResolvedSite]:
@@ -1614,7 +1637,8 @@ def _reorder_class_sweep_items(items: list[pytest.Item]) -> None:
 
     Walks the items list looking for runs of class-level-sweep items sharing
     the same class object. Within each run, re-sorts by
-    ``(callspec.indices, method_definition_order)``. Items outside such runs
+    (class sweep pass, method definition order), both as pytest collected them. Items outside such
+    runs
     (root-level, method-level sweeps, no-sweep) are untouched.
     """
     i = 0
@@ -1632,38 +1656,25 @@ def _reorder_class_sweep_items(items: list[pytest.Item]) -> None:
         ):
             j += 1
         group = items[i:j]
-        # Method definition order = first appearance of each originalname in
-        # the group (pytest collects methods in definition order, then expands
-        # parametrize per method).
-        method_order: dict[str, int] = {}
-        for item in group:
-            name = getattr(item, "originalname", item.name)
-            if name not in method_order:
-                method_order[name] = len(method_order)
+        # pytest collects method by method, each with its first layer changing slowest.
+        # Both orders are kept by first appearance; sorting by value or name would not.
+        methods: dict[str, int] = {}
+        passes: dict[tuple[tuple[str, str], ...], int] = {}
 
-        def _sort_key(item: pytest.Item) -> tuple:
-            # Two-level sort: outer-dim VALUES (class-level testerkit_sweeps
-            # params) establish the iteration buckets; method-definition-order
-            # keeps the sequence shape A/B/C within each bucket; inner-dim
-            # values unroll method-level sweeps within each method, preserving
-            # pytest's natural parametrize order.
-            #
-            # ``callspec.indices`` cannot be trusted here — when testerkit_sweeps
-            # lowers via multiple ``metafunc.parametrize`` calls, pytest
-            # accumulates indices across axes (every axis sees the same
-            # 0..N-1 counter), so two different parameters with the same
-            # callspec.indices value can actually have different argvalues.
-            # Sort on the actual ``params`` values instead; they are the
-            # ground truth and the values that ``inputs`` will carry in
-            # the emitted StepStarted events.
+        def _sort_key(item: pytest.Item) -> tuple[int, int]:
             outer_names = item.stash[_SWEEP_DIMS_KEY][0]
             callspec = getattr(item, "callspec", None)
             params: dict[str, Any] = dict((callspec.params or {}) if callspec is not None else {})
-            outer_vals = tuple(sorted((n, params[n]) for n in outer_names if n in params))
-            inner_vals = tuple(sorted((n, v) for n, v in params.items() if n not in outer_names))
-            method_pos = method_order.get(getattr(item, "originalname", item.name), 0)
-            return (outer_vals, method_pos, inner_vals)
+            # The values, not ``callspec.indices``: those count alike on every axis when a
+            # sweep lowers to several ``parametrize`` calls.
+            outer = tuple(sorted((n, repr(params[n])) for n in outer_names if n in params))
+            method = getattr(item, "originalname", item.name)
+            return (
+                passes.setdefault(outer, len(passes)),
+                methods.setdefault(method, len(methods)),
+            )
 
+        # A stable sort: a method's own sweeps stay in pytest's order within its pass.
         items[i:j] = sorted(group, key=_sort_key)
         i = j
 
@@ -1942,6 +1953,12 @@ def _translate_retry_markers(items: list[pytest.Item]) -> None:
         retry_markers = field_markers(item, "testerkit_retry")
         if not retry_markers:
             continue
+        for stated in retry_markers:
+            if stated.args:
+                raise pytest.UsageError(
+                    f"{item.nodeid}: testerkit_retry takes named arguments only: write "
+                    f"@pytest.mark.testerkit_retry(max_retries={stated.args[0]!r})"
+                )
         marker = retry_markers[0]
         try:
             retry_config = RetryConfig.model_validate(dict(marker.kwargs))
@@ -2442,7 +2459,7 @@ def pytest_addoption(parser):
         dest="mock_instruments",
         help="Use mock instruments instead of real hardware. "
         "Resolution: this flag > TESTERKIT_MOCK_INSTRUMENTS env var > "
-        "testerkit.yaml `mock_instruments:` > false.",
+        "the profile's `mock_instruments:` > testerkit.yaml `mock_instruments:` > false.",
     )
     group.addoption(
         "--auto-confirm",
@@ -2460,7 +2477,7 @@ def pytest_addoption(parser):
         default=None,
         dest="mock_instruments",
         help="Use real hardware (overrides TESTERKIT_MOCK_INSTRUMENTS env "
-        "and testerkit.yaml `mock_instruments: true`).",
+        "and a profile's or testerkit.yaml's `mock_instruments: true`).",
     )
     group.addoption(
         "--fixture",
@@ -3411,6 +3428,21 @@ def _start_item_step(
             _item_step_path(item, func, func_name) if isinstance(item, SequenceStepItem) else None
         ),
     )
+    step = logger_inst.test_run.steps[-1]
+    step._item_id = item.nodeid
+    # A skip or a failed reservation trims the fixture names; the full list is kept aside.
+    if "vectors" in item.stash.get(_FULL_FIXTURES, getattr(item, "fixturenames", ())):
+        step._loop_item = item.nodeid
+
+
+def _item_step_inputs(
+    item: pytest.Item,
+) -> tuple[int | None, int | None, dict[str, Any]]:
+    """``(step_index, vector_index, inputs)`` for an item's record: its vector's values, and
+    a sequence step's params, which are recorded as the step's inputs."""
+    step_idx, vec_idx, inputs = _step_vector_for_item(item)
+    params = resolve_answers(item.stash.get(STEP_PARAMS, {}), missing_ok=True)
+    return step_idx, vec_idx, {**params, **inputs}
 
 
 # The class hold taken for an item whose class container is about to open; the container
@@ -3418,6 +3450,11 @@ def _start_item_step(
 _CLASS_HOLD: pytest.StashKey[list[Held]] = pytest.StashKey()
 # What the item itself reserved before its setup, given back after its teardown.
 _ITEM_HOLD: pytest.StashKey[Held] = pytest.StashKey()
+
+
+def _item_retry(item: pytest.Item) -> int:
+    """The 0-based rerun count of the attempt *item* is running."""
+    return getattr(item, "execution_count", 1) - 1
 
 
 def _record_setup_failure_step(
@@ -3432,13 +3469,15 @@ def _record_setup_failure_step(
     reached the call)."""
     func = getattr(item, "function", None)
     func_name = _step_function_name(item, func, item.name)
-    step_idx, _vec_idx, _inputs = _step_vector_for_item(item)
+    step_idx, vec_idx, inputs = _item_step_inputs(item)
     if ensure_container:
         _ensure_class_container(logger_inst, item)
-    _start_item_step(
-        logger_inst, item, func, func_name, step_idx, getattr(item, "execution_count", 1) - 1
-    )
+    _start_item_step(logger_inst, item, func, func_name, step_idx, _item_retry(item))
     step = logger_inst.test_run.steps[-1]
+    if inputs.keys() - {k for k, _ in _outer_values_for(item)}:
+        # Which vector this was, so a retry of it that passes replaces this record.
+        index = vec_idx if vec_idx is not None else 0
+        step.vectors.append(TestVector(index=index, params=dict(inputs), outcome=outcome))
     _keep_message(step, message)
     step.outcome = escalate_outcome(step.outcome, outcome)
     logger_inst.end_step()
@@ -3475,12 +3514,7 @@ def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
         # Look up pre-assigned (step_index, vector_index, inputs) from the
         # collection-time manifest so all sweep variants of the same logical
         # step share one step_index, distinguished by vector_index.
-        step_idx, vec_idx, inputs = _step_vector_for_item(item)
-        # A sequence step's params are recorded as the step's inputs.
-        inputs = {
-            **resolve_answers(item.stash.get(STEP_PARAMS, {}), missing_ok=True),
-            **inputs,
-        }
+        step_idx, vec_idx, inputs = _item_step_inputs(item)
         # Open the class container if we just transitioned to a new class.
         step_retry = getattr(item, "execution_count", 1) - 1
         _ensure_class_container(logger_inst, item)
@@ -3915,6 +3949,12 @@ def pytest_runtest_makereport(item: pytest.Item, call: Any) -> Iterator[None]:
         return report
     exc_type = call.excinfo.type
     step = _find_step_for_item(logger_inst, item)
+    if step is not None and call.when == "setup":
+        # An earlier attempt's record, or another vector's: this attempt gets its own. A skip
+        # leaves no record of its own, so it keeps marking the vector before it.
+        other = step._item_id != item.nodeid and not issubclass(exc_type, pytest.skip.Exception)
+        if step.retry != _item_retry(item) or other:
+            step = None
     message = _stated_reason(call.excinfo.value)
     # A prompt stopped in a fixture (an operator Stop, a timeout, an unanswerable CI prompt)
     # stops the whole run exactly as it does in the test body (Y218 (121)).
@@ -3931,6 +3971,8 @@ def pytest_runtest_makereport(item: pytest.Item, call: Any) -> Iterator[None]:
             message,
             Outcome.TERMINATED if stopped or interrupted else Outcome.ERRORED,
         )
+        # The outcome belongs to that record, so a retry that recovers supersedes it.
+        step = logger_inst.test_run.steps[-1]
     if stopped:
         new_outcome = Outcome.TERMINATED
         logger_inst.record_run_message(exception_message(call.excinfo.value))
@@ -3947,6 +3989,8 @@ def pytest_runtest_makereport(item: pytest.Item, call: Any) -> Iterator[None]:
     else:
         new_outcome = Outcome.ERRORED
     _escalate_step_and_run(logger_inst, step, new_outcome)
+    if step is not None and call.when == "teardown":
+        logger_inst.amend_ended_step(step)
     return report
 
 
@@ -4172,8 +4216,16 @@ def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
     parent_marks.reverse()
 
     profile_entry, replaced = _profile_for_metafunc(metafunc)
-    outer_sweeps = [] if replaced else entries_from_marks(parent_marks)
-    inner_sweeps = [] if replaced else entries_from_marks(own_marks)
+    reasons = None
+    outer_sweeps, inner_sweeps = [], []
+    try:
+        outer_sweeps = [] if replaced else entries_from_marks(parent_marks)
+        inner_sweeps = [] if replaced else entries_from_marks(own_marks)
+    except ValidationError as exc:
+        reasons = "; ".join(e["msg"].removeprefix("Value error, ") for e in exc.errors())
+    if reasons is not None:
+        # Outside the ``except``: inside it, pytest prints the pydantic traceback too.
+        pytest.fail(f"{metafunc.definition.nodeid}: testerkit_sweeps: {reasons}", pytrace=False)
 
     outer_calls: list[tuple[Any, list[Any], dict[str, Any]]] = []
     for entry in outer_sweeps:

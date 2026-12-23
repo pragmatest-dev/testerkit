@@ -327,3 +327,63 @@ class TestReportTimezone:
         # Bare format only — the zone is declared once, not per value.
         out = _to_report_ts(datetime(2026, 6, 15, 8, 30, 0, tzinfo=UTC), utc=False)
         assert "+" not in out and "Z" not in out and "UTC" not in out
+
+
+class TestShowOfARetriedSweptRun:
+    """What ``show`` reads of a run: each reading once, in order, with its attempt."""
+
+    @pytest.fixture(scope="class")
+    def shown(self):
+        run = TestRun(
+            id=uuid4(),
+            started_at=datetime.now(UTC),
+            station_definition="bench",
+            uut=UUT(serial="SN-SHOW"),
+            outcome=Outcome.FAILED,
+        )
+        for attempt, outcome in enumerate((Outcome.FAILED, Outcome.PASSED)):
+            run.steps.append(
+                TestStep(
+                    name="test_rail",
+                    step_path="test_rail",
+                    step_target="t.py::test_rail",
+                    step_type="test",
+                    retry=attempt,
+                    outcome=outcome,
+                    message="DMM did not answer" if attempt == 0 else None,
+                    started_at=run.started_at,
+                    measurements=[
+                        Measurement(
+                            name=name,
+                            value=1.0,
+                            outcome=outcome,
+                            limit_high=3.4484999999999997,
+                        )
+                        for name in ("z_first", "a_second")
+                    ],
+                )
+            )
+        ParquetBackend(data_dir=resolve_data_dir()).save_test_run(run)
+        with RunStore() as store:
+            store.notify_new_run(next(resolve_data_dir().glob(f"runs/*/*{str(run.id)[:8]}*")))
+        return load_run_data(str(run.id))
+
+    def test_each_reading_shows_once_in_the_order_taken(self, shown):
+        assert shown.total_measurements == 4
+        assert [(m["measurement_name"], m["retry"]) for m in shown.measurements] == [
+            ("z_first", 0),
+            ("a_second", 0),
+            ("z_first", 1),
+            ("a_second", 1),
+        ]
+
+    def test_html_report_states_why_a_step_failed(self, shown, tmp_path):
+        html = generate_report(shown, tmp_path / "r.html", fmt="html").read_text()
+        assert "DMM did not answer" in html
+
+    def test_csv_report_tells_attempts_apart_and_json_is_unchanged(self, shown, tmp_path):
+        rows = generate_report(shown, tmp_path / "r.csv", fmt="csv").read_text().splitlines()
+        assert "vector_index,retry" in rows[0]
+        assert ",3.4485," in rows[1]
+        report = json.loads(generate_report(shown, tmp_path / "r.json", fmt="json").read_text())
+        assert "retry" not in report["measurements"][0]

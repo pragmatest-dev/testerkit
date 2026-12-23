@@ -120,6 +120,30 @@
   </tbody>
 </table>
 
+{% if data.step_notes %}
+<h2>Steps</h2>
+<table>
+  <thead>
+    <tr>
+      <th>Step</th>
+      <th>Outcome</th>
+      <th>Reason</th>
+      <th>Observed</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for s in data.step_notes %}
+    <tr>
+      <td>{{ s.step_name }}</td>
+      <td>{{ s.outcome }}</td>
+      <td style="white-space: pre-line">{{ s.message }}</td>
+      <td style="white-space: pre-line">{{ s.observed }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+
 {% if data.instruments %}
 <h2>Instruments</h2>
 <table>

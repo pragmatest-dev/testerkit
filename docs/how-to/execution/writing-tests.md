@@ -425,7 +425,7 @@ Tests are independent by default — there is no implicit prereq chain. Reach fo
 
 ## Duplicate-name guard
 
-Each step rejects a duplicate measurement name: `verify("v")` followed by a stray `measure("v", ...)` raises `DuplicateMeasurementError`. Give each intentional repeat its own measurement name, or sweep the value so each vector records once.
+Each step rejects a duplicate measurement name: `verify("v")` followed by a stray `measure("v", ...)` raises `DuplicateMeasurementError` and the step is errored, since the mistake is in the test and not in the unit. Give each intentional repeat its own measurement name, or sweep the value so each vector records once.
 
 ## Graceful degradation
 

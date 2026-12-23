@@ -174,21 +174,24 @@ def _new_copy(station_id: str, host: str, copies: list[StationAsset]) -> Station
 
 @station.command("check")
 @click.argument("name", required=False)
+@click.option("--station", default=None, help="The station to check, as pytest's --station.")
 @click.option("--station-serial", default=None, help="Check the station copy with this serial.")
-def station_check(name: str | None, station_serial: str | None):
+def station_check(name: str | None, station: str | None, station_serial: str | None):
     """Connect every role as a run does, without tests, and report each one.
 
     Checks that each instrument answers, that what it reports matches the definition and
     the role's serial_number, and its calibration date (taken from the instrument's asset
     record when one matches). Exits 1 when any role fails. The station is chosen exactly as
-    a run chooses it: `--station-serial`, then NAME, then a station copy naming this
-    machine, a station file's `hostname:`, `default_station`, then the only station. The
+    a run chooses it: `--station-serial`, then NAME (or `--station`), then a station copy
+    naming this machine, a station file's `hostname:`, `default_station`, then the only station. The
     first line says which station and why.
 
     Example:
         testerkit station check bench_01
     """
-    chosen, choice = load_or_exit(lambda: select_station(name, station_serial))
+    if name and station and name != station:
+        raise click.UsageError(f"two stations named: {name!r} and --station {station!r}")
+    chosen, choice = load_or_exit(lambda: select_station(name or station, station_serial))
     serial = choice.copy.serial_number
     copy = f", copy {serial}" if serial else ""
     click.echo(f"station: {chosen.id}{copy} ({choice.reason})")

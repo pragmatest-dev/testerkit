@@ -132,6 +132,10 @@ class TestVerifyRejectsNonScalars:
         # And tell them how to verify a metric extracted from the artifact
         assert "overshoot" in msg or "extract a scalar" in msg
 
+    def test_text_points_at_assert_and_observe(self, session: Any) -> None:
+        with pytest.raises(TypeError, match="not text .*`assert`.*observe"):
+            _perform_verify("firmware", "1.4.2")  # type: ignore[arg-type]
+
     def test_non_scalar_with_limit_still_raises_typeerror(self, session: Any) -> None:
         """Limit doesn't rescue non-scalars — it's still the wrong verb."""
         with pytest.raises(TypeError, match="judgment-bearing"):

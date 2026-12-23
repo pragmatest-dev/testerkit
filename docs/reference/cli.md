@@ -778,6 +778,7 @@ Connect every role as a run does, without tests, and report each one.
 | Argument / option | Type | Description |
 |---|---|---|
 | `NAME` | `text` |  |
+| `--station` | `text` | The station to check, as pytest's --station. |
 | `--station-serial` | `text` | Check the station copy with this serial. |
 
 #### `testerkit station list`

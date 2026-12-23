@@ -301,6 +301,8 @@ def _perform_verify(
     in ``parametric`` / ``histogram`` (EAV join on role + name) — by data
     presence, not a flat ``out_scope_ch1_capture`` column.
     """
+    # A failed limit is the test's result: leave this function out of pytest's traceback.
+    __tracebackhide__ = True
     # Item 16: namespace= prefix sugar. The effective name (used for
     # limit lookup, measurement_name on the row, and the outputs IO entry
     # key) is "{namespace}.{name}". Pure opt-in.
@@ -329,6 +331,11 @@ def _perform_verify(
     # raise a clear error pointing the caller at the right verb rather
     # than silently routing the value to a store. Keeps the verbs
     # clean: observe = "stash this"; verify = "judge this number."
+    if isinstance(value, str):
+        raise TypeError(
+            f"verify({name!r}, ...): verify takes a number, not text ({value!r}). "
+            f"Check it with `assert`, or record it with `observe({name!r}, value)`."
+        )
     if value is not None and not isinstance(value, (int, float)):
         raise TypeError(
             f"verify({name!r}, ...): expected a numeric scalar (int / "

@@ -15,10 +15,12 @@ from testerkit.data.models import UUT
 from testerkit.execution.site_runner import (
     SiteResult,
     SiteRunner,
+    _open_shared_driver,
     _report_site_results,
     orchestrator_session_id,
 )
 from testerkit.execution.sites import ResolvedSite
+from testerkit.models.station import StationInstrumentConfig
 from testerkit.pytest_plugin.helpers import SESSION_ID_KEY
 
 
@@ -216,3 +218,16 @@ class TestParentFinalLineCountsSites:
             1: SiteResult(1, "failed", 1, ["==== 1 failed in 0.6s ===="]),
         }
         assert self._final_line(results) == "2 sites: 1 passed, 1 failed"
+
+
+class _SharedDriver:
+    def __init__(self, resource_name: str) -> None:
+        self.resource_name = resource_name
+
+
+def test_shared_instrument_uses_the_driver_its_definition_names(monkeypatch):
+    definition = SimpleNamespace(driver=f"{__name__}._SharedDriver")
+    monkeypatch.setattr("testerkit.instruments.pool.resolve_catalog_ref", lambda ref: definition)
+    role = StationInstrumentConfig(type="chamber", definition="chamber_a", resource_name="SIM::1")
+    _record, driver = _open_shared_driver("chamber", role)
+    assert isinstance(driver, _SharedDriver)

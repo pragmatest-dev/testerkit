@@ -48,6 +48,7 @@ from testerkit.execution._state import (
     reset_current_step,
     reset_current_vector,
     resolve_session_id,
+    set_current_run_scope,
 )
 from testerkit.execution.run_scope import _auto_traceability, _resolve_measurement_limit
 from testerkit.execution.sidecar import resolve_characteristic_limit, resolve_limit_config
@@ -967,6 +968,7 @@ class Context:
             ConfigError: When no limit is configured and the stamped phase
                 requires ``verify_limit_configured``.
         """
+        __tracebackhide__ = True
         return _perform_verify(
             name,
             value,
@@ -1370,6 +1372,19 @@ class _ScopedContext(Context):
 
     def __setattr__(self, name: str, value: Any) -> None:
         setattr(self._scope(), name, value)
+
+
+def _roll_up_vectors(step: TestStep) -> None:
+    """Escalate *step*'s outcome by each vector's final attempt.
+
+    A vector that failed and then passed on retry does not drag the step to FAILED.
+    ``run_with_retry`` appends one TestVector per attempt at the same index, so the last
+    one kept is the last attempt. Mirrors the step_target-based collapse in
+    ``retry_aware_rollup``, which operates one level up.
+    """
+    final_attempt_by_index = {tv.index: tv for tv in step.vectors}
+    for tv in final_attempt_by_index.values():
+        step.outcome = escalate_outcome(step.outcome, tv.outcome)
 
 
 class TestHarness:
@@ -1853,7 +1868,41 @@ class TestHarness:
                     harness.measure("voltage", dmm.measure())
         """
         self._current_vector = vector
+        with self._own_run_scope():
+            self._open_step_if_none()
+            yield from self._run_vector(vector)
 
+    @contextmanager
+    def _own_run_scope(self) -> Iterator[None]:
+        """Make this harness's run scope the current one while its step or vector is open.
+
+        Vector events, observed values and inputs are resolved through it; without it a
+        harness outside pytest would record none of them.
+        """
+        previous = get_current_run_scope()
+        if self._logger is None or previous is self._logger:
+            yield
+            return
+        set_current_run_scope(self._logger)
+        try:
+            yield
+        finally:
+            set_current_run_scope(previous)
+
+    def _open_step_if_none(self) -> None:
+        """Give a ``run_vector`` used without ``step()`` a step to put its vectors in.
+
+        It stays open for the following vectors and closes with the run.
+        """
+        if self._logger is None or get_current_step() is not None:
+            return
+        self._logger.start_step(self._step_name)
+        step = get_current_step()
+        assert step is not None
+        self._logger.before_step_ends(step, lambda: _roll_up_vectors(step))
+
+    def _run_vector(self, vector: Vector) -> Iterator[TestVector]:
+        """The body of :meth:`run_vector`, inside its step and run scope."""
         # Configure mocks for this vector if using mocks
         if self._mock_instruments and self._instruments:
             # Reset mock state from previous vector
@@ -2022,24 +2071,12 @@ class TestHarness:
         # Set contextvar for concurrency-safe resolution
         step_token = push_current_step(step)
         try:
-            yield step
+            with self._own_run_scope():
+                yield step
         finally:
             step.ended_at = _utcnow()
 
-            # Compute step outcome from vectors — collapse each condition
-            # point (by index) to its FINAL attempt before escalating, so a
-            # vector that failed then passed on retry doesn't drag the step
-            # to FAILED. run_with_retry appends one TestVector per retry
-            # attempt at the same index; a plain dict keyed by index keeps
-            # "last write wins" (== last attempt, since attempts for one
-            # index are appended in order). Mirrors the step_target-based
-            # collapse in retry_aware_rollup (testerkit.data.models), which
-            # operates one level up (step containers, not vectors).
-            final_attempt_by_index: dict[int, TestVector] = {}
-            for tv in step.vectors:
-                final_attempt_by_index[tv.index] = tv
-            for tv in final_attempt_by_index.values():
-                step.outcome = escalate_outcome(step.outcome, tv.outcome)
+            _roll_up_vectors(step)
 
             # Emit StepEnded event via public API
             if self._logger is not None:

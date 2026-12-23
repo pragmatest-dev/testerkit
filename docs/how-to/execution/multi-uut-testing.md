@@ -210,7 +210,7 @@ In a terminal the orchestrator shows one live row per site instead (the site's n
 
 **One serial for several sites:** `--uut-serial` with a multi-site fixture stops the run before any site starts; give each site its own serial with `--uut-serials`.
 
-**`--uut-serials` looks ignored when `--site` is also set:** `--site` always runs single-process against the one site you named — it never reads `--uut-serials`. Use `--uut-serial` for that site's identity instead.
+**`--site` with `--uut-serials` is refused:** `--site` always runs single-process against the one site you named, so give that unit's serial with `--uut-serial`. When `--uut-serials` comes from the project's `addopts`, `--site` with `--uut-serial` overrides it.
 
 **Sparse launches aren't supported yet:** every site the fixture config declares needs a serial in `--uut-serials` (or all sites share one `--uut-serial`). There is no way to launch a parallel run that leaves some configured sites out and only exercises a subset — target one site at a time with `--site` instead.
 

@@ -1,7 +1,11 @@
 """Tests for TestHarness class."""
 
+from contextvars import Context as Context_
+from typing import cast
+
 import pytest
 
+from testerkit.data.event_log import EventLog
 from testerkit.data.models import Outcome, TestVector
 from testerkit.execution.harness import Context, TestHarness
 from testerkit.execution.vectors import Vector
@@ -883,3 +887,44 @@ class TestHarnessSpecId:
 
         assert m.characteristic is None
         assert m.spec_ref is None
+
+
+class TestRunVectorWithoutStep:
+    """``run_vector`` used with a run scope and no ``step()`` around it."""
+
+    def test_vectors_land_in_one_step_and_are_announced(self):
+        # A context of its own: this suite's run and step must not be current.
+        Context_().run(self._check)
+
+    def _check(self):
+        from testerkit.execution._state import get_current_run_scope, get_current_step
+        from testerkit.execution.run_scope import RunScope
+
+        events = []
+        logger = RunScope(uut_serial="SN1", station_definition=None)
+        log = type("Log", (), {"emit": lambda self, event: events.append(event)})()
+        logger.event_log = cast("EventLog", log)
+        harness = TestHarness(
+            config={"vectors": [{"vin": 1}, {"vin": 2}]},
+            logger=logger,
+            step_name="rail",
+            session_id=logger.test_run.session_id,
+        )
+        for vector in harness.vectors:
+            with harness.run_vector(vector):
+                harness.context.observe("temp", 20 + vector["vin"])
+                harness.measure("vout", float(vector["vin"]))
+        with pytest.raises(RuntimeError), harness.run_vector(harness.vectors[1]):
+            raise RuntimeError("supply tripped")
+        assert get_current_run_scope() is None
+
+        run = logger.finalize()
+
+        assert get_current_step() is None
+        (step,) = run.steps
+        assert step.name == "rail"
+        assert [len(v.measurements) for v in step.vectors] == [1, 1, 0]
+        assert [v.observations["temp"] for v in step.vectors[:2]] == [21, 22]
+        assert run.outcome == Outcome.ERRORED
+        started = [e for e in events if type(e).__name__ == "VectorStarted"]
+        assert [e.inputs["vin"] for e in started] == [1, 2, 2]

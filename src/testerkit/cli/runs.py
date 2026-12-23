@@ -13,7 +13,12 @@ from testerkit.cli._common import _get_data_dir
 from testerkit.cli._time import format_ts, resolve_since_until
 from testerkit.cli.root import main
 from testerkit.data.data_dir import display_data_dir
-from testerkit.data.measurement_text import conditions_text, limit_text, number_text
+from testerkit.data.measurement_text import (
+    conditions_text,
+    limit_text,
+    number_text,
+    observed_lines,
+)
 
 if TYPE_CHECKING:
     from testerkit.analysis.runs_query import RunsQuery
@@ -329,6 +334,7 @@ def show(
 
         with StepsQuery(_data_dir=data_dir) as q:
             steps = q.list_for_run(run_id, include_incomplete=True)
+            vectors = q.list_vectors_for_run(run_id, include_incomplete=True)
         if steps:
             click.echo("\nStep Results:")
             if verbose and steps[0].file_path:
@@ -346,6 +352,11 @@ def show(
                 click.echo(
                     f"  {(s.step_index or 0):>2}. {name or ''}{section}: {outcome}{meas_info}"
                 )
+                # The stated reason: an error's text, a skip reason, a fail message.
+                for text in (s.message or "").splitlines():
+                    click.echo(f"      {text}")
+                for line in observed_lines(s, steps, vectors):
+                    click.echo(f"      observed {line}")
 
     if data.measurements and not env:
         click.echo("\nMeasurements:")
@@ -451,6 +462,7 @@ def export(
         testerkit export abc123 -f stdf -o exports/stdf/
     """
     from testerkit.data.subscribers import get_subscriber_class, replay_to_subscriber
+    from testerkit.data.subscribers._output_file import OutputFile
 
     if data_dir is None:
         data_dir = _get_data_dir(None)
@@ -480,17 +492,17 @@ def export(
     # Subscriber subclasses define their own __init__ signature (typically
     # taking an output directory); the base class has none, so pyright can't
     # verify the call statically.
-    sub = cls(Path(output_dir))  # type: ignore[call-arg]
+    written: list[OutputFile] = []
+    sub = cls(Path(output_dir), on_output=written.append)  # type: ignore[call-arg]
     replay_to_subscriber(sub, events)
 
-    # Find the output file(s)
-    out_dir = Path(output_dir)
-    candidates = sorted(f for f in out_dir.iterdir() if f.is_file())
-    if candidates:
-        for result_path in candidates:
-            click.echo(f"Exported: {result_path}")
-    else:
-        click.echo(f"Export completed but no output file found in {output_dir}.", err=True)
+    for output in written:
+        click.echo(f"Exported: {output.path}")
+    if not written:
+        why = ""
+        if not any(e.get("event_type") == "test.measurement" for e in events):
+            why = f": the {kind} has no measurements"
+        click.echo(f"No file written{why}.", err=True)
 
 
 def _list_export_formats() -> list[str]:

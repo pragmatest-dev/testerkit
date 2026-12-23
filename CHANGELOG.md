@@ -116,6 +116,25 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 - `GET /api/discover` takes `protocols`, as MCP does; it was refused as an unknown parameter.
 - MCP reads an instrument definition from the `project` it is given, not from the folder it runs in.
 - MCP `testerkit_project(action="new")` and `POST /api/new` return the new definition's `id`.
+- `testerkit show` and its reports: a retried step lists only its own readings (the counts were multiplied); readings are in the order taken; the terminal and HTML report state why a step ended as it did and the values it observed; the instruments are listed in JSON and HTML; the CSV report has `vector_index`, `retry` and an `input_<name>` column per sweep input.
+- `testerkit export` names only the files it wrote, and says when it wrote none (a run with no readings). In its CSV, `retry` now counts the attempts of a test that is not swept, and limits read without floating-point tails (3.4485) in CSV and JSON.
+- A retry that recovers is no longer saved as errored when the first attempt broke in a fixture's setup.
+- A test that passes, or runs without judging anything, and then fails in a fixture's teardown is saved as errored, with the reason. The run was errored but the test was not. A test that had failed stays failed.
+- A failed `verify` no longer prints TesterKit's own source. `verify` of text says to use `assert` or `observe`.
+- An unquoted serial number is no longer suggested back as the number YAML read (`0123` is read as 83).
+- Uneven sweep lists stop collection with one line. A sweep on a class runs its passes in the order written: the first layer changes slowest and lists keep their order. A value listed twice in one list still runs both its passes together (`[25, 85, 25]` runs 25, 25, 85).
+- `testerkit` commands import what pytest's `pythonpath` setting adds, so `station check` loads the project's `drivers/`; `testerkit init` writes the setting.
+- `testerkit init <name>` names the project `<name>`, and a bare project's next steps write a first test. `testerkit station check` also takes `--station`.
+- The `--mock-instruments` help names the profile's `mock_instruments`, and `testerkit forward` gives the `connect --url` form.
+- A shared instrument whose `driver:` is only in its definition file connects with that driver on a multi-site run, as on a single site. The run used to stop with a failed connect.
+- `@pytest.mark.testerkit_retry(1)` is refused with the named form to write. The positional number used to be ignored, so nothing was retried.
+- Recording one measurement name twice in a step errors the step and run instead of failing them: the mistake is in the test, not the unit. `DuplicateMeasurementError` is no longer an `AssertionError`.
+- A run finished with `TesterKitClient` shows in `testerkit runs` at once when the runs service is already up. It used to stay out until the service restarted. `finish()` does not start, stop or replace a service, and waits at most 2 seconds for one that does not answer.
+- `TestHarness.run_vector` used without `harness.step()`, or outside pytest, records its vector rows, inputs and observed values. The vectors go in one step named by `step_name`, which closes with the run.
+- `--site` with `--uut-serials` is refused. Both serials used to be dropped and the run saved as `UUT001`. Serials from a project's `addopts` still give way to `--site` with `--uut-serial`.
+- Under mock instruments, a step's `mocks:` target that the role's driver class does not have now warns, naming the closest name the class has. A misspelled method used to be accepted without a word, so the faked fault never happened and the step passed. The mock is installed either way: a driver may set a name when it starts, and then the warning can be ignored. Nothing is checked when the driver cannot be imported or makes up attributes (`__getattr__`).
+- A retry of the last test of a run whose fixture failed in teardown stays in that run. The run used to split in two: one stayed running and the other passed without the failed teardown.
+- `GET /api/runs/{id}` and the MCP `get` action list the instruments each step used. The lists were always empty.
 - A run without a controlling terminal (CI, Windows) that is stopped as its last test ends no longer exits 1 with `ValueError: I/O operation on closed file`; printing the stop message no longer turns pytest's output capture off and on.
 - VS Code's test view shows the final attempt of a retried test or step. Before, one that failed once and then passed on a retry showed as an error, because VS Code's Python extension keeps the first result it sees. The run's own record was right and is unchanged.
 - A step that ended ERRORED with no exception (an empty reading, `verify("vout", None, limit=...)`) never stopped a run, whatever its `on_fail`. It now follows `on_error`.

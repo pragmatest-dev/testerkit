@@ -56,6 +56,7 @@ from testerkit.instruments.pool import (
     SHARED_IDENTITY_ENV,
     SHARED_ROLES_ENV,
     declared_identity,
+    role_driver_class,
 )
 from testerkit.instruments.route_manager import recover_switch_orphans
 from testerkit.instruments.server import InstrumentServer
@@ -821,11 +822,17 @@ def _open_shared_driver(role: str, inst_cfg: Any) -> tuple[InstrumentRecord, Any
     record = InstrumentRecord(
         role=role,
         driver=inst_cfg.driver,
+        definition=inst_cfg.definition,
         resource_name=inst_cfg.resource_name or "",
         protocol="visa",
         mocked=False,
     )
-    driver = load_and_connect(record, mock=False, mock_config=inst_cfg.mock_config)
+    driver = load_and_connect(
+        record,
+        mock=False,
+        mock_config=inst_cfg.mock_config,
+        driver_class=role_driver_class(record),
+    )
     return record, driver
 
 
