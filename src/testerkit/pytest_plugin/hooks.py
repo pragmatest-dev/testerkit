@@ -1965,6 +1965,12 @@ def _translate_retry_markers(items: list[pytest.Item]) -> None:
         retry_markers = field_markers(item, "testerkit_retry")
         if not retry_markers:
             continue
+        for stated in retry_markers:
+            if stated.args:
+                raise pytest.UsageError(
+                    f"{item.nodeid}: testerkit_retry takes named arguments only: write "
+                    f"@pytest.mark.testerkit_retry(max_retries={stated.args[0]!r})"
+                )
         marker = retry_markers[0]
         try:
             retry_config = RetryConfig.model_validate(dict(marker.kwargs))

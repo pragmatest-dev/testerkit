@@ -17,7 +17,7 @@ import pytest
 
 from testerkit.analysis.runs_query import RunsQuery
 from testerkit.analysis.steps_query import StepsQuery
-from tests.test_execution.inner_run import run_file
+from tests.test_execution.inner_run import run_file, run_inner
 
 pytest_plugins = ["pytester"]
 
@@ -72,3 +72,12 @@ def test_retry_marker_fails_once_then_passes_as_two_step_rows(pytester: pytest.P
 
     assert [(s.step_retry, s.outcome) for s in steps] == [(0, "failed"), (1, "passed")]
     assert run_outcome == "passed"
+
+
+def test_positional_retry_argument_is_refused(pytester: pytest.Pytester) -> None:
+    result, _ = run_inner(
+        pytester,
+        "import pytest\n\n@pytest.mark.testerkit_retry(1)\ndef test_one():\n    pass\n",
+    )
+    assert result.ret == pytest.ExitCode.USAGE_ERROR
+    result.stderr.fnmatch_lines(["*testerkit_retry(max_retries=1)*"])
