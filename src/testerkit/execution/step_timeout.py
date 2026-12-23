@@ -18,6 +18,10 @@ arrives, so a ``finally:`` that outlasts the limit while the Stop unwinds is nev
 timeout, on every platform. A stop that only notes itself (a cleanup step is running, so nothing is
 interrupted) leaves the limit in force.
 
+Taking an instrument lock holds the clock back (:func:`held_step_timeout`): time that runs out
+during the take still ends a wait for a busy lock, and interrupts the body only once the lock is
+taken and recorded.
+
 Limits: a call stuck in code that never returns to Python (a vendor library) is stopped only
 when it returns; a step that sets its own SIGALRM timer replaces this one.
 """
@@ -35,6 +39,7 @@ from typing import Any
 
 __all__ = [
     "StepTimeout",
+    "held_step_timeout",
     "paused_step_timeout",
     "restart_step_timeout",
     "step_timeout",
@@ -66,6 +71,9 @@ class _Clock:
         # The thread clock posted its exception (it may not have landed yet).
         self._posted = False
         self.active = False
+        # The body is in code that must not be split; a firing is noted in ``_due`` meanwhile.
+        self._holding = False
+        self._due = False
         self._deadline = 0.0
         self._thread = threading.current_thread()
         self._main = self._thread is threading.main_thread()
@@ -210,6 +218,32 @@ class _Clock:
                 left = max(remaining - (time.monotonic() - began), 1e-6)
                 signal.setitimer(signal.ITIMER_REAL, left, interval)
 
+    # --- holding ---
+
+    def hold(self) -> None:
+        """Note a firing from now on, not raise it."""
+        with self._lock:  # the timer thread posts under it: from here on it only notes
+            self._holding = True
+            if self._posted and self._thread.ident is not None:  # posted, not landed: take back
+                ctypes.pythonapi.PyThreadState_SetAsyncExc(
+                    ctypes.c_ulong(self._thread.ident), ctypes.py_object()
+                )
+                self._posted = False
+                self._due = True
+
+    def due(self) -> bool:
+        """It fired while held."""
+        return self._due
+
+    def release(self) -> None:
+        """Raise what fired while held, unless a stop has ended the clock since."""
+        with self._lock:
+            self._holding = False
+            due, self._due = self._due, False
+        if due and self.active:
+            self._note_fired()
+            raise StepTimeout(self.message)
+
     # --- firing ---
 
     def _on_signal(self, _signum: int, _frame: object) -> None:
@@ -221,6 +255,9 @@ class _Clock:
         self._spent = True
         # One shot: nothing a restart armed in the same instant may fire later.
         signal.setitimer(signal.ITIMER_REAL, 0)
+        if self._holding:
+            self._due = True
+            return
         self._note_fired()
         raise StepTimeout(self.message)
 
@@ -235,6 +272,9 @@ class _Clock:
                 return
             self.fired = True
             self._spent = True
+            if self._holding:
+                self._due = True
+                return
             self._posted = True
             self._note_fired()
             ctypes.pythonapi.PyThreadState_SetAsyncExc(
@@ -321,6 +361,24 @@ def stop_step_timeout() -> None:
             return
         except StepTimeout:
             continue
+
+
+@contextmanager
+def held_step_timeout() -> Iterator[Callable[[], bool] | None]:
+    """Hold this thread's running clock for the block, for code an exception must not split.
+
+    Yields whether time has run out meanwhile (``None``: no clock here), so a wait inside the
+    block can end itself. :class:`StepTimeout` is raised as the block ends.
+    """
+    clock = _current
+    if clock is None or clock._thread is not threading.current_thread():
+        yield None
+        return
+    try:
+        clock.hold()
+        yield clock.due
+    finally:
+        clock.release()
 
 
 @contextmanager
