@@ -43,6 +43,8 @@ These are the names we asked for:
 
 We judge the output voltage because we know its limit: 3.3 V, give or take 5%. We only record the input current, because we haven't decided what's acceptable yet.
 
+Nothing switches the supply off yet. With simulated instruments that does no harm, and we add it in [step 3](3-swap-in-your-driver.md), before a real supply is connected.
+
 ## Run it
 
 Give the run your board's serial number, so you can find its results later. Leave it out and the run is saved as `UUT001`, the same as every other board you forgot to name:

@@ -257,6 +257,8 @@ Each new section gets one landing page, so these are replaced: `tutorial/index`,
 
 ## Product issues found by the docs check
 
+> **Work from [issues-by-cause.md](issues-by-cause.md).** A double check on 2026-12-23 grouped these and the later findings by cause, and lists the wrong statements below.
+
 Not docs work. Parked here for separate product decisions.
 
 **Rechecked 2026-12-22.** All 59 were run again by three independent reviewers on two commits: NEW = `7f378e9a` (main `8caa0614` plus the unmerged `on_error` branch) and `99a91a15` (`build/fixes-080`). The original wording is kept; where the two differ, the recheck note is right. "No ruling" means a word search of the decision registry found none.

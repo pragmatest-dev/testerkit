@@ -191,7 +191,7 @@ ERROR: phase 'production': the run does not start:
     Fix: run the whole sequence, or set `all_steps_selected: false` under phases.production in testerkit.yaml
 ```
 
-No test ran and nothing was powered. The refused start is saved and shown in **Runs** with its reasons, so a line that stood still overnight can tell you why.
+No test ran and nothing was powered. The refused start is saved and shown in **Results** with its reasons, so a line that stood still overnight can tell you why.
 
 (`-k rail` is pytest's way to [select tests by name](https://docs.pytest.org/en/stable/example/markers.html#using-k-expr-to-select-tests-by-keyword). pytest runs whatever is left. Here, a phase with `all_steps_selected` refuses the run instead.)
 

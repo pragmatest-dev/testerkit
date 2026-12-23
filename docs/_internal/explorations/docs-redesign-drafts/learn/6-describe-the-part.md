@@ -97,7 +97,7 @@ You shouldn't have to take that on trust. Export the run and look:
 testerkit export <run_id> -f csv
 ```
 
-Exported files don't belong in version control. Add this line to `.gitignore`, because it matters in step 8:
+Exported files don't belong in version control. Add this line to `.gitignore`:
 
 ```gitignore
 exports/

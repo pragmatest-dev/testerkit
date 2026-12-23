@@ -12,7 +12,7 @@ One sentence for each word, and the page that explains it. Use it when a word in
 
 ## What you run
 
-- **Test:** a Python function that measures or checks something, and says how. [The pytest you need](the-pytest-you-need.md)
+- **Test:** a Python function that measures or checks something, and says how. [The pytest you need](../get-started/the-pytest-you-need.md)
 - **Sequence:** a file that lists the steps of a run in order, with their settings. [Sequences](sequences.md)
 - **Step:** one entry of a sequence, which runs a test, an action, a prompt or another sequence; without a sequence, each test is a step. [Sequences](sequences.md)
 - **Action:** a step that does something and judges nothing, such as turning on the supply. [Sequences](sequences.md#turn-things-on-and-off)
@@ -25,7 +25,7 @@ One sentence for each word, and the page that explains it. Use it when a word in
 - **Vector:** one set of conditions that a sweep produces, such as 4.5 V at 1.0 A, with its own result. [Sweeps](sweeps.md#sweep-a-value)
 - **Retry:** another attempt at a test that failed or errored, before the run moves on. [Retries](retries.md)
 - **Mock:** a stand-in for an instrument that returns values you chose. [Mock instruments](mock-instruments.md)
-- **Marker:** a line starting with `@pytest.mark.` that gives settings to the test below it. [The pytest you need](the-pytest-you-need.md)
+- **Marker:** a line starting with `@pytest.mark.` that gives settings to the test below it. [The pytest you need](../get-started/the-pytest-you-need.md)
 
 ## What you judge by
 
@@ -42,10 +42,10 @@ One sentence for each word, and the page that explains it. Use it when a word in
 - **Asset:** one physical copy of an instrument, fixture or station, with its serial number and, if it has one, its calibration date. [Serial numbers and calibration](serial-numbers-and-calibration.md)
 - **Driver:** the Python class that talks to an instrument, which you bring. [Instrument drivers](../set-up-the-bench/instrument-drivers.md)
 - **Fixture, or test fixture:** what holds the UUT and connects its pins to the instruments, described in `fixtures/`. [Fixtures and wiring](../set-up-the-bench/fixtures-and-wiring.md)
-- **pytest fixture:** something a test asks for by name, such as `dmm` or `verify`; it has nothing to do with the hardware one. [The pytest you need](the-pytest-you-need.md)
+- **pytest fixture:** something a test asks for by name, such as `dmm` or `verify`; it has nothing to do with the hardware one. [The pytest you need](../get-started/the-pytest-you-need.md)
 - **Connection:** one wire in a fixture, from a pin of the part to an instrument. [Fixtures and wiring](../set-up-the-bench/fixtures-and-wiring.md)
 - **Route:** the relays a switch closes to make a connection. [Shared instruments and switching](../set-up-the-bench/shared-instruments-and-switching.md)
-- **Site:** one position on a fixture that holds a UUT; with several sites you test several units at once. [Test several units at once](test-several-units-at-once.md)
+- **Site:** one position on a fixture that holds a UUT; with several sites you test several units at once. [Test several units at once](several-units.md)
 - **Reserve:** to keep a shared instrument, so that no other site can use it until you're done. [Shared instruments and switching](../set-up-the-bench/shared-instruments-and-switching.md)
 
 ## What gets saved

@@ -1,0 +1,60 @@
+# Launch a test
+
+This page is for the person at the bench: start a run, answer its questions, and go on to the next unit. You need the screens open; see the [tour](operator-ui-tour.md).
+
+> **Draft note, remove before publishing.** Done on 0.7.2 (main `87c5dabd`), 2026-12-23. WAITS: phases (the form gets a phase and a rehearsal choice, and refused starts show in Runs).
+
+## Start a run
+
+Choose **Launch Test**, fill in the form and press **Start Test**.
+
+| Field | What to put there |
+|---|---|
+| Part | What you are testing, if the project describes parts |
+| UUT Serial Number | The unit's serial number. A barcode scanner that types like a keyboard works |
+| Sequence | What to run |
+| Test Path | Usually empty. For engineers: run only [some of the tests](run-tests.md#run-only-some-steps) |
+| Station | This bench. With only one, it is chosen already |
+| Profile | The kind of run, if your project uses [profiles](../build-tests/profiles.md) |
+| Mock Hardware | Off. When on, nothing real is measured |
+| Operator | Who you are |
+
+Your project can ask for more, such as a work order. Those fields come from `required_inputs`; see [Production runs](production-runs.md).
+
+> **Look at the serial number before you press Start.** The form lets you leave it empty, and the run is then saved under `UUT001`, together with every other unit nobody named.
+
+## While it runs
+
+The run's own page opens. It shows the current step, such as `seat_board (1/4)`, and a question when the run needs you:
+
+```text
+Put the board in the fixture and close the lid.
+                                [Cancel] [Confirm]
+```
+
+**Confirm** goes on. **Cancel** ends the whole run, after its cleanup steps. If you closed the page by mistake, choose the run under **Active Tests**; it went on without you. More on this page in [Watch a run live](watch-a-run-live.md).
+
+At the end it says **PASSED**, **FAILED** or another [outcome](../build-tests/outcomes.md). **View Full Results** shows the readings.
+
+## Test the next unit
+
+Go back to **Launch Test** and fill in the form with the next serial number. There is no "next unit" button yet.
+
+If your operators test hundreds of units a day, a [page of your own](build-your-own-operator-page.md) can keep everything but the serial number.
+
+## When it doesn't start
+
+You may see **ended before a run started**, with a message from pytest such as `pytest exit 4 (usage error)`. The names or settings don't fit together. Run the same thing in a terminal to get the full message:
+
+```bash
+pytest --station bench_1 --sequence power_board --uut-serial PB-0001
+```
+
+An operator should call the engineer here. Trying again gives the same answer.
+
+## Good to know
+
+- **There is no Stop button.** Cancel a prompt, or see [Stop a run safely](stop-a-run-safely.md). If somebody can get hurt, use the bench's emergency stop, not a screen.
+- **Closing the browser doesn't stop the run.** Closing the program that runs `testerkit serve` can kill it with outputs still on.
+- **The Tests and Sequences screens show what can be run.** Look there if you don't know the name.
+- **The operator's name isn't checked.** Left empty, it is the name of the PC account.

@@ -26,7 +26,7 @@ E   testerkit.execution.verify.LimitFailure: output_voltage = 3.05 V fails limit
 1 failed, 1 passed in 0.14s
 ```
 
-It has all we need: the measurement, the reading and the limit it missed.
+It has all we need: the name, the value and the limit it missed.
 
 ## Unplug the meter
 

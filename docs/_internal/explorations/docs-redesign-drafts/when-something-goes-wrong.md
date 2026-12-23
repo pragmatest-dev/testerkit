@@ -46,7 +46,7 @@ The run used mocks or confirmed prompts by itself, or the project had changes th
 A mock answers at once and always the same way. Look first for a missing wait, then for a unit mix-up, such as mV for V.
 
 **It passes on one bench and fails on another**
-Compare the two runs: `testerkit show <run_id> --env` lists the software each one used. Then swap the unit, then the meter. See [Compare two runs](compare-runs.md).
+Compare the two runs: `testerkit show <run_id>` lists the readings, limits and instruments. Then swap the unit, then the meter. See [Compare two runs](compare-runs.md).
 
 ## The run is missing
 

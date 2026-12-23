@@ -1,32 +1,46 @@
 # For the owner's morning review
 
-Started 2026-12-23. New bugs go in the issue list in [docs-redesign.md](docs-redesign.md) with a number; this page holds what needs an answer or a look.
+Started 2026-12-23. This page holds what needs an answer or a look.
 
-## Start here
+## Where things are
 
-[parallel-plan.md](parallel-plan.md): how to work in parallel and combine branches with one full test run per batch. It needs one yes: run the full suite only for a merge into `main`.
+- **Pages:** a draft for every page that doesn't wait for code, in [docs-redesign-drafts](docs-redesign-drafts). They describe `main`, and PyPI's 0.7.2 is older, so they need a release with a new number. The phases pages also need the phases build.
+- **Published pages:** corrections on `docs/fix-wrong-text`, among them two PyMeasure drivers that don't exist or do nothing.
+- **Decision log:** ten missing rows, Y223 to Y232, on `docs/decision-rows-y223`.
+- **Issues:** checked by two fresh agents and grouped in [issues-by-cause.md](issues-by-cause.md). Most need building, not deciding.
+- **Working in parallel:** [parallel-plan.md](parallel-plan.md).
 
 ## Questions
 
-To be asked one at a time, in this order.
+One at a time, in this order. "No ruling found" means the decision log and the session messages were searched with key words.
 
-1. **Equipment left on (issues 122 to 125).** Closing the terminal, or stopping `testerkit serve` during a run it started, skips cleanup and leaves outputs on. Suggested: a closed terminal does what Ctrl-C does; `testerkit serve` says a run is going and doesn't stop until that run has cleaned up. No ruling found.
-2. **Factory template and phases.** Y218 (8) keeps the factory tier's `phases:` block to production only. The adopted phases design refuses a phase nobody declared, and the template also writes a `validation` profile, so the phases branch now declares `validation` and `characterization` in the template. Keep that, or stop writing the `validation` profile and stay with production only?
-3. **Launch form.** Y218 (37) says it has no test-phase control. The phases design asks for rehearse and `development` there. Which holds?
-4. **A run killed in its first second** still leaves no record (issue 42). Saving after the run starts and after each step starts would fix it; the cost is not measured.
-5. **Part specs.** Confirm one sentence from 2026-11-16: a part characteristic is written like a limit, `nominal` with `tolerance_pct` or `tolerance_abs`.
-6. **A mocked instrument the run doesn't use:** does it stop a production run? The design says "a mock of any kind"; Y218 (6) judges calibration only on the instruments used. The build lets it start.
-7. **`measurements_linked_to_spec` fails the step, `verify_limit_configured` errors it.** Both are mistakes in the test, and a failed step counts against yield. Same outcome for both?
-8. **An attempt that both failed and errored:** does `when: failed` retry it? As built, no.
+### First: so that work can go on
 
-**From the docs plan** ([docs-plan.md](docs-plan.md), "Questions for the owner"), after the eight above: prompt steps when a test path names every test; uneven windows and typical values; guardband on a one-sided limit; a misspelled name under `limits:`; a limit inside `verify()` that wins silently; a data folder on a network drive; a "Deploy and maintain" section; three renames and three splits; which operating systems we promise; the style guide.
+1. **Test runs.** Run the full suite only for a merge into `main`; for a merge elsewhere, run only the tests of the changed files?
+2. **Decision log.** May `docs/decision-rows-y223` go to `main`?
 
-**Words:** "reading" or "measurement" in the pages (suggested: measurement, as the screens and commands say). The full table of clashes is under "Words that clash" in [docs-redesign.md](docs-redesign.md).
+### Then: six that decide the most
 
-## Double check of the issue list
+3. **Stopping (122 to 125, TOOL-2).** What happens to a run when its terminal closes, `testerkit serve` stops, a `connect()` script is killed, or the AI assistant that started it closes? Suggested: a closed terminal does what Ctrl-C does; `serve` waits until its run has cleaned up. No ruling found; Ctrl-C and `kill` are ruled in docs/48.
+4. **Channel (BENCH-1).** A test calls `pins["VOUT"]`, and the fixture file names a channel. Use that channel, refuse, or save the reading without it? Today another channel can be read than the one saved. No ruling found.
+5. **Identity (54, BENCH-4, LAST-3).** May a run go on, with a warning, when a declared model or serial number could not be checked? Y61 and Y68 say it is checked, not what happens when it can't be.
+6. **Two sites, one instrument (67, BUILD-4).** Is an instrument shared because two sites use it, or only when a fixture connection lists it? And when the other site has changed it: stop, warn or say nothing? Today one board can be measured at the other board's temperature, and both pass.
+7. **Empty reading in plain pytest (28, BUILD-12).** The run is errored and pytest exits 0. Should pytest fail too? Is NaN failed, as today, or errored?
+8. **Metrics (RES-13, 5, 15).** Does DPPM count runs, as recorded, or units? Does Ppk use attempts a retry replaced (Y229 "every judged reading"; docs/48 "final attempts")? Does first-pass yield look for a unit's first run outside the chosen dates?
 
-Owner, 2026-12-23: "We will run the list against a double check agent once your pass is done". A fresh agent, which found and fixed none of them, takes every issue: rerun it on current `main` and the fix branches; decided already (cite the row, else search the sessions); duplicate or same cause; and, where marked fixed, is it. Not run yet.
+### Phases
 
-## Bugs that can pass a bad unit
+9. **Factory template.** Y218 (8) keeps its `phases:` block to production only. The adopted design refuses a phase nobody declared, and the template also writes a `validation` profile, so the build declares `validation` and `characterization`. Keep that, or stop writing the `validation` profile?
+10. **Launch form.** Y218 (37) says it has no phase control. The phases design asks for rehearse and `development` there. Which holds?
+11. **A mocked instrument the run doesn't use:** does it stop a production run? The design says "a mock of any kind"; Y218 (6) judges calibration only on the instruments used.
+12. **`measurements_linked_to_spec` fails the step, `verify_limit_configured` errors it.** Same outcome for both?
 
-Issues 80, 83 to 92 and 126 in the list. Most go against a decision that is already recorded (Y22, Y23, Y34, Y168, Y206), so they need building, not deciding.
+### Smaller
+
+13. **A run killed in its first second** leaves no record (42). Saving after the run starts and after each step starts would fix it; the cost is not measured.
+14. **Part specs.** Confirm one sentence from 2026-11-16: a part characteristic is written like a limit, `nominal` with `tolerance_pct` or `tolerance_abs`. And how are min, typ and max written (open in Y230)?
+15. **An attempt that both failed and errored:** does `when: failed` retry it? As built, no.
+16. **Our own examples leave the supply on:** 18 published files, the README's first example included. Add a fixture that switches it off, which makes that example a few lines longer?
+17. **Words.** "Reading" or "measurement" in the pages? Suggested: measurement, as the screens and commands say. The table of clashes is under "Words that clash" in [docs-redesign.md](docs-redesign.md).
+18. **From the docs plan** ([docs-plan.md](docs-plan.md), "Questions for the owner"): prompt steps when a test path names every test; uneven windows and typical values; guardband on a one-sided limit; a misspelled name under `limits:`; a limit inside `verify()` that wins silently; a data folder on a network drive; a "Deploy and maintain" section; three renames and three splits; which operating systems we promise; the style guide.
+19. **Single issues that need a word:** 40, 60, 62, 91, 104, 110, 115, 128, 31, and the missing features 14, 15, 17.

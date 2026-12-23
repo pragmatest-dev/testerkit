@@ -148,4 +148,4 @@ Treat the bench as live.
 - **Python 3.13 can skip a `finally`** in a function that also has a `while` loop, when a stop or a timeout lands in that loop. The start of the run warns you. Fixtures and `cleanup:` steps are not affected. Python 3.12 and 3.14 don't have the problem.
 - **`pytest.exit()` and `--stepwise` end a sequence without its cleanup steps.** Use `on_fail: stop` or `-x`, which run them.
 
-See also [Order, dependencies and stopping](order-dependencies-and-stopping.md) for stopping by rule, and [Several units at once](multiple-units.md).
+See also [Order, dependencies and stopping](order-dependencies-and-stopping.md) for stopping by rule, and [Several units at once](several-units.md).

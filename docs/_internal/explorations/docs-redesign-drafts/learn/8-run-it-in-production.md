@@ -1,6 +1,8 @@
 # 8. Run it in production
 
-On your desk, a missing serial number is a nuisance. On the line, it's a board nobody can trace. In this step we say what a production run must have. TesterKit asks the operator for a missing serial number, and refuses to start if an instrument is out of calibration.
+On your desk, a missing serial number is a nuisance. On the line, it's a board nobody can trace. In this step we say which runs count as production. TesterKit then refuses to start one that breaks the rules.
+
+> **Draft note, remove before publishing.** Outputs come from an unfinished build of the phases design (`build/docs-check-phases`, `8f47be99`, run 2026-12-23), trimmed to the lines that matter. WAITS: phases. This page must not go out before that build is in main.
 
 ## Say how the board is wired
 
@@ -16,7 +18,7 @@ connections:
   vout_measure: {uut_pin: VOUT, instrument_role: dmm}
 ```
 
-Now a test can ask for a pin on the board, and get whatever is wired to it:
+Now a test can ask for a pin on the board, and get whatever is wired to it. `pins` comes from TesterKit:
 
 ```python
 # tests/test_power_board.py
@@ -32,9 +34,11 @@ def test_input_current(pins, verify):
     verify("input_current", pins["VIN"].measure_current())
 ```
 
-If you rewire the fixture, you change the file and not the tests. Every reading also records the pin and the instrument it came from.
+If you rewire the fixture, you change the file and not the tests.
 
-## Say what production requires
+## Say what production means
+
+Every run belongs to a **phase**. Until now ours were all `development`, which has no rules. Name a second phase in `testerkit.yaml`:
 
 ```yaml
 # testerkit.yaml
@@ -44,75 +48,114 @@ default_sequence: power_board
 
 phases:
   production:
-    require:
-      - unit_serial_recorded
-      - instruments_in_calibration
-      - measurements_linked_to_spec
-      - verify_limit_configured
-      - required_inputs_recorded
+    instruments_in_calibration: true
 ```
 
-| Requirement | What it prevents |
+A new phase starts with five rules, and we added a sixth. A production run now needs:
+
+| Rule | What it prevents |
 |---|---|
-| `unit_serial_recorded` | Results nobody can match to a board |
-| `instruments_in_calibration` | Readings from an instrument that's overdue, or has no calibration record |
-| `measurements_linked_to_spec` | Readings that check nothing in the spec |
-| `verify_limit_configured` | A check with no limit |
-| `required_inputs_recorded` | A run missing something you said to ask for, such as a lot number |
+| A serial number | Results nobody can match to a board |
+| A limit for every `verify` | A check that checks nothing |
+| Committed test files | Results from a version of the test nobody can find again |
+| Every step | A board that passes because the step it fails was left out |
+| An answer to everything you said to ask for | A missing lot number, for example. We ask for nothing yet |
+| Instruments in calibration (ours) | Readings nobody can trust |
 
-Two of these are checked while the run goes on: if a reading has no limit, or no link to the spec, its step doesn't pass.
+Mock instruments are always refused. [Phases](../fundamentals/phases.md) has the whole list.
 
-## Commit, then run
+Then make a **profile**, a named way to run the sequence. This one asks for the new phase, so nobody on the line has to remember it:
 
-A production result has to say exactly which version of the tests made it, so commit your work first:
+```yaml
+# profiles/line.yaml
+description: Production line
+sequence: power_board
+test_phase: production
+```
+
+## Commit it, then rehearse
+
+Commit your work, so that each result can name the exact version of the tests that made it:
 
 ```bash
 git add -A
 git commit -m "Power board production test"
 ```
 
+If git says `not a git repository`, run `git init` first.
+
+A rehearsal follows production's rules but doesn't count, so we find out what we forgot:
+
 ```bash
-pytest -v --test-phase=production --uut-serial PB-0001
+pytest -v --test-profile line --uut-serial PB-0001 --rehearse
 ```
 
 ```text
+testerkit: Rehearsal of production, saved as development
+5 passed in 0.29s
+```
+
+## Run it for real
+
+The same line without `--rehearse`:
+
+```bash
+pytest -v --test-profile line --uut-serial PB-0001
+```
+
+```text
+profile:  line   (--test-profile)
 station:  bench_1   (the only station definition)
-testerkit: requires unit_serial_recorded (testerkit.yaml:9)
-testerkit: requires instruments_in_calibration (testerkit.yaml:10)
-testerkit: requires measurements_linked_to_spec (testerkit.yaml:11)
-testerkit: requires verify_limit_configured (testerkit.yaml:12)
-testerkit: requires required_inputs_recorded (testerkit.yaml:13)
+sequence:  power_board   (from profile line)
+testerkit: phase 'production'
+testerkit: requires verify_limit_configured (built in)
+testerkit: requires unit_serial_recorded (built in)
+testerkit: requires required_inputs_recorded (built in)
+testerkit: requires files_committed (built in)
+testerkit: requires all_steps_selected (built in)
+testerkit: requires instruments_in_calibration (testerkit.yaml:8)
 fixture:  power_board_fixture   (the only fixture that fits)
 sequences/power_board.yaml::output_voltage[vin=4.5] PASSED               [ 20%]
 sequences/power_board.yaml::output_voltage[vin=5.0] PASSED               [ 40%]
 sequences/power_board.yaml::output_voltage[vin=5.5] PASSED               [ 60%]
 sequences/power_board.yaml::input_current PASSED                         [ 80%]
 sequences/power_board.yaml::power_off PASSED                             [100%]
-5 passed in 0.22s
+testerkit: phase 'production'
+5 passed in 0.33s
 ```
 
-The start of the run lists every requirement in force and the line that asked for it.
+The start lists each rule and where it comes from: `built in`, or a line in our file.
 
-Always give `--uut-serial` when nobody is at the bench. Without it, the run waits until someone types one. On a build server, where `CI` is set, it stops with an error.
+An operator can leave the serial number out and scan it when asked:
+
+```text
+[Prompt] Serial number of the unit under test
+Enter value:
+```
+
+If nobody is at the bench, always give `--uut-serial`. Otherwise the run waits for an answer.
 
 ## See it refuse
 
-Set `cal_due` in `assets/bench_dmm.yaml` to a date in the past, commit, and run it again:
-
-```bash
-pytest -v --test-phase=production --uut-serial PB-0001
-```
+Set `cal_due` in `assets/bench_dmm.yaml` to `2026-06-01`, and run it again:
 
 ```text
-! _pytest.outcomes.Exit: testerkit.yaml:10: requirement 'instruments_in_calibration' (testerkit.yaml:10): instruments are not in calibration:
-  dmm: calibration past due (2026-06-01)
-  Fix: record a calibration due date for each (an asset file; a date the driver reports is not a record), pin or report its serial, or remove the requirement from testerkit.yaml !
+  - requirement 'files_committed' (built in): the test files are not committed: assets/bench_dmm.yaml is changed.
+    Fix: commit them, or set `files_committed: false` under phases.production in testerkit.yaml
+no tests ran in 0.09s
 ```
 
-No test ran, so there's no result to argue about later. Put the date back and commit again.
+Calibration dates are part of the evidence too, so that change has to be committed. Do that and run once more:
 
-> **Look for the word `development`.** If you have uncommitted changes, or files git doesn't know about, or you use mock instruments, the run still works. But it's saved as a `development` run and production's requirements aren't checked. The start of the run tells you why, unless you use `pytest -q`, which hides it.
+```text
+requirement 'instruments_in_calibration' (testerkit.yaml:8): instruments are not in calibration:
+  dmm: calibration past due (2026-06-01)
+```
+
+No step ran, so there's no doubtful result to argue about later. Put the date back to `2027-12-01` and commit again.
+
+A run is saved in the phase it asked for, or it doesn't start. It's never quietly saved as something else.
 
 ## Next
 
-Test a few boards, then [read the results](9-read-the-results.md).
+[Production runs](../run-and-operate/production-runs.md) has the checklist for a real line. We'll test a few more boards and [read the results](9-read-the-results.md).

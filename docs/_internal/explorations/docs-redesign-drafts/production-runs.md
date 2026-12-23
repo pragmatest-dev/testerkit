@@ -106,11 +106,11 @@ ERROR: phase 'production': the run does not start:
     under phases.production in testerkit.yaml
 ```
 
-Nothing was measured, so there is no doubtful result to discuss later. The start is listed in **Runs** with this reason. Fix the cause. Turning a rule off to get the line moving turns it off for every unit after this one.
+Nothing was measured, so there is no doubtful result to discuss later. The start is listed in **Results** with this reason. Fix the cause. Turning a rule off to get the line moving turns it off for every unit after this one.
 
 An overdue meter also stops the run, after connecting and before the first step. [Serial numbers and calibration](../set-up-the-bench/serial-numbers-and-calibration.md) shows that message.
 
-To see what a run has, use `testerkit runs` and `testerkit show`, or open it in [Runs](../analyze-results/find-a-run.md).
+To see what a run has, use `testerkit runs` and `testerkit show`, or open it in [Runs](../analyze-results/find-and-read-a-run.md).
 
 ## Good to know
 
