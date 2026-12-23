@@ -158,7 +158,8 @@ def _render_field_table(model: type[BaseModel]) -> str:
             continue  # an internal handle, not data a reader sees
         type_str = _render_annotation(field.annotation).replace("|", "\\|")
         default = _render_default(field)
-        rows.append(f"| `{name}` | `{type_str}` | {default} |")
+        # The JSON key, where it differs from the attribute.
+        rows.append(f"| `{field.alias or name}` | `{type_str}` | {default} |")
     return "\n".join(rows)
 
 

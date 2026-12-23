@@ -43,6 +43,8 @@ from testerkit.api.responses import (
     PartResponse,
     SequenceResponse,
     StationResponse,
+    StepsListResponse,
+    StepsTreeResponse,
     definition_response,
     with_id,
 )
@@ -1900,8 +1902,11 @@ def steps_tool(
         rows = q.tree_for_run(run_id) if action == "tree" else q.list_for_run(run_id)
         if not rows:
             return problem(404, f"Run '{run_id}' not found")
-        kind = "tree" if action == "tree" else "steps"
-        return {kind: [r.model_dump(mode="json") for r in rows]}
+        # The HTTP routes' models, so both answer the same object.
+        dumped = [r.model_dump(mode="json") for r in rows]
+        if action == "tree":
+            return StepsTreeResponse.model_validate({"tree": dumped}).model_dump(mode="json")
+        return StepsListResponse.model_validate({"steps": dumped}).model_dump(mode="json")
     finally:
         q.close()
 

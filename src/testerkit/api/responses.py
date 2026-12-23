@@ -10,25 +10,25 @@ endpoints that wrap a single object.
 
 Most wrappers reference existing models elsewhere in the codebase
 (:class:`~testerkit.analysis.runs_query.RunRow`,
-:class:`~testerkit.analysis.steps_query.StepRow`, etc.). A few endpoints
-delegate to query functions that return ad-hoc dicts — those use a
-loose ``data: list[dict[str, Any]]`` shape with a note that the
-schema crystallises at 1.0.
+:class:`~testerkit.analysis.steps_query.StepRow`, etc.). Where a part of
+an answer is free-form (event payloads, sample values, metric rows) it
+is typed ``dict[str, Any]`` with a comment or docstring saying why.
 """
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
-from typing import Any, Literal, TypeVar
+from typing import Annotated, Any, Literal, TypeVar
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, BeforeValidator, Field
 from pydantic.json_schema import SkipJsonSchema
 
 from testerkit.analysis.runs_query import RunRow
-from testerkit.analysis.steps_query import StepNode, StepRow
+from testerkit.analysis.steps_query import StepRow
 from testerkit.api.models import ActiveRun
 from testerkit.api.schemas import CapabilitySummary, RequirementSummary
+from testerkit.data.channels.models import ChannelDescriptor, ChannelStreamData, ChannelWithRecent
 from testerkit.data.read_models import (
     InputSetCell,
     InputSetsCatalogRow,
@@ -60,6 +60,22 @@ class RunsListResponse(BaseModel):
     runs: list[RunRow]
 
 
+class StepResponse(StepRow):
+    """One step or vector row as the API answers it: ``file_path``, a storage path, is left out."""
+
+    file_path: SkipJsonSchema[str | None] = Field(
+        default=None, exclude=True, json_schema_extra={"reference": "hidden"}
+    )
+
+
+class StepNodeResponse(BaseModel):
+    """One node of the step tree: the step, its vector rows and its child steps."""
+
+    step: StepResponse
+    vectors: list[StepResponse] = Field(default_factory=list)
+    children: list[StepNodeResponse] = Field(default_factory=list)
+
+
 class MeasurementsListResponse(BaseModel):
     """``GET /runs/{run_id}/measurements`` — flat measurement rows.
 
@@ -73,13 +89,13 @@ class MeasurementsListResponse(BaseModel):
 class StepsListResponse(BaseModel):
     """``GET /runs/{run_id}/steps`` — ordered step rows."""
 
-    steps: list[StepRow]
+    steps: list[StepResponse]
 
 
 class StepsTreeResponse(BaseModel):
     """``GET /runs/{run_id}/steps/tree`` — hierarchical step tree."""
 
-    tree: list[StepNode]
+    tree: list[StepNodeResponse]
 
 
 class RunLaunchResponse(BaseModel):
@@ -441,22 +457,234 @@ class InputSetValuesResponse(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# Loose passthrough — events / sessions / channels / MCP parity
+# Files, events and sessions
 # ---------------------------------------------------------------------------
-#
-# These endpoints delegate to MCP tool functions or DuckDB query
-# helpers that return ad-hoc dict payloads. Until the MCP tool surface
-# crystallises with typed contracts (post-0.1.0), use a permissive
-# ``dict[str, Any]`` shape and document the actual keys in the
-# endpoint docstring.
 
 
-class GenericObjectResponse(BaseModel):
-    """Permissive passthrough for endpoints that return ad-hoc objects.
+class FileCatalogRow(BaseModel):
+    """One artifact of the file catalog. ``uri`` is the address of its bytes."""
 
-    Used for events/sessions/channels/MCP-parity endpoints whose
-    return shape is defined by the underlying tool/query function.
-    The wire format is whatever ``model_extra`` allows.
+    uri: str
+    session_id: str | None
+    run_id: str | None
+    name: str | None
+    path: str | None
+    mime: str | None
+    extension: str | None
+    size_bytes: int | None
+    instrument_role: str | None
+    instrument_resource_name: str | None
+    created_at: datetime | None
+    #: The writer's own metadata, as JSON text.
+    attributes: str | None
+
+
+class FilesCatalogResponse(BaseModel):
+    """``GET /files/catalog`` — catalog rows, newest first."""
+
+    files: list[FileCatalogRow]
+
+
+class EventsResponse(BaseModel):
+    """``GET /events`` — matching events, oldest first."""
+
+    # Free-form: each event type has its own payload fields.
+    events: list[dict[str, Any]]
+    count: int
+
+
+class SessionsResponse(BaseModel):
+    """``GET /sessions`` — the ``session.started`` event of each listed session."""
+
+    # Free-form: an event, payload fields and all.
+    sessions: list[dict[str, Any]]
+    count: int
+
+
+class SessionDetailResponse(BaseModel):
+    """``GET /sessions/{session_id}`` — every event of one session."""
+
+    session_id: str
+    # Free-form: each event type has its own payload fields.
+    events: list[dict[str, Any]]
+
+
+# ---------------------------------------------------------------------------
+# Channels
+# ---------------------------------------------------------------------------
+
+
+class ChannelsListResponse(BaseModel):
+    """``GET /channels`` — one descriptor per stream."""
+
+    channels: list[ChannelDescriptor]
+
+
+class ChannelsRecentResponse(BaseModel):
+    """``GET /channels/_recent`` — each stream's descriptor with its recent samples."""
+
+    channels: list[ChannelWithRecent]
+
+
+class ChannelDataResponse(BaseModel):
+    """``GET /channels/{channel_id}`` when one stream (or none) matches."""
+
+    channel_id: str
+    # Free-form: a sample's value has the type of its channel.
+    data: list[dict[str, Any]]
+
+
+class ChannelStreamsResponse(BaseModel):
+    """``GET /channels/{channel_id}`` when the name matches several streams.
+
+    ``site`` is present only on a stream of a multi-site launch.
     """
 
-    model_config = {"extra": "allow"}
+    channel_id: str
+    streams: list[ChannelStreamData]
+
+
+# ---------------------------------------------------------------------------
+# Discovery, project files and reference (MCP parity)
+# ---------------------------------------------------------------------------
+
+
+def _as_text(value: Any) -> Any:
+    return value if value is None or isinstance(value, str) else str(value)
+
+
+# A discovery plugin that reports a serial as a number must not lose the whole scan.
+_PluginText = Annotated[str, BeforeValidator(_as_text)]
+
+
+class DiscoveredResource(BaseModel):
+    """One instrument a scan found; identity fields are null when it reported none."""
+
+    resource_name: _PluginText
+    protocol: str
+    manufacturer: _PluginText | None
+    model: _PluginText | None
+    serial: _PluginText | None
+    type: str | None
+    definition: str | None
+
+
+class DiscoverResponse(BaseModel):
+    """``GET /discover`` — the instruments found."""
+
+    success: bool
+    count: int
+    protocols_scanned: list[str]
+    available_protocols: list[str]
+    resources: list[DiscoveredResource]
+
+
+class OpenEntityResponse(BaseModel):
+    """``GET /open`` — the UI address of an entity."""
+
+    success: bool
+    url: str
+    message: str
+
+
+class YamlSchemaResponse(BaseModel):
+    """``GET /schema/{yaml_type}`` — the JSON Schema of one YAML file type."""
+
+    success: bool
+    type: str
+    # Free-form: a JSON Schema document. Aliased: ``schema`` is a BaseModel attribute.
+    schema_: dict[str, Any] = Field(alias="schema")
+
+
+class SaveResponse(BaseModel):
+    """``POST /save/{entity_type}/{entity_id}`` — what was written.
+
+    A test file has no ``id``; ``warnings`` is present only when a station save has some.
+    """
+
+    success: bool
+    id: str | None = None
+    path: str
+    warnings: list[str] | None = None
+
+
+class NewEntityResponse(BaseModel):
+    """``POST /new/{entity_type}`` — the definition copied from a template."""
+
+    success: bool
+    id: str
+    path: str
+    template: str
+
+
+class ReadTemplateResponse(BaseModel):
+    """``GET /read`` of a ``template:`` path."""
+
+    type: Literal["template", "reference"]
+    name: str
+    content: str
+    notes: list[str] | None = None
+
+
+class DirectoryEntry(BaseModel):
+    """One entry of a directory."""
+
+    name: str
+    type: Literal["dir", "file"]
+
+
+class ReadDirectoryResponse(BaseModel):
+    """``GET /read`` of a directory."""
+
+    type: Literal["directory"]
+    path: str
+    contents: list[DirectoryEntry]
+
+
+class ReadFileResponse(BaseModel):
+    """``GET /read`` of a project file or a ``docs:`` page."""
+
+    type: Literal["file", "docs"]
+    path: str
+    content: str
+
+
+class ValidatedFile(BaseModel):
+    """One validated file."""
+
+    file: str
+    status: Literal["OK", "FAIL"]
+    errors: list[str]
+
+
+class ValidateResponse(BaseModel):
+    """``GET /validate`` — one result per file; ``not_checked`` says why the rest was skipped."""
+
+    files: list[ValidatedFile]
+    passed: int
+    failed: int
+    not_checked: str | None = None
+
+
+class EnumCandidate(BaseModel):
+    """One enum value an abbreviation can mean."""
+
+    enum_value: str
+    enum_type: str
+    name: str
+    instrument_classes: list[str]
+    matched_on: str
+
+
+class EnumLookupResponse(BaseModel):
+    """``GET /enum/{abbrev}`` — candidates; ``message`` is present when there is none."""
+
+    term: str
+    candidates: list[EnumCandidate]
+    message: str | None = None
+
+
+class EnumReferenceResponse(BaseModel):
+    """``GET /enum-reference`` — the reference table as markdown."""
+
+    markdown: str

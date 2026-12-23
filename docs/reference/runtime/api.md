@@ -151,17 +151,17 @@ Every route is mounted under the `/api/` prefix. Field shapes for request / resp
 
 | Method | Path | Response model | Summary |
 |---|---|---|---|
-| `GET` | `/api/events` | `GenericObjectResponse` | Query events from the event store. |
-| `GET` | `/api/sessions` | `GenericObjectResponse` | List known sessions. |
-| `GET` | `/api/sessions/{session_id}` | `GenericObjectResponse` | Get events for a specific session. |
+| `GET` | `/api/events` | `EventsResponse` | Query events from the event store. |
+| `GET` | `/api/sessions` | `SessionsResponse` | List known sessions. |
+| `GET` | `/api/sessions/{session_id}` | `SessionDetailResponse` | Get events for a specific session. |
 
 ### Channels
 
 | Method | Path | Response model | Summary |
 |---|---|---|---|
-| `GET` | `/api/channels` | `GenericObjectResponse` | List known channels from the channel registry. |
-| `GET` | `/api/channels/_recent` | `GenericObjectResponse` | Channel registry + recent samples per channel. |
-| `GET` | `/api/channels/{channel_id}` | `GenericObjectResponse` | Query channel data. |
+| `GET` | `/api/channels` | `ChannelsListResponse` | List known channels from the channel registry. |
+| `GET` | `/api/channels/_recent` | `ChannelsRecentResponse` | Channel registry + recent samples per channel. |
+| `GET` | `/api/channels/{channel_id}` | `ChannelDataResponse` \| `ChannelStreamsResponse` | Query channel data. |
 
 ### Parts
 
@@ -215,13 +215,13 @@ Every route is mounted under the `/api/` prefix. Field shapes for request / resp
 
 | Method | Path | Response model | Summary |
 |---|---|---|---|
-| `GET` | `/api/discover` | `GenericObjectResponse` | Scan for connected instruments across all protocols. |
-| `GET` | `/api/open` | `GenericObjectResponse` | Get URL to view/edit an entity in the browser UI. |
-| `GET` | `/api/schema/{yaml_type}` | `GenericObjectResponse` | Get JSON Schema for a TesterKit YAML file type. |
-| `POST` | `/api/save/{entity_type}/{entity_id}` | `GenericObjectResponse` | Create or update an entity (station, part, sequence, fixture, etc.). |
-| `GET` | `/api/read` | `GenericObjectResponse` | Read a project file or template. |
-| `GET` | `/api/enum/{abbrev}` | `GenericObjectResponse` | Resolve a datasheet abbreviation to its MeasurementFunction enum value(s). |
-| `GET` | `/api/enum-reference` | `GenericObjectResponse` | Get the full abbreviation-to-enum reference table as markdown. |
+| `GET` | `/api/discover` | `DiscoverResponse` | Scan for connected instruments across all protocols. |
+| `GET` | `/api/open` | `OpenEntityResponse` | Get URL to view/edit an entity in the browser UI. |
+| `GET` | `/api/schema/{yaml_type}` | `YamlSchemaResponse` | Get JSON Schema for a TesterKit YAML file type. |
+| `POST` | `/api/save/{entity_type}/{entity_id}` | `SaveResponse` | Create or update an entity (station, part, sequence, fixture, etc.). |
+| `GET` | `/api/read` | `ReadTemplateResponse` \| `ReadDirectoryResponse` \| `ReadFileResponse` | Read a project file or template. |
+| `GET` | `/api/enum/{abbrev}` | `EnumLookupResponse` | Resolve a datasheet abbreviation to its MeasurementFunction enum value(s). |
+| `GET` | `/api/enum-reference` | `EnumReferenceResponse` | Get the full abbreviation-to-enum reference table as markdown. |
 
 ### API discovery
 
@@ -235,7 +235,7 @@ Every route is mounted under the `/api/` prefix. Field shapes for request / resp
 
 | Method | Path | Response model | Summary |
 |---|---|---|---|
-| `GET` | `/api/files/catalog` | `GenericObjectResponse` | List FileStore artifacts from the catalog (MCP-parity with ``testerkit_files``). |
+| `GET` | `/api/files/catalog` | `FilesCatalogResponse` | List FileStore artifacts from the catalog (MCP-parity with ``testerkit_files``). |
 | `GET` | `/api/files` | — | Serve a FileStore artifact directly by ``file://`` URI. |
 | `GET` | `/api/sequences` | `SequencesListResponse` | List every sequence file: the sequences that loaded and the files that did not. |
 | `GET` | `/api/sequences/{name}` | `SequenceResponse` | Get a sequence by id. |
@@ -245,8 +245,8 @@ Every route is mounted under the `/api/` prefix. Field shapes for request / resp
 | `GET` | `/api/profiles/{profile_id}` | `ProfileDetail` | Get a profile by id, with its sequence's steps resolved. |
 | `GET` | `/api/assets` | `AssetsResponse` | List asset records (physical copies of instruments, fixtures, stations) and those that did not load. |
 | `GET` | `/api/assets/{asset_id}` | `AssetRow` | Get an asset by file name, or by serial number when only one asset has it. |
-| `POST` | `/api/new/{entity_type}` | `GenericObjectResponse` | Create an entity from a shipped template (an instrument definition). |
-| `GET` | `/api/validate` | `GenericObjectResponse` | Validate a project file or folder, as ``testerkit validate --json`` does. |
+| `POST` | `/api/new/{entity_type}` | `NewEntityResponse` | Create an entity from a shipped template (an instrument definition). |
+| `GET` | `/api/validate` | `ValidateResponse` | Validate a project file or folder, as ``testerkit validate --json`` does. |
 <!-- GENERATED:api-http-routes:end -->
 
 ### Response format
