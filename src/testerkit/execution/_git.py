@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import logging
 import subprocess
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -73,10 +73,7 @@ def get_git_commit(cwd: Path | str | None = None) -> str | None:
             return None
         sha = result.stdout.strip()[:12]
 
-        dirty = _run_git("status", "--porcelain", cwd=cwd)
-        if dirty.returncode == 0 and dirty.stdout.strip():
-            return f"{sha}-dirty"
-        return sha
+        return f"{sha}-dirty" if commit_problems(cwd) else sha
     except (subprocess.TimeoutExpired, FileNotFoundError):
         pass
     return None
@@ -172,23 +169,54 @@ def get_project_name(cwd: Path | str | None = None) -> str:
     return resolved_cwd.name
 
 
-def is_git_clean(cwd: Path | str | None = None) -> bool:
-    """Check if the working tree is clean (no uncommitted changes).
+def commit_problems(cwd: Path | str | None = None, loaded_files: Iterable[Path] = ()) -> list[str]:
+    """Why the code of the repository at *cwd* is not committed; empty when it is.
 
-    Returns ``True`` only if git is available, ``cwd`` is inside a repo,
-    and there are no staged or unstaged changes.
+    Committed means: no file git tracks differs in content from ``HEAD``, and every file in
+    *loaded_files* that lies inside the repository is tracked. Files nothing loaded (notes,
+    exports, caches, virtual environments) do not matter. No git, or no commit yet, means
+    not committed.
 
     Args:
-        cwd: Directory inside the git repo to inspect.  Defaults to the
-            process working directory.
+        cwd: Directory inside the git repo to inspect. Defaults to the process working
+            directory.
+        loaded_files: The files a run loaded; those outside the repository are ignored.
     """
     try:
-        if _run_git("rev-parse", "--git-dir", cwd=cwd).returncode != 0:
-            return False
-        result = _run_git("status", "--porcelain", cwd=cwd)
-        return result.returncode == 0 and not result.stdout.strip()
+        top = _run_git("rev-parse", "--show-toplevel", cwd=cwd)
+        if top.returncode != 0 or _run_git("rev-parse", "HEAD", cwd=cwd).returncode != 0:
+            return ["not in a git repository with a commit"]
+        root = Path(top.stdout.strip()).resolve()
+        status = _run_git(
+            "-c",
+            "core.filemode=false",
+            "status",
+            "--porcelain",
+            "-z",
+            "--no-renames",
+            "--untracked-files=no",
+            "--ignore-submodules=untracked",
+            cwd=root,
+        )
+        listed = _run_git("ls-files", "-z", "--recurse-submodules", cwd=root)
+        if status.returncode != 0 or listed.returncode != 0:
+            return ["git could not read the repository"]
     except (subprocess.TimeoutExpired, FileNotFoundError):
-        return False
+        return ["git is not available"]
+    problems = [f"{entry[3:]} is changed" for entry in status.stdout.split("\0") if entry]
+    tracked = {root / name for name in listed.stdout.split("\0") if name}
+    loaded = {Path(file).resolve() for file in loaded_files}
+    problems.extend(
+        f"{file.relative_to(root).as_posix()} is not tracked by git"
+        for file in sorted(loaded)
+        if file.is_relative_to(root) and file not in tracked and file.is_file()
+    )
+    return problems
+
+
+def is_git_clean(cwd: Path | str | None = None) -> bool:
+    """Whether the code at *cwd* is committed (:func:`commit_problems` finds nothing)."""
+    return not commit_problems(cwd)
 
 
 def file_source_kinds(files: Sequence[Path], project_dir: Path) -> dict[Path, str]:
