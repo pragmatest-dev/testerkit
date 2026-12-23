@@ -184,6 +184,10 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 - The runs service no longer crashes when one run records an input or output while another run
   is being read ("Attempting to dereference an optional pointer that is not set"). The cause is
   a DuckDB 2.0.1 fault in reading stored maps; TesterKit no longer stores any.
+- A run looked up by its full id is that run. Only the first 8 characters were compared, so a mistyped id could show another run without saying so. A shorter start of the id still finds the run.
+- `testerkit show` on a run that does not exist prints the message to stderr and exits 1, as it already did with `-f`.
+- The instructions the MCP server gives an agent show their part and station examples again, also in an installed copy. They said "example file not found".
+- Recording a measurement name twice in one vector no longer advises `allow_repeat=True`, which `measure` and `verify` do not take. It names the `vectors` fixture, separate names and `stream`.
 
 ## [0.7.2] - 2026-12-19
 

@@ -305,8 +305,8 @@ def show(
     try:
         data = load_run_data(run_id, data_dir)
     except FileNotFoundError:
-        click.echo(f"Run {run_id} not found.")
-        return
+        click.echo(f"Run {run_id} not found.", err=True)
+        raise SystemExit(1)
 
     click.echo(f"Test Run: {data.run_id}")
     click.echo(f"  UUT Serial: {data.uut_serial_number}")

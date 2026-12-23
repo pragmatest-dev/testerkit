@@ -161,6 +161,9 @@ packages = ["src/testerkit"]
 "docs/how-to" = "testerkit/_docs/how-to"
 "docs/reference" = "testerkit/_docs/reference"
 "docs/_assets" = "testerkit/_docs/_assets"
+# The two examples the MCP server shows an agent.
+"examples/06-station-instruments/parts" = "testerkit/_examples/06-station-instruments/parts"
+"examples/06-station-instruments/stations" = "testerkit/_examples/06-station-instruments/stations"
 
 [tool.hatch.build.targets.sdist]
 include = [
