@@ -56,6 +56,7 @@ Severity: **blocks** (the demo stops), **wrong** (a wrong result or claim), **sl
 | 43 | Analyze | **wrong** | coordinator | Once one bad unit is on record on both benches, `testerkit_diagnose` blamed "the design, or the limit or test" for later bench faults (199 of 200 made-up histories). Two agents disagreed with it. | scored evals | fixed on `build/diagnosis-evals` |
 | 44 | Analyze | **wrong** | coordinator | A bad lot tested on one bench only was blamed on the bench (185 of 200). | scored evals | fixed on `build/diagnosis-evals` |
 | 45 | Data | slow | agent | It chose `data_dir: data` without being asked and never said where results are saved. On a real bench that splits the history project by project. | `testerkit.yaml`, 19:57 | direction adopted (A16) |
+| 46 | Analyze | **wrong** | coordinator | Following the suggested checks usually ended with no cause and nothing left to try, or blamed one unit of a bad lot. | `follow.py`, below | fixed on `build/diagnosis-evals` |
 
 ## What worked
 
@@ -165,3 +166,16 @@ Limits: one part, one failing measurement, made-up histories, and an agent that 
 run anything. The agent was not scored on the old tool under the same conditions, so its result is not a before and
 after. Repeats of a case shared a folder; two agents left a `report_*.json` there (issue 31). Every answer dwells on
 the results being simulated (issue 32).
+
+### Does following the advice find the cause? (2026-12-22)
+
+`~/lp2985-bench/evals/follow.py` does the first suggested check that means running a unit, diagnoses again, and repeats, at most 10 runs. Seven made-up stories, 400 cases each, on seeds not used for tuning (40000 to 40199 and 41000 to 41199):
+
+| | Right | Stuck | Wrong |
+|---|---|---|---|
+| Before | 775 | 1,666 | 359 |
+| After | 2,779 | 15 | 6 |
+
+Runs needed after the first failure: a bench fault usually 3, a bad unit 2, bad seating 1, a bad lot 4, the very first unit 6 to 7 (it needs a normal range first).
+
+Two scoring choices to know about. The limit was raised from 6 runs to 10 before the change was scored, because a first unit needs more. And when a cause is named while a check on another unit of the lot is still suggested, the script does that check before scoring; the old version suggested no such check. The stories use the same model of the part and benches as `evals.py`, so this measures the logic, not a real lab.
