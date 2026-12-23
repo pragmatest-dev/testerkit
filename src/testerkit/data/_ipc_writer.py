@@ -187,14 +187,17 @@ class BufferedIPCWriter:
         """Close the file so that a later write opens a new one (lock held)."""
         raise NotImplementedError("only a segmented writer releases its file")
 
-    def _close_stream(self) -> None:
-        """Close the stream writer (lock held). A failed close still lets it go."""
+    def _close_stream(self) -> bool:
+        """Close the stream writer (lock held); whether one was open. A failed close still
+        lets it go."""
         writer, self._writer = self._writer, None
-        if writer is not None:
-            try:
-                writer.close()
-            except Exception as exc:  # noqa: BLE001 — cleanup: best-effort writer close
-                warnings.warn(f"Failed to close IPC writer: {exc}", stacklevel=2)
+        if writer is None:
+            return False
+        try:
+            writer.close()
+        except Exception as exc:  # noqa: BLE001 — cleanup: best-effort writer close
+            warnings.warn(f"Failed to close IPC writer: {exc}", stacklevel=2)
+        return True
 
     def _on_flush(self, batch: pa.RecordBatch) -> None:
         """Hook called after each flush. Override for post-flush behavior."""

@@ -14,14 +14,18 @@ genuinely good reason (rare).
 
 from __future__ import annotations
 
+import ast
 import os
 import re
 import sys
 import textwrap
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
+
+from tests.conftest import _end_the_run_when_a_worker_dies
 
 _TESTS_DIR = Path(__file__).parent
 _REPO_ROOT = _TESTS_DIR.parent
@@ -995,3 +999,187 @@ def test_in_process_pytester_runs_leave_no_listening_socket(pytester: pytest.Pyt
     for _ in range(3):
         pytester.runpytest().assert_outcomes(passed=1)
     assert _listening_sockets() == before
+
+
+# What answers a prompt, or bounds it: the calls, keywords and command words that show it.
+_ANSWER_CALLS = {"type", "offer", "offer_answer", "answer_in_background"}
+_PATCH_CALLS = {"delenv", "setenv", "pop"}
+
+
+def _turns_ci_off(node: ast.AST) -> bool:
+    """Whether *node* opts out of ``CI``: the fixture by name, or ``CI`` removed or set to
+    anything but a constant that reads as on."""
+    if isinstance(node, ast.arg):
+        return node.arg == "prompts_may_wait"
+    if isinstance(node, ast.Delete):
+        return any(
+            isinstance(t, ast.Subscript) and getattr(t.slice, "value", None) == "CI"
+            for t in node.targets
+        )
+    if not isinstance(node, ast.Call):
+        return False
+    name = getattr(node.func, "attr", getattr(node.func, "id", None))
+    words = [a.value if isinstance(a, ast.Constant) else None for a in node.args]
+    if name == "usefixtures":
+        return "prompts_may_wait" in words
+    if name not in _PATCH_CALLS or words[:1] != ["CI"]:
+        return False
+    return name != "setenv" or words[1:2] not in (["true"], ["1"])
+
+
+def _answers_or_bounds(node: ast.AST) -> bool:
+    """Whether *node* answers a prompt (a handler, typed text, an offer through the event
+    log, ``testerkit dialogs answer``) or gives one a timeout."""
+    if isinstance(node, ast.Constant):
+        return isinstance(node.value, str) and (
+            "timeout_seconds" in node.value or "answer_in_background(" in node.value
+        )
+    if isinstance(node, ast.List):
+        words = [getattr(e, "value", None) for e in node.elts]
+        return words[:2] == ["dialogs", "answer"]
+    if not isinstance(node, ast.Call):
+        return False
+    name = getattr(node.func, "attr", None) or getattr(node.func, "id", None)
+    if name == "dialogs_tool":  # the MCP tool; "respond" is its answering action
+        return any(getattr(a, "value", None) == "respond" for a in node.args)
+    if name == "set_prompt_handler":
+        return any(getattr(a, "value", a) is not None for a in node.args)
+    if any(k.arg in ("input", "timeout_seconds") for k in node.keywords):
+        return True
+    if name == "write":  # typed into a pseudo-terminal
+        return getattr(getattr(node.func, "value", None), "id", None) == "os"
+    return name in _ANSWER_CALLS and (isinstance(node.func, ast.Attribute) or name != "type")
+
+
+def _waits_without_answer(source: str) -> list[str]:
+    """The tests in *source* that opt out of ``CI`` with nothing that answers or bounds the
+    prompt. A test is read with its decorators, its class's, the module's ``pytestmark``, and
+    every function, fixture, method and module value of the same file that it names."""
+    tree = ast.parse(source)
+    named: dict[str, list[ast.AST]] = {}
+    marks: list[ast.AST] = []
+    tests: list[tuple[str, ast.AST, list[ast.AST]]] = []
+
+    def collect(body: list[ast.stmt], prefix: str, outer: list[ast.AST]) -> None:
+        for node in body:
+            if isinstance(node, ast.ClassDef):
+                collect(node.body, f"{prefix}{node.name}.", outer + list(node.decorator_list))
+            elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                named.setdefault(node.name, []).append(node)
+                if node.name.startswith("test_"):
+                    tests.append((prefix + node.name, node, outer))
+            elif isinstance(node, ast.Assign):
+                for target in node.targets:
+                    if isinstance(target, ast.Name):
+                        named.setdefault(target.id, []).append(node.value)
+                        if target.id == "pytestmark":
+                            marks.append(node.value)
+
+    collect(tree.body, "", [])
+    found: list[str] = []
+    for name, test, outer in tests:
+        todo, seen, opted_out, answered = [test, *outer, *marks], set(), False, False
+        while todo:
+            for node in ast.walk(todo.pop()):
+                opted_out = opted_out or _turns_ci_off(node)
+                answered = answered or _answers_or_bounds(node)
+                used = (
+                    node.arg
+                    if isinstance(node, ast.arg)
+                    else node.id
+                    if isinstance(node, ast.Name)
+                    else node.attr
+                    if isinstance(node, ast.Attribute)
+                    else None
+                )
+                if used in named and used not in seen:
+                    seen.add(used)
+                    todo += named[used]
+        if opted_out and not answered:
+            found.append(name)
+    return found
+
+
+def test_a_test_that_lets_a_prompt_wait_answers_it_or_bounds_it():
+    """Every test runs under ``CI``, so a prompt nobody answers fails at once. One that turns
+    ``CI`` off (``prompts_may_wait``) must answer the prompt or give it a timeout.
+
+    The check reads the source, so it can miss a wait: it sees that an answer or a timeout is
+    there, not that each prompt of the test gets one; it does not follow helpers or fixtures
+    from another file; and it does not see ``CI`` left out of an environment built by hand, or
+    removed by a name held in a variable. The per-test time limit (``tests/conftest.py``)
+    ends what gets past it.
+    """
+    offenders = [
+        f"{path.relative_to(_REPO_ROOT)}::{name}"
+        for path in _iter_test_files()
+        for name in _waits_without_answer(path.read_text())
+    ]
+    assert not offenders, (
+        "these tests let a prompt wait with nothing to answer it; install a prompt handler, "
+        "type an answer, offer one through the event log, or give the prompt a "
+        "timeout_seconds:\n  " + "\n  ".join(offenders)
+    )
+
+
+def test_an_xdist_run_does_not_replace_a_dead_worker():
+    """A replacement for a worker that died on the last test is never given work, and the run
+    waits for ever holding the machine-wide lock (``tests/conftest.py``)."""
+
+    def restarts(**options: Any) -> Any:
+        config: Any = SimpleNamespace(option=SimpleNamespace(**options))
+        _end_the_run_when_a_worker_dies(config)
+        return getattr(config.option, "maxworkerrestart", "no xdist")
+
+    assert restarts(numprocesses=4, maxworkerrestart=None) == "0"
+    assert restarts(numprocesses=4, maxworkerrestart="2") == "2"  # asked for on the command line
+    assert restarts(numprocesses=None, maxworkerrestart=None) is None
+    assert restarts() == "no xdist"  # -p no:xdist
+
+
+def test_the_waiting_check_flags_a_prompt_nobody_answers():
+    source = textwrap.dedent(
+        """
+        import pytest
+
+        def type_it(terminal):
+            terminal.type("1\\n")
+
+        @pytest.fixture
+        def no_ci(monkeypatch):
+            monkeypatch.delenv("CI")
+
+        @pytest.mark.usefixtures("prompts_may_wait")
+        def test_by_mark():
+            ask(PromptConfig(message="Go?"))
+
+        def test_by_argument(prompts_may_wait):
+            ask(PromptConfig(message="Go?"))
+
+        def test_by_fixture(no_ci):
+            ask(PromptConfig(message="Go?"))
+
+        def test_by_an_off_value(monkeypatch):
+            monkeypatch.setenv("CI", "0")
+
+        def test_a_cleared_handler_is_not_one(prompts_may_wait):
+            set_prompt_handler(None)
+
+        def test_typed(prompts_may_wait, terminal):
+            type_it(terminal)
+
+        def test_bounded(prompts_may_wait):
+            ask(PromptConfig(message="Go?", timeout_seconds=1))
+
+        def test_under_ci(monkeypatch):
+            monkeypatch.setenv("CI", "true")
+            ask(PromptConfig(message="Go?"))
+        """
+    )
+    assert _waits_without_answer(source) == [
+        "test_by_mark",
+        "test_by_argument",
+        "test_by_fixture",
+        "test_by_an_off_value",
+        "test_a_cleared_handler_is_not_one",
+    ]

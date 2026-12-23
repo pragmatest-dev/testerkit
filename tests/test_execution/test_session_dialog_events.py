@@ -87,6 +87,7 @@ def test_nothing_is_emitted_without_a_session(monkeypatch: pytest.MonkeyPatch) -
     )  # no error, no event
 
 
+@pytest.mark.usefixtures("prompts_may_wait")
 def test_the_terminal_path_records_both_events(
     session_log: Any, monkeypatch: pytest.MonkeyPatch, terminal: Any
 ) -> None:
@@ -99,6 +100,7 @@ def test_the_terminal_path_records_both_events(
     assert opened.dialog_id == responded.dialog_id
 
 
+@pytest.mark.usefixtures("prompts_may_wait")
 def test_the_terminal_choice_records_the_index(
     session_log: Any, monkeypatch: pytest.MonkeyPatch, terminal: Any
 ) -> None:
@@ -148,6 +150,7 @@ def _events(session_id: str, event_type: str, want: int) -> list[dict[str, Any]]
     return rows
 
 
+@pytest.mark.usefixtures("prompts_may_wait")
 @pytest.mark.parametrize("launched", [True, False])
 def test_a_session_start_prompt_is_in_the_event_store_with_its_ids(
     pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch, launched: bool
@@ -206,6 +209,7 @@ _ORDER_CONFTEST = textwrap.dedent(
 )
 
 
+@pytest.mark.usefixtures("prompts_may_wait")
 def test_session_start_prompts_are_asked_in_order_and_each_is_a_dialog_event(
     pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
 ) -> None:

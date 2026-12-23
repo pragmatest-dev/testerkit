@@ -145,6 +145,7 @@ def _closed(session_id: str) -> bool | None:
     return not open_dialogs(EventStore.get_shared(), session_id=session_id) or None
 
 
+@pytest.mark.usefixtures("prompts_may_wait")
 def test_a_run_asks_and_cli_mcp_and_ui_answer_it_from_other_processes(
     project: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -219,6 +220,7 @@ def test_a_run_asks_and_cli_mcp_and_ui_answer_it_from_other_processes(
     assert values == {"42.5", "9.0", "3.0"}, "the agent's refused 7 was never taken"
 
 
+@pytest.mark.usefixtures("prompts_may_wait")
 def test_the_mcp_tool_answers_as_an_agent_where_the_run_allows_it(
     project: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -250,6 +252,7 @@ def test_the_mcp_tool_answers_as_an_agent_where_the_run_allows_it(
     assert observations and observations[0]["source_method"] == "agent"
 
 
+@pytest.mark.usefixtures("prompts_may_wait")
 def test_a_hand_started_run_with_no_terminal_prints_its_question_and_is_answered_by_the_cli(
     project: pytest.Pytester,
 ) -> None:
@@ -316,6 +319,7 @@ def test_a_hand_started_run_with_no_terminal_prints_its_question_and_is_answered
     assert _closed(session)
 
 
+@pytest.mark.usefixtures("prompts_may_wait")
 @pytest.mark.skipif(os.name == "nt", reason="needs a pseudo-terminal")
 def test_a_run_at_a_real_terminal_shows_its_question_and_takes_typed_answers_without_dash_s(
     project: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
@@ -385,6 +389,7 @@ _SITE_TEST = textwrap.dedent(
 )
 
 
+@pytest.mark.usefixtures("prompts_may_wait")
 def test_every_site_of_a_multi_site_launch_has_its_question_answered(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -549,6 +554,7 @@ def test_in_ci_a_prompt_in_a_fixture_stops_the_whole_run(
     ), interrupted
 
 
+@pytest.mark.usefixtures("prompts_may_wait")
 def test_the_development_phase_alone_does_not_allow_an_agent_answer(
     project: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
 ) -> None:

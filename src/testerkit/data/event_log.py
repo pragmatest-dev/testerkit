@@ -149,10 +149,10 @@ class _EventIPCWriter(BufferedIPCWriter):
     def _end_segment(self) -> None:
         """Close the current segment file; the next flush opens the next one (lock held)."""
         self._segment_rows = 0
-        if self._writer is not None:
-            self._closed_paths.append(self.path)
+        path = self.path
+        if self._close_stream():
+            self._closed_paths.append(path)
             self._segment += 1
-            self._close_stream()
 
 
 class EventSubscriber:
