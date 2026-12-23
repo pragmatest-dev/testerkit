@@ -231,6 +231,8 @@ retry: {max_retries: 2, delay: 0.5, "on": [LimitFailure]}
 
 `verify` raises `LimitFailure`, so `on=["LimitFailure"]` retries limit failures. `on=["AssertionError"]` does not: the pattern is matched against the text `LimitFailure: <message>`, which does not contain it. A bare `assert` failure has the text `AssertionError: ...` and is matched by `"AssertionError"`.
 
+VS Code's test view shows the final attempt: a test that passes on a retry shows as passed, and does not show that it was retried. The run records every attempt.
+
 Each retry of an unswept test or a `testerkit_sweeps` / `parametrize` item is a new step row with an incremented `step_retry`. A rerun of a swept or parametrized test also records a new vector row with `vector_retry` incremented (1, 2, ...), in addition to the incremented `step_retry`. For tests that loop with the `vectors` fixture, `vector_retry` also increments for retries of one iteration inside the test body. See [Parquet schema → Retries](../data/parquet-schema.md#retries).
 
 ---
