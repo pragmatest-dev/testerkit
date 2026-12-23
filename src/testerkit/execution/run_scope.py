@@ -277,12 +277,11 @@ def instrument_cal_fields(rec: InstrumentRecord) -> dict[str, Any]:
     }
 
 
-class DuplicateMeasurementError(AssertionError):
+class DuplicateMeasurementError(Exception):
     """Raised when a measurement name is recorded twice in one step.
 
-    Subclasses :class:`AssertionError` so pytest surfaces it as a test
-    failure (and the typical streaming-loop users still see a helpful
-    message). The dedup rule is enforced in
+    Not an ``AssertionError``: it is a mistake in the test, so the step is
+    errored, not failed. The dedup rule is enforced in
     :meth:`RunScope.measure`; bypass explicitly via
     ``allow_repeat=True``.
     """
