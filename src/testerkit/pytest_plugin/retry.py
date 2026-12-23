@@ -14,7 +14,9 @@ no extra fields) that sequence / profile YAML gets at load.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
+
+import pytest
 
 from testerkit.models.test_config import RetryConfig
 from testerkit.prompts import PromptCancelledError
@@ -28,7 +30,7 @@ def retry_config_to_flaky_kwargs(config: RetryConfig) -> dict[str, Any]:
     * ``max_retries=N`` → ``reruns=N`` — both count *additional*
       executions beyond the original; the bases line up directly.
     * ``delay=S`` → ``reruns_delay=S``.
-    * ``on=[...]`` → ``only_rerun=[...]``.
+    * ``when`` has no ``flaky`` equivalent; see :func:`apply_when`.
     * An operator Stop at a prompt (``PromptCancelledError``) is never rerun.
     """
     flaky_kwargs: dict[str, Any] = {
@@ -37,6 +39,60 @@ def retry_config_to_flaky_kwargs(config: RetryConfig) -> dict[str, Any]:
     }
     if config.delay:
         flaky_kwargs["reruns_delay"] = config.delay
-    if config.on is not None:
-        flaky_kwargs["only_rerun"] = list(config.on)
     return flaky_kwargs
+
+
+# This attempt's verdict when it is not a pass, and the retry the item's ``flaky`` mark came from.
+_VERDICT_KEY: pytest.StashKey[Literal["failed", "errored"]] = pytest.StashKey()
+_RETRY_KEY: pytest.StashKey[tuple[RetryConfig, dict[str, Any]]] = pytest.StashKey()
+
+
+def apply_when(item: pytest.Item, config: RetryConfig, flaky_kwargs: dict[str, Any]) -> None:
+    """Narrow *flaky_kwargs* to ``config.when`` and remember the retry on the item."""
+    if config.when is not None:
+
+        def verdict_matches() -> bool:
+            return item.stash.get(_VERDICT_KEY, None) == config.when
+
+        flaky_kwargs["condition"] = verdict_matches
+    item.stash[_RETRY_KEY] = (config, flaky_kwargs)
+
+
+def note_verdict(item: pytest.Item, verdict: Literal["failed", "errored"]) -> None:
+    """Record that this attempt failed or errored; errored outranks failed."""
+    if item.stash.get(_VERDICT_KEY, None) != "errored":
+        item.stash[_VERDICT_KEY] = verdict
+
+
+def judge_report(item: pytest.Item, call: pytest.CallInfo, report: pytest.TestReport) -> None:
+    """Note what a phase means for retries, and have an errored attempt that passed retried.
+
+    An empty reading errors the vector without raising. pytest-rerunfailures reruns only a
+    failed report, so every attempt but the last is reported failed to it.
+    """
+    if call.excinfo is not None:
+        if not issubclass(call.excinfo.type, pytest.skip.Exception):
+            failed = issubclass(call.excinfo.type, AssertionError)
+            note_verdict(item, "failed" if failed else "errored")
+        return
+    retry = item.stash.get(_RETRY_KEY, None)
+    if retry is None or report.when != "call" or not report.passed:
+        return
+    config, flaky_kwargs = retry
+    mark = item.get_closest_marker("flaky")
+    if (
+        config.when != "failed"
+        and item.stash.get(_VERDICT_KEY, None) == "errored"
+        and mark is not None
+        and mark.kwargs == flaky_kwargs  # not overridden by a ``flaky`` written in code
+        and item.get_closest_marker("xfail") is None
+        and 0 < getattr(item, "execution_count", 0) <= config.max_retries
+    ):
+        report.outcome = "failed"
+        report.longrepr = "a reading was empty, so no verdict was possible"
+
+
+def new_attempt(item: pytest.Item) -> None:
+    """Forget the previous attempt's verdict."""
+    if _VERDICT_KEY in item.stash:
+        del item.stash[_VERDICT_KEY]

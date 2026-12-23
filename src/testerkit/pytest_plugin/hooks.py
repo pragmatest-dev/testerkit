@@ -282,7 +282,13 @@ from testerkit.pytest_plugin.reservation import (
     release_role_requests,
     wired_as_site,
 )
-from testerkit.pytest_plugin.retry import retry_config_to_flaky_kwargs
+from testerkit.pytest_plugin.retry import (
+    apply_when,
+    judge_report,
+    new_attempt,
+    note_verdict,
+    retry_config_to_flaky_kwargs,
+)
 from testerkit.pytest_plugin.run_instruments import RunRoles, connect_before_step_one
 from testerkit.pytest_plugin.sequence_cleanup import (
     CLEANUP_PLUGIN,
@@ -660,7 +666,7 @@ def pytest_configure(config):
         "multi-key dict = zipped axes (paired argvalues). Stacking "
         "multiple testerkit_sweeps markers on one test is an error; put "
         "every level in the one list.",
-        "testerkit_retry(max_retries=N, delay=S, on=[...]): Declare retry "
+        "testerkit_retry(max_retries=N, delay=S, when='failed'|'errored'): Declare retry "
         "policy — runner-neutral alias for retry markers. Translates to "
         "pytest-rerunfailures' @pytest.mark.flaky in pytest; OpenHTF / "
         "unittest wrappers map to their own retry primitives. "
@@ -1991,9 +1997,9 @@ def _translate_retry_markers(items: list[pytest.Item]) -> None:
         from_file = any(marker is own for own in item.own_markers) and not any(
             marker is code for code in marks_of(getattr(item, "obj", None))
         )
-        item.add_marker(
-            pytest.mark.flaky(**retry_config_to_flaky_kwargs(retry_config)), append=not from_file
-        )
+        flaky_kwargs = retry_config_to_flaky_kwargs(retry_config)
+        apply_when(item, retry_config, flaky_kwargs)
+        item.add_marker(pytest.mark.flaky(**flaky_kwargs), append=not from_file)
 
 
 def _warn_method_mocks_in_non_dev_phase(items: list[pytest.Item], config: pytest.Config) -> None:
@@ -3580,6 +3586,7 @@ def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
             ends_session = outcome_obj.excinfo is not None and issubclass(
                 outcome_obj.excinfo[0], KeyboardInterrupt | pytest.exit.Exception
             )
+            _note_empty_reading(item, outcome_obj)
             if outcome_obj.excinfo is None:
                 _audit_traceability(item, logger_inst)
         finally:
@@ -3885,6 +3892,14 @@ def _stamp_step_from_call_outcome(logger_inst: Any, outcome_obj: Any) -> None:
     _escalate_step_and_run(logger_inst, step, Outcome.PASSED if judged else Outcome.DONE)
 
 
+def _note_empty_reading(item: pytest.Item, outcome_obj: Any) -> None:
+    """An empty reading errors the step without raising: note it for ``retry: when:`` before
+    pytest's report is made."""
+    step = get_current_step()
+    if outcome_obj.excinfo is None and step is not None and step.outcome == Outcome.ERRORED:
+        note_verdict(item, "errored")
+
+
 def _stamp_step_from_exception(logger_inst: Any, exc: BaseException) -> None:
     """Stamp the open step, and the vector it is running, with what *exc* means for them."""
     from testerkit.execution._state import get_current_step, get_current_vector
@@ -3915,6 +3930,16 @@ def _stamp_step_from_exception(logger_inst: Any, exc: BaseException) -> None:
         if vector.message is None:
             vector.message = message
     _escalate_step_and_run(logger_inst, step, new_outcome)
+
+
+# Innermost, so pytest-rerunfailures sees the report as this leaves it.
+@pytest.hookimpl(specname="pytest_runtest_makereport", wrapper=True, trylast=True)
+def pytest_runtest_makereport_retry(item: pytest.Item, call: Any) -> Iterator[None]:
+    report = yield
+    if report.when == "setup":
+        new_attempt(item)
+    judge_report(item, call, report)
+    return report
 
 
 @pytest.hookimpl(wrapper=True, tryfirst=True)

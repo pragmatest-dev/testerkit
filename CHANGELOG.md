@@ -10,6 +10,10 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** `retry` and `testerkit_retry` take `when: failed` (a missed limit or `assert`) or `when: errored` (no verdict was possible) in place of `on`. Left out, both are retried. A file that still uses `on` stops at load with an error naming `when`. An empty reading counts as errored and is now retried.
+
 ### Fixed
 
 - `context.changed` returned False after the setup it guarded had failed, so a retry or the next vector skipped the setup and could pass at the wrong condition. A value is now remembered only when the test asked about it, and forgotten when the vector breaks (an error or a failed `assert`; a missed limit does not count) right after it changed.

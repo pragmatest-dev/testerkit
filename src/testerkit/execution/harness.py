@@ -2070,6 +2070,8 @@ class TestHarness:
             # Check if passed
             if last_vector.outcome == Outcome.PASSED:
                 break
+            if self._retry.when is not None and last_vector.outcome != self._retry.when:
+                break
 
             # Retry delay — only sleep if there's another retry left
             if retry < self._retry.max_retries and self._retry.delay > 0:

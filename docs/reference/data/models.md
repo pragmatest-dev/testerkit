@@ -516,7 +516,7 @@ Runner-neutral retry config — translates to ``flaky`` under pytest.
 |---|---|---|
 | `max_retries` | `int` | `0` |
 | `delay` | `float` | `0.0` |
-| `on` | `list[str] \| None` | `None` |
+| `when` | `Literal['failed', 'errored'] \| None` | `None` |
 
 #### `TestEntry`
 

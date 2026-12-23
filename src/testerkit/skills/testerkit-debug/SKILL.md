@@ -96,7 +96,7 @@ parquet.
 
 ## 6. Retries
 
-A test marked `@pytest.mark.testerkit_retry(max_retries=N, delay=S, on=[...])`
+A test marked `@pytest.mark.testerkit_retry(max_retries=N, delay=S, when="failed"|"errored")`
 runs each attempt as its own step row (`step_retry` 0, 1, ... N). The
 container/run-level rollup keeps only the final attempt's outcome per test
 node id; earlier attempts stay as retest metadata, not separate
