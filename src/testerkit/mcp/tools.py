@@ -62,6 +62,7 @@ from testerkit.data.channels.models import (
 )
 from testerkit.data.data_dir import project_data_dir
 from testerkit.data.models import ensure_utc
+from testerkit.execution.role_clashes import station_save_warnings
 from testerkit.matching.service import (
     MatchAllResponse,
     find_all_station_matches,
@@ -661,6 +662,7 @@ def _save_entity(
         type_warnings = check_instrument_types(station.instruments)
         root = get_project_root(project)
         save_station(station, project_root=root)
+        type_warnings += station_save_warnings(id, root)
         res: dict[str, Any] = {
             "success": True,
             "id": id,

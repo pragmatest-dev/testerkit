@@ -54,7 +54,7 @@ class TestPowerUp:
         verify("output_voltage", dmm.measure_dc_voltage())
 ```
 
-`verify` resolves the limit from the part YAML (the part must define a characteristic of that name), writes a measurement row, and raises `AssertionError` on fail. Instrument fixtures (`psu`, `dmm`) are auto-registered from the station config — define a same-named `conftest.py` fixture only if you need custom setup/teardown.
+`verify` resolves the limit from the part YAML (the part must define a characteristic of that name), writes a measurement row, and raises `AssertionError` on fail. Instrument fixtures (`psu`, `dmm`) are auto-registered from the station config. Do not define a `conftest.py` fixture with the same name: the run stops when it lists the tests, and `testerkit validate` reports it, because a test would read from your fixture while the run records the station's instrument. For custom setup and teardown, give a wrapper its own name that takes the role, for example `def powered_psu(psu):`.
 
 ## Set up and clean up
 

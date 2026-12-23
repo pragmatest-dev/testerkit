@@ -399,7 +399,7 @@ def dmm(mock_instruments) -> MyDMM:
 
 This is the same pattern [tutorial step 2](../../tutorial/02-mock-instruments.md) introduces — `Mock(MyDMM, **values)` returns a `MockMyDMM` instance whose declared methods become no-ops returning your configured values. `isinstance(dmm, MyDMM)` still passes; `dmm.set_voltage(3.3)` is a silent no-op; `dmm.measure_voltage()` returns `5.0`.
 
-Step up to station YAML once you have more than one bench or want capability matching. The station path supersedes the conftest fixture — the platform auto-registers a `dmm` fixture from `instruments.dmm:` in the YAML.
+Step up to station YAML once you have more than one bench or want capability matching. The platform then auto-registers a `dmm` fixture from `instruments.dmm:` in the YAML, so delete the `dmm` fixture from `conftest.py`. While both define `dmm`, the run stops when it lists the tests, and `testerkit validate` reports it. To add setup or teardown to a station instrument, give the fixture its own name and take the role: `def powered_psu(psu):`.
 
 ---
 

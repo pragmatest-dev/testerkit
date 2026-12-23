@@ -132,6 +132,7 @@ from testerkit.execution.profiles import (
     required_input_stages,
     validate_phase_wiring,
 )
+from testerkit.execution.role_clashes import role_clash
 from testerkit.execution.sequence import (
     NameLevel,
     SkipChoice,
@@ -264,6 +265,7 @@ from testerkit.pytest_plugin.markers import (
     replace_code_markers,
 )
 from testerkit.pytest_plugin.pytest_internals import (
+    conftest_definition,
     fixture_is_defined,
     merge_suspended_finalizers,
     restore_suspended_finalizers,
@@ -1452,6 +1454,8 @@ def pytest_collection_finish(session) -> None:
     treated like one named up front (Y67, Y182, Y179).
     """
     config = session.config
+    # First: before anything connects or a serial number is asked for.
+    _refuse_conftest_instruments(session)
     with _config_errors_as_usage():
         if decide_implicit_fixture(config, session.items) is not None:
             _resolve_and_install_site(config)
@@ -1470,6 +1474,23 @@ def pytest_collection_finish(session) -> None:
         from testerkit.pytest_plugin import open_skipped_run  # circular at module level
 
         open_skipped_run(session)
+
+
+def _refuse_conftest_instruments(session: pytest.Session) -> None:
+    """Stop the run when a ``conftest.py`` defines a fixture a station instrument is named for."""
+    choice = select_station(session.config)
+    station = load_run_station(session.config) if choice else None
+    if choice is None or station is None:
+        return
+    clashes: list[str] = []
+    for role in sorted(station.instruments or {}):
+        for item in session.items:
+            conftest = conftest_definition(item, role)
+            if conftest is not None:
+                clashes.append(str(role_clash(role, Path(conftest), choice[0])))
+                break
+    if clashes:
+        raise pytest.UsageError("\n".join(clashes))
 
 
 def _all_skipped_by_config(session: pytest.Session) -> bool:

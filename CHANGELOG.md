@@ -10,6 +10,10 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ## [Unreleased]
 
+### Fixed
+
+- A `conftest.py` fixture with the name of a station instrument is refused: the run stops when it lists the tests, before anything connects, `testerkit validate` reports it, and saving the station warns. A test read from the `conftest.py` fixture while the run recorded the station's instrument. Give a wrapper its own name that takes the role.
+
 ### Added
 
 - Failure history: MCP `testerkit_diagnose` and `GET /api/runs/{run_id}/diagnosis` answer why a reading failed. For each failed reading of a run (or one measurement at every condition) they give its history across units and benches, every cause still possible with evidence for and against, a likely cause only when the data supports one, and the next check. `text` says it in short lines. It reads stored runs only and calls no model. The `testerkit-debug` skill starts a limit failure here.
