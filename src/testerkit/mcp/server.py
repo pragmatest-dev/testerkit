@@ -588,7 +588,9 @@ def create_mcp_server() -> FastMCP:
         serve`, a terminal, CI), read from the event log: `status` (pending, running or ended,
         derived from the rest), `outcome` (passed, failed, skipped, errored, terminated,
         aborted or done; empty while the run is going), `message` (why a run that could not
-        finish ended), `started_at`, `ended_at`, `progress_pct`, `current_step`. A run whose
+        finish ended), `started_at`, `ended_at`, `progress_pct`, `current_step`,
+        `sequence_id` (the sequence the run follows, also when a profile or the project's
+        `default_sequence` chose it; empty for a plain run). A run whose
         unit failed is ended with outcome `failed`; a run that could not finish is ended
         with outcome `errored`; a run whose process died is ended with outcome `aborted`.
 
