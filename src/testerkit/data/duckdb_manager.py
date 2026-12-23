@@ -9,11 +9,10 @@ DuckDB index is rebuilt from IPC files on every daemon start.
 
 from __future__ import annotations
 
-import warnings
 from pathlib import Path
 from typing import Any
 
-from testerkit.data._daemon_lifecycle import DaemonManager, _installed_version, wait_for_location
+from testerkit.data._daemon_lifecycle import DaemonManager, _installed_version
 from testerkit.data._flight_query import probe_sql
 from testerkit.data.schema_dispatch import cached_fingerprint
 from testerkit.data.schema_versions import SchemaStore
@@ -66,18 +65,9 @@ def acquire(events_dir: Path) -> str:
     after acquiring: if its Flight thread is wedged or dead (PID alive but not
     responding), it's killed and respawned so callers get a working connection.
     """
-    mgr = DuckDBDaemonManager(events_dir)
-    mgr.acquire()
-    location = wait_for_location(mgr, events_dir, "events")
-    if not probe_sql(location, "events"):
-        warnings.warn(
-            f"Events daemon at {location} is not responding — killing and respawning.",
-            stacklevel=2,
-        )
-        mgr.force_restart()
-        mgr.acquire()
-        location = wait_for_location(mgr, events_dir, "events")
-    return location
+    return DuckDBDaemonManager(events_dir).acquire_answering(
+        "events", lambda location: probe_sql(location, "events")
+    )
 
 
 def release(events_dir: Path) -> None:

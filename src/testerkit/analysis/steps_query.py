@@ -31,6 +31,7 @@ from testerkit.data._sql_helpers import (
 from testerkit.data.backends._row_helpers import _decode_io_maps
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.read_models import station_day_expr
+from testerkit.data.run_ids import in_run, resolve_run_id
 
 logger = logging.getLogger(__name__)
 
@@ -247,25 +248,24 @@ class StepsQuery:
         Logical steps only (``vector_index IS NULL``) — a swept step is
         ONE row here; its condition points live in ``vectors`` (see
         :meth:`list_vectors_for_run`) and are nested onto the step by
-        :meth:`tree_for_run`. Matches the run by id-prefix (8-char) so
-        callers can pass either the full UUID or its short form. Each row
-        carries the step's own ``inputs``/``outputs``.
+        :meth:`tree_for_run`. Each row carries the step's own
+        ``inputs``/``outputs``.
 
         Args:
-            run_id: UUID or 8-char prefix.
+            run_id: The run's id, or a start of it that only one run has.
             include_incomplete: Default ``False`` — only finalized
                 steps (``ended_at IS NOT NULL``). UI live views pass
                 ``True`` to surface in-flight steps.
             step_section: Only steps of this section (``setup``, ``steps`` or
                 ``cleanup``), or of any of a list of them.
         """
-        in_run = f"run_id LIKE '{sql_escape(run_id)}%'"
+        this_run = in_run(run_id, self._query_dicts)
         ended_clause = "" if include_incomplete else _FINALIZED_CLAUSE
         return self._rows_from(f"""
             SELECT {_STEP_IO_SELECT}
             FROM steps AS s
-            {_step_io_joins(in_run)}
-            WHERE s.{in_run}
+            {_step_io_joins(this_run)}
+            WHERE s.{this_run}
             {ended_clause}
             {_section_clause(step_section)}
             -- Logical-step grain: no vector dimension to order on (a step's own
@@ -290,13 +290,13 @@ class StepsQuery:
         carries its step's ``step_section``; ``step_section`` keeps only those
         of steps in that section.
         """
-        in_run = f"run_id LIKE '{sql_escape(run_id)}%'"
+        this_run = in_run(run_id, self._query_dicts)
         ended_clause = "" if include_incomplete else _FINALIZED_CLAUSE
         return self._rows_from(f"""
             SELECT {_STEP_IO_SELECT}
             FROM vectors AS s
-            {_step_io_joins(in_run)}
-            WHERE s.{in_run}
+            {_step_io_joins(this_run)}
+            WHERE s.{this_run}
             {ended_clause}
             {_section_clause(step_section)}
             ORDER BY s.step_index, s.step_retry, s.vector_outer_index, s.vector_index
@@ -428,6 +428,7 @@ class StepsQuery:
         ``(step_path, step_retry, vector_outer_index)`` so a method run under
         each outer sweep iteration keeps its own node and gets its own vectors.
         """
+        run_id = resolve_run_id(run_id, self._query_dicts) or run_id
         parent_anchor: dict[str, StepNode] = {}
         node_by_key: dict[tuple[str, int, int | None], StepNode] = {}
         roots: list[StepNode] = []

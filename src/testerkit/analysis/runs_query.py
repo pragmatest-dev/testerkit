@@ -26,6 +26,7 @@ from testerkit.data._run_refusals import LIST_REFUSED_COMMAND, TRY_AGAIN_COMMAND
 from testerkit.data._sql_helpers import multi_filter_clauses, phase_clauses, sql_escape
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.read_models import station_day_expr
+from testerkit.data.run_ids import in_run
 
 # Operator-facing group-by dimensions only — internal IDs like
 # ``station_definition`` / ``part_definition`` are not exposed.
@@ -365,7 +366,10 @@ class RunsQuery:
         return [RunRow(**r) for r in rows]
 
     def get(self, run_id: str) -> RunRow | None:
-        """Return the run whose id is, or starts with, ``run_id``; ``None`` if there is none.
+        """Return the run ``run_id`` names; ``None`` if there is none.
+
+        A whole id finds that run only. A shorter start of an id, of any length, finds the one
+        run that starts with it, and is an error when several do.
 
         Returns whatever's in the table — including in-flight rows.
         Single-id lookup; the caller asked for this specific run.
@@ -383,7 +387,7 @@ class RunsQuery:
         rows = self._query_dicts(f"""
             SELECT *
             FROM runs
-            WHERE run_id LIKE '{sql_escape(run_id)}%'
+            WHERE {in_run(run_id, self._query_dicts)}
             LIMIT 1
         """)
         return RunRow(**rows[0]) if rows else None

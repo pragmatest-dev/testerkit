@@ -136,7 +136,7 @@ From Python, through the [Query API](../../reference/data/query-api.md#stepsquer
 from testerkit.queries import StepsQuery
 
 with StepsQuery() as steps:
-    for step in steps.list_for_run("abc123"):  # run_id prefix is enough
+    for step in steps.list_for_run("abc123"):  # the start of a run id is enough when only one run has it
         print(f"{step.step_name}: {step.outcome}")
 ```
 

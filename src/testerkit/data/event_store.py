@@ -439,9 +439,9 @@ class EventStore:
         if run_id:
             conditions.append(f"run_id = '{_sql_escape(str(run_id))}'")
         if run_id_prefix:
-            conditions.append(f"run_id LIKE '{_sql_escape(run_id_prefix)}%'")
+            conditions.append(f"starts_with(run_id, '{_sql_escape(run_id_prefix)}')")
         if session_id_prefix:
-            conditions.append(f"session_id LIKE '{_sql_escape(session_id_prefix)}%'")
+            conditions.append(f"starts_with(session_id, '{_sql_escape(session_id_prefix)}')")
         if event_type:
             conditions.append(f"event_type = '{_sql_escape(event_type)}'")
         if since:

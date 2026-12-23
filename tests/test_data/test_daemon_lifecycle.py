@@ -296,6 +296,7 @@ def test_a_marker_from_a_dead_process_is_ignored_and_removed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(_daemon_lifecycle, "_LOCK_TIMEOUT", 0.2)
+    monkeypatch.setattr(_daemon_lifecycle, "_STARTING_WAIT", 0.2)
     mgr = _AcquirableManager(tmp_path)
     dead = subprocess.Popen(["true"])
     dead.wait()
@@ -309,10 +310,11 @@ def test_a_marker_from_a_dead_process_is_ignored_and_removed(
     assert not marker.exists()
 
 
-def test_with_no_marker_the_lock_timeout_is_unchanged(
+def test_with_no_marker_the_wait_ends_after_a_start_could_have(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(_daemon_lifecycle, "_LOCK_TIMEOUT", 0.2)
+    monkeypatch.setattr(_daemon_lifecycle, "_STARTING_WAIT", 0.2)
     mgr = _AcquirableManager(tmp_path)
     thread = _hold_lock(mgr, 1.0, marker=False)
     began = time.monotonic()
@@ -320,6 +322,43 @@ def test_with_no_marker_the_lock_timeout_is_unchanged(
         mgr.acquire()
     assert time.monotonic() - began < 0.9
     thread.join()
+
+
+def test_a_client_waits_while_another_starts_the_daemon(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A start may take longer than the plain lock timeout; giving up ended the run."""
+    monkeypatch.setattr(_daemon_lifecycle, "_LOCK_TIMEOUT", 0.05)
+    mgr = _AcquirableManager(tmp_path)
+    thread = _hold_lock(mgr, 0.3, marker=False)
+    mgr.acquire()
+    thread.join()
+
+
+@pytest.mark.parametrize("replaced_by_another", [True, False])
+def test_a_stuck_daemon_is_replaced_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, replaced_by_another: bool
+) -> None:
+    """Every client that found it stuck used to kill the daemon the one before had started."""
+    stuck, fresh = os.getppid(), os.getpid()  # two live processes
+    mgr = _AcquirableManager(tmp_path)
+    killed: list[int] = []
+    monkeypatch.setattr(DaemonManager, "_kill_daemon", staticmethod(killed.append))
+    monkeypatch.setattr(mgr, "_read_pid", lambda: fresh)
+    monkeypatch.setattr(mgr, "_post_spawn_state", lambda: {"location": "fresh"})
+
+    def serve(pid: int, location: str) -> None:
+        state = _running(mgr, pid)
+        write_state_atomic(state, {**json.loads(state.read_text()), "location": location})
+
+    def probe(location: str) -> bool:
+        if replaced_by_another:
+            serve(fresh, "fresh")
+        return location == "fresh"
+
+    serve(stuck, "stuck")
+    assert mgr.acquire_answering("toy", probe) == "fresh"
+    assert killed == ([] if replaced_by_another else [stuck])
 
 
 def test_a_daemon_registered_as_its_own_client_still_idles_out(tmp_path: Path) -> None:

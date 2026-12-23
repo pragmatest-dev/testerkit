@@ -308,3 +308,11 @@ class TestStateFolderIgnoresItself:
 
         assert (tmp_path / ".testerkit" / ".gitignore").read_text() == "*\n"
         assert is_git_clean(tmp_path)
+
+        # Asking git must not write to the user's repository: ``git status`` saves its cache
+        # under ``index.lock``, and a run killed there left the lock behind.
+        os.utime(tmp_path / "p.yaml", (1, 1))  # git status would now save the new time
+        index = tmp_path / ".git" / "index"
+        before = index.read_bytes()
+        assert is_git_clean(tmp_path)
+        assert index.read_bytes() == before

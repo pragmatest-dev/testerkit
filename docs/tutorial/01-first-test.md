@@ -76,13 +76,13 @@ testerkit runs
 ```
 
 ```text
-Run ID     Started                    UUT Serial      Project              Station              Outcome
-----------------------------------------------------------------------------------------------------------
-77770c7d   2026-11-26T22:54:32-0700   UUT001          my_project                                passed
+Run ID         Started                    UUT Serial      Project              Station              Outcome
+--------------------------------------------------------------------------------------------------------------
+77770c7d-4a52  2026-11-26T22:54:32-0700   UUT001          my_project                                passed
 ```
 
 ```bash
-testerkit show 77770c7d
+testerkit show 77770c7d-4a52
 ```
 
 ```text

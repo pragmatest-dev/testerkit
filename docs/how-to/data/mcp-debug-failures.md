@@ -127,8 +127,8 @@ opens it.
 ## Tips that compound
 
 - **Prefix run IDs.** `testerkit_runs`, `testerkit_steps` and
-  `testerkit_open` accept the 8-char prefix TesterKit uses in
-  human-readable contexts, so you need not copy the full UUID.
+  `testerkit_open` take the start of a run id, such as the 12
+  characters `testerkit runs` shows, when only one run has it.
   `testerkit_channels` matches a session by its first 8 characters, so a
   prefix works there too. `testerkit_events(session_id=...)` and
   `testerkit_files(run_id=...)` need the full value.

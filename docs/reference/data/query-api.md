@@ -54,7 +54,7 @@ Return one page of recent runs, most recent first.
 
 `get(run_id: str) → RunRow | None`
 
-Return the run whose id is, or starts with, ``run_id``; ``None`` if there is none.
+Return the run ``run_id`` names; ``None`` if there is none.
 
 ### `RunsQuery.list_for_session`
 

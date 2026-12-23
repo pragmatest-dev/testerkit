@@ -22,7 +22,6 @@ from testerkit.data._daemon_lifecycle import (
     DaemonManager,
     _installed_version,
     _pid_alive,
-    wait_for_location,
 )
 from testerkit.data._flight_query import (
     FlightQueryClient,
@@ -75,18 +74,9 @@ def acquire(files_dir: Path) -> str:
     after acquiring: a wedged or dead Flight thread (PID alive but not
     responding) is killed and respawned so callers get a working connection.
     """
-    mgr = FilesCatalogManager(files_dir)
-    mgr.acquire()
-    location = wait_for_location(mgr, files_dir, "files")
-    if not probe_sql(location, "files"):
-        warnings.warn(
-            f"Files catalog daemon at {location} is not responding — killing and respawning.",
-            stacklevel=2,
-        )
-        mgr.force_restart()
-        mgr.acquire()
-        location = wait_for_location(mgr, files_dir, "files")
-    return location
+    return FilesCatalogManager(files_dir).acquire_answering(
+        "files", lambda location: probe_sql(location, "files")
+    )
 
 
 def release(files_dir: Path) -> None:
