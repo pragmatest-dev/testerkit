@@ -200,6 +200,15 @@ def status_of_run(
     reports its site runs rolled up (:func:`launch_status`, Y218 (131)). A launch that ended
     before any run started has no outcome (no run exists) and a message giving the reason.
     """
+    try:
+        run_id = str(UUID(run_id))
+    except ValueError:
+        # A start of an id. The events are read by whole id, so the runs index names the run.
+        with RunsQuery(_data_dir=data_dir) as runs_query:
+            run = runs_query.get(run_id)
+        if run is None or not run.run_id:
+            return launched
+        run_id = run.run_id
     logged = run_status(run_id, data_dir=data_dir)
     if logged is None:
         logged = launch_status(run_id, data_dir=data_dir)

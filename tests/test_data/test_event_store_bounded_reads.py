@@ -50,8 +50,8 @@ def test_events_filter_by_id_prefix_in_sql() -> None:
     store, sqls = _store_capturing_sql()
     store.events(run_id_prefix="abc12345")
     store.events(session_id_prefix="abc12345")
-    assert "run_id LIKE 'abc12345%'" in sqls[0]
-    assert "session_id LIKE 'abc12345%'" in sqls[1]
+    assert "starts_with(run_id, 'abc12345')" in sqls[0]
+    assert "starts_with(session_id, 'abc12345')" in sqls[1]
 
 
 def test_export_reads_events_by_id_prefix_not_the_whole_store(monkeypatch, tmp_path) -> None:

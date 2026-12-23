@@ -117,6 +117,7 @@ from testerkit.data.read_models import (
     measurements_day_summary_select,
     measurements_run_summary_over,
 )
+from testerkit.data.run_ids import short_run_id
 from testerkit.data.run_projection import runs_projection_with_config_select
 from testerkit.data.runs_duckdb_manager import RunsDuckDBManager
 from testerkit.data.schema_dispatch import (
@@ -2266,7 +2267,8 @@ def _duplicate_run_files(
                 held.add(filename)
                 continue
             out[filename] = (
-                f"run {run_id[:8]} is already stored from {_display_name(holder)}; remove one copy"
+                f"run {short_run_id(run_id)} is already stored from "
+                f"{_display_name(holder)}; remove one copy"
             )
     return out
 

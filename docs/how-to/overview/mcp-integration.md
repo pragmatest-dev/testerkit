@@ -195,7 +195,7 @@ testerkit_run_status(run_id=result["run_id"])
 #  "current_step": "test_vout", "started_at": "2026-12-07T10:00:00Z", ...}
 ```
 
-`testerkit_runs(action="get", run_id=...)` returns the run's summary row as `{"run": {...}}` (`run_id` is the full UUID or its first 8 characters; `run` is `null` when no run matches). The row carries the run's outcome and times; it does not include the measurements. For those, use the measurement calls under [reading a measurement by test condition](#reading-a-measurement-by-test-condition).
+`testerkit_runs(action="get", run_id=...)` returns the run's summary row as `{"run": {...}}` (`run_id` is the run's id, or a start of it that only one run has; `run` is `null` when no run matches). The row carries the run's outcome and times; it does not include the measurements. For those, use the measurement calls under [reading a measurement by test condition](#reading-a-measurement-by-test-condition).
 
 See [outcomes](../../concepts/execution/outcomes.md) for what each value means.
 
