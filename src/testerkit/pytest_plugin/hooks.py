@@ -3449,6 +3449,11 @@ _CLASS_HOLD: pytest.StashKey[list[Held]] = pytest.StashKey()
 _ITEM_HOLD: pytest.StashKey[Held] = pytest.StashKey()
 
 
+def _item_retry(item: pytest.Item) -> int:
+    """The 0-based rerun count of the attempt *item* is running."""
+    return getattr(item, "execution_count", 1) - 1
+
+
 def _record_setup_failure_step(
     logger_inst: Any,
     item: pytest.Item,
@@ -3461,13 +3466,15 @@ def _record_setup_failure_step(
     reached the call)."""
     func = getattr(item, "function", None)
     func_name = _step_function_name(item, func, item.name)
-    step_idx, _vec_idx, _inputs = _step_vector_for_item(item)
+    step_idx, vec_idx, inputs = _step_vector_for_item(item)
     if ensure_container:
         _ensure_class_container(logger_inst, item)
-    _start_item_step(
-        logger_inst, item, func, func_name, step_idx, getattr(item, "execution_count", 1) - 1
-    )
+    _start_item_step(logger_inst, item, func, func_name, step_idx, _item_retry(item))
     step = logger_inst.test_run.steps[-1]
+    if inputs.keys() - {k for k, _ in _outer_values_for(item)}:
+        # Which vector this was, so a retry of it that passes replaces this record.
+        index = vec_idx if vec_idx is not None else 0
+        step.vectors.append(TestVector(index=index, params=dict(inputs), outcome=outcome))
     _keep_message(step, message)
     step.outcome = escalate_outcome(step.outcome, outcome)
     logger_inst.end_step()
@@ -3944,6 +3951,8 @@ def pytest_runtest_makereport(item: pytest.Item, call: Any) -> Iterator[None]:
         return report
     exc_type = call.excinfo.type
     step = _find_step_for_item(logger_inst, item)
+    if step is not None and call.when == "setup" and step.retry != _item_retry(item):
+        step = None  # an earlier attempt's record; this attempt gets its own
     message = _stated_reason(call.excinfo.value)
     # A prompt stopped in a fixture (an operator Stop, a timeout, an unanswerable CI prompt)
     # stops the whole run exactly as it does in the test body (Y218 (121)).
@@ -3960,6 +3969,8 @@ def pytest_runtest_makereport(item: pytest.Item, call: Any) -> Iterator[None]:
             message,
             Outcome.TERMINATED if stopped or interrupted else Outcome.ERRORED,
         )
+        # The outcome belongs to that record, so a retry that recovers supersedes it.
+        step = logger_inst.test_run.steps[-1]
     if stopped:
         new_outcome = Outcome.TERMINATED
         logger_inst.record_run_message(exception_message(call.excinfo.value))

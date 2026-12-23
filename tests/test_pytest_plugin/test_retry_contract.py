@@ -103,6 +103,34 @@ def _recorded(pytester: pytest.Pytester, source: str) -> tuple[int, str | None, 
         return int(result.ret), run.outcome, q.list_for_run(run.run_id)
 
 
+def test_a_recovered_setup_failure_does_not_error_the_run(pytester: pytest.Pytester) -> None:
+    ret, outcome, steps = _recorded(
+        pytester,
+        """
+        import pytest
+
+        seen = set()
+
+        @pytest.fixture
+        def bench(request):
+            if request.node.name not in seen:
+                seen.add(request.node.name)
+                raise RuntimeError("no reply")
+
+        @pytest.mark.testerkit_retry(max_retries=1)
+        def test_plain(bench):
+            pass
+
+        @pytest.mark.parametrize("vin", [5])
+        @pytest.mark.testerkit_retry(max_retries=1)
+        def test_swept(bench, vin):
+            pass
+        """,
+    )
+    # Nothing was judged, so the run is done, not errored.
+    assert (ret, outcome) == (0, "done"), [(s.step_name, s.outcome) for s in steps]
+
+
 def test_a_failure_in_teardown_errors_the_step_that_passed(pytester: pytest.Pytester) -> None:
     ret, outcome, steps = _recorded(
         pytester,
