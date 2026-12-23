@@ -329,8 +329,8 @@ When the plugin finds a station YAML at `pytest_configure`, it dynamically regis
 # stations/bench_1.yaml
 name: bench
 instruments:
-  dmm: {type: dmm, driver: pymeasure.instruments.keithley.Keithley2000, resource_name: "GPIB0::16::INSTR"}
-  psu: {type: psu, driver: pymeasure.instruments.keysight.KeysightE36312A, resource_name: "GPIB0::5::INSTR"}
+  dmm: {type: dmm, driver: drivers.dmm.DMM, resource_name: "GPIB0::16::INSTR"}
+  psu: {type: psu, driver: drivers.psu.PSU, resource_name: "GPIB0::5::INSTR"}
   scope: {type: scope, mock: true}
 ```
 

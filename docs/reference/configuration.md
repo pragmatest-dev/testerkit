@@ -133,7 +133,7 @@ description: "RF + thermal characterization bench"
 instruments:                      # dict[role, StationInstrumentConfig]; the key is the role name
   dmm:
     type: dmm                     # what kind of instrument fills the role; required unless `definition:` gives it
-    driver: pymeasure.instruments.keysight.Keysight34461A
+    driver: drivers.dmm.DMM         # your own driver class: drivers/dmm.py in the project
     resource_name: "TCPIP0::192.168.1.50::INSTR"   # passed to the driver class as its first argument
     definition: keysight_34461a   # optional — catalog entry for this instrument model
     serial_number: "MY12345678"   # optional — the unit this role is meant to hold (checked against the serial the driver reports; a mismatch stops the run)
@@ -145,7 +145,7 @@ instruments:                      # dict[role, StationInstrumentConfig]; the key
 
   psu:
     type: psu
-    driver: pymeasure.instruments.rigol.RigolDP832
+    driver: drivers.psu.PSU
     resource_name: "USB0::0x1AB1::0x0E11::DP8B240500001::INSTR"
 ```
 

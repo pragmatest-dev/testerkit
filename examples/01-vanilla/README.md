@@ -33,7 +33,8 @@ measurement features on top of this same setup.
 TesterKit does **not** ship instrument drivers. Use any of:
 
 - **[PyMeasure](https://pymeasure.readthedocs.io/)** — 100+ ready-made
-  drivers (`from pymeasure.instruments.keysight import Keysight34461A`)
+  drivers (e.g. `pymeasure.instruments.keysight.KeysightE36312A`); each
+  has its own property names, so check them against the class
 - **[PyVISA](https://pyvisa.readthedocs.io/)** — raw SCPI; write a thin
   class on top
 - **Vendor SDKs** — most major instrument vendors ship Python bindings
