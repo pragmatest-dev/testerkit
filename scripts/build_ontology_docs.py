@@ -97,6 +97,9 @@ def _models_in_module(mod: object) -> Iterable[tuple[str, type[BaseModel]]]:
             continue
         if cls.__module__ != mod.__name__:  # type: ignore[attr-defined]
             continue
+        # A parametrized generic (``RootModel[...]``), which newer Pydantic puts in the module.
+        if cls.__pydantic_generic_metadata__["origin"] is not None:
+            continue
         yield f"{cls.__module__}.{name}", cls
 
 

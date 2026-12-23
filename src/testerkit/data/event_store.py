@@ -39,7 +39,11 @@ import pyarrow.flight as flight
 from testerkit.data import duckdb_manager
 from testerkit.data._duckdb_flight_server import FlightPutStream
 from testerkit.data._event_filters import event_matches_role
-from testerkit.data._flight_query import FlightQueryClient
+from testerkit.data._flight_query import (
+    INGEST_FILES_ACTION,
+    FlightQueryClient,
+    call_options,
+)
 from testerkit.data._sql_helpers import sql_escape as _sql_escape
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.event_log import EventLog
@@ -256,6 +260,19 @@ class EventStore:
         :class:`FlightPermanentError`.
         """
         return self._flight.query(sql)
+
+    def ingest_files(self, paths: list[Path]) -> bool:
+        """Have the events daemon read the event files at *paths* into its index now.
+
+        True when it has read every one of them.
+        """
+        body = json_mod.dumps([str(p) for p in paths]).encode()
+        replies = list(
+            self._flight.get_client().do_action(
+                flight.Action(INGEST_FILES_ACTION, pa.py_buffer(body)), options=call_options()
+            )
+        )
+        return bool(json_mod.loads(replies[0].body.to_pybytes())["read"])
 
     def _flight_put(self, batch: pa.RecordBatch) -> None:
         """Push an Arrow batch to the daemon via persistent do_put stream.

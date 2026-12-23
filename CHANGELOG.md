@@ -32,6 +32,8 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- **Breaking:** FastAPI 0.130 or newer is required. The API routes no longer use `ORJSONResponse`,
+  which newer FastAPI deprecates; a NaN value is still served as `null`.
 - **Breaking (HTTP and MCP):** a reading has one set of names everywhere, the stored ones. `GET /api/runs/{run_id}`, its `/diagnosis`, and the MCP tools that answer the same return `measurement_value`, `measurement_unit` and `measurement_outcome` instead of `value`, `unit` and `outcome`, as `/measurements` and `/metrics/input-set-*` already did. `GET /api/events` filters by `event_type`, as MCP does, instead of `type`. Report files keep their names.
 - **Breaking (HTTP and MCP):** `GET /api/runs/{run_id}/steps`, `/steps/tree`, `/measurements` and MCP `testerkit_steps` no longer return `file_path`, the location of the run file on disk.
 - `testerkit show` prints each measurement's limit and the input values it was taken at
@@ -107,6 +109,16 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Fixed
 
+- An event file cut off mid-write (a killed process) keeps its complete events; most cuts made
+  the whole file unreadable.
+- A run that had just ended (stopped, failed or passed) could be reported as ABORTED (live view,
+  run status, event log): the runs service saw its process gone before the run's own end had
+  reached it. It now marks a run ABORTED only once that process's event file is read to its end
+  and holds no end for the run, and a run's own end stands.
+- On pytest 9.2 a run with a station no longer warns that each instrument role fixture is
+  wrapped by `@staticmethod` (a project with `filterwarnings = error` could not start at all).
+- A run that starts a data daemon no longer raises `ResourceWarning: subprocess N is still
+  running`, which failed a test under `filterwarnings = error`.
 - A Ctrl-C or SIGTERM that arrives while TesterKit is taking an instrument lock can no longer strand the lock, which made the cleanup steps that power equipment off fail with a `Deadlock` error. The stop is held for the take and acted on as soon as it ends; one that arrives while waiting for a busy lock still acts at once. TesterKit now requires `filelock` 3.24 or newer.
 - Making a new project where another one was moved away from a few seconds earlier could end its first run with a lock timeout, and store nothing. The moved project's daemons, on quitting, deleted the new project's daemon files.
 - A project folder copied while its background daemons run no longer uses the original's daemons, which stored the copy's new runs in the original project with no message. The copy starts its own and leaves the original's running. A daemon started by an earlier version does not record its folder: once after upgrading, close TesterKit in the original and wait five minutes before copying it, so its daemons have stopped (`testerkit daemon stop --all` leaves the files daemon running).

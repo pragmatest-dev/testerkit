@@ -22,6 +22,7 @@ import signal
 import sys
 import textwrap
 import threading
+import types
 import warnings
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
@@ -742,8 +743,9 @@ def pytest_configure(config):
     set_test_node_aliases({})
     set_test_node_configs({})
 
-    class _InstrumentFixtures:
-        pass
+    # A module object, not a class: its attributes are plain functions, so no ``staticmethod``
+    # wrapper is needed (pytest 9.2 warns about a wrapped fixture).
+    fixtures_module = types.ModuleType("testerkit_instrument_fixtures")
 
     for role in instruments_map:
 
@@ -756,7 +758,7 @@ def pytest_configure(config):
             _fix.__qualname__ = r
             return _fix
 
-        setattr(_InstrumentFixtures, role, staticmethod(_make()))
+        setattr(fixtures_module, role, _make())
 
     # A role a fixture adds is a test argument too, whichever way that fixture ends up
     # chosen: it resolves at first use, and says so when the run did not choose its fixture.
@@ -776,9 +778,9 @@ def pytest_configure(config):
             _fix.__qualname__ = r
             return _fix
 
-        setattr(_InstrumentFixtures, role, staticmethod(_make_owned()))
+        setattr(fixtures_module, role, _make_owned())
 
-    config.pluginmanager.register(_InstrumentFixtures(), "testerkit_instrument_fixtures")
+    config.pluginmanager.register(fixtures_module, fixtures_module.__name__)
 
 
 def _refuse_agent_auto_confirm(config: pytest.Config, inherited: str | None) -> None:

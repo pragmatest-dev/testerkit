@@ -225,7 +225,7 @@ def read_ipc_batches(path: Path) -> pa.Table | None:
                 batches.append(batch)
             except StopIteration:
                 break
-            except pa.ArrowInvalid:
+            except (pa.ArrowInvalid, OSError):  # a body cut short raises OSError
                 break  # Truncated — return complete batches we got
         return pa.Table.from_batches(batches) if batches else None
     except (pa.ArrowInvalid, OSError):

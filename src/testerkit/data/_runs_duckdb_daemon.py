@@ -75,6 +75,7 @@ from testerkit.data._duckdb_flight_server import (
     shutdown_flight_server_in_daemon,
     start_flight_server_in_daemon,
 )
+from testerkit.data._ipc_writer import read_ipc_batches
 from testerkit.data._run_refusals import (
     IN_MOMENT_GAPS,
     FailureKind,
@@ -98,7 +99,7 @@ from testerkit.data._schema_keys import (
 from testerkit.data._sql_helpers import sql_escape as _sql_escape
 from testerkit.data.backends._event_accumulator import EventAccumulator
 from testerkit.data.backends.parquet import materialize_run_to_parquet
-from testerkit.data.events import RunMaterialized
+from testerkit.data.events import RunEnded, RunMaterialized
 from testerkit.data.measurement_projection import (
     IO_TABLE_COLUMNS as _IO_PERSISTED_COLUMNS,
 )
@@ -3157,7 +3158,9 @@ def daemon_run(runs_dir: Path) -> None:
     * Events-attach loop — polls for the events daemon, subscribes
       with ``replay="unmaterialized_runs"`` on first sight.
     * Orphan sweep — every 30s, finalizes runs whose producer pid
-      is dead by synthesizing ``RunEnded(outcome="aborted")``. The
+      is dead by synthesizing ``RunEnded(outcome="aborted")``, once the events
+      daemon has read the producer's event files to their end and they hold no end
+      for the run. The
       synthetic event flows through the same dispatch path; the
       daemon materializes the run from its in-memory accumulator
       state. No external write path needed for orphan recovery.
@@ -3620,52 +3623,13 @@ def daemon_run(runs_dir: Path) -> None:
             stop_event.wait(timeout=30.0)
             if stop_event.is_set():
                 return
+            es = event_store_box[0]
+            if es is None:
+                continue  # not yet attached; nothing to emit through
             try:
-                _sweep_once(orphan_timeout)
+                _sweep_once(es, pool, runs_dir.parent / "events", orphan_timeout)
             except Exception as exc:  # noqa: BLE001
                 logger.warning("Orphan sweep failed: %s", exc)
-
-    def _sweep_once(orphan_timeout: float) -> None:
-        es = event_store_box[0]
-        if es is None:
-            return  # not yet attached; nothing to emit through
-        now = datetime.now(UTC)
-        local_hostname = socket.gethostname()
-        for run in pool.open_runs():
-            is_orphan, reason = _classify_orphan(
-                run, now=now, orphan_timeout=orphan_timeout, local_hostname=local_hostname
-            )
-            if not is_orphan:
-                continue
-            try:
-                _emit_synthetic_run_ended(es, run.run_id, now)
-                logger.info("Finalizing orphan run %s as aborted (%s)", run.run_id, reason)
-            except Exception as exc:  # noqa: BLE001
-                logger.warning("Failed to emit synthetic RunEnded for %s: %s", run.run_id, exc)
-
-    def _emit_synthetic_run_ended(es: Any, run_id: str, occurred_at: datetime) -> None:
-        """Emit ``RunEnded(outcome="aborted")`` for an orphan.
-
-        Reuses the accumulator's cached RunStarted for session/run_id
-        identity. The synthetic event flows through ``_on_event``,
-        which dispatches into the pool (setting ``_run_ended``) and
-        then calls ``_materialize_and_emit`` — same path as a real
-        clean close.
-        """
-        acc = pool.get(run_id)
-        if acc is None or acc._run_started is None:
-            return
-        from testerkit.data.events import RunEnded
-
-        es.emit(
-            RunEnded(
-                session_id=acc._run_started.session_id,
-                run_id=acc._run_started.run_id,
-                occurred_at=occurred_at,
-                outcome="aborted",
-                derived=True,  # daemon completion — exempt from the terminal fence
-            )
-        )
 
     def _on_put(table: pa.Table) -> None:
         """Receive externally-built parquets and ingest them.
@@ -3842,6 +3806,77 @@ def _check_pid_liveness(pid: int) -> bool | None:
         return True
     except OSError:
         return None
+
+
+def _sweep_once(es: Any, pool: AccumulatorPool, events_dir: Path, orphan_timeout: float) -> None:
+    """Emit ``RunEnded(outcome="aborted")`` for each open run whose producer is gone.
+
+    "Open" is this daemon's view, which lags the event log, so a run is only ended here once
+    the events daemon has read the producer's own event files and they hold no end for it
+    (:func:`_files_read_without_end`). Otherwise the run's own end is still on its way.
+    """
+    now = datetime.now(UTC)
+    local_hostname = socket.gethostname()
+    for run in pool.open_runs():
+        is_orphan, reason = _classify_orphan(
+            run, now=now, orphan_timeout=orphan_timeout, local_hostname=local_hostname
+        )
+        if not is_orphan:
+            continue
+        try:
+            started = run.acc._run_started
+            if started is None or not _files_read_without_end(
+                es,
+                events_dir,
+                session_id=started.session_id,
+                pid=started.pid or run.pid,  # names the files, alive or not
+                run_id=run.run_id,
+            ):
+                continue
+            # The synthetic event flows through ``_on_event``: into the pool, then
+            # materialized, the same path as a real clean close.
+            es.emit(
+                RunEnded(
+                    session_id=started.session_id,
+                    run_id=started.run_id,
+                    occurred_at=now,
+                    outcome="aborted",
+                    derived=True,  # daemon completion — exempt from the terminal fence
+                )
+            )
+            logger.info("Finalizing orphan run %s as aborted (%s)", run.run_id, reason)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Failed to emit synthetic RunEnded for %s: %s", run.run_id, exc)
+
+
+def _files_read_without_end(
+    es: Any, events_dir: Path, *, session_id: UUID, pid: int | None, run_id: str
+) -> bool:
+    """Whether the events daemon has read the producer's own event files to their end and
+    they hold no end for *run_id*.
+
+    The files are ``{date}/{session_id}-{pid}.arrow`` and their rotated segments. A torn
+    tail reads up to its last complete batch. Reading them in the daemon also delivers any
+    row its index never got, the run's own end included.
+    """
+    stem = f"{session_id}-{pid}"
+    paths = sorted(
+        path
+        for pattern in (f"*/{stem}.arrow", f"*/{stem}_*.arrow")
+        for path in events_dir.glob(pattern)
+    )
+    if not paths:
+        return True  # nothing on this machine to read
+    if not es.ingest_files(paths):
+        return False
+    for path in paths:
+        table = read_ipc_batches(path)
+        if table is None:
+            continue
+        for row in table.select(["event_type", "run_id"]).to_pylist():
+            if row["event_type"] == "run.ended" and row["run_id"] == run_id:
+                return False
+    return True
 
 
 def _classify_orphan(
