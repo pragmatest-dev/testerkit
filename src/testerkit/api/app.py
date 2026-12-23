@@ -757,7 +757,7 @@ def create_api_router() -> APIRouter:
     @router.get("/events", response_model=GenericObjectResponse, response_class=ORJSONResponse)
     def list_events(
         session_id: str | None = None,
-        type: str | None = None,
+        event_type: str | None = None,
         role: str | None = None,
         since: str | None = None,
         limit: int = 100,
@@ -767,7 +767,7 @@ def create_api_router() -> APIRouter:
 
         return events_query(
             session_id,
-            type,
+            event_type,
             role,
             since,
             limit,
