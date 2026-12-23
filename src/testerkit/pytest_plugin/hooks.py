@@ -1374,6 +1374,7 @@ def _resolve_and_install_site(config) -> None:
     fixture_sites = _resolved_fixture_sites(config)
 
     if cli_site:
+        _refuse_site_with_serials(config)
         from testerkit.execution.sites import resolve_site_token
 
         try:
@@ -1394,6 +1395,28 @@ def _resolve_and_install_site(config) -> None:
     # No fixture / single-site fixture without --site: a real
     # single-process run. Leaving the ContextVars unset here is also
     # correct — get_current_site_index() resolves the unset case to 0.
+
+
+def _refuse_site_with_serials(config) -> None:
+    """``--uut-serials`` is never read by a ``--site`` run, so the two together are refused.
+
+    One arrangement stays: serials that only a project's ``addopts`` states, overridden on
+    this run by ``--site`` with the unit's own serial.
+    """
+    if not config.getoption("--uut-serials"):
+        return
+    typed = any(
+        str(arg) == "--uut-serials" or str(arg).startswith("--uut-serials=")
+        for arg in config.invocation_params.args
+    )
+    one_serial = config.getoption("--uut-serial") not in (None, DEFAULT_SERIAL) or os.environ.get(
+        "TESTERKIT_UUT_SERIAL"
+    )
+    if typed or not one_serial:
+        raise pytest.UsageError(
+            "--site and --uut-serials cannot be used together: a --site run tests one unit, "
+            "so give its serial with --uut-serial."
+        )
 
 
 def _resolved_fixture_sites(config) -> list[ResolvedSite]:
