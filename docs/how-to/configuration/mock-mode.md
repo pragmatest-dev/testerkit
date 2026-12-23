@@ -298,7 +298,7 @@ Three signals to check before you trust a mock-mode result:
 
 When a station instrument is mocked, TesterKit substitutes a stand-in object without creating your driver or calling `connect()`. The stand-in is not an instance of your driver class.
 
-A stand-in answers to any name, so a `mocks:` target is checked against the driver class, which TesterKit imports for this. A name the driver certainly does not have, such as a misspelled method, errors the step. Because the driver is not created, a name is refused only when the class source shows every name an instance can have: the ones the class and its bases define, declare or set on `self`. Nothing is refused when the driver cannot be imported, or when its class or a base can add names another way (`__getattr__`, `setattr`, `__dict__`, `self` passed to other code, an unfamiliar decorator or descriptor, a compiled base class).
+A stand-in answers to any name, so TesterKit checks each `mocks:` target against the driver class, which it imports for this. A name the class does not have, such as a misspelled method, raises a warning that names the closest name the class does have, and the mock is installed. A driver may also set a name when it starts; for such a name, ignore the warning. Nothing is checked when the driver cannot be imported or its class defines `__getattr__`.
 
 What the platform skips for mocked instruments:
 

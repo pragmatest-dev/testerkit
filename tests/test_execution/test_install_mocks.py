@@ -108,30 +108,10 @@ def test_a_real_driver_behind_the_proxy_is_not_asked_for_anything_extra() -> Non
 
 
 class _Built:
-    """Attributes and channels an instance only has once it is created."""
+    """An attribute an instance only has once it is created."""
 
     def __init__(self) -> None:
         self.gain = 1
-        self.ch_1, self.ch_2 = 1, 2
-
-
-class _Numbered:
-    def __init__(self) -> None:
-        for number in (1, 2):
-            setattr(self, f"ch_{number}", number)
-
-
-class _HandsItselfOut:
-    def __init__(self) -> None:
-        _Numbered.__init__(self)  # pyright: ignore[reportArgumentType]
-
-
-def _open(self: Any) -> None:
-    self.handle = 1
-
-
-class _Borrowed:
-    open = _open
 
 
 def _mocked_dmm(driver: type, **mock_config: Any) -> Any:
@@ -143,47 +123,8 @@ def _mocked_dmm(driver: type, **mock_config: Any) -> Any:
     return load_and_connect(record, mock=True, mock_config=mock_config)
 
 
-@pytest.mark.parametrize(
-    ("driver", "target"),
-    [(_Dmm, "dmm.raed"), (_Dmm, "dmm.inst.read"), (_Built, "dmm.gian")],
-)
-def test_stand_in_refuses_a_mock_of_what_the_driver_lacks(driver: type, target: str) -> None:
-    entry = MockEntry.model_validate({"target": target, "return_value": 1})
-    with pytest.raises(AttributeError, match="has no attribute"):
-        install_mocks(
-            {target: entry},
-            resolve_fixture=lambda name: _mocked_dmm(driver),
-            register_cleanup=lambda cleanup: None,
-        )
-
-
-@pytest.mark.parametrize(
-    ("driver", "attr", "mock_config"),
-    [
-        (_Dmm, "read", {}),
-        (_Asked, "anything", {}),
-        (_Dmm, "query", {"query": "x"}),
-        (_Built, "gain", {}),
-        (_Built, "ch_2", {}),
-        (_Numbered, "ch_1", {}),
-        (_HandsItselfOut, "ch_1", {}),
-        (_Borrowed, "handle", {}),
-    ],
-    ids=[
-        "in-the-driver",
-        "driver-makes-up-names",
-        "in-mock_config",
-        "set-in-init",
-        "set-in-init-by-unpacking",
-        "set-by-setattr",
-        "self-handed-on",
-        "method-from-outside",
-    ],
-)
-def test_stand_in_takes_a_mock_the_driver_can_answer(
-    driver: type, attr: str, mock_config: dict[str, Any]
-) -> None:
-    dmm = _mocked_dmm(driver, **mock_config)
+def _mock_and_call(dmm: Any, attr: str) -> None:
+    """Mock *attr* the way a step does, call it, then run the cleanup."""
     entry = MockEntry.model_validate({"target": f"dmm.{attr}", "return_value": 7})
     cleanups: list[Any] = []
     install_mocks(
@@ -196,12 +137,40 @@ def test_stand_in_takes_a_mock_the_driver_can_answer(
         cleanup()
 
 
+@pytest.mark.parametrize(
+    ("driver", "attr", "said"),
+    [
+        (_Dmm, "raed", r"has no attribute 'raed' \(closest name: 'read'\)"),
+        (_Dmm, "zz", r"has no attribute 'zz'\. The mock is installed"),
+        (_Built, "gain", r"may also set the name when it starts"),
+    ],
+    ids=["misspelled", "nothing-close", "set-in-init"],
+)
+def test_stand_in_warns_of_a_mock_the_driver_class_lacks(
+    driver: type, attr: str, said: str
+) -> None:
+    with pytest.warns(UserWarning, match=said):
+        _mock_and_call(_mocked_dmm(driver), attr)
+
+
+@pytest.mark.parametrize(
+    ("driver", "attr", "mock_config"),
+    [(_Dmm, "read", {}), (_Asked, "anything", {}), (_Dmm, "query", {"query": "x"})],
+    ids=["in-the-driver", "driver-makes-up-names", "in-mock_config"],
+)
+def test_stand_in_takes_a_mock_the_driver_can_answer(
+    driver: type, attr: str, mock_config: dict[str, Any]
+) -> None:
+    # The suite turns a warning into an error, so these mocks raise none.
+    _mock_and_call(_mocked_dmm(driver, **mock_config), attr)
+
+
 def test_stand_in_checks_the_driver_its_definition_names(monkeypatch: pytest.MonkeyPatch) -> None:
     definition = SimpleNamespace(driver=f"{__name__}._Dmm")
     monkeypatch.setattr("testerkit.execution.mocks.resolve_catalog_ref", lambda ref: definition)
     record = InstrumentRecord(role="dmm", resource_name="", definition="bench_dmm")
     dmm = load_and_connect(record, mock=True)
-    with pytest.raises(AttributeError, match="has no attribute"):
+    with pytest.warns(UserWarning, match="has no attribute"):
         install_mocks(
             {"dmm.raed": MockEntry.model_validate({"target": "dmm.raed", "return_value": 1})},
             resolve_fixture=lambda name: dmm,
