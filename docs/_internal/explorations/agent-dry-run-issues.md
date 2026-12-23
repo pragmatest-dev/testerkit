@@ -57,6 +57,13 @@ Severity: **blocks** (the demo stops), **wrong** (a wrong result or claim), **sl
 | 44 | Analyze | **wrong** | coordinator | A bad lot tested on one bench only was blamed on the bench (185 of 200). | scored evals | fixed on `build/diagnosis-evals` |
 | 45 | Data | slow | agent | It chose `data_dir: data` without being asked and never said where results are saved. On a real bench that splits the history project by project. | `testerkit.yaml`, 19:57 | direction adopted (A16) |
 | 46 | Analyze | **wrong** | coordinator | Following the suggested checks usually ended with no cause and nothing left to try, or blamed one unit of a bad lot. | `follow.py`, below | fixed on `build/diagnosis-evals` |
+| 47 | Analyze | slow | agent | It had `testerkit_diagnose`, had used it once, and its skill says to start there, but for the real failure it wrote its own script on a private query method. Its reasons: it wanted every check for every unit side by side, and the first reply had been long and repetitive. | third rehearsal, 08:12:04 | repetition fixed on `build/diagnosis-evals`; one table across units and conditions is open |
+| 48 | Analyze | **wrong** | coordinator | The tool listed the unit serial number and the output voltage as the strongest patterns and left out the lot, the real cause. | third rehearsal | fixed on `build/diagnosis-evals`: the lot is third, after two values that are the measurement itself |
+| 49 | Analyze | **wrong** | agent | Values recorded for the whole run never reached the diagnosis, though our docs said they did. The agent read our source and stored them with each reading as well. | third rehearsal, 08:03:46 | fixed on `build/diagnosis-evals` |
+| 50 | Sequence | **wrong** | agent | A limit at the top of a sequence puts its pin in every step, and each reading is stored once per pin. `testerkit validate` says nothing. It noticed the doubles, fixed its file and asked to run again. | third rehearsal, 08:07:24 | open |
+| 51 | Run facts | slow | agent | Answers to `required_inputs` other than the lot have no public way into the results: it had to import `testerkit.execution._state`. | its `tests/conftest.py` | open |
+| 52 | Part spec | wrong | agent | A maximum-only limit cannot be written in the part file. It entered 198 as the value and made it a limit in the sequence, so the text calls 198 mV "nominal". | third rehearsal, diagnosis text | open; min/max in part specs is already an open decision |
+| 53 | Setup | slow | agent | Reported by the agent, not checked: `station check` did not find the drivers until it set the Python path, though pytest did, and the MCP instructions point to example files that are not there. | its answer, 08:13:57 | open |
 
 ## What worked
 
@@ -137,6 +144,27 @@ Hidden truth: every part was good; bench 1's contact went 0, 0.02, 0.04, 0.06, 0
 estimates were 0, 0.02, 0.04, 0.06, 0.08, 0.10, 0.16.
 
 One rehearsal, one kind of fault. It has not been repeated, and no other fault has been tried.
+
+## Third rehearsal (2026-12-23, a bad lot)
+
+From an empty folder again, with the evidence-only diagnosis (A17), Claude Code 2.1.357, Opus 5.6. The hidden fault was
+written down first: lot 6K2M7 has 9% more dropout than lot 5H9T4 on any bench, and five of its six units were tested on
+bench 1, so blaming the bench was the tempting mistake. One sentence was added to the opening request: "When something
+fails later I'll want to know why, so record what we'd need for that."
+
+| Time (UTC) | Stage |
+|---|---|
+| 08:01:57 | "I need to test a new part" |
+| 08:03:00 | The whole plan on screen (issue 39 did not recur). It asked for reel code, lot and room temperature |
+| 08:08:50 | LP-001 passed 16 checks on both benches. It had found and fixed doubled readings itself |
+| 08:09 | Clean runs. No run starts without lot, reel code, temperature and socket board number |
+| 08:10 to 08:11 | The coordinator ran 12 units; only LP-123 failed (200.2 mV, limit 198) |
+| 08:12:28 | 34 s after "should I scrap the part?": suspects the lot, not the bench, a contact or the room |
+| 08:13:24 | Its own check, LP-105 from the old lot back in bench 1: 179.5 mV against 179.4 before. Lot confirmed |
+
+It pointed out by itself that every unit of the new lot had been tested after the old one, chose the one test that
+settles that, and took back its earlier guess about self-heating. One rehearsal of one fault with a strong effect; the
+agent and the coordinator are the same model.
 
 ## Evals (2026-12-22)
 
