@@ -343,7 +343,10 @@ def _run_scope(request) -> Generator[RunScope, None, None]:
     attaches the run to the already-open session and emits only RunStarted /
     RunEnded (+ instrument events + StepsDiscovered).
     """
+    from testerkit.pytest_plugin.hooks import record_unrecorded_steps  # circular at module level
+
     run_scope = _open_run(request.session, lambda name: _safe_get_session_fixture(request, name))
+    record_unrecorded_steps(request.session, run_scope)
     try:
         yield run_scope
     finally:
