@@ -133,6 +133,15 @@ class RunStore:
         p = Path(rows[0]["file_path"])
         return p if p.exists() else None
 
+    def get_instruments(self, run_id: str) -> list[dict[str, Any]]:
+        """The instruments a run recorded (prefix match), one row each."""
+        prefix = _sql_escape(self._id_prefix(run_id))
+        return self._flight_query(f"""
+            SELECT * FROM instruments
+            WHERE run_id LIKE '{prefix}%'
+            ORDER BY role
+        """)
+
     def get_run(self, run_id: str) -> RunSummary | None:
         """Get a run summary by ID (prefix match), runs-table-first.
 
@@ -221,7 +230,7 @@ class RunStore:
                 {io_join.format(alias="inputs_agg", io_select=io_select("inputs", "inputs_map"))}
                 {io_join.format(alias="outputs_agg", io_select=io_select("outputs", "outputs_map"))}
                 WHERE m.{in_run}
-                ORDER BY m.step_index, m.measurement_name
+                ORDER BY m.step_index, m.measurement_timestamp, m.measurement_name
             """)
         except Exception as exc:
             logger.debug("Failed to query measurements for %s: %s", run_id, exc)

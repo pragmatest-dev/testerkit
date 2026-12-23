@@ -86,7 +86,7 @@ def test_skipped():
 """
 
 
-def test_export_of_a_run(pytester: pytest.Pytester, tmp_path) -> None:
+def test_show_and_export_of_a_run(pytester: pytest.Pytester, tmp_path) -> None:
     session_id = str(uuid4())
     test_file = pytester.path / "test_shown.py"
     test_file.write_text(_RUN)
@@ -97,6 +97,10 @@ def test_export_of_a_run(pytester: pytest.Pytester, tmp_path) -> None:
             time.sleep(0.2)
     run_id = str(runs[0].run_id)
     cli = CliRunner()
+
+    shown = cli.invoke(main, ["show", run_id]).output
+    assert "\n      no load board" in shown
+    assert "observed chamber_temp=24.5" in shown
 
     out = tmp_path / "exports"
     out.mkdir()

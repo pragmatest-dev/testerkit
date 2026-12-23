@@ -29,6 +29,11 @@ def number_text(value: Any) -> str:
     return "—" if value is None else str(value)
 
 
+def values_text(values: dict[str, Any]) -> str:
+    """Named values on one line: ``temp=24.5, firmware=1.4.2``."""
+    return ", ".join(f"{name}={number_text(value)}" for name, value in values.items())
+
+
 def bound_value(value: float | None) -> float | None:
     """A limit bound for an exported file: 3.4485, not 3.4484999999999997.
 

@@ -103,6 +103,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Fixed
 
+- `testerkit show` and its reports: a retried step lists only its own readings (the counts were multiplied); readings are in the order taken; the terminal and HTML report state why a step ended as it did and the values it observed; the instruments are listed in JSON and HTML; the CSV report has `vector_index`, `retry` and an `input_<name>` column per sweep input.
 - `testerkit export` names only the files it wrote, and says when it wrote none (a run with no readings). In its CSV, `retry` now counts the attempts of a test that is not swept, and limits read without floating-point tails (3.4485) in CSV and JSON.
 - A retry that recovers is no longer saved as errored when the first attempt broke in a fixture's setup.
 - A test that passes and then fails in a fixture's teardown is saved as errored, with the reason. The run was errored but the test stayed passed.

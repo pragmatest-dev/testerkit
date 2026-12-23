@@ -13,7 +13,7 @@ from testerkit.cli._common import _get_data_dir
 from testerkit.cli._time import format_ts, resolve_since_until
 from testerkit.cli.root import main
 from testerkit.data.data_dir import display_data_dir
-from testerkit.data.measurement_text import conditions_text, limit_text, number_text
+from testerkit.data.measurement_text import conditions_text, limit_text, number_text, values_text
 
 if TYPE_CHECKING:
     from testerkit.analysis.runs_query import RunsQuery
@@ -329,6 +329,7 @@ def show(
 
         with StepsQuery(_data_dir=data_dir) as q:
             steps = q.list_for_run(run_id, include_incomplete=True)
+            vectors = q.list_vectors_for_run(run_id, include_incomplete=True)
         if steps:
             click.echo("\nStep Results:")
             if verbose and steps[0].file_path:
@@ -346,6 +347,17 @@ def show(
                 click.echo(
                     f"  {(s.step_index or 0):>2}. {name or ''}{section}: {outcome}{meas_info}"
                 )
+                # The stated reason: an error's text, a skip reason, a fail message.
+                for text in (s.message or "").splitlines():
+                    click.echo(f"      {text}")
+                if s.outputs:
+                    click.echo(f"      observed {values_text(s.outputs)}")
+                for v in vectors:
+                    own = (v.step_path, v.step_retry, v.step_index)
+                    if v.outputs and own == (s.step_path, s.step_retry, s.step_index):
+                        at = conditions_text(v.inputs or {})
+                        where = f" at {at}" if at else ""
+                        click.echo(f"      observed {values_text(v.outputs)}{where}")
 
     if data.measurements and not env:
         click.echo("\nMeasurements:")
