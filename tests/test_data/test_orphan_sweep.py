@@ -22,10 +22,12 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
+import pytest
+
 from testerkit.data._accumulator_pool import AccumulatorPool, OpenRun
 from testerkit.data._runs_duckdb_daemon import _classify_orphan
 from testerkit.data.backends._event_accumulator import EventAccumulator
-from testerkit.data.events import RunStarted, SessionStarted
+from testerkit.data.events import RunEnded, RunStarted, SessionStarted
 from testerkit.models.data_options import (
     RUN_ORPHAN_TIMEOUT_ENV,
     RUN_ORPHAN_TIMEOUT_SECONDS,
@@ -150,6 +152,22 @@ def test_pool_caches_host_uuid_and_stamps_occurred_at():
     assert r.station_hostname == HOST
     assert r.process_uuid == "u-9"
     assert r.last_event_at == occurred  # source time, NOT now()
+
+
+@pytest.mark.parametrize("synthetic_first", [False, True])
+def test_a_synthetic_abort_never_replaces_the_runs_own_end(synthetic_first: bool):
+    # The sweep can find the producer gone while its run.ended is still on the way, so the
+    # synthetic abort lands after (or before) the real one. The real one stands either way.
+    session_id, run_id = uuid4(), uuid4()
+    own = RunEnded(session_id=session_id, run_id=run_id, outcome="terminated")
+    synthetic = RunEnded(session_id=session_id, run_id=run_id, outcome="aborted", derived=True)
+    pool = AccumulatorPool()
+    _dispatch(pool, RunStarted(session_id=session_id, run_id=run_id))
+    for event in (synthetic, own) if synthetic_first else (own, synthetic):
+        _dispatch(pool, event)
+
+    [row] = pool.snapshot_run_rows()
+    assert (row["outcome"], row["ended_at"]) == ("terminated", own.occurred_at)
 
 
 def test_mark_session_ended_clears_identity():
