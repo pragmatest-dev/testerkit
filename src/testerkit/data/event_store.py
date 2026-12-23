@@ -220,8 +220,10 @@ class EventStore:
             reacquire=lambda: duckdb_manager.acquire(_events_dir),
         )
 
-        # Internal writer per session (created lazily via get_event_log)
+        # One writer per session this store has written to. ``_held`` are the sessions
+        # this process runs (get_event_log): only those keep their event file open.
         self._event_logs: dict[UUID, EventLog] = {}
+        self._held: set[UUID] = set()
 
         # In-process subscriptions
         self._subscriptions: list[_Subscription] = []
@@ -292,11 +294,18 @@ class EventStore:
             self._dispatch_to_subscribers(evt_dict)
 
     def get_event_log(self, session_id: UUID) -> EventLog:
-        """Get or create an EventLog for a session.
+        """Get or create the EventLog of a session this process runs.
+
+        Its event file stays open until the log or this store is closed. A process
+        that only adds an event to another session uses :meth:`emit`.
 
         The returned EventLog is wired to notify this store's subscribers
         on every emit, bridging per-session writes to store-level subscriptions.
         """
+        self._held.add(session_id)
+        return self._event_log(session_id)
+
+    def _event_log(self, session_id: UUID) -> EventLog:
         if session_id not in self._event_logs:
             self._event_logs[session_id] = EventLog(
                 self._events_dir,
@@ -307,18 +316,23 @@ class EventStore:
         return self._event_logs[session_id]
 
     def emit(self, event: EventBase, *, session_id: UUID | None = None) -> None:
-        """Buffer event for batched IPC write, push to DuckDB on flush.
+        """Write an event to its session's log and push it to DuckDB.
+
+        For a session this process runs (see :meth:`get_event_log`) the event is
+        buffered for a batched write. For any other session it is written and the
+        event file closed before this returns.
 
         Dual-write: Arrow IPC file for crash safety, Flight do_put for
-        queryability. Both writes are batched at flush threshold — same
-        pattern as ChannelStore.
+        queryability.
         """
         sid = session_id or getattr(event, "session_id", None)
         if sid is None:
             raise ValueError("Event must have session_id or pass session_id to emit()")
 
-        log = self.get_event_log(sid)
+        log = self._event_log(sid)
         log.emit(event)
+        if sid not in self._held:
+            log.release_file()
 
         # Note: _notify_subscribers is called by EventLog.on_emit callback,
         # and _flight_put is called by EventLog.on_flush callback.
@@ -861,6 +875,7 @@ class EventStore:
             except Exception as exc:
                 warnings.warn(f"EventLog close failed: {exc}", stacklevel=2)
         self._event_logs.clear()
+        self._held.clear()
 
         try:
             self._put_stream.close()

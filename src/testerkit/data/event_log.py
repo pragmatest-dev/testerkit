@@ -144,12 +144,23 @@ class _EventIPCWriter(BufferedIPCWriter):
         # Rotate when the current segment hits the row limit.
         self._segment_rows += batch.num_rows
         if self._max_rows_per_segment > 0 and self._segment_rows >= self._max_rows_per_segment:
-            self._segment_rows = 0
-            if self._writer is not None:
-                self._closed_paths.append(self.path)
-                self._writer.close()
-                self._writer = None
-                self._segment += 1
+            self._end_segment()
+
+    def _end_segment(self) -> None:
+        """Close the current segment file; the next flush opens the next one (lock held)."""
+        self._segment_rows = 0
+        if self._writer is not None:
+            self._closed_paths.append(self.path)
+            self._writer.close()
+            self._writer = None
+            self._segment += 1
+
+    def release_file(self) -> None:
+        """Write what is buffered and close the file. The writer stays usable."""
+        with self._lock:
+            self._cancel_timer()
+            self._flush_unlocked()
+            self._end_segment()
 
 
 class EventSubscriber:
@@ -309,6 +320,14 @@ class EventLog:
     def flush(self) -> pa.RecordBatch | None:
         """Flush buffered events to IPC file. Returns the batch, or None."""
         return self._ipc.flush()
+
+    def release_file(self) -> None:
+        """Write buffered events and close the file, keeping this writer.
+
+        A later emit opens the next segment with the same ``writer_key`` and the
+        next ``event_offset``.
+        """
+        self._ipc.release_file()
 
     def add_subscriber(self, sub: EventSubscriber) -> None:
         """Register a subscriber and call open().
