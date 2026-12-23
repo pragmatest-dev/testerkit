@@ -56,7 +56,9 @@ repos:
         entry: uv run python scripts/commit_tests.py
         verbose: true
         language: system
-        types: [python]
+        # Not ``types: [python]``: in a merge with a conflict only in CHANGELOG.md, pre-commit
+        # offers just that file, and the full suite was skipped without a word.
+        always_run: true
         pass_filenames: false
         require_serial: true
         stages: [pre-commit]
