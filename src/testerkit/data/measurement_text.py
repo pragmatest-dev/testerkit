@@ -29,6 +29,14 @@ def number_text(value: Any) -> str:
     return "—" if value is None else str(value)
 
 
+def bound_value(value: float | None) -> float | None:
+    """A limit bound for an exported file: 3.4485, not 3.4484999999999997.
+
+    15 significant digits is what a double holds, so no stated value is lost.
+    """
+    return None if value is None else float(f"{value:.15g}")
+
+
 def limit_text(
     low: float | None = None,
     high: float | None = None,

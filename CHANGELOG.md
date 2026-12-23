@@ -103,6 +103,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Fixed
 
+- `testerkit export` names only the files it wrote, and says when it wrote none (a run with no readings). In its CSV, `retry` now counts the attempts of a test that is not swept, and limits read without floating-point tails (3.4485) in CSV and JSON.
 - A retry that recovers is no longer saved as errored when the first attempt broke in a fixture's setup.
 - A test that passes and then fails in a fixture's teardown is saved as errored, with the reason. The run was errored but the test stayed passed.
 - A shared instrument whose `driver:` is only in its definition file connects with that driver on a multi-site run, as on a single site. The run used to stop with a failed connect.

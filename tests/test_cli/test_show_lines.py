@@ -3,12 +3,20 @@ run missing while the index is still reading the run files."""
 
 from __future__ import annotations
 
+import csv
+import time
 from typing import Any
+from uuid import uuid4
 
 import pytest
+from click.testing import CliRunner
 
 from testerkit.analysis.runs_query import RunRow, RunsQuery
+from testerkit.cli import main
 from testerkit.data.measurement_text import conditions_text, limit_text, number_text
+from tests.test_execution.inner_run import run_file
+
+pytest_plugins = ["pytester"]
 
 
 @pytest.mark.parametrize(
@@ -62,3 +70,41 @@ def test_a_run_read_as_the_index_finishes_is_found(monkeypatch: pytest.MonkeyPat
 
 def test_an_unknown_run_is_missing_once_every_file_is_read(monkeypatch: pytest.MonkeyPatch) -> None:
     assert _lookup(monkeypatch, [None, None, None], [False, True]) is None
+
+
+_RUN = """
+import pytest
+
+@pytest.mark.testerkit_retry(max_retries=1)
+def test_rail(verify, observe, seen=[]):
+    observe("chamber_temp", 24.5)
+    seen.append(1)
+    verify("v_rail", 3.3 if len(seen) > 1 else 0.1, limit={"low": 3.2, "high": 3.4})
+
+def test_skipped():
+    pytest.skip("no load board")
+"""
+
+
+def test_export_of_a_run(pytester: pytest.Pytester, tmp_path) -> None:
+    session_id = str(uuid4())
+    test_file = pytester.path / "test_shown.py"
+    test_file.write_text(_RUN)
+    run_file(pytester, test_file, session_id=session_id)
+    with RunsQuery() as q:
+        deadline = time.monotonic() + 15.0
+        while not (runs := q.list_for_session(session_id)) and time.monotonic() < deadline:
+            time.sleep(0.2)
+    run_id = str(runs[0].run_id)
+    cli = CliRunner()
+
+    out = tmp_path / "exports"
+    out.mkdir()
+    (out / "older.csv").write_text("")
+    exported = cli.invoke(main, ["export", run_id, "-f", "csv", "-o", str(out)]).output
+    assert "older.csv" not in exported
+    (written,) = [p for p in out.iterdir() if p.name != "older.csv"]
+    assert str(written) in exported
+    with written.open() as f:
+        rows = list(csv.DictReader(f))
+    assert [row["retry"] for row in rows] == ["0", "1"]

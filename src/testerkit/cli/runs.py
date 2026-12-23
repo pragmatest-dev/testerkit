@@ -451,6 +451,7 @@ def export(
         testerkit export abc123 -f stdf -o exports/stdf/
     """
     from testerkit.data.subscribers import get_subscriber_class, replay_to_subscriber
+    from testerkit.data.subscribers._output_file import OutputFile
 
     if data_dir is None:
         data_dir = _get_data_dir(None)
@@ -480,17 +481,17 @@ def export(
     # Subscriber subclasses define their own __init__ signature (typically
     # taking an output directory); the base class has none, so pyright can't
     # verify the call statically.
-    sub = cls(Path(output_dir))  # type: ignore[call-arg]
+    written: list[OutputFile] = []
+    sub = cls(Path(output_dir), on_output=written.append)  # type: ignore[call-arg]
     replay_to_subscriber(sub, events)
 
-    # Find the output file(s)
-    out_dir = Path(output_dir)
-    candidates = sorted(f for f in out_dir.iterdir() if f.is_file())
-    if candidates:
-        for result_path in candidates:
-            click.echo(f"Exported: {result_path}")
-    else:
-        click.echo(f"Export completed but no output file found in {output_dir}.", err=True)
+    for output in written:
+        click.echo(f"Exported: {output.path}")
+    if not written:
+        why = ""
+        if not any(e.get("event_type") == "test.measurement" for e in events):
+            why = f": the {kind} has no measurements"
+        click.echo(f"No file written{why}.", err=True)
 
 
 def _list_export_formats() -> list[str]:
