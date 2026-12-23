@@ -1,20 +1,20 @@
 """A session is ended for its opener only when no process running it is alive.
 
 Members hold a lock file until they die; the reaper judges by those locks, and by
-``lease + grace`` only where it has none. No daemon: the reaper's inputs are the index
-connection, the lock files and a ``read_files`` callable.
+``lease + grace`` only where it has none. No daemon and no child process: a live member
+is this process's lock, and a dead one is what a dead process leaves, a lock file nobody
+holds. The reaper's other inputs are the index connection and ``read_session``.
 """
 
 from __future__ import annotations
 
-import subprocess
-import sys
 from datetime import timedelta
 from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
 
+from testerkit.data import _session_members
 from testerkit.data._session_members import (
     any_running,
     join_session,
@@ -22,60 +22,28 @@ from testerkit.data._session_members import (
     recorded_members,
 )
 from testerkit.data._session_reaper import find_to_reap
+from testerkit.execution.session_scope import open_session
 from tests.test_data.test_session_reaper import _T0, _conn, _ended, _started
 
 _OVERDUE = _T0 + timedelta(days=30)
 _SOON = _T0 + timedelta(seconds=1)
 
-# Joins the session in argv[2] and lives until its stdin closes.
-_MEMBER = """
-import sys
-from pathlib import Path
-from uuid import UUID
-from testerkit.data._session_members import join_session
-join_session(Path(sys.argv[1]), UUID(sys.argv[2]))
-print("joined", flush=True)
-sys.stdin.read()
-"""
+
+@pytest.fixture(autouse=True)
+def _own_lock_folder(tmp_path, monkeypatch):
+    monkeypatch.setenv("TESTERKIT_HOME", str(tmp_path / "testerkit_home"))
 
 
-def _spawn(events_dir: Path, sids: list[UUID]) -> list[subprocess.Popen[str]]:
-    """One member process per session id, started together, each holding its lock."""
-    procs = [
-        subprocess.Popen(
-            [sys.executable, "-c", _MEMBER, str(events_dir), str(sid)],
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            text=True,
-        )
-        for sid in sids
-    ]
-    for proc in procs:
-        assert proc.stdout is not None and proc.stdout.readline() == "joined\n"
-    return procs
-
-
-def _kill(proc: subprocess.Popen[str]) -> None:
-    proc.kill()
-    proc.communicate()  # waits, and closes its pipes
-
-
-@pytest.fixture(scope="module")
-def members(tmp_path_factory: pytest.TempPathFactory):
-    """Sessions with their members, spawned once for the module: one live, one dead, one
-    whose opener is dead while an attached process lives, and one that has ended."""
-    events_dir = tmp_path_factory.mktemp("events")
-    live, dead, orphaned, ended = uuid4(), uuid4(), uuid4(), uuid4()
-    procs = _spawn(events_dir, [live, orphaned, dead, orphaned, ended])
-    for proc in procs[2:]:
-        _kill(proc)
-    yield events_dir, live, dead, orphaned, ended
-    for proc in procs[:2]:
-        _kill(proc)
+def _dead_member(events_dir: Path, sid: UUID) -> Path:
+    prefix = _session_members._store_prefix(events_dir)
+    path = _session_members._lock_dir() / f"{prefix}{sid}-{uuid4()}.lock"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.touch()
+    return path
 
 
 def _reap(conn, events_dir: Path, now, read: bool = True) -> list[str]:
-    return [sid for sid, _ in find_to_reap(conn, events_dir, now=now, read_files=lambda _: read)]
+    return [sid for sid, _ in find_to_reap(conn, events_dir, now=now, read_session=lambda _: read)]
 
 
 def _open(*sids: UUID):
@@ -85,51 +53,105 @@ def _open(*sids: UUID):
     return conn
 
 
-def test_quiet_session_with_a_live_member_is_never_ended(members):
-    events_dir, live, _, orphaned, _ = members
-    assert _reap(_open(live, orphaned), events_dir, _OVERDUE) == []
+def test_quiet_session_with_a_live_member_is_never_ended(tmp_path):
+    alone, orphaned = uuid4(), uuid4()  # one live opener; a dead opener and a live attached
+    join_session(tmp_path, alone)
+    join_session(tmp_path, orphaned)
+    _dead_member(tmp_path, orphaned)
+    assert _reap(_open(alone, orphaned), tmp_path, _OVERDUE) == []
+    leave_session(tmp_path, alone)
+    leave_session(tmp_path, orphaned)
 
 
-def test_dead_members_end_the_session_once_its_files_are_read(members):
-    events_dir, _, dead, _, _ = members
+def test_dead_members_end_the_session_once_its_files_are_read(tmp_path):
+    dead = uuid4()
+    _dead_member(tmp_path, dead)
     conn = _open(dead)
-    assert _reap(conn, events_dir, _OVERDUE, read=False) == []
-    # Judged again on the next pass: a probe leaves the member on record. No time rule,
-    # and a new process under the dead one's pid holds no lock of its.
-    assert _reap(conn, events_dir, _SOON) == [str(dead)]
+    assert _reap(conn, tmp_path, _OVERDUE, read=False) == []
+    # Judged again on the next pass: a probe leaves the member on record. No time rule.
+    assert _reap(conn, tmp_path, _SOON) == [str(dead)]
 
 
-def test_the_openers_own_end_found_in_its_file_stands(members):
-    events_dir, _, dead, _, _ = members
-    conn = _open(dead)
+def test_the_openers_own_end_found_in_its_file_stands(tmp_path):
+    sid = uuid4()
+    _dead_member(tmp_path, sid)
+    conn = _open(sid)
 
-    def read(_paths) -> bool:
-        _ended(conn, dead, _SOON)
+    def read(_session_id: str) -> bool:
+        _ended(conn, sid, _SOON)
         return True
 
-    assert find_to_reap(conn, events_dir, now=_SOON, read_files=read) == []
+    assert find_to_reap(conn, tmp_path, now=_SOON, read_session=read) == []
 
 
-def test_session_with_no_member_on_this_host_keeps_the_lease_rule(members):
-    events_dir = members[0]
+def test_session_with_no_member_on_this_machine_keeps_the_lease_rule(tmp_path):
     sid = uuid4()
     conn = _open(sid)
-    assert _reap(conn, events_dir, _SOON) == []
-    assert _reap(conn, events_dir, _OVERDUE) == [str(sid)]
+    assert _reap(conn, tmp_path, _SOON) == []
+    assert _reap(conn, tmp_path, _OVERDUE) == [str(sid)]
 
 
-def test_ended_sessions_dead_members_are_removed(members):
-    events_dir, ended = members[0], members[4]
-    conn = _open(ended)
-    _ended(conn, ended, _SOON)
-    assert _reap(conn, events_dir, _SOON) == []
-    assert str(ended) not in recorded_members(events_dir)
+def test_ended_sessions_dead_members_are_removed(tmp_path):
+    sid = uuid4()
+    _dead_member(tmp_path, sid)
+    conn = _open(sid)
+    _ended(conn, sid, _SOON)
+    assert _reap(conn, tmp_path, _SOON) == []
+    assert recorded_members(tmp_path) == {}
 
 
-def test_a_member_holds_until_it_leaves(tmp_path):
+def test_a_lock_file_that_cannot_be_removed_does_not_stop_reaping(tmp_path, monkeypatch):
+    stuck, dead = uuid4(), uuid4()
+    held_back = _dead_member(tmp_path, stuck)
+    _dead_member(tmp_path, dead)
+    conn = _open(stuck, dead)
+    _ended(conn, stuck, _SOON)
+
+    def refuse(self, missing_ok=False):
+        raise PermissionError(self)
+
+    monkeypatch.setattr(Path, "unlink", refuse)
+    assert _reap(conn, tmp_path, _SOON) == [str(dead)]
+    assert held_back.exists()
+
+
+def test_a_member_is_running_from_join_to_leave_and_stays_on_record(tmp_path):
     sid = uuid4()
     join_session(tmp_path, sid)
     join_session(tmp_path, sid)
     assert any_running(recorded_members(tmp_path)[str(sid)]) is True
     leave_session(tmp_path, sid)
-    assert any_running(recorded_members(tmp_path).get(str(sid), [])) is not True
+    assert any_running(recorded_members(tmp_path)[str(sid)]) is False
+
+
+def test_locks_sit_in_the_homes_lock_folder_and_each_store_lists_its_own(tmp_path):
+    sid = uuid4()
+    mine, other = tmp_path / "a" / "events", tmp_path / "b" / "events"
+    join_session(mine, sid)
+    (path,) = recorded_members(mine)[str(sid)]
+    assert path.parent == tmp_path / "testerkit_home" / "locks"
+    assert recorded_members(other) == {}
+    leave_session(mine, sid)
+
+
+@pytest.mark.parametrize("opener", [True, False])
+def test_the_lock_is_left_only_after_the_openers_end_is_flushed(opener, monkeypatch):
+    sid = uuid4()
+    scope = open_session(None, session_id=sid, emit_lifecycle=opener)
+    events_dir = scope.event_store.events_dir
+    members = recorded_members(events_dir)[str(sid)]
+    held_at_flush: list[bool | None] = []
+    flush = scope.event_store.flush
+
+    def watched_flush() -> None:
+        held_at_flush.append(any_running(members))
+        flush()
+
+    monkeypatch.setattr(scope.event_store, "flush", watched_flush)
+    scope.emit_ended()
+    scope.close_stores()
+    assert held_at_flush == ([True] if opener else [])
+    assert any_running(members) is (not opener)  # an attached process holds until it dies
+    leave_session(events_dir, sid)
+    for path in members:
+        path.unlink()

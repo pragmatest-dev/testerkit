@@ -97,9 +97,10 @@ class SessionScope:
             self._ended = True
 
     def _leave_if_ended(self) -> None:
-        """Drop the member lock once the end is written. Without one, it is held until
+        """Drop the member lock once the end is flushed. Without an end, it is held until
         this process dies."""
         if self._ended:
+            self.event_store.flush()
             leave_session(self.event_store.events_dir, self.session_id)
 
     def close_for_exit(self) -> None:
@@ -107,8 +108,8 @@ class SessionScope:
         the same as :meth:`close_stores` without resetting the ContextVars, so any thread may
         call it."""
         if self.event_log is not None:
-            self.event_log.close()
             self._leave_if_ended()
+            self.event_log.close()
         if self.owns_event_store and self.event_store is not None:
             self.event_store.close()
 
@@ -125,8 +126,8 @@ class SessionScope:
             reset_channel_store(self._channel_store_token)
             self._channel_store_token = None
         if self.event_log is not None:
-            self.event_log.close()
             self._leave_if_ended()
+            self.event_log.close()
         if self.owns_event_store and self.event_store is not None:
             self.event_store.close()
         if self._event_store_token is not None:

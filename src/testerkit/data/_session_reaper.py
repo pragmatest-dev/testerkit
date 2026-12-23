@@ -4,7 +4,7 @@ The opener's own ``SessionEnded`` closes a session. This emits an additive synth
 ``SessionEnded{reason, derived=True}`` (operator-visible, never silent) only when the
 opener did not:
 
-* Members recorded on this host (:mod:`testerkit.data._session_members`): the session ends
+* Members recorded on this machine (:mod:`testerkit.data._session_members`): the session ends
   once none of them is alive and its event files have been read to their end. A live
   session is never ended, however quiet.
 * Members that cannot be checked (another host, no lock): the session ends when no event
@@ -61,13 +61,12 @@ def find_abandoned(conn: duckdb.DuckDBPyConnection, now: datetime) -> list[tuple
 
 def _ended_by_members(
     conn: duckdb.DuckDBPyConnection,
-    events_dir: Path,
     session_id: str,
-    read_files: Callable[[list[Path]], bool],
+    read_session: Callable[[str], bool],
 ) -> bool:
     """With every member dead: read the session's files to their end, and say whether they
     still hold no end for it."""
-    if not read_files(sorted(events_dir.glob(f"*/{session_id}-*.arrow"))):
+    if not read_session(session_id):
         return False
     still_open = "SELECT 1 FROM open_sessions WHERE session_id = ?"
     return conn.execute(still_open, [session_id]).fetchone() is not None
@@ -78,11 +77,12 @@ def find_to_reap(
     events_dir: Path,
     *,
     now: datetime,
-    read_files: Callable[[list[Path]], bool],
+    read_session: Callable[[str], bool],
 ) -> list[tuple[str, str]]:
     """``(session_id, abandon_reason)`` for every open session to end as of ``now``.
 
-    ``read_files`` reads event files into the index and says whether it read all of them.
+    ``read_session`` reads a session's event files into the index and says whether it read
+    all of them.
     Also removes the lock files of sessions that have ended.
     """
     overdue = {sid for sid, _ in find_abandoned(conn, now)}
@@ -95,7 +95,7 @@ def find_to_reap(
         if running is None:
             ended = sid in overdue
         else:
-            ended = not running and _ended_by_members(conn, events_dir, sid, read_files)
+            ended = not running and _ended_by_members(conn, sid, read_session)
         if ended:
             reap.append((str(sid), str(reason)))
     for sid, paths in members.items():  # not open: ended, or its start has not landed yet
@@ -110,7 +110,7 @@ def reap_abandoned_sessions(
     events_dir: Path,
     *,
     now: datetime,
-    read_files: Callable[[list[Path]], bool],
+    read_session: Callable[[str], bool],
 ) -> int:
     """Emit a synthetic ``SessionEnded`` for each session :func:`find_to_reap` names.
 
@@ -118,7 +118,7 @@ def reap_abandoned_sessions(
     it is no longer open, so each abandoned session is reaped exactly once.
     """
     try:
-        abandoned = find_to_reap(conn, events_dir, now=now, read_files=read_files)
+        abandoned = find_to_reap(conn, events_dir, now=now, read_session=read_session)
     except (duckdb.Error, OSError) as exc:  # a bad scan must not kill the daemon
         logger.warning("Session reap scan failed: %s", exc)
         return 0

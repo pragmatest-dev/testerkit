@@ -972,6 +972,13 @@ def _read_event_files(
     return read
 
 
+def _read_session_files(
+    server: DuckDBFlightServer, cur: duckdb.DuckDBPyConnection, events_dir: Path, session_id: str
+) -> bool:
+    """:func:`_read_event_files` for every event file of one session."""
+    return _read_event_files(server, cur, sorted(events_dir.glob(f"*/{session_id}-*.arrow")))
+
+
 # ── Daemon entry point ───────────────────────────────────────────────
 
 
@@ -1106,7 +1113,7 @@ def daemon_run(events_dir: Path) -> None:
             cur,
             events_dir,
             now=datetime.now(UTC),
-            read_files=functools.partial(_read_event_files, server, cur),
+            read_session=functools.partial(_read_session_files, server, cur, events_dir),
         )
 
     reaper_stop = threading.Event()
