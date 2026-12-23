@@ -330,9 +330,9 @@ Invariants across the matrix:
 
 - **No part loaded, or an unknown characteristic ID** → `pytest.UsageError`.
 - **Iteration order** — when `testerkit_connections` is present it sets the order (user-listed); with characteristics alone, the order follows characteristic order then each characteristic's pin order.
-- **A check at another characteristic's pin** — a `verify` or `measure` whose limit comes from the configuration or the part, and belongs to a characteristic, raises a `ConfigError` when the active connection's pin is not one of that characteristic's pins. An explicit `limit=` is not checked: its `characteristic` only labels the row. Nor is a call that names that same characteristic itself, `verify(..., characteristic=...)`.
+- **A check at another characteristic's pin** — a `verify` or `measure` whose limit comes from the configuration or the part, and belongs to a characteristic, raises a `ConfigError` when the active connection is on neither one of that characteristic's pins nor a net they are on. An explicit `limit=` is not checked: its `characteristic` only labels the row. Nor is a call that names that same characteristic itself, `verify(..., characteristic=...)`.
 - **Declared but un-iterated** — if connections resolve to a non-empty set and the test body never iterates `ctx.connections`, the test ends with an `AssertionError` raised at teardown, so pytest reports an ERROR, not a FAIL. An empty resolved set (case 3) is not an error by itself, but a loop over it is: see the next rule.
-- **A loop with no connection** — iterating `ctx.connections`, or `ctx.connections.for_characteristic(id)`, raises a `ConfigError` when there is no connection to visit. A connection that several characteristics share is visited by `for_characteristic` for each of them; the plain loop visits it once. A second plain loop over `ctx.connections` in one test visits nothing.
+- **A loop with no connection** — iterating `ctx.connections`, or `ctx.connections.for_characteristic(id)`, raises a `ConfigError` when there is no connection to visit. A connection that several characteristics share is visited by `for_characteristic` for each of them; the plain loop visits it once. A second plain loop over `ctx.connections` in one test visits only what the first left, which is nothing unless the first ended early.
 
 ## Where markers live
 
