@@ -341,7 +341,7 @@ For each reading in `readings`:
 | `table` | CSV, oldest first: one line per reading, with every recorded variable that changed. Times are station time |
 | `patterns` | Every variable with the average reading for each of its values, the strongest first, and `chance` |
 | `always_together` | Variables that changed exactly when a column of the table did. They are left out of the table, because the data cannot tell them apart from it |
-| `never_changed` | Variables with the same value in every run |
+| `never_changed` | Variables with the same value in every run. The ones every reading shares are given once, at the top level |
 | `never_recorded` | Lot, revision, fixture serial number, operator and git commit, when no run has them. Worth asking about |
 | `same_run` | This measurement at the run's other conditions, with limit and nominal |
 | `readings_left_out` | The table holds at most the 150 readings nearest in time; how many more there are |

@@ -147,11 +147,13 @@ class ReadingDiagnosis(BaseModel):
 
 
 class Diagnosis(BaseModel):
-    """The evidence for a run's readings. ``message`` says why there is none."""
+    """The evidence for a run's readings. ``message`` says why there is none. ``never_changed``
+    holds what every reading's own ``never_changed`` would repeat."""
 
     run_id: str
     uut_serial_number: str | None = None
     message: str | None = None
+    never_changed: dict[str, Recorded] = {}
     readings: list[ReadingDiagnosis] = []
     text: str
 
@@ -165,6 +167,12 @@ def _commit(value: str) -> str:
     """A commit short enough for a table, with its ``-dirty`` mark."""
     commit, dash, mark = value.partition("-")
     return commit[:8] + dash + mark
+
+
+def _cell(value: Recorded | None) -> str:
+    if value is None:
+        return ""
+    return number_text(value) if type(value) is float else str(value)
 
 
 def _station_time(row: MeasurementRow) -> datetime | None:
@@ -210,7 +218,9 @@ def _members(groups: Sequence[Recorded | None]) -> list[list[int]]:
 
 
 def _strength(members: Sequence[Sequence[int]], values: Sequence[float]) -> float:
-    """The F ratio: how far the groups' averages are apart, against the scatter inside them."""
+    """How far the groups' averages are apart against the scatter inside them: the F ratio, on
+    the Wilson-Hilferty scale so that two groups of six and ten groups of one or two compare
+    fairly. The bare ratio puts the unit first whenever a unit has been measured twice."""
     count = sum(len(group) for group in members)
     total = squares = between = 0.0
     for group in members:
@@ -222,9 +232,13 @@ def _strength(members: Sequence[Sequence[int]], values: Sequence[float]) -> floa
         between += part * part / len(group)
     between -= total * total / count
     within = squares - total * total / count - between
+    few, many = len(members) - 1, count - len(members)
+    a, b = 2 / (9 * few), 2 / (9 * many)
     if within <= 1e-12 * max(squares, 1e-300):
-        return math.inf if between > 0 else 0.0
-    return (between / (len(members) - 1)) / (within / (count - len(members)))
+        # No scatter inside the groups: the limit of the expression below.
+        return (1 - b) / math.sqrt(b) if between > 0 else -math.inf
+    root = max((between / few) / (within / many), 0.0) ** (1 / 3)
+    return ((1 - b) * root - (1 - a)) / math.sqrt(b * root * root + a)
 
 
 def _patterns(
@@ -370,7 +384,7 @@ def diagnose_reading(
                 reading.row.run_id[:8],
                 when.strftime("%Y-%m-%d %H:%M") if when else "",
                 reading.row.uut_serial_number or "",
-                *("" if (v := column[index]) is None else v for column in changed.values()),
+                *(_cell(column[index]) for column in changed.values()),
                 number_text(reading.row.measurement_value),
                 reading.row.measurement_outcome or "",
             ]
@@ -614,6 +628,21 @@ def _add_recorded(runs: RunsQuery, readings: Sequence[ConditionedReading]) -> No
     for run in runs._query_dicts(f"SELECT run_id, config_hash FROM runs WHERE run_id IN ({ids})"):
         if run["config_hash"]:
             by_run.setdefault(run["run_id"], {})["config_hash"] = run["config_hash"][:8]
+    # What a run recorded for itself is in its file only; the index holds the steps' values.
+    files = ", ".join(
+        f"'{sql_escape(run['file_path'])}'"
+        for run in runs._query_dicts(f"SELECT file_path FROM runs WHERE run_id IN ({ids})")
+        if run["file_path"] and Path(run["file_path"]).exists()
+    )
+    if files:
+        for run in runs._query_dicts(
+            f"SELECT run_id, inputs, outputs FROM read_parquet([{files}], union_by_name=true) "
+            "WHERE record_type = 'run'"
+        ):
+            for entry in [*(run["inputs"] or []), *(run["outputs"] or [])]:
+                value = _entry_value(entry)
+                if value is not None:
+                    by_run.setdefault(run["run_id"], {})[entry["name"]] = value
     mocked: dict[str, list[str]] = {}
     for used in runs._query_dicts(
         "SELECT DISTINCT run_id, role, serial_number, resource_name, firmware, cal_due, mocked "
@@ -632,21 +661,14 @@ def _add_recorded(runs: RunsQuery, readings: Sequence[ConditionedReading]) -> No
         by_run[run_id]["mocked instruments"] = ", ".join(roles) or "none"
 
     observed: dict[tuple[Any, ...], dict[str, Recorded]] = {}
-    for table in ("inputs", "outputs"):
-        for entry in runs._query_dicts(
-            "SELECT run_id, step_path, step_retry, vector_index, vector_outer_index, "
-            "vector_retry, name, value_int, value_double, value_bool, value_text "
-            f"FROM {table} WHERE run_id IN ({ids})"
-            + (" AND step_path IS NULL" if table == "inputs" else "")
-            + " ORDER BY name"
-        ):
-            value = _entry_value(entry)
-            if value is None:
-                continue
-            if entry["step_path"] is None:
-                by_run.setdefault(entry["run_id"], {})[entry["name"]] = value
-            else:
-                observed.setdefault(_vector_key(entry), {})[entry["name"]] = value
+    for entry in runs._query_dicts(
+        "SELECT run_id, step_path, step_retry, vector_index, vector_outer_index, "
+        "vector_retry, name, value_int, value_double, value_bool, value_text "
+        f"FROM outputs WHERE run_id IN ({ids}) ORDER BY name"
+    ):
+        value = _entry_value(entry)
+        if value is not None:
+            observed.setdefault(_vector_key(entry), {})[entry["name"]] = value
     for reading in readings:
         reading.recorded = {
             **by_run.get(reading.row.run_id, {}),
@@ -731,9 +753,20 @@ def load_diagnosis(
         return nothing(
             f"Run {full_id} has no reading of {measurement_name!r} to look at.{recorded_names}"
         )
+    first, *rest = (r.never_changed for r in readings)
+    shared = {
+        name: value
+        for name, value in first.items()
+        if all(name in other and other[name] == value for other in rest)
+    }
+    for reading in readings:
+        reading.never_changed = {
+            name: value for name, value in reading.never_changed.items() if name not in shared
+        }
     return Diagnosis(
         run_id=full_id,
         uut_serial_number=run.uut_serial_number,
+        never_changed=shared,
         readings=readings,
         text="\n\n".join(diagnosis_text(r, run.uut_serial_number) for r in readings),
     )

@@ -118,6 +118,20 @@ def test_a_pattern_says_how_often_chance_looks_as_strong() -> None:
     assert min(p.chance for p in _diagnose(noise).patterns) > 0.05
 
 
+def test_a_lot_comes_before_the_units_in_it() -> None:
+    """Units measured twice agree with themselves; that must not hide what they share."""
+    units = [("U1", 186.8), ("U1", 186.7), ("U2", 180.1), ("U3", 178.0), ("U3", 178.1)]
+    units += [("U4", 195.0), ("U5", 197.9), ("U5", 197.8), ("U6", 193.1), ("U7", 200.2)]
+    history = _readings(*[(serial, _A, value) for serial, value in units])
+    for reading in history[5:]:
+        reading.row.uut_lot_number = "bad"
+    for reading in history[:5]:
+        reading.row.uut_lot_number = "good"
+    first = _diagnose(history).patterns[0]
+    assert first.variable == "uut_lot_number"
+    assert first.averages.startswith("bad 196.8 mV (5), good 181.94 mV (5)")
+
+
 def test_a_first_unit_has_no_pattern() -> None:
     found = _diagnose(_readings(("SN", _A, 203.2)))
     assert found.patterns == []
@@ -191,6 +205,7 @@ def dry_run() -> str:
                 serial=serial,
                 started=_START + timedelta(minutes=minute),
                 output_dir=runs_dir,
+                observed={"room": 21.5 + minute, "reel": "R1"},
             )
             notifier.notify_new_run(path)
             if value > 198:
@@ -236,6 +251,10 @@ def test_stored_runs_give_the_same_object_over_mcp_and_http(dry_run: str) -> Non
     assert (retest["station_definition"], retest["step_path"]) == (_B, "sweep/step")
     # Values observed with the reading, and the run's instruments, are variables too.
     assert rows[0]["vin_actual"] == "3.2"
+    # So is what the run recorded for itself; what never changed is said once, not per reading.
+    assert (rows[0]["room"], rows[1]["room"]) == ("21.5", "22.5")
+    assert failed[1]["never_changed"]["reel"] == "R1"
+    assert "reel" not in reading["never_changed"]
     assert [(r["conditions"], r["value"]) for r in reading["same_run"]] == [
         ("load_current=0.05", 60.0)
     ]

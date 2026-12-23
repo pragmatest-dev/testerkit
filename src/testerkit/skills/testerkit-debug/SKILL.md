@@ -52,7 +52,8 @@ finding the variable that matters is your job:
    variable's averages and `chance`, how often shuffled readings look as strong.
    It does not see drift, combinations or intermittent faults, so judge those
    from the table. Among many variables one always looks strongest: being first
-   in the list is not evidence.
+   in the list is not evidence. An observed value can be the same measurement
+   seen another way (the output voltage, for a dropout): a result, not a cause.
 3. **If nothing stands out, say so and stop there**: the readings look like
    ordinary scatter, and give the scatter against the limit. Name no weak
    suspect and offer no test for one; that costs the user a test for nothing.
