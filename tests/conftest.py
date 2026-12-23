@@ -37,7 +37,7 @@ import pytest
 from testerkit.models.names_and_units import reset_project_root, set_project_root
 from testerkit.prompts.core import set_terminal_scope
 
-pytest_plugins = ["tests.event_loop_guard"]
+pytest_plugins = ["pytester", "tests.event_loop_guard"]
 
 # Auto-confirm any interactive dialogs so tests don't block.
 os.environ.setdefault("TESTERKIT_AUTO_CONFIRM", "confirm")
@@ -315,6 +315,28 @@ class Terminal:
 
     def type(self, text: str) -> None:
         os.write(self._fd, text.encode())
+
+
+_XDIST_FLAGS = ("-n", "--numprocesses", "--dist", "--maxprocesses", "--tx")
+
+
+@pytest.fixture
+def pytester(pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch) -> pytest.Pytester:
+    """``pytester`` whose in-process runs do not load xdist, unless the run asks for it.
+
+    With xdist loaded, an in-process run counts as an xdist controller, and
+    pytest-rerunfailures then opens a listening socket and a thread that nothing closes.
+    Every in-process run (``runpytest``, ``runpytest_inprocess``) goes through ``inline_run``.
+    """
+    inline_run = pytester.inline_run
+
+    def without_xdist(*args, **kwargs):
+        if not any(str(arg).startswith(_XDIST_FLAGS) for arg in args):
+            args = ("-p", "no:xdist", *args)
+        return inline_run(*args, **kwargs)
+
+    monkeypatch.setattr(pytester, "inline_run", without_xdist)
+    return pytester
 
 
 @pytest.fixture()
