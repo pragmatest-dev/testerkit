@@ -81,3 +81,43 @@ def test_positional_retry_argument_is_refused(pytester: pytest.Pytester) -> None
     )
     assert result.ret == pytest.ExitCode.USAGE_ERROR
     result.stderr.fnmatch_lines(["*testerkit_retry(max_retries=1)*"])
+
+
+def _recorded(pytester: pytest.Pytester, source: str) -> tuple[int, str | None, list]:
+    """Run *source* and read back the exit code, the run outcome and the step rows."""
+    session_id = str(uuid4())
+    test_file = pytester.path / "test_case.py"
+    test_file.write_text(textwrap.dedent(source))
+    result = run_file(pytester, test_file, session_id=session_id)
+    run = None
+    with RunsQuery() as runs_q:
+        deadline = time.monotonic() + 15.0
+        while run is None and time.monotonic() < deadline:
+            runs = runs_q.list_for_session(session_id)
+            if runs and runs[0].ended_at is not None:
+                run = runs[0]
+            else:
+                time.sleep(0.2)
+    assert run is not None and run.run_id is not None, result.stdout.str()
+    with StepsQuery() as q:
+        return int(result.ret), run.outcome, q.list_for_run(run.run_id)
+
+
+def test_a_failure_in_teardown_errors_the_step_that_passed(pytester: pytest.Pytester) -> None:
+    ret, outcome, steps = _recorded(
+        pytester,
+        """
+        import pytest
+
+        @pytest.fixture
+        def supply():
+            yield
+            raise RuntimeError("supply did not turn off")
+
+        def test_rail(supply):
+            assert True
+        """,
+    )
+    assert (ret, outcome) == (1, "errored")
+    assert [(s.step_name, s.outcome) for s in steps] == [("test_rail", "errored")]
+    assert steps[0].message == "RuntimeError: supply did not turn off"

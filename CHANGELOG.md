@@ -103,6 +103,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Fixed
 
+- A test that passes and then fails in a fixture's teardown is saved as errored, with the reason. The run was errored but the test stayed passed.
 - A shared instrument whose `driver:` is only in its definition file connects with that driver on a multi-site run, as on a single site. The run used to stop with a failed connect.
 - `@pytest.mark.testerkit_retry(1)` is refused with the named form to write. The positional number used to be ignored, so nothing was retried.
 - Recording one measurement name twice in a step errors the step and run instead of failing them: the mistake is in the test, not the unit. `DuplicateMeasurementError` is no longer an `AssertionError`.

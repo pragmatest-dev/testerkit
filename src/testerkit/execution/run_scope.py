@@ -508,6 +508,7 @@ class RunScope:
         # contextvar pointing at the wrong step), so we keep a full stack.
         self._step_tokens: list[Token[TestStep | None]] = []
         self._step_closers: dict[UUID, Callable[[], None]] = {}
+        self._ended_steps: dict[UUID, StepEnded] = {}
         self._vector_tokens: list[Token[TestVector | None]] = []
         self._outer_vector_tokens: list[Token[TestVector | None]] = []
         self._owning_contexts: list[Any] = []
@@ -935,6 +936,7 @@ class RunScope:
                 step_section=step.step_section,
                 step_target=step.step_target,
             )
+            self._ended_steps[step.id] = event
         self._event_log.emit(event)
 
     def log_measurement(self, measurement: Measurement):
@@ -1056,6 +1058,24 @@ class RunScope:
                 else {},
             )
             self._event_log.emit(event)
+
+    def amend_ended_step(self, step: TestStep) -> None:
+        """Record *step*'s end again when its outcome or message changed after it closed.
+
+        A fixture that fails in teardown does so after its test's step has ended.
+        """
+        ended = self._ended_steps.get(step.id)
+        if ended is None or self._event_log is None:
+            return
+        changes = {
+            "outcome": step.outcome.value if step.outcome else None,
+            "message": step.message,
+        }
+        if all(getattr(ended, name) == value for name, value in changes.items()):
+            return
+        amended = ended.model_copy(update={**changes, "id": uuid4(), "received_at": None})
+        self._ended_steps[step.id] = amended
+        self._event_log.emit(amended)
 
     def before_step_ends(self, step: TestStep, action: Callable[[], None]) -> None:
         """Run *action* when ``end_step`` closes *step*, before its end is recorded."""

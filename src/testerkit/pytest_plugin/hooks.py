@@ -3976,6 +3976,8 @@ def pytest_runtest_makereport(item: pytest.Item, call: Any) -> Iterator[None]:
     else:
         new_outcome = Outcome.ERRORED
     _escalate_step_and_run(logger_inst, step, new_outcome)
+    if step is not None and call.when == "teardown":
+        logger_inst.amend_ended_step(step)
     return report
 
 
