@@ -33,6 +33,7 @@ from uuid import uuid4
 
 import pyarrow as pa
 import pyarrow.flight as flight
+import pytest
 
 from testerkit.data import duckdb_manager
 from testerkit.data._duckdb_flight_server import FlightPutStream
@@ -134,9 +135,15 @@ def test_dead_stream_none_ack_resends_instead_of_dropping(monkeypatch) -> None:
     assert put._unacked == []
 
 
+@pytest.mark.filterwarnings(
+    "error::ResourceWarning", "error::pytest.PytestUnraisableExceptionWarning"
+)
 def test_write_path_resends_after_daemon_kill(tmp_path: Path) -> None:
     """A daemon kill mid-write must not lose writes — the stream reacquires
-    a fresh daemon and resends, so the post-kill batch is queryable."""
+    a fresh daemon and resends, so the post-kill batch is queryable.
+
+    Starting a daemon also raises no warning, as a project with ``filterwarnings = error``
+    needs: the marks override this suite's ignore for "subprocess is still running"."""
     events_dir = tmp_path / "events"
     events_dir.mkdir(parents=True)
     sid = str(uuid4())

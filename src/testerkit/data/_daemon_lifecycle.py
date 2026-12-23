@@ -277,6 +277,18 @@ def _pid_alive(pid: int) -> bool:
         return False
 
 
+# The daemons this process started, which are meant to outlive it. A ``Popen`` collected while
+# its process runs warns "subprocess is still running", which fails a run under
+# ``filterwarnings = error``; holding the handle prevents that.
+_started: list[subprocess.Popen] = []
+
+
+def _keep(proc: subprocess.Popen) -> None:
+    """Hold *proc*'s handle, and let go of (and reap) the daemons that have since ended."""
+    _started[:] = [kept for kept in _started if kept.poll() is None]
+    _started.append(proc)
+
+
 class DaemonManager:
     """Base class for ref-counted daemon lifecycle management.
 
@@ -627,6 +639,7 @@ class DaemonManager:
             # Daemon inherits the file descriptor; we close ours so
             # the parent process doesn't keep the log file open.
             log_handle.close()
+        _keep(proc)
 
         deadline = time.monotonic() + _SPAWN_TIMEOUT
         while time.monotonic() < deadline:

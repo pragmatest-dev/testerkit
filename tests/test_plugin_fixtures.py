@@ -126,7 +126,12 @@ class TestAutoRegistration:
         pytester.makeini("[pytest]\nasyncio_default_fixture_loop_scope = function")
 
     def test_auto_registered_fixtures_available(self, pytester):
-        """Station config roles become available as pytest fixtures."""
+        """Station config roles become available as pytest fixtures, without a warning."""
+        # pytest 9.2 warns about a fixture wrapped in ``staticmethod``; this project fails on it.
+        pytester.makeini(
+            "[pytest]\nasyncio_default_fixture_loop_scope = function\n"
+            "filterwarnings =\n    error::pytest.PytestWarning"
+        )
         # Create station config
         pytester.mkdir("stations")
         pytester.makefile(

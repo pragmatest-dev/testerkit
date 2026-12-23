@@ -376,6 +376,28 @@ _MODELS_MODULES: list[tuple[str, str]] = [
 ]
 
 
+def _served_routes(routes: Any) -> list[tuple[str, Any]]:
+    """``(served path, route)`` for *routes*, an included router's own routes among them.
+
+    Newer FastAPI keeps an included router as one entry, and ``iter_route_contexts``
+    reads through it; before that, the routes were copied in with their full path.
+    """
+    import fastapi.routing
+
+    iterate = getattr(fastapi.routing, "iter_route_contexts", None)
+    if iterate is None:
+        return [(getattr(route, "path", ""), route) for route in routes]
+    return [(context.path or "", context.original_route) for context in iterate(routes)]
+
+
+async def _mcp_by_name(mcp: Any, kind: str) -> dict[str, Any]:
+    """The server's ``tools`` or ``prompts`` by name: ``list_*`` (fastmcp 3+), else ``get_*``."""
+    lister = getattr(mcp, f"list_{kind}", None)
+    if lister is None:
+        return await getattr(mcp, f"get_{kind}")()
+    return {item.name: item for item in await lister()}
+
+
 def _classes_defined_in(module: types.ModuleType, base: type) -> list[type]:
     """Subclasses of ``base`` declared in ``module`` (not imported), in source order."""
     out: list[type] = []
@@ -387,6 +409,9 @@ def _classes_defined_in(module: types.ModuleType, base: type) -> list[type]:
         if not issubclass(obj, base):
             continue
         if getattr(obj, "__module__", None) != module.__name__:
+            continue
+        # A parametrized generic (``RootModel[...]``), which newer Pydantic puts in the module.
+        if getattr(obj, "__pydantic_generic_metadata__", {}).get("origin") is not None:
             continue
         out.append(obj)
     out.sort(key=lambda c: inspect.getsourcelines(c)[1])
@@ -651,14 +676,14 @@ def _generate_api(*, check: bool) -> bool:
 
     # Group routes by section, preserving discovery order within each.
     by_section: dict[str, list[tuple[str, str, str, str]]] = {}
-    for route in router.routes:
+    for path, route in _served_routes(router.routes):
         if not isinstance(route, APIRoute):
             continue
         methods = ", ".join(sorted(route.methods - {"HEAD"}))
-        section = _classify_http_route(route.path)
+        section = _classify_http_route(path)
         summary = _first_paragraph(route.endpoint.__doc__) or ""
         response = _http_response_model_name(getattr(route, "response_model", None))
-        by_section.setdefault(section, []).append((methods, route.path, response, summary))
+        by_section.setdefault(section, []).append((methods, path, response, summary))
 
     section_order = list({label: None for label, _ in _HTTP_SECTIONS}) + ["Other"]
     parts: list[str] = []
@@ -680,7 +705,7 @@ def _generate_api(*, check: bool) -> bool:
     mcp = create_mcp_server()
     import asyncio
 
-    tools_dict = asyncio.run(mcp.get_tools())
+    tools_dict = asyncio.run(_mcp_by_name(mcp, "tools"))
 
     mcp_parts: list[str] = ["| Tool | Parameters | Summary |", "|---|---|---|"]
     for name, tool in sorted(tools_dict.items()):
@@ -690,7 +715,7 @@ def _generate_api(*, check: bool) -> bool:
         mcp_parts.append(f"| `{name}` | {params} | {summary} |")
     mcp_body = "\n".join(mcp_parts)
 
-    prompts_dict = asyncio.run(mcp.get_prompts())
+    prompts_dict = asyncio.run(_mcp_by_name(mcp, "prompts"))
     prompt_parts: list[str] = ["| Prompt | Arguments | Summary |", "|---|---|---|"]
     for name, prompt in sorted(prompts_dict.items()):
         args = ", ".join(f"`{a.name}`" for a in (prompt.arguments or [])) or "—"
