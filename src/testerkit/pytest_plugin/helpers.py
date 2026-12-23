@@ -863,6 +863,13 @@ def _explicit_fixture(config) -> tuple[Path, str] | None:
     return None
 
 
+def given_fixture_serial(config) -> str | None:
+    """The serial ``--fixture-serial`` or ``TESTERKIT_FIXTURE_SERIAL`` gives, stripped; one of
+    only spaces is none, as a UUT serial is."""
+    flag = (config.getoption("--fixture-serial") or "").strip()
+    return flag or os.environ.get("TESTERKIT_FIXTURE_SERIAL", "").strip() or None
+
+
 def select_fixture_copy(config) -> FixtureCopy:
     """The fixture copy named by ``--fixture-serial`` (or ``TESTERKIT_FIXTURE_SERIAL``).
 
@@ -870,7 +877,7 @@ def select_fixture_copy(config) -> FixtureCopy:
     on; an asset of another definition is an error naming both. A serial no asset has is a
     new copy, recorded as given. Nothing is chosen when no fixture is.
     """
-    serial = config.getoption("--fixture-serial") or os.environ.get("TESTERKIT_FIXTURE_SERIAL")
+    serial = given_fixture_serial(config)
     path = find_fixture_file(config)
     if path is None:
         return FixtureCopy()

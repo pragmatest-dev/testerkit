@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import textwrap
 import uuid
+from types import SimpleNamespace
 
 import pytest
 
@@ -26,6 +27,7 @@ from testerkit.execution.identity import (
 from testerkit.execution.phase_policy import RequirementInForce
 from testerkit.execution.site_runner import _resolved_flags
 from testerkit.models.test_config import FixtureDefinition
+from testerkit.pytest_plugin.helpers import given_fixture_serial
 from tests.test_execution.inner_run import run_pytest
 from tests.test_execution.test_sequence_run import INI, read_back
 
@@ -492,6 +494,19 @@ def test_a_typed_serial_beats_a_reported_part_number_as_the_identity_source(
     result, back = _run(pytester, f"--uut-serial={typed}", serial=typed)
     result.assert_outcomes(passed=1)
     assert back is not None and back[0].uut_identity_source == "entered"
+
+
+@pytest.mark.parametrize(
+    ("flag", "env", "given"),
+    [(" F1 ", "F2", "F1"), ("  ", " F2 ", "F2"), (None, "  ", None), ("", None, None)],
+)
+def test_a_given_fixture_serial_is_stripped_and_a_blank_one_is_none(
+    flag: str | None, env: str | None, given: str | None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("TESTERKIT_FIXTURE_SERIAL", raising=False)
+    if env is not None:
+        monkeypatch.setenv("TESTERKIT_FIXTURE_SERIAL", env)
+    assert given_fixture_serial(SimpleNamespace(getoption=lambda name: flag)) == given
 
 
 class FixtureDriver:

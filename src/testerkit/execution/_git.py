@@ -25,13 +25,18 @@ def _run_git(
     *args: str,
     cwd: Path | str | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    """Run a git command, optionally in a specific directory."""
+    """Run a git command, optionally in a specific directory.
+
+    ``GIT_*`` variables are not passed on: under a git hook or a CI step they name another
+    repository than the one at *cwd*.
+    """
     return subprocess.run(
         ["git", *args],
         capture_output=True,
         text=True,
         timeout=GIT_TIMEOUT_SECONDS,
         cwd=cwd,
+        env={k: v for k, v in os.environ.items() if not k.startswith("GIT_")},
     )
 
 

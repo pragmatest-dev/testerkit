@@ -64,11 +64,11 @@ def limit_text(
 
 
 def conditions_text(inputs: Mapping[str, Any]) -> str:
-    """The input values a measurement was taken at (``load_current=0.15``); stored files and
-    channel recordings are left out."""
+    """The input values a measurement was taken at (``load_current=0.15``), by name: a store
+    gives them back in no fixed order. Stored files and channel recordings are left out."""
     return ", ".join(
         f"{name}={number_text(value)}"
-        for name, value in inputs.items()
+        for name, value in sorted(inputs.items())
         if not (isinstance(value, str) and "://" in value)
     )
 

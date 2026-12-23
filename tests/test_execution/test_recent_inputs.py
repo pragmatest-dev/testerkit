@@ -341,6 +341,15 @@ def test_a_hidden_change_and_a_link_out_of_the_repository_are_not_committed(
     assert commit_problems(committed_project) == ["git did not answer within 5 s (timed out)"]
 
 
+def test_git_variables_of_the_caller_do_not_reach_git(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("GIT_DIR", "/another/repository/.git")
+    monkeypatch.setenv("GIT_INDEX_FILE", "/another/index")
+    seen: dict[str, str] = {}
+    monkeypatch.setattr(git_module.subprocess, "run", lambda *a, **k: seen.update(k["env"]))
+    git_module._run_git("status")
+    assert "PATH" in seen and not [name for name in seen if name.startswith("GIT_")]
+
+
 @pytest.mark.usefixtures("stop_scratch_project_daemons")
 class TestStateFolderIgnoresItself:
     """An existing project has no ``.testerkit/`` line in its ``.gitignore``; the state folder

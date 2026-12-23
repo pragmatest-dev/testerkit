@@ -233,6 +233,7 @@ from testerkit.pytest_plugin.helpers import (
     decide_implicit_fixture,
     find_fixture_file,
     fixture_owned_roles,
+    given_fixture_serial,
     identity_prompts_allowed,
     item_vector_params,
     join_marker_names,
@@ -1252,7 +1253,7 @@ def _resolve_fixture_serial(config: pytest.Config, required: RequirementInForce 
     """Decide the fixture serial of a ``serialized: true`` fixture whose phase requires it:
     what an active fixture's own driver reports (connected here, before the fixture-serial
     prompt), else a prompt."""
-    given = config.getoption("--fixture-serial") or os.environ.get("TESTERKIT_FIXTURE_SERIAL")
+    given = given_fixture_serial(config)
     fixture = load_chosen_fixture(config)
     serialized = bool(fixture and fixture.serialized)
 
@@ -1281,8 +1282,7 @@ def _resolve_fixture_serial(config: pytest.Config, required: RequirementInForce 
         serialized=serialized,
         prompt=prompt,
     )
-    if serial and serial != config.getoption("--fixture-serial"):
-        config.option.fixture_serial = serial
+    config.option.fixture_serial = serial
 
 
 def _resolve_unit_serial(

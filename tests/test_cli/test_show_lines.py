@@ -4,7 +4,6 @@ run missing while the index is still reading the run files."""
 from __future__ import annotations
 
 import csv
-import re
 import time
 from typing import Any
 from uuid import uuid4
@@ -42,6 +41,7 @@ def test_the_limit_reads_as_its_comparator_judges(limit: dict[str, Any], text: s
 def test_conditions_leave_out_stored_recordings() -> None:
     inputs = {"load_current": 0.15, "mode": "low", "wave": "channel://dmm.v?session=1"}
     assert conditions_text(inputs) == "load_current=0.15, mode=low"
+    assert conditions_text({"temp": 25, "load": 1}) == "load=1, temp=25"
     assert conditions_text({}) == ""
 
 
@@ -109,10 +109,8 @@ def test_show_and_export_of_a_run(pytester: pytest.Pytester, tmp_path) -> None:
     assert "\n      no load board" in shown
     assert "observed chamber_temp=24.5" in shown
     # Each pass of the class lists its own values, once each.
-    # The index gives a vector's inputs back in either order.
     for reading, load in ((251, 1), (252, 2)):
-        either = rf"(temp=25, load={load}|load={load}, temp=25)"
-        assert re.search(rf"      observed reading={reading} at {either}\n", shown), shown
+        assert f"      observed reading={reading} at load={load}, temp=25\n" in shown, shown
     assert shown.count("reading=") == 4
 
     out = tmp_path / "exports"
