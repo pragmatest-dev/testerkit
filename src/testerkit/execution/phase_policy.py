@@ -10,7 +10,7 @@ from __future__ import annotations
 import warnings
 from collections.abc import Mapping
 from pathlib import Path
-from typing import get_args
+from typing import Any, get_args
 
 from pydantic import BaseModel
 
@@ -69,6 +69,34 @@ def policy_for(phase: str, project: ProjectConfig) -> PhasePolicy:
     return project.phases.get(phase) or PhasePolicy()
 
 
+def rehearsal_line(requested: str) -> str:
+    """What a rehearsal of *requested* is called wherever its run is shown."""
+    return f"Rehearsal of {requested}, saved as {DEVELOPMENT}"
+
+
+class PhaseRules(BaseModel):
+    """The phase decision of one launch, made once and held for the whole run.
+
+    ``phase`` is where the run is saved; ``rules_phase`` is whose requirements apply. They
+    differ only for a rehearsal. ``requested`` is the phase asked for, ``None`` when nobody
+    asked.
+    """
+
+    requested: str | None = None
+    rules_phase: str = DEVELOPMENT
+    phase: str = DEVELOPMENT
+    requirements: list[RequirementInForce] = []
+    committed: bool = True
+
+    @property
+    def rehearsal(self) -> bool:
+        return self.phase != self.rules_phase
+
+    def requirement(self, name: Requirement) -> RequirementInForce | None:
+        """The in-force entry for *name*, or ``None`` when the rules do not require it."""
+        return next((r for r in self.requirements if r.name == name), None)
+
+
 def requirements_for(
     phase: str, project: ProjectConfig, file: Path | None = None
 ) -> list[RequirementInForce]:
@@ -114,6 +142,16 @@ def requirement_in_force(
         if requirement.name == name:
             return requirement
     return None
+
+
+def run_requirement(run_scope: Any, name: Requirement) -> RequirementInForce | None:
+    """The requirement *name* as *run_scope*'s run is held to it: by the decision made at
+    launch, else (a run no launch check covered) by the run's phase."""
+    rules: PhaseRules | None = run_scope.phase_rules
+    if rules is not None:
+        return rules.requirement(name)
+    phase = run_scope.test_run.test_phase or DEVELOPMENT
+    return requirement_in_force(name, phase, active_project())
 
 
 def enforce_band_coverage(match: MatchResult, requirement: RequirementInForce) -> None:

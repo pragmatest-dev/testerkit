@@ -78,7 +78,7 @@ class TestResolveSerial:
         )
         assert (choice.serial, choice.source) == ("S2", "entered")
 
-    @pytest.mark.parametrize("answer", [None, "", "  ", "UUT001"])
+    @pytest.mark.parametrize("answer", [None, "", "  "])
     def test_required_and_still_unknown_stops_naming_requirement_flag_and_env(
         self, answer: str | None
     ) -> None:
@@ -200,7 +200,7 @@ _PROMPT_CONFTEST = textwrap.dedent(
     import testerkit.execution._git as git
     from testerkit.prompts import set_prompt_handler
 
-    git.is_git_clean = lambda: True
+    git.commit_problems = lambda *a, **k: []
 
     def _answer(config):
         if "Serial number" in config.message:
@@ -217,7 +217,7 @@ _LOT_PROMPT_CONFTEST = textwrap.dedent(
     import testerkit.execution._git as git
     from testerkit.prompts import set_prompt_handler
 
-    git.is_git_clean = lambda: True
+    git.commit_problems = lambda *a, **k: []
 
     def _answer(config):
         if "Lot" in config.message:
@@ -239,7 +239,7 @@ _NO_PROMPT_CONFTEST = textwrap.dedent(
     import testerkit.execution._git as git
     from testerkit.prompts import set_prompt_handler
 
-    git.is_git_clean = lambda: True
+    git.commit_problems = lambda *a, **k: []
 
     def _fail(config):
         raise AssertionError(f"must not prompt: {config.message!r}")
@@ -259,6 +259,8 @@ def _project(
     part_extra: str = "",
 ) -> None:
     pytester.makeini(INI)
+    if "phases:" not in yaml:
+        yaml += "phases:\n  production:\n"
     (pytester.path / "testerkit.yaml").write_text(yaml)
     (pytester.path / "conftest.py").write_text(conftest)
     (pytester.path / "unit_driver.py").write_text(_DRIVER)
@@ -438,7 +440,9 @@ def test_development_neither_asks_nor_warns_about_a_missing_required_input(
     assert "required input 'wafer_id'" not in "\n".join(result.errlines)
 
 
-_GIT_CLEAN_CONFTEST = "import testerkit.execution._git as git\n\ngit.is_git_clean = lambda: True\n"
+_GIT_CLEAN_CONFTEST = (
+    "import testerkit.execution._git as git\n\ngit.commit_problems = lambda *a, **k: []\n"
+)
 
 
 def test_a_missing_required_input_is_a_usage_error_not_a_traceback(
@@ -751,7 +755,7 @@ _SITE_CONFTEST = textwrap.dedent(
     import testerkit.execution._git as git
     from testerkit.prompts import set_prompt_handler
 
-    git.is_git_clean = lambda: True
+    git.commit_problems = lambda *a, **k: []
     asked = []
 
     def _answer(config):

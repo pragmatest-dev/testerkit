@@ -1,0 +1,304 @@
+"""A launch is held to its phase's rules before anything connects, and a rehearsal is held to
+the same rules while it is saved in development (phases design rules 2, 5, 7, 8 and 9)."""
+
+from __future__ import annotations
+
+import json
+import textwrap
+import uuid
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from testerkit.data.data_dir import resolve_data_dir
+from testerkit.execution.run_config import read_rehearsal
+from tests.test_api.test_match_api import _BANDED_INSTRUMENT
+from tests.test_execution.inner_run import INI, run_pytest
+from tests.test_execution.test_bands_covered import _GAP_PART
+from tests.test_execution.test_sequence_run import read_back
+
+pytest_plugins = ["pytester"]
+
+_FUTURE = (datetime.now(UTC) + timedelta(days=200)).date().isoformat()
+_PAST = (datetime.now(UTC) - timedelta(days=10)).date().isoformat()
+
+# Committed, as far as the launch can tell; no question is expected unless a test asks for one.
+_COMMITTED = textwrap.dedent(
+    """
+    import testerkit.execution._git as git
+    from testerkit.prompts import set_prompt_handler
+
+    git.commit_problems = lambda *args, **kwargs: []
+
+    def _fail(config):
+        raise AssertionError(f"asked: {config.message!r}")
+
+    set_prompt_handler(_fail)
+    """
+)
+
+_DRIVERS = textwrap.dedent(
+    """
+    class Dmm:
+        manufacturer = "Acme"
+        model = "M1"
+        serial = "SN-1"
+
+        def __init__(self, resource_name=""):
+            pass
+
+        def disconnect(self):
+            pass
+    """
+)
+
+_TESTS = textwrap.dedent(
+    """
+    def test_limit(verify):
+        verify("v_rail", 3.3)
+
+    def test_link(measure):
+        measure("scratch", 1.0)
+    """
+)
+
+
+@pytest.fixture(autouse=True)
+def _no_outer_switches(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ("TESTERKIT_AUTO_CONFIRM", "TESTERKIT_TEST_PHASE", "TESTERKIT_MOCK_INSTRUMENTS"):
+        monkeypatch.delenv(name, raising=False)
+
+
+# An operator who gives no answer. Without a handler a question waits for a person, forever.
+_NO_ANSWER = _COMMITTED.replace('raise AssertionError(f"asked: {config.message!r}")', 'return ""')
+
+
+def _write(pytester: pytest.Pytester, path: str, text: str) -> None:
+    target = pytester.path / path
+    target.parent.mkdir(exist_ok=True)
+    target.write_text(text)
+
+
+def _project(
+    pytester: pytest.Pytester,
+    production: str = "",
+    *,
+    conftest: str = _COMMITTED,
+    extra: str = "",
+    cal_due: str = _FUTURE,
+    station: bool = True,
+) -> None:
+    pytester.makeini(INI)
+    settings = "".join(f"    {line}\n" for line in production.split(";") if line)
+    _write(pytester, "testerkit.yaml", f"name: demo\nphases:\n  production:\n{settings}{extra}")
+    _write(pytester, "conftest.py", conftest)
+    _write(pytester, "test_rail.py", _TESTS)
+    if station:
+        _write(pytester, "drivers.py", _DRIVERS)
+        _write(pytester, "instruments/acme_m1.yaml", "manufacturer: Acme\nmodel: M1\ntype: dmm\n")
+        # A resource lock is machine-global: a name of its own keeps a parallel run's lock off.
+        _write(
+            pytester,
+            "stations/bench.yaml",
+            "instruments:\n  dmm:\n    definition: acme_m1\n    driver: drivers.Dmm\n"
+            f"    resource_name: R-{uuid.uuid4().hex}\n",
+        )
+        _write(
+            pytester,
+            "assets/dmm_sn1.yaml",
+            f"instrument: acme_m1\nserial_number: SN-1\ncal_due: {cal_due}\n",
+        )
+
+
+def _rehearse(
+    pytester: pytest.Pytester, *args: str, **kwargs: bool
+) -> tuple[pytest.RunResult, str]:
+    result = run_pytest(
+        pytester, "--test-phase=production", "--rehearse", "-W", "ignore", *args, **kwargs
+    )
+    return result, "\n".join(result.outlines + result.errlines)
+
+
+def _refused(result: pytest.RunResult, text: str, *expected: str) -> None:
+    assert result.ret == pytest.ExitCode.USAGE_ERROR, text
+    assert "passed" not in text, text
+    for part in expected:
+        assert part in text, text
+
+
+def test_every_problem_known_at_launch_is_listed_together(pytester: pytest.Pytester) -> None:
+    """Mocks of each kind, auto-confirm, uncommitted files, a step left out and rules that
+    need a part, in one refusal."""
+    _project(
+        pytester,
+        "measurements_linked_to_spec: true;bands_covered: true",
+        conftest="",
+    )
+    station = pytester.path / "stations" / "bench.yaml"
+    station.write_text(station.read_text() + "    mock: true\n")
+    _write(pytester, "test_rail.py", "def test_volts(dmm):\n    pass\n")
+    _write(
+        pytester,
+        "sequences/seq.yaml",
+        "steps:\n  - name: volts\n    test: test_rail.py::test_volts\n"
+        "    mocks:\n      - {target: dmm.serial, return_value: x}\n"
+        "  - name: other\n    test: test_rail.py::test_volts\n",
+    )
+    result, text = _rehearse(
+        pytester, "--sequence=seq", "--station=bench", "--auto-confirm", "-k", "volts"
+    )
+    _refused(
+        result,
+        text,
+        "rehearsal of 'production'",
+        "mocked in station 'bench': dmm",
+        "tests mock dmm.serial",
+        "auto-confirm is on",
+        "requirement 'files_committed' (built in): the test files are not committed",
+        "requirement 'all_steps_selected' (built in): steps were left out: other",
+        "requirement 'measurements_linked_to_spec' (testerkit.yaml:4): no part is selected",
+        "requirement 'bands_covered' (testerkit.yaml:5): no part is selected",
+    )
+    result, text = _rehearse(pytester, "--station=bench", "--mock-instruments")
+    _refused(result, text, "mock instruments are on (--mock-instruments")
+
+
+@pytest.mark.parametrize(
+    ("setting", "args", "expected"),
+    [
+        ("", (), "no unit serial was supplied, and requirement 'unit_serial_recorded'"),
+        (
+            "fixture_serial_recorded: true",
+            ("--fixture=jig", "--uut-serial=A1"),
+            "requirement 'fixture_serial_recorded' (testerkit.yaml:4)",
+        ),
+        (
+            "bands_covered: true",
+            ("--station=bench", "--uut-serial=A1"),
+            "dmm dc_voltage_input voltage: unspecified",
+        ),
+    ],
+    ids=["unit-serial", "fixture-serial", "bands"],
+)
+def test_a_rehearsal_is_refused_by_the_phase_it_rehearses(
+    pytester: pytest.Pytester, setting: str, args: tuple[str, ...], expected: str
+) -> None:
+    _project(
+        pytester,
+        setting,
+        conftest=_NO_ANSWER,
+    )
+    _write(pytester, "fixtures/jig.yaml", "name: Jig\nserialized: true\n")
+    if "bands" in setting:
+        _write(pytester, "instruments/acme_m1.yaml", _BANDED_INSTRUMENT)
+        _write(pytester, "parts/board.yaml", _GAP_PART)
+    result, text = _rehearse(pytester, *args)
+    _refused(result, text, expected)
+
+
+def test_a_required_input_is_asked_for_in_a_rehearsal(pytester: pytest.Pytester) -> None:
+    _project(
+        pytester,
+        conftest=_NO_ANSWER,
+        extra="required_inputs:\n  wafer_id:\n    message: Wafer?\n    prompt_type: text\n",
+    )
+    result, text = _rehearse(pytester, "--uut-serial=A1")
+    _refused(result, text, "required input 'wafer_id'", "required_inputs_recorded")
+
+
+def test_a_rehearsal_is_judged_as_its_phase_and_saved_in_development(
+    pytester: pytest.Pytester,
+) -> None:
+    _project(pytester, "measurements_linked_to_spec: true;instruments_in_calibration: true")
+    _write(pytester, "parts/board.yaml", _GAP_PART)
+    serial = uuid.uuid4().hex
+    result, text = _rehearse(pytester, "--station=bench", f"--uut-serial={serial}", "-q")
+    result.assert_outcomes(failed=2)
+    assert "has no limit, and phase 'production'" in text
+    assert "'scratch' name neither a characteristic nor a uut_pin" in text
+    assert "testerkit: Rehearsal of production, saved as development" in text
+
+    run, steps = read_back(serial, want=2)
+    assert run.test_phase == "development"
+    assert read_rehearsal(str(run.run_id)) == "Rehearsal of production, saved as development"
+    assert [s.outcome for s in steps] == ["errored", "failed"]
+    [manifest] = [
+        json.loads(f.read_text())
+        for f in (resolve_data_dir() / "files").glob(f"*/{run.session_id}/run_config*.json")
+        if not f.name.endswith(".meta.json")
+    ]
+    assert manifest["phase"] == {"requested": "production", "phase": "development", "reasons": []}
+    [project] = [s for s in manifest["sections"] if s["kind"] == "project"]
+    digest = project["content_hash"]
+    saved = resolve_data_dir() / "files" / "_sections" / digest[:2] / f"{digest}.json"
+    production = json.loads(saved.read_text())["phases"]["production"]
+    assert None not in production.values() and production["files_committed"] is True
+
+
+def test_every_site_of_a_rehearsal_is_held_to_the_phase(pytester: pytest.Pytester) -> None:
+    _project(pytester)
+    _write(pytester, "fixtures/duo.yaml", "name: Duo\nsites:\n  - name: a\n  - name: b\n")
+    first, second = uuid.uuid4().hex, uuid.uuid4().hex
+    _write(pytester, "test_rail.py", _TESTS + "\ndef test_dmm(dmm):\n    pass\n")
+    _, text = _rehearse(
+        pytester, "--station=bench", "--fixture=duo", f"--uut-serials=a={first},b={second}"
+    )
+    assert "testerkit: Rehearsal of production, saved as development" in text
+    for serial in (first, second):
+        run, steps = read_back(serial, want=3)
+        assert run.test_phase == "development"
+        assert steps[0].outcome == "errored"
+        assert "phase 'production'" in (steps[0].message or "")
+
+
+@pytest.mark.parametrize("fixture", [None, "duo"], ids=["one-site", "two-sites"])
+def test_a_rehearsal_checks_calibration_when_it_connects(
+    pytester: pytest.Pytester, fixture: str | None
+) -> None:
+    """Calibration is only known once the instrument answers, so it stops the run there."""
+    _project(pytester, "instruments_in_calibration: true", cal_due=_PAST)
+    _write(pytester, "test_rail.py", "def test_dmm(dmm):\n    pass\n")
+    args = ["--station=bench", f"--uut-serial={uuid.uuid4().hex}"]
+    if fixture:
+        _write(pytester, "fixtures/duo.yaml", "name: Duo\nsites:\n  - name: a\n  - name: b\n")
+        serials = f"a={uuid.uuid4().hex},b={uuid.uuid4().hex}"
+        args = ["--station=bench", "--fixture=duo", f"--uut-serials={serials}"]
+    result, text = _rehearse(pytester, *args)
+    assert result.ret != 0, text
+    assert "dmm: calibration past due" in text
+
+
+def test_which_launches_rehearse_and_override(pytester: pytest.Pytester) -> None:
+    _project(pytester, extra="", station=False)
+    _write(pytester, "test_rail.py", "def test_ok():\n    pass\n")
+    _write(pytester, "profiles/prod.yaml", "test_phase: production\nmock_instruments: true\n")
+
+    def run(*args: str) -> tuple[pytest.RunResult, str]:
+        result = run_pytest(pytester, "-W", "ignore", *args)
+        return result, "\n".join(result.outlines + result.errlines)
+
+    for args, expected in (
+        (("--rehearse",), "there is nothing to rehearse"),
+        (("--rehearse", "--test-profile=prod", "--test-phase=development"), "give one of them"),
+        (("--test-phase=prodcution",), "did you mean 'production'?"),
+        (("--test-profile=prod",), "mock instruments are on (mock_instruments in profile"),
+        (("--test-profile=prod", "--rehearse"), "rehearsal of 'production'"),
+    ):
+        result, text = run(*args)
+        _refused(result, text, expected)
+
+    result, text = run("--test-profile=prod", "--test-phase=development", "-q")
+    result.assert_outcomes(passed=1)
+    assert "testerkit: phase 'development'" in text
+    result, text = run("--test-profile=prod", "--collect-only")
+    assert result.ret == 0, text
+
+
+def test_a_rehearsal_asks_which_fixture_as_its_phase_does(pytester: pytest.Pytester) -> None:
+    """Outside development an operator is asked which of two fixtures is on the bench."""
+    _project(pytester, conftest=_COMMITTED)
+    for name in ("left", "right"):
+        _write(pytester, f"fixtures/{name}.yaml", f"name: {name}\n")
+    _write(pytester, "test_rail.py", "def test_x(pins):\n    pass\n")
+    result, text = _rehearse(pytester, "--station=bench", "--uut-serial=A1", crashes=True)
+    assert "asked: 'Which fixture is on the bench?'" in text, text

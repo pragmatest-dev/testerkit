@@ -36,19 +36,21 @@ from testerkit.execution._state import (
     get_current_site_name,
 )
 from testerkit.execution.inline import (
-    inline_has_mocks,
     inline_sequence_path,
-    load_inline_bodies,
+)
+from testerkit.execution.phase_policy import (
+    PhaseRules,
+    check_phase_name,
+    rehearsal_line,
+    requirements_for,
 )
 from testerkit.execution.profiles import (
-    decide_test_phase,
     load_project_defaults,
     mock_instruments_default,
 )
 from testerkit.execution.site_runner import is_worker_mode
 from testerkit.execution.sites import site_label
-from testerkit.models.project import ProjectConfig
-from testerkit.models.run_config import PhaseDecision
+from testerkit.models.project import DEVELOPMENT, ProjectConfig
 from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import FixtureDefinition, PromptConfig
 from testerkit.prompts import (
@@ -56,7 +58,6 @@ from testerkit.prompts import (
     PromptUnavailableError,
     UnansweredInCIError,
     ask,
-    auto_confirm_active,
 )
 from testerkit.pytest_plugin.markers import field_markers
 from testerkit.store import (
@@ -311,7 +312,11 @@ def _choose_station(config) -> tuple[tuple[Path, str] | None, StationCopy]:
 
 
 _PART_CHOICE_KEY: pytest.StashKey[tuple[Path, str] | None] = pytest.StashKey()
-_TEST_PHASE_KEY: pytest.StashKey[PhaseDecision] = pytest.StashKey()
+_PHASE_RULES_KEY: pytest.StashKey[PhaseRules] = pytest.StashKey()
+# How the multi-site orchestrator hands its launch's decision to the sites.
+PHASE_RULES_ENV = "_TESTERKIT_PHASE_RULES"
+# Set once this session has a run (or has launched its sites).
+RAN_KEY: pytest.StashKey[bool] = pytest.StashKey()
 
 # The unit's connected driver (made at session start, yielded by the ``uut`` fixture and
 # disconnected at session end) and how the unit's identity was obtained.
@@ -1002,8 +1007,7 @@ def _pick_among(config, fitting: list[Path]) -> tuple[Path, str] | None:
     )
     if config.getoption("--collect-only", default=False):
         return None
-    phase = current_test_phase(config)
-    if phase == "development":
+    if phase_rules(config).rules_phase == DEVELOPMENT:
         raise error
     try:
         answer = ask(
@@ -1099,18 +1103,36 @@ def state_node(node: pytest.Item) -> Any:
     return getattr(node, "home", None) or node.parent
 
 
+def typed_option(config: pytest.Config, flag: str) -> str | None:
+    """What this launch's own command line gave for *flag* (``""`` for a switch), else ``None``.
+
+    ``addopts`` and ``PYTEST_ADDOPTS`` are not the launch's command line: they are a file
+    and an environment variable.
+    """
+    args = [str(arg) for arg in config.invocation_params.args]
+    for index, arg in reversed(list(enumerate(args))):
+        if arg == flag:
+            return args[index + 1] if index + 1 < len(args) else ""
+        if arg.startswith(f"{flag}="):
+            return arg.partition("=")[2]
+    return None
+
+
 def requested_test_phase(config: pytest.Config) -> str | None:
     """The phase the run asks for: the profile's ``test_phase:``, else ``--test-phase`` /
     ``TESTERKIT_TEST_PHASE``, else ``None`` (``development``).
 
     A profile's phase plus a flag or env value that names a different one is a
-    :class:`ConfigError`.
+    :class:`ConfigError`, except ``--test-phase development`` typed for this launch, which
+    runs the profile's settings with ``development``'s rules.
     """
     given = config.getoption("--test-phase") or os.environ.get("TESTERKIT_TEST_PHASE")
     profile = get_active_profile()
     chosen = profile.test_phase if profile is not None else None
     if chosen is None:
         return given
+    if typed_option(config, "--test-phase") == DEVELOPMENT:
+        return DEVELOPMENT
     if given and given != chosen:
         raise ConfigError(
             field="test_phase",
@@ -1118,45 +1140,77 @@ def requested_test_phase(config: pytest.Config) -> str | None:
                 f"--test-phase {given!r} conflicts with profile {get_active_profile_name()!r}, "
                 f"which sets test_phase {chosen!r}"
             ),
-            fix="drop the flag (the profile picks the phase), or pick another profile",
+            fix="drop the flag (the profile picks the phase), give --test-phase development "
+            "to run it without the phase's rules, or pick another profile",
         )
     return chosen
 
 
-def current_phase_decision(config: pytest.Config) -> PhaseDecision:
-    """The phase decision (stamp and reasons), made once at the first call (session start, Y152)
-    and kept on ``config.stash``: a later change to the working tree or the environment does
-    not move it."""
-    stash = getattr(config, "stash", None)
-    if stash is not None and _TEST_PHASE_KEY in stash:
-        return stash[_TEST_PHASE_KEY]
-    decision = decide_test_phase(
-        requested_test_phase(config),
-        mocks_active=mocks_active(config),
-        auto_confirm=auto_confirm_active(),
-        inline_mocks=inline_has_mocks(*load_inline_bodies()),
+def _decide_phase_rules(config: pytest.Config) -> PhaseRules:
+    """Decide where the run is saved and whose requirements apply."""
+    passed = os.environ.get(PHASE_RULES_ENV)
+    if passed and is_worker_mode():
+        # A site runs under what its launch decided; it reads no setting again.
+        return PhaseRules.model_validate_json(passed)
+
+    requested = requested_test_phase(config)
+    rules_phase = requested or DEVELOPMENT
+    project = config.stash.get(PROJECT_KEY, None) or load_project_defaults()
+    file = config.stash.get(PROJECT_FILE_KEY, None)
+    check_phase_name(rules_phase, project)
+    saved = rules_phase
+    if config.getoption("--rehearse", default=False):
+        if typed_option(config, "--rehearse") is None:
+            raise ConfigError(
+                field="--rehearse",
+                problem="--rehearse is for one launch and came from addopts",
+                fix="type it on the command line, or set it in the launch request",
+            )
+        if typed_option(config, "--test-phase") == DEVELOPMENT:
+            raise ConfigError(
+                field="--rehearse",
+                problem="--rehearse enforces a phase's rules and --test-phase development "
+                "drops them",
+                fix="give one of them",
+            )
+        if rules_phase == DEVELOPMENT:
+            raise ConfigError(
+                field="--rehearse",
+                problem="there is nothing to rehearse: this run is in development",
+                fix="pick a profile or --test-phase for the phase to rehearse, or drop --rehearse",
+            )
+        saved = DEVELOPMENT
+    return PhaseRules(
+        requested=requested,
+        rules_phase=rules_phase,
+        phase=saved,
+        requirements=requirements_for(rules_phase, project, file),
     )
+
+
+def phase_rules(config: pytest.Config) -> PhaseRules:
+    """The launch's phase decision, made once at the first call (session start) and kept on
+    ``config.stash``: a later change to a setting or the environment does not move it."""
+    stash = getattr(config, "stash", None)
+    if stash is not None and _PHASE_RULES_KEY in stash:
+        return stash[_PHASE_RULES_KEY]
+    rules = _decide_phase_rules(config)
     if stash is not None:
-        stash[_TEST_PHASE_KEY] = decision
-    return decision
+        stash[_PHASE_RULES_KEY] = rules
+    return rules
 
 
 def current_test_phase(config: pytest.Config) -> str:
-    """The phase the run is stamped with: the requested one after demotion to ``development``."""
-    return current_phase_decision(config).phase
+    """The phase the run is saved in."""
+    return phase_rules(config).phase
 
 
-def phase_demotion_line(config: pytest.Config) -> str | None:
-    """One line saying why a requested phase is stamped ``development``; ``None`` when it is not.
-
-    Reads the reasons off the stamped decision; it does not look at git again."""
-    decision = current_phase_decision(config)
-    if not decision.reasons:
-        return None
-    return (
-        f"testerkit: phase {decision.requested!r} requested, run stamped 'development' "
-        f"({'; '.join(decision.reasons)}); {decision.requested} requirements do not apply"
-    )
+def phase_line(config: pytest.Config) -> str:
+    """One line saying which phase the run is going to."""
+    rules = phase_rules(config)
+    if rules.rehearsal:
+        return f"testerkit: {rehearsal_line(rules.rules_phase)}"
+    return f"testerkit: phase {rules.phase!r}"
 
 
 def skipped_finally_warning(version: tuple[object, ...] = sys.version_info) -> str | None:
@@ -1231,7 +1285,7 @@ def identity_prompts_allowed(config: pytest.Config) -> bool:
     return (
         not config.getoption("--collect-only", default=False)
         and not is_worker_mode()
-        and current_test_phase(config) != "development"
+        and phase_rules(config).rules_phase != DEVELOPMENT
     )
 
 

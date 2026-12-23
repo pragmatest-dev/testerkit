@@ -314,6 +314,7 @@ class StepsQuery:
         since: str | None = None,
         until: str | None = None,
         lot: str | list[str] | None = None,
+        profile: str | list[str] | None = None,
     ) -> list[dict[str, Any]]:
         """Failure pareto of failing steps grouped by ``step_path``.
 
@@ -347,6 +348,7 @@ class StepsQuery:
                     "runs.uut_part_number": part,
                     "runs.station_hostname": station,
                     "runs.uut_lot_number": lot,
+                    "runs.profile_id": profile,
                 }
             )
         )
@@ -360,7 +362,13 @@ class StepsQuery:
 
         def other_phase_exists() -> bool:
             return other_phase_in_view(
-                self._query_dicts, part=part, station=station, since=since, until=until, lot=lot
+                self._query_dicts,
+                part=part,
+                station=station,
+                since=since,
+                until=until,
+                lot=lot,
+                profile=profile,
             )
 
         run_filters.extend(

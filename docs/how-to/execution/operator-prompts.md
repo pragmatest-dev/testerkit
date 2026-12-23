@@ -210,7 +210,7 @@ In a sequence, a key under `auto_answers:` that names no prompt is a load error;
 def test_bench(prompt): ...
 ```
 
-A run with the switch on is recorded with `test_phase` `development`, decided at run start whether or not the run has a prompt. `--test-phase=production --auto-confirm` is not an error: the run is recorded `development`. The answers are recorded as stand-in answers. Stand-ins are ignored when the switch is off: the operator is asked.
+The switch is allowed in `development` only: `--test-phase=production --auto-confirm` does not start, whether or not the run has a prompt. The answers are recorded as stand-in answers. Stand-ins are ignored when the switch is off: the operator is asked.
 
 With `TESTERKIT_AUTO_CONFIRM=cancel`, every prompt is cancelled and the run ends `TERMINATED`, with the cancel's text as the run's `run_message`.
 

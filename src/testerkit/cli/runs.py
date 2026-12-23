@@ -280,6 +280,7 @@ def show(
     data_dir = _get_data_dir(data_dir)
 
     from testerkit.analysis.runs_query import RunsQuery
+    from testerkit.execution.run_config import read_rehearsal
     from testerkit.reports.core import load_run_data
 
     with RunsQuery(_data_dir=data_dir) as q:
@@ -312,6 +313,9 @@ def show(
     click.echo(f"  UUT Serial: {data.uut_serial_number}")
     click.echo(f"  Station: {data.station_definition}")
     click.echo(f"  Outcome: {data.outcome}")
+    rehearsal = read_rehearsal(data.run_id, data_dir=data_dir)
+    if rehearsal:
+        click.echo(f"  {rehearsal}")
     click.echo(f"  Started: {format_ts(data.started_at, utc=utc_mode)}")
     click.echo(f"  Ended:   {format_ts(data.ended_at, utc=utc_mode)}")
     click.echo(f"  Steps: {len(data.step_names)}")

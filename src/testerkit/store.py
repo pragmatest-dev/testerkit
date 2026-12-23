@@ -659,7 +659,7 @@ def save_local_state(project_root: Path, state: LocalState) -> Path:
 
     ``.testerkit/`` is TesterKit's own state folder: it gets a ``.gitignore`` of ``*`` (as
     ``.venv`` and ``.pytest_cache`` do), so a project never sees an untracked file from it
-    and a production run is never demoted for a dirty working tree. The file is replaced
+    and a production run is never refused for an untracked file in it. The file is replaced
     atomically; of two sessions writing at once the last one wins.
     """
     path = project_root / LOCAL_STATE_FILE

@@ -28,7 +28,7 @@ from typing import Any, Protocol
 
 from testerkit.config_errors import ConfigError, ConfigWarning, ConnectFailure
 from testerkit.data.models import Measurement, Outcome
-from testerkit.execution.phase_policy import active_project, requirement_in_force
+from testerkit.execution.phase_policy import run_requirement
 from testerkit.execution.step_timeout import StepTimeout
 from testerkit.instruments.lifecycle import IdentityMismatch
 from testerkit.models.bounds import describe_bound
@@ -158,15 +158,16 @@ def exception_message(exc: BaseException) -> str | None:
 
 
 def _record_unjudged(run_scope: Any, name: str, value: Any, unit: str | None) -> Measurement:
-    """Handle a ``verify`` with nothing set: the stamped phase decides.
+    """Handle a ``verify`` with nothing set: the run's rules decide.
 
     A phase that requires ``verify_limit_configured`` stops the step (ERRORED, a
     configuration mistake); any other phase records the value unjudged (DONE) and warns
     once per measurement name for the run.
     """
     if name not in run_scope.unlimited_names:
-        phase = run_scope.test_run.test_phase or "development"
-        requirement = requirement_in_force("verify_limit_configured", phase, active_project())
+        requirement = run_requirement(run_scope, "verify_limit_configured")
+        rules = run_scope.phase_rules
+        phase = rules.rules_phase if rules else run_scope.test_run.test_phase or "development"
         fix = (
             "give it a limit (pass limit=, or set one in the sequence, a profile or a part "
             f"characteristic), or write `{name}: null` under limits to record it without judging"

@@ -65,7 +65,7 @@ run = client.start_run(
 )
 ```
 
-`test_phase` here is a label only. The client records the value you pass and enforces nothing for it: the phase requirement lists that a pytest run checks at session start do not apply, and the run is never demoted to `development`. The steps already happened in another tool, so there is no "before step 1" to check.
+`test_phase` here is a label only. The client records the value you pass, or `development` when you pass none, and enforces no rule of the phase: the steps already happened in another tool, so there is no "before step 1" to check. A name that `testerkit.yaml` does not declare under `phases:` is kept, with a warning.
 
 **Properties:**
 

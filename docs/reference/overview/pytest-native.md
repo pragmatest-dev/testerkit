@@ -85,7 +85,7 @@ TesterKit adds the flags below.
 <!-- GENERATED:pytest-plugin-flags:start -->
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--uut-serial` | `text` | `'UUT001'` | UUT serial number |
+| `--uut-serial` | `text` |  | UUT serial number |
 | `--uut-serials` | `text` |  | Per-site UUT serials: 0=SN1,1=SN2 (by index) or left=SN1,right=SN2 (by name) |
 | `--site` | `text` |  | Physical fixture site for this single-process run (e.g. ``0``, ``1``, or a named site like ``left``). Use this when running a single UUT against a specific position in a multi-site fixture so the run records which site was exercised. Multi-site orchestration uses ``--uut-serials`` instead — supplying both is an error. |
 | `--uut-part-number` | `text` |  | UUT part number |
@@ -98,11 +98,12 @@ TesterKit adds the flags below.
 | `--operator` | `text` |  | Operator id (badge or login). Default: an `operator_id` required input, else the OS login user. |
 | `--data-dir` | `text` | *resolved at runtime* | Directory for Parquet results (default: platform data dir) |
 | `--mock-instruments` | `flag` | `False` | Use mock instruments instead of real hardware. Resolution: this flag > TESTERKIT_MOCK_INSTRUMENTS env var > testerkit.yaml `mock_instruments:` > false. |
-| `--auto-confirm` | `flag` | `False` | Do not ask the operator: press Continue on confirms and answer every other prompt with its stand-in (`auto_answer:` / `auto_answers:`). Same switch as the TESTERKIT_AUTO_CONFIRM env var; the flag wins. A run that uses it is stamped test_phase=development. |
+| `--auto-confirm` | `flag` | `False` | Do not ask the operator: press Continue on confirms and answer every other prompt with its stand-in (`auto_answer:` / `auto_answers:`). Same switch as the TESTERKIT_AUTO_CONFIRM env var; the flag wins. Only a run in development starts with it. |
 | `--no-mock-instruments` | `flag` (inverse) | `True` | Use real hardware (overrides TESTERKIT_MOCK_INSTRUMENTS env and testerkit.yaml `mock_instruments: true`). |
 | `--fixture` | `text` |  | Fixture ID or YAML path. Bare id looks up ``fixtures/<id>.yaml``; a value with ``/`` or ``.yaml``/``.yml`` is used as an explicit path. When unset, the resolver tries the active profile's ``fixture:`` field, then ``ProjectConfig.default_fixture``, then the single-file fallback in ``fixtures/``. |
 | `--fixture-serial` | `text` |  | Serial number of the fixture copy on the bench (env TESTERKIT_FIXTURE_SERIAL). Must belong to an asset of the chosen fixture definition or one it builds on; a serial no asset has is recorded as given, for a copy with no record yet. |
-| `--test-phase` | `text` |  | Test phase (development, validation, characterization, production). Defaults to development; a non-development phase is demoted to development on a dirty git tree or under --mock-instruments. |
+| `--test-phase` | `text` |  | The phase the run is saved in and whose rules it must meet: development (default, no rules) or a name under `phases:` in testerkit.yaml. Typed with a profile of another phase, only development is accepted: it runs the profile without the phase's rules. |
+| `--rehearse` | `flag` | `False` | Run exactly as the phase asked for requires, but save the run as development, so it does not count. |
 | `--test-profile` | `text` | *resolved at runtime* | Named profile from `profiles/` (its phase, fixture, sequence and step overrides for the session). |
 | `--no-test-profile` | `flag` | `False` | Skip profile resolution. Use when profiles are declared but you want to run with bare project defaults (ad-hoc runs). |
 

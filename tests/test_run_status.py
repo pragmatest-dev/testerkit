@@ -35,7 +35,7 @@ from testerkit.ui.shared.services import get_launch_sites
 from tests.polling import wait_until
 from tests.test_execution.test_sequence_run import INI
 
-_CONFTEST = "import testerkit.execution._git as git\ngit.is_git_clean = lambda: True\n"
+_CONFTEST = "import testerkit.execution._git as git\ngit.commit_problems = lambda *a, **k: []\n"
 _GATED = textwrap.dedent(
     """
     import time
@@ -68,7 +68,7 @@ def _project(root: Path, name: str, source: str) -> Path:
     path = root / name
     path.mkdir()
     (path / "pytest.ini").write_text(INI)
-    (path / "testerkit.yaml").write_text("name: demo\n")
+    (path / "testerkit.yaml").write_text("name: demo\nphases:\n  production:\n")
     (path / "conftest.py").write_text(_CONFTEST)
     (path / "test_x.py").write_text(source)
     return path

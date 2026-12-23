@@ -181,13 +181,18 @@ def t_two_sided(df: int, coverage: float = _COVERAGE) -> float:
     return math.sqrt(df) * math.tan((low + high) / 2)
 
 
+def _unit(row: MeasurementRow) -> str | None:
+    """Which unit a reading is of. A run with no serial is a unit of its own."""
+    return row.uut_serial_number or row.run_id
+
+
 def _control_limits(rows: Sequence[MeasurementRow]) -> ControlLimits | None:
     """Mean +/- t * s * sqrt(1 + 1/n) over the first reading of each unit in ``rows`` (oldest
     first). ``None`` with fewer than two units or no spread."""
     first: dict[str | None, MeasurementRow] = {}
     for row in rows:
         if row.measurement_value is not None:
-            first.setdefault(row.uut_serial_number, row)
+            first.setdefault(_unit(row), row)
     values = [row.measurement_value for row in first.values() if row.measurement_value is not None]
     if len(values) < 2:
         return None
@@ -254,7 +259,7 @@ def _spec_limit(row: MeasurementRow) -> str:
 
 
 def _serial(row: MeasurementRow) -> str:
-    return row.uut_serial_number or "the unit"
+    return row.uut_serial_number or "the unit with no serial"
 
 
 def _bench(row: MeasurementRow) -> str:
@@ -320,7 +325,7 @@ def diagnose_reading(
     row = reading.row
     name = row.measurement_name or ""
     bench = row.station_definition
-    serial = row.uut_serial_number
+    serial = row.uut_serial_number or None
     this = _key(row)
 
     same = sorted(
@@ -332,7 +337,7 @@ def diagnose_reading(
         key=_order,
     )
     history = [r for r in same if serial is not None and r.uut_serial_number == serial]
-    others = [r for r in same if r.uut_serial_number not in (None, serial)]
+    others = [r for r in same if r.run_id != row.run_id and _unit(r) != serial]
     unit_all = sorted([*history, row], key=_order)
 
     reference = [r for r in others if bench and r.station_definition not in (None, bench)]
@@ -348,8 +353,8 @@ def diagnose_reading(
     unit_here = [r for r in unit_all if bench and r.station_definition == bench]
     unit_elsewhere = [r for r in unit_all if bench and r.station_definition not in (None, bench)]
 
-    other_units = {r.uut_serial_number for r in others}
-    failed_units = {r.uut_serial_number for r in others if r.measurement_outcome == "failed"}
+    other_units = {_unit(r) for r in others}
+    failed_units = {_unit(r) for r in others if r.measurement_outcome == "failed"}
     passed = [r for r in others if r.measurement_outcome == "passed"]
 
     # ---- which rows of the table hold ------------------------------------ #
@@ -481,7 +486,7 @@ def diagnose_reading(
             )
         if design_holds and limits:
             pro[cause].append(f"{_value(row)} is inside {_other_benches(limits)}.")
-        passed_here = {r.uut_serial_number for r in passed if r.station_definition == bench}
+        passed_here = {_unit(r) for r in passed if r.station_definition == bench}
         if bench and passed_here:
             con[cause].append(f"{_count(len(passed_here), 'other unit')} passed on {bench}.")
 

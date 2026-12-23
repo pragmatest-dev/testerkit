@@ -1523,4 +1523,4 @@ ontology_ignored:
   - model: testerkit.models.run_config.LaunchValue
     reason: One name and value (an override or launch value) inside a run's config manifest.
   - model: testerkit.models.run_config.PhaseDecision
-    reason: The stamped phase and the reasons it was demoted, inside a run's config manifest.
+    reason: The requested phase and the recorded one, inside a run's config manifest.

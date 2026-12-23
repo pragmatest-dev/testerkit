@@ -1,14 +1,8 @@
-"""Profile resolution + session phase demotion.
+"""Profile resolution.
 
-Two responsibilities live here:
-
-* **Profile resolution.** Load the project's ``profiles/``, resolve the active profile
-  from ``--test-profile`` or ``default_profile``, and install the
-  :class:`ProfileConfig` on the ``_active_profile`` ContextVar.
-* **Test-phase demotion** (:func:`decide_test_phase`). The data-stamp
-  phase demotes to ``"development"`` on dirty git or active mocks so
-  untrustworthy runs never stamp production. Profile selection reads
-  the raw CLI value — only the data stamp is rewritten.
+Load the project's ``profiles/``, resolve the active profile from ``--test-profile`` or
+``default_profile``, and install the :class:`ProfileConfig` on the ``_active_profile``
+ContextVar.
 
 Errors raise :class:`ProfileError` — the runner adapter wraps that to
 its host's user-error type (e.g. ``ProfileError`` in
@@ -32,7 +26,6 @@ from testerkit.execution._state import (
 from testerkit.execution.inline import INLINE_NAME, inline_profile_path, load_inline_bodies
 from testerkit.execution.phase_policy import requirement_in_force
 from testerkit.models.project import ProfileConfig, ProjectConfig
-from testerkit.models.run_config import PhaseDecision
 from testerkit.prompts import ask as ask_prompt
 from testerkit.store import load_profile, load_project_config
 
@@ -319,58 +312,3 @@ def mock_instruments_default(profile: ProfileConfig | None, project: ProjectConf
     if profile is not None and profile.mock_instruments is not None:
         return profile.mock_instruments
     return project.mock_instruments
-
-
-def decide_test_phase(
-    requested_phase: str | None,
-    mocks_active: bool = False,
-    auto_confirm: bool = False,
-    inline_mocks: bool = False,
-) -> PhaseDecision:
-    """Decide the ``test_phase`` data stamp, and why.
-
-    Demotes to ``"development"`` when the run cannot produce trustworthy
-    data, regardless of what the operator requested:
-
-    * Dirty git (or git unavailable) — code under test isn't recorded.
-    * ``--mock-instruments`` active — measurements aren't real.
-    * An inline sequence or profile carries ``mocks:`` — unreviewed patches, so the data is
-      not trustworthy.
-    * The auto-confirm switch is on (``--auto-confirm``) — decided at run start from the
-      switch alone, whether or not a prompt is planned, reached or asked: no operator gives
-      the answers.
-
-    The demotions apply to the **data stamp only**: ``--test-phase=production
-    --mock-instruments`` on a dev checkout still runs the profile's settings (limits,
-    marks, fixtures) — it just stamps the run ``test_phase='development'`` so dashboards
-    ignore it.
-
-    The returned :class:`PhaseDecision` holds every reason that applies when a production-class
-    phase was requested (the session header prints them, the run's manifest records them);
-    nothing else re-checks git.
-    """
-    if not requested_phase or requested_phase == "development":
-        return PhaseDecision(requested=requested_phase or None, phase="development")
-    # Lazy import: tests in test_phase_and_mocks.py patch
-    # ``testerkit.execution._git.is_git_clean`` — top-level binding here
-    # would freeze the reference at import time and break the patch.
-    from testerkit.execution._git import is_git_clean
-
-    reasons: list[str] = []
-    if mocks_active:
-        reasons.append("mock instruments are on")
-    if inline_mocks:
-        reasons.append("inline mocks")
-    if auto_confirm:
-        reasons.append("auto-confirm is on")
-    if not is_git_clean():
-        reasons.append("the working tree is not committed")
-    phase = "development" if reasons else requested_phase
-    return PhaseDecision(requested=requested_phase, phase=phase, reasons=reasons)
-
-
-def resolve_test_phase(
-    requested_phase: str | None, mocks_active: bool = False, auto_confirm: bool = False
-) -> str:
-    """The ``test_phase`` data stamp: :func:`decide_test_phase` without the reasons."""
-    return decide_test_phase(requested_phase, mocks_active, auto_confirm).phase

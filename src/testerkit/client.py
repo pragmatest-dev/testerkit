@@ -38,6 +38,7 @@ The client automatically:
 - Saves to Parquet via the configured backend
 """
 
+import warnings
 from collections.abc import Generator
 from contextlib import contextmanager
 from datetime import UTC, datetime
@@ -45,6 +46,7 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
+from testerkit.config_errors import ConfigError
 from testerkit.data.backends.parquet import ParquetBackend
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.models import (
@@ -57,6 +59,8 @@ from testerkit.data.models import (
     TestVector,
     escalate_outcome,
 )
+from testerkit.execution.phase_policy import DEVELOPMENT, check_phase_name
+from testerkit.store import load_project_config
 from testerkit.utils.renamed_keywords import renamed_keywords
 
 
@@ -275,6 +279,15 @@ class StepBuilder:
         return self._test_step
 
 
+def _warn_on_unknown_phase(test_phase: str) -> None:
+    """Results arriving from elsewhere are never refused: a phase name the project does not
+    declare under ``phases:`` is kept as sent, with a warning."""
+    try:
+        check_phase_name(test_phase, load_project_config())
+    except ConfigError as exc:
+        warnings.warn(str(exc), stacklevel=3)
+
+
 class RunBuilder:
     """Builder for a test run.
 
@@ -294,6 +307,8 @@ class RunBuilder:
         test_phase: str | None = None,
     ):
         self._client = client
+        test_phase = test_phase or DEVELOPMENT
+        _warn_on_unknown_phase(test_phase)
         self._test_run = TestRun(
             uut=UUT(
                 serial=uut_serial,

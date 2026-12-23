@@ -305,7 +305,7 @@ class TestSharedRoles:
         (root / "testerkit.yaml").write_text(f"name: demo\nphases:\n  {phase}:\n{require}")
         monkeypatch.setenv("TESTERKIT_MOCK_INSTRUMENTS", "0")
         monkeypatch.delenv("TESTERKIT_AUTO_CONFIRM", raising=False)
-        monkeypatch.setattr("testerkit.execution._git.is_git_clean", lambda: True)
+        monkeypatch.setattr("testerkit.execution._git.commit_problems", lambda *a, **k: [])
         token = set_project_root(root)
         config = _Config(phase)
         config.stash[PROJECT_KEY] = load_project_defaults()

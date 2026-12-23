@@ -64,10 +64,7 @@ class CLIUUTProvider:
             raise UUTProviderError(
                 "Specify either 'serial' (all sites) or 'serials' (per-site), not both"
             )
-        if not serial and not serials:
-            raise UUTProviderError("Either 'serial' or 'serials' must be provided")
-
-        self._serial = serial
+        self._serial = serial or ""  # one nobody gave stays empty
         self._serials: dict[int, str] = serials or {}
         self._part_number = part_number
         self._revision = revision
@@ -75,7 +72,7 @@ class CLIUUTProvider:
 
     def get_uut(self, site_index: int) -> UUT:
         """Return UUT for site. Single serial applies to all sites."""
-        if self._serial:
+        if not self._serials:
             serial = self._serial
         elif site_index in self._serials:
             serial = self._serials[site_index]
@@ -193,7 +190,7 @@ class CLIUUTProvider:
             )
 
         return cls(
-            serial=uut_serial or "UUT001",
+            serial=uut_serial,
             part_number=part_number,
             revision=revision,
             lot_number=lot_number,

@@ -134,9 +134,9 @@ they go to stderr so stdout stays valid JSON:
 $ testerkit runs --limit 3
 Run ID     Started                    UUT Serial      Project              Station              Outcome
 ----------------------------------------------------------------------------------------------------------
-33f5ccda   2026-12-01T16:30:17-0700   UUT001          testerkit-dev                             passed
-521efb1a   2026-12-01T16:15:55-0700   UUT001          testerkit-dev                             failed
-200b1908   2026-12-01T16:15:52-0700   UUT001          audit-oc                                  failed
+33f5ccda   2026-12-01T16:30:17-0700                   testerkit-dev                             passed
+521efb1a   2026-12-01T16:15:55-0700                   testerkit-dev                             failed
+200b1908   2026-12-01T16:15:52-0700                   audit-oc                                  failed
 18 run files in data are damaged and cannot be opened. They are still on disk. `testerkit runs --refused` lists them.
 ```
 

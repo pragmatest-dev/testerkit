@@ -711,7 +711,7 @@ def test_a_failure_that_is_not_a_config_error_still_disconnects_what_connected(
                 def boom(*args, **kwargs):
                     raise OSError("disk full")
 
-                run_instruments._check_band_coverage = boom
+                run_instruments._judge_calibration = boom
                 """
             )
         },

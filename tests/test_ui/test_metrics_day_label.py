@@ -153,6 +153,7 @@ def test_run_level_counts_pass_the_filters_to_every_count(monkeypatch: pytest.Mo
             "part": ["PN"],
             "station": ["bench"],
             "lot": ["L1"],
+            "profile": None,
             "since": "2026-09-01",
             "until": "2026-09-30",
         }

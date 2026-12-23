@@ -179,6 +179,7 @@ class TestScalarPathStillWorks:
     def test_scalar_without_limit_raises_config_error(self, session: Any) -> None:
         from testerkit.config_errors import ConfigError
 
+        session.run_scope.test_run.test_phase = "production"  # development requires nothing
         with pytest.raises(ConfigError, match="verify_limit_configured"):
             _perform_verify("vout", 3.3)
 

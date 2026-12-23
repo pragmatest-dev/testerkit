@@ -26,10 +26,23 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 - `testerkit_run`, `POST /api/runs` and `LaunchRequest` take `inline_sequence` and `inline_profile`: a whole sequence and/or profile (the file schemas) given in the launch, validated in memory and run without saving anything to the project. Each rides to the pytest process, and its per-site children, as a run-scoped file under `<data_dir>/files/_inline/<run_id>/`, and is recorded as an `inline` section of the run's config manifest (the run's `sequence_id` and `profile_id` are `inline`). Only the launching user can read those files, and they are deleted when the run ends; `testerkit data prune` removes any a stopped launcher left behind. Each excludes its named field (`sequence` / `no_sequence`, `test_profile` / `no_test_profile`). An inline sequence with a call step is refused (422). An inline profile's `auto_confirm` and `mock_instruments` count in the agent-launch check, and the MCP approval shows the bodies. They run in a project with no station, part, fixture or instrument files.
 - An inline sequence or profile body with `marks:` (sequence top level, a step, or a profile step) is refused with a 422 (the plugin refuses it too if the run's environment variable is set by hand): pytest evaluates string `skipif`/`xfail` conditions, so marks are not accepted in inline bodies for now. Committed files are unchanged.
 - In an inline sequence or profile body, a `callable:` limit must be the dotted name of a function (`my_limits.vout`); Python text (`"Limit(high=...)"`) is refused with a 422, and by the plugin too. A launch can name code that is already on the machine, but cannot contain code. Committed files keep both forms.
-- An inline body that carries `mocks:` stamps a production-class run `development`, with the reason `inline mocks` in the manifest's phase reasons; the agent auto-confirm refusal on real instruments is unchanged.
 
 ### Changed
 
+- **Breaking:** a run is no longer relabelled `development`. Outside `development`, a run with mocks
+  (mock instruments, one mocked role, or a test's or sequence's `mocks:`) or auto-confirm on does
+  not start, nor does one that misses a requirement knowable at launch; every problem is listed at
+  once. `--test-phase` naming `development` over a profile of another phase runs its settings
+  without the rules.
+- **Breaking:** `--uut-serial` no longer defaults to `UUT001`; a serial nobody gave is saved empty. Yield,
+  retest, diagnosis and the run page treat each run with no serial as a unit of its own.
+- Metrics filter by test profile: a Profile filter on `/metrics`, `--profile-id` on `testerkit metrics`,
+  `profile_id` on `/api/metrics/*` and `testerkit_metrics`, and `profile=` on the query methods.
+- STDF export writes `MODE_COD` `D` for a `development` run (was always `P`).
+- `--rehearse` (and `rehearse` on the launch request, MCP `testerkit_run` and the launch page) holds
+  a run to its phase's rules and records it as `development`.
+- The results client records `development` when no phase is passed, and warns on a phase name that
+  `testerkit.yaml` does not declare.
 - **Breaking:** `phases.<phase>.require: [...]` in `testerkit.yaml` is replaced by one yes/no setting per
   requirement (`phases.production.instruments_in_calibration: true`). A setting left out keeps its
   default, so a line left out no longer switches a requirement off; loading a `require:` list fails and

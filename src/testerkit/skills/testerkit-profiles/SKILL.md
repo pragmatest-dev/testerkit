@@ -58,7 +58,8 @@ pytest --no-test-profile               # none
 
 With profile files but no selection, the header prints a tip listing the names.
 `--sequence` naming a different sequence than the profile's is an error, and so
-is `--test-phase` naming a different phase than the profile's `test_phase`.
+is `--test-phase` naming a different phase than the profile's `test_phase`
+(`--test-phase development` is allowed).
 
 ## Where a profile sits
 
@@ -66,9 +67,8 @@ is `--test-phase` naming a different phase than the profile's `test_phase`.
 test's own code → sequence → step → profile → CLI flags
 ```
 
-The profile is the last file layer. A mock-instruments run, an auto-confirm run
-or an uncommitted tree is recorded as `development` whatever the profile's phase,
-and the run prints one line saying why.
+The profile is the last file layer. Outside `development` a run with mocks or
+auto-confirm on, or uncommitted test files, does not start.
 
 ## What a phase requires is not in the profile
 

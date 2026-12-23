@@ -86,7 +86,6 @@ from testerkit.execution.agent_launch import (
 )
 from testerkit.execution.audit import audit_traceability
 from testerkit.execution.identity import (
-    DEFAULT_SERIAL,
     ReportedIdentity,
     check_reported_part,
     connect_fixture_driver,
@@ -101,8 +100,7 @@ from testerkit.execution.phase_policy import (
     RequirementInForce,
     banner_lines,
     project_file,
-    requirement_in_force,
-    requirements_for,
+    run_requirement,
 )
 from testerkit.execution.profile_steps import (
     REPLACED_WHOLE,
@@ -173,6 +171,7 @@ from testerkit.models.names_and_units import (
     reset_project_root,
     set_project_root,
 )
+from testerkit.models.project import DEVELOPMENT
 from testerkit.models.sequence import CODE_STEPS, ActionStep, CallStep, CodeStep, PromptStep
 from testerkit.models.test_config import (
     RetryConfig,
@@ -203,8 +202,10 @@ from testerkit.prompts.core import (
 from testerkit.pytest_plugin import nesting, run_records, xdist_workers
 from testerkit.pytest_plugin.helpers import (
     FIXTURE_DRIVER_KEY,
+    PHASE_RULES_ENV,
     PROJECT_FILE_KEY,
     PROJECT_KEY,
+    RAN_KEY,
     RUN_POOL_KEY,
     SESSION_ID_KEY,
     SESSION_SCOPE_KEY,
@@ -223,7 +224,6 @@ from testerkit.pytest_plugin.helpers import (
     clear_answers,
     command_line_test_paths,
     config_search_roots,
-    current_test_phase,
     decide_implicit_fixture,
     find_fixture_file,
     fixture_owned_roles,
@@ -236,7 +236,8 @@ from testerkit.pytest_plugin.helpers import (
     mocks_active,
     no_sequence_tip,
     node_cls_func,
-    phase_demotion_line,
+    phase_line,
+    phase_rules,
     requested_test_phase,
     resolve_answers,
     resolve_part_choice,
@@ -258,9 +259,9 @@ from testerkit.pytest_plugin.markers import (
     apply_entry_markers,
     enforce_no_inline_stacking,
     field_markers,
-    mock_entries,
     replace_code_markers,
 )
+from testerkit.pytest_plugin.phase_check import check_launch
 from testerkit.pytest_plugin.pytest_internals import (
     fixture_is_defined,
     merge_suspended_finalizers,
@@ -867,12 +868,10 @@ def pytest_report_header(config):
         interrupted = skipped_finally_warning()
         if interrupted:
             lines.append(interrupted)
-        demotion = phase_demotion_line(config)
-        if demotion:
-            lines.append(demotion)
+        lines.append(phase_line(config))
         lines.extend(
             banner_lines(
-                current_test_phase(config),
+                phase_rules(config).rules_phase,
                 config.stash.get(PROJECT_KEY, None) or load_project_defaults(),
                 config.stash.get(PROJECT_FILE_KEY, None),
             )
@@ -994,7 +993,7 @@ def pytest_sessionstart(session):
 
     config = session.config
     with _config_errors_as_usage():
-        current_test_phase(config)  # the stamped phase is decided here, once (Y152)
+        phase_rules(config)  # the phase is decided here, once
         _resolve_and_install_site(config)
         if config.getoption("--collect-only", default=False):
             _check_station_wiring(config)  # no identity is asked in a listing
@@ -1066,7 +1065,7 @@ def _resolve_identity(config: pytest.Config) -> None:
     if config.getoption("--collect-only", default=False):
         return
     project = config.stash[PROJECT_KEY]
-    phase = current_test_phase(config)
+    phase = phase_rules(config).rules_phase
     try:
         with _config_errors_as_usage(), _profile_errors_as_usage():
 
@@ -1103,13 +1102,7 @@ def _resolve_serials(config: pytest.Config) -> None:
     """
     if config.getoption("--collect-only", default=False):
         return
-    project = config.stash[PROJECT_KEY]
-    needed = {
-        r.name: r
-        for r in requirements_for(
-            current_test_phase(config), project, config.stash[PROJECT_FILE_KEY]
-        )
-    }
+    needed = {r.name: r for r in phase_rules(config).requirements}
     orchestrator = is_orchestrator_mode(config)
     try:
         with _config_errors_as_usage(), _profile_errors_as_usage():
@@ -1236,9 +1229,7 @@ def _resolve_unit_serial(
     it came from."""
     if config.getoption("--uut-serials"):
         return
-    flag = config.getoption("--uut-serial")
-    given = None if flag in (None, DEFAULT_SERIAL) else flag
-    given = given or os.environ.get("TESTERKIT_UUT_SERIAL")
+    given = config.getoption("--uut-serial") or os.environ.get("TESTERKIT_UUT_SERIAL")
 
     if orchestrator:
         sites = _resolved_fixture_sites(config)
@@ -1434,6 +1425,8 @@ def pytest_collection_finish(session) -> None:
         station_model = load_run_station(config)
         if station_model is not None:
             check_identical_models_are_pinned(station_model, mocks_active(config))
+    # What can be known now is checked before anything connects or anyone is asked for a serial.
+    _check_launch(session)
     _resolve_serials(config)
     _refuse_opposite_nesting(session)
     # Last: connects the run's instruments and runs the pre-run checks (calibration, bands,
@@ -1453,6 +1446,32 @@ def _all_skipped_by_config(session: pytest.Session) -> bool:
     if config.option.collectonly or is_orchestrator_mode(config) or not session.items:
         return False
     return all(_CONFIG_SKIP in item.stash for item in session.items)
+
+
+def _check_launch(session: pytest.Session) -> None:
+    """Hold the launch to its phase's rules (:func:`check_launch`). A listing is never refused,
+    a site was checked by its orchestrator, and collection errors are reported first."""
+    config = session.config
+    if config.option.collectonly or is_worker_mode() or session.testsfailed:
+        return
+    selected = set(session.items)
+    left_out = [
+        item.name
+        for item in config.stash.get(_ALL_STEP_ITEMS, [])
+        if item not in selected and _CONFIG_SKIP not in item.stash
+    ]
+    running = [item for item in session.items if _CONFIG_SKIP not in item.stash]
+    with _config_errors_as_usage(), _profile_errors_as_usage():
+        check_launch(session, running, left_out)
+
+
+def pytest_terminal_summary(terminalreporter: Any, config: pytest.Config) -> None:
+    """End with the phase the run was saved in, also under ``-q``."""
+    if is_worker_mode() or config.option.collectonly:
+        return
+    # An xdist controller opens no run of its own; its workers' runs are this launch's.
+    if config.stash.get(RAN_KEY, False) or config.pluginmanager.hasplugin("dsession"):
+        terminalreporter.write_line(phase_line(config))
 
 
 def pytest_report_collectionfinish(config) -> list[str]:
@@ -1493,7 +1512,6 @@ def pytest_collection_modifyitems(config, items: list[pytest.Item]) -> None:
     set_collected_items(collected)
 
     _check_profile_keys(config)
-    _warn_method_mocks_in_non_dev_phase(items, config)
 
 
 def _extract_sweep_param_names(marker: pytest.Mark) -> set[str]:
@@ -1955,53 +1973,6 @@ def _translate_retry_markers(items: list[pytest.Item]) -> None:
         )
 
 
-def _warn_method_mocks_in_non_dev_phase(items: list[pytest.Item], config: pytest.Config) -> None:
-    """Warn when method mocks are active outside ``development`` phase.
-
-    Inline ``mocks:`` blocks (sequence / marker / profile) override
-    specific driver-method return values for a test — legitimate for
-    fault-injection (OVP, OCP) where you cannot or will not produce the
-    fault on real hardware, suspicious otherwise. ``--mock-instruments``
-    already auto-demotes to ``development``; method mocks are split-
-    intent and don't, so this warning is the audit signal. To silence
-    intentionally-mocked tests in production, declare a profile that
-    overrides ``mocks: []`` (cascade strips them) — that's the
-    declarative path.
-    """
-    test_phase = current_test_phase(config)
-    if test_phase == "development":
-        return
-
-    flagged: list[tuple[str, list[str]]] = []
-    for item in items:
-        targets: list[str] = []
-        seen: set[str] = set()
-        for marker in field_markers(item, "testerkit_mocks"):
-            try:
-                entries = mock_entries(marker)
-            except ValueError:
-                continue  # we're computing a warning, not enforcing schema here
-            for entry in entries:
-                if entry.target not in seen:
-                    seen.add(entry.target)
-                    targets.append(entry.target)
-        if targets:
-            flagged.append((item.nodeid, targets))
-
-    if not flagged:
-        return
-
-    lines = [f"  {nodeid} → {', '.join(targets)}" for nodeid, targets in flagged]
-    warnings.warn(
-        f"Method mocks active in test_phase={test_phase!r}:\n"
-        + "\n".join(lines)
-        + "\nLegitimate for fault-injection (OVP/OCP); otherwise scrub via a "
-        "profile with `mocks: []`.",
-        UserWarning,
-        stacklevel=1,
-    )
-
-
 class _DiscoveredTests:
     """Sees every collected test before ``-k`` / ``-m`` deselect any, for profile key matching."""
 
@@ -2363,7 +2334,7 @@ def pytest_addoption(parser):
         project = load_project_defaults()
     _kept_terminals.append(_Terminal())
     group = parser.getgroup("testerkit")
-    group.addoption("--uut-serial", default="UUT001", help="UUT serial number")
+    group.addoption("--uut-serial", default=None, help="UUT serial number")
     group.addoption(
         "--uut-serials",
         default=None,
@@ -2442,8 +2413,8 @@ def pytest_addoption(parser):
         dest="auto_confirm",
         help="Do not ask the operator: press Continue on confirms and answer every other "
         "prompt with its stand-in (`auto_answer:` / `auto_answers:`). Same switch as the "
-        "TESTERKIT_AUTO_CONFIRM env var; the flag wins. A run that uses it is stamped "
-        "test_phase=development.",
+        "TESTERKIT_AUTO_CONFIRM env var; the flag wins. Only a run in development starts "
+        "with it.",
     )
     group.addoption(
         "--no-mock-instruments",
@@ -2473,9 +2444,17 @@ def pytest_addoption(parser):
     group.addoption(
         "--test-phase",
         default=None,
-        help="Test phase (development, validation, characterization, production). "
-        "Defaults to development; a non-development phase is demoted to development "
-        "on a dirty git tree or under --mock-instruments.",
+        help="The phase the run is saved in and whose rules it must meet: development "
+        "(default, no rules) or a name under `phases:` in testerkit.yaml. Typed with a "
+        "profile of another phase, only development is accepted: it runs the profile without "
+        "the phase's rules.",
+    )
+    group.addoption(
+        "--rehearse",
+        action="store_true",
+        default=False,
+        help="Run exactly as the phase asked for requires, but save the run as development, "
+        "so it does not count.",
     )
     group.addoption(
         "--test-profile",
@@ -3856,17 +3835,12 @@ def pytest_keyboard_interrupt(excinfo: Any) -> None:
 
 
 def _audit_traceability(item: pytest.Item, logger_inst: Any) -> None:
-    """Pytest adapter — the ``measurements_linked_to_spec`` check for the stamped phase.
+    """Pytest adapter — the ``measurements_linked_to_spec`` check for the run's rules.
 
     A failed check fails the test and the step (the step was already stamped from the
     call outcome, so it is escalated here).
     """
-    requirement = requirement_in_force(
-        "measurements_linked_to_spec",
-        logger_inst.test_run.test_phase or "development",
-        item.config.stash[PROJECT_KEY],
-        item.config.stash[PROJECT_FILE_KEY],
-    )
+    requirement = run_requirement(logger_inst, "measurements_linked_to_spec")
     try:
         audit_traceability(
             logger_inst,
@@ -3896,7 +3870,14 @@ def pytest_runtestloop(session):
         return None
 
     station_config_obj = load_chosen_station(session.config)
-    return run_multi_site_session(session, station_config=station_config_obj)
+    session.config.stash[RAN_KEY] = True
+    # Every site runs under the one decision this launch made.
+    before = os.environ.get(PHASE_RULES_ENV)
+    os.environ[PHASE_RULES_ENV] = phase_rules(session.config).model_dump_json()
+    try:
+        return run_multi_site_session(session, station_config=station_config_obj)
+    finally:
+        _restore_env(PHASE_RULES_ENV, before)
 
 
 # StashKey for the self-loop vectors matrix. Populated by
@@ -4710,7 +4691,13 @@ def _named_steps(
                 f"{', '.join(given)} names no step of sequence {sequence_file.stem!r}, "
                 "which this run follows (default_sequence)"
             ),
-            fix="add a step for the test, or run it without the sequence (--no-sequence)",
+            fix="add a step for the test, or run it without the sequence ("
+            + (
+                "--no-sequence"
+                if phase_rules(config).rules_phase == DEVELOPMENT
+                else "--test-phase development: this run's phase does not allow steps left out"
+            )
+            + ")",
         )
     return named, items if one_vector else None
 

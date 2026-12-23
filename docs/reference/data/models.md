@@ -1387,6 +1387,7 @@ Request to launch a test run.
 | `test_profile` | `str \| None` | `None` |
 | `no_test_profile` | `bool` | `False` |
 | `test_phase` | `str \| None` | `None` |
+| `rehearse` | `bool` | `False` |
 | `operator_id` | `str \| None` | `None` |
 | `mock_instruments` | `bool \| None` | `None` |
 | `auto_confirm` | `bool` | `False` |

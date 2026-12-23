@@ -188,7 +188,8 @@ class StdfSubscriber(EventSubscriber):
         mir.set_value("SETUP_T", _dt_to_epoch(s.occurred_at))
         mir.set_value("START_T", _dt_to_epoch(s.occurred_at))
         mir.set_value("STAT_NUM", 1)
-        mir.set_value("MODE_COD", "P")
+        # STDF's test mode: "D" for development data, "P" for production.
+        mir.set_value("MODE_COD", "D" if s.test_phase == "development" else "P")
         if s.uut_lot_number:
             mir.set_value("LOT_ID", s.uut_lot_number)
         if s.uut_part_number:

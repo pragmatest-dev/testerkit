@@ -59,6 +59,7 @@ from testerkit.models.test_config import Limit, coerce_limit, numeric_nominal
 if TYPE_CHECKING:
     from testerkit.data.event_log import EventLog
     from testerkit.environment import EnvironmentSnapshot
+    from testerkit.execution.phase_policy import PhaseRules
     from testerkit.models.instrument import InstrumentRecord
 
 
@@ -502,6 +503,8 @@ class RunScope:
         self._step_seen_names: set[tuple[str, str | None, int | None, int | None]] = set()
         # Measurement names a ``verify`` recorded unjudged (and warned about) in this run.
         self.unlimited_names: set[str] = set()
+        # The phase decision made at launch (a pytest run sets it); not persisted.
+        self.phase_rules: PhaseRules | None = None
         self._step_seen_repeatable: set[tuple[str, str | None, int | None, int | None]] = set()
         # Stacks of contextvar tokens — one entry per nested step / vector.
         # Single-token tracking would collapse parent state once a child

@@ -335,6 +335,7 @@ REFUSED_INPUT_KEYS: dict[str, tuple[str | None, str | None]] = {
     "mock_instruments": ("--mock-instruments", "TESTERKIT_MOCK_INSTRUMENTS"),
     "no_mock_instruments": ("--no-mock-instruments", None),
     "auto_confirm": ("--auto-confirm", "TESTERKIT_AUTO_CONFIRM"),
+    "rehearse": ("--rehearse", None),
     "fixture": ("--fixture", None),
     "fixture_serial": ("--fixture-serial", "TESTERKIT_FIXTURE_SERIAL"),
     "test_phase": ("--test-phase", "TESTERKIT_TEST_PHASE"),
