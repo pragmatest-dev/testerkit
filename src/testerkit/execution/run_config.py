@@ -133,7 +133,7 @@ def read_rehearsal(run_id: str, *, data_dir: Path | str | None = None) -> str | 
     """ "Rehearsal of production, saved as development" for a run that rehearsed a phase
     (phases design rule 8), read from the run's ``run_config.json``; ``None`` for any other
     run and for one without that file."""
-    base = resolve_data_dir(data_dir)
+    base = resolve_data_dir(data_dir).resolve()  # a file URI needs an absolute path
     if not (base / "files").exists():
         return None
     rows = catalog_manager.list_artifacts(base / "files", run_id=run_id)

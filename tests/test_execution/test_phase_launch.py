@@ -4,6 +4,7 @@ the same rules while it is saved in development (phases design rules 2, 5, 7, 8 
 from __future__ import annotations
 
 import json
+import os
 import textwrap
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -223,6 +224,8 @@ def test_a_rehearsal_is_judged_as_its_phase_and_saved_in_development(
     run, steps = read_back(serial, want=2)
     assert run.test_phase == "development"
     assert read_rehearsal(str(run.run_id)) == "Rehearsal of production, saved as development"
+    relative = os.path.relpath(resolve_data_dir())  # as ``show --data-dir data`` passes it
+    assert read_rehearsal(str(run.run_id), data_dir=relative) is not None
     assert [s.outcome for s in steps] == ["errored", "failed"]
     [manifest] = [
         json.loads(f.read_text())
