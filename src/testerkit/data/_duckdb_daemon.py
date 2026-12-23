@@ -41,7 +41,7 @@ from testerkit.data._duckdb_flight_server import (
     shutdown_flight_server_in_daemon,
     start_flight_server_in_daemon,
 )
-from testerkit.data._events_prune import PRUNE_ACTION, run_prune_action
+from testerkit.data._events_prune import PRUNE_ACTION, event_file_order, run_prune_action
 from testerkit.data._ipc_writer import read_ipc_batches
 from testerkit.data._session_reaper import _GRACE_FLOOR, _LEASE_FLOOR, reap_abandoned_sessions
 from testerkit.data.duckdb_manager import DuckDBDaemonManager
@@ -697,7 +697,7 @@ def _ingest_ipc_files(
     scan = [*folders, replicated] if replicated.is_dir() else folders
     for folder in scan:
         entries: dict[str, os.stat_result] = {}
-        for fpath in sorted(folder.glob("*.arrow")):
+        for fpath in sorted(folder.glob("*.arrow"), key=event_file_order):
             try:
                 entries[str(fpath)] = fpath.stat()
             except OSError:

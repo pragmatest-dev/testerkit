@@ -109,6 +109,7 @@ def _setup_events_emit(scale: int) -> Callable[[BenchContext], Callable[[], obje
             # DURABLE path (written to disk AND acked by the daemon), not
             # an in-memory batch fill.
             sid = uuid4()
+            es.get_event_log(sid)  # runs the session: its file stays open
             for i in range(scale):
                 es.emit(make_measurement(sid, i))
             es.flush()
@@ -124,6 +125,7 @@ def _setup_events_query(scale: int) -> Callable[[BenchContext], Callable[[], obj
 
         es: EventStore = ctx.track(EventStore(_data_dir=ctx.data_dir))  # type: ignore[assignment]
         sid = uuid4()
+        es.get_event_log(sid)  # runs the session: its file stays open
         for i in range(scale):
             es.emit(make_measurement(sid, i))
 

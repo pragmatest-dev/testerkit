@@ -15,7 +15,9 @@ genuinely good reason (rare).
 from __future__ import annotations
 
 import ast
+import os
 import re
+import sys
 import textwrap
 from pathlib import Path
 from types import SimpleNamespace
@@ -969,6 +971,34 @@ def test_the_process_count_follows_helpers_imports_fixtures_and_cases():
         "tests.shared": 0,
         "tests.test_x": 8,
     }
+
+
+def _listening_sockets() -> int:
+    """TCP sockets this process is listening on."""
+    listening = {
+        f"socket:[{fields[9]}]"
+        for table in ("/proc/self/net/tcp", "/proc/self/net/tcp6")
+        for fields in (line.split() for line in Path(table).read_text().splitlines()[1:])
+        if fields[3] == "0A"
+    }
+    count = 0
+    for fd in Path("/proc/self/fd").iterdir():
+        try:
+            count += os.readlink(fd) in listening
+        except OSError:  # closed while listing (the fd that lists the folder)
+            pass
+    return count
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="counts sockets through /proc")
+def test_in_process_pytester_runs_leave_no_listening_socket(pytester: pytest.Pytester) -> None:
+    """The suite's ``pytester`` runs in-process sessions without xdist (tests/conftest.py)."""
+    pytester.makeini("[pytest]\nasyncio_default_fixture_loop_scope = function")
+    pytester.makepyfile("def test_nothing(): pass")
+    before = _listening_sockets()
+    for _ in range(3):
+        pytester.runpytest().assert_outcomes(passed=1)
+    assert _listening_sockets() == before
 
 
 # What answers a prompt, or bounds it: the calls, keywords and command words that show it.

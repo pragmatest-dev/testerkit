@@ -36,6 +36,7 @@ def _event_worker(data_dir: str, scale: int, seed: int) -> tuple[float, float]:
 
     store = EventStore(_data_dir=Path(data_dir))
     sid = uuid4()
+    store.get_event_log(sid)  # runs the session: its file stays open
     t0 = _now()
     try:
         for i in range(scale):
@@ -203,6 +204,7 @@ def _representative_worker(data_dir: str, scale: int, seed: int) -> tuple[float,
     try:
         for r in range(scale):
             sid = uuid4()
+            es.get_event_log(sid)  # runs the session: its file stays open
             for i in range(prof.measurements):
                 es.emit(make_measurement(sid, i))
             es.flush()
