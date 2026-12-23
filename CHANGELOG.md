@@ -39,6 +39,9 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
   not start, nor does one that misses a requirement knowable at launch; every problem is listed at
   once. `--test-phase` naming `development` over a profile of another phase runs its settings
   without the rules.
+- **Breaking:** pytest-xdist workers (`-n 2`, also from `addopts`) with a fixture of several sites
+  are refused in every phase, before any site starts: every site ran once per worker, past the
+  launch check. Run with `-n 0`, or one site with `--site`.
 - **Breaking:** `--uut-serial` no longer defaults to `UUT001`; a serial nobody gave is saved empty. Yield,
   retest, diagnosis and the run page treat each run with no serial as a unit of its own.
 - Metrics filter by test profile: a Profile filter on `/metrics`, `--profile-id` on `testerkit metrics`,

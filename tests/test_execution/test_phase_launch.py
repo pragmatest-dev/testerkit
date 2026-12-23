@@ -275,6 +275,21 @@ def test_a_rehearsal_checks_calibration_when_it_connects(
     assert "outcomes.Exit" not in text
 
 
+@pytest.mark.parametrize("chosen", [True, False], ids=["--fixture", "only-fixture"])
+def test_workers_are_refused_with_a_fixture_of_several_sites(
+    pytester: pytest.Pytester, chosen: bool
+) -> None:
+    """Under `-n` the sites ran once per worker, and past the launch check."""
+    _project(pytester)
+    _write(pytester, "fixtures/duo.yaml", "name: Duo\nsites:\n  - name: a\n  - name: b\n")
+    # ``pins`` asks for wiring, so the only fixture there is gets chosen.
+    _write(pytester, "test_rail.py", "def test_wired(pins):\n    pass\n")
+    args = ["--station=bench", "-n", "2", f"--uut-serials=a={uuid.uuid4().hex},b=B"]
+    result = run_pytest(pytester, *args, *(["--fixture=duo"] if chosen else []))
+    text = "\n".join(result.outlines + result.errlines)
+    _refused(result, text, "fixture 'duo' has several sites", "`-n 2`", "--site")
+
+
 def test_which_launches_rehearse_and_override(pytester: pytest.Pytester) -> None:
     _project(pytester, extra="", station=False)
     _write(pytester, "test_rail.py", "def test_ok():\n    pass\n")

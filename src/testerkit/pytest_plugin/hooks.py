@@ -735,6 +735,7 @@ def pytest_configure(config):
         add_selection_line("part", part_choice[0].stem, part_choice[1])
     if sequence_choice is not None:
         _install_sequence(config, *sequence_choice)
+    _refuse_workers_with_sites(config, getattr(config.option, "numprocesses", None))
     if station_choice is None:
         return
     station_path = station_choice[0]
@@ -1488,6 +1489,22 @@ def _refuse_site_with_serials(config) -> None:
         )
 
 
+def _refuse_workers_with_sites(config, workers: int | None) -> None:
+    """Refuse pytest-xdist *workers* with a fixture of several sites: each would run every site."""
+    if not workers or config.option.collectonly:
+        return
+    with _config_errors_as_usage():
+        if not is_orchestrator_mode(config):
+            return
+        fixture = find_fixture_file(config)
+    assert fixture is not None  # what makes this process the sites' orchestrator
+    raise pytest.UsageError(
+        f"fixture {fixture.stem!r} has several sites, which TesterKit runs as one process each, "
+        f"and pytest-xdist workers (`-n {workers}`, on the command line or in addopts) would "
+        "run every site again. Fix: run with `-n 0`, or run one site with --site"
+    )
+
+
 def _resolved_fixture_sites(config) -> list[ResolvedSite]:
     """Return resolved sites from the fixture config, or ``[]``.
 
@@ -1538,6 +1555,9 @@ def _start_after_collection(session: pytest.Session) -> None:
     with _config_errors_as_usage():
         if decide_implicit_fixture(config, session.items) is not None:
             _resolve_and_install_site(config)
+            # Under `-n` only the workers collect, so only they know of this fixture.
+            workers = getattr(config, "workerinput", {}).get("workercount")
+            _refuse_workers_with_sites(config, workers)
         # The station is final here (a fixture chosen above adds its roles): check it once.
         station_model = load_run_station(config)
         if station_model is not None:

@@ -53,6 +53,8 @@ pytest tests/ \
 
 The fixture is chosen once, by the orchestrator (the process you start; it spawns one worker subprocess per site, as in [tutorial Step 13](../../tutorial/13-parallel-testing.md#launching-a-parallel-run)), before any site starts: `--fixture`, then the active profile's `fixture:`, then the project's `default_fixture`, then the only fixture that fits. The orchestrator passes its choice to each worker as `--fixture`, so no worker chooses or prompts again. See [How one fixture is chosen](../../concepts/configuration/fixtures.md#how-one-fixture-is-chosen).
 
+The sites are the parallelism, so pytest-xdist workers (`-n 2`, on the command line or in `addopts`) with a fixture of several sites stop the run before any site starts: run with `-n 0`, or one site with `--site`.
+
 ### CLI Options
 
 | Option | Description |
