@@ -71,3 +71,33 @@ def conditions_text(inputs: Mapping[str, Any]) -> str:
         for name, value in inputs.items()
         if not (isinstance(value, str) and "://" in value)
     )
+
+
+def observed_lines(step: Any, steps: list[Any], vectors: list[Any]) -> list[str]:
+    """What one step record observed, one line per vector (with its conditions).
+
+    *steps* and *vectors* are the step and vector rows of the run. A step's row repeats what
+    its latest vector observed, and a class's or called sequence's what its tests observed: each
+    value is printed once, with the vector or the test that has it.
+    """
+
+    def record(row: Any) -> tuple[Any, ...]:
+        return (row.step_path, row.step_retry, row.step_index, row.vector_outer_index)
+
+    def told(rows: list[Any]) -> set[tuple[str, str]]:
+        return {(n, repr(v)) for row in rows for n, v in (row.outputs or {}).items()}
+
+    inside = f"{step.step_path}/"
+    below = told([r for r in [*steps, *vectors] if (r.step_path or "").startswith(inside)])
+
+    def lines_of(outputs: dict[str, Any], shown: set[tuple[str, str]]) -> str:
+        return values_text({n: v for n, v in outputs.items() if (n, repr(v)) not in shown})
+
+    own = [v for v in vectors if v.outputs and record(v) == record(step)]
+    rest = lines_of(step.outputs or {}, below | told(own))
+    lines = [rest] if rest else []
+    for vector in own:
+        if values := lines_of(vector.outputs, below):
+            at = conditions_text(vector.inputs or {})
+            lines.append(values + (f" at {at}" if at else ""))
+    return lines

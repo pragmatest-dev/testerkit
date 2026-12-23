@@ -77,6 +77,16 @@ def client_with_run_factory():
 class TestMeasurementLessRun:
     """A run whose steps recorded no measurements (setup-only / all-skipped)."""
 
+    def test_steps_list_the_instruments_they_used(self, client_with_run_factory):
+        run = _make_run(run_id=uuid4(), steps=[("power_on", None), ("idle", None)])
+        run.steps[0].instrument_records = [{"role": "dmm", "resource_name": "GPIB::16"}]
+        client, run_id = client_with_run_factory(run)
+
+        steps = client.get(f"/api/runs/{run_id}").json()["steps"]
+
+        used = {s["step_name"]: [i["role"] for i in s["instruments"]] for s in steps}
+        assert used == {"power_on": ["dmm"], "idle": []}
+
     def test_run_metadata_renders(self, client_with_run_factory):
         run = _make_run(
             run_id=uuid4(),

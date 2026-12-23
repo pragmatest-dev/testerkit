@@ -226,6 +226,7 @@ def build_run_view(
     run: Any,
     steps: list[Any],
     measurement_rows: list[dict[str, Any]],
+    step_records: list[dict[str, Any]] | None = None,
 ) -> RunView:
     """Compose a RunView from typed inputs.
 
@@ -241,12 +242,11 @@ def build_run_view(
         measurement_rows: Flat measurement parquet rows (from
             ``ParquetBackend.get_measurements``). May be empty for
             setup-only / all-skipped runs.
+        step_records: The run file's step rows with the instruments each step used.
 
     Each step's ``MeasurementView``s come from ``measurement_rows``
-    filtered by ``step_index``; instruments are reconstructed from
-    the per-step ``instruments`` list carried on those
-    rows. Measurement-less steps render with empty instruments and
-    measurements but still appear in the view.
+    filtered by ``step_index``, and its instruments from its own step row.
+    A step without readings still appears in the view.
     """
     # Group measurement rows by the step record that took them: a retried step has one record
     # per attempt under one step_index. Steps without measurements get an empty list — the
@@ -279,10 +279,21 @@ def build_run_view(
         if record is not None:
             rows_by_record[record].append(row)
 
+    used = {
+        (
+            int(row.get("step_index") or 0),
+            row.get("step_path"),
+            row.get("step_retry") or 0,
+            row.get("vector_outer_index"),
+        ): row
+        for row in step_records or []
+    }
+
     step_views: list[StepView] = []
     for record, step in enumerate(ordered):
         step_idx = int(step.step_index or 0)
         step_rows = rows_by_record.get(record, [])
+        key = (step_idx, step.step_path, step.step_retry or 0, step.vector_outer_index)
         step_views.append(
             StepView(
                 step_name=step.step_name or "",
@@ -292,7 +303,7 @@ def build_run_view(
                 started_at=step.started_at,
                 ended_at=step.ended_at,
                 outcome=step.outcome,
-                instruments=_instruments_from_step_rows(step_rows),
+                instruments=_instruments_from_step_rows([used.get(key, {})]),
                 measurements=_measurements_for_step(step_rows),
             )
         )
@@ -346,4 +357,4 @@ def load_run_view(
 
     backend = ParquetBackend(data_dir=data_dir)
     measurement_rows = backend.get_measurements(run_id)
-    return build_run_view(run, steps, measurement_rows)
+    return build_run_view(run, steps, measurement_rows, backend.get_step_instruments(run_id))

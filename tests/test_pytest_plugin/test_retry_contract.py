@@ -125,10 +125,87 @@ def test_a_recovered_setup_failure_does_not_error_the_run(pytester: pytest.Pytes
         @pytest.mark.testerkit_retry(max_retries=1)
         def test_swept(bench, vin):
             pass
+
+        @pytest.mark.testerkit_params(mode="fast")
+        @pytest.mark.testerkit_retry(max_retries=1)
+        def test_with_params(bench, mode):
+            pass
+
+        @pytest.mark.testerkit_sweeps([{"vin": [1, 2]}])
+        @pytest.mark.testerkit_retry(max_retries=1)
+        def test_loop(bench, vectors):
+            for vector in vectors:
+                pass
+
+        @pytest.fixture
+        def second_only(vin):
+            if vin == 2 and "later" not in seen:
+                seen.add("later")
+                raise RuntimeError("no reply at 2")
+
+        @pytest.mark.testerkit_sweeps([{"vin": [1, 2]}])
+        @pytest.mark.testerkit_retry(max_retries=1)
+        def test_later_vector(vin, second_only):
+            pass
         """,
     )
+    rows = [(s.step_name, s.step_retry, s.outcome, s.message) for s in steps]
     # Nothing was judged, so the run is done, not errored.
-    assert (ret, outcome) == (0, "done"), [(s.step_name, s.outcome) for s in steps]
+    assert (ret, outcome) == (0, "done"), rows
+    # The failed setup of the second vector is on record, under the attempt it broke.
+    assert ("test_later_vector", 0, "errored", "RuntimeError: no reply at 2") in rows
+
+
+def test_a_loop_that_never_set_up_stays_errored_beside_one_that_passed(
+    pytester: pytest.Pytester,
+) -> None:
+    ret, outcome, steps = _recorded(
+        pytester,
+        """
+        import pytest
+
+        @pytest.fixture(params=["a", "b"])
+        def lane(request):
+            if request.param == "a":
+                raise RuntimeError("lane a is dead")
+
+        @pytest.mark.testerkit_sweeps([{"vin": [1, 2]}])
+        def test_loop(lane, vectors):
+            for vector in vectors:
+                pass
+        """,
+    )
+    assert (ret, outcome) == (1, "errored"), [(s.step_name, s.outcome) for s in steps]
+
+
+def test_a_retry_after_the_last_teardown_failed_stays_in_its_run(
+    pytester: pytest.Pytester,
+) -> None:
+    ret, outcome, steps = _recorded(
+        pytester,
+        """
+        import pytest
+
+        torn_down = []
+
+        @pytest.fixture
+        def supply():
+            yield
+            torn_down.append(1)
+            if len(torn_down) == 1:
+                raise RuntimeError("supply did not turn off")
+
+        @pytest.mark.testerkit_retry(max_retries=1)
+        def test_last(supply):
+            pass
+        """,
+    )
+    rows = [(s.step_retry, s.outcome, s.message) for s in steps]
+    assert (ret, outcome) == (0, "done"), rows
+    assert rows == [
+        (0, "errored", "RuntimeError: supply did not turn off"),
+        (1, "done", None),
+    ]
 
 
 def test_a_teardown_failure_errors_a_clean_step_not_a_failed_one(pytester: pytest.Pytester) -> None:

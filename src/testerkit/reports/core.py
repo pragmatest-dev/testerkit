@@ -18,7 +18,7 @@ from typing import Any
 from testerkit.analysis.steps_query import StepsQuery
 from testerkit.api.schemas import instruments_from_records, load_run_view
 from testerkit.data.data_dir import resolve_data_dir
-from testerkit.data.measurement_text import bound_value, conditions_text, values_text
+from testerkit.data.measurement_text import bound_value, observed_lines
 
 
 @dataclass
@@ -178,12 +178,7 @@ def _load_step_notes(run_id: str, data_dir: str) -> list[dict[str, str]]:
         vectors = query.list_vectors_for_run(run_id, include_incomplete=True)
     notes = []
     for step in sorted(steps, key=lambda s: s.step_index or 0):
-        observed = [values_text(step.outputs)] if step.outputs else []
-        for vector in vectors:
-            own = (vector.step_path, vector.step_retry, vector.step_index)
-            if vector.outputs and own == (step.step_path, step.step_retry, step.step_index):
-                at = conditions_text(vector.inputs or {})
-                observed.append(values_text(vector.outputs) + (f" at {at}" if at else ""))
+        observed = observed_lines(step, steps, vectors)
         if step.message or observed:
             notes.append(
                 {

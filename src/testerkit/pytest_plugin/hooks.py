@@ -3428,6 +3428,21 @@ def _start_item_step(
             _item_step_path(item, func, func_name) if isinstance(item, SequenceStepItem) else None
         ),
     )
+    step = logger_inst.test_run.steps[-1]
+    step._item_id = item.nodeid
+    # A skip or a failed reservation trims the fixture names; the full list is kept aside.
+    if "vectors" in item.stash.get(_FULL_FIXTURES, getattr(item, "fixturenames", ())):
+        step._loop_item = item.nodeid
+
+
+def _item_step_inputs(
+    item: pytest.Item,
+) -> tuple[int | None, int | None, dict[str, Any]]:
+    """``(step_index, vector_index, inputs)`` for an item's record: its vector's values, and
+    a sequence step's params, which are recorded as the step's inputs."""
+    step_idx, vec_idx, inputs = _step_vector_for_item(item)
+    params = resolve_answers(item.stash.get(STEP_PARAMS, {}), missing_ok=True)
+    return step_idx, vec_idx, {**params, **inputs}
 
 
 # The class hold taken for an item whose class container is about to open; the container
@@ -3454,7 +3469,7 @@ def _record_setup_failure_step(
     reached the call)."""
     func = getattr(item, "function", None)
     func_name = _step_function_name(item, func, item.name)
-    step_idx, vec_idx, inputs = _step_vector_for_item(item)
+    step_idx, vec_idx, inputs = _item_step_inputs(item)
     if ensure_container:
         _ensure_class_container(logger_inst, item)
     _start_item_step(logger_inst, item, func, func_name, step_idx, _item_retry(item))
@@ -3499,12 +3514,7 @@ def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
         # Look up pre-assigned (step_index, vector_index, inputs) from the
         # collection-time manifest so all sweep variants of the same logical
         # step share one step_index, distinguished by vector_index.
-        step_idx, vec_idx, inputs = _step_vector_for_item(item)
-        # A sequence step's params are recorded as the step's inputs.
-        inputs = {
-            **resolve_answers(item.stash.get(STEP_PARAMS, {}), missing_ok=True),
-            **inputs,
-        }
+        step_idx, vec_idx, inputs = _item_step_inputs(item)
         # Open the class container if we just transitioned to a new class.
         step_retry = getattr(item, "execution_count", 1) - 1
         _ensure_class_container(logger_inst, item)
@@ -3939,8 +3949,12 @@ def pytest_runtest_makereport(item: pytest.Item, call: Any) -> Iterator[None]:
         return report
     exc_type = call.excinfo.type
     step = _find_step_for_item(logger_inst, item)
-    if step is not None and call.when == "setup" and step.retry != _item_retry(item):
-        step = None  # an earlier attempt's record; this attempt gets its own
+    if step is not None and call.when == "setup":
+        # An earlier attempt's record, or another vector's: this attempt gets its own. A skip
+        # leaves no record of its own, so it keeps marking the vector before it.
+        other = step._item_id != item.nodeid and not issubclass(exc_type, pytest.skip.Exception)
+        if step.retry != _item_retry(item) or other:
+            step = None
     message = _stated_reason(call.excinfo.value)
     # A prompt stopped in a fixture (an operator Stop, a timeout, an unanswerable CI prompt)
     # stops the whole run exactly as it does in the test body (Y218 (121)).

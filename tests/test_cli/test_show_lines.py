@@ -83,6 +83,12 @@ def test_rail(verify, observe, seen=[]):
 
 def test_skipped():
     pytest.skip("no load board")
+
+@pytest.mark.testerkit_sweeps([{"temp": [25, 85]}])
+class TestChamber:
+    @pytest.mark.testerkit_sweeps([{"load": [1, 2]}])
+    def test_load(self, observe, temp, load):
+        observe("reading", temp * 10 + load)
 """
 
 
@@ -101,6 +107,12 @@ def test_show_and_export_of_a_run(pytester: pytest.Pytester, tmp_path) -> None:
     shown = cli.invoke(main, ["show", run_id]).output
     assert "\n      no load board" in shown
     assert "observed chamber_temp=24.5" in shown
+    # Each pass of the class lists its own values, once each.
+    assert (
+        "      observed reading=251 at temp=25, load=1\n"
+        "      observed reading=252 at temp=25, load=2\n"
+    ) in shown
+    assert shown.count("reading=") == 4
 
     out = tmp_path / "exports"
     out.mkdir()

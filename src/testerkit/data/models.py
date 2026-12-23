@@ -8,7 +8,7 @@ from enum import StrEnum
 from typing import Any
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, PrivateAttr
 
 from testerkit.models.test_config import Limit
 
@@ -181,13 +181,17 @@ def summarize_site_outcomes(outcomes: Iterable[Outcome | None]) -> str:
     return f"{total} site{'s' if total != 1 else ''}: {summary}"
 
 
-def _vector_identity(step: TestStep) -> int | None:
+def _vector_identity(step: TestStep) -> int | str | None:
     """The index of the vector a step ran: what tells the vectors of one sequence step apart.
 
     Vectors of one sequence step share ``step_path`` and ``step_target``, so the vector's
     index (never its condition values, which can repeat) separates them; a retry runs the
-    same vector, so it has the same index.
+    same vector, so it has the same index. A step that loops over the ``vectors`` fixture runs
+    every vector in one item, and its setup can fail before it has any, so the item itself
+    tells its attempts apart.
     """
+    if step._loop_item is not None:
+        return step._loop_item
     return step.vectors[0].index if step.vectors else None
 
 
@@ -377,6 +381,11 @@ class TestStep(BaseModel):
     outputs: dict[str, Any] = Field(default_factory=dict)
     message: str | None = None
     instrument_records: list[dict[str, Any]] | None = None
+
+    # The pytest item that made this record, and the same again when the item loops over the
+    # ``vectors`` fixture. Neither is stored.
+    _item_id: str | None = PrivateAttr(default=None)
+    _loop_item: str | None = PrivateAttr(default=None)
 
     @property
     def total_vectors(self) -> int:

@@ -10,6 +10,10 @@ for any non-pytest writer (LabVIEW/TestStand/custom).
 
 from __future__ import annotations
 
+import json
+import socket
+import time
+
 import pytest
 
 from testerkit.client import TesterKitClient
@@ -60,3 +64,29 @@ def test_finished_run_is_listed_while_the_runs_service_is_up():
         run.finish()
         assert store.find_run_file(str(run.id)) is not None
         assert store.get_run(str(run.id)) is not None
+
+
+def test_a_runs_service_that_hangs_is_waited_for_briefly_and_left_alone(tmp_path, monkeypatch):
+    from testerkit.data import run_store
+
+    # A service that takes the connection and never answers. Its state file names a process
+    # that does not exist, so that nothing is harmed by one that tries to stop it, and the
+    # process is made to count as alive.
+    monkeypatch.setattr(run_store, "_ANNOUNCE_TIMEOUT_S", 0.2, raising=False)
+    monkeypatch.setattr("testerkit.data.runs_duckdb_manager._pid_alive", lambda pid: True)
+    with socket.socket() as silent:
+        silent.bind(("127.0.0.1", 0))
+        silent.listen()
+        state = tmp_path / "runs" / "_runs_duckdb.json"
+        state.parent.mkdir()
+        written = json.dumps(
+            {"pid": 4_000_000, "location": f"grpc://127.0.0.1:{silent.getsockname()[1]}"}
+        )
+        state.write_text(written)
+
+        began = time.monotonic()
+        with pytest.warns(UserWarning, match="running runs service was not told"):
+            run_store.announce_run_file(tmp_path, tmp_path / "run.parquet")
+
+        assert time.monotonic() - began < 5
+        assert state.read_text() == written

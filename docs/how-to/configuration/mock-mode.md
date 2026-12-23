@@ -296,7 +296,11 @@ Three signals to check before you trust a mock-mode result:
 
 ## How it works
 
-When a station instrument is mocked, TesterKit substitutes a stand-in object without importing the driver class or calling `connect()`. The stand-in is not an instance of your driver class. What the platform skips for mocked instruments:
+When a station instrument is mocked, TesterKit substitutes a stand-in object without creating your driver or calling `connect()`. The stand-in is not an instance of your driver class.
+
+A stand-in answers to any name, so a `mocks:` target is checked against the driver class, which TesterKit imports for this. A name the driver certainly does not have, such as a misspelled method, errors the step. Because the driver is not created, a name is refused only when the class source shows every name an instance can have: the ones the class and its bases define, declare or set on `self`. Nothing is refused when the driver cannot be imported, or when its class or a base can add names another way (`__getattr__`, `setattr`, `__dict__`, `self` passed to other code, an unfamiliar decorator or descriptor, a compiled base class).
+
+What the platform skips for mocked instruments:
 
 - **`*IDN?` identity verification** — only runs against real hardware.
 - **Resource locking** — mocks don't take the inter-process file lock on the resource string that real instruments take.
