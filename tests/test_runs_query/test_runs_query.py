@@ -447,6 +447,13 @@ class TestGet:
         assert run.run_id == fixture_data["run_a"]
         assert run.outcome == "passed"
 
+    def test_a_mistyped_id_does_not_find_the_run_it_starts_like(self, fixture_data):
+        """The whole id counts, not its first 8 characters."""
+        run_a = fixture_data["run_a"]
+        mistyped = run_a[:-1] + ("0" if run_a[-1] != "0" else "1")
+        with RunsQuery() as q:
+            assert q.get(mistyped) is None
+
     def test_unknown_returns_none(self, fixture_data):
         """An id that matches nothing returns None."""
         with RunsQuery() as q:

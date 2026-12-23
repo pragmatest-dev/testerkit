@@ -1416,8 +1416,9 @@ class RunScope:
                 step_label = step.name if step else "<no-step>"
                 raise DuplicateMeasurementError(
                     f"Measurement {name!r} already recorded in step {step_label!r}. "
-                    "Each measurement name must be unique within a vector; pass "
-                    "allow_repeat=True on every call when streaming samples."
+                    "A name is recorded once per vector: loop over the `vectors` fixture to "
+                    "record it at each condition, give each reading its own name, or use "
+                    "`stream` for many samples of one signal."
                 )
         else:
             self._step_seen_names.add(key)

@@ -237,3 +237,11 @@ def test_the_http_new_and_validate_routes_match_the_actions(project: str) -> Non
     assert made.status_code == 200 and made.json()["path"] == "instruments/h1.yaml"
     assert checked.status_code == 200 and checked.json()["passed"] == 1
     assert missing.status_code == 404
+
+
+def test_the_instructions_show_the_part_and_station_examples() -> None:
+    from testerkit.mcp.server import _build_instructions
+
+    instructions = _build_instructions()
+    assert "part_number: DEMO-BUCK-3V3" in instructions
+    assert "resource_name: TCPIP::192.168.1.101::INSTR" in instructions
