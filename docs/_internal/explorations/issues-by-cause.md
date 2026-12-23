@@ -42,6 +42,7 @@ Found after the double check, not rerun: **COND-1**, a `bench` project turns sim
 | Cause, and the one change | Issues | Branch | Owner |
 |---|---|---|---|
 | **How a run or step ends.** Y225 and Y229 for every way of ending, in pytest and the results client. 126 and 137 pass a bad unit, 138 hides a failed switch-off | 1, 9, 20, 39, 40, 42, 44, 52, 60, 71, 73, 126, 127, 137, 138, 140, BASE-4, BASE-5 | 9, 39, 44, 73 plain; 52 decided | 40, 60 |
+| **A run saved while the runs service is starting is never listed** | 141 | none | No |
 | **Runs whose process is gone** | 4, 130, BUILD-18, BASE-14, BASE-15 | 4, plain | No |
 | **Serial numbers with several sites.** Two boards can share one | BASE-3, BUILD-3, BUILD-5, BASE-12 | none | No |
 | **Metrics count the wrong thing.** One counting rule (Y83, Y229) for every metric and dashboard | 13, 76, 77, 78, RES-5 to 8, 13, 14, 15, 19, TOOL-3, TOOL-4 | none | Q6 |
