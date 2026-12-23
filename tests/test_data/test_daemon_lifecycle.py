@@ -349,9 +349,8 @@ def test_a_daemon_registered_as_its_own_client_still_idles_out(tmp_path: Path) -
 def _running(mgr: DaemonManager, pid: int) -> Path:
     """The files a live daemon leaves in its folder."""
     state = mgr._dir / mgr._state_name
-    write_state_atomic(
-        state, {"pid": pid, "refs": [], "daemon_dir": str(mgr._dir), **mgr._daemon_identity()}
-    )
+    served = {"daemon_dir": str(mgr._dir), "daemon_dir_id": mgr._dir_id()}
+    write_state_atomic(state, {"pid": pid, "refs": [], **served, **mgr._daemon_identity()})
     (mgr._dir / mgr._ready_name).write_text("ok")
     return state
 
@@ -387,3 +386,26 @@ def test_a_moved_or_linked_folder_is_not_a_copy(tmp_path: Path) -> None:
     assert _ToyManager(tmp_path / "link").read_state()
     moved = folder.rename(tmp_path / "renamed")
     assert _ToyManager(moved).read_state()
+    # A new project at the old path does not make the moved one a copy of it.
+    folder.mkdir()
+    assert _ToyManager(moved).read_state()
+    assert not _ToyManager(folder).read_state()
+
+
+def test_a_moved_projects_daemon_leaves_the_new_project_at_its_old_path_alone(
+    tmp_path: Path,
+) -> None:
+    """It quits, because the state names another daemon, and takes none of its files along."""
+    new = os.getppid()  # a live process that is not this one
+    state = _running(_ToyManager(tmp_path), new)
+    (tmp_path / "_toy_pid").write_text(str(new))
+    old = _ToyManager(tmp_path)
+    old.monitor_refs(idle_timeout=60, poll_interval=0.01)
+    old.cleanup_state_files()
+    assert (
+        state.exists() and (tmp_path / "_toy_ready").exists() and (tmp_path / "_toy_pid").exists()
+    )
+
+    (tmp_path / "_toy_pid").write_text(str(os.getpid()))
+    old.cleanup_state_files()
+    assert not state.exists()
