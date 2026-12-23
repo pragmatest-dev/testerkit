@@ -107,6 +107,49 @@ A lid left open says nothing about the board. Raise an error and don't use `veri
 
 pytest prints `FAILED` for this too, but the saved run says **errored**, so you know to fix the bench and test the unit again. [Outcomes](../fundamentals/outcomes.md) has the difference.
 
+## Wait until it's ready
+
+A rail needs time to settle and a board needs time to boot. A fixed sleep is too long for most boards and too short for a few. Ask again and again until the answer is yes, and give up after a while, or a dead board holds the bench all day. TesterKit has nothing built in for this, and it takes a few lines of Python:
+
+```python
+# tests/waiting.py
+import time
+
+
+def wait_until(ready, timeout, every=0.1):
+    """Call ready() until it says yes. False if it never does within timeout seconds."""
+    end = time.monotonic() + timeout
+    while not ready():
+        if time.monotonic() > end:
+            return False
+        time.sleep(every)
+    return True
+```
+
+```python
+# tests/test_ready.py
+from waiting import wait_until
+
+
+def test_rail(powered, dmm, verify):
+    wait_until(lambda: dmm.measure_dc_voltage() > 3.2, timeout=2)
+    verify("v_rail", dmm.measure_dc_voltage(), limit={"low": 3.2, "high": 3.4, "unit": "V"})
+
+
+def test_boot(powered, console):
+    assert wait_until(lambda: "login:" in console.read(), timeout=20), "no login prompt after 20 s"
+```
+
+`lambda:` makes a small function of what follows it, so that `wait_until` can ask more than once.
+
+`test_rail` goes on after the two seconds either way, and `verify` judges the rail. A bad board then has its reading saved:
+
+```text
+E   testerkit.execution.verify.LimitFailure: v_rail = 3.05 V fails limit 3.2 ≤ v_rail ≤ 3.4 V
+```
+
+A board that never boots has no reading, so `assert` fails it. If you wait for the bench, such as a chamber, use `if not wait_until(…): raise RuntimeError(…)`, because that says nothing about the unit.
+
 ## Then let it grow
 
 | When you want to | Read |
@@ -116,11 +159,12 @@ pytest prints `FAILED` for this too, but the saved run says **errored**, so you 
 | Give a slow rail another chance | [Retries](retries.md) |
 | Ask the operator something | [Operator prompts](operator-prompts.md) |
 | Run it at your desk | [Mock instruments](mock-instruments.md) |
+| Stop in the middle and look at the bench | [Debug a test](debug-a-test.md) |
+| Load firmware first | [Program the board](program-the-board.md) |
 
 ## Good to know
 
 - **Read the instrument, don't trust the setting.** `psu.set_voltage(5.0)` says what you asked for. If the input voltage matters, measure it.
-- **Wait for a condition, not for a time, where you can.** A fixed sleep is too long for most boards and too short for a few.
 - **A test must not need the one before it,** unless it says so. Anyone can run one test alone. In a sequence, [`requires`](order-dependencies-and-stopping.md#skip-what-cant-work) says it.
 - **Station instruments stay as the last test left them.** They connect once for the whole run. Set everything you rely on.
 - **A Python fake such as `MagicMock` isn't seen by TesterKit.** The run looks real. Use [mock instruments](mock-instruments.md).

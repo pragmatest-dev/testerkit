@@ -122,7 +122,7 @@ In any other editor, `testerkit validate` checks the same files.
 ## Open
 
 - OPEN: question 8 in docs-plan.md, whether this page becomes "Organise a project".
-- OPEN: which phases the `factory` project declares (docs-morning.md, question 9).
+- OPEN: which phases the `factory` project declares (docs-morning.md, Phases).
 - WAITS: phases. The `factory` project's `phases:` block and the text about it change. Today its production profile, run on simulated instruments, is saved as `development`; after the change that run won't start. See [Phases](../fundamentals/phases.md).
 - WAITS: issue 27. `init` should write the `pythonpath` line.
 - WAITS: issues 21 and 22. `init` should keep the name you typed, and shouldn't tell you to run pytest in a project with no test.

@@ -121,7 +121,7 @@ To see what a run has, use `testerkit runs` and `testerkit show`, or open it on 
 - **An errored run gives no verdict.** Units without one are [shown beside the yield](../analyze-results/yield-and-metrics.md#first-pass-and-final-yield), so watch that number too.
 - **Commit the calibration dates too.** `testerkit asset cal` changes a file, and an uncommitted change stops the next run.
 
-OPEN: Does the launch form offer a choice between the real run, a rehearsal and `development`? (docs-morning.md, question 2)
+OPEN: Does the launch form offer a choice between the real run, a rehearsal and `development`? (docs-morning.md, Phases)
 
 Every key is in the [configuration reference](../reference/configuration.md).
 

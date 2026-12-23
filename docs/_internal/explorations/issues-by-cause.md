@@ -35,13 +35,13 @@ Made on 2026-12-23 from a double check by two fresh agents, who found and fixed 
 | **Matching a part to instruments** | 82, 90, 96, 97 | none | No (Y27, Y206) |
 | **Phases** | 16, 30, 32, 33, 45, 46, 69, 75, 109, LAST-13 | phases | See docs-morning.md |
 
-Found after the double check, not rerun: **COND-1**, a `bench` project turns simulation on in three places, and with two of them off real addresses are still simulated without a word (with 30); **COND-2**, a misspelled condition in a marker's band (with 91). COND-3 to COND-13 are smaller; see [the findings](docs-redesign-reviews/findings-2026-12-23.md).
+Found after the double check, not rerun: **COND-1**, a `bench` project turns simulation on in three places, and with two of them off real addresses are still simulated without a word (with 30); **COND-2**, a misspelled condition in a marker's band (with 91). **LAB-1** and **LAB-2**, the debugger leaves the supply on; **LAB-3**, a sequence runs on a part it isn't for. COND-3 to COND-13 and LAB-4 to LAB-6 are smaller; see [the findings](docs-redesign-reviews/findings-2026-12-23.md).
 
 ## Loses or mislabels data, or gives a wrong number
 
 | Cause, and the one change | Issues | Branch | Owner |
 |---|---|---|---|
-| **How a run or step ends.** Y225 and Y229 for every way of ending, in pytest and the results client. 126 and 137 pass a bad unit | 1, 9, 20, 39, 40, 42, 44, 52, 60, 71, 73, 126, 127, 137, BASE-4, BASE-5 | 9, 39, 44, 73 plain; 52 decided | 40, 60 |
+| **How a run or step ends.** Y225 and Y229 for every way of ending, in pytest and the results client. 126 and 137 pass a bad unit, 138 hides a failed switch-off | 1, 9, 20, 39, 40, 42, 44, 52, 60, 71, 73, 126, 127, 137, 138, BASE-4, BASE-5 | 9, 39, 44, 73 plain; 52 decided | 40, 60 |
 | **Runs whose process is gone** | 4, 130, BUILD-18, BASE-14, BASE-15 | 4, plain | No |
 | **Serial numbers with several sites.** Two boards can share one | BASE-3, BUILD-3, BUILD-5, BASE-12 | none | No |
 | **Metrics count the wrong thing.** One counting rule (Y83, Y229) for every metric and dashboard | 13, 76, 77, 78, RES-5 to 8, 13, 14, 15, 19, TOOL-3, TOOL-4 | none | Q6 |

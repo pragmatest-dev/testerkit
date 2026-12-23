@@ -222,8 +222,8 @@ In `development` the phase says little about a run. The profile's name, also sav
 
 ## Open
 
-- OPEN: Does the project that `testerkit init --tier factory` writes declare only `production`, or also `validation` and `characterization`? (docs-morning.md, question 1)
-- OPEN: Does the launch form offer a choice between the real run, a rehearsal and `development`? (docs-morning.md, question 2)
+- OPEN: Does the project that `testerkit init --tier factory` writes declare only `production`, or also `validation` and `characterization`? (docs-morning.md, Phases)
+- OPEN: Does the launch form offer a choice between the real run, a rehearsal and `development`? (docs-morning.md, Phases)
 - OPEN: Does a test path that names every test of a sequence still run its prompt steps? If not, such a run can't start as production. (docs-plan.md, question 1)
 
 ## Next

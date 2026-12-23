@@ -8,7 +8,7 @@ Started 2026-12-23. This page holds what needs an answer or a look.
 - **Published pages:** corrections on `docs/fix-wrong-text`, among them two PyMeasure drivers that don't exist or do nothing.
 - **Decision log:** ten missing rows, Y223 to Y232, on `docs/decision-rows-y223`.
 - **Issues:** checked by two fresh agents and grouped in [issues-by-cause.md](issues-by-cause.md). Most need building, not deciding.
-- **Fix branches:** `build/docs-check-plain` is finished (14 commits, about 34 issues, on `main` `87c5dabd`) and under review. `build/docs-check-decided` goes on top of it, then `build/docs-check-phases`; then one full suite, and one yes for all three.
+- **Fix branches:** `build/docs-check-plain` (about 34 issues) was reviewed and gets one more commit for what the review found. `build/docs-check-decided` goes on top of it. `build/docs-check-phases` is built except question 13, and under review; it goes on top of both. Then one full suite, and one yes for all three.
 - **Working in parallel:** [parallel-plan.md](parallel-plan.md).
 
 ## Questions
@@ -35,14 +35,18 @@ One at a time, in this order. "No ruling found" means the decision log and the s
 10. **Launch form.** Y218 (37) says it has no phase control. The phases design asks for rehearse and `development` there. Which holds?
 11. **A mocked instrument the run doesn't use:** does it stop a production run? The design says "a mock of any kind"; Y218 (6) judges calibration only on the instruments used.
 12. **`measurements_linked_to_spec` fails the step, `verify_limit_configured` errors it.** Same outcome for both?
+13. **How is a refused start kept?** You decided that Runs shows a start that didn't happen, with the reason (Y229). It is the one part of phases not built, because nothing in the data can hold it. (A) A run with no steps: nothing new, but it goes against "there is no run", and would count in yield. (B) The reason goes in the session's existing end reason: a new list, but it can't show the phase or the serial number. (C) A new event, "run refused", with phase, serial number and reasons. Suggested: C, because the person looking for the start needs all three.
 
 ### Smaller
 
-13. **A run killed in its first second** leaves no record (42). Saving after the run starts and after each step starts would fix it; the cost is not measured.
-14. **Part specs.** Confirm one sentence from 2026-11-16: a part characteristic is written like a limit, `nominal` with `tolerance_pct` or `tolerance_abs`. And how are min, typ and max written (open in Y230)?
-15. **An attempt that both failed and errored:** does `when: failed` retry it? As built, no.
-16. **Our own examples leave the supply on:** 18 published files, the README's first example included. Add a fixture that switches it off, which makes that example a few lines longer?
-17. **Words.** "Reading" or "measurement" in the pages? Suggested: measurement, as the screens and commands say. The table of clashes is under "Words that clash" in [docs-redesign.md](docs-redesign.md).
-18. **From the docs plan** ([docs-plan.md](docs-plan.md), "Questions for the owner"): prompt steps when a test path names every test; uneven windows and typical values; guardband on a one-sided limit; a misspelled name under `limits:`; a limit inside `verify()` that wins silently; a data folder on a network drive; a "Deploy and maintain" section; three renames and three splits; which operating systems we promise; the style guide.
-19. **Two gaps in decisions already made:** does `null` also cancel an inherited `timeout_seconds` (Y218 (96) is older than that key)? Does `when` retry an empty reading, which is errored (Y224)?
-20. **Single issues that need a word:** 40, 60, 62, 91, 104, 110, 115, 128, 31, and the missing features 14, 15, 17.
+14. **A run killed in its first second** leaves no record (42). Saving after the run starts and after each step starts would fix it; the cost is not measured.
+15. **Part specs.** Confirm one sentence from 2026-11-16: a part characteristic is written like a limit, `nominal` with `tolerance_pct` or `tolerance_abs`. And how are min, typ and max written (open in Y230)?
+16. **An attempt that both failed and errored:** does `when: failed` retry it? As built, no.
+17. **Our own examples leave the supply on:** 18 published files, the README's first example included. Add a fixture that switches it off, which makes that example a few lines longer?
+18. **Words.** "Reading" or "measurement" in the pages? Suggested: measurement, as the screens and commands say. The table of clashes is under "Words that clash" in [docs-redesign.md](docs-redesign.md).
+19. **From the docs plan** ([docs-plan.md](docs-plan.md), "Questions for the owner"): prompt steps when a test path names every test; uneven windows and typical values; guardband on a one-sided limit; a misspelled name under `limits:`; a limit inside `verify()` that wins silently; a data folder on a network drive; a "Deploy and maintain" section; three renames and three splits; which operating systems we promise; the style guide.
+20. **Two gaps in decisions already made:** does `null` also cancel an inherited `timeout_seconds` (Y218 (96) is older than that key)? Does `when` retry an empty reading, which is errored (Y224)?
+21. **Single issues that need a word:** 40, 60, 62, 91, 104, 110, 115, 128, 31, and the missing features 14, 15, 17.
+22. **Built with the plain fixes, never asked:** `testerkit station check --station <name>` beside the plain name (Y136 gives the name only); `DuplicateMeasurementError` is no longer an `AssertionError`; three new kinds of column in a run's CSV report (`vector_index`, `retry`, `input_<name>`); every command finds the project's own modules as pytest does. Keep all four?
+23. **Smaller, from the phases build:** where totals say how many runs had uncommitted files, when a phase allows them (not built); which mode STDF writes for phases other than `development` and `production` (now P); may the status message of a rehearsal start with "Rehearsal of production, saved as development" (Y218 (118)); should `testerkit validate` refuse a profile whose phase nobody declared (Y201)?
+24. **From the bench pages:** should `q` in the debugger run cleanup, as Ctrl-C does (LAB-1)? Suggested: yes, or the supply stays on. Should a sequence say which parts it is for, as a fixture does with `parts:` (LAB-3)? Suggested: yes, optional; left out means any part. No ruling found on either.

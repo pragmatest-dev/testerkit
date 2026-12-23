@@ -52,7 +52,7 @@ ERROR: station: 2 station definitions found (bench_1, bench_2) and nothing selec
   Fix: pass --station <id>, or set default_station in testerkit.yaml
 ```
 
-Parts do the same. A sequence is different: TesterKit never picks one on its own, even if there is only one. Without a sequence, pytest runs your tests the plain way:
+Parts do the same; see [Several products on one bench](several-products-on-one-bench.md). A sequence is different: TesterKit never picks one on its own, even if there is only one. Without a sequence, pytest runs your tests the plain way:
 
 ```text
 Running without a sequence. Available: led_check, power_board, seat — use pytest --sequence <name>

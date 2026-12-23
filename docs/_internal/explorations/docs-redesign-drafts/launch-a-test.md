@@ -61,4 +61,4 @@ An operator should call the engineer here. Trying again gives the same answer.
 
 WAITS: phases. An unknown serial number will stay empty, and refused starts will show in Results. Today the run is saved under `UUT001`, and a refused start leaves nothing.
 
-OPEN: Does the form offer a choice between the real run, a rehearsal and `development`? (docs-morning.md, question 2)
+OPEN: Does the form offer a choice between the real run, a rehearsal and `development`? (docs-morning.md, Phases)
