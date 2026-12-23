@@ -260,7 +260,7 @@ An exception in a called function (e.g. driver raises a VISA timeout) does **not
 
 | Outcome | Triggering conditions |
 |---|---|
-| `ABORTED` | *(never produced at this level)* |
+| `ABORTED` | The vector was running when its run was aborted |
 | `TERMINATED` | *(never produced at this level)* |
 | `ERRORED` | Rolls up from an ERRORED measurement; or the vector body raised a non-`AssertionError` exception |
 | `FAILED` | Rolls up from a FAILED measurement; or the vector body raised `AssertionError`; or `VectorBuilder.fail(...)` was called (results-API path) |
@@ -275,7 +275,7 @@ A step's outcome rolls up from its measurements and from how the test body ended
 
 | Outcome | Triggering conditions |
 |---|---|
-| `ABORTED` | *(never produced at this level — see Run level)* |
+| `ABORTED` | The step was running when its run was aborted (a killed process, `Ctrl-\`, or `run.abort()` in the client). It keeps its readings and has no end time |
 | `TERMINATED` | Operator stopped the run (Ctrl-C or SIGTERM); operator Stop, cancel or timeout at a prompt |
 | `ERRORED` | Test body raised any non-`AssertionError`, non-skip exception; setup or teardown raised any non-skip exception; or rolls up from an ERRORED measurement or vector |
 | `FAILED` | Test body raised `AssertionError`; or rolls up from a FAILED measurement or vector; or `StepBuilder.fail(...)` was called (results-API path) |

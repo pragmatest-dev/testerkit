@@ -79,7 +79,7 @@ run = client.start_run(
 |--------|-------------|
 | `run.step(name, description=None)` | Create a test step (context manager) |
 | `run.finish()` | Finalize and save the run |
-| `run.abort(message=None)` | Abort without saving |
+| `run.abort(message=None)` | Save the run as `ABORTED`, with `message` as its reason and what was recorded so far; a step or vector still open is `ABORTED` too |
 
 ### StepBuilder
 

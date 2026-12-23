@@ -784,6 +784,13 @@ class EventAccumulator:
             return None
         return span_end
 
+    def _cut_off_outcome(self, start: Any | None) -> str | None:
+        """What a step or vector that started and never ended reads once its run ended aborted:
+        it was running then. ``None`` otherwise (never ran, or still running)."""
+        if start is None or self.run_outcome != Outcome.ABORTED:
+            return None
+        return Outcome.ABORTED.value
+
     def _step_outcome_of(self, end: Any) -> str | None:
         """The step's verdict across every call fused under ``end``'s key: the worst
         call outcome on the severity ladder (the rule the container rollup applies)."""
@@ -910,7 +917,7 @@ class EventAccumulator:
                     vector_outer_index=vec_outer,
                     retry=retry,
                     step_retry=step_retry_v,
-                    outcome=end.outcome if end else None,
+                    outcome=end.outcome if end else self._cut_off_outcome(start),
                     message=end.message if end else None,
                     started_at=start.occurred_at if start else None,
                     ended_at=end.occurred_at if end else None,
@@ -1201,7 +1208,7 @@ class EventAccumulator:
             ),
             description=start.description if start else None,
             markers=self._markers_for(path, step_target),
-            outcome=self._step_outcome_of(end),
+            outcome=self._step_outcome_of(end) if end else self._cut_off_outcome(start),
             message=end.message if end else None,
             started_at=self._span_started_at(start),
             ended_at=self._span_ended_at(end),

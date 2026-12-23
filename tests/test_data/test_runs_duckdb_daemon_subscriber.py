@@ -33,11 +33,19 @@ from uuid import UUID, uuid4
 import pytest
 
 from testerkit.analysis.runs_query import RunRow, RunsQuery
+from testerkit.analysis.steps_query import StepsQuery
 from testerkit.data.backends._event_accumulator import EventAccumulator
 from testerkit.data.backends.parquet import materialize_run_to_parquet
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.event_store import EventStore
-from testerkit.data.events import RunEnded, RunStarted, SessionStarted, StepEnded, StepStarted
+from testerkit.data.events import (
+    MeasurementRecorded,
+    RunEnded,
+    RunStarted,
+    SessionStarted,
+    StepEnded,
+    StepStarted,
+)
 from testerkit.data.run_store import RunStore
 
 _LANDING_TIMEOUT_S = 10.0
@@ -518,3 +526,39 @@ def test_already_materialized_run_without_event_is_announced_once():
     store.close()
     assert [e for e in replayed if e.get("run_id") == str(run_id)] == []
     assert parquet.stat().st_mtime_ns == mtime
+
+
+def test_a_step_running_when_its_run_was_aborted_is_listed_with_its_readings():
+    """Docs issues 42 and 60: it read as never run and its readings were hidden."""
+    store = EventStore()
+    with RunsQuery():
+        pass
+    session_id, run_id = uuid4(), uuid4()
+    _emit_session(store, session_id)
+    _emit_run_started(store, session_id=session_id, run_id=run_id, started_at=datetime.now(UTC))
+    step = {"session_id": session_id, "run_id": run_id, "step_name": "cut_off", "step_index": 0}
+    store.emit(StepStarted(**step, step_path="cut_off"))
+    store.emit(
+        MeasurementRecorded(
+            **step, step_path="cut_off", measurement_name="v", value=9.0, outcome="failed"
+        )
+    )
+    _emit_run_ended(
+        store,
+        session_id=session_id,
+        run_id=run_id,
+        ended_at=datetime.now(UTC),
+        outcome="aborted",
+    )
+    store.flush()
+    assert _wait_for_run(str(run_id), predicate=lambda r: r.outcome == "aborted")
+
+    deadline = time.monotonic() + _LANDING_TIMEOUT_S
+    rows = []
+    while not rows and time.monotonic() < deadline:
+        with StepsQuery() as q:
+            rows = q.list_for_run(str(run_id))  # finalized records only
+        time.sleep(0.1)
+    assert [(r.step_name, r.outcome, r.measurement_count) for r in rows] == [
+        ("cut_off", "aborted", 1)
+    ]

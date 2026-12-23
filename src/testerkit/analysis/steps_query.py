@@ -84,8 +84,9 @@ def _step_io_joins(where: str) -> str:
 # absent → live run) and a non-empty MAP when it hits (a GROUP BY over ≥1 input
 # row always yields ≥1 entry), so COALESCE picks finalized-when-present, else
 # the view's inflight map.
-# A finalized record has ended, or was recorded as skipped from the plan (a verdict, no times).
-_FINALIZED_CLAUSE = "AND (s.ended_at IS NOT NULL OR s.outcome = 'skipped')"
+# A finalized record has ended, or has a verdict and no end time: skipped from the plan, or
+# running when its run was aborted.
+_FINALIZED_CLAUSE = "AND (s.ended_at IS NOT NULL OR s.outcome IN ('skipped', 'aborted'))"
 
 
 def _section_clause(step_section: str | list[str] | None) -> str:
@@ -254,8 +255,8 @@ class StepsQuery:
         Args:
             run_id: UUID or 8-char prefix.
             include_incomplete: Default ``False`` — only finalized
-                steps (``ended_at IS NOT NULL``). UI live views pass
-                ``True`` to surface in-flight steps.
+                steps: ended, or skipped from the plan, or running when the run was
+                aborted. UI live views pass ``True`` to surface in-flight steps.
             step_section: Only steps of this section (``setup``, ``steps`` or
                 ``cleanup``), or of any of a list of them.
         """

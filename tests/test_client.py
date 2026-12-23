@@ -90,3 +90,22 @@ def test_a_runs_service_that_hangs_is_waited_for_briefly_and_left_alone(tmp_path
 
         assert time.monotonic() - began < 5
         assert state.read_text() == written
+
+
+def test_abort_saves_the_run_with_its_reason_and_what_was_still_open(tmp_path):
+    client = TesterKitClient(data_dir=tmp_path)
+    run = client.start_run(uut_serial="SN-ABORT", station_definition="bench")
+    with run.step("rail_check") as step:
+        step.measure("vcc", 3.30, unit="V", low=3.0, high=3.6)
+    with run.step("sweep") as step:
+        with step.vector(vin=5) as vector:
+            vector.measure("vout", 9.0, unit="V", high=3.6)
+            tr = run.abort("fixture opened")
+
+    assert (tr.outcome, tr.message) == (Outcome.ABORTED, "fixture opened")
+    assert [(s.name, s.outcome) for s in tr.steps] == [
+        ("rail_check", Outcome.PASSED),
+        ("sweep", Outcome.ABORTED),
+    ]
+    assert [(v.outcome, len(v.measurements)) for v in tr.steps[1].vectors] == [(Outcome.ABORTED, 1)]
+    assert len(list(tmp_path.rglob("*.parquet"))) == 1

@@ -10,6 +10,11 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ## [Unreleased]
 
+### Fixed
+
+- A step or vector that was running when its run was aborted was listed as never run, and its readings were not shown. It reads `aborted` and keeps its readings.
+- `run.abort(reason)` in the Python client saved no run. It saves the run as aborted, with the reason and what was recorded so far.
+
 ### Changed
 
 - **Breaking:** `retry` and `testerkit_retry` take `when: failed` (a missed limit or `assert`) or `when: errored` (no verdict was possible) in place of `on`. Left out, both are retried. A file that still uses `on` stops at load with an error naming `when`. An empty reading counts as errored and is now retried.
