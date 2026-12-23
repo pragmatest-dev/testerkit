@@ -64,9 +64,9 @@ from pathlib import Path
 from typing import Any, Literal, TypeVar
 
 from fastmcp import FastMCP
-from fastmcp.exceptions import ToolError
 from fastmcp.server.middleware import Middleware, MiddlewareContext
 from mcp.types import CallToolResult, ToolAnnotations
+from pydantic import ValidationError
 
 try:
     from fastmcp.tools.tool import ToolResult
@@ -74,6 +74,7 @@ except ImportError:  # FastMCP 4 has it only here; FastMCP 2 has it only in the 
     from fastmcp.tools import ToolResult  # type: ignore[attr-defined, no-redef]
 
 from testerkit.api.models import DialogRespondRequest, InlineSequence
+from testerkit.api.params import IsoTime, Period, UuidText
 from testerkit.config_errors import ConfigError
 from testerkit.mcp.tools import (
     channels_tool,
@@ -100,7 +101,7 @@ from testerkit.mcp.tools import (
     steps_tool,
     testerkit_tool,
 )
-from testerkit.models.config_problem import is_problem, problem
+from testerkit.models.config_problem import RequestNotValidResponse, is_problem, problem
 from testerkit.models.project import ProfileConfig
 from testerkit.schema_export import SCHEMA_MAP
 
@@ -114,17 +115,70 @@ class _ToolError(ToolResult):  # type: ignore[misc]
         )
 
 
+# Tools whose HTTP route takes these arguments as a JSON body, so an error points into the body.
+_BODY_TOOLS = frozenset(
+    {
+        "testerkit_run",
+        "testerkit_input_set_cells",
+        "testerkit_input_set_days",
+        "testerkit_input_sets",
+        "testerkit_input_set_values",
+    }
+)
+
+
+def _argument_error(error: BaseException) -> ValidationError | None:
+    """What pydantic said about a call's arguments, or None for a fault inside the tool.
+
+    FastMCP titles the arguments' own errors ``call[<function>]``. Version 2 raises pydantic's
+    error as it is; version 4 raises its own with pydantic's as the cause."""
+    for candidate in (error, error.__cause__):
+        if isinstance(candidate, ValidationError) and candidate.title.startswith("call["):
+            return candidate
+    return None
+
+
+def _arguments_problem(tool: str, error: ValidationError) -> dict[str, Any]:
+    """The HTTP routes' answer to the same mistake: 400 for a parameter that does not exist
+    (Y144), 422 ``request-not-valid`` for a value it cannot use (Y213)."""
+    body = tool in _BODY_TOOLS
+    unknown = [
+        str(entry["loc"][0])
+        for entry in error.errors()
+        if entry["type"] == "unexpected_keyword_argument"
+    ]
+    if unknown and not body:
+        return problem(400, f"Unknown argument {', '.join(sorted(unknown))} for {tool}")
+    fields: list[tuple[tuple[str, ...], str]] = []
+    arguments: list[tuple[str, str]] = []
+    for entry in error.errors():
+        path = tuple(str(part) for part in entry["loc"])
+        if body or len(path) != 1:
+            fields.append((path, entry["msg"]))
+        else:
+            arguments.append((path[0], entry["msg"]))
+    return RequestNotValidResponse.from_errors(fields, parameter_errors=arguments).model_dump(
+        mode="json"
+    )
+
+
 class _DefinitionProblems(Middleware):
     """A definition file a tool needs that does not load (a ``testerkit.yaml`` that names the
-    data folder, say) is the HTTP routes' 422 problem object, whichever tool reads it."""
+    data folder, say), or an argument it cannot take, is the HTTP routes' 422 problem object,
+    whichever tool it is."""
 
     async def on_call_tool(self, context: MiddlewareContext, call_next: Any) -> Any:
         try:
             return await call_next(context)
-        except ToolError as error:
+        except Exception as error:
             # FastMCP wraps what a tool raised; the definition error is its cause.
             if isinstance(error.__cause__, ConfigError):
                 return _ToolError(structured_content=definition_problem(error.__cause__))
+            arguments = _argument_error(error)
+            if arguments is not None:
+                return _ToolError(
+                    structured_content=_arguments_problem(context.message.name, arguments)
+                )
             raise
 
 
@@ -607,9 +661,9 @@ def create_mcp_server() -> FastMCP:
     @mcp.tool(name="testerkit_dialogs")
     def dialogs(
         action: Literal["list", "get", "respond"],
-        dialog_id: str | None = None,
-        run_id: str | None = None,
-        session_id: str | None = None,
+        dialog_id: UuidText | None = None,
+        run_id: UuidText | None = None,
+        session_id: UuidText | None = None,
         confirmed: bool = False,
         choice: int | None = None,
         value: str | None = None,
@@ -713,10 +767,10 @@ def create_mcp_server() -> FastMCP:
 
     @mcp.tool(name="testerkit_events")
     def query_events(
-        session_id: str | None = None,
+        session_id: UuidText | None = None,
         event_type: str | None = None,
         role: str | None = None,
-        since: str | None = None,
+        since: IsoTime | None = None,
         limit: int = 100,
         project: str | None = None,
     ) -> dict[str, Any] | ToolResult:
@@ -830,9 +884,9 @@ def create_mcp_server() -> FastMCP:
         uut_part_number: str | None = None,
         station_hostname: str | None = None,
         test_phase: str | None = None,
-        since: str | None = None,
-        until: str | None = None,
-        period: str = "day",
+        since: IsoTime | None = None,
+        until: IsoTime | None = None,
+        period: Period = "day",
         top_n: int = 10,
         min_samples: int = 10,
         project: str | None = None,
@@ -1055,8 +1109,8 @@ def create_mcp_server() -> FastMCP:
     def query_station_day_label(
         uut_part_number: str | list[str] | None = None,
         station_hostname: str | list[str] | None = None,
-        since: str | None = None,
-        until: str | None = None,
+        since: IsoTime | None = None,
+        until: IsoTime | None = None,
         project: str | None = None,
     ) -> dict[str, Any] | ToolResult:
         """The label for the station days of the runs of ``uut_part_number`` and

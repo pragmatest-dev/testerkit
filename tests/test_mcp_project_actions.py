@@ -29,6 +29,7 @@ def test_new_copies_the_template_flat(project: str) -> None:
 
     assert result == {
         "success": True,
+        "id": "bench_dmm",
         "path": "instruments/bench_dmm.yaml",
         "template": "generic_dmm",
     }

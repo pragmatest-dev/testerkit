@@ -31,6 +31,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- **Breaking (HTTP and MCP):** a reading has one set of names everywhere, the stored ones. `GET /api/runs/{run_id}`, its `/diagnosis`, and the MCP tools that answer the same return `measurement_value`, `measurement_unit` and `measurement_outcome` instead of `value`, `unit` and `outcome`, as `/measurements` and `/metrics/input-set-*` already did. `GET /api/events` filters by `event_type`, as MCP does, instead of `type`. Report files keep their names.
 - `testerkit show` prints each measurement's limit and the input values it was taken at
   (`dropout_voltage: 0.203 V [failed]  limit <= 0.198  at load_current=0.15`), and rounds
   floating-point tails.
@@ -107,6 +108,12 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 - A Ctrl-C or SIGTERM that arrives while TesterKit is taking an instrument lock can no longer strand the lock, which made the cleanup steps that power equipment off fail with a `Deadlock` error. The stop is held for the take and acted on as soon as it ends; one that arrives while waiting for a busy lock still acts at once. TesterKit now requires `filelock` 3.24 or newer.
 - Making a new project where another one was moved away from a few seconds earlier could end its first run with a lock timeout, and store nothing. The moved project's daemons, on quitting, deleted the new project's daemon files.
 - A project folder copied while its background daemons run no longer uses the original's daemons, which stored the copy's new runs in the original project with no message. The copy starts its own and leaves the original's running. A daemon started by an earlier version does not record its folder: once after upgrading, close TesterKit in the original and wait five minutes before copying it, so its daemons have stopped (`testerkit daemon stop --all` leaves the files daemon running).
+- A date or `period` the API cannot use is a `422` that names the parameter, on HTTP and MCP. On the metrics routes a bad date gave a `500` or no data, and an unknown `period` read as daily. A date is `2026-01-31` or `2026-01-31T14:00:00Z`; the metrics routes no longer take other forms, such as `2026/01/31` or `2026-1-31`. A bad id is the same `422` for events and sessions, which gave a `500`, and for dialogs, which gave a `400`; so is a `uri` that is not `file://` on `GET /api/files`.
+- MCP answers an argument that does not exist, or that it cannot use, with a problem object as HTTP does, not plain text.
+- MCP `testerkit_steps` answers `404` for a run it has no steps for, as HTTP does; it gave an empty list.
+- `GET /api/discover` takes `protocols`, as MCP does; it was refused as an unknown parameter.
+- MCP reads an instrument definition from the `project` it is given, not from the folder it runs in.
+- MCP `testerkit_project(action="new")` and `POST /api/new` return the new definition's `id`.
 - A run without a controlling terminal (CI, Windows) that is stopped as its last test ends no longer exits 1 with `ValueError: I/O operation on closed file`; printing the stop message no longer turns pytest's output capture off and on.
 - VS Code's test view shows the final attempt of a retried test or step. Before, one that failed once and then passed on a retry showed as an error, because VS Code's Python extension keeps the first result it sees. The run's own record was right and is unchanged.
 - A step that ended ERRORED with no exception (an empty reading, `verify("vout", None, limit=...)`) never stopped a run, whatever its `on_fail`. It now follows `on_error`.

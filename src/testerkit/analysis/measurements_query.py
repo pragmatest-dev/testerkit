@@ -1703,7 +1703,7 @@ class MeasurementsQuery:
         add nothing, so older runs before ``since`` do not add that suffix. All-time when no
         bound is given."""
         sql = local_station_time_select(
-            part=part, station=station, runs="runs", since=since, until=until
+            part=part, station=station, runs="runs", since=since or None, until=until or None
         )
         rows = [StationTimeRow.model_validate(row) for row in self._query_dicts(sql)]
         return station_day_label(rows)
