@@ -136,7 +136,7 @@ steps:
 
 | ID | Principle |
 |---|---|
-| P1 | Every key works or is rejected; every mistake fails with file, field and the fix (Y71: old keys fail at load with did-you-mean). Warnings: unbound param (§3.4), synonym and near-synonym (§5.3), uncovered range in matching outside production (§5.2). Recorded, not warned: unchecked identity (§7.6). |
+| P1 | Every key works or is rejected; every mistake fails with file, field and the fix (Y71: old keys fail at load with did-you-mean). Warnings: unbound param (§3.4), instrument-type synonym (Y60, Y25; condition-name synonyms and near-names dropped, Y168), uncovered range in matching outside production (§5.2). Recorded, not warned: unchecked identity (§7.6). |
 | P2 | Nothing typed twice (Y50: no demotion-reason field, derivable from `git_commit` + `instruments[].mocked`). |
 | P3 | One vocabulary, matching data model and UI (Y60, Y80). |
 | P4 | Simple first; complexity is opt-in (Y2). |
@@ -180,7 +180,8 @@ pytest module, never generated at run time. Gated on the prototype (§10).
 | call | `sequence:` another sequence | `sequence` |
 | prompt | `prompt:` operator dialog | `prompt` |
 
-A test or call step carries today's marker fields — `limits`, `params`,
+A test step (a call step carries only `params`, `sweeps` and call-own fields,
+not the marker fields below — Y161) carries today's marker fields — `limits`, `params`,
 `sweeps`, `mocks`, `retry`, `prompts`, `characteristics`, `connections` — plus
 `requires`, `on_fail`, `roles`, `description`, `auto_answers`, `marks` (Y12,
 Y13, Y46, Y49, Y110, Y112, Y128–Y131). `marks:` is a list of single-key plugin
@@ -231,7 +232,8 @@ children (Y88). Paths exist only in data (`step_path`) and as profile keys
 - Retry applies per pass (Y12).
 - Values: a list, a generator, or `{param:}`. Generators in YAML, arguments
   always named (Y11). Python helpers (`linear()` etc. in test code) belong to the
-  deferred test-code pass (Y117):
+  match the YAML exactly; one small card with the L9 cleanup (Y165, which
+  un-defers Y117):
   - `linear(start, stop, step=… | count=…)` — exactly one of step/count; both
     ends included; `count` ≥ 2 is the total; `step` is a positive size; a step
     that doesn't land on stop = load error.
@@ -249,19 +251,22 @@ children (Y88). Paths exist only in data (`step_path`) and as profile keys
 **3.6 Sequence-wide defaults.** A sequence's top level accepts the marker
 fields a step does — `limits`, `retry`, `prompts`, `mocks`, `marks`, plus
 `params`, `sweeps` — as defaults for its test steps. Keyed maps merge by key;
-a step's `v_rail` replaces the sequence's whole. A call step carries the same
-fields; they apply to the callee's test steps at the "calling step" tier. The
+a step's `v_rail` replaces the sequence's whole. A call step does not carry
+these fields (Y161 replaces the "calling step" tier). The
 caller's own sequence-level defaults do not flow into the callee. Prompt steps
 keep their own singular `limit:`. (Y111, Y129, Y130, Y78, Y79)
 
 **3.7 Flow control.** (Y8, Y19, Y20, Y75)
 - `requires: [names]` — running X also runs what X requires, transitively, in
   sequence order, in this run; may name a call step, which must pass whole.
-  A failed requirement → X SKIPPED with the reason. Requiring a later step, a
+  A requirement is met only by PASSED or DONE; a skipped, failed or errored
+  requirement → X SKIPPED with a message naming it and how it ended (Y162).
+  Requiring a later step, a
   cycle, or a profile-skipped step = load error.
 - `on_fail: continue` (default for every step type) | `stop`, at sequence, step
   or profile by step path (Y118). `stop` = pytest `-x` semantics, after retries; inside a
-  loop or call it ends the run unless the calling step says `continue`.
+  loop or call it ends the run unless the calling step says `continue`
+  (a calling step's default is `propagate`, Y158).
 - `gate:` is retired: an operator prompt is a `prompt:` step (Y75).
 
 **3.8 Prompt steps and dialogs.** (Y75, Y112, Y113)
@@ -317,7 +322,9 @@ pytest shows a class as a group row (Y76). (Y13, Y21)
 
 **3.11 Sub-sequences.** A call step passes `params:` and optional `sweeps:`;
 data shows a group row with steps under it. Callers never reach inside a called
-sequence; only profiles can (§4). Built after the prototype. (Y21, Y88, Y89)
+sequence; only profiles can (§4). A caller sets only what the callee declares
+in its `params:` (and role names, Y156); call-site limits come from part
+characteristics or `{param:}` in the callee's limit bounds (Y161). Built after the prototype. (Y21, Y88, Y89)
 
 **3.12 Bare pytest / IDE runs.** (Y21, Y29, Y30)
 - A sequence applies with `--sequence`, a profile's `sequence:` (Y119), or with
@@ -481,7 +488,10 @@ accuracy:
   ERRORED, never "no limit"; in matching = "unspecified" (warning outside
   production, error in production). (Y23, Y34)
 
-**5.4 Names and units.** (Y24, Y25, Y72, Y99)
+**5.4 Names and units.** (Y24, Y25, Y72, Y99) **Superseded in part by Y168:**
+condition names are free and matched exactly; the shipped condition-name list
+and its synonyms are dropped; only units and measurement functions stay shipped.
+The bullets below describe the earlier design.
 - A shipped names-and-units file (seeded from `ConditionKey` + catalog names)
   generates the Python enum, schema enum and docs table. Each dimension has one
   standard unit or a value list. Names near a shipped name get a did-you-mean
@@ -576,15 +586,14 @@ requirement, that line, what was found, and the fix.
 `tur_min`. No per-part or per-sequence policy (Y93). Also retired: inline `profiles:` (every profile is a file in `profiles/`) and top-level `runner:` (project-wide pytest options go in `pytest.ini` / `pyproject.toml` `addopts`); loading either = error naming the new home (Y127).
 
 **`dimensions:` / `units:`** — dicts keyed by name. A dimension has exactly one
-of `unit:` or `values: [...]`, plus optional `synonyms: [...]` (no removal date
-for project synonyms). A project unit declares `quantity:` from a closed shipped
+of `unit:` or `values: [...]` (`synonyms:` dropped, Y168). A project unit declares `quantity:` from a closed shipped
 list mapped one-to-one onto pint dimensionalities; no conversion factors and no
-SI prefixes on project units. Load errors: a name/synonym colliding with any
+SI prefixes on project units. Load errors: a name colliding with any
 shipped or project name; a project unit equal to a shipped unit or reading as
 prefix + shipped unit (`mV`); a dimension's `unit:` that doesn't exist;
 comparing two different project units. (Y99)
 ```yaml
-dimensions: {load_current: {unit: A, synonyms: [iload]}, attenuator: {values: [mech, elec]}}
+dimensions: {load_current: {unit: A}, attenuator: {values: [mech, elec]}}
 units: {LSB: {quantity: dimensionless}}
 ```
 
@@ -632,11 +641,14 @@ only in asset records (Y64). Class names: `PartDefinition`,
 
 **Ids.** File name = id for every definition kind; no `id:` key (a stray one is
 a load error); unique per kind within a project; any duplicate, including
-shadowing a shipped definition, = load error naming both sources (vary a
-shipped one via a new id + `base:`) (Y64, Y56). **Definition roots:** any
-directory holding kind-named folders — a project root, a Python package root,
-TesterKit's package root; lookup is a union; the loader does not descend into
-code subfolders (`observers/`, `discovery/`) (Y116).
+shadowing a definition in another root, = load error naming both sources (Y64,
+Y56). **Definition roots:** any directory holding kind-named folders — a
+project root, a Python package root; the loader does not descend into code
+subfolders (`observers/`, `discovery/`) (Y116). **Amended by Y171:** TesterKit's
+own package root is no longer a lookup root for instrument definitions — the
+six generic definitions are templates copied into the project
+(`testerkit init`, `testerkit instrument new --from <generic>`), and `base:`
+resolves only within the project.
 
 ### 7.3 Natural keys (Y66)
 
@@ -720,13 +732,23 @@ both must match or the run stops (Y61).
   hostname = load error (Y62, Y64, Y96).
 - `supported_phases` is retired (unenforced); compatibility is stated by
   profile `stations:` and fixture `stations:` (Y104).
+- A station file with no instance facts that another station uses as `base:` is
+  a template: not selectable, not counted by the "only one" pick. `name:` is
+  optional and defaults to the id. A profile's `stations:` list is an error
+  only if no station can be detected (Y167).
 - Committing assets is the team's choice (git-ignore `assets/` to avoid
   setup-induced demotion) (Y62).
 
-### 7.7 Roles are the aliases (Y46)
+### 7.7 Roles are the aliases (Y46, amended by Y156, Y163)
 
 A test's role-named argument binds to the same-named station role (role
-fixtures) — the intended simple path. A step re-points it with
+fixtures) — the intended simple path. **Amended by Y156:** sequence roles bind
+to station roles by name; when names differ the profile maps them
+(`roles: {<sequence role>: <station role>}`), and a step's
+`roles: {<test role name>: <sequence role>}` only translates a reused test's
+argument into the sequence's own role names, never a station's. Per Y163 it
+applies to every request for the role within that step. The text below is the
+earlier form: a step re-points with
 `roles: {<test role name>: <station role>}`, checked at load; role fixtures and
 `instrument("…")` both honour it. One library test can run against two identical
 meters as two steps.
@@ -925,6 +947,10 @@ a CLI flag may be a shortened column name (Y36).
 | `step_type` | `test` \| `sequence` \| `prompt` (extensible) |
 | `step_target` | the value of `test:`/`sequence:`/`prompt:` (a prompt step's = its message text, Y87) |
 | `step_index`, start/end, `step_retry`, `step_markers`, outcome | kept |
+| `step_message` | nullable; why the step ended as it did (skip reason, error text, termination cause); empty for PASSED/FAILED (Y147) |
+
+The run row's `inputs` / `outputs` hold the top sequence's params and any value
+recorded with `level="run"`; `run_context` / `RunContext` are gone (Y151, Y153).
 
 Dropped: `step_node_id`, `step_module`, `step_file`, `step_class`,
 `step_function`. Unique key `(step_path, step_retry, vector_outer_index)`
@@ -999,8 +1025,8 @@ reads "Operator id (badge or login)" (Y80).
 
 ## 9. Deferred
 
-**To the test-code pass (Y49):** Python generator helpers (`linear()` etc. in
-test code; YAML generators ship in this pass) (Y117, Y11); typed connection
+**To the test-code pass (Y49):** (Python generator helpers are no longer
+deferred: Y165, built with the L9 cleanup); typed connection
 values, `vectors.values()`,
 scan/loop patterns, channel delivery, retiring `context.connections`, markers,
 `pins`, `routes`, `fixture_manager`; interface type hints, mocks from the driver
@@ -1113,7 +1139,7 @@ CLI/MCP command list) are written in the execution plan, not here (Y117).
 | phase keys `calibration`, `limits`, `traceability` and values `warn`/`required`/`optional` | `phases.<p>.require: [...]` | Y124 |
 | `--strict-traceability` | `unit_serial_recorded`, `fixture_serial_recorded`, `measurements_linked_to_spec` in `require` | Y124 |
 | fixture `connections:` XOR `sites:`; "first function-less connection wins" | shared `connections:` + `sites:` overrides; one connection per (pin, function) per site | Y121, Y122 |
-| Python generator helpers in this pass | deferred to the test-code pass | Y117 |
+| Python generator helpers in this pass | built with the L9 cleanup, matching YAML exactly (Y165, which un-defers Y117) | Y117, Y165 |
 | phase `guardband_pct`, `tur_min`, `--guardband` | per-limit `guardband_pct` | Y82 |
 | `--part` | `--uut-part-number` | Y31 |
 | facet flags | `--test-profile` / `default_profile`, `--test-phase` | Y17, Y132 |
