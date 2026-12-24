@@ -151,7 +151,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
   service restarted (issue 141).
 - A run file announced to the runs service by a relative path, or through a linked data folder,
   is indexed once; its measurements were counted twice after a restart of the service.
-
+- A session that is still running is no longer closed for being quiet (a long soak step, an unanswered prompt, a sleeping laptop, Ctrl-Z), which dropped everything it wrote afterwards. A session whose opening process died without ending it is closed once no process running it is alive. The quiet-time rule now applies only to sessions run on another machine.
 - An event file cut off mid-write (a killed process) keeps its complete events; most cuts made
   the whole file unreadable.
 - A run that had just ended (stopped, failed or passed) could be reported as ABORTED (live view,

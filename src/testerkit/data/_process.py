@@ -1,9 +1,10 @@
 """Per-process identity — a uuid minted once per process.
 
 Pairs with ``pid`` + ``hostname`` to form the producer's identity on the will
-(``SessionStarted``). The uuid disambiguates a *restarted* producer that the OS
+(``SessionStarted``) and names its member lock (:mod:`testerkit.data._session_members`).
+The uuid disambiguates a *restarted* producer that the OS
 handed a recycled pid: same host+pid, different process_uuid ⇒ a new process,
-not the original one the reaper is watching.
+not the original one.
 """
 
 from __future__ import annotations

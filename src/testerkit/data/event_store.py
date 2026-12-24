@@ -261,6 +261,11 @@ class EventStore:
         """
         return self._flight.query(sql)
 
+    @property
+    def events_dir(self) -> Path:
+        """The folder this store's event files are in."""
+        return self._events_dir
+
     def ingest_files(self, paths: list[Path]) -> bool:
         """Have the events daemon read the event files at *paths* into its index now.
 
