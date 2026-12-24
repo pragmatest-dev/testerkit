@@ -92,6 +92,7 @@ class Project {
     this.defaults = {};
     this.problems = [];
     this.details = new Map();
+    this.debugging = new Map();
     this.lastRuns = '';
     this.chosen = context.workspaceState.get('next', {});
     this.next = new Tree('testerkit.next', () => this.nextItems());
@@ -395,6 +396,7 @@ class Project {
   }
 
   async tell(run) {
+    if (run.outcome === 'terminated') return;  // Someone stopped it, so they know.
     const unit = run.uut_serial_number || 'The run';
     const why = this.failure(await this.detail(run)) || run.message;
     const open = await vscode.window.showErrorMessage(`${unit} ${run.outcome}${why ? ': ' + why : ''}`, 'Open');
@@ -416,13 +418,13 @@ class Project {
     this.bar.show();
   }
 
-  async start(target) {
+  async start(target, debug = false) {
     const { profile, sequence, station, mock } = this.upNext();
     const chosen = target?.sequence || sequence;
     const ofProfile = profile && (!target?.sequence || target.sequence === sequence);
     const what = target?.step ? `${chosen} › ${target.step}` : chosen || 'the project\'s tests';
     const serial = await vscode.window.showInputBox({
-      title: `Run ${what} on ${station || 'no station'} with ${mock ? 'mock' : 'REAL'} instruments`,
+      title: `${debug ? 'Debug' : 'Run'} ${what} on ${station || 'no station'} with ${mock ? 'mock' : 'REAL'} instruments`,
       prompt: 'Serial number of the unit', placeHolder: 'SN-0001', ignoreFocusOut: true,
       validateInput: (text) => (text.trim() ? null : 'Type the serial number of the unit on the bench'),
     });
@@ -435,12 +437,80 @@ class Project {
     }
     if (station) args.push('--station', station);
     if (target?.step) args.push(`sequences/${chosen}.yaml::${target.step}`);
+    if (debug) {
+      await this.debug(`${serial.trim()} ${what}`, args.slice(2));
+      return;
+    }
+    await this.inTerminal(`${serial.trim()} ${what}`, args);
+  }
+
+  /** Runs Python in a terminal of its own that stays open when the run ends. */
+  async inTerminal(name, args) {
     const task = new vscode.Task(
-      { type: 'testerkit' }, vscode.TaskScope.Workspace, `${serial.trim()} ${what}`, 'TesterKit',
+      { type: 'testerkit' }, vscode.TaskScope.Workspace, name, 'TesterKit',
       new vscode.ProcessExecution(await this.python(), args, { cwd: this.root }),
     );
     task.presentationOptions = { reveal: vscode.TaskRevealKind.Always, panel: vscode.TaskPanelKind.Dedicated, clear: true };
-    await vscode.tasks.executeTask(task);
+    return vscode.tasks.executeTask(task);
+  }
+
+  /** The same pytest command under Python's debugger, so breakpoints in tests and drivers stop. */
+  async debug(name, args) {
+    if (!vscode.extensions.getExtension('ms-python.debugpy')) {
+      const install = 'Show Extension';
+      const got = await vscode.window.showErrorMessage('Debugging needs the Python Debugger extension.', install);
+      if (got) vscode.commands.executeCommand('workbench.extensions.search', 'ms-python.debugpy');
+      return;
+    }
+    // Attached, not launched: a debugger that launched the run kills it on Stop, without its cleanup.
+    await vscode.debug.startDebugging(vscode.workspace.getWorkspaceFolder(vscode.Uri.file(this.root)), {
+      type: 'debugpy', request: 'attach', name, listen: { host: '127.0.0.1', port: 0 }, justMyCode: true,
+      redirectOutput: false, internalConsoleOptions: 'neverOpen', testerkit: args,
+    });
+  }
+
+  /** Starts the run when the debugger listens for it. Stop in the debugger is Ctrl+C in the run's terminal: the step ends and the cleanup runs. */
+  debugSession(session) {
+    const { name, configuration: { testerkit: args } } = session;
+    let over = false;
+    const launch = async ({ host, port }) => {
+      await this.debugging.get(name)?.ended;  // Restart: the last run finishes its cleanup first.
+      const debugpy = await vscode.extensions.getExtension('ms-python.debugpy').activate();
+      const run = {};
+      const watching = [];
+      run.ended = new Promise((resolve) => {
+        watching.push(
+          vscode.tasks.onDidStartTaskProcess((e) => { if (e.execution.task.name === name) run.pid = e.processId; }),
+          vscode.tasks.onDidEndTask((e) => { if (e.execution.task.name === name) resolve(); }),
+        );
+      });
+      this.debugging.set(name, run);
+      run.ended.then(() => {
+        watching.forEach((w) => w.dispose());
+        this.debugging.delete(name);
+        if (!over) vscode.debug.stopDebugging(session);
+      });
+      // Output is not captured, so a breakpoint shows what the test printed so far.
+      await this.inTerminal(name, ['-Xfrozen_modules=off', await debugpy.debug.getDebuggerPackagePath(), '--connect', `${host}:${port}`, '-m', 'pytest', ...args, '--capture=no']);
+    };
+    const interrupt = async () => {
+      const run = this.debugging.get(name);
+      if (!run) return;
+      for (const terminal of vscode.window.terminals) {
+        if (await terminal.processId === run.pid) terminal.sendText('\x03', false);
+      }
+    };
+    return {
+      onDidSendMessage: (m) => {
+        if (m.event === 'debugpyWaitingForServer') launch(m.body).catch((e) => { vscode.window.showErrorMessage('The run did not start: ' + e.message); vscode.debug.stopDebugging(session); });
+        if (m.event === 'terminated' || m.event === 'exited') over = true;
+      },
+      onWillReceiveMessage: (m) => {
+        if (m.command !== 'disconnect' || over) return;
+        over = true;
+        interrupt();
+      },
+    };
   }
 
   // --- pages in a tab --------------------------------------------------------------------------
@@ -546,6 +616,8 @@ async function activate(context) {
   const commands = {
     run: (arg) => project.start(sequenceOf(arg)),
     runStep: (sequence, step) => project.start({ sequence, step }),
+    debug: (arg) => project.start(sequenceOf(arg), true),
+    debugStep: (sequence, step) => project.start({ sequence, step }, true),
     chooseProfile: async () => {
       const got = await pick('profile', 'Profile for the next run', 'No profile');
       if (got) project.choose({ profile: got.id ?? '', sequence: undefined });
@@ -579,6 +651,10 @@ async function activate(context) {
     context.subscriptions.push(vscode.commands.registerCommand('testerkit.' + name, run));
   }
 
+  context.subscriptions.push(vscode.debug.registerDebugAdapterTrackerFactory('debugpy', {
+    createDebugAdapterTracker: (session) => (session.configuration.testerkit && !session.parentSession ? project.debugSession(session) : undefined),
+  }));
+
   context.subscriptions.push(vscode.languages.registerCodeLensProvider({ pattern: new vscode.RelativePattern(folder, 'sequences/**/*.{yaml,yml}') }, {
     onDidChangeCodeLenses: project.lenses.event,
     provideCodeLenses(document) {
@@ -586,7 +662,10 @@ async function activate(context) {
       const lens = (line, title, command, args) => new vscode.CodeLens(new vscode.Range(line, 0, line, 0), { title, command: 'testerkit.' + command, arguments: args });
       return [
         lens(0, '▶ Run sequence', 'run', [document.uri]),
-        ...stepLines(document.getText().split('\n')).flatMap((name, line) => (name ? [lens(line, '▶ Run step', 'runStep', [sequence, name])] : [])),
+        lens(0, 'Debug', 'debug', [document.uri]),
+        ...stepLines(document.getText().split('\n')).flatMap((name, line) => (name ? [
+          lens(line, '▶ Run step', 'runStep', [sequence, name]), lens(line, 'Debug', 'debugStep', [sequence, name]),
+        ] : [])),
       ];
     },
   }));

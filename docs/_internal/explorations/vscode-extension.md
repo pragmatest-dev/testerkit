@@ -56,3 +56,14 @@ Tested in code-server 4.151 (VS Code 1.151) on WSL. Desktop VS Code, Codespaces 
 - The free port for the pages can be taken before the server starts, so the extension tries again on a new one.
 - code-server serves ports under a path by default, and TesterKit's pages do not connect there. They need a host name per port.
 - Names differ: the command line says `--uut-serial`, the API filter says `uut_serial_number`.
+
+## Debug (2026-12-24)
+
+- VS Code's own pytest support: Run is a hidden process with its output in Test Results, and does not stop at
+  breakpoints; Debug is a debugger session, which does. The extension has both, for a sequence or one step.
+- A debugger that launches the run kills it on Stop (SIGKILL to the process group on Linux), so cleanup never runs.
+  The extension starts the run in its own terminal and the debugger only connects. Stop and Restart send Ctrl+C to
+  that terminal: checked, the run ends `terminated` and its cleanup step ran. Restart waits for that cleanup.
+- debugpy takes one connection: testing its port by connecting uses it up. So the debugger listens and the run connects.
+- Open: with `timeout_seconds: 5` on the step, a 12 s pause at a breakpoint and then Continue hangs the run; a 2 s
+  pause does not. Also on main at 0b5a0218. pytest-timeout skips its limit when a debugger is attached.

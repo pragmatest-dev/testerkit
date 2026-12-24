@@ -6,7 +6,8 @@ Run TesterKit sequences from the editor and see what happened.
 - **Needs Attention**: files that do not load, and units whose last run failed, with the reading and its limit.
 - **Project**: sequences, profiles, parts, stations, fixtures and instruments.
 - **Runs**: runs by unit, with their steps and readings, updated while a run is in progress.
-- **Run sequence** and **Run step** above the lines of a sequence file.
+- **Run sequence**, **Run step** and **Debug** above the lines of a sequence file. Debug stops at breakpoints in
+  tests and drivers; Stop ends the step and runs the sequence's cleanup. It needs the Python Debugger extension.
 - A run's page opens in a tab beside the code.
 
 It needs a folder with a `testerkit.yaml`, and a Python environment with TesterKit installed.

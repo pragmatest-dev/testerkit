@@ -113,6 +113,18 @@
         "icon": "$(play)"
       },
       {
+        "command": "testerkit.debug",
+        "title": "Debug",
+        "category": "TesterKit",
+        "icon": "$(debug-alt)"
+      },
+      {
+        "command": "testerkit.debugStep",
+        "title": "Debug Step",
+        "category": "TesterKit",
+        "icon": "$(debug-alt)"
+      },
+      {
         "command": "testerkit.chooseProfile",
         "title": "Choose Profile",
         "category": "TesterKit"
@@ -170,7 +182,12 @@
         {
           "command": "testerkit.run",
           "when": "view == testerkit.next",
-          "group": "navigation"
+          "group": "navigation@1"
+        },
+        {
+          "command": "testerkit.debug",
+          "when": "view == testerkit.next",
+          "group": "navigation@2"
         },
         {
           "command": "testerkit.refresh",
@@ -197,12 +214,21 @@
         {
           "command": "testerkit.run",
           "when": "viewItem == sequence",
-          "group": "inline"
+          "group": "inline@1"
+        },
+        {
+          "command": "testerkit.debug",
+          "when": "viewItem == sequence",
+          "group": "inline@2"
         }
       ],
       "editor/title/run": [
         {
           "command": "testerkit.run",
+          "when": "testerkit.project && resourcePath =~ /[\\\\/]sequences[\\\\/].*\\.ya?ml$/"
+        },
+        {
+          "command": "testerkit.debug",
           "when": "testerkit.project && resourcePath =~ /[\\\\/]sequences[\\\\/].*\\.ya?ml$/"
         }
       ],
@@ -249,6 +275,14 @@
         },
         {
           "command": "testerkit.refresh",
+          "when": "testerkit.project"
+        },
+        {
+          "command": "testerkit.debugStep",
+          "when": "false"
+        },
+        {
+          "command": "testerkit.debug",
           "when": "testerkit.project"
         }
       ]
