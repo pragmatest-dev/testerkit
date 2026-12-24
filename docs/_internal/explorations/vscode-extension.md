@@ -1,0 +1,58 @@
+# VS Code extension: design notes
+
+Status 2026-12-23: proposed to the owner, first version not yet formally approved; the owner asked for
+progress and screenshots. Branch `build/vscode-extension`. Code goes in `editors/vscode`, plain JavaScript
+without a build step, like LVKit's.
+
+## Where things go
+
+| Place | First version | Later |
+|---|---|---|
+| Left panel | Run, Needs attention, Project (by kind), Runs (grouped by unit) | instruments reachable and who holds them |
+| Document tab | a run's results page, or its live page while it runs | failure chart, instrument panels |
+| Inside a sequence file | Run above the file and each step | past values beside a limit |
+| Bottom bar | one item: the run in progress, else station and mock or real | |
+| Command bar | run sequence, run settings, open last run, open last failure | |
+| Pop-up | a failed run, with Open | operator questions |
+
+- The serial number is asked for on every run, never remembered.
+- No second test list: Microsoft's Testing panel already shows sequence steps (Y219 to Y221).
+- No settings that the YAML files already hold.
+
+## Where the data comes from
+
+- File names from the project folders; everything that needs TesterKit's rules from one background
+  `testerkit mcp serve` (stdio, no port). `testerkit serve` only for pages in a tab.
+- Measured on examples/12-parallel-sites: about 2 s to start, then 1 to 3 ms a list (54 ms the first).
+  A CLI call each time is 1 to 2.5 s. A large project is not measured.
+- Runs have no push over MCP or HTTP; the panel polls.
+
+## To find out first
+
+- Does a `testerkit serve` page load and stay live in a VS Code tab, from WSL, Codespaces and Cursor?
+  Use `vscode.env.asExternalUri`, never a fixed localhost. If not, open the browser.
+
+## For the editors session (separate work, owner 2026-12-23)
+
+- The local UI edits stations, parts and fixtures, and has the fixture designer. Sequences and profiles
+  have no editor. The instrument editor was retired (ROADMAP "Editors", Y218 (93), (105)).
+- The cloud does not edit config; it reads the customer's git (testerkit-server docs/24).
+- Checked by running the save code behind the pages on two small files: saving a part and a station
+  without `base:` deletes every comment; the station also gains `mock: false` and `mock_config: {}`.
+  Y190 already requires in-place edits that keep comments, for `station setup` and `fixture setup`.
+- VS Code can open one file as a form or as text, so a form can edit the same document: undo, the unsaved
+  mark and git changes then work as for any file.
+
+## What the first version showed (2026-12-24)
+
+Tested in code-server 4.151 (VS Code 1.151) on WSL. Desktop VS Code, Codespaces and Cursor are not tested yet.
+
+- The results page and the live page load in a tab, and the live page keeps updating.
+- A run started as a VS Code task kept running through a page reload and finished. Its terminal did not come back.
+- The page's own menu takes about 40% of a tab opened beside the code, and tables are cut off.
+- The live page says "Launch: Starting…" for a run that TesterKit's own launch page did not start.
+- A step with an outcome but no end time is still running: a sweep reports its outcome so far.
+- A run can start and end between two checks, so a failure is told from the list of ended runs, not from having seen it run.
+- The free port for the pages can be taken before the server starts, so the extension tries again on a new one.
+- code-server serves ports under a path by default, and TesterKit's pages do not connect there. They need a host name per port.
+- Names differ: the command line says `--uut-serial`, the API filter says `uut_serial_number`.

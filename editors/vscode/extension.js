@@ -1,0 +1,613 @@
+'use strict';
+const cp = require('child_process');
+const fs = require('fs');
+const net = require('net');
+const path = require('path');
+const vscode = require('vscode');
+const { Mcp } = require('./mcp');
+
+const RUN_POLL_MS = 2000;
+const KINDS = [
+  ['sequence', 'Sequences', 'list-ordered'],
+  ['profile', 'Profiles', 'settings'],
+  ['part', 'Parts', 'circuit-board'],
+  ['station', 'Stations', 'server-environment'],
+  ['fixture', 'Fixtures', 'plug'],
+  ['instrument', 'Instruments', 'dashboard'],
+];
+const OUTCOMES = {
+  passed: ['pass', 'testing.iconPassed'],
+  failed: ['error', 'testing.iconFailed'],
+  errored: ['warning', 'testing.iconErrored'],
+  skipped: ['debug-step-over', 'testing.iconSkipped'],
+  done: ['circle-filled', 'descriptionForeground'],
+  terminated: ['debug-stop', 'testing.iconErrored'],
+  aborted: ['debug-disconnect', 'testing.iconErrored'],
+};
+const BAD = new Set(['failed', 'errored', 'terminated', 'aborted']);
+
+let output;
+const log = (text) => output.appendLine(text);
+
+function item(label, options = {}) {
+  const { children, icon, color, open, ...rest } = options;
+  const state = vscode.TreeItemCollapsibleState;
+  const it = new vscode.TreeItem(label, children ? (open ? state.Expanded : state.Collapsed) : state.None);
+  Object.assign(it, rest);
+  if (icon) it.iconPath = new vscode.ThemeIcon(icon, color && new vscode.ThemeColor(color));
+  it.children = children;
+  return it;
+}
+
+/** A tree whose items carry their own children: an array, or a function that gets them. */
+class Tree {
+  constructor(id, roots) {
+    this.roots = roots;
+    this.changed = new vscode.EventEmitter();
+    this.onDidChangeTreeData = this.changed.event;
+    this.view = vscode.window.createTreeView(id, { treeDataProvider: this });
+  }
+  getTreeItem(it) { return it; }
+  async getChildren(it) {
+    if (!it) return this.roots();
+    try {
+      return typeof it.children === 'function' ? await it.children() : it.children;
+    } catch (e) {
+      return [item(e.message, { icon: 'warning', tooltip: e.message })];
+    }
+  }
+  refresh() { this.changed.fire(); }
+}
+
+/** `over`: the run has ended. Until then a step with an outcome but no end is still running. */
+function outcomeIcon(row, over) {
+  if (!row.ended_at && !(row.outcome && over)) return { icon: row.started_at ? 'sync~spin' : 'circle-outline' };
+  const [icon, color] = OUTCOMES[row.outcome] || ['circle-outline'];
+  return { icon, color };
+}
+
+const number = (v) => (typeof v === 'number' ? String(Number(v.toPrecision(5))) : String(v ?? 'no value'));
+
+function limitText(m) {
+  const unit = m.measurement_unit ? ' ' + m.measurement_unit : '';
+  if (m.limit_low != null && m.limit_high != null) return `limit ${number(m.limit_low)} to ${number(m.limit_high)}${unit}`;
+  if (m.limit_low != null) return `limit at least ${number(m.limit_low)}${unit}`;
+  if (m.limit_high != null) return `limit at most ${number(m.limit_high)}${unit}`;
+  return m.limit_nominal != null ? `limit ${number(m.limit_nominal)}${unit}` : '';
+}
+
+function when(iso) {
+  const at = new Date(iso);
+  const today = at.toDateString() === new Date().toDateString();
+  const time = at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return today ? time : at.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ' ' + time;
+}
+
+class Project {
+  constructor(root, context) {
+    this.root = root;
+    this.context = context;
+    this.runs = [];
+    this.lists = {};
+    this.defaults = {};
+    this.problems = [];
+    this.details = new Map();
+    this.lastRuns = '';
+    this.chosen = context.workspaceState.get('next', {});
+    this.next = new Tree('testerkit.next', () => this.nextItems());
+    this.attention = new Tree('testerkit.attention', () => this.attentionItems());
+    this.project = new Tree('testerkit.project', () => this.projectItems());
+    this.tree = new Tree('testerkit.runs', () => this.unitItems());
+    this.bar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 50);
+    this.lenses = new vscode.EventEmitter();
+  }
+
+  // --- TesterKit -----------------------------------------------------------------------------
+
+  async python() {
+    const set = vscode.workspace.getConfiguration('testerkit').get('python');
+    if (set) return set;
+    const own = path.join(this.root, '.venv', ...(process.platform === 'win32' ? ['Scripts', 'python.exe'] : ['bin', 'python']));
+    if (fs.existsSync(own)) return own;
+    const extension = vscode.extensions.getExtension('ms-python.python');
+    if (extension) {
+      const api = await extension.activate();
+      const active = api?.environments?.getActiveEnvironmentPath?.(vscode.Uri.file(this.root));
+      if (active?.path && path.isAbsolute(active.path)) return active.path;
+    }
+    return process.platform === 'win32' ? 'python' : 'python3';
+  }
+
+  async command() {
+    const python = await this.python();
+    if (!path.isAbsolute(python)) return 'testerkit';
+    return path.join(path.dirname(python), process.platform === 'win32' ? 'testerkit.exe' : 'testerkit');
+  }
+
+  async call(tool, args) {
+    if (!this.starting || this.mcp?.dead) {
+      this.mcp = null;
+      this.starting = this.command().then((command) => { this.mcp = new Mcp(command, this.root, log); });
+    }
+    await this.starting;
+    return this.mcp.call(tool, { ...args, project: this.root });
+  }
+
+  async refresh() {
+    this.readDefaults();
+    this.project.refresh();
+    this.next.refresh();
+    try {
+      const [checked, ...lists] = await Promise.all([
+        this.call('testerkit_project', { action: 'validate', path: '.' }),
+        ...KINDS.map(([kind]) => this.call('testerkit_project', { action: 'list', type: kind })),
+      ]);
+      this.problems = checked.files.filter((f) => f.errors.length);
+      KINDS.forEach(([kind], i) => { this.lists[kind] = lists[i][kind + 's']; });
+      this.unavailable = null;
+    } catch (e) {
+      log(e.stack || e.message);
+      this.unavailable = e.message;
+      vscode.commands.executeCommand('setContext', 'testerkit.ready', false);
+    }
+    this.project.refresh();
+    this.next.refresh();
+    this.showAttention().catch((e) => log(e.message));
+    this.showBar();
+    this.lenses.fire();
+  }
+
+  /** The project file's `default_…` lines, to show what a run uses when nothing is chosen. */
+  readDefaults() {
+    this.defaults = {};
+    const text = fs.readFileSync(path.join(this.root, 'testerkit.yaml'), 'utf8');
+    for (const m of text.matchAll(/^(name|default_\w+|mock_instruments):[ \t]*["']?([^"'#\n]*?)["']?[ \t]*(?:#.*)?$/gm)) {
+      this.defaults[m[1]] = m[2];
+    }
+    this.project.view.description = this.defaults.name;
+  }
+
+  /** What the next run uses. The profile names its own sequence. */
+  upNext() {
+    const profile = this.chosen.sequence ? null : (this.chosen.profile ?? (this.defaults.default_profile || null));
+    const config = (this.lists.profile || []).find((p) => p.id === profile)?.config;
+    return {
+      profile,
+      sequence: this.chosen.sequence || config?.sequence || (this.defaults.default_sequence || null),
+      station: this.chosen.station || (this.defaults.default_station || null),
+      mock: this.chosen.mock ?? this.defaults.mock_instruments === 'true',
+    };
+  }
+
+  choose(change) {
+    this.chosen = { ...this.chosen, ...change };
+    this.context.workspaceState.update('next', this.chosen);
+    this.next.refresh();
+    this.showBar();
+  }
+
+  // --- the four views ------------------------------------------------------------------------
+
+  nextItems() {
+    const { profile, sequence, station, mock } = this.upNext();
+    const row = (label, value, command, icon) => item(label, {
+      description: value, icon, command: { command: 'testerkit.' + command, title: 'Change' },
+      tooltip: 'Click to change',
+    });
+    return [
+      row('Profile', profile || 'none', 'chooseProfile', 'settings'),
+      row('Sequence', sequence || 'none', 'chooseSequence', 'list-ordered'),
+      row('Station', station || 'none', 'chooseStation', 'server-environment'),
+      row('Instruments', mock ? 'Mock (simulated)' : 'Real', 'chooseInstruments', mock ? 'beaker' : 'zap'),
+    ];
+  }
+
+  units() {
+    const units = new Map();
+    for (const run of this.runs) {
+      const key = run.uut_serial_number || '';
+      units.set(key, [...(units.get(key) || []), run]);
+    }
+    return units;
+  }
+
+  attentionItems() {
+    if (this.unavailable) {
+      return [item('TesterKit did not start', {
+        description: this.unavailable, tooltip: this.unavailable, icon: 'warning', color: 'testing.iconErrored',
+        command: { command: 'testerkit.showLog', title: 'Show Log' },
+      })];
+    }
+    const files = this.problems.map((f) => {
+      const first = f.errors[0];
+      const said = typeof first === 'string' ? first : first.message || first.msg || JSON.stringify(first);
+      const words = said.replace(path.resolve(this.root, f.file) + ': ', '').split('\n')[0];
+      return item(path.basename(f.file), {
+        description: words, tooltip: `${f.file}\n\n${words}`, icon: 'warning', color: 'testing.iconErrored',
+        command: this.openFile(f.file),
+      });
+    });
+    const failed = [...this.units()].filter(([, runs]) => {
+      const last = runs.find((r) => r.ended_at);
+      return last && BAD.has(last.outcome);
+    }).map(([serial, runs]) => {
+      const run = runs.find((r) => r.ended_at);
+      return this.runItem(run, `${serial || 'No serial'} ${run.outcome}`, this.failure(this.details.get(run.run_id)));
+    });
+    return [...files, ...failed];
+  }
+
+  /** The first reading outside its limit, else why a step ended badly. */
+  failure(view) {
+    for (const step of view?.steps || []) {
+      const bad = step.measurements.find((m) => BAD.has(m.measurement_outcome));
+      if (bad) return `${bad.measurement_name} ${number(bad.measurement_value)} ${bad.measurement_unit || ''}, ${limitText(bad)}`;
+      if (BAD.has(step.outcome) && step.message) return step.message;
+    }
+    return undefined;
+  }
+
+  async showAttention() {
+    const items = this.attentionItems();
+    const count = items.length;
+    this.attention.view.badge = { value: count, tooltip: count === 1 ? '1 needs attention' : count + ' need attention' };
+    this.attention.refresh();
+    const unread = items.filter((it) => it.run && !this.details.has(it.run.run_id));
+    if (unread.length) {
+      await Promise.all(unread.map((it) => this.detail(it.run)));
+      this.attention.refresh();
+    }
+  }
+
+  openFile(file, line = 0) {
+    const uri = vscode.Uri.file(path.resolve(this.root, file));
+    return { command: 'vscode.open', title: 'Open', arguments: [uri, { selection: new vscode.Range(line, 0, line, 0) }] };
+  }
+
+  /** Files of one kind: the folder convention gives the names before TesterKit has started. */
+  files(kind) {
+    const found = [];
+    const walk = (folder) => {
+      let entries = [];
+      try { entries = fs.readdirSync(folder, { withFileTypes: true }); } catch (_) { return; }
+      for (const entry of entries) {
+        const at = path.join(folder, entry.name);
+        if (entry.isDirectory()) walk(at);
+        else if (/\.ya?ml$/.test(entry.name)) found.push(at);
+      }
+    };
+    walk(path.join(this.root, kind + 's'));
+    return found.sort();
+  }
+
+  projectItems() {
+    const broken = new Set(this.problems.map((f) => path.resolve(this.root, f.file)));
+    return KINDS.map(([kind, title, icon]) => {
+      const files = this.files(kind);
+      return item(title, {
+        icon, description: String(files.length), open: kind === 'sequence',
+        children: files.length ? files.map((file) => this.fileItem(kind, file, broken.has(file))) : undefined,
+      });
+    });
+  }
+
+  fileItem(kind, file, broken) {
+    const id = path.basename(file).replace(/\.ya?ml$/, '');
+    const known = (this.lists[kind] || []).find((e) => e.id === id);
+    const about = kind === 'profile' ? known?.config.test_phase : known?.description || known?.name;
+    const isDefault = this.defaults['default_' + kind] === id;
+    return item(id, {
+      description: [isDefault ? 'default' : '', about].filter(Boolean).join(' · '),
+      tooltip: path.relative(this.root, file),
+      icon: broken ? 'warning' : undefined, color: broken ? 'testing.iconErrored' : undefined,
+      contextValue: kind, entity: id, command: this.openFile(file),
+      children: this.parts(kind, id, file, known),
+    });
+  }
+
+  parts(kind, id, file, known) {
+    if (kind === 'sequence') return () => this.stepItems(id, file);
+    if (kind === 'station' && known && Object.keys(known.instruments || {}).length) {
+      return Object.entries(known.instruments).map(([role, slot]) => item(role, {
+        description: [slot.type, slot.resource_name].filter(Boolean).join(' · '), icon: 'plug',
+      }));
+    }
+    return undefined;
+  }
+
+  async stepItems(id, file) {
+    const lines = fs.readFileSync(file, 'utf8').split('\n');
+    const found = await this.call('testerkit_project', { action: 'get', type: 'sequence', id });
+    return ['setup', 'steps', 'cleanup'].flatMap((section) => (found[section] || []).map((step) => {
+      const line = Math.max(0, stepLines(lines).findIndex((name) => name === step.name));
+      return item(step.name, {
+        description: [section === 'steps' ? '' : section, step.description].filter(Boolean).join(' · '),
+        icon: step.prompt ? 'comment' : step.sequence ? 'list-ordered' : 'symbol-method',
+        command: this.openFile(file, line),
+      });
+    }));
+  }
+
+  unitItems() {
+    return [...this.units()].map(([serial, runs], i) => item(serial || 'No serial number', {
+      description: runs[0].uut_part_number || '', open: i < 3, id: 'unit:' + serial, ...outcomeIcon(runs[0]),
+      children: runs.map((run) => this.runItem(run)),
+    }));
+  }
+
+  runItem(run, label, about) {
+    return item(label || (run.ended_at ? run.outcome || 'ended' : 'running'), {
+      description: about || [when(run.started_at), run.station_definition, run.profile_id || run.sequence_id].filter(Boolean).join(' · '),
+      tooltip: run.message || undefined, contextValue: 'run', run, ...outcomeIcon(run.ended_at ? run : { started_at: run.started_at }),
+      children: () => this.runSteps(run),
+    });
+  }
+
+  async detail(run) {
+    let view = this.details.get(run.run_id);
+    if (!view) {
+      view = await this.call('testerkit_project', { action: 'get', type: 'run', id: run.run_id, include_incomplete: true });
+      if (run.ended_at) this.details.set(run.run_id, view);
+    }
+    return view;
+  }
+
+  async runSteps(run) {
+    const view = await this.detail(run);
+    const mocked = view.steps.some((s) => s.instruments.some((i) => i.mocked));
+    const steps = view.steps.map((step) => item(step.step_path || step.step_name, {
+      description: [step.step_retry ? 'attempt ' + (step.step_retry + 1) : '', step.message].filter(Boolean).join(' · '),
+      tooltip: step.message || undefined, ...outcomeIcon(step, run.ended_at), open: BAD.has(step.outcome),
+      children: step.measurements.length ? step.measurements.map((m) => this.readingItem(m)) : undefined,
+    }));
+    return mocked ? [item('Simulated instruments', { icon: 'beaker' }), ...steps] : steps;
+  }
+
+  readingItem(m) {
+    const inputs = Object.entries(m.inputs || {}).map(([k, v]) => `${k}=${number(v)}`).join(', ');
+    const [icon, color] = OUTCOMES[m.measurement_outcome] || ['circle-outline'];
+    return item(`${m.measurement_name}  ${number(m.measurement_value)} ${m.measurement_unit || ''}`, {
+      description: [inputs, limitText(m)].filter(Boolean).join(' · '), icon, color,
+    });
+  }
+
+  // --- runs as they happen ---------------------------------------------------------------------
+
+  async poll() {
+    if (this.unavailable) return;
+    const { runs } = await this.call('testerkit_runs', { action: 'list', limit: 100 });
+    vscode.commands.executeCommand('setContext', 'testerkit.ready', true);
+    const now = JSON.stringify(runs);
+    if (now === this.lastRuns) return;
+    const first = !this.lastRuns;
+    this.lastRuns = now;
+    // Told once per run that ended since the last check, also when it started and ended between two.
+    const ended = new Set(this.runs.filter((r) => r.ended_at).map((r) => r.run_id));
+    this.runs = runs;
+    if (!first) {
+      for (const run of runs) {
+        if (run.ended_at && !ended.has(run.run_id) && BAD.has(run.outcome)) this.tell(run).catch((e) => log(e.message));
+      }
+    }
+    this.tree.refresh();
+    this.showAttention().catch((e) => log(e.message));
+    this.showBar();
+  }
+
+  async tell(run) {
+    const unit = run.uut_serial_number || 'The run';
+    const why = this.failure(await this.detail(run)) || run.message;
+    const open = await vscode.window.showErrorMessage(`${unit} ${run.outcome}${why ? ': ' + why : ''}`, 'Open');
+    if (open) this.openRun(run);
+  }
+
+  showBar() {
+    const running = this.runs.find((r) => !r.ended_at);
+    const { station, mock } = this.upNext();
+    if (running) {
+      this.bar.text = `$(sync~spin) ${running.uut_serial_number || 'Run'} · ${running.sequence_id || 'running'}`;
+      this.bar.tooltip = 'Open the run in progress';
+      this.bar.command = { command: 'testerkit.openRun', title: 'Open', arguments: [{ run: running }] };
+    } else {
+      this.bar.text = `$(${mock ? 'beaker' : 'zap'}) ${station || 'No station'} · ${mock ? 'Mock' : 'Real'}`;
+      this.bar.tooltip = 'What the next run uses';
+      this.bar.command = 'testerkit.next.focus';
+    }
+    this.bar.show();
+  }
+
+  async start(target) {
+    const { profile, sequence, station, mock } = this.upNext();
+    const chosen = target?.sequence || sequence;
+    const ofProfile = profile && (!target?.sequence || target.sequence === sequence);
+    const what = target?.step ? `${chosen} › ${target.step}` : chosen || 'the project\'s tests';
+    const serial = await vscode.window.showInputBox({
+      title: `Run ${what} on ${station || 'no station'} with ${mock ? 'mock' : 'REAL'} instruments`,
+      prompt: 'Serial number of the unit', placeHolder: 'SN-0001', ignoreFocusOut: true,
+      validateInput: (text) => (text.trim() ? null : 'Type the serial number of the unit on the bench'),
+    });
+    if (!serial) return;
+    const args = ['-m', 'pytest', mock ? '--mock-instruments' : '--no-mock-instruments', '--uut-serial', serial.trim()];
+    if (ofProfile) args.push('--test-profile', profile);
+    else {
+      args.push('--no-test-profile');
+      if (chosen) args.push('--sequence', chosen);
+    }
+    if (station) args.push('--station', station);
+    if (target?.step) args.push(`sequences/${chosen}.yaml::${target.step}`);
+    const task = new vscode.Task(
+      { type: 'testerkit' }, vscode.TaskScope.Workspace, `${serial.trim()} ${what}`, 'TesterKit',
+      new vscode.ProcessExecution(await this.python(), args, { cwd: this.root }),
+    );
+    task.presentationOptions = { reveal: vscode.TaskRevealKind.Always, panel: vscode.TaskPanelKind.Dedicated, clear: true };
+    await vscode.tasks.executeTask(task);
+  }
+
+  // --- pages in a tab --------------------------------------------------------------------------
+
+  async server() {
+    if (!this.serving) {
+      // Another program can take the free port before the server does: try again on a new one.
+      this.serving = this.serve().catch(() => this.serve()).catch(() => this.serve());
+      this.serving.catch(() => { this.serving = null; });
+    }
+    return this.serving;
+  }
+
+  async serve() {
+    const port = await new Promise((resolve, reject) => {
+      const probe = net.createServer().on('error', reject).listen(0, '127.0.0.1', () => {
+        const free = probe.address().port;
+        probe.close(() => resolve(free));
+      });
+    });
+    const child = cp.spawn(await this.command(), ['serve', '--host', '127.0.0.1', '--port', String(port)], { cwd: this.root, windowsHide: true });
+    this.page = child;
+    let ended = null;
+    let up = false;
+    child.stdout.on('data', (chunk) => log(String(chunk).trimEnd()));
+    child.stderr.on('data', (chunk) => log(String(chunk).trimEnd()));
+    child.on('error', (e) => { ended = e; });
+    child.on('exit', (code) => {
+      ended = ended || new Error('testerkit serve ended (' + code + ')');
+      if (up) this.serving = null;
+    });
+    while (!ended) {
+      up = await new Promise((resolve) => {
+        const socket = net.connect(port, '127.0.0.1', () => { socket.end(); resolve(true); });
+        socket.on('error', () => resolve(false));
+      });
+      if (up) return port;
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+    throw ended;
+  }
+
+  async openRun(run) {
+    const title = [run.uut_serial_number || 'Run', run.sequence_id].filter(Boolean).join(' · ');
+    const panel = vscode.window.createWebviewPanel('testerkit.page', title, vscode.ViewColumn.Beside, { enableScripts: true, retainContextWhenHidden: true });
+    panel.webview.html = '<body style="font-family:var(--vscode-font-family);padding:2em">Opening the run…</body>';
+    try {
+      const port = await this.server();
+      const where = run.ended_at ? 'results/' + run.run_id : 'live/' + run.run_id;
+      // The outside address of the server: WSL, Codespaces and a browser each give their own.
+      const outside = await vscode.env.asExternalUri(vscode.Uri.parse(`http://127.0.0.1:${port}/`));
+      const url = outside.toString(true).replace(/\/?$/, '/') + where;
+      log('page: ' + url);
+      panel.webview.html = `<!DOCTYPE html><html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; frame-src ${outside.scheme}://${outside.authority}; style-src 'unsafe-inline'"></head><body style="padding:0;margin:0;height:100vh;overflow:hidden"><iframe src="${url.replace(/"/g, '&quot;')}" style="border:0;width:100%;height:100%"></iframe></body></html>`;
+    } catch (e) {
+      panel.dispose();
+      vscode.window.showErrorMessage('The page did not open: ' + e.message);
+    }
+  }
+
+  dispose() {
+    clearInterval(this.timer);
+    this.mcp?.dispose();
+    this.page?.kill();
+  }
+}
+
+/** For each line, the step name it starts, if any. Steps are the list items of setup, steps and cleanup. */
+function stepLines(lines) {
+  let inside = false;
+  let indent = null;
+  return lines.map((line) => {
+    const key = /^(\w+):/.exec(line);
+    if (key) { inside = ['setup', 'steps', 'cleanup'].includes(key[1]); indent = null; return null; }
+    const dash = inside && /^( *)- /.exec(line);
+    if (!dash) return null;
+    indent = indent ?? dash[1].length;
+    const name = dash[1].length === indent && /^ *- \{? *name: *["']?([^"',#}]+?)["']? *(?:[,#}].*)?$/.exec(line);
+    return name ? name[1] : null;
+  });
+}
+
+async function activate(context) {
+  output = vscode.window.createOutputChannel('TesterKit');
+  context.subscriptions.push(output);
+  const folder = (vscode.workspace.workspaceFolders || []).find((f) => fs.existsSync(path.join(f.uri.fsPath, 'testerkit.yaml')));
+  vscode.commands.executeCommand('setContext', 'testerkit.project', Boolean(folder));
+  if (!folder) return;
+
+  const project = new Project(folder.uri.fsPath, context);
+  const pick = async (kind, title, none) => {
+    const ids = (project.lists[kind] || []).map((e) => e.id);
+    const options = [...(none ? [{ label: none, id: null }] : []), ...ids.map((id) => ({
+      label: id, id, description: project.defaults['default_' + kind] === id ? 'default' : '',
+    }))];
+    return vscode.window.showQuickPick(options, { title });
+  };
+  const sequenceOf = (arg) => {
+    if (arg?.entity) return { sequence: arg.entity };
+    const file = arg?.fsPath;
+    return file ? { sequence: path.basename(file).replace(/\.ya?ml$/, '') } : undefined;
+  };
+  const commands = {
+    run: (arg) => project.start(sequenceOf(arg)),
+    runStep: (sequence, step) => project.start({ sequence, step }),
+    chooseProfile: async () => {
+      const got = await pick('profile', 'Profile for the next run', 'No profile');
+      if (got) project.choose({ profile: got.id ?? '', sequence: undefined });
+    },
+    chooseSequence: async () => {
+      const got = await pick('sequence', 'Sequence for the next run (runs without a profile)');
+      if (got) project.choose({ sequence: got.id });
+    },
+    chooseStation: async () => {
+      const got = await pick('station', 'Station for the next run');
+      if (got) project.choose({ station: got.id });
+    },
+    chooseInstruments: async () => {
+      const got = await vscode.window.showQuickPick([
+        { label: '$(beaker) Mock', description: 'simulated instruments', mock: true },
+        { label: '$(zap) Real', description: 'drives the instruments on the bench', mock: false },
+      ], { title: 'Instruments for the next run' });
+      if (got) project.choose({ mock: got.mock });
+    },
+    openRun: (it) => project.openRun(it.run),
+    openLastRun: () => project.runs[0] && project.openRun(project.runs[0]),
+    openLastFailure: () => {
+      const run = project.runs.find((r) => BAD.has(r.outcome));
+      return run ? project.openRun(run) : vscode.window.showInformationMessage('No failed run in the last 100.');
+    },
+    copyRunId: (it) => vscode.env.clipboard.writeText(it.run.run_id),
+    refresh: () => project.refresh(),
+    showLog: () => output.show(),
+  };
+  for (const [name, run] of Object.entries(commands)) {
+    context.subscriptions.push(vscode.commands.registerCommand('testerkit.' + name, run));
+  }
+
+  context.subscriptions.push(vscode.languages.registerCodeLensProvider({ pattern: new vscode.RelativePattern(folder, 'sequences/**/*.{yaml,yml}') }, {
+    onDidChangeCodeLenses: project.lenses.event,
+    provideCodeLenses(document) {
+      const { sequence } = sequenceOf(document.uri);
+      const lens = (line, title, command, args) => new vscode.CodeLens(new vscode.Range(line, 0, line, 0), { title, command: 'testerkit.' + command, arguments: args });
+      return [
+        lens(0, '▶ Run sequence', 'run', [document.uri]),
+        ...stepLines(document.getText().split('\n')).flatMap((name, line) => (name ? [lens(line, '▶ Run step', 'runStep', [sequence, name])] : [])),
+      ];
+    },
+  }));
+
+  const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(folder, '{testerkit.yaml,{sequences,profiles,parts,stations,fixtures,instruments}/**/*.{yaml,yml}}'));
+  let soon;
+  const changed = () => { clearTimeout(soon); soon = setTimeout(() => project.refresh(), 300); };
+  watcher.onDidChange(changed);
+  watcher.onDidCreate(changed);
+  watcher.onDidDelete(changed);
+  context.subscriptions.push(watcher, project);
+
+  await project.refresh();
+  let polling = false;
+  const poll = async () => {
+    if (polling) return;
+    polling = true;
+    try { await project.poll(); } catch (e) { log(e.message); } finally { polling = false; }
+  };
+  await poll();
+  project.timer = setInterval(poll, RUN_POLL_MS);
+}
+
+module.exports = { activate, deactivate() {}, stepLines };
