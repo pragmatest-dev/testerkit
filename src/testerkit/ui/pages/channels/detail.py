@@ -7,7 +7,6 @@ from collections import deque
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from typing import Any, Protocol
-from urllib.parse import urlencode
 
 from nicegui import run, ui
 
@@ -71,8 +70,8 @@ def channel_detail_page(
     ``site``) narrow the page to one; with more than one stream left, the chart draws one
     series per stream.
 
-    A name holding several kinds of value is read one ``kind`` at a time: with none
-    chosen the page lists the choices.
+    A name holding several kinds of value is read one ``kind`` at a time: a switch beside
+    the name picks it, starting on the kind written last.
 
     Filter state is mirrored into the URL via ``history.replaceState``
     so a deep link reopens the same view. Same pattern as
@@ -97,14 +96,14 @@ def channel_detail_page(
         render_definition_error(exc)  # testerkit.yaml does not load: the card names why
         return
     streams = [d for d in named if wiring.matches(d)]
-    kinds = _kinds_held(channel_id, streams, wiring, session_id)
-    # The one kind this page reads and draws (None: the name holds no kind).
-    page_kind = chosen or (kinds[0] if len(kinds) == 1 else None)
-    choosing = chosen is None and len(kinds) > 1
-    streams = _one_per_stream(streams, page_kind)
+    keys = {d.stream_key for d in streams}
     page_label = (
-        channel_stream_label(*streams[0].stream_key) if len(streams) == 1 else channel_id
+        channel_stream_label(*keys.pop()) if len(keys) == 1 else channel_id
     )  # a narrowed page reads as its stream
+    kinds = _kinds_held(channel_id, streams, wiring, session_id)
+    # The one kind the page reads and draws, moved by the switch (None: the name holds none).
+    page_kind = chosen or max(kinds, key=lambda k: kinds[k], default=None)
+    streams = _one_per_stream(streams, page_kind)
     create_layout(f"Channel {page_label}")
 
     with ui.column().classes("w-full p-6 gap-4"):
@@ -114,21 +113,13 @@ def channel_detail_page(
                 # Page-scoped so it survives chart rebuilds on every filter
                 # change. Driven by lifecycle events + sample activity below.
                 live_badge = LiveBadge()
+                kind_slot = ui.row()
             ui.button(
                 "Back",
                 icon="arrow_back",
                 on_click=lambda: ui.navigate.to("/channels"),
             ).props("flat")
 
-        if choosing:
-            session_filter_banner(session_id, clear_path=channel_href(channel_id, wiring))
-            kept = {
-                "since": since,
-                "until": until,
-                "x_mode": "offset" if x_mode == "offset" else "",
-            }
-            _render_kind_choices(channel_id, wiring, session_id, kinds, kept)
-            return
         if not streams:
             _render_no_stream_card(channel_id, wiring, chosen)
             return
@@ -191,7 +182,7 @@ def channel_detail_page(
                 return samples
             if {(s.session_id or "", s.wiring) for s in samples} - sample_kinds.keys():
                 rows = await run.io_bound(list_stream_kinds, channel_id)
-                sample_kinds.update({(sid, key.tag): found for sid, key, found in rows})
+                sample_kinds.update({(sid, key.tag): found for sid, key, found, _last in rows})
             return [
                 s for s in samples if sample_kinds.get((s.session_id or "", s.wiring)) is page_kind
             ]
@@ -311,9 +302,10 @@ def channel_detail_page(
         async def refresh() -> None:
             if chart_card is None or data_card is None:
                 return
+            asked = page_kind
             given = wiring.to_query_params()
-            if chosen is not None:
-                given["kind"] = chosen.value
+            if asked is not None and (chosen is not None or len(kinds) > 1):
+                given["kind"] = asked.value
             push_url_state(
                 channel_href(channel_id),
                 {
@@ -330,8 +322,10 @@ def channel_detail_page(
             # io_bound: the channel query is a blocking gRPC call — run it
             # off the event loop so filter changes never freeze the page.
             result, current = await run.io_bound(_load)
-            if [d.stream_key for d in current] != [d.stream_key for d in streams]:
-                streams[:] = current  # a stream appeared (or went) since the page opened
+            if page_kind is not asked:
+                return  # the switch moved during the read: its own refresh draws
+            if current != streams:  # another kind, or a stream appeared (or went)
+                streams[:] = current
                 _render_descriptor_cards(descriptors_holder, streams)
             labels.clear()
             labels.update({d.stream_key.tag: channel_stream_label(*d.stream_key) for d in streams})
@@ -393,6 +387,20 @@ def channel_detail_page(
             # History now covers up to ~now; the live tail draws only newer.
             drawn_through[0] = datetime.now(UTC)
             _render_data_table(data_card, data)
+
+        async def _on_kind(e: Any) -> None:
+            nonlocal page_kind
+            page_kind = ChannelKind(e.value)
+            chart_ref[0] = None  # the live tail waits for the new kind's chart
+            rejected_tags.clear()
+            await refresh()
+
+        if page_kind is not None and page_kind in kinds and len(kinds) > 1:
+            names = [k.value for k in kinds]
+            with kind_slot:
+                ui.toggle(names, value=page_kind.value, on_change=_on_kind).props(
+                    'dense no-caps data-testid="channel-kind"'
+                ).tooltip("This name holds several kinds of value; the page shows one at a time")
 
         # Filters first (above chart + data) so the page reads top-down.
         with ui.card().classes("w-full"):
@@ -516,41 +524,19 @@ def _kinds_held(
     streams: list[ChannelDescriptor],
     wiring: WiringFilter,
     session_id: str,
-) -> list[ChannelKind]:
-    """The kinds the page's streams hold, in the order the five are listed. With a
-    session filter, the kinds that session wrote."""
-    if not session_id:
-        found = {d.kind for d in streams}
-    elif streams:
-        found = {
-            kind
-            for sid, key, kind in list_stream_kinds(channel_id)
-            if sid[:8] == session_id[:8] and wiring.matches(key)
-        }
-    else:
-        found = set()
-    return [k for k in ChannelKind if k in found]
-
-
-def _render_kind_choices(
-    channel_id: str,
-    wiring: WiringFilter,
-    session_id: str,
-    kinds: list[ChannelKind],
-    kept: dict[str, str],
-) -> None:
-    """One link per kind the name holds; *kept* is the rest of the URL's view state."""
-    extra = urlencode({name: value for name, value in kept.items() if value})
-    with ui.card().classes("w-full").props('data-testid="channel-kinds"'):
-        with ui.card_section():
-            ui.label(f"{channel_id} holds several kinds of value. Choose one.").classes(
-                "font-semibold"
-            )
-            for kind in kinds:
-                href = channel_href(channel_id, wiring, session_id, kind)
-                if extra:
-                    href += ("&" if "?" in href else "?") + extra
-                ui.link(kind.value, href).classes("block text-blue-600 hover:underline")
+) -> dict[ChannelKind, datetime]:
+    """The kinds the page's streams hold and when each was last written, in the order the
+    five are listed. With a session filter, the kinds that session wrote."""
+    found: dict[ChannelKind, datetime] = {}
+    for desc in streams:
+        if desc.kind:
+            found[desc.kind] = max(desc.first_seen, found.get(desc.kind, desc.first_seen))
+    if len(found) > 1 or (streams and session_id):
+        found = {}
+        for sid, key, kind, last in list_stream_kinds(channel_id):
+            if kind and wiring.matches(key) and sid[:8] == (session_id or sid)[:8]:
+                found[kind] = max(last, found.get(kind, last))
+    return {kind: found[kind] for kind in ChannelKind if kind in found}
 
 
 def _render_wrong_kind_card(channel_id: str, reason: str) -> None:

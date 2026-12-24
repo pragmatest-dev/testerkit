@@ -27,7 +27,7 @@ from testerkit.data.channels.models import (
     ChannelKind,
     ChannelSample,
     ChannelTypeError,
-    StreamKey,
+    SessionStream,
     SubscribePolicy,
     WiringFilter,
     batch_row_to_sample,
@@ -100,7 +100,7 @@ class _StreamGate:
         return batch.filter(pa.array(mask))
 
     def _refresh(self) -> None:
-        for session_id, key, kind in self._client.stream_kinds():
+        for session_id, key, kind, _last in self._client.stream_kinds():
             self._verdicts[(key.channel_id, session_id, key.tag)] = self._wiring.matches(key) and (
                 self._kind is None or kind is self._kind
             )
@@ -321,10 +321,10 @@ class ChannelClient:
         reader = self._client.do_get(ticket, options=call_options())
         return reader.read_all()
 
-    def stream_kinds(self) -> list[tuple[str, StreamKey, ChannelKind | None]]:
-        """``(session_id, stream, kind)`` of every registry row: what each session wrote."""
+    def stream_kinds(self) -> list[SessionStream]:
+        """Every registry row as what a session wrote on a stream, and when last."""
         return [
-            (
+            SessionStream(
                 row["session_id"] or "",
                 stream_key(
                     row["channel_id"],
@@ -334,6 +334,7 @@ class ChannelClient:
                     row["site"],
                 ),
                 channel_kind(row["value_type"]),
+                row["last_updated"] or row["first_seen"],
             )
             for row in self.channel_registry().to_pylist()
         ]

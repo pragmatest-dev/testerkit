@@ -17,10 +17,9 @@ from testerkit.data.backends.parquet import ParquetBackend, link_notice
 from testerkit.data.channels.client import channel_query_client
 from testerkit.data.channels.models import (
     ChannelDescriptor,
-    ChannelKind,
     ChannelQueryResult,
     ChannelWithRecent,
-    StreamKey,
+    SessionStream,
     WiringFilter,
 )
 from testerkit.data.data_dir import resolve_data_dir
@@ -1813,8 +1812,8 @@ def list_channels_recent(*, last_n: int = 50) -> list[ChannelWithRecent]:
     return recent_channel_streams(last_n=last_n, data_dir=resolve_data_dir())
 
 
-def list_stream_kinds(channel_id: str) -> list[tuple[str, StreamKey, ChannelKind | None]]:
-    """``(session_id, stream, kind)`` for each session that wrote a stream of the name."""
+def list_stream_kinds(channel_id: str) -> list[SessionStream]:
+    """What each session wrote on each stream of the name."""
     from testerkit.mcp.tools import list_stream_kinds as tool
 
     return tool(channel_id, data_dir=resolve_data_dir())

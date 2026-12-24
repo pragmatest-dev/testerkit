@@ -20,10 +20,11 @@ If the channel ID in the URL isn't registered, the page shows a
 ## Several kinds under one name
 
 When the name holds more than one kind of value (`number`, `bool`,
-`text`, `array`, `record`) and the URL names none, the page shows one
-link per kind instead of the chart. With a session in the URL, only the
-kinds that session wrote count. A page reading one kind draws only that
-kind's live samples.
+`text`, `array`, `record`), a switch beside the name picks the one the
+page shows. The page opens on the kind written last, or on the one the
+URL names, and changing the switch updates the URL. The chart, the table
+and the live samples are all of that one kind. With a session in the URL,
+only the kinds that session wrote are offered.
 
 ## Descriptor card
 
@@ -71,7 +72,7 @@ the UUT serial + run start, not a UUID). Useful for copying specific
 | Parameter | Meaning |
 |---|---|
 | `session_id` | Session scope (set by a deep-link from a run) |
-| `kind` | The kind of value read (set by a row of the list, or by the page's choices) |
+| `kind` | The kind of value read (set by a row of the list, or by the switch beside the name) |
 | `since` | Earliest sample timestamp |
 | `until` | Latest sample timestamp |
 | `x_mode` | X axis: `time` (absolute) or `offset` (elapsed) |

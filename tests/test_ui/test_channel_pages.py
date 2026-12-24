@@ -17,6 +17,7 @@ from testerkit.data.channels.models import (
     ChannelSample,
     ChannelStreamData,
     ChannelWithRecent,
+    SessionStream,
     StreamKey,
     WiringFilter,
     batch_row_to_sample,
@@ -182,24 +183,38 @@ async def test_a_name_of_several_kinds_is_read_one_kind_at_a_time(
     monkeypatch.setattr(
         services,
         "list_stream_kinds",
-        lambda _: [(d.session_id, d.stream_key, d.kind) for d in (number, text)],
+        lambda _: [
+            SessionStream(d.session_id, d.stream_key, d.kind, last)
+            for d, last in (
+                (number, datetime(2026, 1, 2, tzinfo=UTC)),
+                (text, datetime(2026, 1, 1, tzinfo=UTC)),
+            )
+        ],
     )
     async with user_simulation(main_file=_MAIN) as user:
-        # None chosen: the choices, as links, and nothing is read.
-        await user.open("/channels/v_sense?since=2026-01-01")
-        await user.should_see("v_sense holds several kinds of value. Choose one.", retries=50)
-        links = {link.text: link.props["href"] for link in user.find(kind=ui.link).elements}
-        assert links["number"] == "/channels/v_sense?kind=number&since=2026-01-01"
-        assert links["text"] == "/channels/v_sense?kind=text&since=2026-01-01"
-        assert kinds_queried == []
+        # None chosen: the kind written last, and a switch that reads the other in place.
+        await user.open("/channels/v_sense")
+        await user.should_see(kind=ui.echart, retries=50)
+        assert kinds_queried == ["number"]
+        switch = next(t for t in user.find(kind=ui.toggle).elements if "text" in t.options)
+        assert (switch.options, switch.value) == (["number", "text"], "number")
+        switch.value = "text"
+        for _ in range(100):
+            if len(kinds_queried) == 2:
+                break
+            await asyncio.sleep(0.05)
+        assert kinds_queried == ["number", "text"]
+        await user.should_see("scalar:str", retries=50)  # the card follows the switch
+        await user.should_not_see("scalar:float")
+        kinds_queried.clear()
 
         await user.open("/channels/v_sense?kind=float")
         await user.should_see("one of: number, bool, text, array, record", retries=50)
 
-        # A session that wrote one of them needs no choice.
+        # A session that wrote one of them needs no switch.
         await user.open("/channels/v_sense?session_id=str")
         await user.should_see("Chart", retries=50)
-        await user.should_not_see("holds several kinds")
+        assert len(user.find(kind=ui.toggle).elements) == 1  # only Time / Offset
         assert kinds_queried == ["text"]
 
         await user.open("/channels/v_sense?kind=number")

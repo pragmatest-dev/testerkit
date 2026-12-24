@@ -62,6 +62,7 @@ from testerkit.data.channels.models import (
     ChannelStreamData,
     ChannelTypeError,
     ChannelWithRecent,
+    SessionStream,
     StreamKey,
     WiringFilter,
     parse_channel_kind,
@@ -1492,7 +1493,7 @@ def _matching_streams(
     return sorted(
         {
             key
-            for session, key, found in client.stream_kinds()
+            for session, key, found, _last in client.stream_kinds()
             if key.channel_id == channel_id
             and (not session_id or session[:8] == session_id[:8])
             and (kind is None or found is kind)
@@ -1501,17 +1502,15 @@ def _matching_streams(
     )
 
 
-def list_stream_kinds(
-    channel_id: str, *, data_dir: Path | None = None
-) -> list[tuple[str, StreamKey, ChannelKind | None]]:
-    """``(session_id, stream, kind)`` for each session that wrote a stream of the name."""
+def list_stream_kinds(channel_id: str, *, data_dir: Path | None = None) -> list[SessionStream]:
+    """What each session wrote on each stream of the name."""
     from testerkit.data.channels.client import channel_query_client
 
     base = data_dir if data_dir else _resolve_data_dir(None)
     if not (base / "channels").exists():
         return []
     with channel_query_client(base / "channels") as client:
-        return [row for row in client.stream_kinds() if row[1].channel_id == channel_id]
+        return [row for row in client.stream_kinds() if row.stream.channel_id == channel_id]
 
 
 def channels_query(

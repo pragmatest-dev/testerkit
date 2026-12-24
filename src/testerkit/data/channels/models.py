@@ -299,6 +299,15 @@ class ChannelDescriptor(BaseModel):
         )
 
 
+class SessionStream(NamedTuple):
+    """What one session wrote on one stream (a registry row): its kind, and when last."""
+
+    session_id: str
+    stream: StreamKey
+    kind: ChannelKind | None
+    last_updated: datetime
+
+
 class ChannelRecent(BaseModel):
     """The recent-samples block of a stream's listing row: the sparkline series and
     the latest value (see ``channels_recent_query``)."""
