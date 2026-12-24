@@ -169,7 +169,12 @@ from testerkit.execution.sequence import (
 )
 from testerkit.execution.site_runner import is_orchestrator_mode, is_worker_mode
 from testerkit.execution.sites import site_label
-from testerkit.execution.step_timeout import StepTimeout, step_timeout, stop_step_timeout
+from testerkit.execution.step_timeout import (
+    StepTimeout,
+    drop_step_timeout,
+    step_timeout,
+    stop_step_timeout,
+)
 from testerkit.execution.vectors import Vector
 from testerkit.execution.verify import LimitFailure, exception_message
 from testerkit.instruments.loader import check_identical_models_are_pinned
@@ -5316,6 +5321,11 @@ def _test_uses_role(
 
 
 @pytest.hookimpl(tryfirst=True)
+def pytest_enter_pdb() -> None:
+    """A test that stopped at ``breakpoint()`` has no time limit from there on."""
+    drop_step_timeout()
+
+
 def pytest_pycollect_makeitem(
     collector: pytest.Module | pytest.Class, name: str, obj: object
 ) -> Any:
