@@ -117,6 +117,8 @@ testerkit_schema(yaml_type="part")
 testerkit_project(action="save", type="part", id="buck_3v3", content={...}, project=project_root)
 ```
 
+Saving over a file that exists needs its `version`: `get` it first and pass `version=` to `save`. `content` then holds only what changes (a field left out stays, `null` removes it, a list is sent whole), and `preview=True` returns the diff without writing.
+
 ## Gotchas
 
 - Omitting both `function` and `direction` on a characteristic fails
