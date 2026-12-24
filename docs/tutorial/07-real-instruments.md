@@ -247,7 +247,7 @@ station: bench_01 (--station)
   dmm: reachable; identity reported; calibration config, due 2020-01-01 (-2522 days)
 ```
 
-`station check` exits 1 if any role fails to connect (`not reachable`) or reports a different model or serial than the role declares (`identity mismatch`). See [Configuring stations](../how-to/configuration/configuring-stations.md#check-the-bench).
+`station check` exits 1 if any role fails to connect or does not answer when asked for its identity (both `not reachable`), or reports a different model or serial than the role declares (`identity mismatch`). See [Configuring stations](../how-to/configuration/configuring-stations.md#check-the-bench).
 
 ## Identity Check
 
@@ -273,7 +273,17 @@ The check runs before step 1, for every real role a selected test takes as an ar
 dmm: the instrument at 'TCPIP0::192.168.1.21::INSTR' is not the one the role declares (model: expected '34465A', found '34461A'). Fix: point the role's resource_name at the right instrument, or correct the definition's model / the role's serial_number.
 ```
 
-If the instrument reports no identity at all, the run continues with `UserWarning: dmm: could not query instrument identity, so the declared model / serial number was not verified`. A mocked role is not checked. Each real role writes one `IdentityVerified` event with what was expected (empty when the role declares nothing, or the instrument reports no identity) and what the instrument reported.
+Outside `development`, a run also does not start when the instrument can report its identity and does not answer: asking it raises an error or times out. This holds under `--rehearse` too, and whether or not the role declares a model or serial number. The message names the role, the address and the error:
+
+```text
+dmm: the instrument at 'TCPIP0::192.168.1.21::INSTR' did not answer when asked for its identity (TimeoutError: timed out). Fix: check the address, the cabling and that the instrument is on, or correct the driver's identity reading.
+```
+
+A role looked up by name stops the run the same way when it is first asked for. In `development` this is a `UserWarning` and the run continues.
+
+A driver with no way to report an identity (no `manufacturer` attribute and no `query` method) runs in every phase on the role's `serial_number`, recorded with `identity_source: config`. If the role declares a model or serial number, the run warns `dmm: could not query instrument identity, so the declared model / serial number was not verified`.
+
+A mocked role is not checked. Each real role writes one `IdentityVerified` event with what was expected (empty when the role declares nothing, or the instrument reports no identity) and what the instrument reported.
 
 Two real roles of the same model (from their definitions, including a fixture's built-in instruments) need a `resource_name` or a `serial_number` each, so the check can tell them apart; without one, the session stops at start with a configuration error naming both roles. This duplicate check skips roles with `mock: true`, roles without a `definition:`, and sessions run with `--mock-instruments`.
 
@@ -284,6 +294,7 @@ Two real roles of the same model (from their definitions, including a fixture's 
 | `driver 'drivers.psu.PSU' could not be loaded` error at start, or from `testerkit validate` | The `driver:` path (on the role or its definition) does not import: the file or package is not there, or the class name is wrong. The error also gives Python's own import message. | Verify the full import path in `driver:`. For a class from a library, install the library, e.g. `pip install pymeasure` (or `uv add pymeasure`), and check that it has that class. |
 | Instrument not responding / timeout | PyVISA can't reach the instrument | Verify resource string with `testerkit discover`. Check network / GPIB cables. |
 | `is not the one the role declares` error at connect | The instrument that answered reports a different model or serial number than the role's definition or `serial_number:` | Point the role's `resource_name` at the right instrument, or correct the definition's `model:` / the role's `serial_number:`. See [Identity Check](#identity-check). |
+| `did not answer when asked for its identity` | The driver can report an identity and asking it raised an error or timed out. Stops the run outside `development`; a warning in `development` | Check the address, the cabling and that the instrument is on. See [Identity Check](#identity-check). |
 | `has no driver and no resource_name` error at start, or from `testerkit validate` | The station role names neither a `driver:` (on the role or its definition) nor a `resource_name:`, so there is nothing to connect | Set `resource_name:` or `driver:` on the role or its definition, or mark the role `mock: true`. |
 | `CALIBRATION EXPIRED` warning | `cal_due` has passed in the instrument asset YAML | Update the asset's `cal_due`, or accept the warning for development. |
 | No `CALIBRATION EXPIRED` warning although the asset's date has passed | The asset was not found. The role has no `definition:`, the instrument reports no serial and the role has no `serial_number:`, the asset's `instrument:` names another definition, its `serial_number` differs from what the instrument reports, or the role is mocked | Run `testerkit station check`: `calibration none` means no asset with a calibration date matched. Make `instrument:` the role's `definition:` (or one it builds on with `base:`) and `serial_number:` the instrument's serial, quoted. |

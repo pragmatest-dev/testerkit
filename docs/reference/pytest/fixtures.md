@@ -130,10 +130,10 @@ Three ways to reach an instrument, and when each one is connected and identity-c
 | You write | It means | Connected and checked |
 |---|---|---|
 | a role fixture (`def test_x(dmm)`) | that one station role | before step 1, with every other role the selected tests and steps name |
-| `instrument("dmm")` | that role, looked up inside the test body | the first time it is asked for; a mismatch or a failed connect errors that step and stops the run |
+| `instrument("dmm")` | that role, looked up inside the test body | the first time it is asked for; a mismatch, a failed connect or, outside `development`, no answer to the identity check errors that step and stops the run |
 | `instruments` | the whole bench: every station role | every role, before step 1 |
 
-Holds the instruments the run uses. Every role the selected tests take as arguments, and every role their sequence steps name (a step's `mocks:` target role included), is connected and identity-checked after collection, before step 1; a test that takes `instruments` itself counts as taking every station role. Calibration is judged at the same point when the phase requires `instruments_in_calibration`. A role reached only by name (`instrument("dmm")`) connects and is checked the first time it is asked for; a role no selected test takes or looks up is never connected. Everything is disconnected at session end. Mocks every instrument when `--mock-instruments` is on, and any instrument whose station entry sets `mock: true`. A real role whose instrument is not the one it declares stops the run before step 1.
+Holds the instruments the run uses. Every role the selected tests take as arguments, and every role their sequence steps name (a step's `mocks:` target role included), is connected and identity-checked after collection, before step 1; a test that takes `instruments` itself counts as taking every station role. Calibration is judged at the same point when the phase requires `instruments_in_calibration`. A role reached only by name (`instrument("dmm")`) connects and is checked the first time it is asked for; a role no selected test takes or looks up is never connected. Everything is disconnected at session end. Mocks every instrument when `--mock-instruments` is on, and any instrument whose station entry sets `mock: true`. A real role whose instrument is not the one it declares stops the run before step 1; outside `development`, so does one that [does not answer the identity check](../../tutorial/07-real-instruments.md#identity-check).
 
 ```python
 def test_voltage(instruments):

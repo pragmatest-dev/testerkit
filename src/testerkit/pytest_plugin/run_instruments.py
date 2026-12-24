@@ -351,6 +351,7 @@ def connect_before_step_one(session: pytest.Session) -> None:
             station_definition=station.id or "",
             run_id=None,
             defer_reservation_events=True,
+            require_identity_answer=phase_rules(config).rules_phase != DEVELOPMENT,
         )
         config.stash[RUN_POOL_KEY] = pool
         config.stash[RUN_SESSION_KEY] = session

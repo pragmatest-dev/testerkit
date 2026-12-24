@@ -189,10 +189,16 @@ def connect_fixture_driver(fixture: FixtureDefinition, *, mocked: bool) -> Any |
         ) from exc
 
 
-def read_fixture_reported_serial(fixture: FixtureDefinition, driver: Any) -> str | None:
-    """The serial a connected fixture driver reports, or ``None`` when it reports none."""
+def read_fixture_reported_serial(
+    fixture: FixtureDefinition, driver: Any, *, require_answer: bool = False
+) -> str | None:
+    """The serial a connected fixture driver reports, or ``None`` when it reports none.
+
+    Raises:
+        IdentityUnanswered: The driver did not answer and *require_answer* is True.
+    """
     record = _fixture_record(fixture)
-    check_identity(driver, fixture.id, record, InstrumentInfo())
+    check_identity(driver, fixture.id, record, InstrumentInfo(), require_answer=require_answer)
     return record.info.serial
 
 

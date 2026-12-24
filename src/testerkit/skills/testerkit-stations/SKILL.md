@@ -89,7 +89,8 @@ definition: on this machine its `hostname:` selects it, and on any other machine
 
 `testerkit station check [NAME] [--station-serial S]` connects each role as a run does
 and prints reachability, where identity and calibration came from, and the
-calibration date. It chooses the station and copy exactly as a run does and names
+calibration date. A role whose driver can report its identity and does not answer
+fails as `not reachable`. It chooses the station and copy exactly as a run does and names
 them on its first line. When the station already exists and either has a copy record
 or its `hostname:` names another machine, `station setup` writes this machine's facts
 into a station asset record, never into the shared station file.

@@ -88,6 +88,7 @@ and `testerkit-parts` (spec lookup) for the resolution order.
 | a mocked call returns `None` instead of raising | a typo'd `mock_config:` key — the mock is built as `Mock(object, **mock_config)`; any attribute not in `mock_config` and not on `object` resolves to a no-op returning `None` |
 | `isinstance(dmm, MyDriverClass)` is `False` on a mocked instrument | same cause — the mock is `Mock(object, ...)`, not `Mock(MyDriverClass, ...)`; it doesn't inherit from the real driver |
 | `is not the one the role declares` (`IdentityMismatch`) | the instrument at the role's resource reports a different model or serial number than the role's definition `model:` or `serial_number:` — stops the run in every phase |
+| `did not answer when asked for its identity` | the driver can report an identity (`manufacturer` or `query`) and asking raised or timed out; stops a run outside `development` (a warning in it); check address, cabling, power, and the driver's identity reading |
 
 ## 4. Config validation & collection errors
 

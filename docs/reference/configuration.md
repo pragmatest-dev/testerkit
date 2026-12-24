@@ -106,6 +106,8 @@ phases:
 
 Outside `development`, a run with a mock of any kind (`--mock-instruments` or `mock_instruments:`, a station role with `mock: true`, a test's, sequence's or profile's `mocks:`) or with auto-confirm on does not start. No setting changes this.
 
+Outside `development`, a run also does not start when an instrument whose driver can report its identity does not answer (see the [identity check](../tutorial/07-real-instruments.md#identity-check)). No setting changes this.
+
 `development` does not prompt for any identity value: with a serial requirement turned on there and no serial given, the run stops and names the flag and the environment variable.
 
 All problems that can be known at launch are listed together, each with its fix, before anything connects. The complete settings of each phase, defaults included, are saved in the run's `run_config.json`.

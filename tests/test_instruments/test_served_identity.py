@@ -13,7 +13,7 @@ from testerkit.config_errors import ConfigError
 from testerkit.data.event_log import EventLog
 from testerkit.data.events import IdentityVerified, InstrumentConnected
 from testerkit.execution.site_runner import _check_shared_identity
-from testerkit.instruments.lifecycle import IdentityMismatch
+from testerkit.instruments.lifecycle import IdentityMismatch, IdentityUnanswered
 from testerkit.instruments.pool import InstrumentPool
 from testerkit.instruments.server import InstrumentServer
 from testerkit.models.instrument import SERVED_IDENTITIES, InstrumentRecord, ServedIdentity
@@ -249,6 +249,36 @@ def test_a_role_the_server_connects_on_its_first_ask_is_checked_then(project, mo
         assert event.matches is False
     finally:
         server.stop(force=True)
+
+
+class _Silent(_Driver):
+    """Reports its identity only through ``*IDN?``, and the question times out."""
+
+    def __init__(self) -> None:
+        self.disconnected = False
+
+    def query(self, command: str) -> str:
+        raise TimeoutError("timed out")
+
+
+def test_a_served_instrument_that_does_not_answer_stops_the_site(project, served, monkeypatch):
+    config = StationInstrumentConfig(type="dmm", resource_name=_RESOURCE)
+    identity = _check_shared_identity(
+        InstrumentRecord(role="dmm", resource_name=_RESOURCE),
+        config,
+        _Silent(),
+        require_answer=True,
+    )
+    _hand_over(monkeypatch, identity)
+
+    log = _Log()
+    with pytest.raises(IdentityUnanswered) as error:
+        _pool(log).connect("dmm", _record())
+
+    assert f"the instrument at '{_RESOURCE}' did not answer" in str(error.value)
+    assert "TimeoutError: timed out" in str(error.value)
+    (event,) = _identity_events(log)
+    assert event.matches is False
 
 
 def test_a_malformed_handed_identity_names_the_variable_not_a_validation_error(

@@ -172,6 +172,7 @@ from testerkit.execution.sites import site_label
 from testerkit.execution.step_timeout import StepTimeout, step_timeout, stop_step_timeout
 from testerkit.execution.vectors import Vector
 from testerkit.execution.verify import LimitFailure, exception_message
+from testerkit.instruments.lifecycle import IdentityUnanswered
 from testerkit.instruments.loader import check_identical_models_are_pinned
 from testerkit.instruments.locks import ReservationError, ResourceInUse
 from testerkit.instruments.pool import Held
@@ -1314,7 +1315,14 @@ def _resolve_fixture_serial(config: pytest.Config, required: RequirementInForce 
         if driver is not None:
             config.stash[FIXTURE_DRIVER_KEY] = driver
             _hold_if_ending(config, FIXTURE_DRIVER_KEY)
-            reported = read_fixture_reported_serial(fixture, driver)
+            try:
+                reported = read_fixture_reported_serial(
+                    fixture,
+                    driver,
+                    require_answer=phase_rules(config).rules_phase != DEVELOPMENT,
+                )
+            except IdentityUnanswered as exc:
+                raise pytest.UsageError(str(exc)) from exc
     serial = resolve_fixture_serial(
         given=given,
         reported=reported,

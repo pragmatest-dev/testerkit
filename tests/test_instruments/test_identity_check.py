@@ -8,7 +8,9 @@ from typing import cast
 from uuid import uuid4
 
 import pytest
+from click.testing import CliRunner
 
+from testerkit.cli import main
 from testerkit.config_errors import ConfigError
 from testerkit.data.event_log import EventLog
 from testerkit.data.events import IdentityVerified
@@ -277,6 +279,33 @@ def test_mocked_roles_are_not_checked_for_duplicates():
 
     real = {name: {"definition": "acme_m1", "driver": "x.Y"} for name in ("a", "b")}
     check_identical_models_are_pinned(_station(real), mock_all=True)
+
+
+def test_station_check_reports_every_role_that_does_not_answer(project):
+    (project / "silent_drivers.py").write_text(
+        "class VisaIOError(Exception):\n    pass\n\n\n"
+        "class Dead:\n    def __init__(self, resource_name=''):\n        pass\n\n"
+        "    def query(self, command):\n        raise BrokenPipeError('broken pipe')\n\n\n"
+        "class Timeout(Dead):\n    def query(self, command):\n"
+        "        raise VisaIOError('VI_ERROR_TMO')\n\n\n"
+        "class Good(Dead):\n    def query(self, command):\n        return 'Acme,M1,SN1,1'\n"
+    )
+    (project / "stations").mkdir()
+    (project / "stations" / "bench.yaml").write_text(
+        "instruments:\n"
+        + "".join(
+            f"  {name}:\n    type: dmm\n    driver: silent_drivers.{driver}\n"
+            f"    resource_name: ADDR-{name}\n"
+            for name, driver in (("dead", "Dead"), ("slow", "Timeout"), ("good", "Good"))
+        )
+    )
+
+    result = CliRunner().invoke(main, ["station", "check", "bench"])
+
+    assert result.exit_code == 1, result.output
+    assert "dead: not reachable: dead: the instrument at 'ADDR-dead' did not" in result.output
+    assert "slow: not reachable" in result.output and "VI_ERROR_TMO" in result.output
+    assert "good: reachable; identity reported" in result.output
 
 
 def test_a_role_built_on_a_copied_template_connects_to_any_model(project, monkeypatch):

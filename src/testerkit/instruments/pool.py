@@ -31,9 +31,11 @@ from testerkit.data.events import (
 from testerkit.execution._state import get_current_site_name
 from testerkit.instruments.lifecycle import (
     IdentityMismatch,
+    IdentityUnanswered,
     check_identity,
     disconnect,
     identity_mismatch_message,
+    identity_unanswered_message,
     load_and_connect,
     require_driver_class,
     verify_and_wrap,
@@ -112,7 +114,10 @@ class InstrumentPool:
         station_definition: str = "",
         run_id: UUID | None = None,
         defer_reservation_events: bool = False,
+        require_identity_answer: bool = False,
     ) -> None:
+        # Whether an instrument that does not say who it is stops the connect (else a warning).
+        self._require_identity_answer = require_identity_answer
         self._session_id = session_id or UUID(int=0)
         # A test reserves before its setup, which for the first test is before the run opens:
         # its reservation events wait here for the run id (the pytest plugin's pool).
@@ -250,7 +255,13 @@ class InstrumentPool:
             compared = False
             if not use_mock:
                 try:
-                    compared = check_identity(driver, role, record, expected)
+                    compared = check_identity(
+                        driver,
+                        role,
+                        record,
+                        expected,
+                        require_answer=self._require_identity_answer,
+                    )
                 except IdentityMismatch as exc:
                     self._emit_identity(role, expected, record, exc.mismatches)
                     raise
@@ -917,6 +928,13 @@ class InstrumentPool:
                 record.identity_reported = identity.reported
                 self._emit_identity(role, identity.expected, record, identity.mismatches)
                 if identity.mismatches:
+                    if not identity.reported:  # a wrong identity is always a reported one
+                        raise IdentityUnanswered(
+                            identity_unanswered_message(
+                                role, identity.mismatches, record.resource_name
+                            ),
+                            identity.mismatches,
+                        )
                     raise IdentityMismatch(
                         identity_mismatch_message(role, identity.mismatches, record.resource_name),
                         identity.mismatches,

@@ -66,6 +66,7 @@ from testerkit.models.instrument import (
     InstrumentRecord,
     ServedIdentity,
 )
+from testerkit.models.project import DEVELOPMENT
 from testerkit.prompts.core import terminal_scope
 from testerkit.utils.waiting import readable
 
@@ -790,7 +791,9 @@ def _report_site_results(session, results: dict[int, SiteResult]) -> None:
     _count_sites_in_terminal_summary(session, results)
 
 
-def _check_shared_identity(record: InstrumentRecord, inst_cfg: Any, driver: Any) -> ServedIdentity:
+def _check_shared_identity(
+    record: InstrumentRecord, inst_cfg: Any, driver: Any, *, require_answer: bool = False
+) -> ServedIdentity:
     """Check a shared role's identity where it connects (Y197) and fill *record* as a local
     connect does, so the orchestrator can judge it as a worker judges a role of its own.
 
@@ -801,7 +804,9 @@ def _check_shared_identity(record: InstrumentRecord, inst_cfg: Any, driver: Any)
     record.serial_number = inst_cfg.serial_number
     expected = declared_identity(record)
     try:
-        compared = check_identity(driver, record.role, record, expected)
+        compared = check_identity(
+            driver, record.role, record, expected, require_answer=require_answer
+        )
     except IdentityMismatch as exc:
         return ServedIdentity(
             expected=expected,
@@ -837,7 +842,11 @@ def _open_shared_driver(role: str, inst_cfg: Any) -> tuple[InstrumentRecord, Any
 
 
 def _connector_for(
-    role: str, inst_cfg: Any, session_id: UUID, station_definition: str
+    role: str,
+    inst_cfg: Any,
+    session_id: UUID,
+    station_definition: str,
+    require_answer: bool = False,
 ) -> Callable[[], tuple[Any, ServedIdentity]]:
     """What the server runs the first time a site asks for *role*: connect and check identity.
 
@@ -848,7 +857,9 @@ def _connector_for(
     def connect() -> tuple[Any, ServedIdentity]:
         record, driver = _open_shared_driver(role, inst_cfg)
         try:
-            identity = _check_shared_identity(record, inst_cfg, driver)
+            identity = _check_shared_identity(
+                record, inst_cfg, driver, require_answer=require_answer
+            )
         except BaseException:
             disconnect(driver, role)
             raise
@@ -986,6 +997,9 @@ def _run_subprocess_mode(
     identities: dict[str, ServedIdentity] = {}
     up_front_roles = shared_roles if up_front_roles is None else up_front_roles
     if shared_roles:
+        from testerkit.pytest_plugin.helpers import phase_rules
+
+        require_answer = phase_rules(session.config).rules_phase != DEVELOPMENT
         concurrent_roles: set[str] = set()
         resources: dict[str, str] = {}
         connectors: dict[str, Callable[[], tuple[Any, ServedIdentity]]] = {}
@@ -1005,11 +1019,13 @@ def _run_subprocess_mode(
                 if role in up_front_roles:
                     record, driver = _open_shared_driver(role, inst_cfg)
                     shared_drivers[role] = driver
-                    identities[role] = _check_shared_identity(record, inst_cfg, driver)
+                    identities[role] = _check_shared_identity(
+                        record, inst_cfg, driver, require_answer=require_answer
+                    )
                     shared_records[role] = record
                 else:
                     connectors[role] = _connector_for(
-                        role, inst_cfg, session_id, station_definition
+                        role, inst_cfg, session_id, station_definition, require_answer
                     )
                 served_roles.add(role)
                 if inst_cfg.resource_name:

@@ -195,6 +195,25 @@ def identity_mismatch_message(role: str, mismatches: list[str], resource_name: s
     )
 
 
+class IdentityUnanswered(IdentityMismatch):
+    """An instrument whose driver can report its identity did not answer.
+
+    Raised only where the answer is required (outside development, and by ``station check``);
+    a subclass so it stops a run by the same path a wrong identity does.
+    """
+
+
+def identity_unanswered_message(role: str, mismatches: list[str], resource_name: str = "") -> str:
+    """The text of an unanswered identity check: the role, where, what went wrong, the fix."""
+    where = f" at {resource_name!r}" if resource_name else ""
+    return (
+        f"{role}: the instrument{where} did not answer when asked for its identity "
+        f"({'; '.join(mismatches)}). "
+        "Fix: check the address, the cabling and that the instrument is on, or correct the "
+        "driver's identity reading."
+    )
+
+
 def get_instrument_info(inst: Any) -> InstrumentInfo | None:
     """Query instrument identity from a connected instance.
 
@@ -204,6 +223,9 @@ def get_instrument_info(inst: Any) -> InstrumentInfo | None:
     (raw VISA / SCPI). The first branch trusts ``manufacturer`` is
     truthy and reads the others defensively — partial conformance
     (``manufacturer`` set but ``firmware`` missing) is real.
+
+    Returns ``None`` when the driver has no way to report an identity. Whatever the driver
+    raises while being asked propagates: the instrument did not answer.
     """
     if hasattr(inst, "manufacturer") and inst.manufacturer:
         return InstrumentInfo(
@@ -213,13 +235,9 @@ def get_instrument_info(inst: Any) -> InstrumentInfo | None:
             firmware=getattr(inst, "firmware", None),
         )
     if hasattr(inst, "query"):
-        try:
-            from testerkit.instruments.discovery import parse_idn
+        from testerkit.instruments.discovery import parse_idn
 
-            idn = inst.query("*IDN?")
-            return parse_idn(idn)
-        except (TimeoutError, RuntimeError, OSError, ValueError) as exc:
-            logger.debug("Could not query instrument info: %s", exc)
+        return parse_idn(inst.query("*IDN?"))
     return None
 
 
@@ -308,6 +326,8 @@ def check_identity(
     role: str,
     record: InstrumentRecord,
     expected: InstrumentInfo,
+    *,
+    require_answer: bool = False,
 ) -> bool:
     """Read what the instrument reports, record it on *record*, compare with *expected*.
 
@@ -315,16 +335,31 @@ def check_identity(
     mismatch leaves what the instrument really said on the record.
 
     Returns:
-        True when something declared was compared; False when nothing is declared
-        or the instrument reports no identity (the latter warns, since a declared
-        identity went unverified).
+        True when something declared was compared; False when nothing is declared,
+        the driver has no way to report an identity (warns when something is declared,
+        since it went unverified), or the instrument did not answer and *require_answer*
+        is False (always warns).
 
     Raises:
         IdentityMismatch: The instrument reports an identity that differs from *expected*.
+        IdentityUnanswered: The instrument did not answer and *require_answer* is True.
     """
     declared = bool(expected.model or expected.serial)
     record.reported_cal_due = read_reported_cal_due(driver)
-    actual_info = get_instrument_info(driver)
+    try:
+        actual_info = get_instrument_info(driver)
+    except Exception as exc:  # whatever the driver raises, it did not answer
+        answers = [f"{type(exc).__name__}: {exc}"]
+        message = identity_unanswered_message(role, answers, record.resource_name)
+        if require_answer:
+            raise IdentityUnanswered(message, answers) from exc
+        unverified = " The declared model / serial number was not verified." if declared else ""
+        warnings.warn(
+            f"could not query instrument identity. {message}{unverified}",
+            UserWarning,
+            stacklevel=3,
+        )
+        return False
     if actual_info is None:
         if declared:
             warnings.warn(

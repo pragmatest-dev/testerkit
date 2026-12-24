@@ -8,7 +8,11 @@ from pathlib import Path
 
 from testerkit.config_errors import ConfigError
 from testerkit.copies import FixtureCopy, StationChoice, choose_fixture_copy, choose_station
-from testerkit.instruments.lifecycle import IdentityMismatch, project_drivers
+from testerkit.instruments.lifecycle import (
+    IdentityMismatch,
+    IdentityUnanswered,
+    project_drivers,
+)
 from testerkit.instruments.loader import (
     check_identical_models_are_pinned,
     resolve_station_instruments,
@@ -61,6 +65,7 @@ def check_roles(
         channel_store=None,
         mock_all=mock_all,
         station_definition=station.id,
+        require_identity_answer=True,  # a check that cannot ask who answers has not passed
     )
     results: list[RoleCheck] = []
     root = find_project_root(Path.cwd()) or Path.cwd()
@@ -71,10 +76,13 @@ def check_roles(
                 record.mocked = mock_all or config.mock
                 try:
                     pool.connect(role, record, config)
+                except IdentityUnanswered as exc:
+                    results.append(RoleCheck(role, False, f"not reachable: {exc}"))
+                    continue
                 except IdentityMismatch as exc:
                     results.append(RoleCheck(role, False, f"identity mismatch: {exc}"))
                     continue
-                except (ConfigError, ValueError, OSError, ImportError, RuntimeError) as exc:
+                except Exception as exc:  # a driver raises its library's own errors (VISA)
                     results.append(RoleCheck(role, False, f"not reachable: {exc}"))
                     continue
                 if record.mocked:
