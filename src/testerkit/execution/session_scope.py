@@ -11,9 +11,10 @@ e.g. a multiplexing server (``testerkit serve``) with one session per client con
 This is NOT a process singleton: :func:`open_session` returns a per-call scope and
 the ContextVar isolates them.
 
-**Explicit close is a best-effort, quiescence-proven fast-path** (sole producer, or
-an orchestrator post-join). The spine reaper (derived close from the lease) is the
-authority. See ``docs/_internal/explorations/session-foundation.md``.
+**The opener's explicit close is the close** of a session (sole producer, or an
+orchestrator post-join). The reaper only cleans up after processes that died without
+it: every process that opens or attaches holds a member lock until it dies
+(:mod:`testerkit.data._session_members`).
 
 This is the shared core that ``connect()``, the pytest plugin, and the site runner
 build on; the public ``Session`` rename lands in a later phase.
@@ -26,6 +27,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
+from testerkit.data._session_members import join_session, leave_session
 from testerkit.data.data_dir import get_or_create_machine_id
 from testerkit.execution._state import (
     get_event_store,
@@ -71,6 +73,7 @@ class SessionScope:
     # session's close restores the outer binding instead of clobbering it to None.
     _event_store_token: Any = None
     _channel_store_token: Any = None
+    _ended: bool = False
 
     def attach_channel_store(self, store: Any) -> None:
         """Wire this session's ChannelStore into the ContextVar, token-managed.
@@ -82,22 +85,30 @@ class SessionScope:
         self._channel_store_token = push_channel_store(store)
 
     def emit_ended(self) -> None:
-        """Emit ``SessionEnded`` (best-effort fast-path).
+        """Emit ``SessionEnded``: the close of the session.
 
         No-op for attach-only scopes (``emit_lifecycle=False`` — e.g. a multi-site
-        worker attached to the orchestrator's session). The authoritative close is
-        the spine reaper; this is the fast-path so a clean end shows immediately.
+        worker attached to the orchestrator's session), which do not end it.
         """
         from testerkit.data.events import SessionEnded
 
         if self.emit_lifecycle and self.event_log is not None:
             self.event_log.emit(SessionEnded(session_id=self.session_id))
+            self._ended = True
+
+    def _leave_if_ended(self) -> None:
+        """Drop the member lock once the end is flushed. Without an end, it is held until
+        this process dies."""
+        if self._ended:
+            self.event_store.flush()
+            leave_session(self.event_store.events_dir, self.session_id)
 
     def close_for_exit(self) -> None:
         """Close the event log and the EventStore this scope owns, for a process about to exit:
         the same as :meth:`close_stores` without resetting the ContextVars, so any thread may
         call it."""
         if self.event_log is not None:
+            self._leave_if_ended()
             self.event_log.close()
         if self.owns_event_store and self.event_store is not None:
             self.event_store.close()
@@ -115,6 +126,7 @@ class SessionScope:
             reset_channel_store(self._channel_store_token)
             self._channel_store_token = None
         if self.event_log is not None:
+            self._leave_if_ended()
             self.event_log.close()
         if self.owns_event_store and self.event_store is not None:
             self.event_store.close()
@@ -203,6 +215,8 @@ def open_session(
         # EventStore on close instead of clobbering the ContextVar to None.
         event_store_token = push_event_store(event_store)
     event_log = event_store.get_event_log(session_id)
+    # Before the start is emitted: an open session always has its member on record.
+    join_session(event_store.events_dir, session_id)
     if emit_lifecycle and started is not None:
         event_log.emit(started)
     # Inherit the session's machine identity from the emitted SessionStarted
