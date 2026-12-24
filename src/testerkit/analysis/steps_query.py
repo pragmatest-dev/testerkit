@@ -85,8 +85,9 @@ def _step_io_joins(where: str) -> str:
 # absent → live run) and a non-empty MAP when it hits (a GROUP BY over ≥1 input
 # row always yields ≥1 entry), so COALESCE picks finalized-when-present, else
 # the view's inflight map.
-# A finalized record has ended, or was recorded as skipped from the plan (a verdict, no times).
-_FINALIZED_CLAUSE = "AND (s.ended_at IS NOT NULL OR s.outcome = 'skipped')"
+# A finalized record has ended, or has a verdict and no end time: skipped from the plan, or
+# running when its run was aborted.
+_FINALIZED_CLAUSE = "AND (s.ended_at IS NOT NULL OR s.outcome IN ('skipped', 'aborted'))"
 
 
 def _section_clause(step_section: str | list[str] | None) -> str:
@@ -254,8 +255,8 @@ class StepsQuery:
         Args:
             run_id: The run's id, or a start of it that only one run has.
             include_incomplete: Default ``False`` — only finalized
-                steps (``ended_at IS NOT NULL``). UI live views pass
-                ``True`` to surface in-flight steps.
+                steps: ended, or skipped from the plan, or running when the run was
+                aborted. UI live views pass ``True`` to surface in-flight steps.
             step_section: Only steps of this section (``setup``, ``steps`` or
                 ``cleanup``), or of any of a list of them.
         """
@@ -312,6 +313,7 @@ class StepsQuery:
         since: str | None = None,
         until: str | None = None,
         lot: str | list[str] | None = None,
+        profile: str | list[str] | None = None,
     ) -> list[dict[str, Any]]:
         """Failure pareto of failing steps grouped by ``step_path``.
 
@@ -345,6 +347,7 @@ class StepsQuery:
                     "runs.uut_part_number": part,
                     "runs.station_hostname": station,
                     "runs.uut_lot_number": lot,
+                    "runs.profile_id": profile,
                 }
             )
         )
@@ -358,7 +361,13 @@ class StepsQuery:
 
         def other_phase_exists() -> bool:
             return other_phase_in_view(
-                self._query_dicts, part=part, station=station, since=since, until=until, lot=lot
+                self._query_dicts,
+                part=part,
+                station=station,
+                since=since,
+                until=until,
+                lot=lot,
+                profile=profile,
             )
 
         run_filters.extend(

@@ -23,7 +23,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, PrivateAttr
 
 
 def _opt_str(v: Any) -> str | None:
@@ -81,6 +81,9 @@ class MeasurementView(BaseModel):
     # Typed dicts decoded from the query-time inputs_map/outputs_map (one per role)
     inputs: dict[str, Any] = {}
     outputs: dict[str, Any] = {}
+    # Which vector and attempt took the reading, for the CSV report; not part of the view.
+    _vector_index: int = PrivateAttr(default=0)
+    _retry: int = PrivateAttr(default=0)
 
 
 class StepView(BaseModel):
@@ -139,6 +142,11 @@ class RunView(BaseModel):
     steps: list[StepView] = []
 
 
+def instruments_from_records(records: list[dict[str, Any]]) -> list[InstrumentView]:
+    """InstrumentViews from the run's ``instruments`` records."""
+    return _instruments_from_step_rows([{"instruments": records}])
+
+
 def _instruments_from_step_rows(rows: list[dict[str, Any]]) -> list[InstrumentView]:
     """Reconstruct InstrumentView list from the nested ``instruments`` list on step rows.
 
@@ -184,34 +192,41 @@ def _measurements_for_step(
     ``inputs``/``outputs`` are already role-split dicts on each row
     (bare names, values coerced from VARCHAR by ``RunStore.get_measurements``).
     """
-    return [
-        MeasurementView(
-            measurement_name=row.get("measurement_name") or "",
-            measurement_timestamp=row.get("measurement_timestamp"),
-            measurement_value=row.get("measurement_value"),
-            measurement_unit=row.get("measurement_unit"),
-            measurement_outcome=row.get("measurement_outcome"),
-            limit_low=row.get("limit_low"),
-            limit_high=row.get("limit_high"),
-            limit_nominal=row.get("limit_nominal"),
-            limit_comparator=row.get("limit_comparator"),
-            characteristic=row.get("characteristic"),
-            spec_ref=row.get("spec_ref"),
-            uut_pin=row.get("uut_pin"),
-            fixture_connection=row.get("fixture_connection"),
-            instrument_role=row.get("instrument_role"),
-            instrument_channel=row.get("instrument_channel"),
-            inputs=row.get("inputs") or {},
-            outputs=row.get("outputs") or {},
-        )
-        for row in step_rows
-    ]
+    return [_measurement_view(row) for row in step_rows]
+
+
+def _measurement_view(row: dict[str, Any]) -> MeasurementView:
+    view = MeasurementView(
+        measurement_name=row.get("measurement_name") or "",
+        measurement_timestamp=row.get("measurement_timestamp"),
+        measurement_value=row.get("measurement_value"),
+        measurement_unit=row.get("measurement_unit"),
+        measurement_outcome=row.get("measurement_outcome"),
+        limit_low=row.get("limit_low"),
+        limit_high=row.get("limit_high"),
+        limit_nominal=row.get("limit_nominal"),
+        limit_comparator=row.get("limit_comparator"),
+        characteristic=row.get("characteristic"),
+        spec_ref=row.get("spec_ref"),
+        uut_pin=row.get("uut_pin"),
+        fixture_connection=row.get("fixture_connection"),
+        instrument_role=row.get("instrument_role"),
+        instrument_channel=row.get("instrument_channel"),
+        inputs=row.get("inputs") or {},
+        outputs=row.get("outputs") or {},
+    )
+    # A test that is not swept has no vector: its attempts are the step's.
+    vector_index = row.get("vector_index")
+    view._vector_index = vector_index or 0
+    view._retry = row.get("step_retry" if vector_index is None else "vector_retry") or 0
+    return view
 
 
 def build_run_view(
     run: Any,
     steps: list[Any],
     measurement_rows: list[dict[str, Any]],
+    step_records: list[dict[str, Any]] | None = None,
 ) -> RunView:
     """Compose a RunView from typed inputs.
 
@@ -227,31 +242,58 @@ def build_run_view(
         measurement_rows: Flat measurement parquet rows (from
             ``ParquetBackend.get_measurements``). May be empty for
             setup-only / all-skipped runs.
+        step_records: The run file's step rows with the instruments each step used.
 
     Each step's ``MeasurementView``s come from ``measurement_rows``
-    filtered by ``step_index``; instruments are reconstructed from
-    the per-step ``instruments`` list carried on those
-    rows. Measurement-less steps render with empty instruments and
-    measurements but still appear in the view.
+    filtered by ``step_index``, and its instruments from its own step row.
+    A step without readings still appears in the view.
     """
-    # Group measurement rows by step_index. Steps without measurements
-    # get an empty list — the step still renders.
+    # Group measurement rows by the step record that took them: a retried step has one record
+    # per attempt under one step_index. Steps without measurements get an empty list — the
+    # step still renders.
     #
     # Filter out the placeholder "empty row" written by
     # ``ParquetBackend._build_empty_row`` for measurement-less runs.
     # That row exists only to keep the measurement parquet schema
     # well-formed; it has no real measurement (``measurement_name``
     # is None) and shouldn't show up as a measurement in the view.
-    rows_by_step: dict[int, list[dict[str, Any]]] = defaultdict(list)
+    ordered = sorted(steps, key=lambda s: s.step_index or 0)
+    records = {
+        (int(s.step_index or 0), s.step_path, s.step_retry or 0, s.vector_outer_index): i
+        for i, s in enumerate(ordered)
+    }
+    at_index = {int(s.step_index or 0): i for i, s in enumerate(ordered)}
+    rows_by_record: dict[int, list[dict[str, Any]]] = defaultdict(list)
     for row in measurement_rows:
         if not row.get("measurement_name"):
             continue
-        rows_by_step[int(row.get("step_index") or 0)].append(row)
+        step_idx = int(row.get("step_index") or 0)
+        key = (
+            step_idx,
+            row.get("step_path"),
+            row.get("step_retry") or 0,
+            row.get("vector_outer_index"),
+        )
+        # A row that matches no record exactly still shows, under its step_index.
+        record = records.get(key, at_index.get(step_idx))
+        if record is not None:
+            rows_by_record[record].append(row)
+
+    used = {
+        (
+            int(row.get("step_index") or 0),
+            row.get("step_path"),
+            row.get("step_retry") or 0,
+            row.get("vector_outer_index"),
+        ): row
+        for row in step_records or []
+    }
 
     step_views: list[StepView] = []
-    for step in sorted(steps, key=lambda s: s.step_index or 0):
+    for record, step in enumerate(ordered):
         step_idx = int(step.step_index or 0)
-        step_rows = rows_by_step.get(step_idx, [])
+        step_rows = rows_by_record.get(record, [])
+        key = (step_idx, step.step_path, step.step_retry or 0, step.vector_outer_index)
         step_views.append(
             StepView(
                 step_name=step.step_name or "",
@@ -261,7 +303,7 @@ def build_run_view(
                 started_at=step.started_at,
                 ended_at=step.ended_at,
                 outcome=step.outcome,
-                instruments=_instruments_from_step_rows(step_rows),
+                instruments=_instruments_from_step_rows([used.get(key, {})]),
                 measurements=_measurements_for_step(step_rows),
             )
         )
@@ -316,4 +358,4 @@ def load_run_view(
 
     backend = ParquetBackend(data_dir=data_dir)
     measurement_rows = backend.get_measurements(run_id)
-    return build_run_view(run, steps, measurement_rows)
+    return build_run_view(run, steps, measurement_rows, backend.get_step_instruments(run_id))

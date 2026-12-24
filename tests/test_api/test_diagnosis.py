@@ -162,6 +162,12 @@ def test_a_first_unit_has_no_pattern() -> None:
     assert found.summary == "No other unit has been measured at these conditions."
 
 
+def test_a_run_with_no_serial_is_a_unit_of_its_own() -> None:
+    found = _diagnose(_readings(("", _A, 180.0), ("", _A, 181.0), ("", _A, 182.0)))
+    assert found.summary.startswith("2 other units measured at these conditions")
+    assert "This unit has" not in found.summary
+
+
 def test_a_long_history_keeps_the_readings_nearest_in_time() -> None:
     long = _readings(*[(f"U{i}", _A, 180 + i % 7) for i in range(200)])
     for index, first in ((0, "run-0"), (100, "run-25"), (199, "run-50")):

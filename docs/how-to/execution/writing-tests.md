@@ -27,12 +27,12 @@ TesterKit tests are **plain pytest** — pytest classes or loose module-level fu
 
 Both record the same measurement row (value, units, limits, traceability). They differ in the outcome and in what happens on FAIL:
 
-- **`verify(name, value)`** — records the measurement row (value, units, limits, traceability), resolves a limit, stamps `measurement_outcome`, and **raises `AssertionError`** when the value is out of range. Same record-side effect as `measure`; the only difference is that `verify` raises on FAIL.
-- **`measure(name, value)`** — records a row with `outcome = DONE` and **never raises**. Use this for characterization sweeps where you want all points captured regardless of pass/fail.
+- **`verify(name, value)`** — records the measurement row (value, units, limits, traceability), resolves a limit, stamps `measurement_outcome`, and **raises `AssertionError`** when the value is out of range. `None` as the value is recorded as `errored`.
+- **`measure(name, value)`** — records the same row with `outcome = DONE`, whatever the value and its limit, and **never raises** on a limit. Use this for characterization sweeps where you want all points captured regardless of pass/fail.
 
 Rule of thumb: _would a fail here stop the line?_ → `verify`. Else → `measure`.
 
-When no limit can be resolved for a `verify` — markers, the sequence step, profile, and part spec are all checked — the run's phase decides: a phase that requires `verify_limit_configured` (every built-in list) ends the step `ERRORED` with a message naming the measurement, and a phase whose written `require:` list leaves it out records the value as `DONE` with a warning. See [`verify` with no limit](limits.md#verify-with-no-limit--the-phase-decides). Switch to `measure` if you intentionally want to record a value without judging it.
+When no limit can be resolved for a `verify` — markers, the sequence step, profile, and part spec are all checked — the run's phase decides: a phase that requires `verify_limit_configured` (every phase except `development` by default) ends the step `ERRORED` with a message naming the measurement, and one that does not records the value as `DONE` with a warning. See [`verify` with no limit](limits.md#verify-with-no-limit--the-phase-decides). Switch to `measure` if you intentionally want to record a value without judging it.
 
 ## The core per-test fixtures
 
@@ -54,7 +54,7 @@ class TestPowerUp:
         verify("output_voltage", dmm.measure_dc_voltage())
 ```
 
-`verify` resolves the limit from the part YAML (the part must define a characteristic of that name), writes a measurement row, and raises `AssertionError` on fail. Instrument fixtures (`psu`, `dmm`) are auto-registered from the station config — define a same-named `conftest.py` fixture only if you need custom setup/teardown.
+`verify` resolves the limit from the part YAML (the part must define a characteristic of that name), writes a measurement row, and raises `AssertionError` on fail. Instrument fixtures (`psu`, `dmm`) are auto-registered from the station config. Do not define a `conftest.py` fixture with the same name: the run stops when it lists the tests, and `testerkit validate` reports it, because a test would read from your fixture while the run records the station's instrument. For custom setup and teardown, give a wrapper its own name that takes the role, for example `def powered_psu(psu):`.
 
 ## Set up and clean up
 
@@ -246,7 +246,7 @@ note for migrating projects from `@pytest.mark.parametrize`.
 
 ### Skip expensive reconfiguration with `context.changed()`
 
-Hardware reconfig dominates multi-parameter sweeps (PSU settle 500 ms, DMM range switch 1 s, chamber soak 5–30 min). `context.changed(key)` returns `True` on the first test case and afterwards only when the parameter differs from the previous one. Pair this with the top-to-bottom outer-to-inner ordering so the slow setup only runs when it actually rolls over:
+Hardware reconfig dominates multi-parameter sweeps (PSU settle 500 ms, DMM range switch 1 s, chamber soak 5–30 min). Ask the instrument whether it is already where the vector needs it. For a setting that cannot be read back, `context.changed(key)` returns `True` on the first call and afterwards only when the value differs from the last one the test asked about; a vector that breaks (an error or a failed `assert`, not a missed limit) right after the change forgets it, so the setup runs again. Pair either with the top-to-bottom outer-to-inner ordering so the slow setup only runs when it rolls over:
 
 ```python
 @pytest.mark.testerkit_sweeps([
@@ -255,9 +255,9 @@ Hardware reconfig dominates multi-parameter sweeps (PSU settle 500 ms, DMM range
     {"load": [0.1, 0.4]},             # inner
 ])
 def test_rails(temp, vin, load, context, psu, chamber, uut_load, dmm, verify):
-    if context.changed("temp"):
+    if abs(chamber.read_temperature() - temp) > 1.0:
         chamber.set_temperature(temp)
-        chamber.wait_for_soak()          # 20 min — skipped when temp unchanged
+        chamber.wait_for_soak()          # 20 min — skipped when already there
     if context.changed("vin"):
         psu.set_voltage(vin)
     uut_load.set(load)
@@ -325,7 +325,7 @@ Marker fields can be authored three ways:
 
 1. Inline Python — `@pytest.mark.testerkit_limits(...)` on the method/class
 2. Sequence YAML — the same fields as keys on a step (or sequence-wide defaults) in `sequences/<id>.yaml`; see [How-to → Sequences](sequences.md)
-3. Profile YAML — marker fields in a profile under `profiles/*.yaml`, applied to bare `pytest` runs
+3. Profile YAML — marker fields in a profile under `profiles/*.yaml`, applied to a sequence's steps or to a bare `pytest` run; it wins over the other two
 
 For pytest's own markers and ecosystem plugins:
 
@@ -373,7 +373,7 @@ steps:
       efficiency: {low: 55, high: 100, unit: "%"}
 ```
 
-Layers, least → most specific: the test's inline markers → the sequence's top-level keys → the step. `limits` merge by name; a step that states `sweeps`, `mocks`, `retry`, `characteristics` or `connections` replaces the test's own marker for that field. The full rules are in [Concepts → Sequences](../../concepts/execution/sequences.md).
+Layers, least → most specific: the test's inline markers → the sequence's top-level keys → the step → the active profile's entry for the step. `limits` merge by name; a step that states `sweeps`, `mocks`, `retry`, `characteristics` or `connections` replaces the test's own marker for that field. The full rules are in [Concepts → Sequences](../../concepts/execution/sequences.md).
 
 Limits that depend on the active sweep values can use a **list of
 condition-indexed bands** instead of a flat dict:
@@ -390,7 +390,7 @@ steps:
           - {when: {vin: 3.3}, low: 3.1,   high: 3.5}
 ```
 
-The first band whose `when:` matches the current row wins; no match is a `ConfigError` that names the measurement and the conditions the bands apply to. See [Test Limits → Condition-indexed bands](limits.md#condition-indexed-bands) for details.
+When more than one band matches the current row, the innermost one wins (`{vin: 5.0}` beats a range that contains 5.0), whatever the order of the list. No match is a `ConfigError` that names the measurement and the conditions the bands apply to. See [Test Limits → Condition-indexed bands](limits.md#condition-indexed-bands) for details.
 
 ## Structuring drivers across multiple test folders
 
@@ -425,7 +425,7 @@ Tests are independent by default — there is no implicit prereq chain. Reach fo
 
 ## Duplicate-name guard
 
-Each step rejects a duplicate measurement name: `verify("v")` followed by a stray `measure("v", ...)` raises `DuplicateMeasurementError`. Give each intentional repeat its own measurement name, or sweep the value so each vector records once.
+Each step rejects a duplicate measurement name: `verify("v")` followed by a stray `measure("v", ...)` raises `DuplicateMeasurementError` and the step is errored, since the mistake is in the test and not in the unit. Give each intentional repeat its own measurement name, or sweep the value so each vector records once.
 
 ## Graceful degradation
 

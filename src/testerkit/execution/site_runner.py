@@ -40,7 +40,7 @@ from testerkit.config_errors import ConfigError
 from testerkit.data._process import SITE_COUNT_ENV
 from testerkit.data.models import UUT, Outcome, summarize_site_outcomes
 from testerkit.execution._state import get_current_run_scope
-from testerkit.execution.phase_policy import enforce_calibration, requirement_in_force
+from testerkit.execution.phase_policy import enforce_calibration
 from testerkit.execution.site_console import SiteConsole
 from testerkit.execution.sites import ResolvedSite, site_label
 from testerkit.instruments.lifecycle import (
@@ -56,6 +56,7 @@ from testerkit.instruments.pool import (
     SHARED_IDENTITY_ENV,
     SHARED_ROLES_ENV,
     declared_identity,
+    role_driver_class,
 )
 from testerkit.instruments.route_manager import recover_switch_orphans
 from testerkit.instruments.server import InstrumentServer
@@ -821,11 +822,17 @@ def _open_shared_driver(role: str, inst_cfg: Any) -> tuple[InstrumentRecord, Any
     record = InstrumentRecord(
         role=role,
         driver=inst_cfg.driver,
+        definition=inst_cfg.definition,
         resource_name=inst_cfg.resource_name or "",
         protocol="visa",
         mocked=False,
     )
-    driver = load_and_connect(record, mock=False, mock_config=inst_cfg.mock_config)
+    driver = load_and_connect(
+        record,
+        mock=False,
+        mock_config=inst_cfg.mock_config,
+        driver_class=role_driver_class(record),
+    )
     return record, driver
 
 
@@ -913,24 +920,15 @@ def _gate_shared_calibration(
 ) -> None:
     """Before any worker starts, a phase that requires ``instruments_in_calibration`` stops
     the run when a shared (served) instrument is not in calibration. The workers judge the
-    roles they connect themselves; these they only reach through the server. The phase is
-    the session's stamped phase (the orchestrator opens no run of its own) and the project
-    is the one loaded at configure."""
-    from testerkit.pytest_plugin.helpers import PROJECT_FILE_KEY, PROJECT_KEY, current_test_phase
+    roles they connect themselves; these they only reach through the server. The rules are
+    the launch's (the orchestrator opens no run of its own)."""
+    from testerkit.pytest_plugin.helpers import phase_rules
 
-    project = config.stash.get(PROJECT_KEY, None)
-    if project is None:
-        return
-    requirement = requirement_in_force(
-        "instruments_in_calibration",
-        current_test_phase(config),
-        project,
-        config.stash.get(PROJECT_FILE_KEY, None),
-    )
+    requirement = phase_rules(config).requirement("instruments_in_calibration")
     if requirement is None:
         return
     try:
-        enforce_calibration(records, requirement)
+        enforce_calibration(records, requirement, phase_rules(config).rules_phase)
     except ConfigError:
         for role, driver in drivers.items():
             disconnect(driver, role)

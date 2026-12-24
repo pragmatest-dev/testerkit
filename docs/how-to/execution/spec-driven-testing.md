@@ -153,7 +153,7 @@ Your test body only names the measurement and supplies the reading. Pins, limits
 | Dynamic limit from conditions                          | a function-valued limit — see [Limits guide](limits.md) |
 | No limits, data collection only                        | `measure(...)` with no limits    |
 
-When none of the resolution sources — markers, sequence, profile, or part spec — produce a limit for the named measurement, the run's phase decides what `verify` does: in a phase that requires `verify_limit_configured` the step ends `ERRORED` and the message names the measurement, so a missing limit surfaces immediately; in a phase whose `require:` list leaves it out the value is recorded unjudged with a warning. See [`verify` with no limit](limits.md#verify-with-no-limit--the-phase-decides). Use `measure` when an unchecked row is what you want.
+When none of the resolution sources — markers, sequence, profile, or part spec — produce a limit for the named measurement, the run's phase decides what `verify` does: in a phase that requires `verify_limit_configured` the step ends `ERRORED` and the message names the measurement, so a missing limit surfaces immediately; in a phase that does not require it (`development` by default) the value is recorded unjudged with a warning. See [`verify` with no limit](limits.md#verify-with-no-limit--the-phase-decides). Use `measure` when an unchecked row is what you want.
 
 ## See also
 

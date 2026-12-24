@@ -36,7 +36,7 @@ what you need.
 cd examples/01-vanilla && uv run pytest -v
 cd examples/02-verify && uv run pytest -v
 # ...
-cd examples/07-profiles && uv run pytest --test-phase=production -v
+cd examples/07-profiles && uv run pytest -v   # its README shows how to pick a profile
 
 cd examples/08-waveform-evidence && uv run pytest -v
 # 09-instrument-streaming has no tests/ — see its README, it's a script run from two terminals

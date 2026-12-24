@@ -338,7 +338,7 @@ flowchart LR
 | Fixtures | `fixtures/*.yaml` |
 | Instrument definitions | `instruments/**/*.yaml` |
 | Instrument assets | `assets/**/*.yaml` |
-| Test results (Parquet) | `<data_dir>/runs/{date}/*.parquet` |
+| Test results (Parquet) | `<data_dir>/runs/runs/{date}/*.parquet` (pytest runs), `<data_dir>/runs/{date}/*.parquet` (`TesterKitClient` runs) |
 | Event logs (Arrow IPC) | `<data_dir>/events/{date}/{session_id}-{pid}.arrow` |
 | Channel data (Arrow IPC) | `<data_dir>/channels/{date}/{channel}_{session}.arrow` |
 

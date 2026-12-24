@@ -245,3 +245,24 @@ def test_two_roles_of_one_definition_with_nothing_to_tell_them_apart_is_an_error
 
     assert result.exit_code == 1
     assert "are the same model 'PSU-1'" in result.output
+
+
+def test_station_names_the_station_as_pytest_does(project, connected):
+    assert _check("--station", "bench").output == _check("bench").output
+    assert "two stations named" in _check("bench", "--station", "other").output
+
+
+def test_an_unquoted_serial_is_not_suggested_back_as_the_number_read(project, connected):
+    (project / "assets" / "acme_psu_1_S1.yaml").write_text(
+        "instrument: acme_psu_1\nserial_number: 0123\n"
+    )
+    output = _check("bench").output
+    assert "as you wrote it" in output
+    assert '"83"' not in output
+
+
+def test_a_command_imports_what_pytest_imports(project, connected, monkeypatch):
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    (project / "pyproject.toml").write_text('[tool.pytest.ini_options]\npythonpath = ["."]\n')
+    _check("bench")
+    assert str(project.resolve()) in sys.path

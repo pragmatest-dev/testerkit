@@ -88,7 +88,7 @@ Resolve `<data_dir>` from
 
 ## 3. Compare environmental channels
 
-If both runs share a session, channels are already comparable in
+If both runs share a session (two sites of one multi-site launch), channels are already comparable in
 the same view. If they're from different sessions, open
 [`/channels`](../../reference/operator-ui/channels/list.md), find each
 session's channels, and click into each channel's detail view in

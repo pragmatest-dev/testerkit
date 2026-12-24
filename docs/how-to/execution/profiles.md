@@ -130,14 +130,12 @@ The run's phase is, in order: the profile's `test_phase`, then `--test-phase` or
 `TESTERKIT_TEST_PHASE`, then `development`. A profile with a `test_phase` and a
 flag naming a different phase is an error.
 
-A run is recorded as `development` when mock instruments are on, auto-confirm is on,
-or the working tree is not committed (any uncommitted change, including a new untracked file, and any project outside a git repository). The profile still applies; the run record
-is recorded as `development` so production data never includes it. When that
-happens the run prints one line saying why:
+The run is recorded in that phase or does not start. Outside `development`, a run with mock instruments or auto-confirm on, or one that does not meet the phase's [requirements](../../reference/configuration.md#phase-requirements), is refused before anything connects, with every problem listed. A phase has to be named under `phases:` in `testerkit.yaml`.
 
-```cli
-testerkit: phase 'production' requested, run stamped 'development' (mock instruments are on); production requirements do not apply
-```
+Two flags run a profile of another phase without its records counting:
+
+- `--test-phase development` runs the profile's settings without the phase's rules, for scripts and debugging with mocks.
+- `--rehearse` holds the run to the phase's rules, mocks refused and serial asked, and records it as `development`.
 
 Mock instruments are decided by, in order: `--mock-instruments` /
 `--no-mock-instruments`, `TESTERKIT_MOCK_INSTRUMENTS`, the profile's
@@ -152,7 +150,7 @@ shell is not covered; the AI host's permission rules govern that.
 
 ## Run a profile that is not saved
 
-`POST /api/runs` and the MCP `testerkit_run` tool take an `inline_profile`: the body of a profile file, validated against the profile schema, used for that one run in place of a named profile. It cannot be combined with `test_profile` or `no_test_profile`, and it replaces the project's `default_profile`. Nothing is written to `profiles/`; the run records the body as an `inline` section of its config manifest and runs as `profile_id` `inline`. Its `auto_confirm` and `mock_instruments` are read exactly as a named profile's. Use it to run a profile an agent just wrote; save it with the `testerkit` tool (`action="save"`) to keep it. See [MCP integration](../overview/mcp-integration.md#testerkit_run). `marks:` on a profile step is refused with a 422: marks are not accepted in inline bodies for now, so use a profile file. A `callable:` limit may name a function (`my_limits.vout`); Python text in it is refused with a 422, because a launch can name code that is already on the machine but cannot contain code. A step's `mocks:` is allowed, and the run is stamped `development` when a production-class phase was requested (reason `inline mocks` in the manifest's phase reasons).
+`POST /api/runs` and the MCP `testerkit_run` tool take an `inline_profile`: the body of a profile file, validated against the profile schema, used for that one run in place of a named profile. It cannot be combined with `test_profile` or `no_test_profile`, and it replaces the project's `default_profile`. Nothing is written to `profiles/`; the run records the body as an `inline` section of its config manifest and runs as `profile_id` `inline`. Its `auto_confirm` and `mock_instruments` are read exactly as a named profile's. Use it to run a profile an agent just wrote; save it with the `testerkit` tool (`action="save"`) to keep it. See [MCP integration](../overview/mcp-integration.md#testerkit_run). `marks:` on a profile step is refused with a 422: marks are not accepted in inline bodies for now, so use a profile file. A `callable:` limit may name a function (`my_limits.vout`); Python text in it is refused with a 422, because a launch can name code that is already on the machine but cannot contain code. A step's `mocks:` is allowed in `development`; in any other phase the run does not start.
 
 ## Inspect a profile
 

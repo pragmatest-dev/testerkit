@@ -72,7 +72,7 @@ When stations in different zones share a chart without a group, one day combines
 
 ### Development hidden
 
-TesterKit records a run as `development` when no phase is set, the git tree is dirty, or instruments are mocked; see [test phase](../cli.md#test-phase) and [profiles](../../how-to/execution/profiles.md).
+TesterKit records a run as `development` when no phase is asked for, and for a rehearsal; see [test phase](../cli.md#test-phase) and [profiles](../../how-to/execution/profiles.md).
 
 The page hides `development` runs only when the selected measurement's own readings, under the Part, Station, window and Include retried attempts filters, include another phase. A run with no phase counts as another phase: it stays on the chart and it hides development. The chip **development hidden** then appears beside the filters; click it to include development runs (it sets Phase to `all`). The page remembers that choice in this browser, so development runs stay visible on later visits. To return to the default rule, clear Phase. When development is the only phase the measurement has in view, the page shows it and says so: "Showing development runs. None are production or validation yet." Another measurement's phases do not decide this. The rule does not apply once you pick a phase or `all`.
 

@@ -30,6 +30,7 @@ from testerkit.execution.profiles import (
     mock_instruments_default,
     resolve_default_profile,
 )
+from testerkit.execution.role_clashes import station_save_warnings
 from testerkit.execution.sites import site_label
 from testerkit.instruments.loader import resolve_station_instruments
 from testerkit.matching import service as matching_service
@@ -521,6 +522,11 @@ def save_station(_station_id: str, station_data: dict, instruments_data: dict) -
     }
     station = StationDefinition.model_validate(station_dict)
     store_save_station(station)
+
+
+def station_warnings(station_id: str) -> list[str]:
+    """What to tell the operator about the station just saved."""
+    return station_save_warnings(station_id)
 
 
 def instrument_type_options() -> list[str]:
@@ -1331,6 +1337,7 @@ def get_recent_runs(
     part: str | list[str] | None = None,
     station: str | list[str] | None = None,
     lot: str | list[str] | None = None,
+    profile: str | list[str] | None = None,
     outcome: str | list[str] | None = None,
     since: str | None = None,
     until: str | None = None,
@@ -1355,6 +1362,7 @@ def get_recent_runs(
         part=part,
         station=station,
         lot=lot,
+        profile=profile,
         outcome=outcome,
         since=since,
         until=until,
@@ -1368,6 +1376,7 @@ def count_recent_runs(
     part: str | list[str] | None = None,
     station: str | list[str] | None = None,
     lot: str | list[str] | None = None,
+    profile: str | list[str] | None = None,
     outcome: str | list[str] | None = None,
     since: str | None = None,
     until: str | None = None,
@@ -1387,6 +1396,7 @@ def count_recent_runs(
             part=part,
             station=station,
             lot=lot,
+            profile=profile,
             outcome=outcome,
             since=since,
             until=until,
@@ -1636,6 +1646,7 @@ def list_all_runs(
     part: str | list[str] | None = None,
     station: str | list[str] | None = None,
     lot: str | list[str] | None = None,
+    profile: str | list[str] | None = None,
     outcome: str | list[str] | None = None,
     since: str | None = None,
     until: str | None = None,
@@ -1661,6 +1672,7 @@ def list_all_runs(
             part=part,
             station=station,
             lot=lot,
+            profile=profile,
             outcome=outcome,
             since=since,
             until=until,

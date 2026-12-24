@@ -193,6 +193,9 @@ class TestTierOrder:
             f"{DEFAULTS}\nsteps:\n  - {{name: temp_points, sequence: temp_points}}\n",
             callee,
         )
+        (pytester.path / "testerkit.yaml").write_text(
+            "name: demo\nphases:\n  development:\n    verify_limit_configured: true\n"
+        )
         result, _, _, _ = run_all(pytester, "--sequence", "buck", want=2)
         # No limit reaches the callee's step, so its verify has nothing to judge against.
         result.assert_outcomes(failed=1)

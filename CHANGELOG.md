@@ -28,7 +28,6 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 - `testerkit_run`, `POST /api/runs` and `LaunchRequest` take `inline_sequence` and `inline_profile`: a whole sequence and/or profile (the file schemas) given in the launch, validated in memory and run without saving anything to the project. Each rides to the pytest process, and its per-site children, as a run-scoped file under `<data_dir>/files/_inline/<run_id>/`, and is recorded as an `inline` section of the run's config manifest (the run's `sequence_id` and `profile_id` are `inline`). Only the launching user can read those files, and they are deleted when the run ends; `testerkit data prune` removes any a stopped launcher left behind. Each excludes its named field (`sequence` / `no_sequence`, `test_profile` / `no_test_profile`). An inline sequence with a call step is refused (422). An inline profile's `auto_confirm` and `mock_instruments` count in the agent-launch check, and the MCP approval shows the bodies. They run in a project with no station, part, fixture or instrument files.
 - An inline sequence or profile body with `marks:` (sequence top level, a step, or a profile step) is refused with a 422 (the plugin refuses it too if the run's environment variable is set by hand): pytest evaluates string `skipif`/`xfail` conditions, so marks are not accepted in inline bodies for now. Committed files are unchanged.
 - In an inline sequence or profile body, a `callable:` limit must be the dotted name of a function (`my_limits.vout`); Python text (`"Limit(high=...)"`) is refused with a 422, and by the plugin too. A launch can name code that is already on the machine, but cannot contain code. Committed files keep both forms.
-- An inline body that carries `mocks:` stamps a production-class run `development`, with the reason `inline mocks` in the manifest's phase reasons; the agent auto-confirm refusal on real instruments is unchanged.
 
 ### Changed
 
@@ -37,6 +36,41 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
   which newer FastAPI deprecates; a NaN value is still served as `null`.
 - **Breaking (HTTP and MCP):** a reading has one set of names everywhere, the stored ones. `GET /api/runs/{run_id}`, its `/diagnosis`, and the MCP tools that answer the same return `measurement_value`, `measurement_unit` and `measurement_outcome` instead of `value`, `unit` and `outcome`, as `/measurements` and `/metrics/input-set-*` already did. `GET /api/events` filters by `event_type`, as MCP does, instead of `type`. Report files keep their names.
 - **Breaking (HTTP and MCP):** `GET /api/runs/{run_id}/steps`, `/steps/tree`, `/measurements` and MCP `testerkit_steps` no longer return `file_path`, the location of the run file on disk.
+- **Breaking:** `retry` and `testerkit_retry` take `when: failed` (a missed limit or `assert`) or `when: errored` (no verdict was possible) in place of `on`. Left out, both are retried. A file that still uses `on` stops at load with an error naming `when`. An empty reading counts as errored and is now retried.
+- **Breaking:** a run is no longer relabelled `development`. Outside `development`, a run with mocks
+  (mock instruments, one mocked role, or a test's or sequence's `mocks:`) or auto-confirm on does
+  not start, nor does one that misses a requirement knowable at launch; every problem is listed at
+  once. `--test-phase` naming `development` over a profile of another phase runs its settings
+  without the rules.
+- **Breaking:** pytest-xdist workers (`-n 2`, also from `addopts`) with a fixture of several sites
+  are refused in every phase, before any site starts: every site ran once per worker, past the
+  launch check. Run with `-n 0`, or one site with `--site`.
+- **Breaking:** `--uut-serial` no longer defaults to `UUT001`; a serial nobody gave is saved empty. Yield,
+  retest, diagnosis and the run page treat each run with no serial as a unit of its own.
+- Metrics filter by test profile: a Profile filter on `/metrics`, `--profile-id` on `testerkit metrics`,
+  `profile_id` on `/api/metrics/*` and `testerkit_metrics`, and `profile=` on the query methods.
+- STDF export writes `MODE_COD` `D` for a `development` run (was always `P`).
+- `--rehearse` (and `rehearse` on the launch request, MCP `testerkit_run` and the launch page) holds
+  a run to its phase's rules and records it as `development`.
+- The results client records `development` when no phase is passed, and warns on a phase name that
+  `testerkit.yaml` does not declare.
+- `testerkit runs` and `testerkit show` print each run's phase. `required_inputs:` are asked after the
+  launch check, so a run that does not start asks for nothing. The check for committed files covers
+  drivers named in instrument definitions and the calibration records. A question nobody can answer
+  under `CI` names the flag, the variable and the requirement, and does not suggest auto-confirm
+  where it cannot answer. The warning for a `verify` with no limit names a similar name that has one.
+- A file git was told to ignore changes in (`skip-worktree`, `assume-unchanged`) and a loaded file that
+  is a link to outside the repository are not committed. A launch that goes on past a collection error
+  is checked too, and every site's serial is checked before any site starts. A unit serial of only
+  spaces is none. Auto-confirm is read at launch and holds for the run.
+- **Breaking:** `phases.<phase>.require: [...]` in `testerkit.yaml` is replaced by one yes/no setting per
+  requirement (`phases.production.instruments_in_calibration: true`). A setting left out keeps its
+  default, so a line left out no longer switches a requirement off; loading a `require:` list fails and
+  says what to write instead. `development` now requires nothing by default, `verify_limit_configured`
+  included. New settings `files_committed` and `all_steps_selected`, on in every other phase. The
+  complete settings of each phase are saved in the run's `run_config.json`.
+- The `-dirty` mark on `git_commit` means a file git tracks differs or is marked for git to ignore its
+  changes, or the run loaded a file git does not track or a link to outside the repository. Other untracked files (exports, notes) no longer count.
 - `testerkit show` prints each measurement's limit and the input values it was taken at
   (`dropout_voltage: 0.203 V [failed]  limit <= 0.198  at load_current=0.15`), and rounds
   floating-point tails.
@@ -110,6 +144,11 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Fixed
 
+- A run saved while the runs service was starting could be dropped from the run list until the
+  service restarted (issue 141).
+- A run file announced to the runs service by a relative path, or through a linked data folder,
+  is indexed once; its measurements were counted twice after a restart of the service.
+
 - An event file cut off mid-write (a killed process) keeps its complete events; most cuts made
   the whole file unreadable.
 - A run that had just ended (stopped, failed or passed) could be reported as ABORTED (live view,
@@ -132,6 +171,32 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 - `GET /api/discover` takes `protocols`, as MCP does; it was refused as an unknown parameter.
 - MCP reads an instrument definition from the `project` it is given, not from the folder it runs in.
 - MCP `testerkit_project(action="new")` and `POST /api/new` return the new definition's `id`.
+- A step or vector that was running when its run was aborted (a later vector of a swept test too) was listed as never run or as its earlier vectors read, and its readings were not shown. It reads `aborted` and keeps its readings.
+- `run.abort(reason)` in the Python client saved no run. It saves the run as aborted, with the reason and what was recorded so far.
+- `context.changed` returned False after the setup it guarded had failed, so a retry or the next vector skipped the setup and could pass at the wrong condition. A value is now remembered only when the test asked about it, and forgotten when the vector breaks (an error, an empty reading or a failed `assert`; a missed limit does not count) right after it changed.
+- A `choice` prompt in the operator UI opened with the first choice selected, so OK without looking recorded it. Nothing is selected now, and OK is refused until the operator picks an answer.
+- A crash inside pytest (a broken `conftest.py` hook or plugin, or output closed early, with `-n` too) saved the unfinished run as passed. It is now errored, with the message `pytest crashed: ...`; a sequence whose `cleanup:` steps did not run stays aborted.
+- A `conftest.py` fixture with the name of a station instrument is refused: the run stops when it lists the tests, before anything connects, `testerkit validate` reports it, and saving the station warns. A test read from the `conftest.py` fixture while the run recorded the station's instrument. Give a wrapper its own name that takes the role.
+- The committed-files check and the recorded commit read the project's own repository: `GIT_*` variables of a git hook or CI step are ignored. A fixture serial number is stripped of spaces, as a UUT serial number is, and `testerkit show` lists a reading's conditions by name.
+- `testerkit show` and its reports: a retried step lists only its own readings (the counts were multiplied); readings are in the order taken; the terminal and HTML report state why a step ended as it did and the values it observed; the instruments are listed in JSON and HTML; the CSV report has `vector_index`, `retry` and an `input_<name>` column per sweep input.
+- `testerkit export` names only the files it wrote, and says when it wrote none (a run with no readings). In its CSV, `retry` now counts the attempts of a test that is not swept, and limits read without floating-point tails (3.4485) in CSV and JSON.
+- A retry that recovers is no longer saved as errored when the first attempt broke in a fixture's setup.
+- A test that passes, or runs without judging anything, and then fails in a fixture's teardown is saved as errored, with the reason. The run was errored but the test was not. A test that had failed stays failed.
+- A failed `verify` no longer prints TesterKit's own source. `verify` of text says to use `assert` or `observe`.
+- An unquoted serial number is no longer suggested back as the number YAML read (`0123` is read as 83).
+- Uneven sweep lists stop collection with one line. A sweep on a class runs its passes in the order written: the first layer changes slowest and lists keep their order. A value listed twice in one list still runs both its passes together (`[25, 85, 25]` runs 25, 25, 85).
+- `testerkit` commands import what pytest's `pythonpath` setting adds, so `station check` loads the project's `drivers/`; `testerkit init` writes the setting.
+- `testerkit init <name>` names the project `<name>`, and a bare project's next steps write a first test. `testerkit station check` also takes `--station`.
+- The `--mock-instruments` help names the profile's `mock_instruments`, and `testerkit forward` gives the `connect --url` form.
+- A shared instrument whose `driver:` is only in its definition file connects with that driver on a multi-site run, as on a single site. The run used to stop with a failed connect.
+- `@pytest.mark.testerkit_retry(1)` is refused with the named form to write. The positional number used to be ignored, so nothing was retried.
+- Recording one measurement name twice in a step errors the step and run instead of failing them: the mistake is in the test, not the unit. `DuplicateMeasurementError` is no longer an `AssertionError`.
+- A run finished with `TesterKitClient` shows in `testerkit runs` at once when the runs service is already up. It used to stay out until the service restarted. `finish()` does not start, stop or replace a service, and waits at most 2 seconds for one that does not answer.
+- `TestHarness.run_vector` used without `harness.step()`, or outside pytest, records its vector rows, inputs and observed values. The vectors go in one step named by `step_name`, which closes with the run.
+- `--site` with `--uut-serials` is refused. Both serials used to be dropped and the run saved as `UUT001`. Serials from a project's `addopts` still give way to `--site` with `--uut-serial`.
+- Under mock instruments, a step's `mocks:` target that the role's driver class does not have now warns, naming the closest name the class has. A misspelled method used to be accepted without a word, so the faked fault never happened and the step passed. The mock is installed either way: a driver may set a name when it starts, and then the warning can be ignored. Nothing is checked when the driver cannot be imported or makes up attributes (`__getattr__`).
+- A retry of the last test of a run whose fixture failed in teardown stays in that run. The run used to split in two: one stayed running and the other passed without the failed teardown.
+- `GET /api/runs/{id}` and the MCP `get` action list the instruments each step used. The lists were always empty.
 - `context.connections.for_characteristic(...)` visits a connection that several characteristics share, for each of them. Only the first one listed had it, so a loop over another ran zero times and its check was skipped while the test passed. A loop over connections with none to visit now raises a `ConfigError`. Tests that passed because checks were skipped can now fail.
 - A check is no longer stored as a reading of another characteristic's pin. Limits on several characteristics make `context.connections` visit all their pins, and one `verify` in that loop was recorded at each of them. It now raises a `ConfigError` naming the check, its pin and the active connection's pin, and pytest's warnings summary names the steps set up this way.
 - Leaving nested loops over connections with `break` no longer keeps a connection active for the tests that follow, which stored their readings at that connection's pin.

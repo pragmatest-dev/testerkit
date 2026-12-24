@@ -14,6 +14,7 @@ import shutil
 import signal
 import tempfile
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -22,6 +23,50 @@ from filelock import BaseFileLock, FileLock, Timeout
 _DIR_INPUT = "testerkit_workers_dir"
 _DIR_KEY: pytest.StashKey[Path] = pytest.StashKey()
 _LOCK_KEY: pytest.StashKey[BaseFileLock] = pytest.StashKey()
+
+# A second directory, for what one side of a ``-n`` run has to tell the other.
+_NOTES_INPUT = "testerkit_notes_dir"
+_NOTES_KEY: pytest.StashKey[Path] = pytest.StashKey()
+_CRASH = "crash"
+
+
+class _NoteCrash:
+    """A plugin of the controller: it has no run of its own to record its crash on."""
+
+    def __init__(self, directory: Path, message: Callable[[BaseException], str]) -> None:
+        self._directory, self._message = directory, message
+
+    @pytest.hookimpl(tryfirst=True)  # before the terminal reporter, whose report can raise
+    def pytest_internalerror(self, excinfo: pytest.ExceptionInfo[BaseException]) -> None:
+        _note(self._directory, _CRASH, self._message(excinfo.value))
+
+
+def hand_notes(
+    node_config: pytest.Config, workerinput: dict, crash_message: Callable[[BaseException], str]
+) -> None:
+    """In the controller, before a worker starts: hand it the notes directory. A crash of the
+    controller is noted there for the workers."""
+    directory = node_config.stash.get(_NOTES_KEY, None)
+    if directory is None:
+        made = Path(tempfile.mkdtemp(prefix="testerkit-xdist-"))
+        directory = node_config.stash[_NOTES_KEY] = made
+        node_config.add_cleanup(lambda: shutil.rmtree(made, ignore_errors=True))
+        node_config.pluginmanager.register(_NoteCrash(made, crash_message))
+    workerinput[_NOTES_INPUT] = str(directory)
+
+
+def _note(directory: str | Path | None, name: str, text: str) -> None:
+    # A worker on another host has no such directory.
+    if directory is not None and Path(directory).is_dir():
+        (Path(directory) / name).write_text(text)
+
+
+def noted_crash(config: pytest.Config) -> str | None:
+    """In a worker: the crash the controller noted, if it did."""
+    directory = getattr(config, "workerinput", {}).get(_NOTES_INPUT)
+    if directory is None or not (Path(directory) / _CRASH).is_file():
+        return None
+    return (Path(directory) / _CRASH).read_text()
 
 
 def hand_directory(node_config: pytest.Config, workerinput: dict) -> bool:

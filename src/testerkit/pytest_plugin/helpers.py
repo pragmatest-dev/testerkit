@@ -36,19 +36,22 @@ from testerkit.execution._state import (
     get_current_site_name,
 )
 from testerkit.execution.inline import (
-    inline_has_mocks,
     inline_sequence_path,
-    load_inline_bodies,
+)
+from testerkit.execution.phase_policy import (
+    PhaseRules,
+    RequirementInForce,
+    check_phase_name,
+    rehearsal_line,
+    requirements_for,
 )
 from testerkit.execution.profiles import (
-    decide_test_phase,
     load_project_defaults,
     mock_instruments_default,
 )
 from testerkit.execution.site_runner import is_worker_mode
 from testerkit.execution.sites import site_label
-from testerkit.models.project import ProjectConfig
-from testerkit.models.run_config import PhaseDecision
+from testerkit.models.project import DEVELOPMENT, ProjectConfig
 from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import FixtureDefinition, PromptConfig
 from testerkit.prompts import (
@@ -56,8 +59,8 @@ from testerkit.prompts import (
     PromptUnavailableError,
     UnansweredInCIError,
     ask,
-    auto_confirm_active,
 )
+from testerkit.prompts.core import TESTERKIT_AUTO_CONFIRM
 from testerkit.pytest_plugin.markers import field_markers
 from testerkit.store import (
     check_fixture_fit,
@@ -311,7 +314,11 @@ def _choose_station(config) -> tuple[tuple[Path, str] | None, StationCopy]:
 
 
 _PART_CHOICE_KEY: pytest.StashKey[tuple[Path, str] | None] = pytest.StashKey()
-_TEST_PHASE_KEY: pytest.StashKey[PhaseDecision] = pytest.StashKey()
+_PHASE_RULES_KEY: pytest.StashKey[PhaseRules] = pytest.StashKey()
+# How the multi-site orchestrator hands its launch's decision to the sites.
+PHASE_RULES_ENV = "_TESTERKIT_PHASE_RULES"
+# Set once this session has a run (or has launched its sites).
+RAN_KEY: pytest.StashKey[bool] = pytest.StashKey()
 
 # The unit's connected driver (made at session start, yielded by the ``uut`` fixture and
 # disconnected at session end) and how the unit's identity was obtained.
@@ -399,6 +406,22 @@ def resolve_part_choice(config) -> tuple[Path, str] | None:
     return choice  # type: ignore[return-value]  # ask=True never defers
 
 
+def part_question_pending(config) -> bool:
+    """Whether the part under test still waits for an answer: the operator will be asked for
+    it, or it is a ``required_inputs`` value not yet given."""
+    project = config.stash[PROJECT_KEY]
+    for key in ("uut_part_number", "uut_revision"):
+        if key in project.required_inputs and not (
+            config.getoption(f"--{key.replace('_', '-')}", None)
+            or os.environ.get(f"TESTERKIT_{key.upper()}")
+        ):
+            return True
+    stash = getattr(config, "stash", None)
+    if stash is not None and _PART_CHOICE_KEY in stash:
+        return False
+    return _choose_part(config, ask=False) is _ASK_LATER
+
+
 def _part_files(config) -> list[Path]:
     """Every part definition file under the project's search roots, each file once."""
     return _kind_files(config, "parts")
@@ -423,6 +446,7 @@ def _choose_part(config, *, ask: bool) -> tuple[Path, str] | None:
         part_number = ask_identity(
             config,
             "Part number of the unit under test",
+            given_by="--uut-part-number <number> or set TESTERKIT_UUT_PART_NUMBER",
             choices=sorted({d.part_number for _, d in parts if d.part_number}),
             field="part_number",
         )
@@ -438,7 +462,11 @@ def _choose_part(config, *, ask: bool) -> tuple[Path, str] | None:
             if not ask:
                 return _ASK_LATER
             revision = ask_identity(
-                config, f"Revision of part {part_number}", choices=revisions, field="revision"
+                config,
+                f"Revision of part {part_number}",
+                given_by="--uut-revision <rev> or set TESTERKIT_UUT_REVISION",
+                choices=revisions,
+                field="revision",
             )
     # What was found in the environment or asked for is what a flag would have said.
     if part_number and part_number != config.getoption("--uut-part-number"):
@@ -835,6 +863,13 @@ def _explicit_fixture(config) -> tuple[Path, str] | None:
     return None
 
 
+def given_fixture_serial(config) -> str | None:
+    """The serial ``--fixture-serial`` or ``TESTERKIT_FIXTURE_SERIAL`` gives, stripped; one of
+    only spaces is none, as a UUT serial is."""
+    flag = (config.getoption("--fixture-serial") or "").strip()
+    return flag or os.environ.get("TESTERKIT_FIXTURE_SERIAL", "").strip() or None
+
+
 def select_fixture_copy(config) -> FixtureCopy:
     """The fixture copy named by ``--fixture-serial`` (or ``TESTERKIT_FIXTURE_SERIAL``).
 
@@ -842,7 +877,7 @@ def select_fixture_copy(config) -> FixtureCopy:
     on; an asset of another definition is an error naming both. A serial no asset has is a
     new copy, recorded as given. Nothing is chosen when no fixture is.
     """
-    serial = config.getoption("--fixture-serial") or os.environ.get("TESTERKIT_FIXTURE_SERIAL")
+    serial = given_fixture_serial(config)
     path = find_fixture_file(config)
     if path is None:
         return FixtureCopy()
@@ -1002,8 +1037,7 @@ def _pick_among(config, fitting: list[Path]) -> tuple[Path, str] | None:
     )
     if config.getoption("--collect-only", default=False):
         return None
-    phase = current_test_phase(config)
-    if phase == "development":
+    if phase_rules(config).rules_phase == DEVELOPMENT:
         raise error
     try:
         answer = ask(
@@ -1013,8 +1047,17 @@ def _pick_among(config, fitting: list[Path]) -> tuple[Path, str] | None:
                 choices=[path.stem for path in fitting],
             )
         )
-    except UnansweredInCIError:
-        raise
+    except UnansweredInCIError as exc:
+        raise UnansweredInCIError(
+            field="prompt",
+            problem=(
+                "'Which fixture is on the bench?' is asked: CI is set, so nothing would answer it"
+            ),
+            fix=(
+                "pass --fixture <id>, or set default_fixture in testerkit.yaml "
+                f"({TESTERKIT_AUTO_CONFIRM} never answers this)"
+            ),
+        ) from exc
     except (PromptUnavailableError, ConfigError) as exc:
         raise error from exc
     chosen = next((path for path in fitting if path.stem == answer), None)
@@ -1099,64 +1142,117 @@ def state_node(node: pytest.Item) -> Any:
     return getattr(node, "home", None) or node.parent
 
 
+def typed_option(config: pytest.Config, flag: str) -> str | None:
+    """What this launch's own command line gave for *flag* (``""`` for a switch), else ``None``.
+
+    ``addopts`` and ``PYTEST_ADDOPTS`` are not the launch's command line: they are a file
+    and an environment variable.
+    """
+    args = [str(arg) for arg in config.invocation_params.args]
+    for index, arg in reversed(list(enumerate(args))):
+        if arg == flag:
+            return args[index + 1] if index + 1 < len(args) else ""
+        if arg.startswith(f"{flag}="):
+            return arg.partition("=")[2]
+    return None
+
+
 def requested_test_phase(config: pytest.Config) -> str | None:
     """The phase the run asks for: the profile's ``test_phase:``, else ``--test-phase`` /
     ``TESTERKIT_TEST_PHASE``, else ``None`` (``development``).
 
     A profile's phase plus a flag or env value that names a different one is a
-    :class:`ConfigError`.
+    :class:`ConfigError`, except ``--test-phase development`` typed for this launch, which
+    runs the profile's settings with ``development``'s rules.
     """
     given = config.getoption("--test-phase") or os.environ.get("TESTERKIT_TEST_PHASE")
     profile = get_active_profile()
     chosen = profile.test_phase if profile is not None else None
     if chosen is None:
         return given
+    if typed_option(config, "--test-phase") == DEVELOPMENT:
+        return DEVELOPMENT
     if given and given != chosen:
+        flag = config.getoption("--test-phase")
+        source = "--test-phase" if flag else "TESTERKIT_TEST_PHASE"
+        stop = "drop the flag" if flag else "unset TESTERKIT_TEST_PHASE"
         raise ConfigError(
             field="test_phase",
             problem=(
-                f"--test-phase {given!r} conflicts with profile {get_active_profile_name()!r}, "
+                f"{source} {given!r} conflicts with profile {get_active_profile_name()!r}, "
                 f"which sets test_phase {chosen!r}"
             ),
-            fix="drop the flag (the profile picks the phase), or pick another profile",
+            fix=f"{stop} (the profile picks the phase), give --test-phase development "
+            "to run it without the phase's rules, or pick another profile",
         )
     return chosen
 
 
-def current_phase_decision(config: pytest.Config) -> PhaseDecision:
-    """The phase decision (stamp and reasons), made once at the first call (session start, Y152)
-    and kept on ``config.stash``: a later change to the working tree or the environment does
-    not move it."""
-    stash = getattr(config, "stash", None)
-    if stash is not None and _TEST_PHASE_KEY in stash:
-        return stash[_TEST_PHASE_KEY]
-    decision = decide_test_phase(
-        requested_test_phase(config),
-        mocks_active=mocks_active(config),
-        auto_confirm=auto_confirm_active(),
-        inline_mocks=inline_has_mocks(*load_inline_bodies()),
+def _decide_phase_rules(config: pytest.Config) -> PhaseRules:
+    """Decide where the run is saved and whose requirements apply."""
+    passed = os.environ.get(PHASE_RULES_ENV)
+    if passed and is_worker_mode():
+        # A site runs under what its launch decided; it reads no setting again.
+        return PhaseRules.model_validate_json(passed)
+
+    requested = requested_test_phase(config)
+    rules_phase = requested or DEVELOPMENT
+    project = config.stash.get(PROJECT_KEY, None) or load_project_defaults()
+    file = config.stash.get(PROJECT_FILE_KEY, None)
+    check_phase_name(rules_phase, project)
+    saved = rules_phase
+    if config.getoption("--rehearse", default=False):
+        if typed_option(config, "--rehearse") is None:
+            raise ConfigError(
+                field="--rehearse",
+                problem="--rehearse is for one launch and came from addopts",
+                fix="type it on the command line, or set it in the launch request",
+            )
+        if typed_option(config, "--test-phase") == DEVELOPMENT:
+            raise ConfigError(
+                field="--rehearse",
+                problem="--rehearse enforces a phase's rules and --test-phase development "
+                "drops them",
+                fix="give one of them",
+            )
+        if rules_phase == DEVELOPMENT:
+            raise ConfigError(
+                field="--rehearse",
+                problem="there is nothing to rehearse: this run is in development",
+                fix="pick a profile or --test-phase for the phase to rehearse, or drop --rehearse",
+            )
+        saved = DEVELOPMENT
+    return PhaseRules(
+        requested=requested,
+        rules_phase=rules_phase,
+        phase=saved,
+        requirements=requirements_for(rules_phase, project, file),
     )
+
+
+def phase_rules(config: pytest.Config) -> PhaseRules:
+    """The launch's phase decision, made once at the first call (session start) and kept on
+    ``config.stash``: a later change to a setting or the environment does not move it."""
+    stash = getattr(config, "stash", None)
+    if stash is not None and _PHASE_RULES_KEY in stash:
+        return stash[_PHASE_RULES_KEY]
+    rules = _decide_phase_rules(config)
     if stash is not None:
-        stash[_TEST_PHASE_KEY] = decision
-    return decision
+        stash[_PHASE_RULES_KEY] = rules
+    return rules
 
 
 def current_test_phase(config: pytest.Config) -> str:
-    """The phase the run is stamped with: the requested one after demotion to ``development``."""
-    return current_phase_decision(config).phase
+    """The phase the run is saved in."""
+    return phase_rules(config).phase
 
 
-def phase_demotion_line(config: pytest.Config) -> str | None:
-    """One line saying why a requested phase is stamped ``development``; ``None`` when it is not.
-
-    Reads the reasons off the stamped decision; it does not look at git again."""
-    decision = current_phase_decision(config)
-    if not decision.reasons:
-        return None
-    return (
-        f"testerkit: phase {decision.requested!r} requested, run stamped 'development' "
-        f"({'; '.join(decision.reasons)}); {decision.requested} requirements do not apply"
-    )
+def phase_line(config: pytest.Config) -> str:
+    """One line saying which phase the run is going to."""
+    rules = phase_rules(config)
+    if rules.rehearsal:
+        return f"testerkit: {rehearsal_line(rules.rules_phase)}"
+    return f"testerkit: phase {rules.phase!r}"
 
 
 def skipped_finally_warning(version: tuple[object, ...] = sys.version_info) -> str | None:
@@ -1231,7 +1327,7 @@ def identity_prompts_allowed(config: pytest.Config) -> bool:
     return (
         not config.getoption("--collect-only", default=False)
         and not is_worker_mode()
-        and current_test_phase(config) != "development"
+        and phase_rules(config).rules_phase != DEVELOPMENT
     )
 
 
@@ -1239,6 +1335,8 @@ def ask_identity(
     config: pytest.Config,
     message: str,
     *,
+    given_by: str,
+    requirement: RequirementInForce | None = None,
     choices: list[str] | None = None,
     field: str | None = None,
 ) -> str | None:
@@ -1248,6 +1346,9 @@ def ask_identity(
     pytest's output capture suspended so a terminal prompt is seen. Auto-confirm never
     supplies an identity value: with no operator to ask, the answer is ``None``. *field*
     names a non-serial input (part number, revision) so its recent answers come first.
+
+    Under ``CI`` nothing can answer: the message says how to give the value up front
+    (*given_by*) and which *requirement* asked for it.
     """
     prompt = PromptConfig(
         message=message,
@@ -1256,6 +1357,13 @@ def ask_identity(
     )
     try:
         answer = ask(prompt, field=field)
+    except UnansweredInCIError as exc:
+        why = f", and {requirement.describe()} asks for it" if requirement else ""
+        raise UnansweredInCIError(
+            field="prompt",
+            problem=f"{message!r} is asked{why}: CI is set, so nothing would answer it",
+            fix=f"pass {given_by} ({TESTERKIT_AUTO_CONFIRM} never answers this)",
+        ) from exc
     except PromptCancelledError:
         raise
     except PromptUnavailableError:

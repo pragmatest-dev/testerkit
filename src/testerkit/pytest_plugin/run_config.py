@@ -16,18 +16,21 @@ import pytest
 
 from testerkit.execution._state import get_active_profile, get_active_profile_name
 from testerkit.execution.inline import INLINE_NAME, inline_profile_path
+from testerkit.execution.phase_policy import policy_for
 from testerkit.execution.redaction import redact_value
 from testerkit.execution.run_config import build_section, inline_section, launch_env
+from testerkit.models.project import DEVELOPMENT
 from testerkit.models.run_config import (
     ConfigSection,
     LaunchValue,
+    PhaseDecision,
     RunConfigManifest,
     SectionKind,
 )
 from testerkit.pytest_plugin.helpers import (
     PROJECT_FILE_KEY,
     PROJECT_KEY,
-    current_phase_decision,
+    phase_rules,
     select_sequence,
 )
 from testerkit.store import (
@@ -58,7 +61,7 @@ _OVERRIDE_FLAGS = (
 )
 
 
-def _chain_files(kind: str, entity_id: str, project_dir: Path) -> list[Path]:
+def chain_files(kind: str, entity_id: str, project_dir: Path) -> list[Path]:
     """The definition's file first, then each base, as absolute paths."""
     found = merged_definition_files(kind, entity_id, project_root=project_dir)
     root = Path(found.relative_to)
@@ -70,7 +73,7 @@ def _definition_section(
 ) -> ConfigSection | None:
     if entity_id is None or content is None:
         return None
-    files = _chain_files(kind, entity_id, project_dir)
+    files = chain_files(kind, entity_id, project_dir)
     if not files:
         return None
     return build_section(kind, entity_id, content, files, project_dir)
@@ -99,6 +102,7 @@ def build_run_config(
     """The manifest of the config this run used."""
     sections: list[ConfigSection | None] = []
 
+    rules = phase_rules(config)
     project = config.stash.get(PROJECT_KEY, None)
     project_file = config.stash.get(PROJECT_FILE_KEY, None)
     if project is not None and project_file is not None:
@@ -106,7 +110,17 @@ def build_run_config(
             build_section(
                 "project",
                 project.name,
-                project.model_copy(update={"profiles": {}}),
+                # Every phase with its defaults filled in: a rule turned on later can then
+                # find the earlier runs that broke it.
+                project.model_copy(
+                    update={
+                        "profiles": {},
+                        "phases": {
+                            phase: policy_for(phase, project).complete(phase)
+                            for phase in (DEVELOPMENT, *project.phases)
+                        },
+                    }
+                ),
                 [project_file],
                 project_dir,
             )
@@ -156,5 +170,5 @@ def build_run_config(
         sections=[s for s in sections if s is not None],
         env_launch=launch_env(),
         overrides=overrides_given(config),
-        phase=current_phase_decision(config),
+        phase=PhaseDecision(requested=rules.requested, phase=rules.phase),
     )

@@ -10,13 +10,20 @@ from __future__ import annotations
 import os
 import subprocess
 from pathlib import Path
+from subprocess import TimeoutExpired
 from typing import Any
 
 import pytest
 from pydantic import ValidationError
 
 import testerkit.prompts.core as prompts_core
-from testerkit.execution._git import file_source_kinds, is_git_clean
+from testerkit.execution import _git as git_module
+from testerkit.execution._git import (
+    commit_problems,
+    file_source_kinds,
+    get_git_commit,
+    is_git_clean,
+)
 from testerkit.execution.profiles import resolve_required_inputs
 from testerkit.init import init_project
 from testerkit.models.local_state import RECENT_LIMIT, LocalState
@@ -279,14 +286,68 @@ def test_a_config_file_is_committed_modified_or_untracked_in_its_project_dir(
     with monkeypatch.context() as m:
         m.chdir(elsewhere)
         assert file_source_kinds([alone], committed_project) == {alone: "committed"}
+    assert commit_problems(committed_project, [committed, alone]) == []
     try:
         edited.write_text("id: b\nname: changed\n")
         untracked.write_text("id: c\n")
         kinds = file_source_kinds([committed, edited, untracked], committed_project)
         assert kinds == {committed: "committed", edited: "modified", untracked: "modified"}
+        # What makes the run's code "not committed": a changed tracked file, a loaded
+        # untracked one. An untracked file nothing loaded (an export, a note) does not.
+        assert commit_problems(committed_project) == ["stations/b.yaml is changed"]
+        assert commit_problems(committed_project, [untracked])[1:] == [
+            "stations/c.yaml is not tracked by git"
+        ]
+        assert (get_git_commit(committed_project) or "").endswith("-dirty")
     finally:
         edited.write_text("id: b\n")
         untracked.unlink(missing_ok=True)
+
+
+def test_a_hidden_change_and_a_link_out_of_the_repository_are_not_committed(
+    committed_project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in [k for k in os.environ if k.startswith("GIT_")]:
+        monkeypatch.delenv(name)
+    outside = committed_project.parent / "outside.py"
+    outside.write_text("LIMIT = 99\n")
+    link = committed_project / "linked.py"
+    link.symlink_to(outside)
+    try:
+        assert commit_problems(committed_project, [link]) == [
+            "linked.py is a link to a file outside the repository"
+        ]
+    finally:
+        link.unlink()
+
+    real = git_module._run_git
+    # What `git ls-files -v` prints after `update-index --skip-worktree` / `--assume-unchanged`.
+    for tag in ("S", "h"):
+
+        def marked(*args: str, cwd: Path | str | None = None, tag: str = tag):
+            done = real(*args, cwd=cwd)
+            done.stdout = done.stdout.replace("H stations/b.yaml", f"{tag} stations/b.yaml")
+            return done
+
+        monkeypatch.setattr(git_module, "_run_git", marked)
+        assert commit_problems(committed_project) == [
+            "stations/b.yaml is marked for git to ignore its changes"
+        ]
+
+    def slow(*args: str, **kwargs: object) -> None:
+        raise TimeoutExpired("git", 5)
+
+    monkeypatch.setattr(git_module, "_run_git", slow)
+    assert commit_problems(committed_project) == ["git did not answer within 5 s (timed out)"]
+
+
+def test_git_variables_of_the_caller_do_not_reach_git(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("GIT_DIR", "/another/repository/.git")
+    monkeypatch.setenv("GIT_INDEX_FILE", "/another/index")
+    seen: dict[str, str] = {}
+    monkeypatch.setattr(git_module.subprocess, "run", lambda *a, **k: seen.update(k["env"]))
+    git_module._run_git("status")
+    assert "PATH" in seen and not [name for name in seen if name.startswith("GIT_")]
 
 
 @pytest.mark.usefixtures("stop_scratch_project_daemons")

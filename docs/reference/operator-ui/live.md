@@ -66,7 +66,7 @@ When a run reaches an operator prompt, whether a [`prompt:` step](../../how-to/e
 of the sequence or a prompt a test asks for through a
 [`testerkit_prompts`](../pytest/markers.md#testerkit_prompts) marker, the
 prompt renders as a modal on this page, and as the question in that site's row of the sites table: the message with a Cancel button
-and a confirm button (Confirm on a confirm prompt, OK otherwise), plus a radio list for a choice or an input field for text or a
+and a confirm button (Confirm on a confirm prompt, OK otherwise), plus a radio list for a choice (nothing is selected until the operator picks, and OK is refused before that) or an input field for text or a
 number; a number prompt asks again when the operator types something that is not a number. In a
 multi-site launch the modal is titled with the site it asks for, and every site's question is listed in the table whether or not the modal is open. Questions are matched to the launch by its session, so a question a site asks before its run exists is shown too, and a line above the table names it until the site's row appears. **Answer** opens that site's question, also after the modal was dismissed. The same
 session is also pushed to the
@@ -78,7 +78,8 @@ modal is the dialog UI; the sidebar is the notifier.
 A run started with `--auto-confirm` shows no modal: confirms are pressed
 Continue and every other prompt answers with its stand-in. The events tab
 still shows each automatic answer as an opened and a responded dialog event.
-The run's `test_phase` is set to `development`. With
+Only a `development`
+run can be started with it. With
 `TESTERKIT_AUTO_CONFIRM=cancel` every prompt is cancelled and no modal shows.
 A prompt with no `timeout_seconds` waits until it is answered. If the
 operator cancels a modal, or a `timeout_seconds` that was set runs out, the run's outcome is `TERMINATED`, and a step with `retry:` is

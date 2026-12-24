@@ -7,6 +7,8 @@ import textwrap
 
 import pytest
 
+from testerkit.data.models import Outcome
+from tests.test_execution.inner_run import run_inner
 from tests.test_execution.test_sequence_run import write_default_profile
 
 pytest_plugins = ["pytester"]
@@ -386,7 +388,8 @@ def test_duplicate_measurement_name_in_step_errors(
     pytester: pytest.Pytester,
 ) -> None:
     """Two writes with the same name in one step raise DuplicateMeasurementError."""
-    _write_measure_test(
+    pytester.makeconftest(_MEASURE_CONFTEST)
+    result, recorded = run_inner(
         pytester,
         textwrap.dedent(
             """
@@ -400,10 +403,10 @@ def test_duplicate_measurement_name_in_step_errors(
             """
         ),
     )
-    result = pytester.runpytest("-v")
     result.assert_outcomes(failed=1)
-    out = result.stdout.str()
-    assert "already recorded" in out
+    assert "already recorded" in result.stdout.str()
+    # A mistake in the test, not a bad unit.
+    assert dict(recorded.steps)["test_dup"] == Outcome.ERRORED
 
 
 def test_allow_repeat_streams_same_name(pytester: pytest.Pytester) -> None:

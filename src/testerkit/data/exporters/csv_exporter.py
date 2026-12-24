@@ -18,6 +18,7 @@ from testerkit.data.events import (
     RunStarted,
     StepStarted,
 )
+from testerkit.data.measurement_text import bound_value
 from testerkit.data.subscribers._output_file import OutputFile
 
 # Fixed columns written first (in this order), followed by any
@@ -115,13 +116,14 @@ class CsvSubscriber(EventSubscriber):
                 "step_section": self._sections.get(m.step_path or m.step_name, ""),
                 "step_index": m.step_index,
                 "vector_index": m.vector_index or 0,
-                "retry": m.retry,
+                # A test that is not swept has no vector: its attempts are the step's.
+                "retry": m.retry if m.vector_index is not None else m.step_retry,
                 "measurement_name": m.measurement_name,
                 "value": m.value,
                 "unit": m.unit or "",
-                "limit_low": m.limit_low,
-                "limit_high": m.limit_high,
-                "limit_nominal": m.limit_nominal,
+                "limit_low": bound_value(m.limit_low),
+                "limit_high": bound_value(m.limit_high),
+                "limit_nominal": bound_value(m.limit_nominal),
                 "limit_comparator": m.limit_comparator or "",
                 "outcome": m.outcome or "",
                 "characteristic": m.characteristic or "",

@@ -314,16 +314,19 @@ class TestInitProject:
         init_project(tmp_path, git=False, tier="factory", name="proj")
         text = (tmp_path / "testerkit.yaml").read_text()
         project = load_project(tmp_path / "testerkit.yaml")
-        assert project.phases["production"].require == [
-            "unit_serial_recorded",
-            "fixture_serial_recorded",
-            "instruments_in_calibration",
-            "measurements_linked_to_spec",
-            "verify_limit_configured",
-            "required_inputs_recorded",
-        ]
-        lines = [line for line in text.splitlines() if line.strip().startswith("- ")]
-        assert len(lines) == 6 and all("#" in line for line in lines)
+        written = project.phases["production"].model_dump(exclude_none=True)
+        assert written == {
+            "unit_serial_recorded": True,
+            "fixture_serial_recorded": True,
+            "instruments_in_calibration": True,
+            "measurements_linked_to_spec": True,
+            "verify_limit_configured": True,
+            "required_inputs_recorded": True,
+        }
+        assert set(project.phases) == {"production", "validation", "characterization"}
+        rows = text.splitlines()
+        above = [rows[i - 1] for i, row in enumerate(rows) if row.startswith("    ")]
+        assert len(above) == 12 and sum(row.strip().startswith("#") for row in above) == 6
 
     def test_bench_and_bringup_write_no_phase_policy(self, tmp_path):
         for tier in ("bringup", "bench"):
@@ -435,3 +438,18 @@ def test_init_git_ignores_inherited_git_env(tmp_path: Path, monkeypatch) -> None
 
     assert bare() != "true"
     assert (target / ".git").exists()
+
+
+class TestInitNamedProject:
+    def test_the_typed_name_names_the_project(self, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)
+        with patch("testerkit.execution._git.get_git_remote", return_value="o/firmware.git"):
+            result = CliRunner().invoke(init, ["bench_a", "--no-input", "--no-git"])
+        assert load_project(tmp_path / "bench_a" / "testerkit.yaml").name == "bench_a"
+        # No --tier: no test was written, so the next steps write one first.
+        assert "testerkit new-test" in result.output
+
+    @pytest.mark.parametrize("tier", [None, "bringup", "bench"])
+    def test_tests_can_import_from_the_project_root(self, tmp_path, tier):
+        init_project(tmp_path, git=False, tier=tier)
+        assert 'pythonpath = ["."]' in (tmp_path / "pyproject.toml").read_text()

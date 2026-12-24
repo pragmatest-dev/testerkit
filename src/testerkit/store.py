@@ -659,7 +659,7 @@ def save_local_state(project_root: Path, state: LocalState) -> Path:
 
     ``.testerkit/`` is TesterKit's own state folder: it gets a ``.gitignore`` of ``*`` (as
     ``.venv`` and ``.pytest_cache`` do), so a project never sees an untracked file from it
-    and a production run is never demoted for a dirty working tree. The file is replaced
+    and a production run is never refused for an untracked file in it. The file is replaced
     atomically; of two sessions writing at once the last one wins.
     """
     path = project_root / LOCAL_STATE_FILE
@@ -3015,6 +3015,7 @@ def dump_yaml(
             node.fa.set_block_style()
             node.yaml_add_eol_comment(text, path[-1], column=_NOTE_COLUMN)
         else:
+            node.fa.set_block_style()
             node.yaml_set_comment_before_after_key(
                 path[-1], before=text, indent=2 * (len(path) - 1)
             )

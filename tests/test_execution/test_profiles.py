@@ -50,7 +50,7 @@ class TestProfileShape:
             ("tests: {a: {}}", "steps:"),
             ("sequences: [a]", "sequence:"),
             ("station_type: x", "stations:"),
-            ("verify_requires_limit: false", "phases.<phase>.require"),
+            ("verify_requires_limit: false", "phases.<phase>.verify_limit_configured"),
             ("runner: {markers: []}", "pytest.ini"),
             ("markexpr: slow", "-m"),
             ("keyword: slow", "-k"),

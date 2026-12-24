@@ -37,6 +37,6 @@ def audit_traceability(
             f"{requirement.describe()}: "
             f"{', '.join(repr(name) for name in unlinked)} name neither a characteristic nor a "
             "uut_pin.\n  Fix: link each measurement to the part (a limit with `characteristic:`, "
-            "or a measurement on a connection's pin), or take `measurements_linked_to_spec` "
-            "out of the phase's `require:` list in testerkit.yaml"
+            "or a measurement on a connection's pin), or set "
+            "`measurements_linked_to_spec: false` under the phase in testerkit.yaml"
         )

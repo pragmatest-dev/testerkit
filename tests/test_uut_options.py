@@ -90,7 +90,7 @@ def test_uut_options_land_in_parquet(pytester_with_test, monkeypatch):
 
 
 def test_uut_options_default_to_none(pytester_with_test, monkeypatch):
-    """UUT options default to None (serial itself defaults to UUT001)."""
+    """UUT options default to None, and a serial nobody gave stays empty."""
     session_id = str(uuid4())
     monkeypatch.setenv("_TESTERKIT_SESSION_ID", session_id)
     result = run_pytest(
@@ -102,7 +102,7 @@ def test_uut_options_default_to_none(pytester_with_test, monkeypatch):
 
     run = _run_for_session(session_id)
     assert run is not None, f"no run materialized for session {session_id}"
-    assert run.uut_serial_number == "UUT001"  # default
+    assert not run.uut_serial_number
     assert run.uut_part_number is None
     assert run.uut_revision is None
     assert run.uut_lot_number is None

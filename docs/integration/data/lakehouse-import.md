@@ -1,7 +1,8 @@
 # Importing TesterKit run parquets into a lakehouse
 
 Each TesterKit run produces **one sealed parquet** at
-`<data_dir>/runs/{date}/{timestamp}_{run_id8}_{serial}.parquet`. The
+`<data_dir>/runs/runs/{date}/{timestamp}_{run_id8}_{serial}.parquet`
+(runs from the Python results client land in `<data_dir>/runs/{date}/`). The
 8-char `run_id8` sits in a fixed position right after the timestamp; the
 serial trails and is omitted for dev/debug runs
 (`{timestamp}_{run_id8}.parquet`). The parquet's unified `RUN_ROW_SCHEMA`

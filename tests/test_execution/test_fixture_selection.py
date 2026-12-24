@@ -27,6 +27,8 @@ _FIXTURE = "parts: [buck]\nconnections:\n  vout: {uut_pin: TP_VOUT, instrument_r
 def _project(pytester: pytest.Pytester, test_source: str, *fixtures: str, yaml: str = "") -> None:
     pytester.makeini(_INI)
     pytester.makepyfile(test_probe=test_source)
+    if "phases:" not in yaml:
+        yaml += "phases:\n  production:\n"
     (pytester.path / "testerkit.yaml").write_text("name: demo\n" + yaml)
     (pytester.path / "stations").mkdir()
     (pytester.path / "stations" / "bench_01.yaml").write_text(
@@ -122,20 +124,22 @@ def test_two_fitting_fixtures_in_ci_fail_at_once_naming_auto_confirm(
     pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Y218 (120): in CI the fixture choice has no timeout and nobody to answer it, so the run
-    ends before any test, naming TESTERKIT_AUTO_CONFIRM."""
+    ends before any test, naming the flag that answers it and TESTERKIT_AUTO_CONFIRM, which
+    is not suggested."""
     monkeypatch.setenv("CI", "true")
     monkeypatch.delenv("TESTERKIT_AUTO_CONFIRM", raising=False)
     _project(pytester, _PINS, "bench", "bench_hv")
     # A phase other than development needs a clean working tree.
     (pytester.path / "conftest.py").write_text(
-        "import testerkit.execution._git as git\ngit.is_git_clean = lambda: True\n"
+        "import testerkit.execution._git as git\ngit.commit_problems = lambda *a, **k: []\n"
     )
 
     result = run_pytest(pytester, "--test-phase=production", "--uut-serial=S1")
 
     output = _output(result)
     assert result.ret == pytest.ExitCode.USAGE_ERROR, output
-    assert "TESTERKIT_AUTO_CONFIRM" in output
+    assert "--fixture <id>" in output and "TESTERKIT_AUTO_CONFIRM" in output
+    assert "TESTERKIT_AUTO_CONFIRM=1" not in output
     assert "Traceback" not in output
     assert "test_wired" not in output.replace("test_probe.py", ""), "no test ran"
 
