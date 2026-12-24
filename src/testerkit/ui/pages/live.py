@@ -125,6 +125,7 @@ async def live_page(launch_id: str, site: str = ""):
         "known": (),
         "multi": False,
         "capped": False,  # the stream gave up waiting for the run's end; the sites table decides
+        "elsewhere": False,  # started outside this server: there is no stream, the sites decide
     }
     site_by_run: dict[str, str] = {}
     scope = SiteScope(lambda run_id: site_by_run.get(run_id or "", ""))
@@ -272,9 +273,17 @@ async def live_page(launch_id: str, site: str = ""):
             filter_row.set_visibility(len(names) > 1)
 
         def _follow_sites(sites: list[LaunchSite]) -> None:
-            """After the stream gave up waiting for the run's end the header still says RUNNING;
-            it follows the sites table (kept fresh every second) until every site has ended."""
-            if not state["capped"] or not sites or not all(s.ended_at for s in sites):
+            """The header of a launch with no stream (started outside this server, or its stream
+            gave up waiting for the run's end) follows the sites table, kept fresh every second,
+            until every site has ended."""
+            if not (state["capped"] or state["elsewhere"]) or not sites:
+                return
+            if not all(s.ended_at for s in sites):
+                if state["elsewhere"]:
+                    status_label.set_text("RUNNING")
+                    planned = sum(s.steps_total for s in sites)
+                    progress.set_value(sum(s.steps_done for s in sites) / planned if planned else 0)
+                    step_label.set_text(sites[0].current_step if len(sites) == 1 else "")
                 return
             statuses = list(
                 dict.fromkeys(
@@ -289,7 +298,7 @@ async def live_page(launch_id: str, site: str = ""):
                 add=status_chip_classes(statuses[0]) if len(statuses) == 1 else _MIXED_CHIP
             )
             step_label.set_text("")
-            state["capped"] = False
+            state["capped"] = state["elsewhere"] = False
 
         async def refresh_sites() -> None:
             try:
@@ -307,10 +316,34 @@ async def live_page(launch_id: str, site: str = ""):
             _show_results(sites)
             _follow_sites(sites)
 
+        closed = False
+
+        def _close_streams() -> None:
+            nonlocal closed
+            if closed:
+                return
+            closed = True
+            unsub_timeline()
+            unsub_channels()
+            unsub_streams()
+            event_store.close()
+
+        # A page that is left stops listening, also while its run goes on.
+        ui.context.client.on_delete(_close_streams)
+
         async def update_progress():
             try:
                 async for event in runner.stream(launch_id):
-                    if event["type"] == "output":
+                    if event["type"] == "error":
+                        # Not launched by this server (a terminal, an editor, a nohup run): no
+                        # process here to stream. The events still arrive, so keep listening.
+                        state["elsewhere"] = True
+                        log.push(
+                            "This run was started outside this server. "
+                            "Its output is where it was started."
+                        )
+                        await refresh_sites()
+                    elif event["type"] == "output":
                         log.push(event["data"])
                     elif event["type"] == "progress":
                         progress.set_value(event["progress_pct"] / 100)
@@ -350,10 +383,8 @@ async def live_page(launch_id: str, site: str = ""):
                     multi_line=True,
                 )
             finally:
-                unsub_timeline()
-                unsub_channels()
-                unsub_streams()
-                event_store.close()
+                if not state["elsewhere"]:
+                    _close_streams()
 
         await refresh_sites()
         ui.timer(1.0, refresh_sites)

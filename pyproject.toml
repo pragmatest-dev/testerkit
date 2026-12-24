@@ -19,7 +19,6 @@ keywords = [
     "pyvisa",
     "test-framework",
     "scpi",
-    "openhtf",
     "mcp",
 ]
 classifiers = [
