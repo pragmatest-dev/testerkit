@@ -107,6 +107,15 @@ Hung/timed-out prompts in CI are a `testerkit-debug` triage case
 
 ## 2. A custom NiceGUI operator page
 
+**A live panel for a bench** (readings, controls, limits): read
+`references/bench-panel.md` and start from its page. It has the whole pattern in one
+file, and says what TesterKit already does for you.
+
+Put any page in the project's `ui/` folder as `ui/<name>.py`. `testerkit serve` loads it
+and serves it beside the built-in pages; do not call `ui.run()`. Files that start with
+`_` are skipped. In a hosted page `channel_data` gets every process's samples without
+`bind_channel_store`, from every station: it does not say which one.
+
 Reuse the same primitives the built-in pages (`/results`, `/channels`, ...)
 are built from — a custom page matches the site's look for free:
 
@@ -151,7 +160,8 @@ ui.label().bind_text_from(channel_data("oven.temp_c"), "latest", ...)  # broken
 `channel_data(id)` returns a bare `nicegui.Event` — a pub/sub emitter with no
 `.latest` attribute. This raises. Use `.subscribe(callback)`.
 
-Bridge a station into the page once, at startup, then subscribe from pages:
+Only in a script that runs its own server (`ui.run()`), bridge the station's channels
+yourself. Bound before the first sample, it hears only its own process, not a running test:
 
 ```python
 import testerkit
@@ -215,6 +225,7 @@ appear live.
   touch a widget.
 
 ## Deeper
+`references/bench-panel.md` — a complete live bench panel, to start from.
 `references/live-ui-patterns.md` — the chosen-pattern decision table and
 anti-pattern catalog for building NiceGUI pages against live TesterKit data.
 Sibling skills: `testerkit-tests` (verb choice, `context` fixture),

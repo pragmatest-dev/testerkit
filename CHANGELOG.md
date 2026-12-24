@@ -12,6 +12,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Added
 
+- `testerkit serve` hosts the project's own pages: a NiceGUI page in `ui/<name>.py` is served beside the built-in ones. `testerkit.ui` also exports `create_layout`, the menu and header of the built-in pages. The `testerkit-interactive` skill has a complete live bench panel to start from.
 - `/api/docs` and the OpenAPI document describe the answer of the files catalog, events, sessions, channels, discovery, schema, save, read, new, validate, open and enum routes. The answers themselves are unchanged.
 - A run's status (`GET /api/runs/{run_id}/status`, `GET /api/active`, MCP `testerkit_run_status`) carries `sequence_id`, the sequence the run follows. A caller that named no sequence can now see that a profile or `default_sequence` chose one.
 - Failure history: MCP `testerkit_diagnose` and `GET /api/runs/{run_id}/diagnosis` give the evidence for why a reading failed. For each failed reading of a run (or one measurement at every condition) they return a table of every reading like it with what was recorded about each run, each variable's averages with how often chance looks as strong, the variables that always changed together, and what was never recorded, with one table of every check of every run. They name no cause: an agent or a person finds it in the evidence and confirms it with a test. It reads stored runs only and calls no model. The `testerkit-debug` skill starts a limit failure here.
@@ -110,6 +111,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Fixed
 
+- Stopping a station that a web page's server started no longer fails before its event log and stores are closed (`was created in a different Context`).
 - An event file cut off mid-write (a killed process) keeps its complete events; most cuts made
   the whole file unreadable.
 - A run that had just ended (stopped, failed or passed) could be reported as ABORTED (live view,

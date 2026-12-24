@@ -53,6 +53,11 @@ _log(f"[ASGI] +{(time.perf_counter() - _start) * 1000:.0f}ms - api router import
 core.app.include_router(create_api_router())
 register_problem_handlers(core.app)
 
+from testerkit.models.names_and_units import find_project_root  # noqa: E402
+from testerkit.ui.custom import load_project_pages  # noqa: E402
+
+load_project_pages(find_project_root(Path.cwd()) or Path.cwd())
+
 # Configure NiceGUI the same way ui.run() would
 if not core.app.config.has_run_config:
     core.app.config.add_run_config(
