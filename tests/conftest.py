@@ -21,10 +21,8 @@ pytest = no per-test daemon spawning.
 
 import contextlib
 import faulthandler
-import fcntl
 import io
 import os
-import signal
 import sys
 import tempfile
 import threading
@@ -35,7 +33,9 @@ from pathlib import Path
 from typing import TextIO
 
 import pytest
+from filelock import FileLock, Timeout
 
+from testerkit.data._process import end_process, process_state
 from testerkit.models.names_and_units import reset_project_root, set_project_root
 from testerkit.prompts import core as prompts_core
 from testerkit.prompts.core import set_terminal_scope
@@ -91,30 +91,51 @@ def pytest_configure(config: pytest.Config) -> None:
     _end_the_run_when_a_worker_dies(config)
     if hasattr(config, "workerinput"):
         return
-    fd = os.open(_SESSION_LOCK_PATH, os.O_CREAT | os.O_RDWR, 0o666)
     started = time.monotonic()
+    me = _this_session()
+    holder = _lock_the_machine(config, me)
+    waited = time.monotonic() - started
+    with contextlib.suppress(OSError), open(_LOCK_WAIT_LOG, "a") as log:
+        stamp = time.strftime("%Y-%m-%dT%H:%M:%S")
+        log.write(f"{stamp} waited={waited:.1f}s {me} | behind: {holder or '-'}\n")
+
+
+def _say_waiting() -> None:
+    message = f"testerkit tests: another test session holds {_SESSION_LOCK_PATH}; waiting…"
+    print(message, file=sys.stderr, flush=True)
+
+
+def _lock_the_machine(config: pytest.Config, me: str) -> str:
+    """Take the machine-wide lock, held until this process ends. Returns who held it, "" for
+    nobody."""
+    if sys.platform == "win32":
+        # No fcntl. A locked file cannot be read there, so who holds it is not said.
+        lock = config.stash[_SESSION_LOCK_KEY] = FileLock(_SESSION_LOCK_PATH)
+        try:
+            lock.acquire(blocking=False)
+        except Timeout:
+            _say_waiting()
+            lock.acquire()
+            return "another session"
+        return ""
+    import fcntl
+
+    fd = config.stash[_SESSION_LOCK_KEY] = os.open(
+        _SESSION_LOCK_PATH, os.O_CREAT | os.O_RDWR, 0o666
+    )
     holder = ""
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
         holder = os.pread(fd, 1024, 0).decode(errors="replace").strip()
-        print(
-            f"testerkit tests: another test session holds {_SESSION_LOCK_PATH}; waiting…",
-            file=sys.stderr,
-            flush=True,
-        )
+        _say_waiting()
         fcntl.flock(fd, fcntl.LOCK_EX)
-    waited = time.monotonic() - started
-    me = _this_session()
     os.ftruncate(fd, 0)
     os.pwrite(fd, me.encode(), 0)  # read by the next session that has to wait
-    with contextlib.suppress(OSError), open(_LOCK_WAIT_LOG, "a") as log:
-        stamp = time.strftime("%Y-%m-%dT%H:%M:%S")
-        log.write(f"{stamp} waited={waited:.1f}s {me} | behind: {holder or '-'}\n")
-    config.stash[_SESSION_LOCK_KEY] = fd
+    return holder
 
 
-_SESSION_LOCK_KEY: pytest.StashKey[int] = pytest.StashKey()
+_SESSION_LOCK_KEY: pytest.StashKey[object] = pytest.StashKey()
 
 # Memory guard. Some test grows a worker to ~10 GB WHILE it runs (then frees most of it), which
 # hung WSL. A daemon thread in every test process samples its own resident memory twice a
@@ -161,6 +182,9 @@ def _end_overdue_process() -> None:
 
 
 def _rss_gb() -> float:
+    """This process's resident memory; 0 (no memory guard) where there is no ``/proc``."""
+    if sys.platform != "linux":
+        return 0.0
     with open("/proc/self/status") as status:
         for line in status:
             if line.startswith("VmRSS:"):
@@ -267,7 +291,10 @@ def _daemon_pids(data_dir: Path) -> list[int]:
     for pid_file in data_dir.rglob("*_pid"):
         try:
             pid = int(pid_file.read_text().strip())
-            cmdline = Path(f"/proc/{pid}/cmdline").read_bytes()
+            if sys.platform == "linux":
+                cmdline = Path(f"/proc/{pid}/cmdline").read_bytes()
+            else:  # no /proc: a live pid from a pid file of ours is taken to be the daemon
+                cmdline = b"testerkit.data" if process_state(pid) == "running" else b""
         except (ValueError, OSError):
             continue  # unreadable, dead, or not a pid file of ours
         if b"testerkit.data" in cmdline:  # not a pid some other process reused
@@ -279,6 +306,8 @@ def _is_gone(pid: int) -> bool:
     """True once ``pid`` has exited. A zombie (state ``Z``) counts as gone, and is reaped when
     it is our own child (a daemon the test process spawned), which would otherwise stay in
     ``/proc`` until the test process waits on it."""
+    if sys.platform != "linux":
+        return process_state(pid) != "running"
     try:
         os.waitpid(pid, os.WNOHANG)
     except ChildProcessError:
@@ -302,7 +331,7 @@ def _stop_scratch_daemons(data_dir: Path) -> None:
     """
     for pid in _daemon_pids(data_dir):
         try:
-            os.kill(pid, signal.SIGTERM)
+            end_process(pid)
         except OSError:
             continue
         for _ in range(100):  # up to 5 s
@@ -311,7 +340,7 @@ def _stop_scratch_daemons(data_dir: Path) -> None:
             time.sleep(0.05)
         else:
             try:
-                os.kill(pid, signal.SIGKILL)
+                end_process(pid, force=True)
             except OSError:
                 pass
 
