@@ -54,6 +54,11 @@ def test_checked(vectors, verify):
     verify("after", 9, limit=LIMIT)
     print("PAST THE LAST VERIFY")
 
+@sweep
+def test_empty(vectors, verify):
+    for v in vectors:
+        verify("v_rail", None if v["vin"] == 2 else v["vin"], limit=LIMIT)
+
 @pytest.mark.flaky(reruns=1)
 @sweep
 def test_retried(vectors, verify):
@@ -71,6 +76,7 @@ def test_a_failed_limit_does_not_end_the_loop(pytester: pytest.Pytester) -> None
         ("test_skip", "failed"),
         ("test_error", "errored"),
         ("test_checked", "failed"),
+        ("test_empty", "errored"),
         ("test_retried", "failed"),
         ("test_retried", "passed"),
     ]
@@ -78,7 +84,9 @@ def test_a_failed_limit_does_not_end_the_loop(pytester: pytest.Pytester) -> None
     assert vectors["test_loop"] == ["passed", "failed", "passed", "failed"]
     for left_early in ("test_break", "test_skip", "test_error"):
         assert vectors[left_early][:2] == ["passed", "failed"] and len(vectors[left_early]) == 3
-    result.assert_outcomes(failed=5, passed=1)
+    # An empty reading does not end the loop either: every vector is judged.
+    assert vectors["test_empty"] == ["passed", "failed", "errored", "failed"]
+    result.assert_outcomes(failed=6, passed=1)
     lines = result.stdout.str().splitlines()
     assert any(line.endswith("AFTER THE LOOP") for line in lines)
     checked = [line[-1] for line in lines if "CHECKED " in line and "print" not in line]
@@ -94,6 +102,8 @@ def test_a_failed_limit_does_not_end_the_loop(pytester: pytest.Pytester) -> None
             "*vin=7: *",
             "*KeyError*",
             "*limits failed in the vectors loop: 1",
+            "*EmptyReading: verify('v_rail', ...) got no value*",
+            "*verify calls that failed in the vectors loop: 3",
         ]
     )
 

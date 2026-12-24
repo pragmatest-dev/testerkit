@@ -6,6 +6,7 @@ each runner's native fixture/decorator surface. This module owns the
 runner-agnostic pieces every runner needs:
 
 * :class:`LimitFailure` — raised on FAIL, subclasses ``AssertionError``
+* :class:`EmptyReading` — raised when a value to judge is ``None``
 * a ``verify`` with no limit set raises ``ConfigError`` when the stamped phase requires
   ``verify_limit_configured`` (else it records unjudged and warns once per name)
 * :func:`_compute_outcome` — pure function that returns the verify
@@ -136,6 +137,21 @@ class LimitFailure(AssertionError):
         if trailer:
             lines.append("  " + "    ".join(trailer))
         return "\n".join(lines)
+
+
+class EmptyReading(Exception):
+    """Raised when ``verify`` is given no value (``None``): nothing could be judged.
+
+    Not an :class:`AssertionError`: the step is errored, not failed.
+    """
+
+    def __init__(self, name: str) -> None:
+        self.name = name
+        super().__init__(
+            f"verify({name!r}, ...) got no value (None), so nothing could be judged. Check that "
+            "the function or driver call that reads it returns a value, and that a mocked "
+            "instrument has a mock value for it."
+        )
 
 
 def exception_message(exc: BaseException) -> str | None:
@@ -288,7 +304,7 @@ def _perform_verify(
     **Verbs are separate**:
 
     * ``verify`` is **judgment-bearing** — it takes a scalar and a
-      limit, decides PASSED / FAILED / ERRORED, and raises on FAIL.
+      limit, decides PASSED / FAILED / ERRORED, and raises on FAIL or ERRORED.
       Non-scalar values raise :class:`TypeError` pointing at
       ``observe``.
     * ``observe`` handles **all shapes** — scalar / array / Waveform /
@@ -306,7 +322,7 @@ def _perform_verify(
     in ``parametric`` / ``histogram`` (EAV join on role + name) — by data
     presence, not a flat ``out_scope_ch1_capture`` column.
     """
-    # A failed limit is the test's result: leave this function out of pytest's traceback.
+    # A missed limit or an empty reading is the test's result: hide this frame from pytest.
     __tracebackhide__ = True
     # Item 16: namespace= prefix sugar. The effective name (used for
     # limit lookup, measurement_name on the row, and the outputs IO entry
@@ -399,13 +415,17 @@ def _perform_verify(
         )
         measurement = run_scope.measure(name, value, limit=limit_obj, outcome=outcome, unit=unit)
 
-    if outcome == Outcome.FAILED:
-        failure = LimitFailure(
-            name=name,
-            value=measurement.value,
-            limit=effective_limit,
-            uut_pin=measurement.uut_pin,
-            spec_ref=measurement.spec_ref,
+    if outcome in (Outcome.FAILED, Outcome.ERRORED):
+        failure: Exception = (
+            EmptyReading(name)
+            if outcome == Outcome.ERRORED
+            else LimitFailure(
+                name=name,
+                value=measurement.value,
+                limit=effective_limit,
+                uut_pin=measurement.uut_pin,
+                spec_ref=measurement.spec_ref,
+            )
         )
         collected = get_limit_failures()
         if collected is None:

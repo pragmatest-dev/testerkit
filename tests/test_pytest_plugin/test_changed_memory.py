@@ -76,5 +76,6 @@ def test_a_broken_vector_forgets_the_value_it_changed(pytester: pytest.Pytester)
         """
     )
     result = run_pytest(pytester, "-v")
-    # Failed: 25/load=1 and 85/load=1 (missed limit, broken setup) of the plain test.
-    result.assert_outcomes(passed=4 + 4 + 1 + 1 + 3, failed=2)
+    # Failed: 25/load=1 and 85/load=1 (missed limit, broken setup) of the plain test, and
+    # the loop with the empty reading.
+    result.assert_outcomes(passed=4 + 4 + 1 + 1 + 2, failed=3)

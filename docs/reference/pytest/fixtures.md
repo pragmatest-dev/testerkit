@@ -29,7 +29,7 @@ The verbs you write into test bodies. Most tests need `verify` and nothing else 
 
 ### `verify` — function
 
-Callable: `verify(name, value, limit=None, characteristic=None, namespace=None, unit=None)`. Records the measurement row (value, units, limits, traceability), resolves a limit (see [Limits](../../how-to/execution/limits.md#where-limits-come-from) for where limits come from), stamps `measurement_outcome`, and **raises `AssertionError`** when the value is out of range. `value` is a number or `None`; any other type raises `TypeError` (use `observe` for arrays, waveforms and blobs).
+Callable: `verify(name, value, limit=None, characteristic=None, namespace=None, unit=None)`. Records the measurement row (value, units, limits, traceability), resolves a limit (see [Limits](../../how-to/execution/limits.md#where-limits-come-from) for where limits come from), stamps `measurement_outcome`, and **raises `AssertionError`** when the value is out of range. A `None` value with a limit to judge it also raises, as an error rather than a failure (see [empty readings and NaN](../../concepts/execution/outcomes.md#empty-readings-and-nan)). `value` is a number or `None`; any other type raises `TypeError` (use `observe` for arrays, waveforms and blobs).
 
 `limit=` accepts either a `Limit` model or a dict literal — `verify` coerces dicts via `Limit.model_validate(...)`.
 

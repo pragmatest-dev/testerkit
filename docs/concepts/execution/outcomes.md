@@ -74,6 +74,12 @@ Whether a measurement is judged depends on its limit, and a `verify` can find on
 
 `measure` always records and never judges, so its measurement is `DONE` whatever the phase. Its step can still be PASSED (see [verdict intent](#verdict-intent--what-separates-passed-from-done)). A prompt step without a `limit:` is `DONE`, and a run where nothing was judged rolls up `DONE`.
 
+## Empty readings and NaN
+
+An empty reading (`None`) given to a `verify` that has a limit cannot be judged. The measurement is recorded `ERRORED` and `verify` raises, so the step is `ERRORED`, pytest reports the test as failed, and the step's message names the measurement and says what to check. It is an error, not a missed limit: `when: errored` retries it and `on_error` decides what a sequence does next. In a `for v in vectors:` loop it is handled as a missed limit is: the loop goes on and the test raises after it, unless `on_fail: stop` or `-x` ends the loop. `measure` records an empty reading as `DONE`, as does a `verify` with no limit to check against.
+
+`NaN` is a number that says there is no valid result, such as the rise time of a rail that never rises. It is `FAILED` against every limit, `NE` included, and `in limits[...]` is false for it. Infinity is compared as a number.
+
 ## Work that did not run
 
 ```yaml
@@ -199,7 +205,7 @@ These paths land here, and they're not interchangeable:
 
 - **Step-level**: the test body (or setup / teardown) raised any non-`AssertionError`, non-skip exception. A `ValueError`, `RuntimeError`, `pyvisa.VisaIOError`, etc. **No `Measurement` row is recorded for the broken call** — the step is ERRORED, not the (non-existent) measurement.
 - **Measurement-level**: the row exists, with `value=None`. Happens when:
-  - `verify("vout", instr.measure_voltage())` was called and `measure_voltage()` *returned* None silently (broken driver, mock not configured, swallowed timeout).
+  - `verify("vout", instr.measure_voltage())` was called and `measure_voltage()` *returned* None (broken driver, mock not configured, swallowed timeout). `verify` then raises; see [empty readings and NaN](#empty-readings-and-nan).
 - **A `verify` with no limit** in a phase that requires `verify_limit_configured` (see [Three limit states](#three-limit-states-for-a-verify)) is a step-level ERRORED: a `ConfigError` is raised, so no measurement row is recorded.
 
 Exceptions do not produce ERRORED measurements — they produce a step-level ERRORED with no measurement row.
@@ -247,7 +253,7 @@ A measurement gets its outcome when it is recorded: `verify` judges the value, `
 |---|---|
 | `ABORTED` | *(never produced at this level)* |
 | `TERMINATED` | *(never produced at this level)* |
-| `ERRORED` | A `None` value reached the check — typically a driver returned `None` silently (e.g. `verify("vout", None)`) |
+| `ERRORED` | A `None` value reached the check — typically a driver returned `None` (e.g. `verify("vout", None)`) |
 | `FAILED` | Value checked against its limit and out of range |
 | `PASSED` | Value checked against its limit and in range |
 | `DONE` | Value recorded and not judged: any `measure(...)`, with or without a limit, or a `verify` with no limit to judge against |

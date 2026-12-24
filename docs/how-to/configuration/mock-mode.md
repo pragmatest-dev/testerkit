@@ -80,7 +80,7 @@ instruments:
       measure_current: 0.5
 ```
 
-> **Typo warning.** A typo in a `mock_config` key is not an error — TesterKit cannot know that `measure_dc_voltge` is not a real method, so the stand-in silently returns `None`. That `None` usually surfaces downstream as an `ERRORED` row when the value is cast to a number. If a mocked reading comes back `None`, check the key spelling against the driver's method names first. Use `voltage:` and nothing happens — the real driver has no `voltage()` method; it has `measure_dc_voltage()` (DMM), `measure_voltage()` (PSU/ELoad), `set_voltage()`, etc.
+> **Typo warning.** A typo in a `mock_config` key is not an error — TesterKit cannot know that `measure_dc_voltge` is not a real method, so the stand-in silently returns `None`. Given to `verify` with a limit, that `None` raises and the step is `ERRORED`. If a mocked reading comes back `None`, check the key spelling against the driver's method names first. Use `voltage:` and nothing happens — the real driver has no `voltage()` method; it has `measure_dc_voltage()` (DMM), `measure_voltage()` (PSU/ELoad), `set_voltage()`, etc.
 
 `mock_config:` applies for the entire session. For per-test and per-call overrides, see the layers below.
 

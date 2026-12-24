@@ -91,6 +91,8 @@ def test_psu_step_response(observe, verify, psu, scope) -> None:
     verify("overshoot_v", overshoot_v, Limit(low=0, high=0.5, unit="V"))
 ```
 
+`compute_rise_time_us` returns `math.nan` when the rail never gets to the 90 % level. `NaN` fails every limit, so that unit fails `rise_time_us`.
+
 Both `verify` calls share the same `scope_step` output URI because `observe` stamps it on the vector before either call. `verify` raises `AssertionError` on a failing value — if you want to record failures without stopping the test, use `measure` instead (see [`measure` fixture](../../reference/pytest/fixtures.md#measure--function)).
 
 ## Step 4: Read it back

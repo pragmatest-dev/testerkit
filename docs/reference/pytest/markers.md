@@ -222,7 +222,7 @@ def test_flaky_settling(dmm, verify): ...
 | `delay` | `float >= 0` | `0.0` | Seconds between attempts |
 | `when` | `"failed" \| "errored" \| None` | `None` (both) | `failed` retries a missed limit or `assert`; `errored` retries an attempt where no verdict was possible (an exception, or an empty reading). Any other word is an error |
 
-An empty reading does not raise, so pytest shows the last attempt as passed while TesterKit records it as errored.
+An empty reading makes `verify` raise, so a test whose last attempt still reads nothing fails in pytest and is recorded as errored.
 
 **Sequence step equivalent:**
 

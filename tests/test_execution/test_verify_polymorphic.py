@@ -32,7 +32,7 @@ from testerkit.execution._state import (
 )
 from testerkit.execution.harness import Context, TestHarness
 from testerkit.execution.run_scope import RunScope
-from testerkit.execution.verify import _perform_verify
+from testerkit.execution.verify import EmptyReading, _perform_verify
 from testerkit.models.enums import Comparator
 from testerkit.models.test_config import Limit
 
@@ -187,10 +187,12 @@ class TestScalarPathStillWorks:
         with pytest.raises(ConfigError, match="verify_limit_configured"):
             _perform_verify("vout", 3.3)
 
-    def test_none_value_with_limit_errors_outcome(self, session: Any) -> None:
-        """value=None (couldn't measure) is a recordable scalar outcome:
-        ERRORED, per design (``_compute_outcome`` returns ERRORED on None)."""
-        m = _perform_verify("vout", None, limit=Limit(low=3.0, high=3.6, unit="V"))
+    def test_none_value_with_limit_raises_and_records_errored(self, session: Any) -> None:
+        """value=None (couldn't measure) is recorded ERRORED and raises; it is no miss."""
+        with pytest.raises(EmptyReading, match="'vout'.*no value") as err:
+            _perform_verify("vout", None, limit=Limit(low=3.0, high=3.6, unit="V"))
+        assert not isinstance(err.value, AssertionError)
+        [m] = session.run_scope.test_run.steps[-1].measurements
         assert m.outcome == Outcome.ERRORED
 
 
