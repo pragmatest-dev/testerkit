@@ -1,0 +1,49 @@
+# Trial: the test suite on Windows and macOS. Lives on the branch ci/os-trial only.
+name: OS trial
+
+on:
+  push:
+    branches: [ci/os-trial]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+      - run: uv sync --all-extras --dev
+      - name: Starter project, one run
+        continue-on-error: true
+        timeout-minutes: 10
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/start"
+          cd "$RUNNER_TEMP/start"
+          uv run --project "$GITHUB_WORKSPACE" testerkit init demo
+          cd demo
+          uv run --project "$GITHUB_WORKSPACE" pytest -q
+      - name: Pytest
+        timeout-minutes: 75
+        shell: bash
+        # -v prints each test as it ends, so a hang shows the last ones.
+        run: >
+          uv run pytest -v --tb=short -rfE --benchmark-disable -n 4 --dist loadgroup
+          --durations=20 --junitxml=results.xml
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: results-${{ matrix.os }}
+          path: results.xml
+          if-no-files-found: ignore
