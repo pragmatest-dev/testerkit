@@ -175,7 +175,6 @@ class TestHashAfterRedaction:
     def test_the_manifest_holds_the_redacted_text(self) -> None:
         content = Free(params={"password": "hunter2"})
         section = inline_section("station", "s", content)
-        assert section.content is not None
         assert "hunter2" not in section.content and REDACTED in section.content
         assert section.content_hash == content_hash(content)
 

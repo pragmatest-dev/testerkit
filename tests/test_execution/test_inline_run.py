@@ -65,7 +65,6 @@ def test_inline_bodies_run_with_no_station_part_fixture_or_instrument_files(
     }
     assert manifest.derived_from_run_id is None
     for section in manifest.sections:
-        assert section.content is not None
         assert sha256_hex(section.content) == section.content_hash
 
     row = wait_until(lambda: RunsQuery().get(run_id), timeout=60, what="the run row")
