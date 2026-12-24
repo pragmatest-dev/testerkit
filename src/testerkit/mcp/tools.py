@@ -10,14 +10,16 @@ Tools:
 
 import json
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
-from typing import Any, Literal, cast
+from types import UnionType
+from typing import Annotated, Any, Literal, Union, cast, get_args, get_origin
 from uuid import UUID
 
-from pydantic import TypeAdapter, ValidationError
+from pydantic import BaseModel, RootModel, TypeAdapter, ValidationError
 
 from testerkit.api.config_lists import (
     asset_row,
@@ -76,6 +78,7 @@ from testerkit.matching.service import (
     station_match_report,
 )
 from testerkit.models.asset import AssetFile, asset_kind
+from testerkit.models.catalog import InstrumentDefinition
 from testerkit.models.config_problem import (
     DefinitionProblemResponse,
     NotFoundProblem,
@@ -83,10 +86,24 @@ from testerkit.models.config_problem import (
     is_problem,
     problem,
 )
+from testerkit.models.definition_files import SaveResult
+from testerkit.models.part import PartDefinition
 from testerkit.models.project import ProfileConfig
+from testerkit.models.sequence import SequenceConfig
+from testerkit.models.station import StationDefinition
+from testerkit.models.test_config import FixtureDefinition
 from testerkit.store import (
+    NEW_FILE,
+    StaleVersionError,
+    UnwritableChangeError,
     check_asset_save,
+    check_instrument_types,
     copy_instrument_template,
+    definition_file,
+    definition_snapshot,
+    file_content,
+    file_version,
+    find_definition_file,
     get_asset,
     get_catalog_entry,
     get_fixture,
@@ -95,8 +112,23 @@ from testerkit.store import (
     get_station,
     id_key_error,
     list_stations,
+    load_asset,
+    load_catalog_entry,
+    load_fixture,
+    load_part,
+    load_profile,
+    load_sequence,
+    load_station,
+    load_strict,
+    merge_definition,
+    read_yaml,
     save_asset,
+    save_catalog_entry,
+    save_fixture,
+    save_part,
     save_profile,
+    save_sequence,
+    save_station,
 )
 from testerkit.utils.enum_meta import lookup_enum as _lookup_enum_fn
 from testerkit.utils.enum_meta import render_enum_reference as _render_enum_reference_fn
@@ -202,6 +234,8 @@ def testerkit_tool(
     sequence: str | None = None,
     template: str | None = None,
     include_incomplete: bool = False,
+    version: str | None = None,
+    preview: bool = False,
 ) -> dict[str, Any]:
     """Unified CRUD operations dispatcher.
 
@@ -215,6 +249,8 @@ def testerkit_tool(
         sequence: With ``list`` of ``profile``: only profiles of this sequence.
         include_incomplete: With ``get`` of ``run``: also the steps that are running, waiting or
                             never ran.
+        version: With ``save`` over an existing file: the ``version`` that ``get`` returned.
+        preview: With ``save``: return the diff and write nothing.
     """
     valid_actions = [
         "init",
@@ -267,7 +303,7 @@ def testerkit_tool(
             return problem(400, "action='save' requires 'id' parameter")
         if not content:
             return problem(400, "action='save' requires 'content' parameter")
-        return _save_entity(type, id, content, project)
+        return _save_entity(type, id, content, project, version, preview)
     elif action == "read":
         if not path:
             return problem(400, "action='read' requires 'path' parameter")
@@ -526,20 +562,23 @@ def _get_entity(
 def _get_station(station_id: str, project: str) -> dict[str, Any]:
     """Get station configuration."""
     root = get_project_root(project)
-    station = get_station(station_id, project_root=root)
-    if station is None:
-        return problem(404, f"Station '{station_id}' not found")
-    return definition_response(StationResponse, "station", station, root).model_dump(mode="json")
+    with definition_snapshot("stations", station_id, project_root=root) as version:
+        station = get_station(station_id, project_root=root)
+        if station is None:
+            return problem(404, f"Station '{station_id}' not found")
+        body = definition_response(StationResponse, "station", station, root, version=version)
+    return body.model_dump(mode="json")
 
 
 def _get_part(part_id: str, project: str) -> dict[str, Any]:
     """Get part specification from parts/{part_id}.yaml."""
     root = get_project_root(project)
-    part = get_part(part_id, project_root=root)
-
-    if part is None:
-        return problem(404, f"Part '{part_id}' not found")
-    return definition_response(PartResponse, "part", part, root).model_dump(mode="json")
+    with definition_snapshot("parts", part_id, project_root=root) as version:
+        part = get_part(part_id, project_root=root)
+        if part is None:
+            return problem(404, f"Part '{part_id}' not found")
+        body = definition_response(PartResponse, "part", part, root, version=version)
+    return body.model_dump(mode="json")
 
 
 def _get_profile(profile_id: str, project: str) -> dict[str, Any]:
@@ -552,38 +591,47 @@ def _get_profile(profile_id: str, project: str) -> dict[str, Any]:
 
 def _get_sequence(sequence_id: str, project: str) -> dict[str, Any]:
     """Get a sequence (the model the HTTP route returns)."""
-    sequence = get_sequence(sequence_id, project_root=get_project_root(project))
+    root = get_project_root(project)
+    with definition_snapshot("sequences", sequence_id, project_root=root) as version:
+        sequence = get_sequence(sequence_id, project_root=root)
     if sequence is None:
         return problem(404, f"Sequence '{sequence_id}' not found")
-    return with_id(SequenceResponse, sequence).model_dump(mode="json")
+    return with_id(SequenceResponse, sequence, version=version).model_dump(mode="json")
 
 
 def _get_fixture(fixture_id: str, project: str) -> dict[str, Any]:
     """Get fixture configuration."""
     root = get_project_root(project)
-    fixture = get_fixture(fixture_id, project_root=root)
-    if fixture is None:
-        return problem(404, f"Fixture '{fixture_id}' not found")
-    return definition_response(FixtureResponse, "fixture", fixture, root).model_dump(mode="json")
+    with definition_snapshot("fixtures", fixture_id, project_root=root) as version:
+        fixture = get_fixture(fixture_id, project_root=root)
+        if fixture is None:
+            return problem(404, f"Fixture '{fixture_id}' not found")
+        body = definition_response(FixtureResponse, "fixture", fixture, root, version=version)
+    return body.model_dump(mode="json")
 
 
 def _get_catalog_entry(entry_id: str, project: str) -> dict[str, Any]:
     """Get a catalog entry by type or ID."""
     root = get_project_root(project)
-    result = get_catalog_entry(entry_id, project_root=root)
-    if not result:
+    entry = get_catalog_entry(entry_id, project_root=root)
+    if entry is None:
         return problem(404, f"Instrument definition '{entry_id}' not found")
-    return definition_response(InstrumentResponse, "instrument", result, root).model_dump(
-        mode="json"
-    )
+    # *entry_id* may be a type: the version is of the file of the entry found.
+    with definition_snapshot("instruments", entry.id, project_root=root) as version:
+        entry = get_catalog_entry(entry.id, project_root=root) or entry
+        body = definition_response(InstrumentResponse, "instrument", entry, root, version=version)
+    return body.model_dump(mode="json")
 
 
 def _get_asset(asset_id: str, project: str) -> dict[str, Any]:
     """Get an asset by file name, or by serial number when only one asset has it."""
-    result = get_asset(asset_id, project_root=get_project_root(project))
+    root = get_project_root(project)
+    result = get_asset(asset_id, project_root=root)
     if not result:
         return problem(404, f"Asset '{asset_id}' not found")
-    return asset_row(result).model_dump(mode="json")
+    with definition_snapshot("assets", result.id, project_root=root) as version:
+        result = get_asset(result.id, project_root=root) or result
+    return asset_row(result, version).model_dump(mode="json")
 
 
 def _get_run(run_id: str, project: str, include_incomplete: bool = False) -> dict[str, Any]:
@@ -636,33 +684,232 @@ def _validate_against_schema(
         return [(tuple(str(loc) for loc in err["loc"]), err["msg"]) for err in e.errors()]
 
 
-def _save_generic_yaml(
-    model_class: type,
-    save_fn: Callable[..., Any],
-    dir_name: str,
-    entity_id: str,
-    content: dict[str, Any],
-    project: str,
+@dataclass(frozen=True)
+class _SaveKind:
+    """How one kind of definition file is read and saved."""
+
+    folder: str
+    model: Any
+    load: Callable[[Path], Any]
+    save: Callable[..., SaveResult]
+    keyed_maps: tuple[str, ...] = ()
+
+
+_SAVE_KINDS: dict[str, _SaveKind] = {
+    "station": _SaveKind(
+        "stations", StationDefinition, load_station, save_station, ("instruments",)
+    ),
+    "part": _SaveKind(
+        "parts",
+        PartDefinition,
+        load_part,
+        save_part,
+        ("pins", "signal_groups", "characteristics"),
+    ),
+    "sequence": _SaveKind("sequences", SequenceConfig, load_sequence, save_sequence),
+    "fixture": _SaveKind(
+        "fixtures",
+        FixtureDefinition,
+        load_fixture,
+        save_fixture,
+        ("connections", "instruments"),
+    ),
+    "instrument": _SaveKind(
+        "instruments",
+        InstrumentDefinition,
+        load_catalog_entry,
+        save_catalog_entry,
+        ("channels", "attributes"),
+    ),
+    "profile": _SaveKind("profiles", ProfileConfig, load_profile, save_profile),
+    "asset": _SaveKind("assets", AssetFile, load_asset, save_asset),
+}
+
+
+def _type_options(annotation: Any) -> list[Any]:
+    """The types an annotation admits, with ``Annotated``, unions and root models opened."""
+    origin = get_origin(annotation)
+    if origin is Annotated:
+        return _type_options(get_args(annotation)[0])
+    if origin in (Union, UnionType):
+        return [option for arg in get_args(annotation) for option in _type_options(arg)]
+    if isinstance(annotation, type) and issubclass(annotation, RootModel):
+        return _type_options(annotation.model_fields["root"].annotation)
+    return [annotation]
+
+
+def _entry_type(annotation: Any, key: str) -> tuple[Any, bool]:
+    """The type of *key* in a mapping typed *annotation*, and whether ``null`` is content
+    there: an entry of a map whose values may be null."""
+    options = _type_options(annotation)
+    for option in options:
+        if isinstance(option, type) and issubclass(option, BaseModel):
+            if key in option.model_fields:
+                return option.model_fields[key].annotation, False
+    for option in options:
+        if get_origin(option) is dict:
+            value = get_args(option)[1]
+            admits = _type_options(value)
+            return value, Any in admits or type(None) in admits
+    return Any, Any in options
+
+
+def _merge_patch(current: Any, patch: Any, annotation: Any) -> Any:
+    """*current* changed by *patch*: a key left out stays, mappings merge key by key and
+    anything else, a list included, is replaced. ``null`` removes a key (RFC 7386), except
+    where *annotation*, the type of the mapping, makes it content: there it is written."""
+    if not isinstance(patch, dict):
+        return patch
+    result = dict(current) if isinstance(current, dict) else {}
+    for key, value in patch.items():
+        entry, null_is_content = _entry_type(annotation, key)
+        if value is not None:
+            result[key] = _merge_patch(result.get(key), value, entry)
+        elif null_is_content:
+            result[key] = None
+        else:
+            result.pop(key, None)
+    return result
+
+
+# What get adds to a definition's content.
+_GET_ONLY = {
+    "station": ("files", "version"),
+    "part": ("files", "version"),
+    "fixture": ("files", "version"),
+    "instrument": ("files", "version"),
+    "sequence": ("version",),
+    "asset": ("kind", "version"),
+    "profile": ("steps", "keys", "version"),
+}
+
+
+def _computed_values(data: Any) -> Iterator[tuple[type[BaseModel], str, Any]]:
+    """Every computed field below *data*, a model, with the value get shows for it."""
+    if isinstance(data, BaseModel):
+        dumped = data.model_dump(mode="json")
+        for key in type(data).model_computed_fields:
+            yield type(data), key, dumped[key]
+        for key in type(data).model_fields:
+            yield from _computed_values(getattr(data, key))
+    elif isinstance(data, (dict, list, tuple)):
+        for item in data.values() if isinstance(data, dict) else data:
+            yield from _computed_values(item)
+
+
+def _without_computed(
+    content: Any, annotation: Any, shown: list[tuple[type[BaseModel], str, Any]]
+) -> Any:
+    """*content*, typed *annotation*, without the computed fields that hold a *shown* value."""
+    options = _type_options(annotation)
+    if isinstance(content, list):
+        item = next((get_args(o)[0] for o in options if get_origin(o) is list), Any)
+        return [_without_computed(x, item, shown) for x in content]
+    if not isinstance(content, dict):
+        return content
+    models = [o for o in options if isinstance(o, type) and issubclass(o, BaseModel)]
+    return {
+        key: _without_computed(value, _entry_type(annotation, key)[0], shown)
+        for key, value in content.items()
+        if not any((model, key, value) in shown for model in models)
+    }
+
+
+def _without_get_fields(
+    entity_type: str, id: str, content: dict[str, Any], project: str
 ) -> dict[str, Any]:
-    """Shared save logic for uniform YAML entities."""
-    obj = model_class.model_validate({"id": entity_id} | content)
+    """*content* without what get added to it, so what get returned can be sent back.
+
+    An ``id`` equal to the one being saved and a get-only field equal to what get returns
+    now are dropped; any other value stays and is refused by the schema.
+    """
+    result = dict(content)
+    if result.get("id") == id:
+        del result["id"]
+    added = [key for key in _GET_ONLY[entity_type] if key in result]
+    if added:
+        body = _get_entity(entity_type, id, project)
+        if not is_problem(body):
+            for key in added:
+                if result[key] == body.get(key):
+                    del result[key]
+            if entity_type == "profile" and set(result) == {"config"}:
+                result = result["config"]
+    kind = _SAVE_KINDS[entity_type]
     root = get_project_root(project)
-    save_fn(obj, project_root=root)
-    return {"success": True, "id": entity_id, "path": str(root / dir_name / f"{entity_id}.yaml")}
+    path = definition_file(kind.folder, id, project_root=root)
+    if path is not None:
+        shown = list(_computed_values(load_strict(kind.load, path)))
+        if shown:
+            result = _without_computed(result, kind.model, shown)
+    return result
 
 
-def _save_entity(
+def _current_content(
+    kind: _SaveKind, path: Path | None, content: dict[str, Any], root: Path
+) -> dict[str, Any]:
+    """What *content* is applied on top of: the definition as it loads now.
+
+    A ``base:`` the file does not already name brings that definition's values in under
+    what the file itself holds, so a new file built on a base inherits them.
+    """
+    current = {} if path is None else file_content(load_strict(kind.load, path))
+    base = content.get("base")
+    if not kind.keyed_maps or not base:
+        return current
+    own = {} if path is None else read_yaml(path)
+    if own.get("base") == base:
+        return current
+    base_file = find_definition_file(root / kind.folder, str(base))
+    if base_file is None:
+        return current  # the save reports the base that does not exist
+    base_data = file_content(load_strict(kind.load, base_file))
+    return merge_definition(base_data, own, kind.keyed_maps)
+
+
+def _asset_file(content: dict[str, Any], id: str, root: Path) -> Path | None:
+    """The file an asset save would write when none is named *id*: the file of the same
+    definition and serial number, if *content* states both."""
+    if _validate_against_schema("asset", id, content):
+        return None
+    asset = AssetFile.model_validate({"id": id} | content).root
+    result = save_asset(asset, project_root=root, preview=True)
+    return result.path if result.version is not None else None
+
+
+def _save_definition(
     entity_type: str,
     id: str,
     content: dict[str, Any],
     project: str,
+    version: str | None,
+    preview: bool,
 ) -> dict[str, Any]:
-    """Validate and save an entity."""
-    if entity_type not in SAVEABLE_TYPES:
-        return problem(400, f"Unknown type '{entity_type}'. Saveable: {SAVEABLE_TYPES}")
+    """Apply *content* to a definition, profile or asset and save it."""
+    kind = _SAVE_KINDS[entity_type]
+    root = get_project_root(project)
+    path = definition_file(kind.folder, id, project_root=root)
+    content = _without_get_fields(entity_type, id, content, project)
+    if path is None and entity_type == "asset":
+        path = _asset_file(content, id, root)
 
-    # Validate content against schema before saving
-    schema_errors = _validate_against_schema(entity_type, id, content)
+    if version is not None and (path is None or file_version(path) != version):
+        return problem(
+            409,
+            f"The {entity_type} {id!r} changed or was removed since it was read; nothing was "
+            "written. Read the file again (get returns `version`) and repeat the change.",
+        )
+    if path is not None and version is None and not preview:
+        return problem(
+            422,
+            f"{path} exists; nothing was written. Read it again and send the `version` that "
+            "get returns.",
+        )
+
+    expected = NEW_FILE if path is None else version
+    current = _current_content(kind, path, content, root)
+    merged = _merge_patch(current, content, kind.model)
+    schema_errors = _validate_against_schema(entity_type, id, merged)
     if schema_errors:
         return RequestNotValidResponse.from_errors(
             schema_errors,
@@ -670,66 +917,60 @@ def _save_entity(
             detail_prefix=f"Content does not match the {entity_type} schema",
         ).model_dump(mode="json")
 
-    if entity_type == "station":
-        from testerkit.models.station import StationDefinition
-        from testerkit.store import check_instrument_types, save_station
-
-        station = StationDefinition.model_validate({"id": id} | content)
-        type_warnings = check_instrument_types(station.instruments)
-        root = get_project_root(project)
-        save_station(station, project_root=root)
-        type_warnings += station_save_warnings(id, root)
-        res: dict[str, Any] = {
-            "success": True,
-            "id": id,
-            "path": str(root / "stations" / f"{id}.yaml"),
-        }
-        if type_warnings:
-            res["warnings"] = type_warnings
-        return res
-
-    if entity_type == "part":
-        from testerkit.models.part import PartDefinition
-        from testerkit.store import save_part
-
-        return _save_generic_yaml(PartDefinition, save_part, "parts", id, content, project)
-
-    if entity_type == "sequence":
-        from testerkit.models.sequence import SequenceConfig
-        from testerkit.store import save_sequence
-
-        return _save_generic_yaml(SequenceConfig, save_sequence, "sequences", id, content, project)
-
-    if entity_type == "fixture":
-        from testerkit.models.test_config import FixtureDefinition
-        from testerkit.store import save_fixture
-
-        return _save_generic_yaml(FixtureDefinition, save_fixture, "fixtures", id, content, project)
-
-    if entity_type == "instrument":
-        from testerkit.models.catalog import InstrumentDefinition
-        from testerkit.store import save_catalog_entry
-
-        return _save_generic_yaml(
-            InstrumentDefinition, save_catalog_entry, "instruments", id, content, project
-        )
-
+    warnings: list[str] = []
     if entity_type == "profile":
-        profile = ProfileConfig.model_validate(content)
-        path = save_profile(id, profile, project_root=get_project_root(project))
-        return {"success": True, "id": id, "path": str(path)}
+        profile = ProfileConfig.model_validate(merged)
+        result = save_profile(id, profile, project_root=root, version=expected, preview=preview)
+    else:
+        # An asset already on disk keeps its file name as its id.
+        name = path.stem if path is not None else id
+        model = kind.model.model_validate({"id": name} | merged)
+        if entity_type == "asset":
+            model = model.root
+            check_asset_save(model, project_root=root)
+        elif entity_type == "station":
+            warnings = check_instrument_types(model.instruments)
+        result = kind.save(model, project_root=root, version=expected, preview=preview)
+        if entity_type == "station" and not preview:
+            warnings += station_save_warnings(id, root)
 
-    if entity_type == "asset":
-        asset = AssetFile.model_validate({"id": id} | content).root
-        try:
-            check_asset_save(asset, project_root=get_project_root(project))
-        except ConfigError as exc:
-            return definition_problem(exc)
-        path = save_asset(asset, project_root=get_project_root(project))
-        # An asset already on disk for this definition and serial is updated where it is.
-        return {"success": True, "id": path.stem, "path": str(path)}
+    response: dict[str, Any] = {
+        "success": True,
+        "id": result.path.stem if entity_type == "asset" else id,
+        "path": str(result.path),
+        "diff": result.diff,
+        "version": result.version,
+    }
+    if warnings:
+        response["warnings"] = warnings
+    return response
 
-    return _save_test(id, content, project)
+
+def _save_entity(
+    entity_type: str,
+    id: str,
+    content: dict[str, Any],
+    project: str,
+    version: str | None = None,
+    preview: bool = False,
+) -> dict[str, Any]:
+    """Validate and save an entity."""
+    if entity_type not in SAVEABLE_TYPES:
+        return problem(400, f"Unknown type '{entity_type}'. Saveable: {SAVEABLE_TYPES}")
+
+    if entity_type == "test":
+        if version is not None or preview:
+            return problem(422, "`version` and `preview` do not apply to a test file")
+        return _save_test(id, content, project)
+
+    try:
+        return _save_definition(entity_type, id, content, project, version, preview)
+    except StaleVersionError as exc:
+        return problem(409, str(exc))
+    except UnwritableChangeError as exc:
+        return problem(422, str(exc))
+    except ConfigError as exc:
+        return definition_problem(exc)
 
 
 def _save_test(path: str, content: dict[str, Any], project: str) -> dict[str, Any]:
@@ -1302,7 +1543,7 @@ def open_tool(entity_type: str, id: str, base_url: str = "http://localhost:8000"
     return {
         "success": True,
         "url": url,
-        "message": f"Open {url} to view/edit {entity_type} '{id}'",
+        "message": f"Open {url} to view {entity_type} '{id}'",
     }
 
 

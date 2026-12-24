@@ -1,11 +1,11 @@
-"""NiceGUI simulation entry point for the station list and edit page tests."""
+"""NiceGUI simulation entry point for the station list page tests."""
 
 import importlib
 import sys
 
 from nicegui import ui
 
-for _page in ("testerkit.ui.pages.stations.list", "testerkit.ui.pages.stations.edit"):
+for _page in ("testerkit.ui.pages.stations.list",):
     sys.modules.pop(_page, None)  # run the page module again, so it registers its routes
     importlib.import_module(_page)
 

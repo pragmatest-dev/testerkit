@@ -263,13 +263,13 @@ def test_save_asset_updates_the_existing_file_in_place(tmp_path):
     asset = load_asset(existing)
     assert isinstance(asset, InstrumentAsset)
     asset.cal_lab = "Lab B"
-    assert save_asset(asset, project_root=root) == existing
+    assert save_asset(asset, project_root=root).path == existing
     reloaded = load_asset(existing)
     assert isinstance(reloaded, InstrumentAsset) and reloaded.cal_lab == "Lab B"
     new = InstrumentAsset(
         id=asset_file_stem("generic_psu", "A/9"), instrument="generic_psu", serial_number="A/9"
     )
-    written = save_asset(new, project_root=root)
+    written = save_asset(new, project_root=root).path
     assert written.name == "generic_psu_A_9.yaml"
     assert load_asset(written).serial_number == "A/9"
 

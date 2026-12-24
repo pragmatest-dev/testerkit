@@ -141,6 +141,7 @@ from testerkit.models.config_problem import (
     is_problem,
     problem,
 )
+from testerkit.store import definition_snapshot
 from testerkit.store import get_asset as store_get_asset
 
 # Chunk size for streaming a file artifact body out of the blob backend —
@@ -903,10 +904,11 @@ def create_api_router() -> APIRouter:
         """Get a part specification by ID."""
         from testerkit.store import get_part as store_get_part
 
-        part = store_get_part(part_id)
-        if not part:
-            raise HTTPException(status_code=404, detail=f"Part '{part_id}' not found")
-        return definition_response(PartResponse, "part", part)
+        with definition_snapshot("parts", part_id) as version:
+            part = store_get_part(part_id)
+            if not part:
+                raise HTTPException(status_code=404, detail=f"Part '{part_id}' not found")
+            return definition_response(PartResponse, "part", part, version=version)
 
     @router.get(
         "/parts/{part_id}/requirements",
@@ -943,10 +945,11 @@ def create_api_router() -> APIRouter:
         """Get a sequence by id."""
         from testerkit.store import get_sequence as store_get_sequence
 
-        sequence = store_get_sequence(name)
+        with definition_snapshot("sequences", name) as version:
+            sequence = store_get_sequence(name)
         if not sequence:
             raise HTTPException(status_code=404, detail=f"Sequence '{name}' not found")
-        return with_id(SequenceResponse, sequence)
+        return with_id(SequenceResponse, sequence, version=version)
 
     @router.get("/fixtures", response_model=FixturesListResponse)
     def list_all_fixtures():
@@ -958,10 +961,11 @@ def create_api_router() -> APIRouter:
         """Get a fixture by id."""
         from testerkit.store import get_fixture as store_get_fixture
 
-        fixture = store_get_fixture(fixture_id)
-        if not fixture:
-            raise HTTPException(status_code=404, detail=f"Fixture '{fixture_id}' not found")
-        return definition_response(FixtureResponse, "fixture", fixture)
+        with definition_snapshot("fixtures", fixture_id) as version:
+            fixture = store_get_fixture(fixture_id)
+            if not fixture:
+                raise HTTPException(status_code=404, detail=f"Fixture '{fixture_id}' not found")
+            return definition_response(FixtureResponse, "fixture", fixture, version=version)
 
     @router.get("/profiles", response_model=ProfilesListResponse)
     def list_all_profiles(test_phase: str | None = None, sequence: str | None = None):
@@ -989,10 +993,11 @@ def create_api_router() -> APIRouter:
         """Get a station configuration by ID."""
         from testerkit.store import get_station as store_get_station
 
-        config = store_get_station(station_id)
-        if not config:
-            raise HTTPException(status_code=404, detail=f"Station '{station_id}' not found")
-        return definition_response(StationResponse, "station", config)
+        with definition_snapshot("stations", station_id) as version:
+            config = store_get_station(station_id)
+            if not config:
+                raise HTTPException(status_code=404, detail=f"Station '{station_id}' not found")
+            return definition_response(StationResponse, "station", config, version=version)
 
     @router.get(
         "/stations/{station_id}/capabilities",
@@ -1064,7 +1069,10 @@ def create_api_router() -> APIRouter:
         result = store_get_catalog_entry(id)
         if not result:
             raise HTTPException(status_code=404, detail=f"Instrument definition '{id}' not found")
-        return definition_response(InstrumentResponse, "instrument", result)
+        # *id* may be a type: the version is of the file of the entry found.
+        with definition_snapshot("instruments", result.id) as version:
+            result = store_get_catalog_entry(result.id) or result
+            return definition_response(InstrumentResponse, "instrument", result, version=version)
 
     @router.get("/assets", response_model=AssetsResponse)
     def list_assets():
@@ -1080,7 +1088,9 @@ def create_api_router() -> APIRouter:
         result = store_get_asset(asset_id)
         if not result:
             raise HTTPException(status_code=404, detail=f"Asset '{asset_id}' not found")
-        return asset_row(result)
+        with definition_snapshot("assets", result.id) as version:
+            result = store_get_asset(result.id) or result
+        return asset_row(result, version)
 
     # -------------------------------------------------------------------------
     # Manufacturing-test analytics
@@ -1437,7 +1447,7 @@ def create_api_router() -> APIRouter:
 
     @router.get("/open", response_model=OpenEntityResponse)
     def open_entity(type: str, id: str, base_url: str = "http://localhost:8000"):
-        """Get URL to view/edit an entity in the browser UI.
+        """Get URL to view an entity in the browser UI.
 
         HTTP equivalent of the testerkit_open MCP tool.
         """
@@ -1464,7 +1474,11 @@ def create_api_router() -> APIRouter:
         """Create or update an entity (station, part, sequence, fixture, etc.).
 
         HTTP equivalent of testerkit_project(action='save', ...) MCP tool action.
-        Returns validation errors if content does not match the schema.
+        ``content`` changes only what it states: a field left out is unchanged, ``null``
+        removes it and a list replaces the whole list. Saving over an existing file needs
+        the ``version`` its get returned (409 when the file changed since). ``preview``
+        returns the diff and writes nothing. Returns validation errors if the result
+        does not match the schema.
         """
         from testerkit.mcp.tools import testerkit_tool
 
@@ -1474,6 +1488,8 @@ def create_api_router() -> APIRouter:
             id=entity_id,
             content=request.content,
             project=request.project,
+            version=request.version,
+            preview=request.preview,
         )
         result = _tool_reply(result)
         if isinstance(result, dict) and result.get("success") is False:

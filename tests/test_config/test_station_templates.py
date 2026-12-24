@@ -17,7 +17,7 @@ import pytest
 
 from testerkit.config_errors import ConfigError
 from testerkit.pytest_plugin.helpers import select_station
-from testerkit.store import station_templates
+from testerkit.store import scan_stations, station_templates
 from testerkit.ui.shared.services import discover_launchable_stations
 
 pytest_plugins = ["pytester"]
@@ -78,7 +78,7 @@ class TestTemplatesAreNotSelectable:
         _station(project, "family", "name: Family\n")
         _station(project, "bench_a", "name: A\nbase: family\nhostname: elsewhere\n")
 
-        assert [s.id for s in discover_launchable_stations()] == ["bench_a"]
+        assert [s.id for s in discover_launchable_stations(scan_stations())] == ["bench_a"]
 
     def test_naming_a_template_with_station_is_refused(self, project: Path) -> None:
         _station(project, "family", "name: Family\n")

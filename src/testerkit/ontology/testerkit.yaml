@@ -1512,6 +1512,8 @@ ontology_ignored:
     reason: One file of a definition's merge chain in an HTTP body; wire shape, not a domain concept.
   - model: testerkit.models.definition_files.DefinitionFiles
     reason: The merge chain of a definition in an HTTP body; wire shape, not a domain concept.
+  - model: testerkit.models.definition_files.SaveResult
+    reason: What saving a definition file did, or would do in a preview; an operation's result, not a domain concept.
   - model: testerkit.models.project.ProfileStep
     reason: One steps entry of a profile; ProfileConfig is the concept.
   - model: testerkit.models.project.ProfileEntry

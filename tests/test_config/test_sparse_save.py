@@ -14,7 +14,6 @@ from ruamel.yaml.comments import CommentedMap
 
 from testerkit.config_errors import ConfigError
 from testerkit.store import (
-    _write_differences,
     get_catalog_entry,
     get_fixture,
     get_part,
@@ -24,10 +23,8 @@ from testerkit.store import (
     save_fixture,
     save_part,
     save_station,
-    update_fixture_in_place,
-    update_station_in_place,
 )
-from testerkit.ui.shared import services
+from testerkit.yaml_save import write_differences
 
 _FILES = {
     "stations/family.yaml": """\
@@ -157,7 +154,7 @@ def test_station_in_place_update_persists_removals_and_clears(project: Path) -> 
             "instruments": {k: v for k, v in station.instruments.items() if k != "dmm"},
         }
     )
-    assert update_station_in_place(changed)
+    save_station(changed)
     own = _own(project, "stations/bench.yaml")
     assert own["location"] is None and own["instruments"]["dmm"] is None
     reloaded = get_station("bench")
@@ -245,7 +242,7 @@ def test_fixture_in_place_update_persists_connection_removal_and_clear(project: 
             "connections": {k: v for k, v in fixture.connections.items() if k != "gnd"},
         }
     )
-    assert update_fixture_in_place(changed)
+    save_fixture(changed)
     own = _own(project, "fixtures/board.yaml")
     assert own["connections"]["gnd"] is None and own["uut_resource_name"] is None
     reloaded = get_fixture("board")
@@ -286,23 +283,6 @@ def test_instrument_clearing_an_inherited_key_persists_as_null(project: Path) ->
     assert reloaded is not None and reloaded.driver is None
 
 
-def test_fixture_ui_save_does_not_freeze_inherited_values_and_deleting_sticks(
-    project: Path,
-) -> None:
-    fixture = get_fixture("board")
-    assert fixture is not None
-    connections = {k: v.model_dump() for k, v in fixture.connections.items() if k != "gnd"}
-    services.save_fixture("board", {"name": "Board"}, connections)
-
-    own = _own(project, "fixtures/board.yaml")
-    assert own["base"] == "family"
-    assert own["connections"] == {"gnd": None}
-    assert "uut_resource_name" not in own and "description" not in own
-    reloaded = get_fixture("board")
-    assert reloaded is not None
-    assert set(reloaded.connections) == {"vout"} and reloaded.uut_resource_name == "COM3"
-
-
 # --- one rule for both save paths -------------------------------------------------------------
 
 
@@ -318,7 +298,7 @@ def test_in_place_removal_of_an_entry_the_file_holds_and_the_base_holds_writes_n
     changed = station.model_copy(
         update={"instruments": {k: v for k, v in station.instruments.items() if k != "psu"}}
     )
-    assert update_station_in_place(changed)
+    save_station(changed)
     assert _own(project, "stations/bench.yaml")["instruments"]["psu"] is None
     reloaded = get_station("bench")
     assert reloaded is not None and "psu" not in reloaded.instruments
@@ -327,7 +307,7 @@ def test_in_place_removal_of_an_entry_the_file_holds_and_the_base_holds_writes_n
 def test_in_place_removal_of_every_entry_writes_a_null_per_entry(project: Path) -> None:
     fixture = get_fixture("board")
     assert fixture is not None
-    assert update_fixture_in_place(fixture.model_copy(update={"connections": {}}))
+    save_fixture(fixture.model_copy(update={"connections": {}}))
     own = _own(project, "fixtures/board.yaml")
     assert own["connections"] == {"vout": None, "gnd": None}
     reloaded = get_fixture("board")
@@ -341,7 +321,7 @@ def test_in_place_clear_of_a_key_the_base_does_not_hold_deletes_it(project: Path
     )
     station = get_station("bench")
     assert station is not None
-    assert update_station_in_place(station.model_copy(update={"hostname": None}))
+    save_station(station.model_copy(update={"hostname": None}))
     assert "hostname" not in _own(project, "stations/bench.yaml")
 
 
@@ -383,11 +363,11 @@ def test_a_removed_key_the_file_lacks_is_nulled_only_when_the_base_holds_it() ->
     current = {"name": "Bench", "derived": 1}
     new = {"name": "Bench"}
     no_base = CommentedMap({"name": "Bench"})
-    _write_differences(no_base, current, new)
+    write_differences(no_base, current, new)
     assert "derived" not in no_base
     other_base = CommentedMap({"name": "Bench"})
-    _write_differences(other_base, current, new, base={"other": 1})
+    write_differences(other_base, current, new, base={"other": 1})
     assert "derived" not in other_base
     held = CommentedMap({"name": "Bench"})
-    _write_differences(held, current, new, base={"derived": 1})
+    write_differences(held, current, new, base={"derived": 1})
     assert "derived" in held and held["derived"] is None

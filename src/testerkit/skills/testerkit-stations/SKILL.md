@@ -204,6 +204,8 @@ testerkit_schema(yaml_type="station")
 testerkit_project(action="save", type="station", id="bench_01", content={...}, project=project_root)
 ```
 
+Saving over a file that exists needs its `version`: `get` it first and pass `version=` to `save`. `content` then holds only what changes (a field left out stays, `null` removes it, a list is sent whole), and `preview=True` returns the diff without writing.
+
 ## Gotchas
 
 - `--station <id>` or `default_station:` naming a file that does not exist stops
