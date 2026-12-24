@@ -5,8 +5,8 @@ Walks each measurement's ``outputs`` dict; for any value that is a
 button. Clicking opens a NiceGUI dialog with an extension-driven
 viewer:
 
-* ``.npz`` (Waveform) — Python-side fetch of the JSON payload,
-  rendered as an ECharts line plot.
+* ``.npz`` (Waveform, XYData) — read in-process and plotted.
+* a link to one capture in a channel — plotted, with a download link.
 * image / video / PDF / SVG / HTML / text / JSON — embed the API
   URL directly in ``<img>`` / ``<video>`` / ``<iframe>``. The
   ``/api/runs/{id}/ref`` endpoint serves the right ``Content-Type``
@@ -22,12 +22,17 @@ from __future__ import annotations
 
 import json
 import urllib.parse
-from typing import Any
+from typing import Any, NamedTuple
 
+import pyarrow as pa
 from nicegui import ui
 
-from testerkit.data.ref import LinkNotice
-from testerkit.ui.shared.services import load_artifact_ref, resolve_link_notice
+from testerkit.data.channels.window import m4_table
+from testerkit.data.models import Waveform
+from testerkit.data.ref import LinkNotice, parse_channel_uri
+from testerkit.store import load_project_config
+from testerkit.ui.shared.components import time_axis_unit
+from testerkit.ui.shared.services import list_channels, load_artifact_ref, resolve_link_notice
 
 # Map from URI extension to ("button label", "viewer kind").
 #
@@ -190,67 +195,116 @@ def _render_link_notice(run_id: str, notice: LinkNotice) -> None:
 
 
 def _render_channel(run_id: str, uri: str, api_url: str) -> None:
-    """A channel link: a download, or the notice when it names several streams. Only the
-    stream list is read to tell; the samples are never loaded here."""
+    """A channel link: the capture it names as a plot, and a download; or the notice when it
+    names several streams. A link to a whole channel is only a download: just the stream list
+    is read for it, never the samples."""
     try:
         notice = resolve_link_notice(uri)
+        payload, unit = None, None
+        ticket = parse_channel_uri(uri)
+        if notice is None and ticket.sample_offset is not None:
+            payload = load_artifact_ref(run_id, uri)
+            unit = next(
+                (
+                    d.unit
+                    for d in list_channels()
+                    if d.channel_id == ticket.channel_id and ticket.wiring.matches(d)
+                ),
+                None,
+            )
     except (FileNotFoundError, OSError, ValueError) as exc:
         ui.label(f"Failed to load channel: {exc}").classes("text-red-600")
         return
     if notice is not None:
         _render_link_notice(run_id, notice)
         return
+    if isinstance(payload, pa.Table) and (plot := _capture_plot(payload, unit)) is not None:
+        _render_plot(plot)
     ui.link("Download the channel's data", api_url, new_tab=True).classes(
         "text-blue-600 hover:underline text-sm"
     )
 
 
-def _render_waveform(run_id: str, uri: str) -> None:
-    """Materialize the Waveform in-process and render an ECharts line plot."""
-    try:
-        wfm = load_artifact_ref(run_id, uri)
-    except (FileNotFoundError, OSError, ValueError) as exc:
-        ui.label(f"Failed to load waveform: {exc}").classes("text-red-600")
-        return
+class _Plot(NamedTuple):
+    """One curve and its axis names."""
 
-    if isinstance(wfm, LinkNotice):
-        _render_link_notice(run_id, wfm)
-        return
+    x: list[float]
+    y: list[float]
+    x_name: str
+    y_name: str
 
-    if not hasattr(wfm, "Y"):
-        ui.label(f"Expected a Waveform, got {type(wfm).__name__}").classes("text-red-600")
-        return
 
-    Y = list(wfm.Y)
-    t0 = float(getattr(wfm, "t0", 0.0))
-    dt = float(getattr(wfm, "dt", 1.0)) or 1.0
-    x_axis = [t0 + i * dt for i in range(len(Y))]
-    attrs = getattr(wfm, "attrs", {}) or {}
-    unit = attrs.get("unit")
-    y_label = f"value ({unit})" if unit else "value"
+def _over_time(y: list[float], dt: float, unit: object = None) -> _Plot:
+    """Samples ``dt`` seconds apart, over the time since the first; over the sample number
+    when the spacing is not known."""
+    y_name = f"value ({unit})" if unit else "value"
+    if not dt:
+        return _Plot([float(i) for i in range(len(y))], y, "sample", y_name)
+    time_unit, scale = time_axis_unit(dt * max(len(y) - 1, 1))
+    return _Plot([i * dt * scale for i in range(len(y))], y, f"time ({time_unit})", y_name)
 
+
+def _file_plot(payload: object) -> _Plot | None:
+    """The curve in a stored ``Waveform`` or ``XYData``; ``None`` for anything else."""
+    if isinstance(payload, Waveform):
+        return _over_time(payload.Y, payload.dt, payload.attributes.get("unit"))
+    if isinstance(payload, dict) and {"x", "y"} <= payload.keys():
+
+        def axis(key: str) -> str:
+            name, unit = payload.get(f"{key}_name", key), payload.get(f"{key}_unit")
+            return f"{name} ({unit})" if unit is not None else str(name)
+
+        return _Plot(list(payload["x"]), list(payload["y"]), axis("x"), axis("y"))
+    return None
+
+
+def _capture_plot(table: pa.Table, unit: str | None = None) -> _Plot | None:
+    """The curve of one array sample read from a channel; ``None`` when it is not one."""
+    rows = table.to_pylist() if table.num_rows == 1 else []
+    values = rows[0].get("value") if rows else None
+    if not isinstance(values, list) or not all(isinstance(v, (int, float)) for v in values):
+        return None
+    return _over_time(values, rows[0].get("sample_interval") or 0.0, unit)
+
+
+def _render_plot(plot: _Plot) -> None:
+    """Draw *plot*, M4-reduced above the project's display limit like a channel's chart."""
+    limit = load_project_config().channels.display_max_points
+    kept = m4_table(pa.table({"x": plot.x, "value": plot.y}), limit)
+    points = [list(p) for p in zip(kept["x"].to_pylist(), kept["value"].to_pylist(), strict=True)]
     ui.echart(
         {
             "tooltip": {"trigger": "axis"},
             "xAxis": {
-                "type": "category",
-                "data": [f"{v:.4g}" for v in x_axis],
-                "name": "time (s)",
+                "type": "value",
+                "name": plot.x_name,
                 "nameLocation": "middle",
                 "nameGap": 30,
+                "scale": True,
             },
-            "yAxis": {"type": "value", "name": y_label},
-            "series": [
-                {
-                    "type": "line",
-                    "data": Y,
-                    "showSymbol": False,
-                    "smooth": False,
-                }
-            ],
+            "yAxis": {"type": "value", "name": plot.y_name, "scale": True},
+            "series": [{"type": "line", "data": points, "showSymbol": False, "smooth": False}],
             "grid": {"left": 60, "right": 30, "top": 30, "bottom": 50},
         }
     ).classes("w-full h-96")
+
+
+def _render_waveform(run_id: str, uri: str) -> None:
+    """Plot a stored waveform or x/y capture, read in-process."""
+    try:
+        payload = load_artifact_ref(run_id, uri)
+    except (FileNotFoundError, OSError, ValueError) as exc:
+        ui.label(f"Failed to load waveform: {exc}").classes("text-red-600")
+        return
+    if isinstance(payload, LinkNotice):
+        _render_link_notice(run_id, payload)
+        return
+    plot = _file_plot(payload)
+    if plot is None:
+        ui.label("This file does not hold a waveform.").classes("text-slate-700")
+        ui.link("Download", _api_url(run_id, uri), new_tab=True)
+        return
+    _render_plot(plot)
 
 
 def _render_text_or_json(run_id: str, uri: str, *, pretty: bool) -> None:

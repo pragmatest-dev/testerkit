@@ -150,7 +150,12 @@ the values themselves, not the step structure around them.
 Below the table, an **Artifacts** card appears only when at least one
 measurement carries an attached artifact (waveforms, screenshots,
 logs, files). Each measurement with artifacts gets a row of buttons
-you can click to download or view inline.
+you can click to download or view inline. A waveform or an x/y capture
+(an IV curve, a spectrum) opens as a plot with its units; above the
+`channels.display_max_points` limit the plot is reduced the way a
+[channel's chart](../channels/detail.md#chart) is. A waveform kept in a
+channel opens the same way, with a link to download the channel's data.
+A link to a whole channel only downloads.
 
 Empty measurements render the `No measurements recorded yet.` message
 until the first row arrives.

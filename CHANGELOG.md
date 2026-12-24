@@ -146,6 +146,18 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Fixed
 
+- "View Waveform" on a run's results opens the plot. It failed for every stored `Waveform` and `XYData`. A waveform kept in a channel is plotted too; it had only a download link.
+- A `Waveform` returned by an instrument driver is saved to a channel, with its sample spacing, start time and unit, as `observe` does. It was saved as a file, and twice when the test also observed it.
+- A channel gives back what was saved, or says why it cannot:
+  - numpy scalars (`np.float64`, `np.float32`, `np.int64`, `np.bool_`) are stored as ordinary numbers and booleans. `np.float64` (what `np.mean` returns) raised `KeyError` into the test; the others were stored as structs.
+  - A list takes its type from all its elements: `[1, 2.5]` was stored as `[1, 2]`. A list, or a `write_many`, mixing text, booleans and numbers raises `ValueError`.
+  - An int written to a float channel is stored as a float (it was refused) when that is exact. An int outside the 64-bit range raises `ValueError` naming the channel, not `OverflowError`. A dict field that was first an int refuses a float instead of cutting it down.
+  - A value read from an instrument that cannot be stored now warns, once per channel and reason, instead of being dropped silently.
+  - Text reads back as text: `"12"`, `"true"`, `"null"` came back changed or broke the query. The channel index is rebuilt once. In raw SQL (`testerkit data`, Grafana) a text value is now JSON-quoted, and numeric-looking text is no longer read as a number.
+  - Reading sessions of a channel whose types differ raises an error naming each type and a session, saying to pass `session_id` (HTTP 409, MCP tool error). When the sessions wrote different kinds it also says to pass `kind`, naming the kinds present. Booleans and numbers were merged silently.
+  - Channels are listed and chosen by kind: `number`, `bool`, `text`, `array`, `record`. `GET /api/channels`, `ChannelClient.channels()` and the Channels page list a stream once per kind, each with its `kind`; `channels.query`, `latest`, `live`, `window`, `GET /api/channels/{channel_id}`, `testerkit_channels` and the channel page take `kind` (a wrong name is an error listing the five). The page of a name holding several kinds opens on the kind written last, with a switch beside the name. A channel with nothing to draw, such as text, shows its table and no empty chart. The Type column and filter show kinds, not value types, and the list's URL parameter `value_type` is now `kind`.
+  - The channel list (`GET /api/channels`, `testerkit_channels`, the Channels page) still names every channel after the channels service restarts. It came back with only the channels written since; their data was never affected.
+  - A second session writing a stream that is already known is read by wiring and kind as soon as it writes, not only once its first file has closed.
 - An installed TesterKit could record a step that only takes readings (`measure`, or a `verify` with no limit in `development`) as **passed** instead of **done**, and so a run of only such steps. This happened in projects that set `enable_assertion_pass_hook = true`, which `testerkit init` writes: pytest rewrites the `assert` statements of installed plugins and packages, and TesterKit counted them, its own included, as verdicts. Only a passing `assert` in the project's own code counts now, not one in TesterKit or in an installed package. Runs recorded before keep the outcome they were saved with.
 - A run saved while the runs service was starting could be dropped from the run list until the
   service restarted (issue 141).
