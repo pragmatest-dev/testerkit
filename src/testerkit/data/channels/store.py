@@ -36,13 +36,19 @@ from testerkit.data.channels.models import (
     SEGMENT_NOTIFY_KEY,
     SEGMENT_PATH_COLUMN,
     ChannelDescriptor,
+    ChannelKind,
     ChannelSample,
     StreamKey,
     WiringFilter,
+    _as_type,
     _infer_schema,
+    _leaf_kind,
+    _plain,
+    _prototype,
     _value_type_for,
     batch_row_to_sample,
     encode_value,
+    parse_channel_kind,
     sample_schema,
     samples_to_batch,
     stamp_wiring,
@@ -55,6 +61,8 @@ from testerkit.models.data_options import ChannelOptions
 from testerkit.utils.renamed_keywords import renamed_keywords
 
 _WRITE_ERRORS = (OSError, pa.ArrowException)  # type: ignore[attr-defined]
+# Columns every segment row has; the others carry the written value.
+_ENVELOPE = {"received_at", "sampled_at", "source_method", "session_id", "sample_offset"}
 
 
 class _ChannelWriter(BufferedIPCWriter):
@@ -358,19 +366,19 @@ class ChannelStore:
         self._opened = True
 
     def list_channel_info(self) -> list[tuple[ChannelDescriptor, pa.Schema]]:
-        """Return (descriptor, schema) for each known channel.
+        """Return (descriptor, schema) for each known stream and kind.
 
         A writer populates ``_registry`` on first write (producer / warm-index
         test); the daemon absorbs descriptors into its index (no writer, so the
         schema falls back to ``SCALAR_SCHEMA``). Both are surfaced.
         """
-        out: dict[StreamKey, tuple[ChannelDescriptor, pa.Schema]] = {}
+        out: dict[tuple[StreamKey, ChannelKind | None], tuple[ChannelDescriptor, pa.Schema]] = {}
         for key, desc in self._registry.items():
             writer = self._writers.get(key)
-            out[key] = (desc, writer.schema if writer else SCALAR_SCHEMA)
+            out[(key, desc.kind)] = (desc, writer.schema if writer else SCALAR_SCHEMA)
         if self._index is not None:
             for desc in self._index.descriptors():
-                out.setdefault(desc.stream_key, (desc, SCALAR_SCHEMA))
+                out.setdefault((desc.stream_key, desc.kind), (desc, SCALAR_SCHEMA))
         return list(out.values())
 
     def get_channel_schema(self, key: StreamKey) -> pa.Schema | None:
@@ -412,20 +420,19 @@ class ChannelStore:
     def _ensure_writer(
         self,
         key: StreamKey,
-        first_value: object,
-        sample_interval: float | None,
+        schema: pa.Schema,
         value_type: str,
     ) -> _ChannelWriter:
-        """Return the channel's segment writer, creating it (schema inferred from
-        ``first_value``) on first use. ``_register`` must have run first — the
-        segment schema carries the registry descriptor as Arrow metadata."""
+        """Return the channel's segment writer, creating it with ``schema`` on first
+        use. ``_register`` must have run first — the segment schema carries the
+        registry descriptor as Arrow metadata."""
         writer = self._writers.get(key)
         if writer is not None:
             return writer
         channel_id = key.channel_id
-        schema = _infer_schema(self._normalize_value(first_value, sample_interval)).with_metadata(
+        schema = schema.with_metadata(
             {
-                b"testerkit.channel_descriptor": self._registry[key].model_dump_json().encode(),
+                b"testerkit.channel_descriptor": self._registry[key].metadata_bytes(),
                 b"schema_version": CHANNEL_SCHEMA_VERSION.encode(),
             }
         )
@@ -793,6 +800,7 @@ class ChannelStore:
             raise ValueError(
                 f"Invalid channel_id '{channel_id}': must not contain path separators, '..' or '~'"
             )
+        values = [_plain(v) for v in values]
         first = values[0]
         if classify_value(first) == "blob":
             raise ValueError(
@@ -813,9 +821,26 @@ class ChannelStore:
             self._index is not None or self._subscribers.get(channel_id) or self._global_subscribers
         )
 
+        stream = stream_key(channel_id, instrument_role, instrument_channel, uut_pin, self._site)
+        writer = self._writers.get(stream)
+
         if isinstance(first, (bool, int, float, str)):
             # ---- Scalar fast path: columnar, no per-row objects ----
-            value_type = _value_type_for(first)
+            try:
+                kind = _leaf_kind(values)
+                if kind == "list":
+                    raise ValueError("cannot store single values and lists together")
+                value_type = self._widened(writer, f"scalar:{kind}")
+                schema = (
+                    writer.schema
+                    if writer
+                    else _infer_schema(0.0 if value_type == "scalar:float" else first)
+                )
+                # A type change is left for ``_register`` to refuse.
+                if writer is None or writer.value_type == value_type:
+                    values = _as_type(values, pa.list_(schema.field("value").type))
+            except ValueError as exc:
+                raise ValueError(f"Channel '{channel_id}': {exc}") from exc
             key = self._register(
                 channel_id,
                 value_type=value_type,
@@ -829,7 +854,7 @@ class ChannelStore:
                 instrument_channel=instrument_channel,
                 uut_pin=uut_pin,
             )
-            writer = self._ensure_writer(key, first, None, value_type)
+            writer = self._ensure_writer(key, schema, value_type)
             offsets = self._take_offsets(key, n)
             received = pa.array([now] * n, type=pa.timestamp("us", tz="UTC"))
             sampled_col = pa.array(sampled, type=pa.timestamp("us", tz="UTC"))
@@ -894,24 +919,52 @@ class ChannelStore:
         # ---- Array / struct / dict: per-row build (the envelope needs it) ----
         rows: list[dict] = []
         samples = []
-        value_type = "scalar:float"
-        for i, value in enumerate(values):
-            dt, row, sample = self._to_arrow_row(
-                channel_id,
-                value,
-                now,
-                source,
-                unit=unit,
-                sample_interval=sample_interval,
-                sampled_at=sampled[i],
-            )
-            if row is None:
-                raise ValueError(f"Channel {channel_id}: could not classify value")
-            if i == 0:
-                value_type = dt
-            if sample is not None:
-                samples.append(sample)
-            rows.append(row)
+        value_types: list[str] = []
+        try:
+            for i, value in enumerate(values):
+                dt, row, sample = self._to_arrow_row(
+                    channel_id,
+                    value,
+                    now,
+                    source,
+                    unit=unit,
+                    sample_interval=sample_interval,
+                    sampled_at=sampled[i],
+                )
+                if row is None:
+                    raise ValueError("could not classify value")
+                value_types.append(dt)
+                if sample is not None:
+                    samples.append(sample)
+                rows.append(row)
+
+            # One type for the whole block, from every row.
+            if all(t.startswith("array:") for t in value_types):
+                value_type = _value_type_for([x for r in rows for x in r["value"]])
+            elif len(set(value_types)) == 1:
+                value_type = value_types[0]
+            else:
+                raise ValueError(f"cannot store {' and '.join(sorted(set(value_types)))} together")
+            value_type = self._widened(writer, value_type)
+
+            names = [name for name in rows[0] if name not in _ENVELOPE]
+            columns = {name: [r[name] for r in rows] for name in names}
+            if writer:
+                schema = writer.schema
+            else:
+                prototype = {name: _prototype(c) for name, c in columns.items()}
+                if "sample_interval" in prototype:
+                    prototype["sample_interval"] = 0.0
+                schema = _infer_schema(prototype)
+            if writer is None or writer.value_type == value_type:
+                for name in set(names) & set(schema.names):
+                    columns[name] = _as_type(columns[name], pa.list_(schema.field(name).type))
+                for i, (row, sample) in enumerate(zip(rows, samples, strict=True)):
+                    stored = {name: columns[name][i] for name in names}
+                    row.update(stored)
+                    sample.value = {k: stored.get(k, v) for k, v in sample.value.items()}
+        except ValueError as exc:
+            raise ValueError(f"Channel '{channel_id}': {exc}") from exc
         key = self._register(
             channel_id,
             value_type=value_type,
@@ -925,7 +978,7 @@ class ChannelStore:
             instrument_channel=instrument_channel,
             uut_pin=uut_pin,
         )
-        writer = self._ensure_writer(key, first, sample_interval, value_type)
+        writer = self._ensure_writer(key, schema, value_type)
         offsets = self._take_offsets(key, n)
         for row, offset in zip(rows, offsets, strict=True):
             row["sample_offset"] = offset
@@ -949,6 +1002,15 @@ class ChannelStore:
         # sample_offset pins single-sample writes (write/observe) to their one row;
         # the batch verb (write_many, N>1) stays un-pinned — that's the deferred range case.
         return stream_uri(key, sid, offsets[0] if n == 1 else None)
+
+    @staticmethod
+    def _widened(writer: _ChannelWriter | None, value_type: str) -> str:
+        """Ints arriving on a float stream are stored as floats."""
+        if writer is not None:
+            shape, _, leaf = value_type.partition(":")
+            if leaf == "int" and writer.value_type == f"{shape}:float":
+                return writer.value_type
+        return value_type
 
     def _take_offsets(self, key: StreamKey, n: int) -> list[int]:
         """One contiguous block of ``n`` sample offsets for the stream ``key``.
@@ -1218,6 +1280,7 @@ class ChannelStore:
         sample_offset: int | None = None,
         wiring: WiringFilter | None = None,
         keep_wiring: bool = False,
+        kind: str | None = None,
     ) -> pa.Table:
         """Query channel data, merging flushed files + in-memory buffer.
 
@@ -1243,7 +1306,10 @@ class ChannelStore:
                 time order.
             keep_wiring: Keep each row's ``wiring`` tag column (indexed daemon
                 only; the live/history seam keys by it).
+            kind: Read only the samples of the sessions that wrote this kind
+                (see :class:`ChannelKind`); ``None`` reads every kind.
         """
+        chosen = parse_channel_kind(kind)
         if self._index is not None:
             return self._index.query(
                 channel_id,
@@ -1255,13 +1321,17 @@ class ChannelStore:
                 sample_offset=sample_offset,
                 wiring=wiring,
                 keep_wiring=keep_wiring,
+                kind=chosen,
             )
 
         session_short = session_id[:8] if session_id else None
         wiring = wiring or WiringFilter()
 
         def _matches(key: StreamKey) -> bool:
-            return key.channel_id == channel_id and wiring.matches(key)
+            if key.channel_id != channel_id or not wiring.matches(key):
+                return False
+            desc = self._registry.get(key)
+            return chosen is None or (desc is not None and desc.kind is chosen)
 
         writers = [w for k, w in self._writers.items() if _matches(k)]
         matched_streams = len(writers)
@@ -1388,7 +1458,9 @@ class ChannelStore:
             if sids and sids[0] and recv:
                 self._index.bump_last_updated(key, sids[0], max(recv))
 
-        desc = self._index.descriptor(key) if self._index is not None else None
+        desc = None
+        if self._index is not None and batch.num_rows and "session_id" in batch.schema.names:
+            desc = self._index.session_descriptor(key, batch.column("session_id")[0].as_py() or "")
         is_scalar = desc is not None and desc.value_type.startswith("scalar:")
         has_sample_subs = bool(self._subscribers.get(channel_id) or self._global_subscribers)
         # Columnar fast path: for a scalar channel with no per-sample in-process
@@ -1459,7 +1531,7 @@ class ChannelStore:
                 desc_obj = self._registry.get(key)
                 if desc_obj is not None:
                     put_schema = put_schema.with_metadata(
-                        {b"testerkit.channel_descriptor": desc_obj.model_dump_json().encode()}
+                        {b"testerkit.channel_descriptor": desc_obj.metadata_bytes()}
                     )
                 writer, _ = client.do_put(descriptor, put_schema)
                 self._flight_writers[key] = writer
