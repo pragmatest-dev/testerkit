@@ -8,6 +8,7 @@ no daemon is spawned. Constructing a ``DaemonManager`` subclass against a
 
 from __future__ import annotations
 
+import importlib
 import json
 import os
 import shutil
@@ -101,47 +102,29 @@ def test_fingerprint_seam_mismatched_fingerprint_respawns(tmp_path: Path) -> Non
     assert mgr._can_reuse({}) is False
 
 
-def test_runs_manager_keys_reuse_on_projection_fingerprint(tmp_path: Path) -> None:
-    """RunsDuckDBManager (the first real store activated on the seam) keys reuse
-    on the projection fingerprint, not the testerkit version. Pure — constructs the
-    manager and calls the hooks; no daemon spawned."""
-    from testerkit.data._runs_duckdb_daemon import _projection_fingerprint
-    from testerkit.data.runs_duckdb_manager import RunsDuckDBManager
-
-    mgr = RunsDuckDBManager(tmp_path)
-    fp = _projection_fingerprint()
-
+@pytest.mark.parametrize(
+    ("module", "name"),
+    [
+        ("runs_duckdb_manager", "RunsDuckDBManager"),
+        ("duckdb_manager", "DuckDBDaemonManager"),
+    ],
+)
+def test_store_manager_reuses_on_fingerprint_and_same_or_newer_version(
+    tmp_path: Path, module: str, name: str
+) -> None:
+    """Runs and events reuse a daemon only with a matching projection fingerprint
+    AND a same-or-newer version. Pure — no daemon spawned."""
+    mgr = getattr(importlib.import_module(f"testerkit.data.{module}"), name)(tmp_path)
     identity = mgr._daemon_identity()
-    assert identity["fingerprint"] == fp
-    assert "testerkit_version" in identity  # kept for provenance
+    assert identity["testerkit_version"] == _installed_version()
 
-    assert mgr._can_reuse({"fingerprint": fp}) is True  # same projection → reuse
-    assert mgr._can_reuse({"fingerprint": "deadbeef0000"}) is False  # different → respawn
-    assert (
-        mgr._can_reuse({"testerkit_version": "0.3.0"}) is False
-    )  # pre-fingerprint daemon → respawn
-    assert mgr._can_reuse({}) is False
-
-
-def test_events_manager_keys_reuse_on_projection_fingerprint(tmp_path: Path) -> None:
-    """DuckDBDaemonManager (events, #64 parity with runs) keys reuse on the
-    projection fingerprint, not the testerkit version. Pure — constructs the
-    manager and calls the hooks; no daemon spawned."""
-    from testerkit.data._duckdb_daemon import _projection_fingerprint
-    from testerkit.data.duckdb_manager import DuckDBDaemonManager
-
-    mgr = DuckDBDaemonManager(tmp_path)
-    fp = _projection_fingerprint()
-
-    identity = mgr._daemon_identity()
-    assert identity["fingerprint"] == fp
-    assert "testerkit_version" in identity  # kept for provenance
-
-    assert mgr._can_reuse({"fingerprint": fp}) is True  # same projection → reuse
-    assert mgr._can_reuse({"fingerprint": "deadbeef0000"}) is False  # different → respawn
-    assert (
-        mgr._can_reuse({"testerkit_version": "0.3.0"}) is False
-    )  # pre-fingerprint daemon → respawn
+    assert mgr._can_reuse(identity) is True
+    assert mgr._can_reuse({**identity, "testerkit_version": "999.0.0"}) is True
+    assert mgr._can_reuse({**identity, "testerkit_version": "0.0.1"}) is False
+    assert mgr._can_reuse({**identity, "fingerprint": "deadbeef0000"}) is False
+    newer_other = {"testerkit_version": "999.0.0", "fingerprint": "deadbeef0000"}
+    assert mgr._can_reuse(newer_other) is False
+    assert mgr._can_reuse({"testerkit_version": "999.0.0"}) is False  # pre-fingerprint daemon
     assert mgr._can_reuse({}) is False
 
 
