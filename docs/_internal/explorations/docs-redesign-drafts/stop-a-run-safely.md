@@ -4,7 +4,7 @@ How to stop a run, and what may still be switched on afterwards. Read it before 
 
 > **TesterKit is not a safety device.** It is a program on a PC, and a program can freeze, crash or lose power. Interlocks and emergency stops must be hardware that removes power on its own, even with the PC switched off.
 
-> **Draft note, remove before publishing.** Checked on main `e48fa091`, run 2026-12-23. Outputs are trimmed to the lines that matter. The rows of the table were tried on `87c5dabd`; Ctrl-C and Ctrl-\\ again on `e48fa091`.
+> **Draft note, remove before publishing.** Checked on main `4cdfcd39`, run 2026-12-23. Outputs are trimmed to the lines that matter. The rows of the table were tried on `87c5dabd`; Ctrl-C, Ctrl-\\, `kill` and a closed terminal again on `4cdfcd39`.
 
 ## Stop it
 
@@ -52,7 +52,7 @@ An aborted run reads `RUNNING` until TesterKit notices that it ended, usually wi
 
 These rows were tried on Linux with a simulated supply that remembers its output, except the power cut and the remote login, which follow from how the others behave. For the power cut, every TesterKit process was killed at once instead.
 
-OPEN: closing the window leaves the bench on. Nothing in the decision log says whether that is intended.
+WAITS: Y238 (decided, not built). Closing the terminal window, losing a remote login, or ending `testerkit serve` will do what Ctrl-C does: the run is terminated and its cleanup runs. Those rows of the table then say so, and the paragraph about `testerkit serve` goes. New advice: start a long run from the website or inside `tmux`, because a dropped remote login ends it.
 
 ## Put the switch-off where it always runs
 
@@ -116,4 +116,6 @@ Treat the bench as live.
 
 See also [Order, dependencies and stopping](../build-tests/order-dependencies-and-stopping.md) for stopping by rule, and [Test several units at once](../build-tests/several-units.md).
 
-WAITS: `testerkit stop <run>`, with `--now` to skip the rest of cleanup. It replaces `kill <pid>` on this page.
+WAITS: Y238 (decided, not built). `testerkit stop <run>` and a **Stop** button on the website end a run after its cleanup, and replace `kill <pid>` for runs on this page. A stuck cleanup has no time limit: `testerkit stop <run> --now` or **End now** ends it, and the run is aborted. A question asked during cleanup can be answered from the website or another terminal.
+
+OPEN: `kill` on a script that uses `connect()`. Y238 leaves it unsettled.

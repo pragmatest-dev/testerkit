@@ -2,7 +2,7 @@
 
 This page is for the person at the bench: start a run, answer its questions, and go on to the next unit. You need the operator UI open; see the [tour](operator-ui-tour.md).
 
-> **Draft note, remove before publishing.** Checked on main `e48fa091`, run 2026-12-23. Outputs are trimmed to the lines that matter.
+> **Draft note, remove before publishing.** Checked on main `4cdfcd39`, run 2026-12-23. Outputs are trimmed to the lines that matter.
 
 ## Start a run
 
@@ -20,7 +20,7 @@ Choose **Launch Test**, fill in the form and press **Start Test**.
 | Mock Hardware | Off. When on, nothing real is measured |
 | Operator | Who you are |
 
-Your project can ask for more, such as a work order. Those fields come from `required_inputs`; see [Production runs](production-runs.md).
+Your project can ask for more, such as a work order. Those fields come from `required_inputs`; see [Production runs](production-runs.md#ask-for-more-than-a-serial-number). They say "(optional)", but a production run asks for each one you leave empty. Where a number is wanted, type only the number: with `warm` for a temperature, the run doesn't start.
 
 > **Look at the serial number before you press Start.** The form lets you leave it empty. In `development` the run then starts without one, and nobody can tell later which unit it was. In any other phase the run asks you for it.
 
@@ -63,3 +63,5 @@ An operator should call the engineer here. Trying again gives the same answer.
 WAITS: a refused start in **Results** (Y229; how it is kept is undecided). Today such a start leaves nothing: its reasons are only in the **Output** tab of the launch.
 
 OPEN: The launch form has a **Run as** choice between the real run, a rehearsal and `development`. Does it stay? (docs-morning.md, Phases)
+
+WAITS: Y238 (decided, not built). The page then says: **Stop** ends a run after its cleanup, and **End now** ends a cleanup that hangs. You can close the page; the run goes on. If `testerkit serve` ends, its runs stop as after Ctrl-C: terminated, with cleanup. "There is no Stop button" and the warning about closing `testerkit serve` go.

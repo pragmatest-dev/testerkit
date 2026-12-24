@@ -2,7 +2,7 @@
 
 A test produces more than a pass or fail. There's the reading you judge, the reading you only want on file, the room temperature, and the voltage you set. TesterKit has one call for each, so that a year from now you can tell a reading that was checked from one that was only written down.
 
-> **Draft note, remove before publishing.** Checked on main `e48fa091`, run 2026-12-23. Outputs are trimmed to the lines that matter.
+> **Draft note, remove before publishing.** Checked on main `4cdfcd39`, run 2026-12-23. Outputs are trimmed to the lines that matter.
 
 ## Pick the right one
 
@@ -87,10 +87,8 @@ Limits, charts and comparisons all find a reading by its name, so [a rename star
 ## Good to know
 
 - **A measurement is one number.** For a waveform, save it with `observe`, then `verify` a number you worked out from it, such as its overshoot. See [Waveforms](waveforms.md).
-- **For text, or a yes or no, use `assert`.** To check a firmware version, save it with `observe` and compare it with `assert`. A wrong one fails the unit, but it has no limit, no trend and no Ppk.
+- **For text, or a yes or no, use `assert`.** To check a firmware version, save it with `observe` and compare it with `assert`, [in the test itself](../fundamentals/outcomes.md#see-each-one). A wrong one fails the unit, but it has no limit, no trend and no Ppk.
 - **`verify` can get its limit from** the call, the [sequence](sequences.md), a [profile](profiles.md) or the [part](limits-from-a-part-spec.md).
 - **A value can belong to the whole run.** For something that's true from start to finish, such as the humidity that day, write `context.observe("humidity", 41, unit="%", level="run")`. `context.configure` takes `level="run"` too. The short form `observe(…)` doesn't. Today such a value shows only in an export. See [Test context](test-context.md#tell-it-something).
 
-WAITS: a fix. Today, in an installed TesterKit, a step that only records readings without judging them is saved as passed, not done, and so is a run of nothing but such steps.
-
-WAITS: issue 1 and the fix above. When they're in, a `measure` with a limit will leave the step done, and the paragraph about it goes.
+WAITS: issue 1. When it's in, a `measure` with a limit will leave the step done, and the paragraph about it goes.

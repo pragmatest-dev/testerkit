@@ -6,7 +6,7 @@ Some things no instrument can do: seat the board, read a label, judge the colour
 
 Don't use a prompt for anything an instrument can read. People get tired, and meters don't. For the unit's serial number, use the question TesterKit already asks [before a production run](../run-and-operate/production-runs.md#test-a-unit), not a prompt.
 
-> **Draft note, remove before publishing.** Checked on main `e48fa091`, run 2026-12-23. Outputs are trimmed to the lines that matter.
+> **Draft note, remove before publishing.** Checked on main `4cdfcd39`, run 2026-12-23. Outputs are trimmed to the lines that matter.
 
 ## Ask in a sequence
 
@@ -46,7 +46,7 @@ steps:
 | `confirm` | Presses Confirm, or Enter in the terminal. A plain message works this way | Nothing |
 | `choice` | Picks from `choices` | The choice, as text |
 | `text` | Types or scans | Text |
-| `number` | Types a number | A number |
+| `number` | Types a number. Anything else, `nan` too, is asked again | A number |
 
 With a `limit`, the answer is judged like any reading. An amber LED fails the unit:
 

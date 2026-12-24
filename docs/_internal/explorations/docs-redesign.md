@@ -462,6 +462,26 @@ Until 1, 3 and 80 are decided, the Limits page cannot be final.
 147. The prompt for a part number lists its choices in changing order.
 148. `testerkit show` and `GET /api/runs/{id}` leave out the run's own inputs: sequence params, and the `required_inputs` answers saved since Y236. The run file, the JSON export and failure diagnosis have them.
 149. With `-n 2` and an unanswered `required_inputs` question, each worker asks, so the two runs can hold different answers.
+
+  From the audit of the local config screens (session "TesterKit Editors", main `eb5c9f25` to `4cdfcd39`, steps and code lines in `.tmp/config-editors/local-ui-today.md` of the main checkout). Reproduced there unless marked "read". No fix approved.
+150. **Loses data. Editing a station in the UI deletes its `manufacturer`, `model` and `revision`.** The page rebuilds the station from a fixed list of fields.
+151. **Loses data. A save from the UI, HTTP or MCP overwrites what changed on disk since the page was opened,** without a word: an address corrected in an editor goes back to the old one, and a deleted file comes back.
+152. **Loses data. A save that fails halfway destroys the file.** The file is written in place, not to a temporary file first. What was left of a station had no instruments, and `testerkit validate` said OK. `station setup` and `fixture setup` have the same gap.
+153. **Loses data. The hidden page `/fixtures/new/edit` replaces an existing fixture** when its id is typed. Adding a connection or a pin whose name exists replaces that one too. No warning in either case.
+154. A save from the UI removes every comment, changes quotes and order, and writes defaults that the file didn't have. The in-place writer of `station setup` keeps them, but indents lists anew and replaces a changed list whole.
+155. **None of the New pages opens** (stations, fixtures, parts, instruments): `/{id}` is registered before `/new`. Their forms also fail when you type, so nothing can be created.
+156. **Deleting a fixture connection isn't saved,** though the page says it is. A later edit on the page saves the deletion as well.
+157. "Changes auto-saved" is fixed text: it also shows when a save failed. After one invalid entry, every later save on the page fails until it is reloaded (the later saves: read). Added roles and characteristics don't show until a reload.
+158. **One invalid station file breaks other pages.** Fixture and part pages answer 500; the fixture editor, the designer and Launch show only the error.
+159. "Add Characteristic" can never save: the form has no field for the pin, net or signal group, which is required. Adds to 98.
+160. **The designer page.** Wiring one pin on a fixture for two parts removes the second part from the file. Delete Connection and Clear All aren't saved. Auto-Match wires ground to two instruments, is refused, and says both "failed" and "matched 4". A connection without a terminal counts as wired but isn't drawn. Adds to 82, 96 and 97.
+161. **Screens that show too little or the wrong thing.** Sites of a fixture appear nowhere. A station's role that isn't mocked says "Ready", though nothing was checked. The instrument list shows one definition per type; its Specs, Qualifiers and Params are always 0, and its SCPI and Simulation tabs always empty. Sequences have no page of their own, and no screen shows a sweep. "Launch Test" on a test's page forgets the test.
+162. `testerkit validate` says OK for a profile whose `test_phase` isn't declared, and the run then refuses to start. Saving over HTTP or MCP reports success for a sequence with a test that doesn't exist.
+163. Saving over HTTP or MCP replaces the whole definition: a field left out is deleted, such as an asset's calibration date. Nothing says so in the answer. There is no way to save the project settings, or to delete or rename a file.
+
+  Found while the drafts were rerun on main `4cdfcd39`:
+164. The launch page takes any text for a `required_inputs` number, and labels a required input "(optional)". The start is then refused, with the reason only in the Output tab.
+165. A passing `assert` in a project's own helper module isn't counted, so the step is saved as done, not passed; in a test file or `conftest.py` it is. A failing one fails the step. pytest watches only test files, `conftest.py` and registered modules.
 - **2026-12-23:** issues given to `build/docs-check-plain`, `-decided` and `-phases` are fixed in local `main` `e48fa091`, except the parts named in their entries (13 of [docs-morning.md](docs-morning.md); the first half second of 42).
 
 Added to known issues: **28 and 38**, `--junitxml` also shows an errored reading as passed, in a sequence that exits 1 too; **103**, there is no way to free space on the shared folder; **4** is still true.

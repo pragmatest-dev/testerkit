@@ -4,7 +4,7 @@ The power board's 3.3 V rail read 3.17 V this morning and failed. An hour later 
 
 A yield or a trend is only right if it puts the right results together. TesterKit does that by a few names and numbers you give it. This page says which, and what goes wrong when they change.
 
-> **Draft note, remove before publishing.** Run on `f16d659a`, and the yields again on main `e48fa091`, 2026-12-23. Outputs are trimmed to the columns that matter.
+> **Draft note, remove before publishing.** Run on `f16d659a`, and the yields again on main `4cdfcd39`, 2026-12-23. Outputs are trimmed to the columns that matter.
 
 ## The same unit
 
@@ -39,6 +39,8 @@ So keep a name as long as it means the same thing, and change it when the meanin
 3.31 V with no load and 3.17 V at 1 A isn't drift. It's one rail under two conditions, and an average of the two describes neither.
 
 TesterKit keeps readings apart by their inputs: the values of a [sweep](../build-tests/sweeps.md), and what you write down with `context.configure`. It can't separate what it wasn't told. If the load is set by hand and never recorded, both readings land in one group, with a spread nobody can explain. Ask of each test: what would change this reading, and is it recorded? The time of day may be one answer: a bench that is cold at eight reads differently at noon.
+
+An answer given [before the run](../run-and-operate/production-runs.md#ask-for-more-than-a-serial-number), such as the room temperature, is saved with the run but doesn't keep readings apart. If only readings at the same temperature should be compared, record it in the test with `context.configure`.
 
 **A vector has one set of conditions.** Set `load` to 0 A, read, set it to 1 A and read again, all in one test, and both readings are saved at 1 A. Use a sweep, or two tests.
 

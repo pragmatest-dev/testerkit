@@ -4,7 +4,7 @@ A production run is one you can defend later: which unit, which instruments, whi
 
 This page is for whoever sets up the line. It lists what to prepare, and shows what the operator sees. A production run is a run in a phase with rules. [Phases](../fundamentals/phases.md) explains the rules and the reason for each.
 
-> **Draft note, remove before publishing.** Checked on main `e48fa091`, run 2026-12-23. Outputs are trimmed to the lines that matter.
+> **Draft note, remove before publishing.** Checked on main `4cdfcd39`, run 2026-12-23. Outputs are trimmed to the lines that matter.
 
 ## Before the first unit
 
@@ -73,10 +73,29 @@ A question also offers the last answers given to it. In the operator UI you can 
 
 ## Ask for more than a serial number
 
-`required_inputs`, above, lists what must be known before the first step. Production asks for each one; `development` never does.
+`required_inputs`, above, lists what must be known before the first step. Production asks for each one; `development` never does, but it saves an answer you give with a flag.
 
 - `operator_id` and `uut_lot_number` are saved in the run's own operator and lot fields. Without `operator_id`, the run records who is logged in to the PC, which on a shared bench is not the operator.
-- Any other name, such as `label_printer`, is yours, and is saved with the session.
+- Any other name is yours, such as the room temperature. The answer is saved with the run, and with its unit if you give one:
+
+```yaml
+# testerkit.yaml, under required_inputs
+  room_temp:
+    message: "Read the thermometer on the bench"
+    prompt_type: number
+    unit: "°C"
+```
+
+A number question takes only a number:
+
+```text
+[Prompt] Read the thermometer on the bench
+Enter a number: nan
+Not a number, try again.
+Enter a number: 23.4
+```
+
+To read the answers back, use `testerkit export <run_id> -f csv`. The room temperature is in the column `run_input_room_temp`. A run that is killed loses these answers. The room temperature belongs to the whole run, so it [doesn't keep readings apart](../fundamentals/what-makes-results-comparable.md#the-same-conditions).
 
 ## Run without anybody at the bench
 
@@ -92,6 +111,13 @@ Each required input has its own flag, and an environment variable such as `TESTE
 requirement 'required_inputs_recorded' (built in): required input 'uut_lot_number' was not supplied
   (CI is set, so nothing would answer its prompt)
   Fix: pass --uut-lot-number=<value>, set TESTERKIT_UUT_LOT_NUMBER, or run interactively
+```
+
+Nobody can correct a wrong value there, so one that isn't a number stops the launch before the run starts:
+
+```text
+ERROR: required_inputs.room_temp: asks for a number, and --room-temp gives 'warm'
+  Fix: give a number, such as --room-temp=23.4
 ```
 
 A sequence with [operator prompts](../build-tests/operator-prompts.md) can't run unattended as production, because auto-confirm is refused.
@@ -129,3 +155,5 @@ Every key is in the [configuration reference](../reference/configuration.md).
 WAITS: metrics rules (Y229). Today an errored run counts against yield, and the number of units with no verdict isn't shown.
 
 WAITS: a refused start in **Results** (Y229; how it is kept is undecided). Today such a start leaves nothing: its reasons are only in the output of the launch.
+
+WAITS: issue 148. Today `testerkit show`, the run's page and `GET /api/runs/{id}` don't show the answers to your own questions, so the page sends the reader to an export.

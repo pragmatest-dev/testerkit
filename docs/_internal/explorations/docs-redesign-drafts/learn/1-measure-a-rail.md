@@ -4,7 +4,7 @@ In this series we take one power board from its first measurement to a productio
 
 In this step we measure the 3.3 V output, check it against a limit and see the result saved.
 
-> **Draft note, remove before publishing.** Checked on main `e48fa091`, run 2026-12-23. Outputs are trimmed to the lines that matter.
+> **Draft note, remove before publishing.** Checked on main `4cdfcd39`, run 2026-12-23. Outputs are trimmed to the lines that matter.
 
 ## Create the project
 
@@ -100,5 +100,3 @@ So one step passed, one is done, and the run says passed. That is worth a second
 To see what happened between the command and the result, read [From test to result](../fundamentals/from-test-to-result.md). The [Glossary](../fundamentals/glossary.md) has every word used here.
 
 A test that always passes hasn't proved much. Next we'll [watch it fail](2-watch-it-fail.md).
-
-WAITS: a fix. Today, in an installed TesterKit, a step that only records readings without judging them is saved as passed, not done, and so is a run of nothing but such steps. Here `test_input_current` says passed, so the text under "See what was saved" isn't true yet.

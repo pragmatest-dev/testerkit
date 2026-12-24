@@ -7,7 +7,7 @@ TesterKit runs your tests with **pytest**, a test tool made for Python software.
 
 The links go to pytest's own documentation, for when you want more.
 
-> **Draft note, remove before publishing.** Checked on main `e48fa091`, run 2026-12-23. Outputs are trimmed to the lines that matter.
+> **Draft note, remove before publishing.** Checked on main `4cdfcd39`, run 2026-12-23. Outputs are trimmed to the lines that matter.
 
 ## Just enough pytest
 
@@ -92,7 +92,7 @@ The exit code follows the word pytest prints. An empty reading can print `PASSED
 
 ### Use `verify` for a reading, not `assert`
 
-`assert volts > 3.2` can fail the test, but the voltage, the limit and the unit of measure aren't saved. `verify("v_rail", volts)` judges the same number, saves all of it, and can take its limit from a file. Keep `assert` for things that aren't a number, such as a firmware version. See [Record a value](../build-tests/record-a-value.md).
+`assert volts > 3.2` can fail the test, but the voltage, the limit and the unit of measure aren't saved. `verify("v_rail", volts)` judges the same number, saves all of it, and can take its limit from a file. Keep `assert` for things that aren't a number, such as a firmware version, and write it [in the test itself](../fundamentals/outcomes.md#see-each-one). See [Record a value](../build-tests/record-a-value.md).
 
 ### Leave out `xfail`
 
@@ -180,5 +180,3 @@ ERROR: stations/bench_1.yaml: instruments.psu: instrument at TCPIP::192.168.1.10
 The full lists are in the reference: [TesterKit's fixtures](../reference/pytest/fixtures.md), [its markers](../reference/pytest/markers.md) and [pytest with TesterKit](../reference/overview/pytest-native.md).
 
 OPEN: the topic map has no place for this page. Other pages link to it as if it were in Get started.
-
-WAITS: a fix. Today, in an installed TesterKit, a step that only records readings without judging them is saved as passed, not done, and so is a run of nothing but such steps.

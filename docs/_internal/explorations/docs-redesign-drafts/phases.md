@@ -4,7 +4,7 @@ A phase is a stage in a product's testing, plus the rules a run must meet to cou
 
 A run that breaks a rule does not start, or cannot pass. So when a yield figure says `production`, every run in it had a serial number, committed tests and real instruments. You don't have to remember which runs to leave out.
 
-> **Draft note, remove before publishing.** Checked on main `e48fa091`, run 2026-12-23. Outputs are trimmed to the lines that matter.
+> **Draft note, remove before publishing.** Checked on main `4cdfcd39`, run 2026-12-23. Outputs are trimmed to the lines that matter.
 
 ## Two kinds of phase
 
@@ -233,5 +233,3 @@ In `development` the phase says little about a run. The profile's name, also sav
 [Production runs](../run-and-operate/production-runs.md) sets up a line step by step. Every key is in the [configuration reference](../reference/configuration.md#phase-requirements).
 
 WAITS: a refused start in **Results** (Y229; how it is kept is undecided). Today such a start leaves nothing: its reasons are only in the output of the launch.
-
-WAITS: a fix. Today, in an installed TesterKit, a step that only records readings without judging them is saved as passed, not done, and so is a run of nothing but such steps.

@@ -2,7 +2,7 @@
 
 You already have tests that work. This page translates your words into TesterKit's, says what you'd miss, and gives an order for moving that keeps the line running.
 
-> **Draft note, remove before publishing.** Checked on main `e48fa091`, run 2026-12-23. Outputs are trimmed to the lines that matter. The other tools were not run. What is said about them comes from the linked public pages, opened on 2026-12-23.
+> **Draft note, remove before publishing.** Checked on main `4cdfcd39`, run 2026-12-23. Outputs are trimmed to the lines that matter. The other tools were not run. What is said about them comes from the linked public pages, opened on 2026-12-23.
 
 ## Your words here
 
@@ -94,8 +94,7 @@ TesterKit judges the value against the limits you send. It doesn't run or check 
 
 - OPEN: With `TesterKitClient`, a step that raises an error after a good reading is saved as passed (issue 126). Step 1 of the order needs this fixed.
 - OPEN: The TestStand user groups are cited from NI's 2012 manual, the newest one that could be read. NI's current online help didn't load. Check before publishing.
-- WAITS: `testerkit stop <run>` (issue 124). The table then says: "None yet. Cancel a prompt, or use `testerkit stop <run>` in any terminal."
-- OPEN: Does the operator UI get a Stop button? No ruling was found.
+- WAITS: Y238 (decided, not built). The website gets **Stop** and **End now**, and `testerkit stop <run>` works in any terminal. The row about a stop button then leaves the table.
 
 ## Next
 

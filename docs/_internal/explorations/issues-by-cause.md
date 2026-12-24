@@ -70,6 +70,8 @@ Found after the double check, not rerun: **COND-1**, a `bench` project turns sim
 | Finding and setting up instruments | BENCH-6, 7, 8, 15, 16 | none | No |
 | Grafana | TOOL-7, 8, 10 | none | No |
 | Messages and page text | 11, 23, 34, 36, 41, 72, 101, 106, 108, 119, 120, 121, 132, 136, BENCH-13, 17, 18, 19, 20, TOOL-9, 18 to 21, 23 to 26, LAST-5, 10, 11, 12, 14, 15 | some on plain and docs/fix-wrong-text | No |
+| **The config screens lose or refuse edits.** Saves that overwrite, delete or don't happen | 150 to 157, 159, 160, 163 | none | How to edit is the subject of the "TesterKit Editors" session |
+| One bad file breaks other pages; screens that show too little; `validate` misses an undeclared phase | 158, 161, 162 | none | No |
 | Missing features | 14, 15, 17, TOOL-22 | none | Add them? |
 
 ## What the owner has to decide

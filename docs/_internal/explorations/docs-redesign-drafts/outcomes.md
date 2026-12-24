@@ -6,7 +6,7 @@ A run is made of **steps**, usually one per test. A test that runs at several co
 
 pytest only knows passed and failed. A meter that didn't answer and a rail that's out of limits look the same to it. TesterKit keeps them apart, because one is a problem with your bench and the other is a problem with the unit.
 
-> **Draft note, remove before publishing.** Checked on main `e48fa091`, run 2026-12-23. Outputs are trimmed to the lines that matter.
+> **Draft note, remove before publishing.** Checked on main `4cdfcd39`, run 2026-12-23. Outputs are trimmed to the lines that matter.
 
 ## Two questions decide it
 
@@ -76,6 +76,8 @@ Step Results:
 | `verify` with no limit anywhere | done in `development`, with a warning. errored in any other [phase](phases.md) |
 | [`measure`](../build-tests/record-a-value.md#how-verify-and-measure-differ), or no check at all | done |
 
+An `assert` that holds counts only in your own test files and `conftest.py`, not in a helper module or an [installed package](https://docs.pytest.org/en/stable/how-to/writing_plugins.html#assertion-rewriting). One that doesn't hold fails the step wherever it is.
+
 A reading exactly on the limit passes. If you expected passed and got done, a `verify` is missing.
 
 > **Don't give `measure` a limit.** `measure` never judges, even if you give it one. The reading says done, but today the step then says **passed**, whatever the value was. Use `verify` when the limit matters.
@@ -134,8 +136,6 @@ Step Results:
 - **A test marked `xfail` is saved as passed** when it fails, because you said you expected it. Don't use it on a unit.
 - **An aborted run says `RUNNING` at first,** usually for less than a minute, and for 15 minutes or more after a power cut. See [Where your data goes](where-your-data-goes.md#when-something-goes-wrong).
 
-WAITS: a fix. Today, in an installed TesterKit, a step that only records readings without judging them is saved as passed, not done, and so is a run of nothing but such steps. The output above shows step 3 as it will be.
-
 WAITS: metrics rules (Y229). "What an errored run does to yield" describes them, as Yield and metrics does. Today an errored run counts against yield, as if the unit had failed.
 
-WAITS: issue 1 and the fix above. When they're in, a `measure` with a limit leaves the step done, and the warning about it goes.
+WAITS: issue 1. When it's in, a `measure` with a limit leaves the step done, and the warning about it goes.
