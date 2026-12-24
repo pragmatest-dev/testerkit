@@ -55,36 +55,13 @@ def launch_env(environ: Mapping[str, str] | None = None) -> list[LaunchValue]:
 
 def section_text(content: BaseModel) -> str:
     """A section's resolved content as canonical JSON, secrets redacted (free-form values and
-    URL credentials only): the text that is hashed and stored."""
+    URL credentials only): the text that is hashed and written to the manifest."""
     return canonical_json(redact_section(content.model_dump(mode="json")))
 
 
 def content_hash(content: BaseModel) -> str:
     """SHA-256 of a section's resolved content: its loaded model as canonical JSON."""
     return sha256_hex(section_text(content))
-
-
-def section_path(digest: str, data_dir: Path | None = None) -> Path:
-    """Where the content with SHA-256 *digest* lives:
-    ``<data_dir>/files/_sections/<digest[:2]>/<digest>.json``."""
-    return resolve_data_dir(data_dir) / "files" / "_sections" / digest[:2] / f"{digest}.json"
-
-
-def store_section(content: BaseModel, data_dir: Path | None = None) -> str:
-    """Write a section's canonical JSON to the content-addressed store; return its SHA-256.
-
-    Write-once: an existing file is never rewritten (equal hash means equal content). The
-    write is atomic (temp file, then rename), so a reader never sees half a section.
-    """
-    text = section_text(content)
-    digest = sha256_hex(text)
-    path = section_path(digest, data_dir)
-    if not path.exists():
-        path.parent.mkdir(parents=True, exist_ok=True)
-        temp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-        temp.write_text(text, encoding="utf-8")
-        os.replace(temp, path)
-    return digest
 
 
 def combined_source(kinds: Sequence[str]) -> SectionSource:
@@ -113,19 +90,27 @@ def build_section(
     first = files[0].resolve()
     root = project_dir.resolve()
     path = first.relative_to(root).as_posix() if first.is_relative_to(root) else first.as_posix()
+    text = section_text(content)
     return ConfigSection(
         kind=kind,
         name=name,
         source=combined_source([kinds[f] for f in files]),
         path=path,
-        content_hash=store_section(content),
+        content=text,
+        content_hash=sha256_hex(text),
     )
 
 
 def inline_section(kind: SectionKind, name: str, content: BaseModel) -> ConfigSection:
     """A section the launch carried inline (E1): no definition file, source ``inline``."""
+    text = section_text(content)
     return ConfigSection(
-        kind=kind, name=name, source="inline", path=None, content_hash=store_section(content)
+        kind=kind,
+        name=name,
+        source="inline",
+        path=None,
+        content=text,
+        content_hash=sha256_hex(text),
     )
 
 

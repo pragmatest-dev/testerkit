@@ -12,7 +12,7 @@ from testerkit.api.models import InlineSequence
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.execution.inline import write_inline_files
 from testerkit.models.project import ProfileConfig
-from testerkit.models.run_config import RunConfigManifest
+from testerkit.models.run_config import RunConfigManifest, sha256_hex
 from tests.polling import wait_until
 from tests.test_execution.inner_run import run_pytest
 from tests.test_execution.test_sequence_run import INI, TEST_RAIL
@@ -65,8 +65,7 @@ def test_inline_bodies_run_with_no_station_part_fixture_or_instrument_files(
     }
     assert manifest.derived_from_run_id is None
     for section in manifest.sections:
-        stored = resolve_data_dir() / "files" / "_sections" / section.content_hash[:2]
-        assert (stored / f"{section.content_hash}.json").is_file()
+        assert sha256_hex(section.content) == section.content_hash
 
     row = wait_until(lambda: RunsQuery().get(run_id), timeout=60, what="the run row")
     assert (row.sequence_id, row.profile_id) == ("inline", "inline")

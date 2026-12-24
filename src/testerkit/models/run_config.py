@@ -2,9 +2,8 @@
 
 A run's configuration is the set of config *sections* it used (the ``testerkit.yaml``
 settings that applied, the station, part, fixture, instrument definitions, sequence and
-profile). The manifest names each section, says where it came from, and carries the SHA-256
-of its content; the content itself goes in a content-addressed store, once per hash. The
-manifest's own hash is the run row's ``config_hash``.
+profile). The manifest names each section, says where it came from, and carries its content
+and the SHA-256 of that content. The manifest's own hash is the run row's ``config_hash``.
 """
 
 from __future__ import annotations
@@ -45,7 +44,9 @@ class ConfigSection(BaseModel):
     # The definition file, relative to the project folder (its full path when outside it);
     # ``None`` when no file exists.
     path: str | None = None
-    # SHA-256 of the section's resolved content (canonical JSON of the loaded model).
+    # The section's resolved content: canonical JSON of the loaded model, secrets redacted.
+    content: str
+    # SHA-256 of ``content``.
     content_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 

@@ -19,8 +19,8 @@ from testerkit.execution._git import file_source_kinds
 from testerkit.execution.run_scope import RunScope
 from testerkit.models.run_config import (
     ConfigSection,
-    PhaseDecision,
     RunConfigManifest,
+    sha256_hex,
 )
 
 pytest_plugins = ["pytester"]
@@ -40,7 +40,7 @@ def _git(cwd: Path, *args: str) -> str:
 def _section(name: str = "bench_a", content_hash: str = "a" * 64) -> ConfigSection:
     return ConfigSection(
         kind="station", name=name, source="committed", path="stations/bench_a.yaml",
-        content_hash=content_hash,
+        content="{}", content_hash=content_hash,
     )  # fmt: skip
 
 
@@ -58,14 +58,11 @@ class TestManifest:
 
     def test_source_kinds(self) -> None:
         kinds = {"committed", "modified", "inline", "env-launch", "unknown"}
+        base = {"kind": "station", "name": "x", "content": "{}", "content_hash": "a" * 64}
         for kind in kinds:
-            ConfigSection.model_validate(
-                {"kind": "station", "name": "x", "source": kind, "content_hash": "a" * 64}
-            )
+            ConfigSection.model_validate({**base, "source": kind})
         with pytest.raises(ValueError):
-            ConfigSection.model_validate(
-                {"kind": "station", "name": "x", "source": "bogus", "content_hash": "a" * 64}
-            )
+            ConfigSection.model_validate({**base, "source": "bogus"})
 
 
 class TestSourceKinds:
@@ -80,30 +77,6 @@ class TestSourceKinds:
         f.write_text("id: p\n")
         with patch.dict(os.environ, {"GIT_CEILING_DIRECTORIES": str(tmp_path.parent)}):
             assert file_source_kinds([f], tmp_path) == {f: "unknown"}
-
-
-class TestSectionStore:
-    def test_content_lands_under_its_hash_and_is_written_once(self, tmp_path: Path) -> None:
-        from testerkit.execution.run_config import content_hash, section_path, store_section
-
-        content = PhaseDecision(requested="production", phase="development", reasons=["x"])
-        digest = store_section(content, tmp_path)
-        path = tmp_path / "files" / "_sections" / digest[:2] / f"{digest}.json"
-        assert digest == content_hash(content)
-        assert section_path(digest, tmp_path) == path
-        assert PhaseDecision.model_validate_json(path.read_text()) == content
-        path.write_text(path.read_text())  # unchanged bytes, new mtime
-        mtime = path.stat().st_mtime_ns
-        assert store_section(content, tmp_path) == digest
-        assert path.stat().st_mtime_ns == mtime  # not rewritten
-        assert [p.name for p in path.parent.iterdir()] == [path.name]  # no temp left
-
-    def test_different_content_has_a_different_file(self, tmp_path: Path) -> None:
-        from testerkit.execution.run_config import store_section
-
-        one = store_section(PhaseDecision(phase="a"), tmp_path)
-        two = store_section(PhaseDecision(phase="b"), tmp_path)
-        assert one != two
 
 
 class TestConfigHashColumn:
@@ -165,8 +138,7 @@ class TestRunWritesItsManifest:
         assert any(o.name == "--test-phase" and o.value == "production" for o in manifest.overrides)
 
         for section in manifest.sections:
-            stored = resolve_data_dir() / "files" / "_sections" / section.content_hash[:2]
-            assert (stored / f"{section.content_hash}.json").is_file()
+            assert sha256_hex(section.content) == section.content_hash
 
         row = wait_until(lambda: RunsQuery().get(run_id), timeout=60, what="the run row")
         assert row.config_hash == manifest.config_hash()

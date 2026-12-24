@@ -234,9 +234,7 @@ def test_a_rehearsal_is_judged_as_its_phase_and_saved_in_development(
     ]
     assert manifest["phase"] == {"requested": "production", "phase": "development", "reasons": []}
     [project] = [s for s in manifest["sections"] if s["kind"] == "project"]
-    digest = project["content_hash"]
-    saved = resolve_data_dir() / "files" / "_sections" / digest[:2] / f"{digest}.json"
-    production = json.loads(saved.read_text())["phases"]["production"]
+    production = json.loads(project["content"])["phases"]["production"]
     assert None not in production.values() and production["files_committed"] is True
 
 

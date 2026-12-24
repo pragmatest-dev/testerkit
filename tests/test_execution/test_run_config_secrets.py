@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 from pydantic import BaseModel
 
@@ -11,9 +9,9 @@ from testerkit.execution.redaction import REDACTED, redact, redact_section, reda
 from testerkit.execution.run_config import (
     ENV_ALLOWLIST,
     content_hash,
+    inline_section,
     launch_env,
     section_text,
-    store_section,
 )
 from testerkit.models.run_config import LaunchValue, RunConfigManifest
 
@@ -174,10 +172,11 @@ class TestHashAfterRedaction:
     def test_a_different_non_secret_changes_the_hash(self) -> None:
         assert content_hash(Free(params={"n": 1})) != content_hash(Free(params={"n": 2}))
 
-    def test_the_store_holds_the_redacted_text(self, tmp_path: Path) -> None:
-        digest = store_section(Free(params={"password": "hunter2"}), tmp_path)
-        text = (tmp_path / "files" / "_sections" / digest[:2] / f"{digest}.json").read_text()
-        assert "hunter2" not in text and REDACTED in text
+    def test_the_manifest_holds_the_redacted_text(self) -> None:
+        content = Free(params={"password": "hunter2"})
+        section = inline_section("station", "s", content)
+        assert "hunter2" not in section.content and REDACTED in section.content
+        assert section.content_hash == content_hash(content)
 
     def test_the_manifest_hash_ignores_a_secret_in_env_launch(self) -> None:
         def manifest(v: str) -> RunConfigManifest:
