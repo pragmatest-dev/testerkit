@@ -7,7 +7,7 @@ TesterKit is built for incremental adoption. Start where the existing pain is, e
 Bring existing test code, runners, or hardware under TesterKit's runtime — adopt an existing pytest suite, drive TesterKit from a non-pytest runner, plug in your own instrument drivers. Mirrors [reference/runtime](../reference/runtime/) on the other axis.
 
 - [Existing pytest projects](runtime/pytest-existing.md) — adopt TesterKit from a working pytest suite
-- [Harness](runtime/harness.md) — the imperative `TestHarness` API for non-pytest runners (OpenHTF bridges, hand-written loops)
+- [Harness](runtime/harness.md) — the imperative `TestHarness` API for test loops you write yourself, without pytest
 - [Instruments](runtime/instruments.md) — bring your own drivers (PyVISA / PyMeasure / vendor SDKs)
 
 ## Data

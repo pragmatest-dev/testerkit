@@ -76,8 +76,7 @@ seconds between retries; optional `when="failed"` (a missed limit or
 `assert`) or `when="errored"` (no verdict was possible) retries only
 that, and both are retried when it is left out. Translates to
 `@pytest.mark.flaky(reruns=max_retries, reruns_delay=...)` so
-pytest-rerunfailures owns the rerun loop. OpenHTF / unittest
-wrappers map to their native retry primitives.
+pytest-rerunfailures owns the rerun loop.
 
 Stage 4 shows the same setting as `retry:` on a sequence step.
 
