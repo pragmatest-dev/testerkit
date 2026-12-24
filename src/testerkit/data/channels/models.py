@@ -19,7 +19,7 @@ import numpy as np
 import pyarrow as pa
 from pydantic import BaseModel, Field
 
-from testerkit.data.models import _utcnow
+from testerkit.data.models import Waveform, _utcnow
 from testerkit.data.schema_versions import CURRENT_SCHEMA_VERSION, SchemaStore
 
 
@@ -332,6 +332,19 @@ class ChannelSample(BaseModel):
     site: str = ""
     """The producing site of a multi-site launch (``""`` = none), read from the live batch's
     ``site`` column."""
+
+
+def waveform_channel_fields(waveform: Waveform) -> dict[str, Any]:
+    """A waveform as ``ChannelStore.write`` keywords: its samples, with their timing,
+    unit and attributes. Every writer of a waveform uses this."""
+    return {
+        # A float array, so an empty capture still has a type.
+        "value": np.asarray(waveform.Y, dtype=float),
+        "sample_interval": waveform.dt,
+        "sampled_at": waveform.t0,
+        "attributes": waveform.attributes or None,
+        "unit": waveform.attributes.get("unit"),
+    }
 
 
 class ChannelTypeError(ValueError):

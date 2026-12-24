@@ -57,6 +57,18 @@ def main() -> None:
 
 `station.instrument("dmm")` returns the driver instance declared under role `dmm` in the station YAML. Each `ch.write(value)` appends one sample to ChannelStore. `time.sleep` controls the rate; for higher rates, remove it and let the instrument call pace the loop.
 
+### Stream blocks of samples
+
+An instrument that sends samples in blocks needs the spacing between them stored too, or the timing inside each block is lost. Write each block as a pair: the samples, then the seconds between them.
+
+```python
+with testerkit.channels.stream("daq.ch1") as ch:
+    for block in daq.read_blocks():
+        ch.write((block, 1e-6))        # 1 µs between samples
+```
+
+The `stream` fixture takes the same pair: `stream("daq.ch1", (block, 1e-6))`. When you query the channel, each block is one row, with the spacing in its `sample_interval` column.
+
 A minimal `stations/bench_01.yaml` for this example:
 
 ```yaml

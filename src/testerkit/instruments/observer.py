@@ -17,10 +17,11 @@ import warnings
 from typing import Any, TypedDict
 from uuid import UUID
 
-from testerkit.data.channels.models import StreamKey, stream_key
+from testerkit.data.channels.models import StreamKey, stream_key, waveform_channel_fields
 from testerkit.data.event_log import EventLog
 from testerkit.data.events import ChannelStarted, InstrumentConfigure, InstrumentSet
 from testerkit.data.files import get_filestore
+from testerkit.data.models import Waveform
 from testerkit.data.ref import classify_value, make_channel_uri, parse_channel_uri
 from testerkit.execution._state import get_active_connection, get_current_context
 
@@ -111,6 +112,8 @@ class InstrumentEventBuilder:
           leaf-types, build item 14) so the live channel timeline
           carries the claim-check. URI returned to the caller for
           ``out_*`` stamping.
+        - A ``Waveform`` goes to ChannelStore as its samples, with its spacing,
+          start time and unit, the same as ``observe`` stores it.
         - Channel-shaped numerics (scalar / list / numpy array / dict)
           go straight to ChannelStore as before; its ``write`` returns
           a ``channel://`` URI for downstream stamping.
@@ -130,16 +133,23 @@ class InstrumentEventBuilder:
         stored = value
         try:
             wiring = self._wiring()
-            blob = classify_value(value) == "blob"
-            if blob:
-                stored = get_filestore().write(channel_id, value, session_id=str(self._session_id))
+            blob = False
+            if isinstance(value, Waveform):
+                fields = waveform_channel_fields(value)
+            else:
+                blob = classify_value(value) == "blob"
+                if blob:
+                    stored = get_filestore().write(
+                        channel_id, value, session_id=str(self._session_id)
+                    )
+                fields = {"value": stored}
             uri = self._channel_store.write(
                 channel_id,
-                stored,
                 source=source,
                 instrument_role=self._role,
                 instrument_resource_name=self._resource_name,
                 run_id=self._run_id,
+                **fields,
                 **wiring,
             )
             return stored if blob else uri

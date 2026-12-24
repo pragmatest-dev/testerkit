@@ -146,6 +146,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Fixed
 
+- A `Waveform` returned by an instrument driver is saved to a channel, with its sample spacing, start time and unit, as `observe` does. It was saved as a file, and twice when the test also observed it.
 - A channel gives back what was saved, or says why it cannot:
   - numpy scalars (`np.float64`, `np.float32`, `np.int64`, `np.bool_`) are stored as ordinary numbers and booleans. `np.float64` (what `np.mean` returns) raised `KeyError` into the test; the others were stored as structs.
   - A list takes its type from all its elements: `[1, 2.5]` was stored as `[1, 2]`. A list, or a `write_many`, mixing text, booleans and numbers raises `ValueError`.

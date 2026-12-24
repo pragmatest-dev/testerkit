@@ -17,6 +17,7 @@ from uuid import UUID
 
 import pytest
 
+from testerkit.data.channels.models import waveform_channel_fields
 from testerkit.data.events import Observation, VectorEnded, VectorStarted
 from testerkit.data.models import (
     Measurement,
@@ -485,23 +486,21 @@ class Context:
             # route directly. Y → value; dt → sample_interval; t0 →
             # sampled_at; attributes → channel descriptor attributes.
             if isinstance(value, Waveform):
-                attr_unit = (value.attributes or {}).get("unit")
+                fields = waveform_channel_fields(value)
+                attr_unit = fields["unit"]
                 if unit is not None and attr_unit is not None and unit != attr_unit:
                     raise ValueError(
                         f"observe({full_key!r}, unit={unit!r}): conflicts with the "
                         f"Waveform's attributes['unit']={attr_unit!r} — pass only one."
                     )
                 if self._channel_store is not None:
-                    resolved_unit = unit if unit is not None else attr_unit
+                    if unit is not None:
+                        fields["unit"] = unit
                     uri = self._channel_store.write(
                         full_key,
-                        value.Y,
-                        sample_interval=value.dt,
-                        sampled_at=value.t0,
-                        attributes=value.attributes or None,
                         source="observe",
                         run_id=self._current_run_id(),
-                        unit=resolved_unit,
+                        **fields,
                     )
                     self._default_io_unit_from_channel(full_key)
                     self._stamp_observation(full_key, uri, run_only=run_only)

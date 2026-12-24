@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import warnings
+from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
@@ -11,6 +12,7 @@ import pytest
 
 from testerkit.data.channels.store import ChannelStore
 from testerkit.data.events import ChannelStarted, InstrumentConfigure, InstrumentSet
+from testerkit.data.models import Waveform
 from testerkit.instruments.observer import DriverObserver, InstrumentEventBuilder
 
 
@@ -186,6 +188,30 @@ def test_a_value_that_cannot_be_stored_warns_once_and_never_raises(tmp_path: Pat
         if refused:
             [message] = [m for m in said if f"'{channel}'" in m]
             assert reason in message and repr(refused[0]) in message
+
+
+def test_a_waveform_from_a_driver_is_stored_as_a_channel(tmp_path: Path):
+    emitter, log = _make_emitter()
+    store = ChannelStore(tmp_path, session_id=emitter._session_id, serve=False)
+    store.open()
+    emitter._channel_store = store
+    t0 = datetime(2026, 1, 1, tzinfo=UTC)
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            emitter.read(
+                "scope.trace", Waveform(t0=t0, dt=1e-6, Y=[1.0, 2.0], attributes={"unit": "V"})
+            )
+            emitter.read("scope.trace", Waveform(dt=2e-6, Y=[]))
+        rows = store.query("scope.trace").to_pylist()
+        [(descriptor, _)] = store.list_channel_info()
+    finally:
+        store.close()
+    assert [(r["value"], r["sample_interval"], r["sampled_at"]) for r in rows] == [
+        ([1.0, 2.0], 1e-6, t0),
+        ([], 2e-6, None),
+    ]
+    assert (descriptor.value_type, descriptor.unit) == ("array:float", "V")
 
 
 class TestDriverObserverBase:
