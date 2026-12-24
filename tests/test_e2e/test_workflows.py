@@ -109,12 +109,12 @@ def starter_project(tmp_path: Path) -> tuple[Path, Path]:
     deadline = time.monotonic() + 30.0
     while time.monotonic() < deadline:
         probe = _testerkit("runs", cwd=project, home=home)
-        if probe.returncode == 0 and "UUT001" in probe.stdout:
+        if probe.returncode == 0 and "starter" in probe.stdout:
             break
         time.sleep(0.5)
     else:
         raise AssertionError(
-            "timed out waiting for runs daemon to materialize UUT001 "
+            "timed out waiting for runs daemon to materialize the run "
             f"in {project / 'data' / 'runs'}"
         )
 
@@ -186,7 +186,7 @@ class TestRunsAndShow:
         project, home = starter_project
         result = _testerkit("runs", cwd=project, home=home)
         assert result.returncode == 0
-        assert "UUT001" in result.stdout
+        assert "starter" in result.stdout
         assert "pass" in result.stdout
 
     def test_runs_shows_station(self, starter_project: tuple[Path, Path]):
@@ -239,13 +239,13 @@ class TestReindex:
         runs_after = None
         while time.monotonic() < deadline:
             runs_after = _testerkit("runs", cwd=project, home=home)
-            if runs_after.returncode == 0 and "UUT001" in runs_after.stdout:
+            if runs_after.returncode == 0 and "starter" in runs_after.stdout:
                 break
             time.sleep(0.5)
         assert runs_after is not None
         assert runs_after.returncode == 0
-        assert "UUT001" in runs_after.stdout, (
-            f"reindex never repopulated UUT001:\n{runs_after.stdout}"
+        assert "starter" in runs_after.stdout, (
+            f"reindex never repopulated the run:\n{runs_after.stdout}"
         )
 
 

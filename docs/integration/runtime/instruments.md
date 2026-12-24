@@ -79,7 +79,7 @@ name: "Test Bench 1"
 instruments:
   dmm:
     type: dmm
-    driver: pymeasure.instruments.keysight.Keysight34461A
+    driver: pymeasure.instruments.agilent.Agilent34410A
     resource_name: "TCPIP::192.168.1.100::INSTR"
 
   psu:
@@ -90,14 +90,21 @@ instruments:
 
 ```python
 def test_output_voltage(psu, dmm, measure):
-    # PyMeasure provides high-level methods
-    psu.voltage = 5.0
-    psu.output_enabled = True
-
-    measure("output_voltage", dmm.voltage_dc)
-
-    psu.output_enabled = False
+    # Each output of this supply is a channel: ch_1, ch_2, ch_3
+    psu.ch_1.current_limit = 0.5
+    psu.ch_1.voltage_setpoint = 5.0
+    try:
+        psu.ch_1.output_enabled = True
+        measure("output_voltage", dmm.voltage_dc)
+    finally:
+        psu.ch_1.output_enabled = False    # runs even when the test fails
 ```
+
+> **Check every property name against the driver class.** PyMeasure does not reject a name it does not know when you set it. `psu.output_enabled = False` on this supply, without `ch_1`, sends nothing and gives no error, so the output stays on.
+
+These names are from PyMeasure 0.16.0. Each class has its own, so look up yours in the PyMeasure documentation. PyMeasure describes `Agilent34410A` as the driver for the 34410A "and related multimeters" and has no class for the 34461A; if your meter is not a 34410A, check its readings before you rely on them.
+
+TesterKit cannot read the model or serial number through these two classes. A run with a declared `definition:` or `serial_number:` warns that it could not verify them, so check yourself that the right instrument is at the address.
 
 **Driver instantiation rule:** When `driver:` is set, TesterKit calls `driver_class(resource_name)` with
 the resource string as the only argument. Any class that accepts a resource string first arg works
@@ -211,9 +218,12 @@ def test_output_voltage(context, psu, dmm, measure):
     # context exposes the active run's DUT, station, and condition values;
     # get_param("vin", 5.0) reads a sweep/condition input (default 5.0).
     # See: reference/pytest/fixtures.md
-    psu.voltage = context.get_param("vin", 5.0)
-    psu.output_enabled = True
-    measure("output_voltage", dmm.voltage_dc)
+    psu.ch_1.voltage_setpoint = context.get_param("vin", 5.0)
+    try:
+        psu.ch_1.output_enabled = True
+        measure("output_voltage", dmm.voltage_dc)
+    finally:
+        psu.ch_1.output_enabled = False
 ```
 
 ### Custom Fixture Override
@@ -227,9 +237,9 @@ import pytest
 @pytest.fixture(scope="session")
 def powered_psu(psu):
     """PSU with safety defaults."""
-    psu.current_limit = 0.5  # Safety limit
+    psu.ch_1.current_limit = 0.5  # Safety limit
     yield psu
-    psu.output_enabled = False  # Always disable on teardown
+    psu.ch_1.output_enabled = False  # Always disable on teardown
 ```
 
 ### Standalone Script
@@ -284,7 +294,7 @@ location: Lab A
 instruments:
   dmm:
     type: dmm
-    driver: pymeasure.instruments.keysight.Keysight34461A
+    driver: drivers.dmm.DMM
     resource_name: "TCPIP::192.168.1.100::INSTR"
     definition: keysight_34461a     # the asset above is found through this
 ```

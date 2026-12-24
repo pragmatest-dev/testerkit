@@ -15,6 +15,7 @@ from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.event_store import EventStore
 from testerkit.data.models import RunSummary
 from testerkit.data.run_ids import AmbiguousRunIdError, short_run_id
+from testerkit.execution.run_config import read_rehearsal
 from testerkit.ui.components.artifact_viewer import list_artifacts, render_artifact_buttons
 from testerkit.ui.shared.components import (
     attach_status_chip,
@@ -82,6 +83,10 @@ async def result_detail_page(run_id: str, tab: str = "", show: str = ""):
             loading.delete()
             _render_not_found(str(exc))
             return
+        # The rehearsal line is looked up by the whole id; the page's may be a start of it.
+        rehearsal = (
+            await run.io_bound(read_rehearsal, str(run_obj.test_run_id)) if run_obj else None
+        )
 
         loading.delete()
 
@@ -205,6 +210,8 @@ async def result_detail_page(run_id: str, tab: str = "", show: str = ""):
                     ).props("flat dense")
 
             with ui.card_section().classes("py-2 px-3"):
+                if rehearsal:
+                    ui.label(rehearsal).classes("text-sm text-amber-700")
                 with ui.row().classes("flex-wrap gap-x-10 gap-y-2 w-full"):
                     info_field("Part Number", run_obj.uut_part_number or "")
                     info_field("Serial", run_obj.uut_serial_number or "")
@@ -785,7 +792,10 @@ def _render_history_tab(
     container.clear()
     uut_serial = run_obj.uut_serial_number or ""
     uut_runs = [
-        r for r in all_runs if r.uut_serial_number == uut_serial and r.test_run_id != run_id
+        r
+        for r in all_runs
+        # Runs with no serial are not known to be the same unit.
+        if uut_serial and r.uut_serial_number == uut_serial and r.test_run_id != run_id
     ]
 
     with container:
@@ -813,7 +823,12 @@ def _render_history_tab(
                 time_columns=["started"],
             )
         else:
-            ui.label(f"No other runs found for UUT: {uut_serial}").classes("text-slate-500 italic")
+            nothing = (
+                f"No other runs found for UUT: {uut_serial}"
+                if uut_serial
+                else "This run has no serial, so no other run is known to be the same unit."
+            )
+            ui.label(nothing).classes("text-slate-500 italic")
 
 
 def _render_timeline_tab(

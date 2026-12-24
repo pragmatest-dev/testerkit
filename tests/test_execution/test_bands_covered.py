@@ -31,7 +31,7 @@ characteristics:
 """
 _UNCHECKED_PART = _GAP_PART.replace("      frequency:", "      freq:")
 _STATION = "instruments:\n  dmm:\n    definition: banded_dmm\n    mock: true\n"
-_REQUIRED = "name: demo\nphases:\n  development:\n    require: [bands_covered]\n"
+_REQUIRED = "name: demo\nphases:\n  development:\n    bands_covered: true\n"
 
 _GAP_TEXT = "dmm dc_voltage_input voltage: unspecified at voltage=3.3, frequency=75"
 _UNCHECKED_TEXT = (

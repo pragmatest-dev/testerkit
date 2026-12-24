@@ -409,7 +409,7 @@ steps:
 
 ### `on_fail:` stops the run at the first failure that matters
 
-`on_fail: continue` is the default. `on_fail: stop` ends the sequence when the step fails or errors. Set it on a step, or at the top of the file for every step; a step's own value wins.
+`on_fail: continue` is the default. `on_fail: stop` ends the sequence when the step fails. An error is separate: `on_error` decides it, and its default is `stop`. Set `on_fail` on a step, or at the top of the file for every step; a step's own value wins.
 
 ```yaml
 # sequences/buck.yaml
@@ -425,7 +425,7 @@ steps:
 
 A test that loops over its own vectors follows the same rule: see [When a limit fails in the loop](vector-expansion.md#when-a-limit-fails-in-the-loop).
 
-It applies to every kind of step, including prompt steps and call steps. When a step inside a call fails, the stop ends the run unless the call step says `on_fail: continue`; see [Call another sequence](#call-another-sequence). An operator Stop, cancel or timeout at a prompt ends the run whatever `on_fail` says, and a step with `retry:` is not retried after it.
+It applies to every kind of step, including prompt steps and call steps. Inside a called sequence, a stop ends that called sequence only; the call step's own `on_fail` then decides whether the calling sequence goes on. See [Call another sequence](#call-another-sequence). An operator Stop, cancel or timeout at a prompt ends the run whatever `on_fail` says, and a step with `retry:` is not retried after it.
 
 ### Answer prompts without an operator
 
@@ -499,7 +499,7 @@ Setup and cleanup steps are recorded like any step, with an outcome, and count i
 - **A failed setup step** skips the setup steps after it and every step in `steps:`. They are recorded as SKIPPED with the reason, and `cleanup:` still runs.
 - **A failing cleanup step** does not stop the next one. Its outcome counts: a cleanup step that breaks makes the run ERRORED.
 - **Every way a run stops** runs `cleanup:` first: `on_fail: stop`, `pytest -x` and `--maxfail`, an operator Stop at a prompt, Ctrl-C and SIGTERM. The steps in `steps:` that had not started are recorded as not started. The run's outcome is TERMINATED after an operator stop or signal, and the steps' own outcomes otherwise.
-- **A run that pytest abandons or the system kills** runs no cleanup and is ABORTED: `pytest.exit()` in a step or a hook, `--stepwise`, an exception raised by a plugin or `conftest.py` hook (an internal error), and a killed process, which cannot run anything. The steps in `steps:` that had not started are recorded as not started.
+- **A run that pytest abandons or the system kills** runs no cleanup: `pytest.exit()` in a step or a hook, `--stepwise`, an exception raised by a plugin or `conftest.py` hook (an internal error), and a killed process, which cannot run anything. It is ABORTED when `cleanup:` steps did not run. A crash inside pytest in a sequence with no `cleanup:` steps is ERRORED. The steps in `steps:` that had not started are recorded as not started.
 - **Ctrl-C and SIGTERM never skip `cleanup:`**, however often they come. One that arrives while `cleanup:` runs does not interrupt the step that is running; it prints which step is running. A run whose cleanup was cut short is ABORTED. On Windows a multi-site run ends its sites without their cleanup on a stop, and there is no `Ctrl-\`.
 - **A stop at a prompt in `cleanup:`** ends that prompt; the next cleanup step runs.
 - **A cleanup step that breaks** is named in the run's message (`KeyboardInterrupt; cleanup step 'power_off' errored`) and printed at the end of the run, also for a run nobody stopped. A stopped run stays TERMINATED even then, so read whether cleanup worked from the cleanup steps' own outcomes.
@@ -544,7 +544,7 @@ If the code judges anyway (it takes `verify`, or a plain `assert` runs), the ver
 
 ## Run a sequence that is not saved
 
-`POST /api/runs` and the MCP `testerkit_run` tool take an `inline_sequence`: the body of a sequence file without an id, validated against the sequence schema and run in place of a saved sequence. It cannot be combined with `sequence` or `no_sequence`, or with a profile that names a `sequence:`. Nothing is written to `sequences/`; the run records the body as an `inline` section of its config manifest and runs as `sequence_id` `inline`. The project needs no station, part or fixture files. A call step is refused (a call resolves its sequence beside the calling file, and an inline sequence has none): write the called steps into the inline body. `marks:` (at the top level or on any step) is refused with a 422: marks are not accepted in inline bodies for now, so use a sequence file. A `callable:` limit may name a function (`my_limits.vout`); Python text in it is refused with a 422, because a launch can name code that is already on the machine but cannot contain code. A `mocks:` entry in the body is allowed, and the run is stamped `development` when a production-class phase was requested (reason `inline mocks` in the manifest's phase reasons). See [MCP integration](../overview/mcp-integration.md#testerkit_run).
+`POST /api/runs` and the MCP `testerkit_run` tool take an `inline_sequence`: the body of a sequence file without an id, validated against the sequence schema and run in place of a saved sequence. It cannot be combined with `sequence` or `no_sequence`, or with a profile that names a `sequence:`. Nothing is written to `sequences/`; the run records the body as an `inline` section of its config manifest and runs as `sequence_id` `inline`. The project needs no station, part or fixture files. A call step is refused (a call resolves its sequence beside the calling file, and an inline sequence has none): write the called steps into the inline body. `marks:` (at the top level or on any step) is refused with a 422: marks are not accepted in inline bodies for now, so use a sequence file. A `callable:` limit may name a function (`my_limits.vout`); Python text in it is refused with a 422, because a launch can name code that is already on the machine but cannot contain code. A `mocks:` entry in the body is allowed in `development`; in any other phase the run does not start. See [MCP integration](../overview/mcp-integration.md#testerkit_run).
 
 ## Fixtures
 

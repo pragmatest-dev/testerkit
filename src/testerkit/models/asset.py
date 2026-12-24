@@ -100,8 +100,9 @@ def _check_serial(data: Any, where: str = "") -> None:
         if not isinstance(serial, str):
             raise ConfigError(
                 field=f"{where}serial_number",
-                problem=f"`serial_number` must be text, but {serial!r} was read as a number",
-                fix=f'quote it, e.g. serial_number: "{serial}"',
+                problem=f"`serial_number` must be text, but YAML read it as the number {serial!r}",
+                # Not the number: ``0123`` is read as 83, and only the file says what was written.
+                fix="quote it, with the serial exactly as you wrote it",
             )
 
 

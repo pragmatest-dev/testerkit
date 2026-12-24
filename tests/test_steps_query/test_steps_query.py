@@ -227,8 +227,8 @@ class TestTreeForRun:
             for vi in range(3)
         ]
         with StepsQuery() as q:
-            monkeypatch.setattr(q, "list_for_run", lambda run_id: step_rows)
-            monkeypatch.setattr(q, "list_vectors_for_run", lambda run_id: vector_rows)
+            monkeypatch.setattr(q, "list_for_run", lambda run_id, **_: step_rows)
+            monkeypatch.setattr(q, "list_vectors_for_run", lambda run_id, **_: vector_rows)
             tree = q.tree_for_run(fixture_data["run_flat"])
         assert len(tree) == 1
         node = tree[0]

@@ -42,7 +42,7 @@ def test_rail_inline(dmm, verify):
            limit={"low": 3.2, "high": 3.4, "unit": "V"})          # inline dict literal
 ```
 
-Same record-side effect as `measure`; the only difference is `verify` raises on FAIL. Use `verify` when a fail should stop the line. With no resolvable limit the run's phase decides: a phase that requires `verify_limit_configured` (every built-in list does) ends the step `ERRORED`, and a phase whose `require:` list leaves it out records the value as `DONE` with a warning (see [`verify` with no limit](../../how-to/execution/limits.md#verify-with-no-limit--the-phase-decides)). Use `measure` to record a value without judging it.
+Same record-side effect as `measure`; the only difference is `verify` raises on FAIL. Use `verify` when a fail should stop the line. With no resolvable limit the run's phase decides: a phase that requires `verify_limit_configured` (every phase except `development` by default) ends the step `ERRORED`, and one that does not records the value as `DONE` with a warning (see [`verify` with no limit](../../how-to/execution/limits.md#verify-with-no-limit--the-phase-decides)). Use `measure` to record a value without judging it.
 
 ### `measure` — function
 
@@ -239,7 +239,7 @@ def test_rail(context, psu, dmm, verify):
 | `context.observe(key, value, *, namespace=None, unit=None, level=None)` | `None` | Record an output (read-back). Same shape routing as the [`observe` fixture](#observe--function). |
 | `context.get_param(name, default=None)` | `Any` | Read a sweep / parametrize value. |
 | `context.params` | `dict` | All active params for this row. |
-| `context.changed(key)` | `bool` | True if `key` differs from the prior iteration; True on the first. |
+| `context.changed(key)` | `bool` | True if `key` differs from the last value the test asked about; True on the first call, and again after a vector that broke (an error or a failed `assert`, not a missed limit) right after the change. |
 | `context.last(key, default=None)` | `Any` | Prior iteration's value for `key`. |
 | `context.observations` | `dict` | All recorded observations. |
 | `context.get_limit(name)` | `Limit \| None` | The limit `verify` would resolve for `name`. |
@@ -296,7 +296,7 @@ Run-level values (an operator badge, a fixture serial) are written with [`contex
 
 ### `mock_instruments` — session
 
-Returns `bool`. The first source that is set decides: `--mock-instruments` (True) or `--no-mock-instruments` (False), then the `TESTERKIT_MOCK_INSTRUMENTS` environment variable (`1` is True, any other value False), then `mock_instruments:` in `testerkit.yaml`, then False. The same value drives the `instruments` fixture's behavior; tests rarely take it directly except for diagnostic branches.
+Returns `bool`. The first source that is set decides: `--mock-instruments` (True) or `--no-mock-instruments` (False), then the `TESTERKIT_MOCK_INSTRUMENTS` environment variable (`1` is True, any other value False), then the selected profile's `mock_instruments:`, then `mock_instruments:` in `testerkit.yaml`, then False. The same value drives the `instruments` fixture's behavior; tests rarely take it directly except for diagnostic branches.
 
 ---
 
@@ -329,8 +329,8 @@ When the plugin finds a station YAML at `pytest_configure`, it dynamically regis
 # stations/bench_1.yaml
 name: bench
 instruments:
-  dmm: {type: dmm, driver: pymeasure.instruments.keithley.Keithley2000, resource_name: "GPIB0::16::INSTR"}
-  psu: {type: psu, driver: pymeasure.instruments.keysight.KeysightE36312A, resource_name: "GPIB0::5::INSTR"}
+  dmm: {type: dmm, driver: drivers.dmm.DMM, resource_name: "GPIB0::16::INSTR"}
+  psu: {type: psu, driver: drivers.psu.PSU, resource_name: "GPIB0::5::INSTR"}
   scope: {type: scope, mock: true}
 ```
 

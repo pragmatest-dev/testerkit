@@ -28,6 +28,8 @@ import platformdirs
 from filelock import BaseFileLock, FileLock, Timeout
 from pydantic import AliasChoices, BaseModel, Field
 
+from testerkit.execution.step_timeout import held_step_timeout
+
 
 def _testerkit_home() -> Path:
     return Path(os.environ.get("TESTERKIT_HOME", platformdirs.user_data_dir("testerkit")))
@@ -164,12 +166,12 @@ def _restore(handlers: list[tuple[int, Any]]) -> None:
 
 
 def _take(lock: BaseFileLock, timeout: float, record: Callable[[], None] | None = None) -> None:
-    """Acquire *lock* and *record* it as one step that a stop cannot split.
+    """Acquire *lock* and *record* it as one step that no interruption can split.
 
-    ``filelock`` strands a lock it is interrupted in, so a stop is held for the whole call. One
-    that comes while the lock is busy ends the call, with nothing taken, and is delivered at
-    once; if its handler does not raise (a sequence holding it for its cleanup steps), the wait
-    goes on.
+    ``filelock`` strands a lock it is interrupted in, so a stop and a step timeout are held for
+    the whole call. One that comes while the lock is busy ends the call, with nothing taken,
+    and is delivered at once; if a stop's handler does not raise (a sequence holding it for its
+    cleanup steps), the wait goes on.
 
     Raises:
         Timeout: The lock stayed busy for *timeout* seconds (``-1`` waits without limit).
@@ -177,14 +179,19 @@ def _take(lock: BaseFileLock, timeout: float, record: Callable[[], None] | None 
     deadline = time.monotonic() + timeout
     while True:
         left = timeout if timeout < 0 else max(deadline - time.monotonic(), 0)
-        with _stops_held() as stops:
+        # The stops are inside: one that interrupts ends the clock, which then raises nothing.
+        with held_step_timeout() as overdue, _stops_held() as stops:
+
+            def interrupted() -> bool:
+                return bool(stops) or (overdue is not None and overdue())
+
             try:
                 lock.acquire(
                     timeout=left,
-                    cancel_check=None if stops is None else lambda: bool(stops),
+                    cancel_check=None if stops is None and overdue is None else interrupted,
                 )
             except Timeout:
-                if not stops:
+                if not interrupted():
                     raise
             else:
                 if record is not None:

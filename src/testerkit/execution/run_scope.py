@@ -60,6 +60,7 @@ from testerkit.models.test_config import Limit, coerce_limit, numeric_nominal
 if TYPE_CHECKING:
     from testerkit.data.event_log import EventLog
     from testerkit.environment import EnvironmentSnapshot
+    from testerkit.execution.phase_policy import PhaseRules
     from testerkit.models.instrument import InstrumentRecord
 
 
@@ -314,12 +315,11 @@ def instrument_cal_fields(rec: InstrumentRecord) -> dict[str, Any]:
     }
 
 
-class DuplicateMeasurementError(AssertionError):
+class DuplicateMeasurementError(Exception):
     """Raised when a measurement name is recorded twice in one step.
 
-    Subclasses :class:`AssertionError` so pytest surfaces it as a test
-    failure (and the typical streaming-loop users still see a helpful
-    message). The dedup rule is enforced in
+    Not an ``AssertionError``: it is a mistake in the test, so the step is
+    errored, not failed. The dedup rule is enforced in
     :meth:`RunScope.measure`; bypass explicitly via
     ``allow_repeat=True``.
     """
@@ -539,12 +539,16 @@ class RunScope:
         self._step_seen_names: set[tuple[str, str | None, int | None, int | None]] = set()
         # Measurement names a ``verify`` recorded unjudged (and warned about) in this run.
         self.unlimited_names: set[str] = set()
+        # The phase decision made at launch (a pytest run sets it); not persisted.
+        self.phase_rules: PhaseRules | None = None
         self._step_seen_repeatable: set[tuple[str, str | None, int | None, int | None]] = set()
         # Stacks of contextvar tokens — one entry per nested step / vector.
         # Single-token tracking would collapse parent state once a child
         # ended (resetting via the child's token leaves the parent's
         # contextvar pointing at the wrong step), so we keep a full stack.
         self._step_tokens: list[Token[TestStep | None]] = []
+        self._step_closers: dict[UUID, Callable[[], None]] = {}
+        self._ended_steps: dict[UUID, StepEnded] = {}
         self._vector_tokens: list[Token[TestVector | None]] = []
         self._outer_vector_tokens: list[Token[TestVector | None]] = []
         self._owning_contexts: list[Any] = []
@@ -972,6 +976,7 @@ class RunScope:
                 step_section=step.step_section,
                 step_target=step.step_target,
             )
+            self._ended_steps[step.id] = event
         self._event_log.emit(event)
 
     def log_measurement(self, measurement: Measurement):
@@ -1094,11 +1099,35 @@ class RunScope:
             )
             self._event_log.emit(event)
 
+    def amend_ended_step(self, step: TestStep) -> None:
+        """Record a passed or done *step*'s end again when a teardown has since changed it.
+
+        A fixture that fails in teardown does so after its test's step has ended. A step
+        recorded as anything else, a failed one among them, keeps that record.
+        """
+        ended = self._ended_steps.get(step.id)
+        clean = (Outcome.PASSED.value, Outcome.DONE.value)
+        if ended is None or self._event_log is None or ended.outcome not in clean:
+            return
+        if step.outcome is None or step.outcome.value == ended.outcome:
+            return
+        changes = {"outcome": step.outcome.value, "message": step.message}
+        amended = ended.model_copy(update={**changes, "id": uuid4(), "received_at": None})
+        self._ended_steps[step.id] = amended
+        self._event_log.emit(amended)
+
+    def before_step_ends(self, step: TestStep, action: Callable[[], None]) -> None:
+        """Run *action* when ``end_step`` closes *step*, before its end is recorded."""
+        self._step_closers[step.id] = action
+
     def end_step(self):
         """Finalize current step."""
         step = get_current_step()
         if step is not None:
             step.ended_at = _utcnow()
+            closer = self._step_closers.pop(step.id, None)
+            if closer is not None:
+                closer()
         vector = get_current_vector()
         if vector is not None:
             vector.ended_at = _utcnow()

@@ -102,7 +102,13 @@ from testerkit.api.responses import (
 )
 from testerkit.api.run_status import status_of_run
 from testerkit.api.runner import get_runner, served_project_root
-from testerkit.api.schemas import CapabilitySummary, RequirementSummary, RunView, load_run_view
+from testerkit.api.schemas import (
+    CapabilitySummary,
+    RequirementSummary,
+    RunView,
+    load_run_steps,
+    load_run_view,
+)
 from testerkit.config_errors import ConfigError
 from testerkit.data.backends.parquet import ParquetBackend, is_file_reference, load_ref
 from testerkit.data.data_dir import project_data_dir, resolve_data_dir
@@ -491,11 +497,6 @@ def create_api_router() -> APIRouter:
 
         return MeasurementsQuery(_data_dir=data_dir)
 
-    def _steps_query():
-        from testerkit.analysis.steps_query import StepsQuery
-
-        return StepsQuery(_data_dir=data_dir)
-
     # -------------------------------------------------------------------------
     # Runs
     # -------------------------------------------------------------------------
@@ -529,9 +530,11 @@ def create_api_router() -> APIRouter:
         return try_adding_refused_runs_again(data_dir=data_dir)
 
     @router.get("/runs/{run_id}", response_model=RunView)
-    def get_run(run_id: str):
-        """Get a specific test run with steps, instruments, and measurements."""
-        view = load_run_view(run_id, data_dir=data_dir)
+    def get_run(run_id: str, include_incomplete: bool = False):
+        """Get a specific test run with steps, instruments, and measurements.
+
+        ``include_incomplete`` also returns the steps that are running, waiting or never ran."""
+        view = load_run_view(run_id, include_incomplete=include_incomplete, data_dir=data_dir)
         if view is None:
             raise HTTPException(status_code=404, detail=f"Run '{run_id}' not found")
         return view
@@ -568,14 +571,12 @@ def create_api_router() -> APIRouter:
         "/runs/{run_id}/steps",
         response_model=StepsListResponse,
     )
-    def get_steps(run_id: str):
-        """List steps for a run, ordered by step_index."""
-        q = _steps_query()
-        try:
-            rows = q.list_for_run(run_id)
-        finally:
-            q.close()
-        if not rows:
+    def get_steps(run_id: str, include_incomplete: bool = False):
+        """List steps for a run, ordered by step_index.
+
+        ``include_incomplete`` also returns the steps that are running, waiting or never ran."""
+        rows = load_run_steps(run_id, include_incomplete=include_incomplete, data_dir=data_dir)
+        if rows is None:
             raise HTTPException(status_code=404, detail=f"Run '{run_id}' not found")
         return {"steps": [r.model_dump(mode="json") for r in rows]}
 
@@ -583,14 +584,15 @@ def create_api_router() -> APIRouter:
         "/runs/{run_id}/steps/tree",
         response_model=StepsTreeResponse,
     )
-    def get_steps_tree(run_id: str):
-        """Hierarchical step tree built from ``step_path``."""
-        q = _steps_query()
-        try:
-            tree = q.tree_for_run(run_id)
-        finally:
-            q.close()
-        if not tree:
+    def get_steps_tree(run_id: str, include_incomplete: bool = False):
+        """Hierarchical step tree built from ``step_path``.
+
+        ``include_incomplete`` also returns the steps and vectors that are running, waiting or
+        never ran."""
+        tree = load_run_steps(
+            run_id, tree=True, include_incomplete=include_incomplete, data_dir=data_dir
+        )
+        if tree is None:
             raise HTTPException(status_code=404, detail=f"Run '{run_id}' not found")
         return {"tree": [n.model_dump(mode="json") for n in tree]}
 
@@ -1087,6 +1089,7 @@ def create_api_router() -> APIRouter:
         uut_part_number: str | None = None,
         station_hostname: str | None = None,
         uut_lot_number: str | None = None,
+        profile_id: str | None = None,
         test_phase: str | None = None,
         since: IsoTime | None = None,
         until: IsoTime | None = None,
@@ -1101,6 +1104,7 @@ def create_api_router() -> APIRouter:
                         part=uut_part_number,
                         station=station_hostname,
                         lot=uut_lot_number,
+                        profile=profile_id,
                         phase=test_phase,
                         since=since,
                         until=until,
@@ -1117,6 +1121,7 @@ def create_api_router() -> APIRouter:
         uut_part_number: str | None = None,
         station_hostname: str | None = None,
         uut_lot_number: str | None = None,
+        profile_id: str | None = None,
         test_phase: str | None = None,
         since: IsoTime | None = None,
         until: IsoTime | None = None,
@@ -1131,6 +1136,7 @@ def create_api_router() -> APIRouter:
                         part=uut_part_number,
                         station=station_hostname,
                         lot=uut_lot_number,
+                        profile=profile_id,
                         phase=test_phase,
                         since=since,
                         until=until,
@@ -1147,6 +1153,7 @@ def create_api_router() -> APIRouter:
         uut_part_number: str | None = None,
         station_hostname: str | None = None,
         uut_lot_number: str | None = None,
+        profile_id: str | None = None,
         test_phase: str | None = None,
         since: IsoTime | None = None,
         until: IsoTime | None = None,
@@ -1161,6 +1168,7 @@ def create_api_router() -> APIRouter:
                         part=uut_part_number,
                         station=station_hostname,
                         lot=uut_lot_number,
+                        profile=profile_id,
                         phase=test_phase,
                         since=since,
                         until=until,
@@ -1177,6 +1185,7 @@ def create_api_router() -> APIRouter:
         uut_part_number: str | None = None,
         station_hostname: str | None = None,
         uut_lot_number: str | None = None,
+        profile_id: str | None = None,
         test_phase: str | None = None,
         since: IsoTime | None = None,
         until: IsoTime | None = None,
@@ -1191,6 +1200,7 @@ def create_api_router() -> APIRouter:
                         part=uut_part_number,
                         station=station_hostname,
                         lot=uut_lot_number,
+                        profile=profile_id,
                         phase=test_phase,
                         since=since,
                         until=until,
@@ -1207,6 +1217,7 @@ def create_api_router() -> APIRouter:
         uut_part_number: str | None = None,
         station_hostname: str | None = None,
         uut_lot_number: str | None = None,
+        profile_id: str | None = None,
         test_phase: str | None = None,
         since: IsoTime | None = None,
         until: IsoTime | None = None,
@@ -1221,6 +1232,7 @@ def create_api_router() -> APIRouter:
                         part=uut_part_number,
                         station=station_hostname,
                         lot=uut_lot_number,
+                        profile=profile_id,
                         phase=test_phase,
                         since=since,
                         until=until,
@@ -1380,6 +1392,7 @@ def create_api_router() -> APIRouter:
         uut_part_number: str | None = None,
         station_hostname: str | None = None,
         uut_lot_number: str | None = None,
+        profile_id: str | None = None,
         test_phase: str | None = None,
         since: IsoTime | None = None,
         until: IsoTime | None = None,
@@ -1394,6 +1407,7 @@ def create_api_router() -> APIRouter:
                         part=uut_part_number,
                         station=station_hostname,
                         lot=uut_lot_number,
+                        profile=profile_id,
                         phase=test_phase,
                         since=since,
                         until=until,

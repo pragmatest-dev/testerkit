@@ -102,7 +102,7 @@ class TestEnforce:
             "scope": _record("scope", due=_FUTURE),
         }
         with pytest.raises(ConfigError) as info:
-            enforce_calibration(records, requirement)
+            enforce_calibration(records, requirement, "production")
         text = str(info.value)
         assert "dmm: no calibration record" in text
         assert f"psu: calibration past due ({_PAST})" in text
@@ -110,7 +110,7 @@ class TestEnforce:
         assert "requirement 'instruments_in_calibration' (testerkit.yaml:6)" in text
 
     def test_nothing_wrong_passes(self) -> None:
-        enforce_calibration({"dmm": _record(due=_FUTURE)}, self._REQUIREMENT)
+        enforce_calibration({"dmm": _record(due=_FUTURE)}, self._REQUIREMENT, "production")
 
 
 class TestCheckCalibration:
@@ -174,9 +174,7 @@ def _project(
 ) -> None:
     pytester.makeini(_INI)
     (pytester.path / "drivers.py").write_text(_DRIVERS)
-    policy = (
-        "phases:\n  development:\n    require: [instruments_in_calibration]\n" if require else ""
-    )
+    policy = "phases:\n  development:\n    instruments_in_calibration: true\n" if require else ""
     (pytester.path / "testerkit.yaml").write_text(f"name: demo\n{policy}")
     (pytester.path / "instruments").mkdir()
     (pytester.path / "instruments" / "acme_m1.yaml").write_text(
@@ -304,12 +302,10 @@ class TestSharedRoles:
 
     def _config(self, root, phase: str, require: str, monkeypatch: pytest.MonkeyPatch):
         monkeypatch.chdir(root)
-        (root / "testerkit.yaml").write_text(
-            f"name: demo\nphases:\n  {phase}:\n    require: [{require}]\n"
-        )
+        (root / "testerkit.yaml").write_text(f"name: demo\nphases:\n  {phase}:\n{require}")
         monkeypatch.setenv("TESTERKIT_MOCK_INSTRUMENTS", "0")
         monkeypatch.delenv("TESTERKIT_AUTO_CONFIRM", raising=False)
-        monkeypatch.setattr("testerkit.execution._git.is_git_clean", lambda: True)
+        monkeypatch.setattr("testerkit.execution._git.commit_problems", lambda *a, **k: [])
         token = set_project_root(root)
         config = _Config(phase)
         config.stash[PROJECT_KEY] = load_project_defaults()
@@ -330,7 +326,7 @@ class TestSharedRoles:
         self, tmp_path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         config, token = self._config(
-            tmp_path, "production", "instruments_in_calibration", monkeypatch
+            tmp_path, "production", "    instruments_in_calibration: true\n", monkeypatch
         )
         try:
             driver = _Shared()
@@ -344,7 +340,7 @@ class TestSharedRoles:
         self, tmp_path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         config, token = self._config(
-            tmp_path, "production", "instruments_in_calibration", monkeypatch
+            tmp_path, "production", "    instruments_in_calibration: true\n", monkeypatch
         )
         try:
             config._phase = "development"
@@ -357,7 +353,9 @@ class TestSharedRoles:
     def test_nothing_is_judged_when_the_phase_does_not_require_it(
         self, tmp_path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        config, token = self._config(tmp_path, "production", "unit_serial_recorded", monkeypatch)
+        config, token = self._config(
+            tmp_path, "production", "    unit_serial_recorded: true\n", monkeypatch
+        )
         try:
             driver = _Shared()
             _gate_shared_calibration(config, {"dmm": self._record(driver)}, {"dmm": driver})

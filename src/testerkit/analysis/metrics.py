@@ -17,7 +17,8 @@ def _yield_by_position(runs: list[dict], position: int) -> float:
     """Calculate yield at a run position per serial (0=first, -1=last).
 
     Groups runs by ``(uut_part_number, uut_serial_number, test_phase,
-    sequence_id)`` (a missing ``sequence_id`` is its own group), sorts each
+    sequence_id)`` (a missing ``sequence_id`` is its own group, and a run with no serial is
+    a unit of its own), sorts each
     group by run_started_at, then checks the run at the given position.
 
     Returns:
@@ -28,7 +29,8 @@ def _yield_by_position(runs: list[dict], position: int) -> float:
 
     by_serial: dict[tuple, list[dict]] = defaultdict(list)
     for r in runs:
-        serial = r.get("uut_serial_number")
+        # A run with no serial is a unit of its own.
+        serial = r.get("uut_serial_number") or r.get("run_id")
         if serial:
             key = (
                 r.get("uut_part_number"),

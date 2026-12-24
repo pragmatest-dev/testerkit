@@ -849,3 +849,45 @@ def test_configure_overrides_parametrize_in_stored_inputs(pytester: pytest.Pytes
         1: {"voltage": 102, "trim": 7},
         2: {"voltage": 103, "trim": 7},
     }, by_vi
+
+
+def test_what_a_run_prints_and_the_order_of_class_sweep_passes(pytester: pytest.Pytester) -> None:
+    pytester.makepyfile(
+        test_order="""
+        import pytest
+
+        @pytest.mark.testerkit_sweeps([{"temp": [85, 25]}, {"load": [1, 0]}])
+        class TestRail:
+            def test_a(self, temp, load): pass
+            def test_b(self, temp, load): pass
+        """,
+        test_limit="""
+        def test_rail(verify):
+            verify("v_rail", 0.1, limit={"low": 3.2, "high": 3.4})
+        """,
+        test_uneven="""
+        import pytest
+
+        @pytest.mark.testerkit_sweeps([{"vin": [1, 2], "expected": [1, 2, 3]}])
+        def test_x(vin, expected): pass
+        """,
+    )
+    result = pytester.runpytest_inprocess(
+        "-p", "no:asyncio", "-v", "--continue-on-collection-errors"
+    )
+    out = result.stdout.str()
+
+    # A failed limit is the test's result: none of TesterKit's source is printed for it.
+    assert "v_rail" in out and "def _perform_verify" not in out
+    # Uneven sweep lists stop with the reason alone.
+    assert "testerkit_sweeps: keys in one sweep layer step together" in out
+    assert "pydantic" not in out
+    # The first layer changes slowest, and lists keep their order, on a class too.
+    ran = [
+        line.split("::", 2)[-1].split()[0] for line in result.outlines if "test_order.py::" in line
+    ]
+    assert ran == [
+        f"{method}[{case}]"
+        for case in ("85-1", "85-0", "25-1", "25-0")
+        for method in ("test_a", "test_b")
+    ]

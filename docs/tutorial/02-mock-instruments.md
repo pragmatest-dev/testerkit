@@ -94,8 +94,9 @@ Mock mode resolves in this order, highest first:
 
 1. `--mock-instruments` or `--no-mock-instruments` on the command line.
 2. `TESTERKIT_MOCK_INSTRUMENTS=1` in the environment.
-3. `mock_instruments:` in `testerkit.yaml`.
-4. Off.
+3. `mock_instruments:` in the selected [profile](../how-to/execution/profiles.md), if there is one.
+4. `mock_instruments:` in `testerkit.yaml`.
+5. Off.
 
 A command-line flag beats the environment variable. `TESTERKIT_MOCK_INSTRUMENTS=1 pytest --no-mock-instruments` runs against real hardware.
 

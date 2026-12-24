@@ -7,6 +7,7 @@ process); a signal in the main thread for Stop.
 
 from __future__ import annotations
 
+import ctypes
 import fcntl
 import os
 import signal
@@ -21,6 +22,7 @@ from uuid import uuid4
 import pytest
 from filelock import BaseFileLock, FileLock, Timeout
 
+from testerkit.execution import step_timeout as clocks
 from testerkit.instruments import locks
 from testerkit.instruments.locks import (
     ResourceInUse,
@@ -323,3 +325,136 @@ def test_a_second_stop_while_handlers_go_back_loses_none(
         monkeypatch.undo()
         for signum, handler in previous:
             real(signum, handler)
+
+
+def _under_a_clock(path: str, body: Callable[[], object], on_fire: Callable[[], None]) -> None:
+    """Run *body* under a step clock: the signal one here, or the thread one on a worker."""
+    raised: list[BaseException] = []
+
+    def run() -> None:
+        try:
+            with clocks.step_timeout(60, "s", on_fire=on_fire):
+                body()
+        except BaseException as exc:  # noqa: BLE001 - handed to the test's thread
+            raised.append(exc)
+
+    if path == "signal":
+        run()
+    else:
+        worker = threading.Thread(target=run, daemon=True)
+        worker.start()
+        worker.join(30)
+    if raised:
+        raise raised[0]
+
+
+def _time_runs_out(path: str) -> None:
+    """The running step clock fires now, as its signal or its timer would have it."""
+    if path == "signal":
+        signal.raise_signal(signal.SIGALRM)
+    else:
+        assert clocks._current is not None
+        clocks._current._on_timer()
+
+
+_CLOCKS = pytest.mark.parametrize("path", ["signal", "thread"])
+_POSIX = pytest.mark.skipif(not os.path.isdir("/proc/self/fd"), reason="SIGALRM and /proc")
+
+
+@_POSIX
+@_CLOCKS
+def test_a_step_timeout_inside_filelock_strands_nothing(
+    path: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    key, meta, recorded = f"T::{uuid4().hex}", _meta(), []
+    real, once = fcntl.flock, iter([True])
+
+    def flock(fd: int, operation: int) -> None:
+        real(fd, operation)
+        name = os.readlink(f"/proc/self/fd/{fd}")
+        if operation & fcntl.LOCK_EX and name.endswith(".lock") and ".turn." not in name:
+            if next(once, False):
+                _time_runs_out(path)
+
+    monkeypatch.setattr(fcntl, "flock", flock)
+    with pytest.raises(clocks.StepTimeout):
+        _under_a_clock(
+            path,
+            lambda: acquire_resource(key, meta, timeout=-1),
+            lambda: recorded.append(locks.lock_holder(key) is not None),
+        )
+    assert recorded == [True], "raised once, after the holder was recorded"
+    release_resource(key, acquire_resource(key, meta, timeout=0))  # the cleanup step's take
+
+
+@_POSIX
+@_CLOCKS
+def test_a_step_timeout_ends_a_wait_for_a_busy_lock(
+    path: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``filelock`` ends the wait itself; the timeout is raised once it has, not inside it."""
+    key, events = f"T::{uuid4().hex}", []
+    taken, let_go = threading.Event(), threading.Event()
+
+    def other_site() -> None:  # in its own thread: this one's wait is for another holder
+        lock = acquire_resource(key, _meta(), timeout=0)
+        taken.set()
+        let_go.wait(30)
+        release_resource(key, lock)
+
+    holder = threading.Thread(target=other_site, daemon=True)
+    holder.start()
+    assert taken.wait(30)
+    real_sleep, real_acquire, once = time.sleep, BaseFileLock.acquire, iter([True])
+
+    def sleep(seconds: float) -> None:  # filelock's wait between two tries
+        clock = clocks._current
+        if clock is not None and clock._thread is threading.current_thread():
+            if next(once, False):
+                _time_runs_out(path)
+        real_sleep(seconds)
+
+    def acquire(lock: Any, *args: Any, **kwargs: Any) -> Any:
+        try:
+            return real_acquire(lock, *args, **kwargs)
+        except Timeout:
+            events.append("filelock gave up")
+            raise
+
+    try:
+        with monkeypatch.context() as patch:
+            patch.setattr(time, "sleep", sleep)
+            patch.setattr(FileLock, "acquire", acquire)
+            with pytest.raises(clocks.StepTimeout):
+                _under_a_clock(
+                    path,
+                    lambda: acquire_resource(key, _meta(), timeout=-1),
+                    lambda: events.append("fired"),
+                )
+        assert events == ["filelock gave up", "fired"]
+        assert not _held(_turn_file(key))
+    finally:
+        let_go.set()
+        holder.join(30)
+
+
+def test_a_timeout_posted_as_a_take_begins_is_taken_back_and_raised_after_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The thread clock's exception, posted but not landed, must not land inside the take."""
+    posts, fired, inside = [], [], []
+
+    def post(_thread: object, exception: Any) -> None:  # notes the post, so it never lands
+        posts.append(bool(exception))
+
+    def body() -> None:
+        _time_runs_out("thread")
+        with clocks.held_step_timeout() as overdue:
+            assert overdue is not None
+            inside.append(overdue())
+
+    monkeypatch.setattr(ctypes.pythonapi, "PyThreadState_SetAsyncExc", post)
+    with pytest.raises(clocks.StepTimeout):
+        _under_a_clock("thread", body, lambda: fired.append(True))
+    assert posts == [True, False], "posted, then taken back"
+    assert inside == [True] and fired == [True], "due in the take, and told of once"

@@ -286,7 +286,20 @@ class RetryConfig(BaseModel):
 
     max_retries: int = Field(default=0, ge=0)
     delay: float = Field(default=0.0, ge=0.0)
-    on: list[str] | None = None  # exception class names; None = retry on any
+    # Which verdict is retried: a failure (a missed limit or ``assert``) or an error (no verdict
+    # was possible). None retries both.
+    when: Literal["failed", "errored"] | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _refuse_on(cls, data: Any) -> Any:
+        # An unquoted ``on:`` in YAML arrives as the key ``True``.
+        if isinstance(data, dict) and ("on" in data or True in data):
+            raise ValueError(
+                "retry no longer takes `on`; use `when: failed` (a missed limit or assert) or "
+                "`when: errored` (no verdict was possible), or leave it out to retry both"
+            )
+        return data
 
 
 class TestEntry(BaseModel):

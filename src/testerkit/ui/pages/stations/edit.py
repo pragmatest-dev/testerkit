@@ -18,6 +18,7 @@ from testerkit.ui.shared.services import (
     instrument_type_options,
     load_station_config,
     save_station,
+    station_warnings,
 )
 
 
@@ -71,6 +72,8 @@ def station_edit_page(station_id: str):
             "timezone": form_data["timezone"],
         }
         save_station(station_id, station_data, form_data["instruments"])
+        for warning in station_warnings(station_id):
+            ui.notify(warning, type="warning", multi_line=True)
 
     saver = AutoSaver(do_save, delay=1.0)
 

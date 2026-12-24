@@ -35,9 +35,10 @@ from testerkit.execution._state import (
 )
 from testerkit.execution.accessors import InstrumentAccessor
 from testerkit.execution.connections import ConnectionIterator
-from testerkit.execution.harness import Context, _ScopedContext
+from testerkit.execution.harness import Context, _ScopedContext, attempt_broke
 from testerkit.execution.instrument_events import emit_instrument_events
 from testerkit.execution.metadata import build_run_metadata
+from testerkit.execution.profiles import record_required_inputs
 from testerkit.execution.run_config import write_run_config
 from testerkit.execution.run_scope import RunScope
 from testerkit.execution.step_timeout import restart_step_timeout
@@ -70,6 +71,8 @@ from testerkit.pytest_plugin.autouse import (
     _testerkit_resolve_connections,  # noqa: F401
 )
 from testerkit.pytest_plugin.helpers import (
+    PROJECT_KEY,
+    RAN_KEY,
     RUN_POOL_KEY,
     RUN_RECORDS_KEY,
     SESSION_ID_KEY,
@@ -82,6 +85,7 @@ from testerkit.pytest_plugin.helpers import (
     current_test_phase,
     item_vector_params,
     markers_by_precedence,
+    phase_rules,
     resolve_answers,
     select_part,
     state_node,
@@ -123,6 +127,7 @@ from testerkit.pytest_plugin.hooks import (
     pytest_configure_node,
     pytest_generate_tests,
     pytest_hide_replaced_parametrize,
+    pytest_internalerror,
     pytest_keyboard_interrupt,
     pytest_load_initial_conftests,
     pytest_pycollect_makeitem,
@@ -132,12 +137,14 @@ from testerkit.pytest_plugin.hooks import (
     pytest_runtest_logfinish,
     pytest_runtest_logreport,
     pytest_runtest_makereport,
+    pytest_runtest_makereport_retry,
     pytest_runtest_protocol,
     pytest_runtest_setup,
     pytest_runtest_teardown,
     pytest_runtestloop,
     pytest_sessionfinish,
     pytest_sessionstart,
+    pytest_terminal_summary,
     pytest_testnodedown,
     pytest_unconfigure,
 )
@@ -166,15 +173,18 @@ __all__ = [
     "pytest_configure_node",
     "pytest_generate_tests",
     "pytest_hide_replaced_parametrize",
+    "pytest_internalerror",
     "pytest_keyboard_interrupt",
     "pytest_load_initial_conftests",
     "pytest_pycollect_makeitem",
     "pytest_report_collectionfinish",
     "pytest_report_header",
+    "pytest_terminal_summary",
     "pytest_runtest_call",
     "pytest_runtest_logfinish",
     "pytest_runtest_logreport",
     "pytest_runtest_makereport",
+    "pytest_runtest_makereport_retry",
     "pytest_runtest_protocol",
     "pytest_runtest_setup",
     "pytest_runtest_teardown",
@@ -343,9 +353,18 @@ def _run_scope(request) -> Generator[RunScope, None, None]:
     attaches the run to the already-open session and emits only RunStarted /
     RunEnded (+ instrument events + StepsDiscovered).
     """
-    from testerkit.pytest_plugin.hooks import record_unrecorded_steps  # circular at module level
+    from testerkit.pytest_plugin.hooks import (  # circular at module level
+        _RUN_SCOPE_KEY,
+        record_unrecorded_steps,
+    )
 
-    run_scope = _open_run(request.session, lambda name: _safe_get_session_fixture(request, name))
+    # A retry of the last test, whose teardown failed, sets the session fixtures up a second
+    # time: it goes on in the run that is open.
+    run_scope = request.session.stash.get(_RUN_SCOPE_KEY, None)
+    if run_scope is None:
+        run_scope = _open_run(
+            request.session, lambda name: _safe_get_session_fixture(request, name)
+        )
     record_unrecorded_steps(request.session, run_scope)
     try:
         yield run_scope
@@ -390,9 +409,16 @@ def _open_run(session: pytest.Session, get: Callable[[str], Any]) -> RunScope:
         meta["machine_id"] = scope.machine_id
 
     run_scope = RunScope(**meta)
+    rules = phase_rules(session.config)
+    run_scope.phase_rules = rules
+    commit = run_scope.test_run.git_commit
+    if commit and not rules.committed and not commit.endswith("-dirty"):
+        run_scope.test_run.git_commit = f"{commit}-dirty"
+    session.config.stash[RAN_KEY] = True
     # The selected sequence's params are the run's own inputs.
     for name, value in session.config.stash.get(SEQUENCE_PARAMS_KEY, {}).items():
         run_scope.record_run_input(name, value)
+    record_required_inputs(run_scope, session.config.stash[PROJECT_KEY])
     # Store this session's run so pytest_sessionfinish finalizes THIS run on a
     # KeyboardInterrupt — not get_current_run_scope() (a nested pytester run
     # restores that to the outer run, which we must not seal mid-suite).
@@ -569,10 +595,8 @@ def _part_for(
 def mock_instruments(request) -> bool:
     """Return whether to use mock instruments instead of real hardware.
 
-    Mocks do not block any test_phase; ``resolve_test_phase`` demotes
-    the run's data stamp to ``"development"`` when mocks are active, so
-    profile-driven limits/markers still apply but dashboards ignore
-    the row. See ``resolve_test_phase`` for the demotion rule.
+    A run with mocks on starts only in ``development``; ``--test-phase development`` runs a
+    profile of another phase with them.
     """
     return _mocks_active(request.config)
 
@@ -1122,6 +1146,9 @@ class _VectorIterator:
                     body_exited_early = True
                     raise
                 finally:
+                    if not body_exited_early and child_ctx._changes is not None:
+                        # A loop left early is settled by the test's outcome at its teardown.
+                        child_ctx._changes.end_vector(broke=attempt_broke(new_vector.outcome))
                     if body_exited_early and new_vector.outcome is None:
                         self._ctx._defer_vector_end(child_ctx, new_vector)
                     else:

@@ -12,7 +12,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from testerkit.data._daemon_lifecycle import DaemonManager, _installed_version
+from testerkit.data._daemon_lifecycle import DaemonManager, _installed_version, _pid_alive
 from testerkit.data._flight_query import probe_sql
 from testerkit.data.schema_dispatch import cached_fingerprint
 from testerkit.data.schema_versions import SchemaStore
@@ -28,8 +28,8 @@ class RunsDuckDBManager(DaemonManager):
     _daemon_module = "testerkit.data._runs_duckdb_daemon"
     _port_file = "_runs_duckdb_flight_port"
 
-    # Runs keys daemon reuse on the projection FINGERPRINT, not just the testerkit
-    # version (the base-class default). The fingerprint is a content-address of
+    # Runs keys daemon reuse on the projection FINGERPRINT as well as the testerkit
+    # version (the base-class ratchet). The fingerprint is a content-address of
     # the read path (projection DDL + adapters + whitelist), so a daemon serves
     # exactly one index shape + SQL. Keying reuse on it means a client never
     # sends a daemon SQL for a different projection — the coexistence law of the
@@ -44,21 +44,21 @@ class RunsDuckDBManager(DaemonManager):
         return cached_fingerprint(_projection_fingerprint, SchemaStore.RUNS)
 
     def _daemon_identity(self) -> dict[str, Any]:
-        """Stamp the projection fingerprint (plus the version, for provenance)
-        into the state file, so ``_can_reuse`` can compare it. A projection
+        """Stamp the projection fingerprint and the version into the state file,
+        so ``_can_reuse`` can compare both. A projection
         change — even within one testerkit version (a dev edit / branch switch,
         invisible to the version ratchet) — yields a new fingerprint and thus a
         fresh daemon on the matching epoch."""
         return {"testerkit_version": _installed_version(), "fingerprint": self._fingerprint()}
 
     def _can_reuse(self, running_state: dict[str, Any]) -> bool:
-        """Reuse only a daemon whose projection fingerprint matches ours exactly.
-        A different — or missing (a pre-fingerprint daemon) — fingerprint means it
-        serves a different-shaped index/SQL, so respawn rather than send it queries
-        it can't answer. Fingerprint equality subsumes the version ratchet: a
-        version bump that changes the projection changes the fingerprint (respawn);
-        one that doesn't keeps it (reuse)."""
-        return running_state.get("fingerprint") == self._fingerprint()
+        """Reuse only a daemon whose projection fingerprint matches ours AND whose
+        version is the same or newer. A different or missing fingerprint means a
+        different-shaped index/SQL; an older daemon runs older code, which the
+        fingerprint does not see (most fixes leave the index shape unchanged)."""
+        return running_state.get("fingerprint") == self._fingerprint() and super()._can_reuse(
+            running_state
+        )
 
 
 # Module-level convenience — RunStore uses these directly.
@@ -85,6 +85,18 @@ def acquire(runs_dir: Path) -> str:
     return RunsDuckDBManager(runs_dir).acquire_answering(
         "runs", lambda location: probe_sql(location, "runs")
     )
+
+
+def running_location(runs_dir: Path) -> str | None:
+    """Where the runs daemon that is up for *runs_dir* answers; None when none is up.
+
+    Only reads its state file: none is started, probed, replaced or registered with.
+    """
+    state = RunsDuckDBManager(runs_dir).read_state()
+    pid, location = state.get("pid"), state.get("location")
+    if isinstance(pid, int) and _pid_alive(pid) and isinstance(location, str):
+        return location
+    return None
 
 
 def release(runs_dir: Path) -> None:

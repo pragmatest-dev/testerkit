@@ -7,7 +7,10 @@
 # Builds the wheel, installs it into a new virtual environment (no lock file, so every
 # dependency resolves to the newest version the package allows), then, from an empty folder
 # with the repo nowhere on the path, runs `testerkit --help` and one tiny pytest run with a
-# station, so TesterKit's own instrument fixtures are built. Takes under 2 minutes.
+# station, so TesterKit's own instrument fixtures are built. The run also checks what only an
+# installed package can get wrong: pytest rewrites an installed plugin's own asserts, which
+# must not judge a step. A step that only records is done, a passed assert is passed and a
+# missed assert is failed. Takes under 2 minutes.
 
 set -euo pipefail
 
@@ -58,9 +61,26 @@ instruments:
     mock_config:
       measure_dc_voltage: 3.3
 EOF
+# `testerkit init` writes this setting, so most projects have it.
+cat >"${project}/pytest.ini" <<'EOF'
+[pytest]
+enable_assertion_pass_hook = true
+EOF
 cat >"${project}/tests/test_fresh_install.py" <<'EOF'
 def test_reading(dmm, measure):
     measure("rail", dmm.measure_dc_voltage())
+
+
+def test_verify_without_limit(dmm, verify):
+    verify("rail", dmm.measure_dc_voltage())
+
+
+def test_assert(dmm):
+    assert dmm.measure_dc_voltage() == 3.3
+
+
+def test_missed_assert(dmm):
+    assert dmm.measure_dc_voltage() > 5
 EOF
 
 cd "${project}"
@@ -69,6 +89,23 @@ echo "== testerkit --help"
 timeout 30 "${work}/venv/bin/testerkit" --help >/dev/null
 
 echo "== one pytest run"
-timeout 90 "${python}" -m pytest -q -p no:cacheprovider tests
+status=0
+timeout 90 "${python}" -m pytest -q -p no:cacheprovider tests || status=$?
+if [[ ${status} -ne 1 ]]; then
+  echo "FAIL: expected pytest to exit 1 (one missed assert), got ${status}" >&2
+  exit 1
+fi
+
+echo "== what was recorded"
+runs="$(timeout 30 "${work}/venv/bin/testerkit" runs)"
+run_id="$(awk '/fresh-install-check/ {print $1}' <<<"${runs}")"
+shown="$(timeout 30 "${work}/venv/bin/testerkit" show "${run_id}")"
+for expected in "test_reading: done" "test_verify_without_limit: done" \
+  "test_assert: passed" "test_missed_assert: failed"; do
+  if ! grep -qF "${expected}" <<<"${shown}"; then
+    printf 'FAIL: no step "%s" in:\n%s\n' "${expected}" "${shown}" >&2
+    exit 1
+  fi
+done
 
 echo "fresh install: OK"

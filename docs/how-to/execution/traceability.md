@@ -58,16 +58,16 @@ To control which pin and instrument appear on the measurement row, use the marke
 
 ### Requiring every measurement to be linked to the spec
 
-No phase requires linking by default. To make a phase refuse unlinked data, list `measurements_linked_to_spec` under that phase in `testerkit.yaml`:
+No phase requires linking by default. To make a phase refuse unlinked data, turn on `measurements_linked_to_spec` under that phase in `testerkit.yaml`:
 
 ```yaml
 # testerkit.yaml (under phases:)
 phases:
   production:
-    require: [unit_serial_recorded, verify_limit_configured, measurements_linked_to_spec]
+    measurements_linked_to_spec: true
 ```
 
-A list you write replaces the phase's built-in list, so repeat the built-in entries you still want (see [Phase requirements](../../reference/configuration.md#phase-requirements)). With a part in use, the check runs after each test in that phase that did not already fail or error. Each measurement of the step, whether recorded on the step or in one of its vectors, must name a `characteristic` or a `uut_pin`. When one names neither, the test fails, the step ends `FAILED`, and the message lists those measurements, the requirement with the `testerkit.yaml` line that turned it on, and the fix: give the measurement a limit with `characteristic:`, measure it on a fixture connection's pin, or take the requirement out of the phase's `require:` list. A run with no part in use is not checked, so give the run a part (`--uut-part-number` or `TESTERKIT_UUT_PART_NUMBER`, or a project with one part file) before relying on the requirement. The check applies to the run's stamped phase: mock instruments, `--auto-confirm` or uncommitted changes stamp it `development`.
+A setting left out keeps its default (see [Phase requirements](../../reference/configuration.md#phase-requirements)). The check runs after each test in that phase that did not already fail or error. Each measurement of the step, whether recorded on the step or in one of its vectors, must name a `characteristic` or a `uut_pin`. When one names neither, the test fails, the step ends `FAILED`, and the message lists those measurements, the requirement with the `testerkit.yaml` line that turned it on, and the fix: give the measurement a limit with `characteristic:`, measure it on a fixture connection's pin, or set `measurements_linked_to_spec: false` under the phase. A run with no part selected cannot be checked, so it does not start: give the run a part (`--uut-part-number` or `TESTERKIT_UUT_PART_NUMBER`, or a project with one part file).
 
 ### Recording stimulus conditions with `configure()`
 

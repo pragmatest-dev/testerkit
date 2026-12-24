@@ -31,6 +31,7 @@ def _project(pytester: pytest.Pytester, profile: str | None, **project: str) -> 
     pytester.makeini(_INI)
     pytester.makepyfile(test_ok="def test_ok():\n    pass\n")
     extra = "".join(f"{key}: {value}\n" for key, value in project.items())
+    extra += "phases:\n  production:\n  validation:\n"
     (pytester.path / "testerkit.yaml").write_text(f"name: demo\n{extra}")
     if profile is not None:
         (pytester.path / "profiles").mkdir(exist_ok=True)
@@ -75,18 +76,22 @@ def test_a_flag_naming_a_different_phase_than_the_profile_is_an_error(
     assert "conflicts with profile 'prod'" in out
 
 
-def test_the_profile_phase_is_requested_and_a_demotion_line_says_why(
-    pytester: pytest.Pytester,
-) -> None:
+def _launch(pytester: pytest.Pytester, *args: str) -> str:
+    """Run for real: what a launch is refused for is only said then."""
+    result = run_pytest(pytester, *args)
+    return result.stdout.str() + result.stderr.str()
+
+
+def test_a_profile_with_mocks_is_refused_in_its_phase(pytester: pytest.Pytester) -> None:
     _project(pytester, "test_phase: production\nmock_instruments: true\n")
-    out = _header(pytester, "--test-profile=prod")
-    assert "phase 'production' requested, run stamped 'development'" in out
+    out = _launch(pytester, "--test-profile=prod")
+    assert "phase 'production': the run does not start" in out
     assert "mock instruments are on" in out
 
 
 def test_the_mock_flag_beats_the_profile(pytester: pytest.Pytester) -> None:
     _project(pytester, "test_phase: production\nmock_instruments: true\n")
-    out = _header(pytester, "--test-profile=prod", "--no-mock-instruments")
+    out = _launch(pytester, "--test-profile=prod", "--no-mock-instruments")
     assert "mock instruments are on" not in out
 
 
@@ -95,21 +100,21 @@ def test_the_mock_environment_beats_the_profile(
 ) -> None:
     _project(pytester, "test_phase: production\nmock_instruments: true\n")
     monkeypatch.setenv("TESTERKIT_MOCK_INSTRUMENTS", "0")
-    assert "mock instruments are on" not in _header(pytester, "--test-profile=prod")
+    assert "mock instruments are on" not in _launch(pytester, "--test-profile=prod")
 
 
 def test_the_profile_beats_testerkit_yaml_for_mocks(pytester: pytest.Pytester) -> None:
     _project(pytester, "test_phase: production\nmock_instruments: false\n", mock_instruments="true")
-    assert "mock instruments are on" not in _header(pytester, "--test-profile=prod")
+    assert "mock instruments are on" not in _launch(pytester, "--test-profile=prod")
 
 
 def test_profile_auto_confirm_is_on_unless_the_environment_says_off(
     pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _project(pytester, "test_phase: production\nauto_confirm: true\n")
-    assert "auto-confirm is on" in _header(pytester, "--test-profile=prod")
+    assert "auto-confirm is on" in _launch(pytester, "--test-profile=prod")
     monkeypatch.setenv("TESTERKIT_AUTO_CONFIRM", "0")
-    assert "auto-confirm is on" not in _header(pytester, "--test-profile=prod")
+    assert "auto-confirm is on" not in _launch(pytester, "--test-profile=prod")
 
 
 def test_profile_id_is_recorded_on_the_run(pytester: pytest.Pytester) -> None:

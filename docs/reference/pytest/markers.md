@@ -125,7 +125,7 @@ sweeps:
   - {vin: [3.3, 5.0, 12.0]}
 ```
 
-**In a sequence step**, a step that states `sweeps:` replaces the test's own `testerkit_sweeps` marker whole; a step that does not state it leaves the marker in force. In a bare pytest run, an inline `testerkit_sweeps` marker and the `sweeps:` of a profile are all applied: every one parametrizes the test, and the vectors multiply. Two levels that sweep the same argument name fail collection with pytest's `duplicate parametrization` error; sweep a given argument at one level only.
+**In a sequence step**, a step that states `sweeps:` replaces the test's own `testerkit_sweeps` marker whole; a step that does not state it leaves the marker in force. A profile's `steps:` entry that states `sweeps:` replaces them both, and in a bare pytest run it replaces the test's inline `testerkit_sweeps` markers, those on its class included. An argument from `@pytest.mark.parametrize` keeps its values unless the profile sweeps the same name. Inline `testerkit_sweeps` on a class and on its method both apply, and the vectors multiply; sweep a given argument at one of the two only.
 
 In a single-key axis, argument values can be plain values or `{value: ..., id: "...", marks: [name, ...]}` dicts, which become `pytest.param` entries with that id and those pytest marks. Zipped multi-key axes and the `vectors` self-loop fixture do not take `{value, id, marks}`.
 
@@ -207,12 +207,12 @@ The pytest plugin's `connections` fixture exposes the resolved `FixtureConnectio
 
 ## `testerkit_retry`
 
-Per-test retry policy. Applied as `pytest-rerunfailures`' `flaky` marker (`max_retries` becomes `reruns`, `delay` becomes `reruns_delay`, `on` becomes `only_rerun`); `pytest-rerunfailures` is a runtime dependency, installed with TesterKit.
+Per-test retry policy. Applied as `pytest-rerunfailures`' `flaky` marker (`max_retries` becomes `reruns`, `delay` becomes `reruns_delay`, `when` chooses which outcome is rerun); `pytest-rerunfailures` is a runtime dependency, installed with TesterKit.
 
-**Signature:** `@pytest.mark.testerkit_retry(max_retries=, delay=, on=)`
+**Signature:** `@pytest.mark.testerkit_retry(max_retries=, delay=, when=)`
 
 ```python
-@pytest.mark.testerkit_retry(max_retries=2, delay=0.5, on=["LimitFailure"])
+@pytest.mark.testerkit_retry(max_retries=2, delay=0.5, when="errored")
 def test_flaky_settling(dmm, verify): ...
 ```
 
@@ -220,16 +220,16 @@ def test_flaky_settling(dmm, verify): ...
 |---|---|---|---|
 | `max_retries` | `int >= 0` | `0` | 0 = single execution, 2 = up to 2 retries beyond original (3 total) |
 | `delay` | `float >= 0` | `0.0` | Seconds between attempts |
-| `on` | `list[str] \| None` | `None` (any) | Regex patterns (`re.search`) matched against `"<ExceptionClassName>: <message>"`; a failure whose text matches any pattern is retried; chained exceptions (cause and context) are checked too, except the context of a `raise ... from None` |
+| `when` | `"failed" \| "errored" \| None` | `None` (both) | `failed` retries a missed limit or `assert`; `errored` retries an attempt where no verdict was possible (an exception, or an empty reading). Any other word is an error |
 
-**Sequence step equivalent** (quote `"on"`: a bare `on:` is read as a boolean and the sequence fails to load):
+An empty reading does not raise, so pytest shows the last attempt as passed while TesterKit records it as errored.
+
+**Sequence step equivalent:**
 
 ```yaml
 # sequences/rail.yaml
-retry: {max_retries: 2, delay: 0.5, "on": [LimitFailure]}
+retry: {max_retries: 2, delay: 0.5, when: errored}
 ```
-
-`verify` raises `LimitFailure`, so `on=["LimitFailure"]` retries limit failures. `on=["AssertionError"]` does not: the pattern is matched against the text `LimitFailure: <message>`, which does not contain it. A bare `assert` failure has the text `AssertionError: ...` and is matched by `"AssertionError"`.
 
 VS Code's test view shows the final attempt: a test that passes on a retry shows as passed, and does not show that it was retried. The run records every attempt.
 
@@ -257,7 +257,7 @@ def test_visual(prompt, verify):
 | `message` | `str` | (required) | Prompt text shown to the operator |
 | `prompt_type` | `"confirm" \| "choice" \| "text" \| "number"` | `"confirm"` | What the operator UI shows. `"input"` is a load error that says to use `"text"`. `prompt(...)` returns `True`, the chosen string, the typed string, or the typed number as a float |
 | `choices` | `list[str] \| None` | `None` | The options of a `"choice"` prompt; required for that type |
-| `timeout_seconds` | `int \| None` | `None` | Stop waiting after N seconds. Honoured by the operator UI; on expiry (or if the operator cancels) the run is terminated (`TERMINATED`) after the current step's teardown, and a `testerkit_retry` on the test does not rerun it. The terminal fallback (stdin is a tty) has no timeout |
+| `timeout_seconds` | `int \| None` | `None` | Stop waiting after N seconds, whoever is answering, at the terminal included. When it is not set, the prompt waits until it is answered, or stops the run at once when the `CI` environment variable is set. On expiry (or if the operator cancels) the run is terminated (`TERMINATED`) after the current step's teardown, and a `testerkit_retry` on the test does not rerun it |
 | `unit` | `str \| None` | `None` | The answer's unit, a known unit symbol; also the default `unit` of `limit` |
 | `limit` | one limit entry `\| None` | `None` | Judges the answer, with the keys of a `limits:` entry. A number is also recorded as a measurement named by the prompt key, and a miss fails the test. A choice or text answer uses a text `nominal` (one of `choices`) with `comparator: EQ` (the default) or `NE` and is not a measurement; a `low`, `high` or tolerance there is an error, and a confirm prompt takes no `limit`. A prompt's `limit` and a `limits:` entry of the same name is an error, whether they come from markers, a sequence file or both |
 
@@ -297,7 +297,7 @@ A value may be `{"param": "name"}` to take one of the sequence step's own params
 auto_answers: {pick_bench: bench_01}
 ```
 
-A prompt step takes a single `auto_answer:` for its one prompt; the top-level `auto_answers:` reach it as a default, keyed by the prompt step's name. A key that names no prompt is a load error. A profile `tests:` entry cannot set stand-ins.
+A prompt step takes a single `auto_answer:` for its one prompt; the top-level `auto_answers:` reach it as a default, keyed by the prompt step's name. A key that names no prompt is a load error. A profile's `steps:` entry for a sequence step takes `auto_answers:` too; an entry for a plain pytest test does not.
 
 ---
 
@@ -342,11 +342,11 @@ Same vocabulary, three delivery channels:
 |---|---|
 | Inline decorator | `@pytest.mark.testerkit_limits(output_voltage={"low": 3.135, "high": 3.465, "unit": "V"})` |
 | Sequence step (`sequences/<id>.yaml`, selected with `--sequence <id>`) | `limits: { output_voltage: { low: 3.135, high: 3.465, unit: V } }` |
-| Profile YAML (`profiles/*.yaml`) | Same shape; applies session-wide via `--test-profile=<name>` to bare pytest runs |
+| Profile YAML (`profiles/*.yaml`) | Same shape, under `steps:`, keyed by the step's path in a sequence run or by the test in a bare pytest run; selected with `--test-profile=<name>` |
 
 ### In a sequence
 
-Lowest first: the test's own inline markers, the sequence's top-level values, the step. See [Reference → Configuration](../configuration.md#sequence--sequencesidyaml) for every key.
+Lowest first: the test's own inline markers, the sequence's top-level values, the step, the active profile's `steps:` entry for the step. The profile's entry follows the same rules as the step. See [Reference → Configuration](../configuration.md#sequence--sequencesidyaml) for every key.
 
 | Marker | Rule |
 |---|---|
@@ -357,13 +357,14 @@ Lowest first: the test's own inline markers, the sequence's top-level values, th
 
 ### In a bare pytest run
 
-A profile's `tests:` entries apply to bare pytest runs, not to sequence steps. Order, lowest to highest:
+A profile with `steps:` and no `sequence:` sets the marker fields of plain pytest tests. Order, lowest to highest: inline marker on the module or class, inline marker on the method, profile.
 
 | Marker | Rule |
 |---|---|
-| `testerkit_limits`, `testerkit_prompts`, `testerkit_mocks` | Merged by key (measurement name, prompt name, mock `target`). A later source replaces the whole entry of the same key; entries with different keys accumulate. Inline marker on the module or class, inline marker on the method, then profile. Profile beats code. |
+| `testerkit_limits`, `testerkit_prompts` | Merged by key (measurement name, prompt name). A later source replaces the whole entry of the same key; entries with different keys accumulate. |
+| `testerkit_mocks` | Inline markers merge by `target`, the method over the class. A profile that states `mocks:` replaces them all; `mocks: []` removes them. |
 | `testerkit_retry`, `testerkit_connections`, `testerkit_characteristics` | One value is used, the nearest one: the profile beats the inline decorator on the method, which beats an inline marker on the class or module. The value is replaced whole, not merged. |
-| `testerkit_sweeps` | Not overridden. Inline sweeps and profile sweeps all parametrize the test (see [`testerkit_sweeps`](#testerkit_sweeps)). |
+| `testerkit_sweeps` | Inline sweeps on the class and the method multiply. A profile that states `sweeps:` replaces them all (see [`testerkit_sweeps`](#testerkit_sweeps)). |
 
 CLI flags (`-k`, `-m`, `--mock-instruments`, etc.) compose with these rules rather than overriding them wholesale. In a sequence run, `-k`, `-m` and test paths narrow the sequence to the steps they match. See [Test configuration](../configuration.md#sequence--sequencesidyaml) for the sequence file and [profiles](../../how-to/execution/profiles.md) for the profile.
 

@@ -7,12 +7,12 @@ location: Lab A
 instruments:
   psu:
     type: psu
-    driver: pymeasure.instruments.keysight.KeysightE36312A
+    driver: drivers.psu.PSU
     resource_name: "GPIB0::5::INSTR"
     definition: keysight_e36312a
   dmm:
     type: dmm
-    driver: pymeasure.instruments.keysight.Keysight34461A
+    driver: drivers.dmm.DMM
     resource_name: "TCPIP::192.168.1.100::INSTR"
     definition: keysight_34461a
     serial_number: "MY12345678"
@@ -20,7 +20,7 @@ instruments:
 
 A **station** is the bench: the instruments one test setup has and how to reach them. It is a **station definition** — one YAML file in `stations/`. The file name is the station's id (`bench_01`); the file has no `id:` key. `name:` is an optional label that defaults to the id. Each key under `instruments:` is a **role**. A role is the name your tests use for an instrument (`psu`, `dmm`); TesterKit registers a pytest fixture with that name. [Tutorial step 7](../../tutorial/07-real-instruments.md) writes one.
 
-TesterKit ships no instrument drivers. `driver:` points at a class you bring (PyMeasure, PyVISA, a vendor library, your own).
+TesterKit ships no instrument drivers. `driver:` points at a class you bring (PyMeasure, PyVISA, a vendor library, your own). Here `drivers.dmm.DMM` is the class `DMM` in the project's own `drivers/dmm.py`.
 
 ## What a role entry says
 
@@ -74,7 +74,7 @@ base: bench_01
 instruments:
   hv_psu:
     type: psu
-    driver: pymeasure.instruments.keysight.KeysightE36312A
+    driver: drivers.psu.PSU
     resource_name: "GPIB0::7::INSTR"
 ```
 
@@ -93,10 +93,10 @@ A station file with no `hostname:`, no `location:`, and no `resource_name:` or `
 instruments:
   psu:
     type: psu
-    driver: pymeasure.instruments.keysight.KeysightE36312A
+    driver: drivers.psu.PSU
   dmm:
     type: dmm
-    driver: pymeasure.instruments.keysight.Keysight34461A
+    driver: drivers.dmm.DMM
 ```
 
 ```yaml
@@ -106,11 +106,11 @@ location: Lab A
 instruments:
   psu:
     type: psu
-    driver: pymeasure.instruments.keysight.KeysightE36312A
+    driver: drivers.psu.PSU
     resource_name: "GPIB0::5::INSTR"
   dmm:
     type: dmm
-    driver: pymeasure.instruments.keysight.Keysight34461A
+    driver: drivers.dmm.DMM
     resource_name: "TCPIP::192.168.1.100::INSTR"
 ```
 

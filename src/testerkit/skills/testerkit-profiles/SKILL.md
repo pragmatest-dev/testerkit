@@ -58,7 +58,8 @@ pytest --no-test-profile               # none
 
 With profile files but no selection, the header prints a tip listing the names.
 `--sequence` naming a different sequence than the profile's is an error, and so
-is `--test-phase` naming a different phase than the profile's `test_phase`.
+is `--test-phase` naming a different phase than the profile's `test_phase`
+(`--test-phase development` is allowed).
 
 ## Where a profile sits
 
@@ -66,20 +67,18 @@ is `--test-phase` naming a different phase than the profile's `test_phase`.
 test's own code → sequence → step → profile → CLI flags
 ```
 
-The profile is the last file layer. A mock-instruments run, an auto-confirm run
-or an uncommitted tree is recorded as `development` whatever the profile's phase,
-and the run prints one line saying why.
+The profile is the last file layer. Outside `development` a run with mocks or
+auto-confirm on, or uncommitted test files, does not start.
 
 ## What a phase requires is not in the profile
 
 A profile picks the phase (`test_phase:`); what a run of that phase must satisfy
 is repo-wide policy under `phases:` in `testerkit.yaml`, and a profile cannot
-loosen it (there is no command-line switch either). `phases.<phase>.require`
-lists any of `unit_serial_recorded`, `fixture_serial_recorded`,
-`instruments_in_calibration`, `measurements_linked_to_spec`,
-`verify_limit_configured`, `required_inputs_recorded` and `bands_covered`; a written list replaces the phase's built-in one.
-Requirements follow the recorded phase, so a mock run is held to `development`'s
-list. The start banner lists what is in force. See
+loosen it. Every phase but `development` is declared there, and each requirement
+is a yes/no setting (`phases.production.instruments_in_calibration: true`); one
+left out keeps its default. A run is saved in the phase it asked for, or it does
+not start. `--test-phase development` runs a profile's settings without the rules;
+`--rehearse` runs with the rules and saves the run as `development`. See
 `testerkit docs show reference/configuration` (Phase requirements).
 
 ## Inspect and validate

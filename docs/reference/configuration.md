@@ -40,9 +40,9 @@ required_inputs:                  # optional — dict[name, PromptConfig] (opera
     message: "Scan operator badge"
     prompt_type: text
 
-phases:                           # optional — what a run of each phase requires (see Phase requirements)
+phases:                           # optional — the phases besides development (see Phase requirements)
   production:
-    require: [unit_serial_recorded, verify_limit_configured]
+    instruments_in_calibration: true
 
 multi_site:                       # optional — multi-UUT orchestrator knobs
   child_grace_seconds: 5.0        # after Ctrl-\\: seconds a site has to disconnect before it is killed
@@ -53,10 +53,10 @@ units:                            # optional — extra unit symbols
   krpm: {quantity: frequency}
 ```
 
-- `required_inputs:` is `dict[str, PromptConfig]`, not a list. Each value is resolved once, at session start: the `--<key>` flag (`operator_id` is `--operator-id`), then the environment variable `TESTERKIT_<KEY>`, then the prompt. A value not given is asked only when the run's phase requires `required_inputs_recorded` (built in for every phase except `development`; `development` asks too when its own `require:` lists it); then the run publishes the question and waits for an answer like any prompt; when the prompt's `timeout_seconds` runs out unanswered, the run stops before step 1 with an error naming the flag, the environment variable and the requirement's line. Give the flag or the variable in CI. Without the requirement the input is never asked and never warned about: a value given by flag or environment is still recorded, otherwise it is left out (the `operator_id` column still falls back to the OS login user).
+- `required_inputs:` is `dict[str, PromptConfig]`, not a list. Each value is resolved once, before the first step and after the run's launch check, so a run that does not start asks for nothing (when the part under test still has to be chosen, the values are asked around that question, before the check). Each comes from the `--<key>` flag (`operator_id` is `--operator-id`), then the environment variable `TESTERKIT_<KEY>`, then the prompt. A value not given is asked only when the run's phase requires `required_inputs_recorded` (on by default in every phase except `development`); then the run publishes the question and waits for an answer like any prompt; when the prompt's `timeout_seconds` runs out unanswered, the run stops before step 1 with an error naming the flag, the environment variable and the requirement's line. Give the flag or the variable in CI. Without the requirement the input is never asked and never warned about: a value given by flag or environment is still recorded, otherwise it is left out (the `operator_id` column still falls back to the OS login user).
 - A prompt offers the last three values answered for that key, newest first: a text or number prompt as an editable dropdown in the operator UI, a hint at the terminal and a `suggestions` list in `testerkit dialogs list` and the `testerkit_dialogs` tool, a choice prompt (part number, revision) with those choices listed first. The operator always picks or types; an empty answer takes no recent value. They are kept per checkout, and never for an input whose name contains `serial`.
 - A site worker of a multi-site run never prompts: the values the orchestrator resolved reach it as flags.
-- A `required_inputs:` key named like a run column also fills that column: `operator_id` fills the run's `operator_id` and `uut_lot_number` fills `uut_lot_number`. Any other key is recorded in the run's session inputs only. A value given with `--operator` (or the launch page's Operator field) or `--uut-lot-number` wins, and that input is then not asked. A phase that needs a named person lists `operator_id` here, so the operator is always asked.
+- A `required_inputs:` key named like a run column also fills that column: `operator_id` fills the run's `operator_id` and `uut_lot_number` fills `uut_lot_number`. Any other key is saved with the run as an input of the run itself, next to a sequence's params: a number when its `prompt_type` is `number`, with the prompt's `unit`, otherwise text. [Failure diagnosis](../how-to/data/mcp-debug-failures.md) shows it for every unit it compares. A flag or variable that gives something else for a `number` stops the run before step 1. A value given with `--operator` (or the launch page's Operator field) or `--uut-lot-number` wins, and that input is then not asked. A phase that needs a named person lists `operator_id` here, so the operator is always asked.
 - A key may not be a value TesterKit records itself: a run column (other than `operator_id` and `uut_lot_number`) or a built-in flag in key form (`uut_serial`, `station`, `test_phase`, …). Such a key fails to load, and the error names the flag and environment variable to use instead, when there is one.
 - The run's `operator_id` is the first of these that has a value: `--operator` (or the launch page's Operator field), the `operator_id` required input, then the OS login user. It stays empty only when the login user cannot be read. A multi-site run records the same value in every site: the orchestrator settles it and passes it to each worker as `--operator`.
 - Each `default_*` key is a fallback behind an explicit choice; the three differ when nothing is found:
@@ -66,37 +66,84 @@ units:                            # optional — extra unit symbols
 
 ### Phase requirements
 
-A phase (`development`, `characterization`, `validation`, `production`, or any name you use; only `development` means anything to TesterKit, the others are examples) says how far the data of a run can be trusted. `phases.<phase>.require` lists what a run of that phase must satisfy. A run is held to the list of the phase it is **recorded** with: a run that cannot produce trustworthy data (mock instruments, `--auto-confirm`, or uncommitted changes or no git) is recorded as `development` whatever was requested, and `development`'s list applies.
+A phase is a stage in a product's testing, plus the rules a run must meet to count as that stage. `development` is the default and requires nothing. Every other phase (`production`, `validation`, `characterization` are example names) is declared under `phases:`, and an unknown name stops the run with the closest declared one. A run is saved in the phase it asked for, or it does not start.
+
+Each requirement is a yes/no setting under the phase. Write only what you want to change:
+
+```yaml
+# testerkit.yaml (under phases:)
+phases:
+  production:
+    instruments_in_calibration: true
+  characterization:
+    verify_limit_configured: false
+  golden:
+```
+
+| Setting | `development` | other phases |
+|---------|---------------|--------------|
+| `verify_limit_configured` | off | on |
+| `unit_serial_recorded` | off | on |
+| `required_inputs_recorded` | off | on |
+| `files_committed` | off | on |
+| `all_steps_selected` | off | on |
+| `fixture_serial_recorded` | off | off |
+| `instruments_in_calibration` | off | off |
+| `measurements_linked_to_spec` | off | off |
+| `bands_covered` | off | off |
 
 | Requirement | Checks | When | If not met |
 |-------------|--------|------|------------|
-| `unit_serial_recorded` | Each unit's serial is known: reported by the unit's driver, given with `--uut-serial` or `TESTERKIT_UUT_SERIAL`, or typed at a prompt. The default `--uut-serial` value `UUT001` does not count as a serial. | Before step 1 | The run does not start |
+| `unit_serial_recorded` | Each unit's serial is known: reported by the unit's driver, given with `--uut-serial` or `TESTERKIT_UUT_SERIAL`, or typed at a prompt. A serial nobody gave stays empty. | Before step 1 | The run does not start |
 | `fixture_serial_recorded` | The serial of a `serialized: true` fixture is known: reported by the fixture's own `driver:` (connected at session start, before the fixture-serial prompt; a serial given as well must match; only a `serialized: true` fixture is read or asked), given with `--fixture-serial` or `TESTERKIT_FIXTURE_SERIAL`, or typed at a prompt. | Before step 1 | The run does not start |
 | `required_inputs_recorded` | Every key declared under `required_inputs:` has a value: its flag, its environment variable, or the operator's answer. No effect when `required_inputs:` is empty. | Session start, before step 1 | The run does not start; the error names the flag, the environment variable and this requirement's line |
 | `instruments_in_calibration` | Every instrument that is not mocked has a calibration record (an [asset](data/models.md#instrumentasset) due date) that is not past, the date the instrument reports (when it reports one) agrees with the record, and its identity is reported by the instrument or pinned by the role's `serial_number`. A date the instrument reports about itself is never a record. The record is found through the role's `definition:` and serial. The instruments judged are those the run uses (the roles its selected tests take as arguments and its sequence steps name) that are not mocked; an instrument no selected test uses is not judged. In a multi-site run the shared instruments are judged by the orchestrator before any site starts. | After collection, before step 1 — before the run opens | The session stops before the first step and no step runs; the error lists each instrument with its reason |
-| `measurements_linked_to_spec` | With a part in use, every measurement of the step names a `characteristic` or a `uut_pin`. | End of each step | That step is `FAILED` |
+| `measurements_linked_to_spec` | Every measurement of the step names a `characteristic` or a `uut_pin`. A run with no part selected cannot be checked, so it does not start. | End of each step | That step is `FAILED` |
 | `verify_limit_configured` | A `verify` has a limit, or a `name: null` that removes it (see [`verify` with no limit](../how-to/execution/limits.md#verify-with-no-limit--the-phase-decides)). | When the step runs | That step is `ERRORED` |
-| `bands_covered` | The station's instruments cover every point the part needs: a point counts as a gap when the part gives every condition the instrument's bands use and no band (or top-level value) covers it. A point that lacks one of those condition names cannot be checked and is a warning. In no built-in list. | After collection, before step 1 | The run does not start; the error lists each gap |
+| `bands_covered` | The station's instruments cover every point the part needs: a point counts as a gap when the part gives every condition the instrument's bands use and no band (or top-level value) covers it. A point that lacks one of those condition names cannot be checked and is a warning. A run with no part selected cannot be checked. | At launch, before anything connects | The run does not start; the error lists each gap |
+| `files_committed` | The test files are committed: no file git tracks in the repository differs from the commit, every repository file the run loaded is tracked and is not a link to a file outside the repository, no file is marked for git to ignore its changes (`skip-worktree`, `assume-unchanged`), and the run uses no inline sequence or profile. Untracked files nothing loaded (notes, exports, caches, virtual environments) do not matter. No git means not committed. | At launch, before anything connects | The run does not start |
+| `all_steps_selected` | The sequence had no step left out for this launch, by `-k`, `-m`, a test path or `--no-sequence`. A `skip:` written in the sequence or profile is allowed. A project where no sequence would have run is not checked. | At launch, before anything connects | The run does not start; the error names the steps |
 
-A serial is never prompted for in `development`, which does not prompt for any identity value: with a requirement written for it and no serial given, the run stops and names the flag and the environment variable.
+Outside `development`, a run with a mock of any kind (`--mock-instruments` or `mock_instruments:`, a station role with `mock: true`, a test's, sequence's or profile's `mocks:`) or with auto-confirm on does not start. No setting changes this.
 
-Without a `phases:` entry a phase uses its built-in list:
+`development` does not prompt for any identity value: with a serial requirement turned on there and no serial given, the run stops and names the flag and the environment variable.
 
-| Phase | Built-in `require` |
-|-------|--------------------|
-| `development` | `verify_limit_configured` |
-| any other name (`production`, `validation`, `characterization` are examples) | `unit_serial_recorded`, `verify_limit_configured`, `required_inputs_recorded` |
+All problems that can be known at launch are listed together, each with its fix, before anything connects. The complete settings of each phase, defaults included, are saved in the run's `run_config.json`.
 
-A list you write **replaces** the built-in list for that phase; it is not added to it. An unknown requirement is a load error that names the closest match and lists the seven. The phase keys `calibration`, `limits`, `traceability`, `guardband_pct` and `tur_min` are no longer accepted and are a load error. The policy is repo-wide: a profile picks a phase but cannot change its list, and there is no command-line switch that loosens it.
+Two launch options run a phase's work without saving it in that phase. Both are for one launch: a typed flag or a launch request, never a file or an environment variable.
 
-The start banner lists every requirement in force with the `testerkit.yaml` line that turned it on (`built in` for a default), and names any built-in requirement that a written list leaves out:
+- `--rehearse` enforces the rules of the run's own phase, mocks and auto-confirm refused, and saves the run as `development`. Run details, the end-of-run line and the run status say `Rehearsal of <phase>, saved as development`.
+- `--test-phase development` runs the profile's settings with `development`'s rules, and saves the run there.
+
+The phase keys `require`, `calibration`, `limits`, `traceability`, `guardband_pct` and `tur_min` are a load error. The policy is repo-wide: a profile picks a phase but cannot change its settings.
+
+The start banner names the phase and lists every requirement in force with the `testerkit.yaml` line that turned it on (`built in` for a default), and names any default that is turned off:
 
 ```text
-testerkit: requires unit_serial_recorded (testerkit.yaml:6)
-testerkit: verify_limit_configured is built in for 'production' but not in phases.production.require
+testerkit: requires instruments_in_calibration (testerkit.yaml:4)
+testerkit: unit_serial_recorded is off for 'production' (phases.production.unit_serial_recorded)
 ```
 
 Every stop or failure names the requirement, that line, what was found and the fix. When `instruments_in_calibration` is not required, every one of its findings (no calibration record, no identity, a due date that is past, a reported date that disagrees with the record) is a warning instead.
+
+### Session, file, stream and server options
+
+These sections of `testerkit.yaml` are optional, and so is every key in them.
+
+```yaml
+# testerkit.yaml (under session:)
+idle_lease_seconds: 1800   # a script may pause up to 30 minutes between readings
+```
+
+| Key | Default | Meaning |
+|---|---|---|
+| `session.idle_lease_seconds` | `900` | A session that records nothing for this many seconds is treated as abandoned. Less than `900` is a load error, because a session must outlast its runs. |
+| `session.abandon_grace_seconds` | `300` | Seconds to wait after that before the session is closed. A new event in this time keeps it open. |
+| `session.abandon_reason` | `abandoned` | The reason recorded on a session closed this way. |
+| `files.backend` | `files/` in the data directory | Where captured files (images, vendor files) are stored: a root URI such as `s3://bucket/path`. `TESTERKIT_FILES_BACKEND` wins over it. |
+| `files.frame_push_max_rows`, `files.frame_push_max_wait`, `files.frame_push_queue_max` | `256`, `0.05`, `1024` | Live view of a streamed file: frames per batch, seconds to wait for a batch, and frames held before the oldest are dropped from the live view. |
+| `stream.checkpoint_cadence` | a third of `session.idle_lease_seconds` | Seconds between the events that show a long stream is still alive. Must be shorter than `session.idle_lease_seconds`. |
+| `server.url` | none | The TesterKit server that `testerkit connect` and `testerkit forward` use. `--url` and `TESTERKIT_SERVER_URL` win over it. The login token is never stored in the project. |
 
 ## Station — `stations/<id>.yaml`
 
@@ -114,7 +161,7 @@ description: "RF + thermal characterization bench"
 instruments:                      # dict[role, StationInstrumentConfig]; the key is the role name
   dmm:
     type: dmm                     # what kind of instrument fills the role; required unless `definition:` gives it
-    driver: pymeasure.instruments.keysight.Keysight34461A
+    driver: drivers.dmm.DMM         # your own driver class: drivers/dmm.py in the project
     resource_name: "TCPIP0::192.168.1.50::INSTR"   # passed to the driver class as its first argument
     definition: keysight_34461a   # optional — catalog entry for this instrument model
     serial_number: "MY12345678"   # optional — the unit this role is meant to hold (checked against the serial the driver reports; a mismatch stops the run)
@@ -126,7 +173,7 @@ instruments:                      # dict[role, StationInstrumentConfig]; the key
 
   psu:
     type: psu
-    driver: pymeasure.instruments.rigol.RigolDP832
+    driver: drivers.psu.PSU
     resource_name: "USB0::0x1AB1::0x0E11::DP8B240500001::INSTR"
 ```
 
@@ -314,7 +361,7 @@ steps:
     retry:
       max_retries: 2                  # not "max_attempts"
       delay: 1.0                      # seconds; not "delay_seconds"
-      "on": [AssertionError, TimeoutError]  # quote the key: an unquoted on: is read as a boolean and the load fails; omitted = retry on any failure
+      when: errored                   # failed | errored; omitted = retry both
     prompts:
       confirm_uut_seated:
         message: "Confirm UUT is seated correctly"
@@ -363,11 +410,13 @@ Top-level keys of a sequence file:
 | `limits`, `prompts` | Defaults for every step; merge by name with the step's own. |
 | `retry`, `mocks` | Defaults for every step; a step that states the field replaces the default whole. |
 | `auto_answers` | Stand-in answers for CI, a default for every test step and prompt step; a step's own value wins. A call step cannot set it, and the calling sequence's `auto_answers` do not reach inside the called sequence. A key is a prompt step's name or the name of a prompt a test step asks; a key that names neither is a load error. |
-| `on_fail` | `continue` (default) or `stop`; the default for every step inside it. A step's own value wins. |
+| `on_fail` | `continue` (default) or `stop`: what follows a step that fails (a missed limit or a failed `assert`). The default for every step inside it. A step's own value wins. |
+| `on_error` | `stop` (default) or `continue`: what follows a step that errors (any other exception, a fixture error, an empty reading). The default for every step inside it. A step's own value wins. |
+| `timeout_seconds` | The time limit for every test and action step inside it, in seconds. No limit when left out. A step's own value wins. |
 | `marks` | pytest marks for every step; see [Other pytest marks](#other-pytest-marks). |
 | `setup` | Steps that run before `steps:`. A failed setup step skips the setup steps after it and every step in `steps:`; `cleanup:` still runs. |
 | `steps` | The ordered list of steps. |
-| `cleanup` | Steps that run after `steps:`. Every cleanup step is attempted, whatever the others did and in every way a run ends (a first stop included). `on_fail: stop`, `requires:` and `{output: ...}` on a cleanup step are load errors. |
+| `cleanup` | Steps that run after `steps:`. Every cleanup step is attempted, whatever the others did and in every way a run ends (a first stop included). `on_fail: stop`, `on_error: stop`, `requires:` and `{output: ...}` on a cleanup step are load errors. |
 
 A step name is unique across `setup`, `steps` and `cleanup`. A call, a sweep, `-k` and a profile's `steps:` treat the three lists as one ordered list; a step in `steps:` may `requires:` a setup step, and none may require a cleanup step. See [How-to → Set up and clean up](../how-to/execution/sequences.md#set-up-and-clean-up).
 
@@ -378,7 +427,9 @@ Keys of a test step (a step with `test:`):
 | `name` | Required. Letters, digits and underscores, starting with a letter or underscore; unique in the sequence. |
 | `test` | Required. `path/to/file.py::function`, `path/to/file.py::TestClass::method` or `package.module::function`. |
 | `requires` | Names of earlier steps of this sequence that must have passed (or ended `DONE`, with no verdict), or the step is skipped. A name that is no step, a later step or a cycle is a load error. |
-| `on_fail` | `continue` or `stop`. `stop` ends the run when the step fails after its retries. Unset: the sequence's `on_fail`, else `continue`. |
+| `on_fail` | `continue` or `stop`. `stop` ends the run when the step fails after its retries. Unset: the profile's top-level `on_fail`, then the sequence's, else `continue`. |
+| `on_error` | `continue` or `stop`. `stop` ends the run when the step errors after its retries. Unset: the profile's top-level `on_error`, then the sequence's, else `stop`. |
+| `timeout_seconds` | A number above 0. A test body that runs longer is interrupted and the step is ERRORED; `on_error` decides what follows. It times one attempt at one vector: fixture setup and teardown and the wait for a shared instrument do not count, and the clock stops while a prompt waits for a person. Unset: the profile's top-level value, then the sequence's, else no limit. |
 | `skip` | `true`, or a reason (`skip: "no load fitted"`): the step is recorded as SKIPPED with the reason `skipped by sequence <id>[: <reason>]`, and no fixture of its own sets up. A profile can override it (`skip: false` runs it). A step that `requires:` a skipped step is skipped too. Call steps and prompt steps take `skip` too; a skipped call skips every step in it. |
 | `auto_answers` | `{prompt name: answer}`: the stand-in answers `--auto-confirm` gives the test's prompts. A value may be `{param: name}`, where `name` is one of the step's own `params:` or sweep keys (pass a sequence param on with `params: {name: {param: name}}`). A name that is no prompt of the step is a load error. |
 | `description` | Free text, shown by `testerkit sequence show`. |
@@ -386,7 +437,7 @@ Keys of a test step (a step with `test:`):
 | `sweeps` | List of layers. Keys in one layer step together; layers multiply; a key in two layers is a load error. A value is a list, `{param: name}`, or a generator: `linear` (`start`, `stop`, and `step` or `count`), `logarithmic` (`start`, `stop`, `count`; real values, both above 0), `repeat` (`value`, `count`). |
 | `limits` | See [the limit entry model](data/models.md#measurementlimitconfig). Supports direct `{low, high, nominal, unit}`, characteristic-driven `{characteristic, tolerance_pct}`, conditional `{bands: [...]}`, and `callable:`, each with an optional `guardband_pct` — see [how-to/limits.md](../how-to/execution/limits.md). `name: null` removes an inherited limit. In a sequence, `{param: name}` is accepted in `low`, `high`, `nominal` and `characteristic:` (also inside `bands:`) and is a load error in any other limit field. |
 | `mocks` | List of mock entries: `target:` plus the keyword arguments of `unittest.mock.patch.object`. |
-| `retry` | `max_retries`, `delay`, `on`. Each entry in `on` is a regex matched against `"<ExceptionClassName>: <message>"`; see [markers](pytest/markers.md#testerkit_retry). |
+| `retry` | `max_retries`, `delay`, `when` (`failed` or `errored`; left out, both are retried); see [markers](pytest/markers.md#testerkit_retry). |
 | `prompts` | `dict[name, PromptConfig]`. `name: null` removes an inherited prompt. |
 | `characteristics` | List of part characteristic ids the test binds to. |
 | `connections` | A list of fixture-connection names, or a mapping of instrument to channels. |
@@ -402,7 +453,7 @@ Keys of a prompt step (a step with `prompt:`):
 | `name` | Required; as for a test step. |
 | `prompt` | Required. A message string (a confirm prompt) or a [`PromptConfig`](data/models.md#promptconfig): `message`, `prompt_type` (`confirm`, `choice`, `text` or `number`), `choices`, `timeout_seconds`, `unit` and `limit`. A `limit:` judges the answer: a number against `low` / `high`; a text or choice answer with a text `nominal` and `comparator: EQ` (the default) or `NE` (one of `choices`). A confirm prompt takes no `limit:`. |
 | `params`, `sweeps` | Values that fill `{name}` placeholders in the message. A prompt with `sweeps:` asks once per vector. |
-| `requires`, `on_fail`, `description` | As for a test step. |
+| `requires`, `on_fail`, `on_error`, `description` | As for a test step. There is no `timeout_seconds` on the step: set it inside `prompt:`. |
 | `skip` | As for a test step: `true` or a reason; the prompt is not asked and the step is recorded as SKIPPED. |
 | `level` | `run` records the answer on the run instead of the step. |
 | `auto_answer` | The one stand-in answer `--auto-confirm` gives. A number prompt needs a number, a choice prompt one of its `choices`; a value may be `{param: name}`. With the switch on, a prompt step with no stand-in is a load error (a confirm needs none). |
@@ -418,6 +469,7 @@ Keys of a call step (a step with `sequence:`):
 | `params`, `sweeps` | Must name params the callee declares. A call's `params:` are recorded as inputs on the call's group row. |
 | `roles` | `{callee_role: caller_role}`. When the callee lists `roles:`, the key must be one of them; when the calling sequence lists `roles:`, the value must be one of them. |
 | `on_fail` | `continue` or `stop`, like any step. It acts on the call's result: `stop` ends the calling sequence when the call ends failed; `continue` (the default) carries on. Inside the call only the callee's own steps and its top-level `on_fail` decide; a `stop` there ends the call, which returns failed. The calling sequence's top-level `on_fail` is the default of its own steps, call steps included, and never reaches inside the callee. `propagate` is a load error. |
+| `on_error` | `continue` or `stop` (the default), acting in the same way when the call ends errored. A call step takes no `timeout_seconds`. |
 
 Any other key (`limits`, `retry`, `prompts`, `mocks`, `characteristics`, `connections`, `marks`, `auto_answers`) is a load error: "a call step cannot set `<key>:`". The called sequence sets its own, and the call passes values through its `params:`. How a call combines its fields with the callee's is in [How-to → Sequences](../how-to/execution/sequences.md#call-another-sequence).
 
@@ -434,7 +486,7 @@ default_sequence: buck
 
 ### How a step's fields combine
 
-Lowest first: the test's own markers, the sequence's top-level values, the step.
+Lowest first: the test's own markers, the sequence's top-level values, the step, the active profile's `steps:` entry for the step. The profile's entry follows the same rules as the step.
 
 | Field | Combination |
 |---|---|
@@ -490,6 +542,8 @@ fixture: buck_3v3_bench                # bind a fixture (--fixture wins)
 mock_instruments: false                # mocks on or off for this profile
 auto_confirm: false                    # answer prompts with their stand-ins
 on_fail: stop                          # default for a step with no on_fail of its own
+on_error: stop                         # the same for on_error
+timeout_seconds: 60                    # the same for timeout_seconds
 steps:                                 # overrides keyed by step path
   rail:
     limits:

@@ -44,7 +44,7 @@ def _project(pytester: pytest.Pytester, *, required: bool, with_part: bool = Tru
     pytester.makeini(INI)
     yaml = "name: demo\n"
     if required:
-        yaml += "phases:\n  development:\n    require:\n      - measurements_linked_to_spec\n"
+        yaml += "phases:\n  development:\n    measurements_linked_to_spec: true\n"
     (pytester.path / "testerkit.yaml").write_text(yaml)
     if with_part:
         (pytester.path / "parts").mkdir()
@@ -65,7 +65,7 @@ def test_required_fails_the_test_naming_measurement_requirement_and_line(
     result, (run, steps) = _run(pytester)
     result.assert_outcomes(failed=1)
     text = "\n".join(result.outlines)
-    assert "requirement 'measurements_linked_to_spec' (testerkit.yaml:5)" in text
+    assert "requirement 'measurements_linked_to_spec' (testerkit.yaml:4)" in text
     assert "'scratch' name neither a characteristic nor a uut_pin" in text
     assert steps[0].outcome == "failed"
     assert "scratch" in (steps[0].message or "")
@@ -86,10 +86,12 @@ def test_not_required_is_not_checked(pytester: pytest.Pytester) -> None:
     result.assert_outcomes(passed=1)
 
 
-def test_no_part_in_use_is_not_checked(pytester: pytest.Pytester) -> None:
+def test_no_part_in_use_does_not_start(pytester: pytest.Pytester) -> None:
+    """A rule nobody could check is not met (phases design rule 5)."""
     _project(pytester, required=True, with_part=False)
-    result, _ = _run(pytester)
-    result.assert_outcomes(passed=1)
+    result = run_pytest(pytester)
+    assert result.ret == pytest.ExitCode.USAGE_ERROR
+    assert "no part is selected, so it cannot be checked" in "\n".join(result.errlines)
 
 
 def test_the_strict_traceability_flag_is_gone(pytester: pytest.Pytester) -> None:

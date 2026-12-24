@@ -72,8 +72,9 @@ execution (a module-level counter forces it). `pytest -v` shows
 
 `max_retries` counts retries beyond the original execution
 (0 = no retry, 2 = up to 2 retries → 3 total executions). `delay` is
-seconds between retries; optional `on=[ExceptionName, ...]` narrows
-which exceptions trigger a retry. Translates to
+seconds between retries; optional `when="failed"` (a missed limit or
+`assert`) or `when="errored"` (no verdict was possible) retries only
+that, and both are retried when it is left out. Translates to
 `@pytest.mark.flaky(reruns=max_retries, reruns_delay=...)` so
 pytest-rerunfailures owns the rerun loop. OpenHTF / unittest
 wrappers map to their native retry primitives.
