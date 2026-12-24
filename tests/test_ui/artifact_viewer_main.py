@@ -22,4 +22,16 @@ def channel_page() -> None:
     artifact_viewer._render_channel("run-1", "channel://dmm.vout?session=S", "/api/ref")
 
 
+@ui.page("/waveform")
+def waveform_page() -> None:
+    artifact_viewer._render_waveform("run-1", "file://2026-01-01/s/capture.npz")
+
+
+@ui.page("/capture")
+def capture_page() -> None:
+    artifact_viewer._render_channel(
+        "run-1", "channel://scope.ch1?session=S&sample_offset=0", "/api/ref"
+    )
+
+
 ui.run(storage_secret="simulated secret")

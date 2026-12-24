@@ -36,6 +36,7 @@ from testerkit.ui.shared.components import (
     render_definition_error,
     render_no_data_card,
     session_filter_banner,
+    time_axis_unit,
     utc_date_input,
 )
 from testerkit.ui.shared.event_binding import (
@@ -1123,19 +1124,9 @@ def _value_summary(row: dict[str, Any]) -> str:
 def _format_time_axis(interval: float, n: int) -> tuple[list[str], str]:
     """Build X-axis tick labels + axis title for a sample-interval capture.
 
-    Picks the most readable unit for the capture window so an
-    operator reading the chart sees ``200`` µs instead of
-    ``0.0002`` s.
+    In the unit :func:`time_axis_unit` picks for the capture window.
     """
-    span = interval * (n - 1) if n > 1 else interval
-    if span >= 1:
-        unit, scale = "s", 1.0
-    elif span >= 1e-3:
-        unit, scale = "ms", 1e3
-    elif span >= 1e-6:
-        unit, scale = "µs", 1e6
-    else:
-        unit, scale = "ns", 1e9
+    unit, scale = time_axis_unit(interval * max(n - 1, 1))
     return (
         [f"{i * interval * scale:.4g}" for i in range(n)],
         f"time ({unit})",

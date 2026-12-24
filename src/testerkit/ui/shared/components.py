@@ -77,6 +77,15 @@ def channel_href(
     return f"{path}?{urlencode(params)}" if params else path
 
 
+def time_axis_unit(span: float) -> tuple[str, float]:
+    """The unit that reads best for a time axis ``span`` seconds long, and what to multiply
+    seconds by: 0.0002 s is ``("µs", 1e6)``."""
+    for unit, scale in (("s", 1.0), ("ms", 1e3), ("µs", 1e6)):
+        if span * scale >= 1:
+            return unit, scale
+    return "ns", 1e9
+
+
 def format_datetime(dt: datetime | str | None) -> str:
     """Render a UTC timestamp as a browser-local-time string.
 
