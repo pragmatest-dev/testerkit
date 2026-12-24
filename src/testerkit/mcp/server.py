@@ -366,6 +366,7 @@ def create_mcp_server() -> FastMCP:
         test_phase: str | None = None,
         sequence: str | None = None,
         template: str | None = None,
+        include_incomplete: bool = False,
     ) -> list[dict[str, Any]] | dict[str, Any] | ToolResult:
         """Unified TesterKit operations: init, list, get, save, read, new, validate.
 
@@ -418,6 +419,8 @@ def create_mcp_server() -> FastMCP:
             test_phase: For list of profile: only profiles of this test phase
             sequence: For list of profile: only profiles of this sequence
             template: For new - the shipped generic definition to copy (e.g. generic_dmm)
+            include_incomplete: For get of run - also the steps that are running, waiting or
+                never ran
 
         Returns:
             Action-specific results.
@@ -435,6 +438,7 @@ def create_mcp_server() -> FastMCP:
                 test_phase,
                 sequence,
                 template,
+                include_incomplete,
             )
         )
 
@@ -546,6 +550,7 @@ def create_mcp_server() -> FastMCP:
         test_profile: str | None = None,
         no_test_profile: bool = False,
         test_phase: str | None = None,
+        rehearse: bool = False,
         operator_id: str | None = None,
         auto_confirm: bool = False,
         inputs: dict[str, str] | None = None,
@@ -591,7 +596,10 @@ def create_mcp_server() -> FastMCP:
                 test the default sequence does not list
             test_profile: Profile name (`--test-profile`)
             no_test_profile: Run without a profile (`--no-test-profile`)
-            test_phase: Test phase (`--test-phase`)
+            test_phase: Test phase (`--test-phase`). `development` runs a profile that names
+                another phase without that phase's rules (scripts and debugging)
+            rehearse: Hold the run to the rules of the phase it names and save it in
+                development (`--rehearse`)
             operator_id: Operator (`--operator`)
             mock_instruments: true passes `--mock-instruments` (simulated instruments);
                 false passes `--no-mock-instruments` (real hardware); left out sends
@@ -631,6 +639,7 @@ def create_mcp_server() -> FastMCP:
             "test_profile": test_profile,
             "no_test_profile": no_test_profile,
             "test_phase": test_phase,
+            "rehearse": rehearse,
             "operator_id": operator_id,
             "mock_instruments": mock_instruments,
             "auto_confirm": auto_confirm,
@@ -899,6 +908,7 @@ def create_mcp_server() -> FastMCP:
         min_samples: int = 10,
         project: str | None = None,
         uut_lot_number: str | None = None,
+        profile_id: str | None = None,
     ) -> dict[str, Any] | ToolResult:
         """Query manufacturing-test analytics (DuckDB SQL aggregated from parquet rows).
 
@@ -915,6 +925,7 @@ def create_mcp_server() -> FastMCP:
             uut_part_number: Filter by part number.
             station_hostname: Filter by station hostname.
             uut_lot_number: Filter by lot number.
+            profile_id: Filter by the test profile the run used.
             test_phase: Test phase. With none, development is hidden only when the other filters
                 leave data from another phase; 'all' = no filter.
             since: Start date (ISO 8601 date or UTC timestamp, inclusive). The server
@@ -940,6 +951,7 @@ def create_mcp_server() -> FastMCP:
                 min_samples=min_samples,
                 project=project,
                 uut_lot_number=uut_lot_number,
+                profile_id=profile_id,
             )
         )
 
@@ -1283,6 +1295,7 @@ def create_mcp_server() -> FastMCP:
         run_id: str,
         action: str = "list",
         project: str | None = None,
+        include_incomplete: bool = False,
     ) -> dict[str, Any] | ToolResult:
         """Query the steps table for one run.
 
@@ -1291,10 +1304,14 @@ def create_mcp_server() -> FastMCP:
             action: ``list`` for flat ordered rows; ``tree`` for the
                 ``step_path``-derived hierarchy.
             project: Project root path.
+            include_incomplete: Also return the steps that are running, waiting or never ran.
+                One with no ``started_at`` and no outcome is waiting, or never ran once the
+                run has ended. One that has started and not ended is running, until the run
+                has ended.
         """
         if action not in ("list", "tree"):
             return _marked(problem(400, f"Unknown action '{action}'. Valid: ['list', 'tree']"))
-        return _marked(steps_tool(run_id=run_id, action=action, project=project))  # type: ignore[arg-type]
+        return _marked(steps_tool(run_id, action, project, include_incomplete))  # type: ignore[arg-type]
 
     # -------------------------------------------------------------------------
     # Tool: testerkit_diagnose

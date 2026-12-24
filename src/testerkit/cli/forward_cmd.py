@@ -3651,7 +3651,7 @@ def forward(  # noqa: PLR0913
     token = resolve_server_token(token)
     if not server:
         raise click.ClickException(
-            "not connected — run `testerkit connect <web-app-url>` to enroll this "
+            "not connected — run `testerkit connect --url <web-app-url>` to enroll this "
             f"machine (it stores the direct backend URL to forward to). Or pass "
             f"--url / ${_URL_ENV} / set testerkit.yaml `server.url`."
         )

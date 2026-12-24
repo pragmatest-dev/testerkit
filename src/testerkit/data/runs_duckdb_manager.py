@@ -12,7 +12,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from testerkit.data._daemon_lifecycle import DaemonManager, _installed_version
+from testerkit.data._daemon_lifecycle import DaemonManager, _installed_version, _pid_alive
 from testerkit.data._flight_query import probe_sql
 from testerkit.data.schema_dispatch import cached_fingerprint
 from testerkit.data.schema_versions import SchemaStore
@@ -85,6 +85,18 @@ def acquire(runs_dir: Path) -> str:
     return RunsDuckDBManager(runs_dir).acquire_answering(
         "runs", lambda location: probe_sql(location, "runs")
     )
+
+
+def running_location(runs_dir: Path) -> str | None:
+    """Where the runs daemon that is up for *runs_dir* answers; None when none is up.
+
+    Only reads its state file: none is started, probed, replaced or registered with.
+    """
+    state = RunsDuckDBManager(runs_dir).read_state()
+    pid, location = state.get("pid"), state.get("location")
+    if isinstance(pid, int) and _pid_alive(pid) and isinstance(location, str):
+        return location
+    return None
 
 
 def release(runs_dir: Path) -> None:

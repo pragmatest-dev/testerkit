@@ -40,3 +40,14 @@ def test_a_changed_script_runs_the_tests_that_name_its_file() -> None:
 
 def test_a_change_no_test_names_runs_nothing() -> None:
     assert commit_tests.chosen_tests(["docs/index.md", "src/testerkit/ui/app.py"], _TESTS) == []
+
+
+def test_the_full_suite_runs_for_a_merge_into_main_or_when_asked() -> None:
+    full = commit_tests.runs_everything
+    assert full(["--merge"], "main", False)
+    assert full([], "main", True)  # finished by `git commit` after conflicts
+    assert full(["--all"], "docs/x", False)
+    assert not full([], "main", False)
+    assert not full(["--merge"], "integrate/x", False)
+    assert not full([], "integrate/x", True)
+    assert not full(["--merge"], "", False)  # a detached HEAD

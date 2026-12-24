@@ -12,11 +12,11 @@ location: "Lab A"
 instruments:
   dmm:
     type: dmm
-    driver: pymeasure.instruments.keysight.Keysight34461A
+    driver: drivers.dmm.DMM
     resource_name: "TCPIP::192.168.1.100::INSTR"
   psu:
     type: psu
-    driver: pymeasure.instruments.keysight.KeysightE36312A
+    driver: drivers.psu.PSU
     resource_name: "GPIB0::5::INSTR"
 ```
 
@@ -104,7 +104,7 @@ Per [`StationInstrumentConfig`](../../reference/data/models.md):
 | Field | Required | Description |
 |-------|----------|-------------|
 | `type` | `type` or `definition` | Instrument type (dmm, psu, etc.); left out, it comes from the role's `definition` |
-| `driver` | One of `driver`, `resource_name`, `definition`, `serial_number` (unless `mock: true`) | The driver to load, written `package.module.DriverName` (e.g. `pymeasure.instruments.keysight.Keysight34461A`) |
+| `driver` | One of `driver`, `resource_name`, `definition`, `serial_number` (unless `mock: true`) | The driver to load, written `package.module.DriverName` (e.g. `drivers.dmm.DMM` for the class `DMM` in your project's `drivers/dmm.py`, or a library's class such as `pymeasure.instruments.keysight.KeysightE36312A`) |
 | `resource_name` | One of `driver`, `resource_name`, `definition`, `serial_number` (unless `mock: true`) | VISA address or connection string; passed to the driver class as its first argument |
 | `definition` | No | Id of an instrument definition in the project's `instruments/` folder (a name with no such file fails the load); capability matching reads it, and an [instrument asset](#instrument-assets) is found through it |
 | `serial_number` | No | Serial number of the unit this role must find, written as quoted text (`"0123"` keeps its leading zero). A real role compares it with the serial the instrument reports, ignoring case and surrounding spaces; a difference stops the run. See [Identity Check](../../tutorial/07-real-instruments.md#identity-check) |
@@ -120,7 +120,7 @@ Each role under `instruments:` becomes a pytest fixture of the same name. A `dmm
 
 ```python
 def test_rail_voltage(dmm, psu):
-    psu.voltage = 5.0
+    psu.set_voltage(5.0)
     reading = dmm.measure_dc_voltage()
     assert 3.2 < reading < 3.4
 ```
@@ -171,7 +171,7 @@ Configure default values for `--mock-instruments` mode:
 instruments:
   dmm:
     type: dmm
-    driver: pymeasure.instruments.keysight.Keysight34461A
+    driver: drivers.dmm.DMM
     resource_name: "TCPIP::192.168.1.100::INSTR"
     mock_config:
       measure_dc_voltage: 3.31
@@ -198,11 +198,11 @@ location: "Lab A"
 instruments:
   dmm:
     type: dmm
-    driver: pymeasure.instruments.keysight.Keysight34461A
+    driver: drivers.dmm.DMM
     resource_name: "TCPIP::192.168.1.100::INSTR"
   psu:
     type: psu
-    driver: pymeasure.instruments.keysight.KeysightE36312A
+    driver: drivers.psu.PSU
     resource_name: "GPIB0::5::INSTR"
 ```
 
@@ -213,7 +213,7 @@ base: bench_1
 instruments:
   hv_psu:
     type: psu
-    driver: pymeasure.instruments.keysight.KeysightE36312A
+    driver: drivers.psu.PSU
     resource_name: "GPIB0::7::INSTR"
 ```
 
@@ -283,11 +283,11 @@ location: "Production Floor, Bay 1"
 instruments:
   dmm:
     type: dmm
-    driver: pymeasure.instruments.keysight.Keysight34461A
+    driver: drivers.dmm.DMM
     resource_name: "TCPIP::192.168.10.101::INSTR"
   psu:
     type: psu
-    driver: pymeasure.instruments.keysight.KeysightE36312A
+    driver: drivers.psu.PSU
     resource_name: "TCPIP::192.168.10.102::INSTR"
 ```
 
@@ -301,11 +301,11 @@ location: "R&D Lab"
 instruments:
   dmm:
     type: dmm
-    driver: pymeasure.instruments.keysight.Keysight34461A
+    driver: drivers.dmm.DMM
     resource_name: "USB0::0x2A8D::0x0101::MY12345::INSTR"
   psu:
     type: psu
-    driver: pymeasure.instruments.keysight.KeysightE36312A
+    driver: drivers.psu.PSU
     resource_name: "GPIB0::5::INSTR"
   scope:
     type: scope
@@ -424,7 +424,7 @@ name: "Simple DMM Station"
 instruments:
   dmm:
     type: dmm
-    driver: pymeasure.instruments.keysight.Keysight34461A
+    driver: drivers.dmm.DMM
     resource_name: "USB0::0x2A8D::0x0101::MY12345::INSTR"
 ```
 
@@ -438,15 +438,15 @@ location: "Production Floor"
 instruments:
   dmm_1:
     type: dmm
-    driver: pymeasure.instruments.keysight.Keysight34461A
+    driver: drivers.dmm.DMM
     resource_name: "TCPIP::192.168.1.101::INSTR"
   dmm_2:
     type: dmm
-    driver: pymeasure.instruments.keysight.Keysight34461A
+    driver: drivers.dmm.DMM
     resource_name: "TCPIP::192.168.1.102::INSTR"
   psu:
     type: psu
-    driver: pymeasure.instruments.keysight.KeysightE36312A
+    driver: drivers.psu.PSU
     resource_name: "TCPIP::192.168.1.103::INSTR"
   eload:
     type: eload

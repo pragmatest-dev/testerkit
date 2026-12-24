@@ -36,7 +36,7 @@ def test_profile_name_reads_back_as_profile_id(
 ) -> None:
     pytester.makefile(".yaml", testerkit="name: demo\n")
     (pytester.path / "profiles").mkdir()
-    (pytester.path / "profiles" / "bench_a.yaml").write_text("test_phase: debug\n")
+    (pytester.path / "profiles" / "bench_a.yaml").write_text("test_phase: development\n")
     pytester.makepyfile(
         """
         def test_dummy(context, measure):
@@ -65,7 +65,7 @@ def test_default_profile_reads_back_as_profile_id(
 ) -> None:
     pytester.makefile(".yaml", testerkit="name: demo\ndefault_profile: bench_a\n")
     (pytester.path / "profiles").mkdir()
-    (pytester.path / "profiles" / "bench_a.yaml").write_text("test_phase: debug\n")
+    (pytester.path / "profiles" / "bench_a.yaml").write_text("test_phase: development\n")
     pytester.makepyfile(
         """
         def test_dummy(context, measure):

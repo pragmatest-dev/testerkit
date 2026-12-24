@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import sys
 from collections.abc import Collection
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -58,6 +59,26 @@ def fixture_is_defined(node: pytest.Collector | pytest.Item, name: str) -> bool:
     """True when a fixture called *name* is visible to *node*, or when pytest cannot be asked."""
     definitions = _definitions(node, name)
     return definitions is None or bool(definitions)
+
+
+def conftest_definition(node: pytest.Collector | pytest.Item, name: str) -> str | None:
+    """The ``conftest.py`` that gives *node* its own fixture *name* beside TesterKit's.
+
+    The ``conftest.py`` may define the fixture or import it: the loaded one that holds its
+    function is the answer.
+    """
+    functions = [d.func for d in _definitions(node, name) or () if not _is_testerkits(d)]
+    if not functions:
+        return None
+    for module in node.config.pluginmanager.get_plugins():
+        file = str(getattr(module, "__file__", None) or "")
+        if Path(file).name != "conftest.py":
+            continue
+        for value in list(vars(module).values()):
+            held = getattr(value, "__wrapped__", value)
+            if any(held is function for function in functions):
+                return file
+    return None
 
 
 def wider_requesters(item: pytest.Function, name: str) -> list[str]:

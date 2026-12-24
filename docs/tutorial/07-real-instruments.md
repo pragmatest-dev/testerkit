@@ -8,7 +8,7 @@ A test that works with real instruments OR in mock mode using the same code.
 
 ## Station Configuration
 
-Define your test station (the bench where you test). The `driver:` value points at a [PyMeasure](https://pymeasure.readthedocs.io/) (or [PyVISA](https://pyvisa.readthedocs.io/)) driver class:
+Define your test station (the bench where you test). The `driver:` value is the import path of a driver class. `drivers.dmm.DMM` is the class from [step 2](02-mock-instruments.md), with its method filled in to talk to your meter. Write `drivers/psu.py` in the same way, with a class `PSU` that has the methods the tests below call: `set_voltage`, `set_current_limit`, `enable_output` and `disable_output`. A class from a library such as [PyMeasure](https://pymeasure.readthedocs.io/) works too, with that library's own names; see [Using PyMeasure Drivers](../integration/runtime/instruments.md#using-pymeasure-drivers).
 
 ```yaml
 # stations/bench_1.yaml
@@ -18,7 +18,7 @@ location: "Lab A, Position 1"
 instruments:
   dmm:
     type: dmm
-    driver: pymeasure.instruments.keysight.Keysight34461A
+    driver: drivers.dmm.DMM
     resource_name: "TCPIP::192.168.1.100::INSTR"
     mock_config:
       measure_dc_voltage: 3.31    # Method-keyed return for mock mode
@@ -26,7 +26,7 @@ instruments:
 
   psu:
     type: psu
-    driver: pymeasure.instruments.keysight.KeysightE36312A
+    driver: drivers.psu.PSU
     resource_name: "GPIB0::5::INSTR"
     mock_config:
       measure_voltage: 5.0
@@ -47,9 +47,11 @@ Each instrument role in the station YAML becomes available to your test by name 
 def test_output_voltage(psu, dmm, measure):
     """psu and dmm come from the station config."""
     psu.set_voltage(5.0)
-    psu.enable_output()
-
-    measure("output_voltage", dmm.measure_dc_voltage())
+    try:
+        psu.enable_output()
+        measure("output_voltage", dmm.measure_dc_voltage())
+    finally:
+        psu.disable_output()    # runs even when the test fails
 ```
 
 Run with real hardware. A project scaffolded with `testerkit init --tier bench` sets `mock_instruments: true` in `testerkit.yaml`, so every run uses mocks until you turn that off for the run with `--no-mock-instruments`:
@@ -279,13 +281,13 @@ Two real roles of the same model (from their definitions, including a fixture's 
 
 | Symptom | Cause | Fix |
 |---------|-------|-----|
-| `driver 'pymeasure.instruments.keysight.Keysight34461A' could not be loaded` error at start, or from `testerkit validate` | The `driver:` path (on the role or its definition) does not import: the package is not installed or the class name is wrong. The error also gives Python's own import message. | `pip install pymeasure` (or `uv add pymeasure`). Verify the full import path in `driver:`. |
+| `driver 'drivers.psu.PSU' could not be loaded` error at start, or from `testerkit validate` | The `driver:` path (on the role or its definition) does not import: the file or package is not there, or the class name is wrong. The error also gives Python's own import message. | Verify the full import path in `driver:`. For a class from a library, install the library, e.g. `pip install pymeasure` (or `uv add pymeasure`), and check that it has that class. |
 | Instrument not responding / timeout | PyVISA can't reach the instrument | Verify resource string with `testerkit discover`. Check network / GPIB cables. |
 | `is not the one the role declares` error at connect | The instrument that answered reports a different model or serial number than the role's definition or `serial_number:` | Point the role's `resource_name` at the right instrument, or correct the definition's `model:` / the role's `serial_number:`. See [Identity Check](#identity-check). |
 | `has no driver and no resource_name` error at start, or from `testerkit validate` | The station role names neither a `driver:` (on the role or its definition) nor a `resource_name:`, so there is nothing to connect | Set `resource_name:` or `driver:` on the role or its definition, or mark the role `mock: true`. |
 | `CALIBRATION EXPIRED` warning | `cal_due` has passed in the instrument asset YAML | Update the asset's `cal_due`, or accept the warning for development. |
 | No `CALIBRATION EXPIRED` warning although the asset's date has passed | The asset was not found. The role has no `definition:`, the instrument reports no serial and the role has no `serial_number:`, the asset's `instrument:` names another definition, its `serial_number` differs from what the instrument reports, or the role is mocked | Run `testerkit station check`: `calibration none` means no asset with a calibration date matched. Make `instrument:` the role's `definition:` (or one it builds on with `base:`) and `serial_number:` the instrument's serial, quoted. |
-| Mock-mode results stamped as `development` even though you asked for `--test-phase=validation` | When mock instruments are on for the whole session (`--mock-instruments`, `TESTERKIT_MOCK_INSTRUMENTS=1` or `mock_instruments: true` in `testerkit.yaml`), the platform demotes `test_phase` to `development` on the result rows. A single role with `mock: true` does not. The run still passes; the data is just tagged as dev. | Mock data shouldn't pollute validation metrics. Run against real hardware (drop the session-wide mock setting) to keep `validation` in the data. |
+| `the run does not start` ... `mock instruments are on` with `--test-phase=validation` | Every phase except `development` needs real hardware, including a single role with `mock: true` | Drop the mock setting and run on the bench, or run in `development`. A profile that names the phase runs with mocks under `--test-phase development`. |
 | Fixture `psu` not found (or any role) | Station not loaded, or role not defined | Check `--station` flag points to the right file. Verify the role exists in your station YAML. |
 
 ## Complete Example
@@ -299,13 +301,13 @@ location: "Lab A"
 instruments:
   dmm:
     type: dmm
-    driver: pymeasure.instruments.keysight.Keysight34461A
+    driver: drivers.dmm.DMM
     resource_name: "TCPIP::192.168.1.100::INSTR"
     mock_config:
       measure_dc_voltage: 3.31
   psu:
     type: psu
-    driver: pymeasure.instruments.keysight.KeysightE36312A
+    driver: drivers.psu.PSU
     resource_name: "GPIB0::5::INSTR"
     mock_config:
       measure_voltage: 5.0
@@ -335,11 +337,12 @@ def test_output_voltage(psu, dmm, verify):
     """Works with real hardware OR mock mode."""
     psu.set_voltage(5.0)
     psu.set_current_limit(1.0)
-    psu.enable_output()
+    try:
+        psu.enable_output()
+        voltage = dmm.measure_dc_voltage()
+    finally:
+        psu.disable_output()    # runs even when the reading fails
 
-    voltage = dmm.measure_dc_voltage()
-
-    psu.disable_output()
     verify("output_voltage", voltage)
 ```
 

@@ -13,6 +13,7 @@ from testerkit.ui.shared.services import (
     definition_options,
     discover_stations,
     instrument_type_options,
+    station_warnings,
 )
 
 
@@ -201,6 +202,8 @@ def new_station_page():
                             f"Station '{result.name}' created successfully",
                             type="positive",
                         )
+                        for warning in station_warnings(result.id):
+                            ui.notify(warning, type="warning", multi_line=True)
                         ui.navigate.to(f"/stations/{result.id}")
                     else:
                         ui.notify(

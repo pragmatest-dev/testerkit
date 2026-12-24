@@ -16,17 +16,17 @@ steps:
 
 A step's `sweeps:` declares the nested loop `for temp: for vin: for load: measure()` without you
 writing it. Each combination is one **test vector** — pytest runs your
-test once per combination, logs the values, and `context.changed("temp")`
-tells you when an outer loop just rolled over so you can do the
-expensive setup (chamber soak) only when needed.
+test once per combination and logs the values. Do the expensive setup
+(chamber soak) only when needed: [ask the instrument, or use
+`context.changed`](#skip-expensive-setup-with-contextchanged).
 
 Three places to declare vectors, all using the same shape:
 
 - **Sequence step** — `sweeps: [...]` on a step of a [sequence](sequences.md). The usual home for operator-edited sweeps.
 - **Inline Python** — `@pytest.mark.testerkit_sweeps(...)` on the test function. Bare `pytest` runs use it.
-- **Profile YAML** — same shape, applied via the active profile to bare `pytest` runs (see [profiles guide](profiles.md))
+- **Profile YAML** — same shape, in the active profile's `steps:` entry for a sequence step or a plain test (see [profiles guide](profiles.md))
 
-A step that states `sweeps:` uses its own value and replaces the test's inline marker for it. See [Concepts → Sequences](../../concepts/execution/sequences.md).
+A step that states `sweeps:` uses its own value and replaces the test's inline marker for it. A profile's entry that states `sweeps:` replaces both. See [Concepts → Sequences](../../concepts/execution/sequences.md).
 
 `testerkit_sweeps` is the **recommended** marker for code-owned sweeps.
 Pytest's own `@pytest.mark.parametrize` keeps working unchanged for
@@ -203,8 +203,11 @@ changes least often:
 
 ### Skip expensive setup with `context.changed()`
 
-`context.changed("temp")` returns `True` only when that parameter
-differs from the previous test case. Pair this with the outer-to-inner
+Ask the instrument whether it is already where the vector needs it. For a
+setting that cannot be read back, `context.changed("vin")` returns `True`
+when the value differs from the last one the test asked about. A vector that
+breaks (an error or a failed `assert`, not a missed limit) right after the
+change forgets it, so the setup runs again. Pair either with the outer-to-inner
 ordering to set up expensive things only when they actually change:
 
 ```python
@@ -214,7 +217,7 @@ ordering to set up expensive things only when they actually change:
     {"load": [0.0, 0.2, 0.4, 0.6, 0.8]},
 ])
 def test_load_regulation(temp, vin, load, context, psu, eload, chamber, dmm, verify):
-    if context.changed("temp"):                       # 3 times in 45 cases
+    if abs(chamber.read_temperature() - temp) > 1.0:  # 3 times in 45 cases
         chamber.set_temperature(temp)
         chamber.wait_for_stable(timeout=300)
     if context.changed("vin"):                        # 9 times
@@ -253,7 +256,7 @@ A `linear` `step` that does not land on `stop` is a load error that suggests a s
 
 A generator argument can be a `{param: name}` reference to a [sequence param](sequences.md#sequence-params), and a whole dimension can be one: `{vin: {param: vin_list}}`.
 
-The inline `testerkit_sweeps` marker takes plain lists. Write the values out, or build the list in Python before the decorator.
+The inline `testerkit_sweeps` marker takes lists, not the YAML generator form. The functions `linear`, `logarithmic` and `repeat`, imported from `testerkit`, take the same named arguments and return a list: `@pytest.mark.testerkit_sweeps([{"vin": linear(start=3.0, stop=5.0, count=3)}])`.
 
 ### Generated paired values
 
@@ -399,7 +402,7 @@ condition before the inner loop fires off measurements.
 |---|---|
 | Code-owned sweep, IDE-friendly | Inline `@pytest.mark.testerkit_sweeps(...)` |
 | Operator-edited sweep (no code deploy) | `sweeps:` on a sequence step |
-| Different sweeps per scenario, bare `pytest` runs | Profile YAML (selected with `--test-profile`) |
+| Different sweeps per scenario | Profile YAML (selected with `--test-profile`) |
 | Test owns the loop (amortize setup) | `vectors` fixture in the signature |
 | Input / expected pairs from a spec table | Paired values (multi-kwarg or multi-key) |
 | All combinations of N parameters | Stacked decorators / multiple list items |

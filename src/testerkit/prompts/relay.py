@@ -12,6 +12,7 @@ A question is open from its ``DialogOpened`` until its ``DialogResponded``, the 
 
 from __future__ import annotations
 
+import math
 import threading
 from collections.abc import Callable
 from datetime import datetime
@@ -308,8 +309,10 @@ class OfferWatch:
 
 
 def parse_number_text(text: str | None) -> float | None:
-    """The number *text* holds, or ``None`` (what a number question accepts)."""
+    """The number *text* holds, or ``None`` (what a number question accepts). "nan" and "inf"
+    are not numbers: they can't be saved as one."""
     try:
-        return float((text or "").strip())
+        number = float((text or "").strip())
     except ValueError:
         return None
+    return number if math.isfinite(number) else None

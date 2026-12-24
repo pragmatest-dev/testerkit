@@ -30,7 +30,6 @@ examples/10-artifacts-and-byte-streams/
 ├── testerkit.yaml
 ├── pyproject.toml
 ├── pytest.ini
-├── conftest.py
 ├── drivers/
 │   ├── __init__.py
 │   ├── psu.py            # self-simulating PSU
@@ -85,7 +84,8 @@ any caller-supplied attributes (build item 1c).
 `Mock(DriverClass, ...)` wrapping needed. The platform instantiates
 it directly because `testerkit.yaml` doesn't set `mock_instruments:
 true`. Swap in a real PyMeasure / PyVISA implementation when a
-bench is attached; the test is unchanged.
+bench is attached; the test is unchanged. Under `--mock-instruments`
+the readings come from the station's `mock_config:` instead.
 
 ## See also
 

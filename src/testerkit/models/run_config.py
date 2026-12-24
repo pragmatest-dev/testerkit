@@ -59,10 +59,10 @@ class LaunchValue(BaseModel):
 
 
 class PhaseDecision(BaseModel):
-    """Why a run carries the ``test_phase`` it does.
+    """The phase the launch asked for and the one the run is saved in.
 
-    ``reasons`` is empty unless a requested production-class phase was demoted to
-    ``development``; each reason is the sentence the session header prints.
+    The two differ for a rehearsal (``--rehearse``): ``phase`` is ``development``.
+    ``reasons`` is filled only in files written by releases that relabelled a run.
     """
 
     model_config = ConfigDict(extra="forbid")

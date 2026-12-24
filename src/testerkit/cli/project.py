@@ -152,7 +152,7 @@ def init(
         git=not no_git,
         station=station,
         starter=use_starter,
-        name=project_name,
+        name=project_name or name,
         tier=tier_lower,
     )
 
@@ -230,6 +230,8 @@ def init(
     elif use_starter or tier_lower in ("bench", "factory"):
         click.echo("  pytest                # run tests with mock instruments")
     else:
+        # A bare project has no test yet.
+        click.echo("  testerkit new-test first   # write a first test")
         click.echo("  pytest tests/ --mock-instruments --uut-serial=TEST001")
     click.echo("  testerkit serve          # open operator UI at localhost:8000")
 

@@ -22,6 +22,7 @@ from testerkit.data.events import (
     StepEnded,
     StepStarted,
 )
+from testerkit.data.measurement_text import bound_value
 from testerkit.data.subscribers._output_file import OutputFile
 
 
@@ -147,11 +148,11 @@ class JsonSubscriber(EventSubscriber):
                     if m.outcome:
                         md["outcome"] = m.outcome
                     if m.limit_low is not None:
-                        md["limit_low"] = m.limit_low
+                        md["limit_low"] = bound_value(m.limit_low)
                     if m.limit_high is not None:
-                        md["limit_high"] = m.limit_high
+                        md["limit_high"] = bound_value(m.limit_high)
                     if m.limit_nominal is not None:
-                        md["limit_nominal"] = m.limit_nominal
+                        md["limit_nominal"] = bound_value(m.limit_nominal)
                     if m.limit_comparator:
                         md["limit_comparator"] = m.limit_comparator
                     if m.characteristic:

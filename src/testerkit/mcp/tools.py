@@ -12,6 +12,7 @@ import json
 import logging
 from collections.abc import Callable
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from typing import Any, Literal, cast
 from uuid import UUID
@@ -65,6 +66,7 @@ from testerkit.data.channels.models import (
 )
 from testerkit.data.data_dir import project_data_dir
 from testerkit.data.models import ensure_utc
+from testerkit.execution.role_clashes import station_save_warnings
 from testerkit.matching.service import (
     MatchAllResponse,
     find_all_station_matches,
@@ -196,6 +198,7 @@ def testerkit_tool(
     test_phase: str | None = None,
     sequence: str | None = None,
     template: str | None = None,
+    include_incomplete: bool = False,
 ) -> dict[str, Any]:
     """Unified CRUD operations dispatcher.
 
@@ -207,6 +210,8 @@ def testerkit_tool(
                   (``generic_dmm``); ``id`` is the new definition's name.
         test_phase: With ``list`` of ``profile``: only profiles of this phase.
         sequence: With ``list`` of ``profile``: only profiles of this sequence.
+        include_incomplete: With ``get`` of ``run``: also the steps that are running, waiting or
+                            never ran.
     """
     valid_actions = [
         "init",
@@ -251,7 +256,7 @@ def testerkit_tool(
             return problem(400, "action='get' requires 'type' parameter")
         if not id:
             return problem(400, "action='get' requires 'id' parameter")
-        return _get_entity(type, id, project)
+        return _get_entity(type, id, project, include_incomplete)
     elif action == "save":
         if not type:
             return problem(400, "action='save' requires 'type' parameter")
@@ -489,7 +494,9 @@ def _list_runs(project: str) -> list[dict[str, Any]]:
 # =============================================================================
 
 
-def _get_entity(entity_type: str, id: str, project: str) -> dict[str, Any]:
+def _get_entity(
+    entity_type: str, id: str, project: str, include_incomplete: bool = False
+) -> dict[str, Any]:
     """Get full details of an entity."""
     if entity_type not in ENTITY_TYPES:
         return problem(400, f"Unknown type '{entity_type}'. Valid: {ENTITY_TYPES}")
@@ -502,7 +509,7 @@ def _get_entity(entity_type: str, id: str, project: str) -> dict[str, Any]:
         "instrument": _get_catalog_entry,
         "asset": _get_asset,
         "profile": _get_profile,
-        "run": _get_run,
+        "run": partial(_get_run, include_incomplete=include_incomplete),
     }
     try:
         result = handlers[entity_type](id, project)
@@ -576,12 +583,12 @@ def _get_asset(asset_id: str, project: str) -> dict[str, Any]:
     return asset_row(result).model_dump(mode="json")
 
 
-def _get_run(run_id: str, project: str) -> dict[str, Any]:
+def _get_run(run_id: str, project: str, include_incomplete: bool = False) -> dict[str, Any]:
     """Get test run details — typed run+steps+measurements composition."""
     from testerkit.api.schemas import load_run_view
 
     data_dir = str(_resolve_data_dir(project))
-    view = load_run_view(run_id, data_dir=data_dir)
+    view = load_run_view(run_id, include_incomplete=include_incomplete, data_dir=data_dir)
     if view is None:
         return problem(404, f"Run '{run_id}' not found")
     return view.model_dump(mode="json")
@@ -668,6 +675,7 @@ def _save_entity(
         type_warnings = check_instrument_types(station.instruments)
         root = get_project_root(project)
         save_station(station, project_root=root)
+        type_warnings += station_save_warnings(id, root)
         res: dict[str, Any] = {
             "success": True,
             "id": id,
@@ -1886,6 +1894,7 @@ def steps_tool(
     run_id: str,
     action: Literal["list", "tree"] = "list",
     project: str | None = None,
+    include_incomplete: bool = False,
 ) -> dict[str, Any]:
     """Query the steps table for a run.
 
@@ -1894,21 +1903,23 @@ def steps_tool(
         action: ``list`` for flat ordered rows; ``tree`` for the
             ``step_path``-derived hierarchy.
         project: Project root path.
+        include_incomplete: Also return the steps that are running, waiting or never ran.
     """
-    from testerkit.analysis.steps_query import StepsQuery
+    from testerkit.api.schemas import load_run_steps
 
-    q = StepsQuery(_data_dir=_resolve_data_dir(project))
-    try:
-        rows = q.tree_for_run(run_id) if action == "tree" else q.list_for_run(run_id)
-        if not rows:
-            return problem(404, f"Run '{run_id}' not found")
-        # The HTTP routes' models, so both answer the same object.
-        dumped = [r.model_dump(mode="json") for r in rows]
-        if action == "tree":
-            return StepsTreeResponse.model_validate({"tree": dumped}).model_dump(mode="json")
-        return StepsListResponse.model_validate({"steps": dumped}).model_dump(mode="json")
-    finally:
-        q.close()
+    rows = load_run_steps(
+        run_id,
+        tree=action == "tree",
+        include_incomplete=include_incomplete,
+        data_dir=_resolve_data_dir(project),
+    )
+    if rows is None:
+        return problem(404, f"Run '{run_id}' not found")
+    # The HTTP routes' models, so both answer the same object.
+    dumped = [r.model_dump(mode="json") for r in rows]
+    if action == "tree":
+        return StepsTreeResponse.model_validate({"tree": dumped}).model_dump(mode="json")
+    return StepsListResponse.model_validate({"steps": dumped}).model_dump(mode="json")
 
 
 def runs_tool(
@@ -2043,6 +2054,7 @@ def metrics_tool(
     min_samples: int = 10,
     project: str | None = None,
     uut_lot_number: str | None = None,
+    profile_id: str | None = None,
 ) -> dict[str, Any]:
     """Query manufacturing-test analytics (DuckDB SQL aggregated from parquet rows).
 
@@ -2054,6 +2066,7 @@ def metrics_tool(
         uut_part_number: Filter by part number.
         station_hostname: Filter by station hostname.
         uut_lot_number: Filter by lot number.
+        profile_id: Filter by the test profile the run used.
         test_phase: Filter by test phase. With none, development is hidden only when the other
             filters leave data from another phase; 'all' = no filter.
         since: Start date (ISO 8601 date or UTC timestamp, inclusive). The server is
@@ -2080,6 +2093,7 @@ def metrics_tool(
         "since": since,
         "until": until,
         "lot": uut_lot_number,
+        "profile": profile_id,
     }
 
     with MeasurementsQuery(_data_dir=data_dir) as store:

@@ -437,6 +437,18 @@ class ParquetBackend:
         with self._run_store_ctx() as store:
             return store.find_run_file(run_id)
 
+    def get_step_instruments(self, run_id: str) -> list[dict[str, Any]]:
+        """The run file's step rows with the instruments each step used.
+
+        None while the file is not written.
+        """
+        run_file = self.find_run_file(run_id)
+        if run_file is None:
+            return []
+        columns = ["step_index", "step_path", "step_retry", "vector_outer_index", "instruments"]
+        steps = [("record_type", "=", "step")]
+        return pq.read_table(run_file, columns=columns, filters=steps).to_pylist()
+
     def get_run(self, run_id: str) -> RunSummary | None:
         """Get a specific test run by ID. Delegates to RunStore."""
         with self._run_store_ctx() as store:

@@ -7,8 +7,9 @@ to control which repository is inspected (defaults to process cwd).
 from __future__ import annotations
 
 import logging
+import os
 import subprocess
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -17,11 +18,17 @@ from testerkit.store import load_project_config
 logger = logging.getLogger(__name__)
 
 
+GIT_TIMEOUT_SECONDS = 5
+
+
 def _run_git(
     *args: str,
     cwd: Path | str | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """Run a git command, optionally in a specific directory.
+
+    ``GIT_*`` variables are not passed on: under a git hook or a CI step they name another
+    repository than the one at *cwd*.
 
     ``--no-optional-locks``: ``git status`` otherwise takes ``index.lock`` to save what it
     learned. Killed while it holds it (with the run, or by the timeout here), it leaves the
@@ -31,8 +38,9 @@ def _run_git(
         ["git", "--no-optional-locks", *args],
         capture_output=True,
         text=True,
-        timeout=5,
+        timeout=GIT_TIMEOUT_SECONDS,
         cwd=cwd,
+        env={k: v for k, v in os.environ.items() if not k.startswith("GIT_")},
     )
 
 
@@ -78,10 +86,7 @@ def get_git_commit(cwd: Path | str | None = None) -> str | None:
             return None
         sha = result.stdout.strip()[:12]
 
-        dirty = _run_git("status", "--porcelain", cwd=cwd)
-        if dirty.returncode == 0 and dirty.stdout.strip():
-            return f"{sha}-dirty"
-        return sha
+        return f"{sha}-dirty" if commit_problems(cwd) else sha
     except (subprocess.TimeoutExpired, FileNotFoundError):
         pass
     return None
@@ -177,23 +182,66 @@ def get_project_name(cwd: Path | str | None = None) -> str:
     return resolved_cwd.name
 
 
-def is_git_clean(cwd: Path | str | None = None) -> bool:
-    """Check if the working tree is clean (no uncommitted changes).
+def commit_problems(cwd: Path | str | None = None, loaded_files: Iterable[Path] = ()) -> list[str]:
+    """Why the code of the repository at *cwd* is not committed; empty when it is.
 
-    Returns ``True`` only if git is available, ``cwd`` is inside a repo,
-    and there are no staged or unstaged changes.
+    Committed means: no file git tracks differs in content from ``HEAD``, none is marked for git
+    to ignore its changes, and every file in *loaded_files* that lies inside the repository is
+    tracked and is not a link to a file outside it. Files nothing loaded (notes, exports,
+    caches, virtual environments) do not matter. No git, or no commit yet, means not committed.
 
     Args:
-        cwd: Directory inside the git repo to inspect.  Defaults to the
-            process working directory.
+        cwd: Directory inside the git repo to inspect. Defaults to the process working
+            directory.
+        loaded_files: The files a run loaded; those outside the repository are ignored.
     """
     try:
-        if _run_git("rev-parse", "--git-dir", cwd=cwd).returncode != 0:
-            return False
-        result = _run_git("status", "--porcelain", cwd=cwd)
-        return result.returncode == 0 and not result.stdout.strip()
-    except (subprocess.TimeoutExpired, FileNotFoundError):
-        return False
+        top = _run_git("rev-parse", "--show-toplevel", cwd=cwd)
+        if top.returncode != 0 or _run_git("rev-parse", "HEAD", cwd=cwd).returncode != 0:
+            return ["not in a git repository with a commit"]
+        root = Path(top.stdout.strip()).resolve()
+        status = _run_git(
+            "-c",
+            "core.filemode=false",
+            "status",
+            "--porcelain",
+            "-z",
+            "--no-renames",
+            "--untracked-files=no",
+            "--ignore-submodules=untracked",
+            cwd=root,
+        )
+        # -v marks a file git was told not to look at: "S" skip-worktree, a lower-case
+        # letter assume-unchanged.
+        listed = _run_git("ls-files", "-v", "-z", "--recurse-submodules", cwd=root)
+        if status.returncode != 0 or listed.returncode != 0:
+            return ["git could not read the repository"]
+    except subprocess.TimeoutExpired:
+        return [f"git did not answer within {GIT_TIMEOUT_SECONDS} s (timed out)"]
+    except FileNotFoundError:
+        return ["git is not available"]
+    problems = [f"{entry[3:]} is changed" for entry in status.stdout.split("\0") if entry]
+    tracked: set[Path] = set()
+    for entry in filter(None, listed.stdout.split("\0")):
+        tag, name = entry[0], entry[2:]
+        tracked.add(root / name)
+        # A file a sparse checkout left out is not there to have changed.
+        if (tag == "S" or tag.islower()) and (root / name).exists():
+            problems.append(f"{name} is marked for git to ignore its changes")
+    for file in sorted({Path(os.path.abspath(f)) for f in loaded_files}):
+        target = file.resolve()
+        if target.is_relative_to(root):
+            if target not in tracked and target.is_file():
+                problems.append(f"{target.relative_to(root).as_posix()} is not tracked by git")
+        elif (inside := next((p for p in file.parents if p.resolve() == root), None)) is not None:
+            name = file.relative_to(inside).as_posix()
+            problems.append(f"{name} is a link to a file outside the repository")
+    return problems
+
+
+def is_git_clean(cwd: Path | str | None = None) -> bool:
+    """Whether the code at *cwd* is committed (:func:`commit_problems` finds nothing)."""
+    return not commit_problems(cwd)
 
 
 def file_source_kinds(files: Sequence[Path], project_dir: Path) -> dict[Path, str]:

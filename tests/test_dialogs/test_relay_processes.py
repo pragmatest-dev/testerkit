@@ -35,7 +35,7 @@ from tests.test_execution.test_sequence_run import INI
 
 pytest_plugins = ["pytester"]
 
-_CONFTEST = "import testerkit.execution._git as git\ngit.is_git_clean = lambda: True\n"
+_CONFTEST = "import testerkit.execution._git as git\ngit.commit_problems = lambda *a, **k: []\n"
 _HEADER = textwrap.dedent(
     """
     import time
@@ -94,7 +94,7 @@ def project(pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch) -> pytes
     monkeypatch.delenv("_TESTERKIT_RUN_ID", raising=False)
     monkeypatch.delenv("_TESTERKIT_SESSION_ID", raising=False)
     pytester.makeini(INI)
-    (pytester.path / "testerkit.yaml").write_text("name: demo\n")
+    (pytester.path / "testerkit.yaml").write_text("name: demo\nphases:\n  production:\n")
     (pytester.path / "conftest.py").write_text(_CONFTEST)
     return pytester
 

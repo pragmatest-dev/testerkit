@@ -22,7 +22,7 @@ The YAML schemas every entity validates against, plus the catalog (its own thing
 The fixtures and markers the bundled pytest plugin contributes on top of stock pytest.
 
 - [Fixtures](pytest/fixtures.md) — all the fixtures the plugin contributes on top of pytest's, with signatures, scopes, and per-fixture examples.
-- [Markers](pytest/markers.md) — the eight `@pytest.mark.testerkit_*` decorators the plugin registers and their sequence-step equivalents.
+- [Markers](pytest/markers.md) — the nine `@pytest.mark.testerkit_*` decorators the plugin registers and their sequence-step equivalents.
 
 ## Data
 

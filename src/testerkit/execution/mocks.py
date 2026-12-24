@@ -22,10 +22,13 @@ from __future__ import annotations
 
 import warnings
 from collections.abc import Callable
+from difflib import get_close_matches
 from typing import Any
 
-from testerkit.instruments.mocks import stand_in_values
+from testerkit.instruments.lifecycle import load_driver_class
+from testerkit.instruments.mocks import stand_in_replaces, stand_in_values
 from testerkit.models.test_config import MockEntry
+from testerkit.store import resolve_catalog_ref
 
 
 def install_mocks(
@@ -62,10 +65,40 @@ def install_mocks(
         # A stand-in keeps its station value in a table the patch's undo only deletes from.
         held = stand_in_values(fixture_value)
         had = held is not None and attr in held
+        if held is not None and not had:
+            _warn_on_unknown_driver_name(target, fixture_value, attr)
         before = held[attr] if held is not None and had else None
         patcher = _patch.object(fixture_value, attr, **entry.patch_kwargs())
         patcher.start()
         register_cleanup(_undo(patcher, held, attr, had, before))
+
+
+def _warn_on_unknown_driver_name(target: str, stand_in: object, attr: str) -> None:
+    """Warn about a mock of a name the replaced driver's class does not have.
+
+    A stand-in answers to any name, so a misspelled one would fake nothing. Nothing can be
+    checked without an importable driver class, or for a class that makes up attributes.
+    """
+    driver_path, definition_ref = stand_in_replaces(stand_in)
+    try:
+        if not driver_path and definition_ref:
+            definition = resolve_catalog_ref(definition_ref)
+            driver_path = definition.driver if definition is not None else None
+        driver = load_driver_class(driver_path)
+    except Exception:  # a vendor library may fail to import in any way on a bench without it
+        return
+    if not isinstance(driver, type) or hasattr(driver, attr):
+        return
+    if any("__getattr__" in vars(c) for c in driver.__mro__[:-1]):
+        return
+    close = get_close_matches(attr, [n for n in dir(driver) if not n.startswith("_")], n=1)
+    meant = f" (closest name: {close[0]!r})" if close else ""
+    warnings.warn(
+        f"mocks target {target!r}: driver class {driver_path} has no attribute {attr!r}{meant}. "
+        "The mock is installed. A driver may also set the name when it starts, in which case "
+        "ignore this warning.",
+        stacklevel=3,
+    )
 
 
 def _undo(

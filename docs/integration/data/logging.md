@@ -6,7 +6,7 @@ For the underlying API to write into TesterKit's store, see the [Python client r
 
 ## Where the data already is
 
-Results land in parquet under `<data_dir>/runs/{date}/{timestamp}_{run_id8}_{serial}.parquet` (or `{timestamp}_{run_id8}.parquet` when there is no serial), regardless of which submission path you use — pytest plugin, `TesterKitClient`, or the OpenHTF bridge. See [data-stores.md](../../concepts/data/data-stores.md) for the canonical layout and the `data_dir` resolution chain. The integration patterns below read from that store and forward data elsewhere.
+Each run is one parquet file, `{timestamp}_{run_id8}_{serial}.parquet` (or `{timestamp}_{run_id8}.parquet` when there is no serial). Pytest runs land in `<data_dir>/runs/runs/{date}/`, and runs from `TesterKitClient` in `<data_dir>/runs/{date}/`. The pattern `<data_dir>/runs/**/*.parquet` matches both. See [data-stores.md](../../concepts/data/data-stores.md) for the canonical layout and the `data_dir` resolution chain. The integration patterns below read from that store and forward data elsewhere.
 
 For the on-write side, see:
 

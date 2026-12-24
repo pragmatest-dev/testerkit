@@ -465,6 +465,7 @@ Top failures (Pareto). Group by part / step / measurement.
 |---|---|---|
 | `--json` | `flag` | Output as JSON |
 | `--utc` | `flag` | Interpret bare --since/--until values as UTC.  Also enabled by setting TESTERKIT_UTC=1 in the environment. |
+| `--profile-id` | `text` | Test profile the run used |
 | `--uut-lot-number` | `text` | UUT lot number |
 | `--station-hostname` | `text` | Station hostname (the station_hostname column) |
 | `--uut-part-number` | `text` | Part number |
@@ -483,6 +484,7 @@ Process performance (Ppk/Pp) per measurement.
 |---|---|---|
 | `--json` | `flag` | Output as JSON |
 | `--utc` | `flag` | Interpret bare --since/--until values as UTC.  Also enabled by setting TESTERKIT_UTC=1 in the environment. |
+| `--profile-id` | `text` | Test profile the run used |
 | `--uut-lot-number` | `text` | UUT lot number |
 | `--station-hostname` | `text` | Station hostname (the station_hostname column) |
 | `--uut-part-number` | `text` | Part number |
@@ -500,6 +502,7 @@ Retest rates: how often UUTs are retried.
 |---|---|---|
 | `--json` | `flag` | Output as JSON |
 | `--utc` | `flag` | Interpret bare --since/--until values as UTC.  Also enabled by setting TESTERKIT_UTC=1 in the environment. |
+| `--profile-id` | `text` | Test profile the run used |
 | `--uut-lot-number` | `text` | UUT lot number |
 | `--station-hostname` | `text` | Station hostname (the station_hostname column) |
 | `--uut-part-number` | `text` | Part number |
@@ -517,6 +520,7 @@ Yield summary: FPY, final yield, run counts, RTY, DPMO, DPPM, duration stats.
 |---|---|---|
 | `--json` | `flag` | Output as JSON |
 | `--utc` | `flag` | Interpret bare --since/--until values as UTC.  Also enabled by setting TESTERKIT_UTC=1 in the environment. |
+| `--profile-id` | `text` | Test profile the run used |
 | `--uut-lot-number` | `text` | UUT lot number |
 | `--station-hostname` | `text` | Station hostname (the station_hostname column) |
 | `--uut-part-number` | `text` | Part number |
@@ -534,6 +538,7 @@ Time lost to failures and errors.
 |---|---|---|
 | `--json` | `flag` | Output as JSON |
 | `--utc` | `flag` | Interpret bare --since/--until values as UTC.  Also enabled by setting TESTERKIT_UTC=1 in the environment. |
+| `--profile-id` | `text` | Test profile the run used |
 | `--uut-lot-number` | `text` | UUT lot number |
 | `--station-hostname` | `text` | Station hostname (the station_hostname column) |
 | `--uut-part-number` | `text` | Part number |
@@ -551,6 +556,7 @@ Yield trend over time.
 |---|---|---|
 | `--json` | `flag` | Output as JSON |
 | `--utc` | `flag` | Interpret bare --since/--until values as UTC.  Also enabled by setting TESTERKIT_UTC=1 in the environment. |
+| `--profile-id` | `text` | Test profile the run used |
 | `--uut-lot-number` | `text` | UUT lot number |
 | `--station-hostname` | `text` | Station hostname (the station_hostname column) |
 | `--uut-part-number` | `text` | Part number |
@@ -778,6 +784,7 @@ Connect every role as a run does, without tests, and report each one.
 | Argument / option | Type | Description |
 |---|---|---|
 | `NAME` | `text` |  |
+| `--station` | `text` | The station to check, as pytest's --station. |
 | `--station-serial` | `text` | Check the station copy with this serial. |
 
 #### `testerkit station list`
@@ -816,7 +823,7 @@ Validate YAML configuration files.
 
 ## Test phase
 
-`test_phase` tags every run with the maturity tier it was produced for (`development`, `validation`, `characterization`, `production`). It lands on every parquet row so dashboards and queries can filter by phase.
+`test_phase` tags every run with the phase it was produced in: `development`, or one declared under `phases:` in `testerkit.yaml`. It lands on every parquet row so dashboards and queries can filter by phase.
 
 ### Setting the phase
 
@@ -826,37 +833,22 @@ Resolution order (first match wins):
 2. **`TESTERKIT_TEST_PHASE` env var.**
 3. **Default** — `development` when neither is set.
 
-### Git-status and mock enforcement
+### What a phase refuses
 
-Non-development phases require a clean git repository and real instruments. Uncommitted changes (or no git at all), or running with `--mock-instruments`, force the **stamp** down to `development` regardless of what was requested — a production-tagged row is then always reproducible from a commit hash and came from real hardware. (Profile *selection* still honors the requested phase; only the recorded stamp is demoted.)
+A run is never recorded in a phase other than the one it asked for. Outside `development` a run with mocks or auto-confirm on does not start, and the run must meet the phase's [requirements](configuration.md#phase-requirements), by default including committed test files and every step selected. Every problem is listed at once, before anything connects.
 
-| Git status | Requested | Stamp |
-|---|---|---|
-| Clean | `validation` | `validation` |
-| Clean | `production` | `production` |
-| Clean | (none) | `development` |
-| Dirty | `validation` | `development` |
-| Dirty | `production` | `development` |
-| Dirty | (none) | `development` |
-| No git | (any) | `development` |
-| Any | (any, `--mock-instruments`) | `development` |
+| Launch | What happens |
+|---|---|
+| No phase asked | `development`, which requires nothing |
+| `--test-phase=production`, every rule met | runs, recorded as `production` |
+| `--test-phase=production`, a rule not met | does not start |
+| `--test-phase=production --rehearse` | held to the rules of `production`, recorded as `development` |
+| A profile with `test_phase: production` and `--test-phase=development` | the profile's settings without the rules, recorded as `development` |
+| A phase that `phases:` does not name | does not start |
 
-### Query by phase
+`--rehearse` and `--test-phase=development` over a profile apply to one launch: the flag has to be typed (or sent in the launch request), not set in the environment or `addopts`. `--rehearse` is an error when the run would be `development` anyway, and together with `--test-phase=development`.
 
-```python
-import duckdb
-
-duckdb.sql("""
-    SELECT * FROM read_parquet('data/runs/**/*.parquet')
-    WHERE test_phase = 'production'
-""")
-
-# Exclude dev work
-duckdb.sql("""
-    SELECT * FROM read_parquet('data/runs/**/*.parquet')
-    WHERE test_phase != 'development'
-""")
-```
+A rehearsal says so where the run is shown: the end of the run, `testerkit show`, the run page and the run status the MCP server and HTTP API return read `Rehearsal of production, saved as development`.
 
 See [Profiles](../how-to/execution/profiles.md) for the profile YAML shape.
 
@@ -877,7 +869,8 @@ See [Profiles](../how-to/execution/profiles.md) for the profile YAML shape.
 | `TESTERKIT_DAEMON_IDLE_TIMEOUT` | Seconds a background daemon (events, runs, channels) waits idle before self-shutting-down (default: `300`). |
 | `TESTERKIT_DAEMON_SPAWN_TIMEOUT` | Seconds to wait for a daemon to report ready after spawning (default: `30`). |
 | `TESTERKIT_CHANNELS_SYNC_PUSH` | Set to `1` to force channel-sample writes to push synchronously instead of the default async push (determinism / debugging). |
-| `TESTERKIT_SKIP_DAEMON_NOTIFY` | Suppresses the daemon-notify hop — useful in tooling scripts that read stored runs without serving them. |
+| `TESTERKIT_DAEMON_CPU_CAP` | How many CPU cores each background daemon may use (default: `4`; `0` turns the limit off). Applies on Linux where the `taskset` command is installed. |
+| `TESTERKIT_RUN_ORPHAN_TIMEOUT` | Seconds without an event after which an unfinished run is closed as `aborted` (default: `900`). It decides only when TesterKit cannot check the process that started the run, such as a run from another machine. On the same machine, a run whose process has died is closed without this wait, and one whose process is alive is left open. |
 
 ## Exit codes
 

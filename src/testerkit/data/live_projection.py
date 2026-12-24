@@ -67,6 +67,7 @@ from testerkit.data.live_rows import (
     step_sort_key,
     to_live_docs,
 )
+from testerkit.data.models import Outcome
 from testerkit.data.read_models import (
     InputRow,
     MeasurementRow,
@@ -126,6 +127,10 @@ class PartitionedAccumulator(EventAccumulator):
             if isinstance(event, RunEnded):
                 # A never-ran record says why once the run has ended.
                 self._dirty_ghosts = True
+                if event.outcome == Outcome.ABORTED:
+                    # What was still running now reads aborted.
+                    self._dirty_parts.update((p, None) for p in self._known_paths)
+                    self._dirty_parts.update(self._vec_events_by_part)
         elif isinstance(event, StepsDiscovered):
             self._dirty_ghosts = True
             self._dirty_parts.update((p, None) for p in self._known_paths)

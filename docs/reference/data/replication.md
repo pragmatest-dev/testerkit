@@ -1,6 +1,6 @@
 # Replication (`testerkit.replication`)
 
-Two functions for forwarding events from one data dir's event log to another's: `read_segments` reads a bench's new events past a cursor, `ingest_replicated` writes them into a receiving data dir exactly once. A replication forwarder — bench to central server — is a loop over these two verbs; TesterKit does not ship the loop or the transport between bench and server, only the read and ingest halves.
+Two functions for forwarding events from one data dir's event log to another's: `read_segments` reads a bench's new events past a cursor, `ingest_replicated` writes them into a receiving data dir exactly once. A replication forwarder is a loop over these two verbs. TesterKit ships one: [`testerkit forward`](../cli.md#testerkit-forward) reads a bench's data directory and uploads it to a TesterKit server over HTTP. Use the two functions to write your own, for example to copy events between two data directories.
 
 Both functions operate on the [event log](../../concepts/data/event-log.md)'s on-disk [Arrow IPC WAL segments](events-schema.md); `read_segments` is the only sanctioned direct reader of those raw files. Every other reader — the operator UI, `testerkit runs`, the [Query API](query-api.md) — reads through the receiving side's [DuckDB daemon](../../concepts/data/flight-streaming.md) index instead.
 
@@ -179,7 +179,7 @@ Returned by `ingest_replicated`, and by the receiving daemon's do_put ack in gen
 
 ## Usage sketch
 
-A forwarder loop, reading a bench's `events/` dir and pushing into a server's data dir:
+A forwarder loop of your own, reading a bench's `events/` dir and pushing into a server's data dir:
 
 ```python
 from pathlib import Path
@@ -201,7 +201,7 @@ while True:
             ... # log, do not advance past these
 ```
 
-TesterKit does not provide the transport that moves the table returned by `read_segments` on the bench to the process calling `ingest_replicated` on the server — that hop (a file copy, a message queue, an HTTP call) is the integrator's to build.
+In a forwarder of your own, moving the table from `read_segments` on the bench to the process that calls `ingest_replicated` on the server (a file copy, a message queue, an HTTP call) is yours to build. `testerkit forward` does that step itself, to a TesterKit server only.
 
 ## See also
 

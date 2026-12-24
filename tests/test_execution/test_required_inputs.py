@@ -52,6 +52,20 @@ class _StubConfig:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize("given", ["abc", "23,4", "nan"])
+@pytest.mark.parametrize("by_flag", [True, False])
+def test_a_number_input_refuses_anything_else_before_the_run(
+    monkeypatch: pytest.MonkeyPatch, given: str, by_flag: bool
+) -> None:
+    room = PromptConfig(message="Room?", prompt_type="number")
+    project = ProjectConfig(name="demo", required_inputs={"room": room})
+    if not by_flag:
+        monkeypatch.setenv("TESTERKIT_ROOM", given)
+    config = _StubConfig({"--room": given} if by_flag else {})
+    with pytest.raises(ConfigError, match="--room" if by_flag else "TESTERKIT_ROOM"):
+        resolve_required_inputs(project, config)
+
+
 def test_cli_flag_underscore_to_hyphen() -> None:
     assert required_input_key_to_cli_flag("lot_number") == "--lot-number"
     assert required_input_key_to_cli_flag("wafer_id") == "--wafer-id"
@@ -154,7 +168,7 @@ def test_not_required_is_never_asked(monkeypatch: pytest.MonkeyPatch) -> None:
 
     project = ProjectConfig(
         name="p",
-        phases={"production": PhasePolicy(require=["unit_serial_recorded"])},
+        phases={"production": PhasePolicy(required_inputs_recorded=False)},
         required_inputs={"lot_number": _text("lot?")},
     )
     assert resolve_required_inputs(project, _StubConfig({}), phase="production", asker=asker) == {}
@@ -175,7 +189,7 @@ def test_development_may_require_inputs(monkeypatch: pytest.MonkeyPatch) -> None
 
     project = ProjectConfig(
         name="p",
-        phases={"development": PhasePolicy(require=["required_inputs_recorded"])},
+        phases={"development": PhasePolicy(required_inputs_recorded=True)},
         required_inputs={"lot_number": _text("lot?")},
     )
     resolved = resolve_required_inputs(project, _StubConfig({}), phase="development", asker=asker)

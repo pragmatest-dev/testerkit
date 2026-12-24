@@ -111,8 +111,7 @@ interrupted once: its `finally:` blocks run to their end with no second limit, s
 have a limit belongs in a `cleanup:` step with its own `timeout_seconds`. A call step
 and a prompt step refuse it, and `marks: [{timeout: N}]` is refused.
 `pytest --sequence <id> --auto-confirm` runs prompt steps without an operator, using
-each prompt's `auto_answer:` stand-in, and records the run as `test_phase`
-`development`. Pages: `how-to/execution/sequences` (Flow control, Call another
+each prompt's `auto_answer:` stand-in, in `development` only. Pages: `how-to/execution/sequences` (Flow control, Call another
 sequence), `how-to/execution/operator-prompts`.
 
 A **call step** (`sequence: <id>`) carries only `name`, `description`, `on_fail`,

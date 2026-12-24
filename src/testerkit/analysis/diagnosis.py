@@ -322,12 +322,21 @@ def _order(row: MeasurementRow) -> tuple[datetime, datetime, str, int, int, int]
     )
 
 
+def _unit(serial: str | None, run_id: str) -> str:
+    """Which unit a reading is of. A run with no serial is a unit of its own."""
+    return serial or run_id
+
+
 def _summary(row: MeasurementRow, others: Sequence[MeasurementRow], repeats: int) -> str:
-    units = {r.uut_serial_number for r in others}
+    units = {_unit(r.uut_serial_number, r.run_id) for r in others}
     if not units:
         said = "No other unit has been measured at these conditions."
     else:
-        failed = {r.uut_serial_number for r in others if r.measurement_outcome == "failed"}
+        failed = {
+            _unit(r.uut_serial_number, r.run_id)
+            for r in others
+            if r.measurement_outcome == "failed"
+        }
         values = [
             r.measurement_value
             for r in others
@@ -361,11 +370,12 @@ def diagnose_reading(
     here = next(i for i, r in enumerate(alike) if r is target or r.row == row)
     start = max(0, min(here - _TABLE_READINGS // 2, len(alike) - _TABLE_READINGS))
     shown = alike[start : start + _TABLE_READINGS]
-    others = [r.row for r in alike if r.row.uut_serial_number not in (None, row.uut_serial_number)]
+    unit_here = _unit(row.uut_serial_number, row.run_id)
+    others = [r.row for r in alike if _unit(r.row.uut_serial_number, r.row.run_id) != unit_here]
     repeats = sum(
         1
         for r in alike
-        if row.uut_serial_number is not None and r.row.uut_serial_number == row.uut_serial_number
+        if row.uut_serial_number and r.row.uut_serial_number == row.uut_serial_number
     )
 
     recorded = _variables(shown)
@@ -727,7 +737,8 @@ def _overview(query: RunsQuery, run: RunRow) -> tuple[str, int]:
             read[r["run_id"], check]["measurement_value"]
             for r in history
             if (r["run_id"], check) in read
-            and r["uut_serial_number"] != run.uut_serial_number
+            and _unit(r["uut_serial_number"], r["run_id"])
+            != _unit(run.uut_serial_number, run.run_id or "")
             and math.isfinite(read[r["run_id"], check]["measurement_value"])
         ]
         row = checks[check]

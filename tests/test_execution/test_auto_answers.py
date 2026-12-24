@@ -16,8 +16,6 @@ import pyarrow.parquet as pq
 import pytest
 
 from testerkit.config_errors import ConfigError
-from testerkit.execution import _git
-from testerkit.execution.profiles import resolve_test_phase
 from testerkit.models.test_config import PromptConfig
 from testerkit.prompts import ask
 from tests.test_execution.inner_run import run_pytest
@@ -198,73 +196,49 @@ CLEAN_GIT = textwrap.dedent(
     """
     from testerkit.execution import _git
 
-    _git.is_git_clean = lambda cwd=None: True
+    _git.commit_problems = lambda *a, **k: []
     """
 )
 
 
-class TestDevelopmentStampOfARun:
-    """A real run: the stamp on the run row follows the switch (git is patched clean)."""
+class TestSwitchAndPhase:
+    """A real run: the switch is for development only (git is patched clean)."""
 
     PROMPT = '  - {name: lid, prompt: "Close the lid"}'
 
-    def phase(self, pytester: pytest.Pytester, *flags: str) -> str | None:
+    def project(self, pytester: pytest.Pytester, conftest: str = CLEAN_GIT) -> None:
         write(pytester, self.PROMPT)
-        (pytester.path / "conftest.py").write_text(CLEAN_GIT)
-        _, run, _ = run_sequence(
-            pytester, "--sequence", "buck", "--test-phase=production", *flags, want=1
-        )
-        return run.test_phase
+        (pytester.path / "testerkit.yaml").write_text("name: demo\nphases:\n  production:\n")
+        (pytester.path / "conftest.py").write_text(conftest)
 
-    def test_the_switch_stamps_development(
+    def test_the_switch_is_refused_outside_development(
         self, pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.delenv("TESTERKIT_AUTO_CONFIRM", raising=False)
-        assert self.phase(pytester, "--auto-confirm") == "development"
+        self.project(pytester)
+        result = run_pytest(
+            pytester,
+            "--sequence",
+            "buck",
+            "--test-phase=production",
+            "--auto-confirm",
+            "--uut-serial=A1",
+        )
+        assert result.ret == pytest.ExitCode.USAGE_ERROR
+        assert "auto-confirm is on" in "\n".join(result.errlines)
 
     def test_without_it_the_requested_phase_stands(
         self, pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.delenv("TESTERKIT_AUTO_CONFIRM", raising=False)
-        write(pytester, self.PROMPT)
-        (pytester.path / "conftest.py").write_text(
+        self.project(
+            pytester,
             CLEAN_GIT
             + "from testerkit.prompts import set_prompt_handler\n"
-            + "set_prompt_handler(lambda config: True)\n"
+            + "set_prompt_handler(lambda config: True)\n",
         )
         _, run, _ = run_sequence(pytester, "--sequence", "buck", "--test-phase=production", want=1)
         assert run.test_phase == "production"
-
-    def test_the_switch_alone_stamps_development_with_no_prompt_in_the_run(
-        self, pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.delenv("TESTERKIT_AUTO_CONFIRM", raising=False)
-        write(pytester, "  - {name: plain, test: tests/test_rail.py::test_plain}")
-        (pytester.path / "conftest.py").write_text(CLEAN_GIT)
-        _, run, _ = run_sequence(
-            pytester, "--sequence", "buck", "--test-phase=production", "--auto-confirm", want=1
-        )
-        assert run.test_phase == "development"
-
-    def test_the_serial_gate_sees_the_same_phase(
-        self, pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """No ``--uut-serial``: a production run would prompt for it; the switch demotes first."""
-        monkeypatch.delenv("TESTERKIT_AUTO_CONFIRM", raising=False)
-        write(pytester, "  - {name: plain, test: tests/test_rail.py::test_plain}")
-        (pytester.path / "conftest.py").write_text(CLEAN_GIT)
-        result = run_pytest(
-            pytester, "--sequence", "buck", "--test-phase=production", "--auto-confirm"
-        )
-        result.assert_outcomes(passed=1)
-
-
-class TestDevelopmentStamp:
-    def test_a_run_with_the_switch_on_is_development(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setattr(_git, "is_git_clean", lambda: True)
-        assert resolve_test_phase("production") == "production"
-        assert resolve_test_phase("production", auto_confirm=True) == "development"
-        assert resolve_test_phase(None, auto_confirm=True) == "development"
 
 
 class TestSourceMethodAtRest:

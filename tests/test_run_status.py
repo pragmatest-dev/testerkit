@@ -29,25 +29,33 @@ from testerkit.api.runner import RunInfo, TestRunner, _launch_ended_message
 from testerkit.data._flight_errors import FlightTransientError
 from testerkit.data.event_store import EventStore
 from testerkit.data.models import Outcome
-from testerkit.mcp.tools import run_status_tool
+from testerkit.mcp import tools as mcp_tools
+from testerkit.mcp.tools import run_status_tool, steps_tool
 from testerkit.models.data_options import resolve_orphan_timeout
 from testerkit.ui.shared.services import get_launch_sites
 from tests.polling import wait_until
 from tests.test_execution.test_sequence_run import INI
 
-_CONFTEST = "import testerkit.execution._git as git\ngit.is_git_clean = lambda: True\n"
+_CONFTEST = "import testerkit.execution._git as git\ngit.commit_problems = lambda *a, **k: []\n"
 _GATED = textwrap.dedent(
     """
     import time
     from pathlib import Path
 
-    def test_first(context):
-        pass
+    import pytest
+
+    @pytest.mark.testerkit_sweeps([{"temp": [25, 85]}])
+    class TestTemp:
+        def test_first(self, temp, measure):
+            measure("volts", float(temp))
 
     def test_second(context):
         deadline = time.monotonic() + 60
         while not Path("release").exists() and time.monotonic() < deadline:
             time.sleep(0.05)
+
+    def test_third(context):
+        pytest.skip("no load fitted")
     """
 )
 _UUT_FAILS = "def test_unit_fails(context):\n    assert False, 'the unit missed its limit'\n"
@@ -68,14 +76,16 @@ def _project(root: Path, name: str, source: str) -> Path:
     path = root / name
     path.mkdir()
     (path / "pytest.ini").write_text(INI)
-    (path / "testerkit.yaml").write_text("name: demo\n")
+    (path / "testerkit.yaml").write_text("name: demo\nphases:\n  production:\n")
     (path / "conftest.py").write_text(_CONFTEST)
     (path / "test_x.py").write_text(source)
     return path
 
 
 def _with_default_sequence(path: Path) -> Path:
-    (path / "testerkit.yaml").write_text("name: demo\ndefault_sequence: rail\n")
+    (path / "testerkit.yaml").write_text(
+        "name: demo\ndefault_sequence: rail\nphases:\n  production:\n"
+    )
     (path / "sequences").mkdir()
     (path / "sequences" / "rail.yaml").write_text(
         "steps:\n  - {name: unit, test: 'test_x.py::test_unit_fails'}\n"
@@ -138,6 +148,42 @@ def _ended(run_id: str) -> RunStatus:
     )
 
 
+def _steps_of(run_id: str, route: str, **query: Any) -> dict[str, Any]:
+    answer = _client().get(f"/api/runs/{run_id}{route}", params=query)
+    assert answer.status_code == 200, answer.text
+    return answer.json()
+
+
+def _the_steps_in_progress(run_id: str) -> None:
+    """Finished steps only, unless ``include_incomplete`` asks for the rest (Y235): the running
+    step has started and not ended, the waiting one has neither time and no outcome."""
+
+    def seen(answer: dict[str, Any]) -> list[tuple[str, bool, bool]]:
+        rows = [row.get("step", row) for row in answer.get("steps") or answer["tree"]]
+        return [
+            (row["step_name"], bool(row["started_at"]), bool(row["ended_at"]))
+            for row in rows
+            if row["step_name"] != "test_first"
+        ]
+
+    ended = [("TestTemp", True, True)]
+    every = [*ended, ("test_second", True, False), ("test_third", False, False)]
+    for route in ("/steps", "/steps/tree", ""):
+        for include, expected in ((False, ended), (True, every)):
+            answer = _steps_of(run_id, route, include_incomplete=include)
+            assert seen(answer) == expected, (route, include)
+            if route:
+                action = "tree" if route.endswith("tree") else "list"
+                over_mcp = steps_tool(run_id, action, include_incomplete=include)
+            else:
+                project = str(Path.cwd())  # the project whose data folder the run is saved in
+                over_mcp = mcp_tools.testerkit_tool(
+                    "get", "run", run_id, project=project, include_incomplete=include
+                )
+            assert over_mcp == answer, (route, include)
+    assert _steps_of(run_id, "/steps", include_incomplete=True)["steps"][-1]["outcome"] is None
+
+
 def test_a_run_reads_running_with_its_progress_then_ended_with_its_outcome(
     runs: dict[str, _Project],
 ) -> None:
@@ -150,8 +196,18 @@ def test_a_run_reads_running_with_its_progress_then_ended_with_its_outcome(
     assert running["status"] == "running" and running["outcome"] is None
     assert 0 < running["progress_pct"] < 100
     assert running["started_at"] and running["ended_at"] is None
+    _the_steps_in_progress(held.run_id)
     (held.path / "release").write_text("go")
     done = _ended(held.run_id)
+    # The step that did not run says why, and each pass of the class has its own reading.
+    view = wait_until(
+        lambda: (v := _steps_of(held.run_id, "")) and v["steps"][-1]["message"] and v,
+        timeout=30,
+        what="the last step to be stored",
+    )
+    assert "no load fitted" in view["steps"][-1]["message"]
+    first = [s["measurements"] for s in view["steps"] if s["step_name"] == "test_first"]
+    assert [[m["measurement_value"] for m in readings] for readings in first] == [[25.0], [85.0]]
     assert (done.status, done.outcome, done.progress_pct) == (
         "ended",
         Outcome.DONE,

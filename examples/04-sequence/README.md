@@ -81,8 +81,8 @@ uv run pytest --sequence flow --auto-confirm
 
 `--auto-confirm` presses Continue on the confirm and answers the number
 prompt with its `auto_answer`, so the run needs no operator. Without
-the flag the operator is asked. A run that uses stand-in answers is
-stamped `development`. See
+the flag the operator is asked. Stand-in answers are allowed in
+`development` only: in any other phase the run does not start. See
 [How-to → Sequences](../../docs/how-to/execution/sequences.md#flow-control).
 
 ## Classes and sequences

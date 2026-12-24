@@ -53,6 +53,8 @@ pytest tests/ \
 
 The fixture is chosen once, by the orchestrator (the process you start; it spawns one worker subprocess per site, as in [tutorial Step 13](../../tutorial/13-parallel-testing.md#launching-a-parallel-run)), before any site starts: `--fixture`, then the active profile's `fixture:`, then the project's `default_fixture`, then the only fixture that fits. The orchestrator passes its choice to each worker as `--fixture`, so no worker chooses or prompts again. See [How one fixture is chosen](../../concepts/configuration/fixtures.md#how-one-fixture-is-chosen).
 
+The sites are the parallelism, so pytest-xdist workers (`-n 2`, on the command line or in `addopts`) with a fixture of several sites stop the run before any site starts: run with `-n 0`, or one site with `--site`.
+
 ### CLI Options
 
 | Option | Description |
@@ -126,7 +128,7 @@ WHERE record_type IN ('step', 'vector')
 ORDER BY site_index, step_index
 ```
 
-Per-run parquet files live under `<data_dir>/runs/{date}/{timestamp}_{run_id8}_{serial}.parquet`. `<data_dir>` is the active project's data dir — resolved from `--data-dir` → project `testerkit.yaml` → `TESTERKIT_HOME` → platform default. See [reference/parquet-schema.md](../../reference/data/parquet-schema.md) for the column shape and the `record_type` discriminator (`run` / `step` / `vector`); measurements are nested under the vector rows, and under the step row for a test with no sweep, so filter on `record_type IN ('step', 'vector')`.
+Per-run parquet files live under `<data_dir>/runs/runs/{date}/{timestamp}_{run_id8}_{serial}.parquet`. `<data_dir>` is the active project's data dir — resolved from `--data-dir` → project `testerkit.yaml` → `TESTERKIT_HOME` → platform default. See [reference/parquet-schema.md](../../reference/data/parquet-schema.md) for the column shape and the `record_type` discriminator (`run` / `step` / `vector`); measurements are nested under the vector rows, and under the step row for a test with no sweep, so filter on `record_type IN ('step', 'vector')`.
 
 ### Events
 
@@ -210,7 +212,7 @@ In a terminal the orchestrator shows one live row per site instead (the site's n
 
 **One serial for several sites:** `--uut-serial` with a multi-site fixture stops the run before any site starts; give each site its own serial with `--uut-serials`.
 
-**`--uut-serials` looks ignored when `--site` is also set:** `--site` always runs single-process against the one site you named — it never reads `--uut-serials`. Use `--uut-serial` for that site's identity instead.
+**`--site` with `--uut-serials` is refused:** `--site` always runs single-process against the one site you named, so give that unit's serial with `--uut-serial`. When `--uut-serials` comes from the project's `addopts`, `--site` with `--uut-serial` overrides it.
 
 **Sparse launches aren't supported yet:** every site the fixture config declares needs a serial in `--uut-serials` (or all sites share one `--uut-serial`). There is no way to launch a parallel run that leaves some configured sites out and only exercises a subset — target one site at a time with `--site` instead.
 

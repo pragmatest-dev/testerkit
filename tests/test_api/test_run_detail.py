@@ -28,6 +28,7 @@ from testerkit.data.models import (
     TestStep,
     TestVector,
 )
+from testerkit.data.run_store import RunStore
 
 
 def _make_run(*, run_id, steps):
@@ -53,8 +54,6 @@ def client_with_run_factory():
     via ``RunsQuery.get`` / ``StepsQuery.get`` so other tests' rows
     in the canonical store don't leak in.
     """
-    from testerkit.data.run_store import RunStore
-
     results_root = resolve_data_dir()
     backend = ParquetBackend(data_dir=results_root)
 
@@ -77,6 +76,31 @@ def client_with_run_factory():
 
 class TestMeasurementLessRun:
     """A run whose steps recorded no measurements (setup-only / all-skipped)."""
+
+    def test_steps_list_the_instruments_they_used(self, client_with_run_factory):
+        run = _make_run(run_id=uuid4(), steps=[("power_on", None), ("idle", None)])
+        run.steps[0].instrument_records = [{"role": "dmm", "resource_name": "GPIB::16"}]
+        client, run_id = client_with_run_factory(run)
+
+        steps = client.get(f"/api/runs/{run_id}").json()["steps"]
+
+        used = {s["step_name"]: [i["role"] for i in s["instruments"]] for s in steps}
+        assert used == {"power_on": ["dmm"], "idle": []}
+
+    def test_the_reports_read_a_runs_instruments_by_the_id_or_its_start(self):
+        run = _make_run(run_id=uuid4(), steps=[("power_on", None)])
+        records = [{"role": "dmm", "resource_name": "GPIB::16"}]
+        path = ParquetBackend(data_dir=resolve_data_dir()).save_test_run(
+            run, instrument_records=records
+        )
+        run_id = str(run.id)
+        mistyped = run_id[:-1] + ("0" if run_id[-1] != "0" else "1")
+
+        with RunStore() as store:
+            store.notify_new_run(path)
+            for given in (run_id, run_id[:12]):
+                assert [i["role"] for i in store.get_instruments(given)] == ["dmm"]
+            assert store.get_instruments(mistyped) == []
 
     def test_run_metadata_renders(self, client_with_run_factory):
         run = _make_run(

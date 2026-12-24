@@ -126,6 +126,7 @@ def _validate_project(
     root: Path, paths: Sequence[Path], file_type: FileType | None
 ) -> ValidationReport:
     from testerkit.execution.profile_steps import check_discovered_steps, check_profile
+    from testerkit.execution.role_clashes import conftest_clashes
     from testerkit.execution.sequence import check_sequence
     from testerkit.pytest_plugin.step_code import code_layers, import_step_test
     from testerkit.store import (
@@ -133,6 +134,7 @@ def _validate_project(
         detect_file_type,
         load_profile,
         load_sequence,
+        load_station,
         scan_assets,
         scan_catalog_entries,
         scan_fixtures,
@@ -269,6 +271,9 @@ def _validate_project(
                 _check_station_roles(f, root)
             except ConfigError as exc:
                 errors = [str(exc)]
+            else:
+                roles = load_station(f).instruments
+                errors = [str(clash) for clash in conftest_clashes(root, f, roles)]
         if not errors:
             errors = [
                 err for err in project_errors.get(f.resolve(), []) if not _belongs_elsewhere(err, f)

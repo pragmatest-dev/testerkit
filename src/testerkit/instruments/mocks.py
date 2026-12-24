@@ -120,6 +120,15 @@ def stand_in_values(instrument: object) -> dict[str, Any] | None:
     return None
 
 
+def stand_in_replaces(instrument: object) -> tuple[str | None, str | None]:
+    """The ``driver:`` and ``definition:`` of the station role a stand-in replaces."""
+    if type(instrument) is InstrumentProxy:
+        instrument = object.__getattribute__(instrument, "_driver")
+    if getattr(type(instrument), "_testerkit_stand_in", False) is True:
+        return vars(instrument).get("_replaces", (None, None))
+    return None, None
+
+
 def Mock(cls: type[T], **values: Any) -> T:
     """Create a mock of any class.
 

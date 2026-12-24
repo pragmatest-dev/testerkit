@@ -15,8 +15,10 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from testerkit.api.schemas import load_run_view
+from testerkit.analysis.steps_query import StepsQuery
+from testerkit.api.schemas import instruments_from_records, load_run_view
 from testerkit.data.data_dir import resolve_data_dir
+from testerkit.data.measurement_text import bound_value, observed_lines
 
 
 @dataclass
@@ -60,6 +62,8 @@ class ReportData:
     # are a write boundary — model_dump(mode="json") is the correct conversion point.
     measurements: list[dict[str, Any]] = field(default_factory=list)
     instruments: list[dict[str, Any]] = field(default_factory=list)
+    # Why a step ended as it did, and the values it observed: steps with either.
+    step_notes: list[dict[str, str]] = field(default_factory=list)
 
     # Summary stats
     total_measurements: int = 0
@@ -107,17 +111,12 @@ def load_run_data(run_id: str, data_dir: str | None = None) -> ReportData:
             flat["step_path"] = step.step_path
             flat["step_index"] = step.step_index
             flat["step_section"] = step.step_section
+            flat["vector_index"] = meas._vector_index
+            flat["retry"] = meas._retry
             measurements.append(flat)
 
-    # Deduplicate instruments across all steps.
-    seen_instr: set[str] = set()
-    instruments: list[dict[str, Any]] = []
-    for step in run_view.steps:
-        for instr in step.instruments:
-            key = f"{instr.role}:{instr.definition}"
-            if key not in seen_instr:
-                seen_instr.add(key)
-                instruments.append(instr.model_dump(mode="json"))
+    instruments = _load_instruments(run_view.run_id, data_dir)
+    step_notes = _load_step_notes(run_view.run_id, data_dir)
 
     # Extras not on RunView — sniff from the first measurement parquet
     # row when available. Empty defaults are fine for measurement-less runs.
@@ -154,6 +153,7 @@ def load_run_data(run_id: str, data_dir: str | None = None) -> ReportData:
         git_remote=extras.get("git_remote", ""),
         measurements=measurements,
         instruments=instruments,
+        step_notes=step_notes,
         total_measurements=total,
         passed_measurements=passed,
         failed_measurements=failed,
@@ -162,6 +162,36 @@ def load_run_data(run_id: str, data_dir: str | None = None) -> ReportData:
         step_names=step_names,
         pass_rate=round(passed / total * 100, 1) if total > 0 else 0.0,
     )
+
+
+def _load_instruments(run_id: str, data_dir: str) -> list[dict[str, Any]]:
+    """The instruments the run used, as the run recorded them (also with no readings)."""
+    from testerkit.data.run_store import RunStore
+
+    with RunStore(_data_dir=Path(data_dir)) as store:
+        rows = store.get_instruments(run_id)
+    views = instruments_from_records(rows)
+    return [view.model_dump(mode="json") for view in views]
+
+
+def _load_step_notes(run_id: str, data_dir: str) -> list[dict[str, str]]:
+    """Each step that states a reason or observed a value, in the order run."""
+    with StepsQuery(_data_dir=Path(data_dir)) as query:
+        steps = query.list_for_run(run_id, include_incomplete=True)
+        vectors = query.list_vectors_for_run(run_id, include_incomplete=True)
+    notes = []
+    for step in sorted(steps, key=lambda s: s.step_index or 0):
+        observed = observed_lines(step, steps, vectors)
+        if step.message or observed:
+            notes.append(
+                {
+                    "step_name": step.step_name or "",
+                    "outcome": step.outcome or "",
+                    "message": step.message or "",
+                    "observed": "\n".join(observed),
+                }
+            )
+    return notes
 
 
 def _load_extras_from_parquet(run_id: str, data_dir: str) -> dict[str, str]:
@@ -317,6 +347,11 @@ def generate_report(
 def _write_json(data: ReportData, output: Path, *, utc: bool = False) -> None:
     """Write JSON report. Timestamps render in the report's timezone (stated once
     via the top-level ``timezone`` field) as ``YYYY-MM-DD HH:MM:SS``."""
+    # vector_index and retry are the CSV report's columns.
+    kept = [
+        {k: v for k, v in m.items() if k not in ("vector_index", "retry")}
+        for m in data.measurements
+    ]
     # Localize each measurement's timestamp to the report's zone (the only
     # datetime carried in measurement records); copy so ReportData is untouched.
     measurements = [
@@ -325,7 +360,7 @@ def _write_json(data: ReportData, output: Path, *, utc: bool = False) -> None:
             if m.get("measurement_timestamp")
             else m
         )
-        for m in data.measurements
+        for m in kept
     ]
     obj = {
         "run_id": data.run_id,
@@ -380,6 +415,8 @@ def _write_csv(data: ReportData, output: Path) -> None:
     columns = [
         "step_name",
         "step_section",
+        "vector_index",
+        "retry",
         "measurement_name",
         "value",
         "unit",
@@ -391,12 +428,16 @@ def _write_csv(data: ReportData, output: Path) -> None:
         "uut_pin",
         "instrument_role",
     ]
+    inputs = list(dict.fromkeys(k for m in data.measurements for k in m.get("inputs") or {}))
+    columns += [f"input_{name}" for name in inputs]
 
     buf = io.StringIO()
     writer = csv.DictWriter(buf, fieldnames=columns, extrasaction="ignore")
     writer.writeheader()
     for row in data.measurements:
-        writer.writerow(row)
+        bounds = {k: bound_value(row.get(k)) for k in ("limit_low", "limit_high")}
+        values = {f"input_{k}": v for k, v in (row.get("inputs") or {}).items()}
+        writer.writerow({**row, **bounds, **values})
 
     output.write_text(buf.getvalue())
 
