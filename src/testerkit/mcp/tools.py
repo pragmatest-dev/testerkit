@@ -1543,7 +1543,7 @@ def open_tool(entity_type: str, id: str, base_url: str = "http://localhost:8000"
     return {
         "success": True,
         "url": url,
-        "message": f"Open {url} to view/edit {entity_type} '{id}'",
+        "message": f"Open {url} to view {entity_type} '{id}'",
     }
 
 

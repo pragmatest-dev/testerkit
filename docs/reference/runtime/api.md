@@ -78,7 +78,7 @@ All tools are prefixed `testerkit_`. Each tool's parameter shape and full docstr
 | `testerkit_match` | `part_definition`, `station_definition`, `fixture_definition`, `requirements`, `project` | Check compatibility between parts, stations, and fixtures. |
 | `testerkit_measurement_identities` | `uut_part_number`, `station_hostname`, `project` | The measurement identities (step, name, characteristic ID, pin) seen on each part and station, narrowed to ``uut_part_number`` and ``station_hostname`` when given. |
 | `testerkit_metrics` | `action`, `uut_part_number`, `station_hostname`, `test_phase`, `since`, `until`, `period`, `top_n`, `min_samples`, `project`, `uut_lot_number`, `profile_id` | Query manufacturing-test analytics (DuckDB SQL aggregated from parquet rows). |
-| `testerkit_open` | `type`, `id`, `base_url` | Get URL to view/edit an entity in the browser UI. |
+| `testerkit_open` | `type`, `id`, `base_url` | Get URL to view an entity in the browser UI. |
 | `testerkit_project` | `action`, `type`, `id`, `path`, `content`, `create`, `scaffold`, `project`, `test_phase`, `sequence`, `template`, `include_incomplete`, `version`, `preview` | Unified TesterKit operations: init, list, get, save, read, new, validate. |
 | `testerkit_run` | `project`, `mock_instruments`, `uut_part_number`, `uut_revision`, `uut_serial_number`, `uut_serial_numbers`, `uut_lot_number`, `station_definition`, `station_serial_number`, `fixture_definition`, `fixture_serial_number`, `site`, `test_path`, `keyword`, `sequence`, `no_sequence`, `test_profile`, `no_test_profile`, `test_phase`, `rehearse`, `operator_id`, `auto_confirm`, `inputs`, `inline_sequence`, `inline_profile` | Start a run and return at once with `{run_id, status}`. |
 | `testerkit_run_status` | `run_id`, `project` | Status of any run in the project, however it was started (this server, `testerkit serve`, a terminal, CI), read from the event log: `status` (pending, running or ended, derived from the rest), `outcome` (passed, failed, skipped, errored, terminated, aborted or done; empty while the run is going), `message` (why a run that could not finish ended), `started_at`, `ended_at`, `progress_pct`, `current_step`, `sequence_id` (the sequence the run follows, also when a profile or the project's `default_sequence` chose it; empty for a plain run). A run whose unit failed is ended with outcome `failed`; a run that could not finish is ended with outcome `errored`; a run whose process died is ended with outcome `aborted`. |
@@ -216,7 +216,7 @@ Every route is mounted under the `/api/` prefix. Field shapes for request / resp
 | Method | Path | Response model | Summary |
 |---|---|---|---|
 | `GET` | `/api/discover` | `DiscoverResponse` | Scan for connected instruments across all protocols. |
-| `GET` | `/api/open` | `OpenEntityResponse` | Get URL to view/edit an entity in the browser UI. |
+| `GET` | `/api/open` | `OpenEntityResponse` | Get URL to view an entity in the browser UI. |
 | `GET` | `/api/schema/{yaml_type}` | `YamlSchemaResponse` | Get JSON Schema for a TesterKit YAML file type. |
 | `POST` | `/api/save/{entity_type}/{entity_id}` | `SaveResponse` | Create or update an entity (station, part, sequence, fixture, etc.). |
 | `GET` | `/api/read` | `ReadTemplateResponse` \| `ReadDirectoryResponse` \| `ReadFileResponse` | Read a project file or template. |

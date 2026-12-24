@@ -58,6 +58,18 @@ parameter (`part=<id>`), and `mock` sets the Mock Hardware box. Once you set the
 | `test_profile` | The Profile dropdown |
 | `mock` | `1` or `true` checks Mock Hardware, `0` or `false` clears it; absent, the box starts at the value the run would use |
 
+## A file that does not load
+
+A part or station file that fails to load is left out of its dropdown and named
+in one line under the field, with the problem. A station left out because of
+another file, such as its instrument definition, is named together with that
+file. A broken asset file, and a broken fixture or instrument file that an asset
+names, get a line under Station. The page still opens and lists the other files.
+A run reads these files strictly, so a launch made while one is broken ends
+before the run starts, and the live monitor says so. While a station, fixture or
+asset file is broken, the Station field may also not start pre-filled. Fix the
+named file and reload the page.
+
 ## After Start Test
 
 Successful submit redirects to `/live/{launch_id}` — the live monitor

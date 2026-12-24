@@ -18,6 +18,7 @@ from testerkit.store import scan_assets, scan_catalog_entries
 from testerkit.ui.shared.components import (
     HeaderProblems,
     data_table,
+    definition_problem_lines,
     format_datetime,
     page_header,
     page_layout,
@@ -31,7 +32,10 @@ from testerkit.ui.shared.components import (
     with_row_keys,
 )
 from testerkit.ui.shared.layout import create_layout
-from testerkit.ui.shared.services import instrument_assets_with_provenance
+from testerkit.ui.shared.services import (
+    asset_definition_problems,
+    instrument_assets_with_provenance,
+)
 
 # Filter chip vocabulary — keep in lockstep with InstrumentAssetRow.provenance.
 # The Runs column already conveys "has activity", so the chip stays
@@ -51,7 +55,7 @@ def instruments_page(filter: str = "All", status: str = ""):
     active_filter = filter if filter in _FILTER_OPTIONS else "All"
     problems_only = problems_filter_active(status)
     catalog_scan = scan_catalog_entries()
-    asset_scan = scan_assets()
+    asset_scan = scan_assets(skip_broken_definitions=True)
 
     with page_layout():
         page_header(
@@ -66,7 +70,6 @@ def instruments_page(filter: str = "All", status: str = ""):
                     )
                 ),
             ),
-            actions=[("New Instrument", "add", lambda: ui.navigate.to("/instruments/new"))],
         )
 
         with ui.tabs().props("inline-label no-caps dense").classes("w-full") as tabs:
@@ -99,11 +102,9 @@ def _render_catalog_tab(scan: DefinitionScan[InstrumentDefinition], problems_onl
         with ui.card().classes("w-full p-6 text-center"):
             ui.icon("precision_manufacturing").classes("text-4xl text-slate-300")
             ui.label("No instrument types defined.").classes("text-slate-500 mt-2")
-            ui.button(
-                "Create Instrument",
-                icon="add",
-                on_click=lambda: ui.navigate.to("/instruments/new"),
-            ).classes("mt-4")
+            ui.label(
+                "Run `testerkit instrument new --from generic_dmm`, or add instruments/<id>.yaml."
+            ).classes("text-sm text-slate-400")
         return
 
     columns = [
@@ -152,6 +153,10 @@ def _render_inventory_tab(active_filter: str, scan: DefinitionScan[Asset], probl
     seen in ``instruments_materialized`` across run history.
     """
     rows_data = instrument_assets_with_provenance(scan)
+    shown: set[str] = set()
+    for kind, problems in asset_definition_problems(scan.items).items():
+        definition_problem_lines([p for p in problems if p.file not in shown], kind=kind)
+        shown.update(p.file for p in problems)
 
     if not rows_data and not scan.problems:
         with ui.card().classes("w-full bg-blue-50 border-blue-200"):

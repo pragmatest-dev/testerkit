@@ -163,7 +163,6 @@ __all__ = [
     "scan_profiles",
     "scan_stations",
     # Catalog
-    "create_catalog_entry",
     "copy_instrument_template",
     "find_by_model",
     "find_catalog_dirs",
@@ -177,7 +176,6 @@ __all__ = [
     # Fixture
     "check_fixture_fit",
     "fixture_parts_to_check",
-    "create_fixture",
     "get_fixture",
     "list_fixtures",
     "load_fixture",
@@ -198,7 +196,6 @@ __all__ = [
     "load_asset",
     "save_asset",
     # Part
-    "create_part",
     "find_part",
     "get_part",
     "list_parts",
@@ -216,7 +213,6 @@ __all__ = [
     "list_sequences",
     "load_sequence",
     # Station
-    "create_station",
     "find_station_config",
     "get_station",
     "list_stations",
@@ -967,10 +963,22 @@ def declaring_file(path: Path, role: str, *, kind: Literal["station", "fixture"]
     return path
 
 
+_BASE_LINE = re.compile(r"""^base:[ \t]*["']?([^\s"'#]+)""", re.MULTILINE)
+
+
+def declared_bases(path: Path) -> list[str]:
+    """The `base:` a definition file that does not load declares, read from its text."""
+    try:
+        return _BASE_LINE.findall(path.read_text(errors="replace"))
+    except OSError:
+        return []
+
+
 def station_templates(
     paths: Sequence[Path],
     *,
     assets: Sequence[Asset] | None = None,
+    also_built_on: Iterable[str] = (),
     project_root: Path | None = None,
 ) -> set[Path]:
     """The files among *paths* that are station templates (Y167).
@@ -979,10 +987,11 @@ def station_templates(
     role ``serial_number``) and another file among *paths* builds on it with ``base:``. A
     definition with instance facts stays selectable even when it is also a base. *assets* are
     the project's assets when the caller already loaded them; otherwise they are read from
-    *project_root*.
+    *project_root*. *also_built_on* names bases declared by files that are not in *paths*.
     """
     stations = {path: load_station(path) for path in paths}
     built_on = {station.base for station in stations.values() if station.base}
+    built_on.update(also_built_on)
     # A station copy names its definition: that definition is run on a real machine.
     if assets is None:
         assets = list_assets(project_root=project_root)
@@ -1374,36 +1383,6 @@ def find_station_config(
     )
 
 
-def create_station(
-    station_id: str,
-    name: str,
-    location: str = "",
-    description: str = "",
-    *,
-    project_root: Path | None = None,
-) -> StationDefinition | None:
-    """Create a new station configuration file.
-
-    Returns StationDefinition if successful, None if station already exists.
-    """
-    root = _resolve_root(project_root)
-    stations_dir = root / "stations"
-    stations_dir.mkdir(exist_ok=True)
-
-    station_file = stations_dir / f"{station_id}.yaml"
-    if station_file.exists():
-        return None
-
-    station = StationDefinition(
-        id=station_id,
-        name=name,
-        location=location or None,
-        description=description or None,
-    )
-    _write_model(station_file, station.model_dump(exclude_none=True))
-    return station
-
-
 # =============================================================================
 # Sequence: load / get / list
 # =============================================================================
@@ -1667,36 +1646,6 @@ def save_fixture(
     )
 
 
-def create_fixture(
-    fixture_id: str,
-    name: str,
-    parts: list[str] | None = None,
-    description: str = "",
-    *,
-    project_root: Path | None = None,
-) -> FixtureDefinition | None:
-    """Create a new fixture configuration file.
-
-    Returns FixtureDefinition if successful, None if fixture already exists.
-    """
-    root = _resolve_root(project_root)
-    fixtures_dir = root / "fixtures"
-    fixtures_dir.mkdir(exist_ok=True)
-
-    fixture_file = fixtures_dir / f"{fixture_id}.yaml"
-    if fixture_file.exists():
-        return None
-
-    fixture = FixtureDefinition(
-        id=fixture_id,
-        name=name,
-        parts=parts or None,
-        description=description or None,
-    )
-    _write_model(fixture_file, fixture.model_dump(exclude_none=True))
-    return fixture
-
-
 # =============================================================================
 # Part: load / get / list / save / create
 # =============================================================================
@@ -1751,14 +1700,20 @@ def _load_with_inheritance(
             fix=f"name an existing {label.lower()} in `base:`, or remove it",
         )
 
-    base_data = _load_with_inheritance(
-        base_path,
-        label=label,
-        find_base=find_base,
-        merge=merge,
-        seen=seen,
-        files=files,
-    )
+    try:
+        base_data = _load_with_inheritance(
+            base_path,
+            label=label,
+            find_base=find_base,
+            merge=merge,
+            seen=seen,
+            files=files,
+        )
+    except (yaml.YAMLError, UnicodeDecodeError) as exc:
+        # Name the base: the caller only knows the file that builds on it.
+        mark = getattr(exc, "problem_mark", None)
+        line = None if mark is None else mark.line + 1
+        raise ConfigError(file=base_path, line=line, problem=str(exc)) from exc
     try:
         return merge(base_data, data)
     except ConfigError as exc:
@@ -1937,30 +1892,6 @@ def save_part(
 
 
 _PART_COMPUTED: Any = {"characteristics": {"__all__": {"resolved_pins"}}}
-
-
-def create_part(
-    part_id: str,
-    name: str,
-    description: str = "",
-    *,
-    project_root: Path | None = None,
-) -> PartDefinition | None:
-    """Create a new part YAML file.
-
-    Returns Part if successful, None if part already exists.
-    """
-    root = _resolve_root(project_root)
-    parts_dir = root / "parts"
-    parts_dir.mkdir(exist_ok=True)
-
-    target_file = parts_dir / f"{part_id}.yaml"
-    if target_file.exists():
-        return None
-
-    part = PartDefinition(id=part_id, name=name, description=description or None)
-    _write_model(target_file, part.model_dump(exclude_none=True))
-    return part
 
 
 # =============================================================================
@@ -2320,42 +2251,6 @@ def save_catalog_entry(
     )
 
 
-def create_catalog_entry(
-    instrument_type: str,
-    name: str,
-    description: str = "",
-    manufacturer: str = "User",
-    *,
-    project_root: Path | None = None,
-) -> InstrumentDefinition | None:
-    """Create a new catalog entry in instruments/.
-
-    Returns InstrumentDefinition if successful, None if already exists.
-    """
-    root = _resolve_root(project_root)
-    catalog_dir = root / "instruments"
-    catalog_dir.mkdir(exist_ok=True)
-
-    catalog_file = catalog_dir / f"{instrument_type}.yaml"
-    if catalog_file.exists():
-        return None
-
-    entry = InstrumentDefinition.model_validate(
-        {
-            "id": instrument_type,
-            "type": instrument_type,
-            "manufacturer": manufacturer,
-            "model": name,
-            "name": name,
-            "description": description or None,
-            "capabilities": [],
-        }
-    )
-
-    _write_model(catalog_file, entry.model_dump(exclude_none=True))
-    return entry
-
-
 # =============================================================================
 # Assets: load / get / list / save / cross-file checks
 # =============================================================================
@@ -2400,7 +2295,10 @@ def asset_file_stem(definition: str, serial_number: str) -> str:
 
 
 def _asset_cross_errors(
-    pairs: Sequence[tuple[Asset, Path]], project_root: Path | None
+    pairs: Sequence[tuple[Asset, Path]],
+    project_root: Path | None,
+    *,
+    skip_broken_definitions: bool = False,
 ) -> list[ConfigError]:
     """The cross-file checks: the definition exists, definition + serial is unique,
     station roles are roles of the definition, one hostname names one station asset."""
@@ -2423,7 +2321,12 @@ def _asset_cross_errors(
                 )
             )
         seen.setdefault(identity, path)
-        error = _asset_definition_error(asset, path, project_root)
+        try:
+            error = _asset_definition_error(asset, path, project_root)
+        except _YAML_LOAD_ERRORS:
+            if not skip_broken_definitions:
+                raise
+            error = None  # nothing to check against; the definition's own scan reports it
         if error is not None:
             errors.append(error)
         if isinstance(asset, StationAsset) and asset.hostname:
@@ -2866,14 +2769,21 @@ def scan_parts(*, project_root: Path | None = None) -> DefinitionScan[PartDefini
     return _scan_files(files, load_part, "part")
 
 
-def scan_assets(*, project_root: Path | None = None) -> DefinitionScan[Asset]:
+def scan_assets(
+    *, project_root: Path | None = None, skip_broken_definitions: bool = False
+) -> DefinitionScan[Asset]:
     """Every asset file: the assets that loaded and one problem per file that did not,
-    including the cross-file checks."""
+    including the cross-file checks.
+
+    A definition file that does not load raises, unless *skip_broken_definitions*: then the
+    assets naming it go unchecked and the caller reports the definition."""
     files = sorted(_find_yaml_files(get_asset_paths(project_root)))
     scan = _scan_files(files, load_asset, "asset")
     paths = {path.stem: path for path in files}
     pairs = [(asset, paths[asset.id]) for asset in scan.items]
-    for error in _asset_cross_errors(pairs, project_root):
+    for error in _asset_cross_errors(
+        pairs, project_root, skip_broken_definitions=skip_broken_definitions
+    ):
         assert error.file is not None
         scan.problems.append(ConfigProblem.from_error(error, error.file))
     return scan

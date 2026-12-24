@@ -1447,7 +1447,7 @@ def create_api_router() -> APIRouter:
 
     @router.get("/open", response_model=OpenEntityResponse)
     def open_entity(type: str, id: str, base_url: str = "http://localhost:8000"):
-        """Get URL to view/edit an entity in the browser UI.
+        """Get URL to view an entity in the browser UI.
 
         HTTP equivalent of the testerkit_open MCP tool.
         """

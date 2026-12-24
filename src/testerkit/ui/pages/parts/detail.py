@@ -2,16 +2,18 @@
 
 from nicegui import ui
 
-from testerkit.store import scan_parts
+from testerkit.store import scan_parts, scan_stations
 from testerkit.ui.shared.components import (
     config_error_card,
     data_table,
+    definition_problem_lines,
     info_field,
     render_capability_detail,
     setup_hash_sync_for_tabs,
 )
 from testerkit.ui.shared.layout import create_layout
 from testerkit.ui.shared.services import (
+    definition_file,
     discover_parts,
     get_compatible_stations_for_part,
     get_required_capabilities,
@@ -52,22 +54,17 @@ def _render_part_detail(part_id: str, part: dict):
                     ui.label("Part Information").classes("text-lg font-semibold")
                     if part.get("revision"):
                         ui.badge(f"Rev {part['revision']}").props("outline")
-                with ui.row().classes("gap-2"):
-                    ui.button(
-                        "Back",
-                        icon="arrow_back",
-                        on_click=lambda: ui.navigate.to("/parts"),
-                    ).props("flat")
-                    ui.button(
-                        "Edit",
-                        icon="edit",
-                        on_click=lambda: ui.navigate.to(f"/parts/{part_id}/edit"),
-                    ).props("flat color=primary")
+                ui.button(
+                    "Back",
+                    icon="arrow_back",
+                    on_click=lambda: ui.navigate.to("/parts"),
+                ).props("flat")
 
         with ui.card_section():
             with ui.grid(columns=2).classes("gap-6"):
                 info_field("Part ID", part["id"])
                 info_field("Name", part["name"])
+                info_field("File to edit", definition_file("parts", part_id) or "")
                 with ui.column().classes("gap-1 col-span-2"):
                     ui.label("Description").classes("text-xs text-slate-500 uppercase")
                     ui.label(part.get("description", "")).classes("font-semibold")
@@ -179,7 +176,9 @@ def _render_stations_tab(part_id: str):
                 ]
                 data_table(columns=columns, rows=rows, row_key="char")
 
-    compatible_stations = get_compatible_stations_for_part(part_id)
+    station_scan = scan_stations()
+    definition_problem_lines(station_scan.problems, kind="station")
+    compatible_stations = get_compatible_stations_for_part(part_id, station_scan.items)
     with ui.row().classes("items-center gap-2 mt-4 mb-2"):
         ui.icon("memory").classes("text-slate-600")
         ui.label("Compatible Stations").classes("font-semibold text-slate-700")

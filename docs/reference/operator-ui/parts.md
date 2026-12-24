@@ -1,11 +1,12 @@
 # Parts
 
-**URLs:** `/parts` (list), `/parts/new`, `/parts/{id}`, `/parts/{id}/edit`, `/parts/{id}/stations` (compatible / partial / incompatible stations for the part, with Launch buttons; under each station, its band gaps and "can't check" points)
+**URLs:** `/parts` (list), `/parts/{id}`, `/parts/{id}/stations` (compatible / partial / incompatible stations for the part, with Launch buttons; under each station, its band gaps and "can't check" points)
 
 A part is a hardware part number — its revision, characteristics
 (named measurements with limits and units), and pin map. UUTs of this
 part are tested against it. The Parts entity pages are the browser
-surface for the project's `parts/` directory.
+view of the project's `parts/` directory. The pages do not create or edit
+parts: author the YAML.
 
 ## List — `/parts`
 
@@ -29,17 +30,16 @@ Above the table, a filter card with **All / Configured / Observed** buttons
 narrows the view. The active filter is mirrored into the URL so the view is
 bookmarkable.
 
-A **New Part** button at the top right jumps to `/parts/new`.
 Clicking a Configured row jumps to the detail view at `/parts/{id}`.
 Observed rows are not clickable — no YAML exists to display.
 
 When no parts are configured or observed, the table is replaced with an
-empty-state card explaining the entity and offering a New Part button.
+card saying to create part files in `parts/`.
 
 ## Detail — `/parts/{id}`
 
-A header bar (Back + Edit buttons, with a `Rev <x>` badge when set),
-one Part Information card (ID, name, description), then a tab strip
+A Part Information card (a Back button, a `Rev <x>` badge when set, ID, name,
+File to edit and description), then a tab strip
 with three tabs:
 
 | Tab | Content |
@@ -48,26 +48,12 @@ with three tabs:
 | Characteristics | One row per characteristic: name, function, direction, units, limit shape |
 | Stations | Compatible stations + the required capabilities the matcher resolved against. Each entry is a card with a View button that opens the matching station detail page. |
 
+File to edit is the part's YAML file, relative to the project. A station file
+that fails to load is named in one line on the Stations tab, and the tab
+lists the stations that did load.
+
 When the URL points at a missing part, the page shows a "Part
 not found." card.
-
-## Edit — `/parts/{id}/edit`
-
-A header bar with the part name + a "Changes auto-saved" hint
-(no Save button), then a tab strip with three tabs:
-
-| Tab | Content |
-|---|---|
-| Info | Name / Description / Revision (Part ID is read-only) |
-| Pins | The pin map (Pin, Designator, Type, Net). **Add Pin** asks for the pin's key, its designator (required) and its type (default `signal`), and an optional net. |
-| Characteristics | Existing characteristics show Function / Direction / Units as a read-only summary; the **Add Characteristic** dialog is where you set those fields on new entries. |
-
-## New — `/parts/new`
-
-Different shape from Edit — a **single non-tabbed form** with just
-Part ID, Name, and Description fields. After creation, the page
-redirects to `/parts/{id}/edit` so you can add pins and
-characteristics in their dedicated tabs.
 
 ## Underlying data
 
@@ -79,12 +65,8 @@ For the concept, see [Concepts → Parts](../../concepts/configuration/parts.md)
 
 ## Common tasks
 
-- **Add a characteristic** — open `/parts/{id}/edit`, switch to
-  the Characteristics tab, click Add. The dialog captures name,
-  function, direction, and units. **Limits and tolerance bands are
-  set in the part YAML**, not in this UI — edit the part YAML
-  (`parts/<id>.yaml`) and the Detail page
-  picks them up on next load.
+- **Add a characteristic** — edit the file the detail page names
+  (`parts/<id>.yaml`); the page picks it up on next load.
 - **Check which stations can run this part** — pre-fill the
   [Launch Test](launch.md) page with `?part=<id>` and read the
   Station hint.
