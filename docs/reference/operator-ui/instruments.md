@@ -1,6 +1,6 @@
 # Instruments
 
-**URLs:** `/instruments` (list), `/instruments/new`, `/instruments/{id}` (detail)
+**URLs:** `/instruments` (list), `/instruments/{id}` (detail)
 
 The Instruments page has two tabs: **Catalog** (instrument types
 — the templates that describe what an instrument can do) and
@@ -11,8 +11,7 @@ numbers, calibration dates, manufacturer / model).
 
 ### Catalog tab (default)
 
-A table with one row per instrument type (class, such as `dmm` or `psu`) among the project's instrument definitions; when several definitions share a type, only the first is listed. A **New Instrument** button sits in the header.
-
+A table with one row per instrument type (class, such as `dmm` or `psu`) among the project's instrument definitions; when several definitions share a type, only the first is listed.
 | Column | What it shows |
 |---|---|
 | Type | The instrument class (`dmm`, `psu`, ...) |
@@ -22,7 +21,8 @@ A table with one row per instrument type (class, such as `dmm` or `psu`) among t
 
 Click a row to open `/instruments/{type}` — the catalog-type detail
 view with the full capability list. When the catalog is empty, the
-table is replaced with a card offering a Create Instrument button.
+table is replaced with a card: run
+`testerkit instrument new --from generic_dmm`, or add `instruments/<id>.yaml`.
 
 ### Inventory tab
 
@@ -69,8 +69,8 @@ The same URL resolves either a catalog type OR a physical asset
 depending on what `{id}` matches; the page picks the right shape
 automatically:
 
-- **Catalog type** — info card followed by a tab strip with three
-  tabs:
+- **Catalog type** — info card (with File to edit, the definition's YAML file)
+  followed by a tab strip with three tabs:
 
   | Tab | Content |
   |---|---|
@@ -78,18 +78,11 @@ automatically:
   | SCPI Commands | A placeholder: it always reads "No SCPI commands defined." |
   | Simulation | A placeholder: it always reads "No simulation configuration." |
 
-- **Asset** — an info card (File, Kind, Definition, Serial, Location),
+- **Asset** — an info card (File to edit, Kind, Definition, Serial, Location),
   followed, for an instrument asset with any calibration field set, by a
   Calibration card (due date, last calibration, certificate, lab). `{id}` is
   the asset's file name. The page opens an instrument, station or fixture
   asset; Kind says which.
-
-## New — `/instruments/new`
-
-A form for creating a new catalog type. Sets type, name and
-description (the icon selector only changes the preview); the new definition
-starts with manufacturer `User`, the name as its model and no capabilities. After creation,
-the page opens the new type's detail page. Add capabilities by editing the definition's YAML file in `instruments/`; `testerkit instrument new` scaffolds a definition. The operator UI has no instrument editor.
 
 ## Underlying data
 
@@ -105,8 +98,9 @@ for asset files.
 
 ## Common tasks
 
-- **Add a new instrument type to the project's catalog** — open
-  `/instruments/new`, fill the type form.
+- **Add a new instrument type to the project's catalog** — run
+  `testerkit instrument new <name> --from generic_dmm` and edit the file it
+  writes in `instruments/`.
 - **Discover instruments on the bench** — run `testerkit station setup`
   from the project root; it scans for instruments, asks a role for each
   and a calibration due date for each that reports a serial, and after
