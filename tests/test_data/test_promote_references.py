@@ -91,6 +91,15 @@ def test_promote_skips_data_only_starter_runs_reference(tmp_path: Path) -> None:
     }
 
 
+def test_promote_leaves_inline_launch_files_behind(tmp_path: Path) -> None:
+    src, parquet = _build_src(tmp_path)
+    scratch = src / "files" / "_inline" / "run-1" / "profile.yaml"
+    scratch.parent.mkdir(parents=True)
+    scratch.write_text("token: secret")
+    plan = _plan_data_copy(src, tmp_path / "dst", skipped=[], kept=[_run_refs(parquet)])
+    assert "profile.yaml" not in _copied(plan)
+
+
 def test_promote_keeps_data_a_kept_run_also_references(tmp_path: Path) -> None:
     src, starter = _build_src(tmp_path)
     plan = _plan_data_copy(

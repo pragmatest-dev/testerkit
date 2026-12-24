@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 import pytest
 
+from testerkit.data.backends.parquet import extract_refs
 from testerkit.data.events import RunStarted
 from testerkit.data.schemas import ADDITIVE_RUN_COLUMNS, RUN_ROW_SCHEMA
 from testerkit.execution._git import file_source_kinds
@@ -143,3 +144,12 @@ class TestRunWritesItsManifest:
 
         row = wait_until(lambda: RunsQuery().get(run_id), timeout=60, what="the run row")
         assert row.config_hash == manifest.config_hash()
+
+        # The run file references the manifest, so reference-aware pruning keeps it.
+        def run_file() -> str | None:
+            found = RunsQuery().get(run_id)
+            return found.file_path if found else None
+
+        path = wait_until(run_file, timeout=60, what="the run file")
+        _, referenced = extract_refs(Path(path))
+        assert manifest_files[0].relative_to(resolve_data_dir() / "files").as_posix() in referenced

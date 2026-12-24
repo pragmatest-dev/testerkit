@@ -59,6 +59,7 @@ steps:
 """,
     )
     assert io["inputs"] == {"x": 1, "shift": "day"}
+    assert str(io["outputs"].pop("run_config")).startswith("file://")  # every run's manifest
     assert io["outputs"] == {"lab_temp": 21.5, "humidity": 40.0}
 
 
@@ -140,7 +141,9 @@ steps:
     )
     result, run, rows = run_sequence(pytester, "--sequence", "buck", "--auto-confirm", want=1)
     result.assert_outcomes(passed=1)
-    assert TestParamsAtTheirLevel._run_row_io(rows)["outputs"] == {"badge": "EMP-1"}
+    outputs = TestParamsAtTheirLevel._run_row_io(rows)["outputs"]
+    assert str(outputs.pop("run_config")).startswith("file://")
+    assert outputs == {"badge": "EMP-1"}
 
 
 @pytest.mark.parametrize("method", ["configure", "observe"])

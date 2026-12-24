@@ -27,9 +27,13 @@ INLINE_SEQUENCE_ENV = "_TESTERKIT_INLINE_SEQUENCE"
 INLINE_PROFILE_ENV = "_TESTERKIT_INLINE_PROFILE"
 
 
+# The launch scratch folder under ``files/``: unredacted bodies, never part of the store's data.
+INLINE_FOLDER = "_inline"
+
+
 def inline_dir(run_id: str, data_dir: Path | None = None) -> Path:
     """The run-scoped folder of a run's inline files: ``<data_dir>/files/_inline/<run_id>``."""
-    return resolve_data_dir(data_dir) / "files" / "_inline" / run_id
+    return resolve_data_dir(data_dir) / "files" / INLINE_FOLDER / run_id
 
 
 def check_inline_sequence(sequence: SequenceConfig) -> None:

@@ -39,7 +39,7 @@ from testerkit.execution.harness import Context, _ScopedContext, attempt_broke
 from testerkit.execution.instrument_events import emit_instrument_events
 from testerkit.execution.metadata import build_run_metadata
 from testerkit.execution.profiles import record_required_inputs
-from testerkit.execution.run_config import write_run_config
+from testerkit.execution.run_config import MANIFEST_NAME, write_run_config
 from testerkit.execution.run_scope import RunScope
 from testerkit.execution.step_timeout import restart_step_timeout
 from testerkit.execution.verify import (
@@ -424,13 +424,17 @@ def _open_run(session: pytest.Session, get: Callable[[str], Any]) -> RunScope:
     # restores that to the outer run, which we must not seal mid-suite).
     session.stash[_RUN_SCOPE_KEY] = run_scope
 
+    config_uri = None
     if scope is not None:
         run_scope.event_log = scope.event_log
-        write_run_config(manifest, run_id=run_scope.test_run.id, session_id=session_id)
+        config_uri = write_run_config(manifest, run_id=run_scope.test_run.id, session_id=session_id)
         run_pool = session.config.stash.get(RUN_POOL_KEY, None)
         _emit_run_start_events(run_scope, run_pool.active.keys() if run_pool else ())
 
     set_current_run_scope(run_scope)
+    if config_uri is not None:
+        # The run links to the file as to any other: a run-level observation of its URI.
+        Context(session_id=session_id).observe(MANIFEST_NAME, config_uri, level="run")
     return run_scope
 
 

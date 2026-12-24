@@ -36,5 +36,14 @@ def test_merge_unions_stores_and_skips_collisions(tmp_path: Path) -> None:
     assert (dst / "runs" / "runs" / "2026-01-01" / "r.parquet").read_bytes() == b"EXISTING"
 
 
+def test_merge_leaves_inline_launch_files_behind(tmp_path: Path) -> None:
+    scratch = tmp_path / "src" / "files" / "_inline" / "run-1" / "profile.yaml"
+    scratch.parent.mkdir(parents=True)
+    scratch.write_text("token: secret")
+
+    assert _merge_data_dir(tmp_path / "src", tmp_path / "dst") == 0
+    assert not (tmp_path / "dst" / "files" / "_inline").exists()
+
+
 def test_merge_empty_source(tmp_path: Path) -> None:
     assert _merge_data_dir(tmp_path / "nope", tmp_path / "dst") == 0

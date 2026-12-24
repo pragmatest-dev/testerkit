@@ -23,6 +23,7 @@ from testerkit.data.data_dir import global_data_dir
 from testerkit.data.retention import is_forward_record, request_full_forward_check
 from testerkit.data.schema_dispatch import SchemaVersionRefused, dispatch, stamp_from_arrow_metadata
 from testerkit.data.schema_versions import SchemaStore
+from testerkit.execution.inline import INLINE_FOLDER
 
 if TYPE_CHECKING:
     from testerkit.data._flight_query import FlightQueryClient
@@ -412,7 +413,7 @@ def _plan_data_copy(
     files_root = src_data / "files"
     for f in _dated("files", "*/**/*"):
         key = f.relative_to(files_root).as_posix().removesuffix(".meta.json")
-        if key in skip_files:
+        if key.startswith(f"{INLINE_FOLDER}/") or key in skip_files:
             continue
         _add("files", f)
     return plan
@@ -1405,6 +1406,8 @@ def _merge_data_dir(src: Path, dst: Path, differing: list[Path] | None = None) -
             continue
         for item in s.rglob("*"):
             if not item.is_file() or is_forward_record(item):
+                continue
+            if item.relative_to(src).parts[:2] == ("files", INLINE_FOLDER):
                 continue
             d = dst / item.relative_to(src)
             outcome = _copy_into(item, d)
