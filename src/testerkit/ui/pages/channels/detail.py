@@ -143,6 +143,7 @@ def channel_detail_page(
         # before chart_card / data_card are built below.
         chart_card: ui.card | None = None
         data_card: ui.card | None = None
+        axis_switch: ui.toggle | None = None
         # X-axis mode for scalar plots: "time" (received timestamp) or
         # "offset" (per-session sample offset, so multiple sessions overlay
         # for shape comparison). Mutable cell — the toggle updates it.
@@ -299,6 +300,18 @@ def channel_detail_page(
             )
             return result, [d for d in _streams_shown() if wiring.matches(d)]
 
+        def _wants_chart(rows: list[dict[str, Any]]) -> bool:
+            """Whether to draw the chart; without one its card and axis switch go too,
+            and the page is the table (text has nothing to draw). No rows at all keeps
+            the card, which says why it is empty."""
+            wanted = not rows or any(_is_plottable(r) for r in rows)
+            for part in (chart_card, axis_switch):
+                if part is not None:
+                    part.set_visibility(wanted)
+            if not wanted and chart_card is not None:
+                chart_card.clear()
+            return wanted
+
         async def refresh() -> None:
             if chart_card is None or data_card is None:
                 return
@@ -344,8 +357,12 @@ def channel_detail_page(
                     )
                     for st in result.streams
                 ]
-                chart_ref[0] = _render_streams_chart(
-                    chart_card, channel_id, per_stream, unit, x_mode=x_mode_state[0]
+                chart_ref[0] = (
+                    _render_streams_chart(
+                        chart_card, channel_id, per_stream, unit, x_mode=x_mode_state[0]
+                    )
+                    if _wants_chart([r for _, stream_rows in per_stream for r in stream_rows])
+                    else None
                 )
                 multi_chart[0] = True
                 series_by_tag.clear()
@@ -377,12 +394,10 @@ def channel_detail_page(
             series_by_tag.clear()
             if len(streams) == 1:
                 series_by_tag[streams[0].stream_key.tag] = 0
-            chart_ref[0] = _render_chart(
-                chart_card,
-                channel_id,
-                data,
-                unit,
-                x_mode=x_mode_state[0],
+            chart_ref[0] = (
+                _render_chart(chart_card, channel_id, data, unit, x_mode=x_mode_state[0])
+                if _wants_chart(data)
+                else None
             )
             # History now covers up to ~now; the live tail draws only newer.
             drawn_through[0] = datetime.now(UTC)
@@ -430,13 +445,18 @@ def channel_detail_page(
                     x_mode_state[0] = "offset" if e.value == "offset" else "time"
                     await refresh()
 
-                ui.toggle(
-                    {"time": "Time", "offset": "Offset"},
-                    value=x_mode_state[0],
-                    on_change=_on_x_mode,
-                ).props("dense").classes("ml-auto").tooltip(
-                    "X-axis: received time, or per-session sample offset "
-                    "(multiple sessions overlay for shape comparison)"
+                axis_switch = (
+                    ui.toggle(
+                        {"time": "Time", "offset": "Offset"},
+                        value=x_mode_state[0],
+                        on_change=_on_x_mode,
+                    )
+                    .props("dense")
+                    .classes("ml-auto")
+                    .tooltip(
+                        "X-axis: received time, or per-session sample offset "
+                        "(multiple sessions overlay for shape comparison)"
+                    )
                 )
 
         # data-testid attributes are stable selectors for the
@@ -1075,6 +1095,12 @@ def _extract_scalar(row: dict[str, Any]) -> Any:
         if k not in ("received_at", "sampled_at", "source_method", "session_id") and v is not None:
             return v
     return None
+
+
+def _is_plottable(row: dict[str, Any]) -> bool:
+    """True when the chart can draw the row: a number, a bool, or a list holding one."""
+    value = _extract_scalar(row)
+    return any(isinstance(v, (int, float)) for v in (value if isinstance(value, list) else [value]))
 
 
 def _value_summary(row: dict[str, Any]) -> str:

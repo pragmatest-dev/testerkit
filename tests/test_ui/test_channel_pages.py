@@ -24,7 +24,11 @@ from testerkit.data.channels.models import (
     samples_to_batch,
 )
 from testerkit.ui.pages.channels import list as list_page
-from testerkit.ui.pages.channels.detail import _append_live_samples, _BadgeLifecycle
+from testerkit.ui.pages.channels.detail import (
+    _append_live_samples,
+    _BadgeLifecycle,
+    _is_plottable,
+)
 from testerkit.ui.shared import services
 from testerkit.ui.shared.components import channel_href
 from testerkit.ui.shared.event_binding import ui_channel_data
@@ -58,6 +62,23 @@ def _rows(n: int) -> list[dict[str, object]]:
 
 
 class TestHelpers:
+    @pytest.mark.parametrize(
+        ("row", "drawn"),
+        [
+            ({"value": 1.5}, True),
+            ({"value": False}, True),
+            ({"value": [1.0, 2.0]}, True),
+            ({"volts": 1.2, "state": "on"}, True),  # a record draws its first field
+            ({"value": "idle"}, False),
+            ({"value": ["a", "b"]}, False),
+            ({"state": "on", "volts": 1.2}, False),
+        ],
+    )
+    def test_a_row_is_plottable_when_it_holds_a_number(
+        self, row: dict[str, object], drawn: bool
+    ) -> None:
+        assert _is_plottable(row) is drawn
+
     def test_channel_href_keeps_empty_wiring_values_and_the_session(self) -> None:
         wiring = WiringFilter(instrument_role="dmm", instrument_channel="", uut_pin="TP1")
         assert channel_href("v.sense", wiring, "S") == (
@@ -176,7 +197,10 @@ async def test_a_name_of_several_kinds_is_read_one_kind_at_a_time(
 
     def _query(channel_id: str, **kwargs: object) -> ChannelQueryResult:
         kinds_queried.append(kwargs["kind"])
-        return ChannelQueryResult(channel_id=channel_id, data=_rows(2))
+        rows = _rows(2)
+        if kwargs["kind"] == "text":
+            rows = [{**r, "value": "idle"} for r in rows]
+        return ChannelQueryResult(channel_id=channel_id, data=rows)
 
     monkeypatch.setattr(services, "list_channels", lambda: [number, text])
     monkeypatch.setattr(services, "query_channel", _query)
@@ -206,6 +230,12 @@ async def test_a_name_of_several_kinds_is_read_one_kind_at_a_time(
         assert kinds_queried == ["number", "text"]
         await user.should_see("scalar:str", retries=50)  # the card follows the switch
         await user.should_not_see("scalar:float")
+        # Text has nothing to draw: the page is its table, with no chart or axis switch.
+        await user.should_not_see("Chart")
+        await user.should_see("Data")
+        assert [t.options for t in user.find(kind=ui.toggle).elements] == [["number", "text"]]
+        switch.value = "number"  # back to numbers: the chart returns
+        await user.should_see("Chart", retries=50)
         kinds_queried.clear()
 
         await user.open("/channels/v_sense?kind=float")
@@ -213,8 +243,8 @@ async def test_a_name_of_several_kinds_is_read_one_kind_at_a_time(
 
         # A session that wrote one of them needs no switch.
         await user.open("/channels/v_sense?session_id=str")
-        await user.should_see("Chart", retries=50)
-        assert len(user.find(kind=ui.toggle).elements) == 1  # only Time / Offset
+        await user.should_see("scalar:str", retries=50)
+        await user.should_not_see(kind=ui.toggle, retries=50)
         assert kinds_queried == ["text"]
 
         await user.open("/channels/v_sense?kind=number")

@@ -45,6 +45,10 @@ button. To see one session's samples, reach this page from that run.
 
 ## Chart
 
+A channel with nothing to draw (text, a list of words, a record whose
+first field is text) shows only its [data table](#data-table): no chart,
+and no X-axis toggle.
+
 Time-series chart of the filtered samples. Every sample is drawn up to
 the `channels.display_max_points` limit in `testerkit.yaml` (default
 20,000 rows). Above it, TesterKit reduces the window with M4 so the
