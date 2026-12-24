@@ -12,6 +12,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from click.testing import CliRunner
 
+from testerkit.api.run_status import status_of_run
 from testerkit.cli import main
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.execution.run_config import read_rehearsal
@@ -227,15 +228,27 @@ def test_a_rehearsal_is_judged_as_its_phase_and_saved_in_development(
     relative = os.path.relpath(resolve_data_dir())  # as ``show --data-dir data`` passes it
     assert read_rehearsal(str(run.run_id), data_dir=relative) is not None
     assert [s.outcome for s in steps] == ["errored", "failed"]
-    [manifest] = [
-        json.loads(f.read_text())
+    [manifest_file] = [
+        f
         for f in (resolve_data_dir() / "files").glob(f"*/{run.session_id}/run_config*.json")
         if not f.name.endswith(".meta.json")
     ]
+    manifest = json.loads(manifest_file.read_text())
     assert manifest["phase"] == {"requested": "production", "phase": "development", "reasons": []}
     [project] = [s for s in manifest["sections"] if s["kind"] == "project"]
     production = json.loads(project["content"])["phases"]["production"]
     assert None not in production.values() and production["files_committed"] is True
+
+    # A manifest written before sections carried their content still serves every reader.
+    for section in manifest["sections"]:
+        del section["content"]
+    manifest_file.write_text(json.dumps(manifest))
+    rehearsal = "Rehearsal of production, saved as development"
+    assert read_rehearsal(str(run.run_id)) == rehearsal
+    status = status_of_run(str(run.run_id), launched=None)
+    assert status is not None and rehearsal in (status.message or "")
+    shown = CliRunner().invoke(main, ["show", str(run.run_id)])
+    assert shown.exit_code == 0 and rehearsal in shown.output, shown.output
 
 
 def test_every_site_of_a_rehearsal_is_held_to_the_phase(pytester: pytest.Pytester) -> None:

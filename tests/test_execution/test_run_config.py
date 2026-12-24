@@ -138,6 +138,7 @@ class TestRunWritesItsManifest:
         assert any(o.name == "--test-phase" and o.value == "production" for o in manifest.overrides)
 
         for section in manifest.sections:
+            assert section.content is not None
             assert sha256_hex(section.content) == section.content_hash
 
         row = wait_until(lambda: RunsQuery().get(run_id), timeout=60, what="the run row")

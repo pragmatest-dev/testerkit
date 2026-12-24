@@ -44,8 +44,9 @@ class ConfigSection(BaseModel):
     # The definition file, relative to the project folder (its full path when outside it);
     # ``None`` when no file exists.
     path: str | None = None
-    # The section's resolved content: canonical JSON of the loaded model, secrets redacted.
-    content: str
+    # The section's resolved content: canonical JSON of the loaded model, secrets redacted;
+    # ``None`` in a manifest written before the content was recorded.
+    content: str | None = None
     # SHA-256 of ``content``.
     content_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
 
