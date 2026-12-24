@@ -460,6 +460,8 @@ Until 1, 3 and 80 are decided, the Limits page cannot be final.
 145. A test that was retried counts twice in the "Steps:" number.
 146. `testerkit init --tier bench` in a `bringup` project leaves `dmm` in both `conftest.py` and the station, which is now refused (Y226). See COND-7.
 147. The prompt for a part number lists its choices in changing order.
+148. `testerkit show` and `GET /api/runs/{id}` leave out the run's own inputs: sequence params, and the `required_inputs` answers saved since Y236. The run file, the JSON export and failure diagnosis have them.
+149. With `-n 2` and an unanswered `required_inputs` question, each worker asks, so the two runs can hold different answers.
 - **2026-12-23:** issues given to `build/docs-check-plain`, `-decided` and `-phases` are fixed in local `main` `e48fa091`, except the parts named in their entries (13 of [docs-morning.md](docs-morning.md); the first half second of 42).
 
 Added to known issues: **28 and 38**, `--junitxml` also shows an errored reading as passed, in a sequence that exits 1 too; **103**, there is no way to free space on the shared folder; **4** is still true.
