@@ -101,7 +101,7 @@ from testerkit.api.responses import (
     with_id,
 )
 from testerkit.api.run_status import status_of_run
-from testerkit.api.runner import get_runner, served_project_root
+from testerkit.api.runner import ServerStopping, get_runner, served_project_root
 from testerkit.api.schemas import (
     CapabilitySummary,
     RequirementSummary,
@@ -748,7 +748,10 @@ def create_api_router() -> APIRouter:
     @router.post("/runs", response_model=RunLaunchResponse, response_model_exclude_none=True)
     async def start_run(request: LaunchRequest):
         """Start a new test run."""
-        return await get_runner().start(request, served_project_root())
+        try:
+            return await get_runner().start(request, served_project_root())
+        except ServerStopping as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
 
     @router.get("/runs/{run_id}/status", response_model=RunStatus)
     def get_run_status(run_id: str):

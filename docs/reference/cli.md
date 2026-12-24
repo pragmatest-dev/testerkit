@@ -697,7 +697,7 @@ Start the operator UI server.
 |---|---|---|
 | `--host` | `text` | Host to bind to  *(default: `127.0.0.1`)* |
 | `--port` | `integer` | Port to bind to  *(default: `8000`)* |
-| `--reload` | `flag` | Enable auto-reload for development |
+| `--reload` | `flag` | Enable auto-reload for development. An edit restarts the server, which stops its runs and waits for their cleanup. |
 
 ### `testerkit setup` (group)
 

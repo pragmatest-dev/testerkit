@@ -7,13 +7,19 @@ that skipped or lost its cleanup cannot pass. Linux only.
 
 from __future__ import annotations
 
+import io
+import json
+import logging
 import os
 import select
 import shlex
 import signal
+import socket
 import subprocess
 import sys
 import time
+import urllib.error
+import urllib.request
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
@@ -23,10 +29,13 @@ from uuid import uuid4
 import pytest
 
 from testerkit.analysis.runs_query import RunsQuery
+from testerkit.api.models import LaunchRequest
+from testerkit.api.runner import ServerStopping, TestRunner
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.event_store import EventStore
 from testerkit.data.events import DialogAnswer
 from testerkit.execution import lifeline
+from testerkit.execution.site_runner import SiteRunner
 from testerkit.prompts.relay import offer_answer, open_dialogs
 from testerkit.pytest_plugin.hooks import _closing_the_terminal_stops_the_run
 from tests.test_execution.test_reserve_before_setup import Project
@@ -305,7 +314,128 @@ def test_a_run_whose_starter_is_killed_cleans_up(project: Project) -> None:
             os.kill(int((project.path / "fork.pid").read_text()), signal.SIGKILL)
 
 
+def _call(url: str, body: dict[str, Any] | None = None) -> tuple[int, Any]:
+    request = urllib.request.Request(
+        url,
+        data=None if body is None else json.dumps(body).encode(),
+        headers={"Content-Type": "application/json"},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=30) as reply:  # noqa: S310 - this machine
+            return reply.status, json.load(reply)
+    except urllib.error.HTTPError as exc:
+        with exc:
+            return exc.code, json.load(exc)
+
+
+def test_serve_as_the_terminals_program_waits_for_its_run_on_ctrl_c(project: Project) -> None:
+    _launched_project(project)
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    api = f"http://127.0.0.1:{port}/api"
+    serve = Terminal(
+        [sys.executable, "-c", "from testerkit.cli import main; main()", "serve",
+         f"--port={port}"],
+        project.path,
+        _environment(project),
+    )  # fmt: skip
+    try:
+
+        def up() -> bool:
+            _ = serve.text  # keep the terminal read
+            assert serve.proc.poll() is None, serve.text
+            try:
+                return _call(f"{api}/dialogs")[0] == 200
+            except OSError:
+                return False
+
+        _wait_until(up, "served", lambda: serve.text)
+        launch = {
+            "test_path": "test_body.py",
+            "uut_serial_number": f"SN-{project.tag}-0",
+            "station_definition": str(project.path / "station.yaml"),
+            "fixture_definition": str(project.path / "one_site.yaml"),
+        }
+        status, launched = _call(f"{api}/runs", launch)
+        assert status == 200, launched
+        session_id = launched["run_id"]
+        _wait_for_files(project, lambda: serve.text, "ready_x.txt")
+
+        serve.type(b"\x03")  # Ctrl-C
+        questions = _wait_until(
+            lambda: _call(f"{api}/dialogs?session_id={session_id}")[1]["dialogs"],
+            "was asked in cleanup",
+            lambda: serve.text,
+        )
+        serve.type(b"\x03")  # again: it skips nothing
+        _wait_until(
+            lambda: serve.text.count("waiting for cleanup") >= 2,
+            "said it waits",
+            lambda: serve.text,
+        )
+        status, refused = _call(f"{api}/runs", launch)
+        assert status == 503, refused
+        assert serve.proc.poll() is None, serve.text
+        status, answer = _call(f"{api}/dialogs/{questions[0]['id']}/respond", {"confirmed": True})
+        assert status == 200, answer
+
+        def ended() -> bool:
+            _ = serve.text  # keep the terminal read
+            return serve.proc.poll() is not None
+
+        _wait_until(ended, "ended", lambda: serve.text)
+        assert (project.path / "cleaned_x.txt").exists(), serve.text
+        assert "stopping serve stops its runs" in serve.text, serve.text
+        _assert_stopped(session_id, 1, lifeline.STOPPED_BY_CTRL_C, lambda: serve.text)
+    finally:
+        serve.end()
+
+
 # -- without a process ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("fails", ["on_chars", "on_output"])
+def test_a_site_is_read_to_its_end_when_showing_its_output_fails(
+    fails: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    read, write = os.pipe()
+    os.write(write, b"one\ntwo\n")
+    os.close(write)
+    proc = SimpleNamespace(
+        stdout=io.TextIOWrapper(os.fdopen(read, "rb"), encoding="utf-8"),
+        poll=lambda: 0,
+        wait=lambda: 0,
+        returncode=0,
+    )
+    result = SimpleNamespace(site_index=0, output_lines=[], partial_line="")
+
+    def dead(*_: object) -> None:
+        raise BrokenPipeError
+
+    with caplog.at_level(logging.WARNING):
+        SiteRunner._monitor_site(proc, result, **{fails: dead})  # type: ignore[arg-type]
+    assert result.output_lines == ["one", "two"]
+    assert result.outcome == "passed"  # type: ignore[attr-defined]
+
+
+def test_a_lifeline_carries_stop_and_now_and_ends_when_closed() -> None:
+    pipe = lifeline.Lifeline()
+    read = os.dup(pipe.child_stdin)
+    pipe.spawned()
+    pipe.stop("stopped with Ctrl-C")
+    pipe.now("")
+    assert os.read(read, 1024) == b"stop stopped with Ctrl-C\nnow \n"
+    pipe.close()
+    assert os.read(read, 1024) == b""  # the end: the starter is gone
+    os.close(read)
+
+
+async def test_a_server_that_is_stopping_starts_no_run(tmp_path: Path) -> None:
+    runner = TestRunner()
+    runner.stop_all(lifeline.STOPPED_SERVE_ENDED)
+    with pytest.raises(ServerStopping):
+        await runner.start(LaunchRequest(), tmp_path)
 
 
 @pytest.mark.parametrize(

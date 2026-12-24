@@ -9,6 +9,28 @@ The operator UI starts when you run `testerkit serve` from a project
 root — by default it listens on `http://localhost:8000`. Open that
 URL in a browser; everything below is a click in the left sidebar.
 
+## Stopping `testerkit serve`
+
+Stopping `serve` stops the runs it started and waits for their cleanup. Ctrl-C, SIGTERM and a closed terminal do the same: new launches are refused, each run is asked to stop, the website stays up until the last cleanup has ended, so you can still answer a question it asks, and then `serve` ends. There is no time limit. Pressing Ctrl-C again prints which runs it waits for and skips nothing. `Ctrl-\` ends the runs now, without the rest of their cleanup, so outputs can stay on.
+
+Closing a browser tab changes nothing: `serve` started the run, not the tab. If `serve` is killed (`kill -9`), its runs notice, run their cleanup and end on their own.
+
+With `--reload`, an edit to TesterKit's own source restarts the server, which stops its runs and waits for them first.
+
+## Running it as a service
+
+A service manager limits how long a stopping service may take, and kills what is left. With systemd the default is 90 seconds, which can cut a cleanup off and leave an output on. Set no limit, and signal only `serve` first, so that the data services keep running during cleanup:
+
+```ini
+[Service]
+WorkingDirectory=/path/to/your/project
+ExecStart=/path/to/venv/bin/testerkit serve
+TimeoutStopSec=infinity
+KillMode=mixed
+```
+
+A computer that shuts down can still cut a cleanup off. This is Linux; on macOS (`ExitTimeOut` in launchd) and with Windows service wrappers it is untested.
+
 ## ACTIVE TESTS (dynamic)
 
 Above the static sidebar groups, an **ACTIVE TESTS** block appears
