@@ -85,7 +85,7 @@ def test_every_saved_file_is_listed_once_under_the_step_and_vector_that_saved_it
         return StepRow(step_path=path, vector_index=vector, outputs=saved, **fields)
 
     v3, v5 = {"vin": 3.3}, {"vin": 5.0}
-    assert files_by_step(
+    groups = files_by_step(
         [
             row("sweep", None, {"trace": "file://d/s/b.npz"}),  # a step's row: its last vector's
             row("sweep", 0, {"trace": "file://d/s/a.npz", "v": 1.0}, inputs=v3),
@@ -94,7 +94,8 @@ def test_every_saved_file_is_listed_once_under_the_step_and_vector_that_saved_it
             row("no_measurement", 0, {"log": "file://d/s/run.log"}, measurement_count=0),
             row("nothing_saved", 0, {"v": 1.0}),
         ]
-    ) == {
+    )
+    assert {step: [(f.name, f.uri) for f in found] for step, found in groups.items()} == {
         "sweep (vin=3.3)": [("trace", "file://d/s/a.npz")],
         "sweep (vin=5)": [("trace", "file://d/s/b.npz")],
         "sweep (vin=5), retry 1": [("trace", "file://d/s/c.npz")],
@@ -139,9 +140,14 @@ async def test_a_file_is_one_card_per_step_and_is_read_when_it_is_seen(
         await user.open("/no-files")
         await user.should_see("This run saved no files.", retries=50)
 
-        await user.open("/filtered")
-        await user.should_see("two", retries=50)
+        await user.open("/filtered?step=b")
+        await user.should_see("left: two", retries=50)
+        await user.should_see("right: two")
         await user.should_not_see("one")
+
+        await user.open("/filtered?step=b @ right")  # what a measurement of one site opens
+        await user.should_see("right: two", retries=50)
+        await user.should_not_see("left: two")
 
 
 def test_a_measurement_counts_what_its_own_vector_saved_and_captures_are_not_files() -> None:

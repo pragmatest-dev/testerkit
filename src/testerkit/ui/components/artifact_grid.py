@@ -45,15 +45,28 @@ class _Preview(NamedTuple):
     text: str = ""
 
 
-def files_by_step(rows: list[StepRow]) -> dict[str, list[tuple[str, str]]]:
-    """Every file the run saved, as ``(name, uri)`` under the step that saved it, whether or
+class SavedFile(NamedTuple):
+    """One thing a step saved: its name, its link, the run it belongs to, and that run's site
+    where the page shows several."""
+
+    name: str
+    uri: str
+    run_id: str = ""
+    site: str = ""
+
+
+SavedGroups = dict[str, list[SavedFile]]  # by the step execution that saved them
+
+
+def files_by_step(rows: list[StepRow]) -> SavedGroups:
+    """Every file the run saved, under the step that saved it, whether or
     not the step measured anything. ``rows`` are the run's step rows and its vector rows: a
     step's row holds only its last vector's files. The vectors of a swept step are told apart
     by their inputs, and a retry by its number."""
     return _by_step(rows, lambda uri: uri.startswith("file://"))
 
 
-def captures_by_step(rows: list[StepRow]) -> dict[str, list[tuple[str, str]]]:
+def captures_by_step(rows: list[StepRow]) -> SavedGroups:
     """The single captures kept in channels (a waveform a step observed), like
     :func:`files_by_step`. A link to a whole channel is not one capture."""
     return _by_step(
@@ -114,30 +127,28 @@ _KEY_FIELDS = {
 }
 
 
-def _by_step(
-    rows: list[StepRow], wanted: Callable[[str], bool]
-) -> dict[str, list[tuple[str, str]]]:
+def _by_step(rows: list[StepRow], wanted: Callable[[str], bool]) -> SavedGroups:
     labels = step_labels(rows)
     listed: set[str] = set()
-    groups: dict[str, list[tuple[str, str]]] = {}
+    groups: SavedGroups = {}
     # A vector's own row names its conditions, so it comes before its step's summary row.
     for s in sorted(rows, key=lambda s: (s.step_index or 0, s.vector_index is None)):
         for name, uri in list_artifacts(s.outputs):
             if uri not in listed and wanted(uri):
                 listed.add(uri)
                 label = labels[SavedBy.of(s.model_dump(include=_KEY_FIELDS))]
-                groups.setdefault(label, []).append((name, uri))
+                groups.setdefault(label, []).append(SavedFile(name, uri, s.run_id or ""))
     return groups
 
 
-def render_artifact_grid(run_id: str, groups: dict[str, list[tuple[str, str]]]) -> None:
+def render_artifact_grid(groups: SavedGroups) -> None:
     """One card per file, under the step that saved it."""
-    for step, artifacts in groups.items():
+    for step, found in groups.items():
         with ui.column().classes("gap-2 w-full"):
             ui.label(step).classes("text-sm font-medium text-slate-700")
             with ui.row().classes("gap-3 flex-wrap"):
-                for name, uri in artifacts:
-                    _render_card(run_id, name, uri)
+                for f in found:
+                    _render_card(f.run_id, f"{f.site}: {f.name}" if f.site else f.name, f.uri)
 
 
 def _render_card(run_id: str, name: str, uri: str) -> None:

@@ -40,18 +40,21 @@ def capture_page() -> None:
 def grid_page() -> None:
     files = {"trace": "file://2026-01-01/s/trace.npz", "raw": "file://2026-01-01/s/raw.tdms"}
     rows = [StepRow(step_path="test_ripple", outputs=files)] * 2
-    artifact_grid.render_artifact_grid("run-1", artifact_grid.files_by_step(rows))
+    artifact_grid.render_artifact_grid(artifact_grid.files_by_step(rows))
 
 
 @ui.page("/filtered")
-def filtered_page() -> None:
-    groups = {"a": [("one", "file://d/s/1.tdms")], "b": [("two", "file://d/s/2.tdms")]}
-    detail._render_saved(ui.column(), "run-1", groups, "b", lambda _step: None, detail._FILES)
+def filtered_page(step: str) -> None:
+    def saved(name: str, site: str = "") -> artifact_grid.SavedFile:
+        return artifact_grid.SavedFile(name, f"file://d/s/{name}{site}.tdms", "run-1", site)
+
+    groups = {"a": [saved("one")], "b": [saved("two", "left"), saved("two", "right")]}
+    detail._render_saved(ui.column(), groups, step, lambda _step: None, detail._FILES)
 
 
 @ui.page("/no-files")
 def no_files_page() -> None:
-    detail._render_saved(ui.column(), "run-1", {}, "", lambda _step: None, detail._FILES)
+    detail._render_saved(ui.column(), {}, "", lambda _step: None, detail._FILES)
 
 
 ui.run(storage_secret="simulated secret")
