@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, NamedTuple
 from uuid import UUID
 
 from nicegui import run, ui
@@ -16,16 +17,26 @@ from testerkit.data.event_store import EventStore
 from testerkit.data.models import RunSummary
 from testerkit.data.run_ids import AmbiguousRunIdError, short_run_id
 from testerkit.execution.run_config import read_rehearsal
-from testerkit.ui.components.artifact_viewer import list_artifacts, render_artifact_buttons
+from testerkit.ui.components.artifact_grid import (
+    SavedBy,
+    captures_by_step,
+    files_by_step,
+    render_artifact_grid,
+    step_labels,
+)
+from testerkit.ui.pages.channels.list import build_channels_table, channel_row
+from testerkit.ui.pages.events.list import MAX_EVENTS, event_rows, render_events_table
 from testerkit.ui.shared.components import (
     attach_status_chip,
     data_table,
     display_status,
     format_datetime,
     format_number,
+    format_values,
     info_field,
     page_layout,
     push_url_state,
+    render_no_data_card,
     render_skeleton,
     stat_card,
     status_chip_classes,
@@ -35,7 +46,10 @@ from testerkit.ui.shared.components import (
 from testerkit.ui.shared.layout import create_layout
 from testerkit.ui.shared.services import (
     aggregate_run_stats,
+    get_run_channels,
     get_run_detail,
+    get_run_events,
+    get_run_vectors,
     get_session_steps,
     list_all_runs,
 )
@@ -51,7 +65,7 @@ _LIVE_EVENT_TYPES = [
 
 
 @ui.page("/results/{run_id}")
-async def result_detail_page(run_id: str, tab: str = "", show: str = ""):
+async def result_detail_page(run_id: str, tab: str = "", show: str = "", step: str = ""):
     """Single result detail page.
 
     Skeleton-first: chrome appears immediately while data loads off the
@@ -83,6 +97,7 @@ async def result_detail_page(run_id: str, tab: str = "", show: str = ""):
             loading.delete()
             _render_not_found(str(exc))
             return
+        vectors = await run.io_bound(get_run_vectors, run_id) if run_obj else []
         # The rehearsal line is looked up by the whole id; the page's may be a start of it.
         rehearsal = (
             await run.io_bound(read_rehearsal, str(run_obj.test_run_id)) if run_obj else None
@@ -108,6 +123,9 @@ async def result_detail_page(run_id: str, tab: str = "", show: str = ""):
             # Steps tab "Show" filter (mirrored in the URL) and the expanded summary rows.
             "show": _normalize_show(show),
             "expanded": frozenset(),
+            # The step whose files and captures are shown; "" shows every step's.
+            "step": step,
+            "saved": _saved(steps, vectors),
         }
 
         def steps_rows() -> list[dict]:
@@ -124,8 +142,26 @@ async def result_detail_page(run_id: str, tab: str = "", show: str = ""):
                 {
                     "tab": active_tab if active_tab != "Overview" else "",
                     "show": "" if state["show"] == "all" else state["show"],
+                    "step": state["step"],
                 },
             )
+
+        def render_saved() -> None:
+            _render_saved(files_slot, run_id, state["saved"].files, state["step"], on_step, _FILES)
+            _render_saved(
+                captures_slot, run_id, state["saved"].captures, state["step"], on_step, _CAPTURES
+            )
+
+        def on_step(selected: str) -> None:
+            state["step"] = selected
+            render_saved()
+            push_page_state(str(tabs.value or ""))
+
+        def show_saved(event: Any) -> None:
+            """Open the files (or captures) of the step and conditions a measurement is from."""
+            state["step"] = event.args["step"]
+            render_saved()
+            tab_panels.set_value(event.args["tab"])
 
         def refresh_steps_table() -> None:
             steps_table.columns = _step_columns(state["steps"])
@@ -188,8 +224,8 @@ async def result_detail_page(run_id: str, tab: str = "", show: str = ""):
                 stats["total_measurements"],
                 stats["passed_measurements"],
                 stats["failed_measurements"],
-                on_show_steps=lambda: tab_panels.set_value(steps_tab),
-                on_show_measurements=lambda: tab_panels.set_value(measurements_tab),
+                on_show_steps=lambda: tab_panels.set_value("Steps"),
+                on_show_measurements=lambda: tab_panels.set_value("Measurements"),
             )
 
         # ── Static header card ────────────────────────────────────────────
@@ -229,32 +265,6 @@ async def result_detail_page(run_id: str, tab: str = "", show: str = ""):
                             state, "ended_text"
                         ).classes("font-semibold")
 
-            # Cross-store navigation — link out to the EventStore and
-            # ChannelStore views scoped to this run's session. Operators
-            # never type a UUID; the deep-link sets the URL param, the
-            # target page shows its session-filter banner. Renders only
-            # when this run has a session_id (every real run does).
-            if run_obj.session_id:
-                _sid = str(run_obj.session_id)
-                with ui.card_section().classes("py-2 px-3 border-t border-slate-100"):
-                    with ui.row().classes("items-center gap-2"):
-                        ui.label("View this run's").classes("text-xs text-slate-500 uppercase")
-                        ui.button(
-                            "Events",
-                            icon="notifications",
-                            on_click=lambda sid=_sid: ui.navigate.to(f"/events?session_id={sid}"),
-                        ).props('flat dense color=primary data-testid="run-detail-view-events"')
-                        ui.button(
-                            "Channels",
-                            icon="signal_cellular_alt",
-                            on_click=lambda sid=_sid: ui.navigate.to(f"/channels?session_id={sid}"),
-                        ).props('flat dense color=primary data-testid="run-detail-view-channels"')
-                        ui.button(
-                            "Files",
-                            icon="folder",
-                            on_click=lambda sid=_sid: ui.navigate.to(f"/files?session_id={sid}"),
-                        ).props('flat dense color=primary data-testid="run-detail-view-files"')
-
         # Parallel-gantt gate: session→runs fan-out, not site_index
         # null-ness (site_index is always present now — 0-based,
         # default 0 — so it can no longer distinguish a single-UUT run
@@ -267,6 +277,9 @@ async def result_detail_page(run_id: str, tab: str = "", show: str = ""):
             overview_tab = ui.tab("Overview", icon="dashboard")
             steps_tab = ui.tab("Steps", icon="list_alt")
             measurements_tab = ui.tab("Measurements", icon="science")
+            files_tab = ui.tab("Files", icon="folder")
+            channels_tab = ui.tab("Channels", icon="signal_cellular_alt")
+            events_tab = ui.tab("Events", icon="notifications")
             if has_sites and session_id:
                 timeline_tab = ui.tab("Execution Timeline", icon="timeline")
             history_tab = ui.tab("UUT History", icon="history")
@@ -282,6 +295,9 @@ async def result_detail_page(run_id: str, tab: str = "", show: str = ""):
         _tab_lookup: dict[str, Any] = {
             "Steps": steps_tab,
             "Measurements": measurements_tab,
+            "Files": files_tab,
+            "Channels": channels_tab,
+            "Events": events_tab,
             "UUT History": history_tab,
         }
         if timeline_tab is not None:
@@ -315,7 +331,19 @@ async def result_detail_page(run_id: str, tab: str = "", show: str = ""):
                 )
 
             with ui.tab_panel(measurements_tab).props('data-testid="result-measurements"'):
-                meas_table = _create_meas_table(run_id, state["measurements"])
+                meas_table = _create_meas_table(state["measurements"], state["saved"], show_saved)
+
+            with ui.tab_panel(files_tab).props('data-testid="result-files"'):
+                files_slot = ui.column().classes("w-full")
+
+            with ui.tab_panel(channels_tab).props('data-testid="result-channels"'):
+                channels_slot = ui.column().classes("w-full")
+                render_skeleton(channels_slot, "h-32")
+                captures_slot = ui.column().classes("w-full pt-3")
+
+            with ui.tab_panel(events_tab).props('data-testid="result-events"'):
+                events_slot = ui.column().classes("w-full h-full gap-0")
+                render_skeleton(events_slot, "h-64")
 
             if has_sites and timeline_tab is not None and session_id:
                 with ui.tab_panel(timeline_tab):
@@ -325,6 +353,8 @@ async def result_detail_page(run_id: str, tab: str = "", show: str = ""):
             with ui.tab_panel(history_tab):
                 history_container = ui.column().classes("w-full")
                 render_skeleton(history_container, "h-32")
+
+        render_saved()
 
         # ── Lazy secondary tabs (static; no live refresh needed) ──────────
         timeline_loaded = {"done": False}
@@ -346,6 +376,54 @@ async def result_detail_page(run_id: str, tab: str = "", show: str = ""):
             all_runs = await run.io_bound(list_all_runs, 100)
             _render_history_tab(history_container, run_id, run_obj, all_runs)
 
+        # Read when first opened, then again as a live run goes on.
+        opened: dict[str, ui.table | None] = {}
+        events: list[dict[str, Any]] = []
+
+        async def _load_channels() -> None:
+            streams = await run.io_bound(get_run_channels, state["run"], multi_site=is_multi_site)
+            rows = sorted((channel_row(s) for s in streams), key=lambda r: r["key"])
+            table = opened.get("Channels")
+            if table is not None:
+                table.rows = rows
+                table.update()
+                return
+            channels_slot.clear()
+            opened["Channels"] = None
+            with channels_slot:
+                if rows:
+                    opened["Channels"] = build_channels_table(rows, session_id=str(session_id))
+                else:
+                    render_no_data_card(
+                        channels_slot,
+                        title="This run recorded no channels.",
+                        reason=(
+                            "Instrument readings, and values a test writes with stream() or "
+                            "captures with observe(), appear here."
+                        ),
+                        icon="signal_cellular_off",
+                    )
+
+        async def _load_events() -> None:
+            events[:] = await run.io_bound(get_run_events, run_id, str(session_id), MAX_EVENTS)
+            table = opened.get("Events")
+            if table is not None:
+                table.rows = event_rows(events)
+                table.update()
+                return
+            opened["Events"] = render_events_table(
+                events_slot,
+                events,
+                none_title="This run has no events.",
+                none_reason="Its event log is no longer kept, or it was imported without one.",
+            )
+
+        async def _load_tab(active: str) -> None:
+            if active == "Channels":
+                await _load_channels()
+            elif active == "Events":
+                await _load_events()
+
         async def _on_tab_change(_: Any) -> None:
             active = str(tabs.value or "")
             # Mirror tab into URL so bookmarks / back-nav land on the same view.
@@ -354,11 +432,15 @@ async def result_detail_page(run_id: str, tab: str = "", show: str = ""):
                 await _load_timeline()
             elif active == "UUT History":
                 await _load_history()
+            elif active not in opened:
+                await _load_tab(active)
 
         tabs.on_value_change(_on_tab_change)
 
         if not is_live:
             ui.timer(0.1, _load_history, once=True)
+        if tab in ("Channels", "Events"):
+            ui.timer(0.1, lambda: _load_tab(tab), once=True)
 
         # ── Live refresh (in-flight runs only) ────────────────────────────
         if is_live:
@@ -380,8 +462,16 @@ async def result_detail_page(run_id: str, tab: str = "", show: str = ""):
                 # table.rows + update(): Vue diffs rows — no widget teardown.
                 refresh_steps_table()
 
-                meas_table.rows = _build_meas_rows(new_meas)
+                new_vectors = await run.io_bound(get_run_vectors, run_id)
+                saved, before = _saved(new_steps, new_vectors), state["saved"]
+                state["saved"] = saved
+                meas_table.rows = _build_meas_rows(new_meas, saved)
                 meas_table.update()
+                # Redrawn only for a new file: a card reads its file.
+                if (saved.files, saved.captures) != (before.files, before.captures):
+                    render_saved()
+                if (active := str(tabs.value or "")) in opened:
+                    await _load_tab(active)
 
                 # bind_text_from polling picks this up automatically.
                 if new_run.ended_at is not None:
@@ -572,25 +662,37 @@ def _step_row(s: Any, ordinal: int, parent_ended_at: Any) -> dict:
         # Per-vector inputs / outputs — surfaced as compact "k=v"
         # strings so the table cell stays one line. Empty dict
         # renders as empty string.
-        "inputs": _format_kv(getattr(s, "inputs", None)),
-        "outputs": _format_kv(getattr(s, "outputs", None)),
+        "inputs": format_values(getattr(s, "inputs", None)),
+        "outputs": format_values(getattr(s, "outputs", None)),
     }
 
 
-def _format_kv(d: dict | None) -> str:
-    """Render an ``inputs``/``outputs`` dict as compact ``k=v`` pairs."""
-    if not d:
-        return ""
-    return ", ".join(f"{k}={_format_val(v)}" for k, v in sorted(d.items()))
+class _Saved(NamedTuple):
+    """What the run's steps saved, by the name the page gives each step execution."""
+
+    files: dict[str, list[tuple[str, str]]]
+    captures: dict[str, list[tuple[str, str]]]
+    labels: dict[SavedBy, str]
 
 
-def _format_val(v: Any) -> str:
-    return format_number(v)
+def _saved(steps: list, vectors: list) -> _Saved:
+    rows = [*steps, *vectors]
+    return _Saved(files_by_step(rows), captures_by_step(rows), step_labels(rows))
 
 
-def _build_meas_rows(measurements: list) -> list[dict]:
+def _build_meas_rows(measurements: list, saved: _Saved) -> list[dict]:
+    def beside(m: dict) -> dict:
+        label = saved.labels.get(SavedBy.of(m), "")
+        return {
+            "saved_by": label,
+            "files": len(saved.files.get(label, ())),
+            "captures": len(saved.captures.get(label, ())),
+        }
+
     return [
         {
+            "row_key": str(i),
+            **beside(m),
             "step_name": m.get("step_name", ""),
             "name": m.get("measurement_name", ""),
             "value": _format_measurement_value(m),
@@ -601,7 +703,7 @@ def _build_meas_rows(measurements: list) -> list[dict]:
             ),
             "outcome": m.get("measurement_outcome", ""),
         }
-        for m in measurements
+        for i, m in enumerate(measurements)
     ]
 
 
@@ -677,7 +779,18 @@ _MEAS_COLUMNS = [
     {"name": "value", "label": "Value", "field": "value", "align": "right"},
     {"name": "limits", "label": "Limits", "field": "limits", "align": "center"},
     {"name": "outcome", "label": "Outcome", "field": "outcome", "align": "center"},
+    # What the same step saved under the same conditions; a click opens it.
+    {"name": "saved", "label": "Saved", "field": "saved_by", "align": "left"},
 ]
+
+_SAVED_CELL = """<q-td :props="props">
+  <q-btn v-if="props.row.files" flat dense no-caps size="sm" color="primary" icon="folder"
+    :label="props.row.files + (props.row.files === 1 ? ' file' : ' files')"
+    @click.stop="$parent.$emit('saved', {tab: 'Files', step: props.row.saved_by})" />
+  <q-btn v-if="props.row.captures" flat dense no-caps size="sm" color="primary" icon="show_chart"
+    :label="props.row.captures + (props.row.captures === 1 ? ' capture' : ' captures')"
+    @click.stop="$parent.$emit('saved', {tab: 'Channels', step: props.row.saved_by})" />
+</q-td>"""
 
 
 def _set_no_data(table: ui.table, show: str) -> None:
@@ -710,30 +823,69 @@ def _create_steps_table(
     return table
 
 
-def _create_meas_table(run_id: str, measurements: list) -> ui.table:
+def _create_meas_table(
+    measurements: list, saved: _Saved, on_saved: Callable[[Any], None]
+) -> ui.table:
     """Create the measurements table widget.  Returns the table so callers
     can update ``table.rows`` directly without rebuilding the widget tree."""
-    rows = _build_meas_rows(measurements)
+    rows = _build_meas_rows(measurements, saved)
     with ui.card().classes("w-full h-full flex flex-col"):
-        table = data_table(columns=_MEAS_COLUMNS, rows=rows, row_key="name")
+        table = data_table(columns=_MEAS_COLUMNS, rows=rows, row_key="row_key")
+    table.add_slot("body-cell-saved", _SAVED_CELL)
+    table.on("saved", on_saved)
     table.add_slot(
         "no-data",
         '<div class="text-slate-500 italic p-4 text-sm">No measurements recorded yet.</div>',
     )
-
-    artifact_rows = [m for m in measurements if list_artifacts(m)]
-    if artifact_rows:
-        with ui.card().classes("w-full"):
-            with ui.card_section():
-                ui.label("Artifacts").classes("font-semibold")
-                ui.label(
-                    "Waveforms, screenshots, logs, and other large observations "
-                    "captured during this run."
-                ).classes("text-sm text-slate-500")
-            with ui.card_section().classes("flex flex-col gap-3"):
-                for m in artifact_rows:
-                    render_artifact_buttons(run_id, m)
     return table
+
+
+class _Kind(NamedTuple):
+    """The words of a grid: what it holds, and why a run may have none ("" shows nothing)."""
+
+    noun: str
+    none: str
+
+
+_FILES = _Kind(
+    "files",
+    "A picture, log, data file or x/y capture that a test saves with observe() appears here "
+    "when its step ends. Waveforms are under Channels.",
+)
+_CAPTURES = _Kind("captures", "")
+
+
+def _render_saved(
+    slot: ui.column,
+    run_id: str,
+    groups: dict[str, list[tuple[str, str]]],
+    step: str,
+    on_step: Callable[[str], None],
+    kind: _Kind,
+) -> None:
+    """A grid of what the run's steps saved, under the step that saved it, with a filter to
+    one step; or why there is nothing."""
+    slot.clear()
+    with slot:
+        if not groups:
+            if kind.none:
+                render_no_data_card(
+                    slot, title=f"This run saved no {kind.noun}.", reason=kind.none, icon="folder"
+                )
+            return
+        with ui.card().classes("w-full"), ui.card_section().classes("flex flex-col gap-3"):
+            ui.select(
+                {"": "All steps", **{name: name for name in [*groups, step] if name}},
+                value=step,
+                label=f"{kind.noun.capitalize()} from",
+                with_input=True,
+                on_change=lambda e: on_step(e.value or ""),
+            ).props(f'dense outlined data-testid="{kind.noun}-step"').classes("w-96")
+            shown = {step: groups.get(step, [])} if step else groups
+            if step and not shown[step]:
+                ui.label(f"This step saved no {kind.noun}.").classes("text-sm text-slate-500")
+                return
+            render_artifact_grid(run_id, shown)
 
 
 # ── Overview tab ──────────────────────────────────────────────────────────────

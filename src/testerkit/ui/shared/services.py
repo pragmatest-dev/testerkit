@@ -6,11 +6,12 @@ NO direct YAML parsing or Path I/O here — all persistence goes through testerk
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
+from uuid import UUID
 
 from pydantic import BaseModel, Field
 
 from testerkit.analysis.runs_query import RefusedRun, RefusedRunFiles, RunsQuery
-from testerkit.analysis.steps_query import StepsQuery
+from testerkit.analysis.steps_query import StepRow, StepsQuery
 from testerkit.config_errors import ConfigError
 from testerkit.copies import StationChoiceRule, choose_station
 from testerkit.data.backends.parquet import ParquetBackend, link_notice
@@ -19,9 +20,11 @@ from testerkit.data.channels.models import (
     ChannelDescriptor,
     ChannelQueryResult,
     ChannelWithRecent,
+    SessionStream,
     WiringFilter,
 )
 from testerkit.data.data_dir import resolve_data_dir
+from testerkit.data.event_store import EventStore
 from testerkit.data.models import RunSummary
 from testerkit.data.ref import LinkNotice
 from testerkit.data.refused_runs import TryAddingAgainResult, try_adding_refused_runs_again
@@ -1522,30 +1525,56 @@ def get_run_detail(run_id: str):
     return run, steps, measurements, is_multi_site
 
 
+def get_run_vectors(run_id: str) -> list[StepRow]:
+    """The run's vector rows, each with the inputs and outputs of its own condition point; a
+    step's row holds only the last vector's."""
+    with StepsQuery(_data_dir=resolve_data_dir()) as q:
+        return q.list_vectors_for_run(run_id, include_incomplete=True)
+
+
+def get_run_channels(run: RunSummary, *, multi_site: bool) -> list[ChannelWithRecent]:
+    """The channels the run's session wrote, with recent samples. Sites of one launch share a
+    session, so a multi-site run leaves out the other sites' channels."""
+    streams = list_channels_recent(session_id=str(run.session_id))
+    if not multi_site:
+        return streams
+    own = ("", run.site_name, str(run.site_index))
+    return [s for s in streams if s.site in own]
+
+
+def get_run_events(run_id: str, session_id: str, limit: int) -> list[dict[str, Any]]:
+    """The run's events, oldest first, with the events of its session that belong to no single
+    run (the session's start, its instruments and channels); of the newest ``limit``."""
+    store = EventStore.get_shared(resolve_data_dir())
+    events = store.events(session_id=UUID(session_id), limit=limit)
+    return [e for e in events if e.get("run_id") in (None, "", run_id)]
+
+
 def load_artifact_ref(run_id: str, uri: str):
     """Resolve a measurement-output ref URI to its in-memory payload.
 
     UI-side counterpart of ``GET /api/runs/{run_id}/ref``: avoids an
     extra HTTP round-trip when the page is rendered in the same
-    Python process as the API.
+    Python process as the API. Works while the run is still going: only a
+    file kept beside an old run (``_ref/``) needs the run's own file.
     """
     from pathlib import Path
 
-    from testerkit.data.backends.parquet import load_ref
+    from testerkit.data.backends.parquet import REF_PATH_PREFIX, load_ref
 
     backend = _results_backend()
-    run = backend.get_run(run_id)
-    if run is None or not run.file_path:
-        raise FileNotFoundError(f"Run {run_id!r} has no parquet file")
-
-    parquet_path = Path(run.file_path)
     if uri.startswith("channel://"):
         # Resolve channel refs through the daemon's warm index, not an
         # ephemeral globbing store (req 2). ChannelClient.query matches
         # the channel_store.query() shape load_ref calls.
         with channel_query_client(backend.data_dir / "channels") as client:
-            return load_ref(uri, parquet_path=parquet_path, channel_store=client)
-    return load_ref(uri, parquet_path=parquet_path, channel_store=None)
+            return load_ref(uri, channel_store=client)
+    if not uri.removeprefix("file://").startswith(REF_PATH_PREFIX):
+        return load_ref(uri)
+    run = backend.get_run(run_id)
+    if run is None or not run.file_path:
+        raise FileNotFoundError(f"Run {run_id!r} has no parquet file")
+    return load_ref(uri, parquet_path=Path(run.file_path))
 
 
 def resolve_link_notice(uri: str) -> LinkNotice | None:
@@ -1793,22 +1822,32 @@ def query_sessions() -> dict[str, Any]:
 
 
 def list_channels() -> list[ChannelDescriptor]:
-    """The channel registry's streams, one descriptor per stream."""
+    """The channel registry's streams, one descriptor per stream and kind."""
     from testerkit.mcp.tools import list_channel_streams
 
     return list_channel_streams(data_dir=resolve_data_dir())
 
 
-def list_channels_recent(*, last_n: int = 50) -> list[ChannelWithRecent]:
-    """The channel registry's streams plus recent samples per stream.
+def list_channels_recent(
+    *, last_n: int = 50, session_id: str | None = None
+) -> list[ChannelWithRecent]:
+    """The channel registry's streams plus recent samples, per stream and kind.
 
     Used by the operator UI to render sparkline cells and a live-
     updating "Latest" column. ``last_n`` caps the per-stream sample
-    count returned (default 50 — enough for a sparkline trace).
+    count returned (default 50 — enough for a sparkline trace). With
+    ``session_id``, only what that session wrote.
     """
     from testerkit.mcp.tools import recent_channel_streams
 
-    return recent_channel_streams(last_n=last_n, data_dir=resolve_data_dir())
+    return recent_channel_streams(last_n=last_n, session_id=session_id, data_dir=resolve_data_dir())
+
+
+def list_stream_kinds(channel_id: str) -> list[SessionStream]:
+    """What each session wrote on each stream of the name."""
+    from testerkit.mcp.tools import list_stream_kinds as tool
+
+    return tool(channel_id, data_dir=resolve_data_dir())
 
 
 def query_channel(
@@ -1820,6 +1859,7 @@ def query_channel(
     last_n: int | None = None,
     max_points: int | None = None,
     wiring: WiringFilter | None = None,
+    kind: str | None = None,
 ) -> ChannelQueryResult:
     """Query data for one channel name with optional filters / M4 display reduction.
 
@@ -1838,6 +1878,7 @@ def query_channel(
         last_n=last_n,
         max_points=max_points,
         wiring=wiring,
+        kind=kind,
         data_dir=resolve_data_dir(),
     )
 

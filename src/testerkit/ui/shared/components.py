@@ -60,14 +60,30 @@ def channel_stream_label(
     return f"{label} @ {site}" if site else label
 
 
-def channel_href(channel_id: str, wiring: WiringFilter | None = None, session_id: str = "") -> str:
+def channel_href(
+    channel_id: str,
+    wiring: WiringFilter | None = None,
+    session_id: str = "",
+    kind: str = "",
+) -> str:
     """The channel detail page's link: the name, then the wiring filters it is
-    narrowed by (an empty value is kept: it means "has none") and the session."""
+    narrowed by (an empty value is kept: it means "has none"), the kind and the session."""
     params = dict(wiring.to_query_params()) if wiring is not None else {}
+    if kind:
+        params["kind"] = kind
     if session_id:
         params["session_id"] = session_id
     path = f"/channels/{quote(channel_id, safe='.')}"
     return f"{path}?{urlencode(params)}" if params else path
+
+
+def time_axis_unit(span: float) -> tuple[str, float]:
+    """The unit that reads best for a time axis ``span`` seconds long, and what to multiply
+    seconds by: 0.0002 s is ``("µs", 1e6)``."""
+    for unit, scale in (("s", 1.0), ("ms", 1e3), ("µs", 1e6)):
+        if span * scale >= 1:
+            return unit, scale
+    return "ns", 1e9
 
 
 def format_datetime(dt: datetime | str | None) -> str:
@@ -132,6 +148,11 @@ def format_number(value: Any, *, precision: int = 6) -> str:
     if isinstance(value, float):
         return f"{value:.{precision}g}"
     return str(value)
+
+
+def format_values(values: dict[str, Any] | None) -> str:
+    """A step's inputs or outputs on one line: ``iload=0.1, vin=3.3``."""
+    return ", ".join(f"{k}={format_number(v)}" for k, v in sorted((values or {}).items()))
 
 
 def format_session_label(session_event: dict) -> str:

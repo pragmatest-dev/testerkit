@@ -20,6 +20,12 @@ A channel name cannot contain `~`: it separates the name from the wiring in the 
 
 When a name matches more than one stream, the HTTP and MCP response lists them: `{"channel_id": "v_sense", "streams": [{"instrument_role": ..., "instrument_channel": ..., "uut_pin": ..., "data": [...]}, ...]}`; a stream written by a site of a multi-site run also lists its `"site"`. When one stream matches, the response keeps the single `data` list.
 
+## One name, several kinds
+
+Each stream holds values of one kind per session: `number` (whole numbers and floats), `bool`, `text`, `array` or `record` (a dict). A later session may write another kind under the same name. The channel list then has one entry per stream and kind, each with its `kind`.
+
+Add `kind` to read one of them. A read that covers kinds that cannot be read together is an error that names the kinds present: pass `kind`, or `session_id` to read one session. Any other word for `kind` is an error that lists the five.
+
 ## MCP Tool: `testerkit_channels`
 
 ```text
@@ -37,6 +43,9 @@ testerkit_channels(channel_id="scope.ch1_waveform", max_points=500)
 
 # One wiring of a name read at several pins
 testerkit_channels(channel_id="v_sense", uut_pin="TP2")
+
+# Only the sessions that wrote text under this name
+testerkit_channels(channel_id="status", kind="text")
 ```
 
 ## HTTP API
@@ -56,6 +65,9 @@ curl "http://localhost:8000/api/channels/dmm.voltage?since=2026-03-10T14:00:00&u
 
 # One wiring of a name read at several pins
 curl "http://localhost:8000/api/channels/v_sense?uut_pin=TP2"
+
+# One kind of a name written with several
+curl "http://localhost:8000/api/channels/status?kind=text"
 ```
 
 ## Python: `channels.query`
@@ -67,6 +79,7 @@ import testerkit.channels as channels
 
 table = channels.query("dmm.voltage", last_n=500)  # PyArrow Table
 tp2 = channels.query("v_sense", uut_pin="TP2")  # only the stream wired to TP2
+words = channels.query("status", kind="text")  # only the sessions that wrote text
 ```
 
 `query` is the pull verb: call it once for a report, or poll it in your own loop for a refreshing sparkline. For push (react as data lands) use `channels.latest` or `channels.live` instead — see [Choosing a channel verb](choosing-a-channel-verb.md).
@@ -133,8 +146,9 @@ client.close()
 | `instrument_channel` | Only the stream read on this instrument channel | `instrument_channel=` | `?instrument_channel=` |
 | `uut_pin` | Only the stream wired to this UUT pin; empty for streams with no pin | `uut_pin=` | `?uut_pin=` |
 | `site` | Only the stream written by this site of a multi-site run; empty for streams outside one | `site=` | `?site=` |
+| `kind` | Only the sessions that wrote this kind: `number`, `bool`, `text`, `array`, `record` | `kind=` | `?kind=` |
 
-Filters apply in order: session → time range → last_n → max_points.
+Filters apply in order: kind → session → time range → last_n → max_points.
 
 ## See also
 - [Choosing a channel verb](choosing-a-channel-verb.md) — when to use query vs latest/live/window

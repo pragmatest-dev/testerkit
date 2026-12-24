@@ -38,7 +38,8 @@ Things that make TesterKit *good* (not just shippable). Sorted by RICE.
 | Live updates on Events/Channels store pages | medium | 1.5 | 0.6 | 2.0 | medium |
 | Consumer-side ref: CLI `--waveform` + report embedding | small | 1 | 0.8 | 0.5 | small |
 | Operator-UI store browser (Sessions + Artifacts) | medium | 1.5 | 0.7 | 1.5 | medium |
-| Artifact viewer — inline previews + grid | medium | 2 | 0.6 | 2.0 | medium |
+| Artifact viewer — TDMS plot | medium | 1 | 0.6 | 1.0 | medium |
+| Artifact viewer — keep thumbnails | medium | 1 | 0.7 | 1.0 | medium |
 | Facet prompt fallback (TTY interactive) | medium | 2 | 0.7 | 1.0 | medium |
 | Parametric viewer follow-ups | medium | 1.5 | 0.8 | 1.0 | medium |
 | StationType → StationConfig inheritance | medium | 1 | 0.8 | 1.0 | medium |
@@ -1477,35 +1478,18 @@ existing clients, or normalize? Is a generic `Response[T]` wrapper
 worth the type gymnastics? Coordinate with the MCP-tool / HTTP-API
 parity rule (CLAUDE.md) so both layers expose the same shapes.
 
-### Artifact viewer — inline previews + grid layout
+### Artifact viewer — TDMS plot
 
-Headline shipped in the artifact-viewing PR: a "View ..." button per
-ref opens a dialog with the right viewer (ECharts for waveform, image
-embed, video embed, PDF iframe, text). What's missing is **inline
-previews** so the operator can scan a run at a glance without opening
-each dialog.
+The preview grid is built (a card per file, grouped by step, read when
+scrolled to). Left: a `.tdms` file is a download only. It should open as a
+plot of its channels, picked from a list, with a small curve on its card.
 
-What needs to land:
+### Artifact viewer — thumbnails kept, not recalculated
 
-- **Card grid** instead of a row of buttons. One card per artifact,
-  grouped by step + measurement. Title = output key; subtitle = type +
-  size; click anywhere on the card opens the full dialog.
-- **Inline previews**:
-  - Image / SVG → small `<img>` thumbnail at fixed height.
-  - Video → `<video>` with `preload="metadata"` for the poster frame.
-  - Waveform — small ECharts sparkline (100×40), no axes.
-  - Text — first 3 lines in a `<pre>` with overflow-hidden.
-  - PDF → page-icon SVG plus "PDF" badge (no native browser preview API).
-  - Unknown / `.bin` without recognized magic — generic file icon.
-- **Type detection for `.bin`**: read the first 64 bytes from the
-  ``_ref/`` file directly (already on disk; no HTTP round-trip) and
-  pass through ``sniff_mime``. Cache per-page render so the same file
-  isn't re-read.
-
-Decision points: do we materialize previews lazily (intersection
-observer) for runs with many artifacts? Should the seed/write path
-gain a ``mime_type=`` hint so we don't have to sniff at all? Track
-the latter under the existing "Write-path MIME hint" follow-up.
+A card's preview is worked out each time a page shows it. A stored file
+never changes, so its thumbnail could be made once, the first time a card
+is seen, and kept beside the file; making it at save time would slow the
+test. Open: where the thumbnail of a channel capture is kept.
 
 ### Operator-UI store browser — Sessions + Artifacts pages
 
