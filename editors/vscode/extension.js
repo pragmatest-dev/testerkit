@@ -48,6 +48,7 @@ class Tree {
     this.view = vscode.window.createTreeView(id, { treeDataProvider: this });
   }
   getTreeItem(it) { return it; }
+  getParent() { return undefined; }  // Only top rows are ever revealed.
   async getChildren(it) {
     if (!it) return this.roots();
     try {
@@ -93,12 +94,14 @@ class Project {
     this.problems = [];
     this.details = new Map();
     this.debugging = new Map();
+    this.stepRows = [];
     this.lastRuns = '';
     this.chosen = context.workspaceState.get('next', {});
     this.next = new Tree('testerkit.next', () => this.nextItems());
     this.attention = new Tree('testerkit.attention', () => this.attentionItems());
     this.project = new Tree('testerkit.project', () => this.projectItems());
     this.tree = new Tree('testerkit.runs', () => this.unitItems());
+    this.step = new Tree('testerkit.step', () => this.stepRows);
     this.bar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 50);
     this.lenses = new vscode.EventEmitter();
   }
@@ -513,6 +516,59 @@ class Project {
     };
   }
 
+  /** Asks the paused run what its step is working with. The answer travels as hex, so no quoting can change it. */
+  async showStep(frame) {
+    let paused = null;
+    if (frame?.session.type === 'debugpy' && frame.frameId !== undefined) {
+      const ask = "(lambda now: now.model_dump_json().encode().hex() if now else '')(__import__('testerkit.execution.paused_step', fromlist=['_']).paused_step())";
+      try {
+        const { result } = await frame.session.customRequest('evaluate', { expression: ask, frameId: frame.frameId, context: 'clipboard' });
+        const hex = result.replace(/['"]/g, '');
+        if (hex) paused = JSON.parse(Buffer.from(hex, 'hex').toString());
+      } catch (e) {
+        log('Step: ' + e.message);  // Not a TesterKit run, or the run went on meanwhile.
+      }
+      if (vscode.debug.activeStackItem?.frameId !== frame.frameId) return;
+    }
+    this.paused = paused;
+    this.stepRows = this.stepItems();
+    this.step.refresh();
+    await vscode.commands.executeCommand('setContext', 'testerkit.paused', !!paused);
+    // VS Code adds the section closed. Open it once; after that it stays as the user leaves it.
+    if (paused && !this.context.globalState.get('stepShown')) {
+      await this.step.view.reveal(this.stepRows[0], { select: false, focus: false });
+      this.context.globalState.update('stepShown', true);
+    }
+  }
+
+  stepItems() {
+    const now = this.paused;
+    if (!now) return [];
+    this.step.view.description = now.step;
+    // Arrays and waveforms are kept in Channels; what is here is only their address.
+    const text = (v) => (String(v.value).startsWith('channel://') ? 'in Channels' : number(v.value) + (v.unit ? ' ' + v.unit : ''));
+    const value = (v) => item(v.name, { description: text(v), tooltip: `${v.name} = ${v.value}${v.unit ? ' ' + v.unit : ''}` });
+    const group = (label, icon, rows) => (rows.length ? [item(label, { icon, open: true, children: rows })] : []);
+    const line = (label, icon, text) => (text ? [item(label, { icon, description: text, tooltip: text })] : []);
+    const limit = ({ name, limit: l, note }) => {
+      const text = note || limitText({ limit_low: l.low, limit_high: l.high, limit_nominal: l.nominal, measurement_unit: l.unit }).replace(/^limit /, '');
+      return item(name, { description: text, tooltip: [text, l?.spec_ref].filter(Boolean).join('\n') });
+    };
+    const c = now.connection;
+    return [
+      ...group('Inputs', 'symbol-parameter', now.inputs.map(value)),
+      ...group('Limits', 'law', now.limits.map(limit)),
+      ...group('Observations', 'eye', now.observations.map(value)),
+      ...line('Vector', 'symbol-array', now.vector_index > 0 ? String(now.vector_index) : ''),
+      ...line('Retry', 'refresh', now.retry ? String(now.retry) : ''),
+      ...line('Connection', 'plug', c && [c.uut_pin, c.net, [c.instrument_role, c.instrument_channel].filter(Boolean).join(' ')].filter(Boolean).join(' · ')),
+      ...line('Station', 'server-environment', now.station && now.station + (now.simulated.length ? ` · simulated: ${now.simulated.join(', ')}` : '')),
+      ...line('Part', 'circuit-board', now.part),
+      ...line('Profile', 'settings', now.profile),
+      ...line('Section', 'list-ordered', now.section && now.section !== 'steps' ? now.section : ''),
+    ];
+  }
+
   // --- pages in a tab --------------------------------------------------------------------------
 
   async server() {
@@ -651,6 +707,7 @@ async function activate(context) {
     context.subscriptions.push(vscode.commands.registerCommand('testerkit.' + name, run));
   }
 
+  context.subscriptions.push(vscode.debug.onDidChangeActiveStackItem((it) => project.showStep(it)));
   context.subscriptions.push(vscode.debug.registerDebugAdapterTrackerFactory('debugpy', {
     createDebugAdapterTracker: (session) => (session.configuration.testerkit && !session.parentSession ? project.debugSession(session) : undefined),
   }));

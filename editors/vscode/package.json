@@ -12,7 +12,7 @@
     "directory": "editors/vscode"
   },
   "engines": {
-    "vscode": "^1.84.0"
+    "vscode": "^1.90.0"
   },
   "categories": [
     "Testing",
@@ -80,6 +80,15 @@
           "id": "testerkit.empty",
           "name": "TesterKit",
           "when": "!testerkit.project"
+        }
+      ],
+      "debug": [
+        {
+          "id": "testerkit.step",
+          "name": "Step",
+          "when": "testerkit.paused",
+          "visibility": "visible",
+          "initialSize": 3
         }
       ]
     },

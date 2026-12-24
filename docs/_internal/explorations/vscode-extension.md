@@ -67,3 +67,12 @@ Tested in code-server 4.151 (VS Code 1.151) on WSL. Desktop VS Code, Codespaces 
 - debugpy takes one connection: testing its port by connecting uses it up. So the debugger listens and the run connects.
 - Open: with `timeout_seconds: 5` on the step, a 12 s pause at a breakpoint and then Continue hangs the run; a 2 s
   pause does not. Also on main at 0b5a0218. pytest-timeout skips its limit when a debugger is attached.
+
+## Step section in the debugger (2026-12-24, owner: yes)
+
+- While a run is paused, Run and Debug shows what the harness holds for the step: inputs, limits at those inputs,
+  observations, vector, retry, connection, station (with simulated roles), part, profile. The test need not take `context`.
+- It asks `testerkit.execution.paused_step.paused_step()` through the debugger. Read only. A limit worked out by the
+  project's own code is named, not run. It also answers in a session VS Code's Testing panel started (not tried yet).
+- VS Code puts an extension's section last and closed. The extension opens it once; the user can drag it.
+- Needs VS Code 1.90 (`activeStackItem`).
