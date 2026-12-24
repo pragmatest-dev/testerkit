@@ -2,15 +2,32 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from pathlib import Path
 from uuid import uuid4
 
 import pyarrow as pa
 import pyarrow.ipc as ipc
 import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
-from testerkit.data.channels.models import CHANNEL_SCHEMA_VERSION, ChannelSample, stream_key
+from testerkit.api.app import create_api_router
+from testerkit.data.channels import client as channel_client
+from testerkit.data.channels import index as channel_index
+from testerkit.data.channels.client import ChannelClient
+from testerkit.data.channels.models import (
+    CHANNEL_SCHEMA_VERSION,
+    ChannelSample,
+    ChannelTypeError,
+    stream_key,
+)
+from testerkit.data.channels.server import start_server_background
 from testerkit.data.channels.store import ChannelStore
+from testerkit.data.channels.window import decode_value_column
+from testerkit.mcp.tools import channels_query
+from testerkit.models.config_problem import is_problem
+from testerkit.models.project import ProjectConfig
 
 
 def _make_store(tmp_path: Path, flush_threshold: int = 100) -> ChannelStore:
@@ -496,3 +513,74 @@ class TestSchemaVersionStamp:
             reader = ipc.open_stream(pa.OSFile(str(f), "rb"))
             meta = reader.schema.metadata or {}
             assert meta.get(b"schema_version") == CHANNEL_SCHEMA_VERSION.encode()
+
+
+# Two sessions per channel: (first writes, second writes, the read across both).
+_ACROSS = {
+    "int_float": ([1], [2.5], [1.0, 2.5]),
+    "int_float_list": ([[1]], [[2.5]], [[1.0], [2.5]]),
+    "bool_text": ([True], ["ready"], "scalar:bool .*scalar:str"),
+    "bool_number": ([True], [2.5], "scalar:bool .*scalar:float"),
+    "text_number": (["12"], [3], "scalar:str .*scalar:int"),
+    "scalar_array": ([1.0], [[1.0]], "scalar:float .*array:float"),
+    "bool_field": ([{"a": True}], [{"a": 2.5}], "field 'a'.*scalar:bool"),
+    "inexact": ([2**53 + 1], [2.5], "scalar:int .*scalar:float"),
+}
+
+
+def test_read_over_sessions_of_different_types(tmp_path: Path, monkeypatch):
+    """Int with float reads as float; any other mix says so, also over Flight, HTTP and MCP."""
+    first, second = uuid4(), uuid4()
+    for session_id, part in ((first, 0), (second, 1)):
+        writer = ChannelStore(tmp_path, session_id)
+        for name, case in _ACROSS.items():
+            for value in case[part]:
+                writer.write(name, value)
+        writer.close()
+
+    reader = ChannelStore(tmp_path, uuid4(), index=True)
+    reader.open()
+    server, location = start_server_background(reader)
+    client = ChannelClient(location)
+    try:
+        for name, (before, _, expected) in _ACROSS.items():
+            if isinstance(expected, list):
+                assert repr(client.query(name).column("value").to_pylist()) == repr(expected)
+                continue
+            with pytest.raises(ChannelTypeError, match=f"'{name}'.*{expected}.*session_id") as err:
+                client.query(name)
+            assert str(first)[:8] in str(err.value)
+            assert "gRPC" not in str(err.value)
+            one = client.query(name, session_id=str(first))
+            assert one.column("value").to_pylist() == before
+
+        @contextmanager
+        def in_process(_channels_dir: Path):
+            yield client
+
+        monkeypatch.setattr(channel_client, "channel_query_client", in_process)
+        monkeypatch.setattr(
+            "testerkit.store.load_project_config",
+            lambda: ProjectConfig(name="t", data_dir=str(tmp_path)),
+        )
+        # MCP marks a problem object as a tool error; HTTP sends it with its status.
+        answer = channels_query("bool_text", data_dir=tmp_path)
+        assert is_problem(answer) and "scalar:bool" in answer["detail"]
+        app = FastAPI()
+        app.include_router(create_api_router())
+        response = TestClient(app).get("/api/channels/bool_text")
+        assert response.status_code == 409
+        assert response.json()["detail"] == answer["detail"]
+    finally:
+        client.close()
+        server.shutdown()
+        reader.close()
+
+
+def test_strings_written_unencoded_still_decode_and_the_index_is_rebuilt(monkeypatch):
+    raw = pa.table({"value": ["ready", '"12"']})
+    assert decode_value_column(raw).column("value").to_pylist() == ["ready", "12"]
+
+    before = channel_index._projection_fingerprint()
+    monkeypatch.setattr(channel_index, "encode_value", lambda value: str(value))
+    assert channel_index._projection_fingerprint() != before

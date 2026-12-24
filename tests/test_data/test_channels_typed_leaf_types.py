@@ -16,7 +16,10 @@ After item 14: leaf types preserve through to the column dtype.
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from pathlib import Path
+from uuid import uuid4
 
+import numpy as np
 import pyarrow as pa
 import pytest
 
@@ -26,6 +29,7 @@ from testerkit.data.channels.models import (
     _infer_schema,
     _value_type_for,
 )
+from testerkit.data.channels.store import ChannelStore
 
 # --------------------------------------------------------------------- #
 # scalar leaf types                                                     #
@@ -239,3 +243,78 @@ def test_waveform_attributes_settable_via_kwarg() -> None:
         attributes={"unit": "V"},
     )
     assert wf.attributes == {"unit": "V"}
+
+
+# --------------------------------------------------------------------- #
+# A channel gives back exactly what was saved, or refuses               #
+# --------------------------------------------------------------------- #
+
+# (writes, values read back); a tuple is one ``write_many``.
+_SAVED = {
+    "np_float64": ([np.float64(3.3)], [3.3]),
+    "np_float32": ([np.float32(3.5), 2.5], [3.5, 2.5]),
+    "np_int64": ([np.int64(7), 8], [7, 8]),
+    "np_bool": ([np.bool_(True), False], [True, False]),
+    "np_many": ([(np.float32(1.5), np.float64(2.5))], [1.5, 2.5]),
+    "mixed_list": ([[1, 2.5]], [[1.0, 2.5]]),
+    "int_list": ([[1, 2]], [[1, 2]]),
+    "waveform": ([([1, 2.5], 0.1)], [[1.0, 2.5]]),
+    "mixed_many": ([(1, 2.5)], [1.0, 2.5]),
+    "mixed_array_many": ([([1], [2.5])], [[1.0], [2.5]]),
+    "int_on_float": ([12.5, 12, (13, 14)], [12.5, 12.0, 13.0, 14.0]),
+    "int_list_on_float": ([[0.5], [1, 2]], [[0.5], [1.0, 2.0]]),
+    "int_field_on_float": ([{"a": 0.5}, {"a": 1}], [{"a": 0.5}, {"a": 1.0}]),
+    "text": (
+        ["12", "true", "null", "1e5", "0012", "ready"],
+        ["12", "true", "null", "1e5", "0012", "ready"],
+    ),
+}
+
+# (writes that are stored, the refused write, part of the message)
+_REFUSED = {
+    "mixed_list": ([], [1, "a"], "int and str"),
+    "bool_in_list": ([], [True, 1], "bool and int"),
+    "mixed_many": ([], (1.0, "a"), "float and str"),
+    "too_big": ([], 2**63, "64-bit"),
+    "too_big_later": ([1], 2**64, "64-bit"),
+    "inexact": ([0.5], 2**53 + 1, "exactly"),
+    "float_on_int": ([12], 12.5, "fixed for this session"),
+    "float_list_on_int": ([[12]], [12.5], "fixed for this session"),
+    "bool_on_float": ([0.5], True, "fixed for this session"),
+    "float_field_on_int": ([{"a": 1}], {"a": 2.5}, "cannot be stored as int64"),
+    "float_on_int_2d": ([np.array([[1]])], np.array([[2.5]]), "cannot be stored as int64"),
+}
+
+
+def _put(store: ChannelStore, name: str, write: object) -> None:
+    """A tuple of values is one ``write_many``; a ``(list, dt)`` waveform is one ``write``."""
+    if isinstance(write, tuple) and not (name == "waveform"):
+        store.write_many(name, list(write))
+    else:
+        store.write(name, write)
+
+
+def test_values_read_back_as_saved_or_are_refused(tmp_path: Path) -> None:
+    writer = ChannelStore(tmp_path, uuid4())
+    for name, (writes, _) in _SAVED.items():
+        for write in writes:
+            _put(writer, name, write)
+    for name, (stored, refused, message) in _REFUSED.items():
+        channel = f"no_{name}"
+        for write in stored:
+            writer.write(channel, write)
+        with pytest.raises(ValueError, match=f"'{channel}'.*{message}"):
+            _put(writer, channel, refused)
+    writer.close()
+
+    reader = ChannelStore(tmp_path, uuid4(), index=True)
+    reader.open()
+    try:
+        for name, (_, expected) in _SAVED.items():
+            got = reader.query(name).column("value").to_pylist()
+            # repr tells 1 from 1.0 from True, which == does not.
+            assert repr(got) == repr(expected), name
+        for name, (stored, _, _) in _REFUSED.items():
+            assert reader.query(f"no_{name}").num_rows == len(stored), name
+    finally:
+        reader.close()

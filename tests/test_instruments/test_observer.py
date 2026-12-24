@@ -2,8 +2,14 @@
 
 from __future__ import annotations
 
+import warnings
+from pathlib import Path
 from uuid import uuid4
 
+import numpy as np
+import pytest
+
+from testerkit.data.channels.store import ChannelStore
 from testerkit.data.events import ChannelStarted, InstrumentConfigure, InstrumentSet
 from testerkit.instruments.observer import DriverObserver, InstrumentEventBuilder
 
@@ -148,6 +154,38 @@ class TestInstrumentEventBuilderChannelStore:
         # One ChannelStarted event (not three per-sample InstrumentRead)
         assert len(log.events) == 1
         assert isinstance(log.events[0], ChannelStarted)
+
+
+@pytest.mark.parametrize("filter_", ["always", "error"])
+def test_a_value_that_cannot_be_stored_warns_once_and_never_raises(tmp_path: Path, filter_, caplog):
+    store = ChannelStore(tmp_path, uuid4())
+    emitter = InstrumentEventBuilder(
+        event_log=CollectingLog(),  # type: ignore[arg-type]
+        session_id=uuid4(),
+        role="dmm",
+        channel_store=store,
+    )
+    # channel -> (the value stored first, values it then refuses, part of the reason)
+    cases = {
+        "kind": (12, [12.5, 13.5], "fixed for this session"),
+        "size": (1, [2**63, 2**64], "64-bit"),
+        "shape": ({"a": 1.0}, [{"b": 2.0}, {"b": 3.0}], "KeyError"),
+        "numpy": (np.float64(1.0), [], ""),
+    }
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter(filter_)  # "error": the warning goes to the log instead
+        for channel, (first, refused, _) in cases.items():
+            assert emitter._store_value(channel, first, "read").startswith("channel://")
+            for value in refused:
+                assert emitter._store_value(channel, value, "read") is value
+    store.close()
+
+    said = [str(w.message) for w in caught] + [r.getMessage() for r in caplog.records]
+    assert len(said) == 3
+    for channel, (_, refused, reason) in cases.items():
+        if refused:
+            [message] = [m for m in said if f"'{channel}'" in m]
+            assert reason in message and repr(refused[0]) in message
 
 
 class TestDriverObserverBase:

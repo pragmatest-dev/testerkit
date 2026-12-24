@@ -145,6 +145,13 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Fixed
 
+- A channel gives back what was saved, or says why it cannot:
+  - numpy scalars (`np.float64`, `np.float32`, `np.int64`, `np.bool_`) are stored as ordinary numbers and booleans. `np.float64` (what `np.mean` returns) raised `KeyError` into the test; the others were stored as structs.
+  - A list takes its type from all its elements: `[1, 2.5]` was stored as `[1, 2]`. A list, or a `write_many`, mixing text, booleans and numbers raises `ValueError`.
+  - An int written to a float channel is stored as a float (it was refused) when that is exact. An int outside the 64-bit range raises `ValueError` naming the channel, not `OverflowError`. A dict field that was first an int refuses a float instead of cutting it down.
+  - A value read from an instrument that cannot be stored now warns, once per channel and reason, instead of being dropped silently.
+  - Text reads back as text: `"12"`, `"true"`, `"null"` came back changed or broke the query. The channel index is rebuilt once. In raw SQL (`testerkit data`, Grafana) a text value is now JSON-quoted, and numeric-looking text is no longer read as a number.
+  - Reading sessions of a channel whose types differ raises an error naming each type and a session, saying to pass `session_id` (HTTP 409, MCP tool error). Booleans and numbers were merged silently.
 - A run saved while the runs service was starting could be dropped from the run list until the
   service restarted (issue 141).
 - A run file announced to the runs service by a relative path, or through a linked data folder,

@@ -61,7 +61,7 @@ Every channel file carries these columns regardless of value type:
 
 ## Scalar channels
 
-A scalar channel stores one numeric, boolean, or string value per row. The `value` column type matches the Python type of the first write:
+A scalar channel stores one numeric, boolean, or string value per row. The `value` column type matches the Python type of the first write (a numpy scalar counts as the Python type it holds; a `write_many` of ints and floats is `float64`):
 
 | First-write Python type | `value` Arrow type |
 |------------------------|---------------------|
@@ -89,7 +89,7 @@ An array channel stores one waveform (a sequence of values) per row. Scope acqui
 |--------|-----------|-------------|
 | `received_at` | `timestamp[us, UTC]` | System receipt time |
 | `sampled_at` | `timestamp[us, UTC]` (nullable) | Hardware sampling time |
-| `value` | `list<leaf>` — leaf inferred from values | The waveform payload. Leaf type follows the same rules as scalar: `float64`, `int64`, `bool`, or `utf8` from first write |
+| `value` | `list<leaf>` — leaf inferred from values | The waveform payload. Leaf type follows the same rules as scalar: `float64`, `int64`, `bool`, or `utf8`, from all the elements of the first write (ints with floats are `float64`) |
 | `sample_interval` | `float64` | Time between consecutive samples within one `value` (seconds). Use this with `sampled_at` to reconstruct the sample timeline |
 | `source_method` | `utf8` | Capture method |
 | `session_id` | `utf8` | Session UUID |
@@ -101,7 +101,11 @@ A dict write produces a struct-shape channel. Each top-level key in the dict bec
 
 ## Schema inference
 
-The Arrow schema for each channel is fixed on the **first write** to that channel in a session. Subsequent writes must match the inferred shape — a type mismatch within a session raises an error. The schema is embedded in the IPC file's stream header, so readers see the correct types without any additional metadata lookup.
+The Arrow schema for each channel is fixed on the **first write** to that channel in a session. Subsequent writes must match the inferred shape and type — a mismatch within a session raises `ValueError`. The one conversion is an int written to a `float64` column, stored as a float when `float64` holds it exactly and refused otherwise. An int outside the 64-bit range and a list mixing text, booleans and numbers are refused too. When a value read from an instrument cannot be stored, the driver call still returns it and TesterKit warns once per channel and reason. The schema is embedded in the IPC file's stream header, so readers see the correct types without any additional metadata lookup.
+
+## Reading across sessions
+
+Each session fixes its own type, so sessions of one channel can differ. A query that covers them returns `float64` for int with float, when every int is exact. Any other mix (text with numbers, booleans with numbers, single values with arrays) raises `ValueError` naming each type and a session that wrote it; pass `session_id` to read one session. Over HTTP the same message comes back with status 409, and as a tool error over MCP.
 
 ## Schema metadata
 

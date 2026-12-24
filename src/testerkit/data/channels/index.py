@@ -130,8 +130,10 @@ def _projection_fingerprint() -> str:
     ddl = [norm for sql in recorded if (norm := " ".join(sql.split())).upper().startswith(prefixes)]
     adapter_keys = sorted(_ADAPTERS[SchemaStore.CHANNELS])
     whitelist = sorted(KNOWN_SCHEMA_VERSIONS[SchemaStore.CHANNELS])
+    # How the ``value`` column is encoded: rows written another way must not be reused.
+    encoding = ["--value-encoding--", encode_value("")]
     payload = "\n".join(
-        ["--ddl--", *ddl, "--adapters--", *adapter_keys, "--whitelist--", *whitelist]
+        ["--ddl--", *ddl, "--adapters--", *adapter_keys, "--whitelist--", *whitelist, *encoding]
     )
     return hashlib.sha256(payload.encode()).hexdigest()
 
@@ -879,7 +881,7 @@ class ChannelIndex:
 
         if last_n is not None and table.num_rows > last_n:
             table = table.slice(table.num_rows - last_n)
-        table = decode_value_column(table)
+        table = decode_value_column(table, channel_id)
         if max_points is not None and table.num_rows > max_points:
             table = m4_table(table, max_points)
         return table

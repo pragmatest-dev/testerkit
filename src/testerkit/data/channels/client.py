@@ -20,10 +20,12 @@ from testerkit.data._flight_query import call_options
 from testerkit.data._flight_subscribe import subscribe
 from testerkit.data.channels import flight_manager
 from testerkit.data.channels.models import (
+    CHANNEL_TYPE_ERROR,
     CHANNELS_FLIGHT_DB,
     CHANNELS_PUT_COMMAND,
     ChannelDescriptor,
     ChannelSample,
+    ChannelTypeError,
     SubscribePolicy,
     WiringFilter,
     batch_row_to_sample,
@@ -276,8 +278,13 @@ class ChannelClient:
         # ``channels\0<channel_id>?params`` routes to the query-hook verb.
         payload = channel_id + "?" + "&".join(params)
         ticket = flight.Ticket(f"{CHANNELS_FLIGHT_DB}\0{payload}".encode())
-        reader = self._client.do_get(ticket, options=call_options())
-        return reader.read_all()
+        try:
+            return self._client.do_get(ticket, options=call_options()).read_all()
+        except flight.FlightServerError as exc:
+            info = exc.extra_info or b""
+            if info.startswith(CHANNEL_TYPE_ERROR):
+                raise ChannelTypeError(info[len(CHANNEL_TYPE_ERROR) :].decode()) from exc
+            raise
 
     def channel_registry(self) -> pa.Table:
         """Fetch the daemon's registry rows: one version row per stream (a channel

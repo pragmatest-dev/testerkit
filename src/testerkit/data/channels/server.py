@@ -27,12 +27,15 @@ from typing import TYPE_CHECKING
 from urllib.parse import parse_qs, urlparse
 
 import pyarrow as pa
+import pyarrow.flight as flight
 
 from testerkit.data._duckdb_flight_server import DuckDBFlightServer
 from testerkit.data.channels.models import (
+    CHANNEL_TYPE_ERROR,
     CHANNELS_FLIGHT_DB,
     SEGMENT_PATH_COLUMN,
     ChannelDescriptor,
+    ChannelTypeError,
     StreamKey,
     WiringFilter,
     sample_schema,
@@ -94,7 +97,13 @@ def _make_query_hook(store: ChannelStore):  # type: ignore[no-untyped-def]
             kwargs["start"] = ensure_utc(datetime.fromisoformat(params["start"][0]))
         if "end" in params:
             kwargs["end"] = ensure_utc(datetime.fromisoformat(params["end"][0]))
-        return store.query(channel_id, **kwargs)  # type: ignore[arg-type]
+        try:
+            return store.query(channel_id, **kwargs)  # type: ignore[arg-type]
+        except ChannelTypeError as exc:
+            # Carried as extra_info so the client raises it again, message intact.
+            raise flight.FlightServerError(
+                str(exc), extra_info=CHANNEL_TYPE_ERROR + str(exc).encode()
+            ) from exc
 
     return hook
 

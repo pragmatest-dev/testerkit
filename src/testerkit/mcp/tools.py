@@ -59,6 +59,7 @@ from testerkit.data.channels.models import (
     ChannelQueryResult,
     ChannelRecent,
     ChannelStreamData,
+    ChannelTypeError,
     ChannelWithRecent,
     StreamKey,
     WiringFilter,
@@ -1540,21 +1541,24 @@ def channels_query(
             streams outside one.
         data_dir: Explicit results directory (takes precedence).
     """
-    return query_channel_streams(
-        channel_id,
-        session_id,
-        since,
-        until,
-        last_n,
-        max_points,
-        WiringFilter(
-            instrument_role=instrument_role,
-            instrument_channel=instrument_channel,
-            uut_pin=uut_pin,
-            site=site,
-        ),
-        data_dir=data_dir,
-    ).to_json()
+    try:
+        return query_channel_streams(
+            channel_id,
+            session_id,
+            since,
+            until,
+            last_n,
+            max_points,
+            WiringFilter(
+                instrument_role=instrument_role,
+                instrument_channel=instrument_channel,
+                uut_pin=uut_pin,
+                site=site,
+            ),
+            data_dir=data_dir,
+        ).to_json()
+    except ChannelTypeError as exc:
+        return problem(409, str(exc))
 
 
 def files_query(
