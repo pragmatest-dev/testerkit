@@ -195,6 +195,20 @@ class TestScalarPathStillWorks:
         [m] = session.run_scope.test_run.steps[-1].measurements
         assert m.outcome == Outcome.ERRORED
 
+    def test_none_value_without_a_limit_raises_too(self, session: Any) -> None:
+        """No limit, and a limit removed with ``null``: no value is an error there as well."""
+        from testerkit.execution._state import set_removed_limits
+
+        set_removed_limits(frozenset({"removed"}))
+        try:
+            for name in ("unlimited", "removed"):
+                with pytest.raises(EmptyReading, match=name):
+                    _perform_verify(name, None)
+        finally:
+            set_removed_limits(frozenset())
+        measured = session.run_scope.test_run.steps[-1].measurements
+        assert [m.outcome for m in measured] == [Outcome.ERRORED, Outcome.ERRORED]
+
 
 # --------------------------------------------------------------------- #
 # The right pattern: observe + verify (in the same step)                 #

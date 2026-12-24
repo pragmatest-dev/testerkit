@@ -42,6 +42,16 @@ def test_failing_measure_step_propagates_failed(tmp_path):
     assert tr.outcome == Outcome.FAILED
 
 
+def test_no_value_with_a_limit_errors_the_step_and_the_run(tmp_path):
+    client = TesterKitClient(data_dir=tmp_path)
+    run = client.start_run(uut_serial="SN-EMPTY", station_definition="bench")
+    with run.step("rail_check") as step:
+        step.measure("vcc", None, unit="V", low=3.0, high=3.6)
+    tr = run.finish()
+
+    assert (tr.steps[0].outcome, tr.outcome) == (Outcome.ERRORED, Outcome.ERRORED)
+
+
 def test_start_run_stores_station_definition(tmp_path):
     client = TesterKitClient(data_dir=tmp_path)
     run = client.start_run(uut_serial="SN-DEF", station_definition="bench_7")

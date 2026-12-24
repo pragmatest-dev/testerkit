@@ -14,7 +14,7 @@ from __future__ import annotations
 import logging
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
 from pydantic import BaseModel, Field
 
@@ -22,6 +22,7 @@ from testerkit.analysis.measurement_facets import ColumnSchema, FixedColumnDescr
 from testerkit.analysis.measurements_query import other_phase_in_view
 from testerkit.data import runs_duckdb_manager
 from testerkit.data._flight_query import FlightQueryClient
+from testerkit.data._json_numbers import SPELLED, Number
 from testerkit.data._sql_helpers import (
     io_map_select,
     multi_filter_clauses,
@@ -140,7 +141,7 @@ class StepRow(BaseModel):
     message: str | None = None
     started_at: datetime | None = None
     ended_at: datetime | None = None
-    duration_s: float | None = None
+    duration_s: Number | None = None
     measurement_count: int | None = None
     # 0-based outer (item) retry — pytest-rerunfailures rerun count of this
     # step. ``0`` for the first attempt; ``N`` for the Nth rerun. Each
@@ -157,8 +158,8 @@ class StepRow(BaseModel):
     # Per-vector commanded inputs and recorded outputs — decoded from the
     # query-time inputs_map/outputs_map (see _STEP_IO_JOINS) into a dict per
     # (step, vector). Empty for steps with no inputs/outputs rows.
-    inputs: dict[str, Any] = Field(default_factory=dict)
-    outputs: dict[str, Any] = Field(default_factory=dict)
+    inputs: Annotated[dict[str, Any], SPELLED] = Field(default_factory=dict)
+    outputs: Annotated[dict[str, Any], SPELLED] = Field(default_factory=dict)
 
     @property
     def is_final(self) -> bool:

@@ -283,7 +283,7 @@ class TestExporterRobustness:
         text = next(tmp_path.glob("*.json")).read_text()
         data = json.loads(text, parse_constant=_reject_constant)  # raises on NaN/Inf
         meas = data["steps"][0]["vectors"][0]["measurements"][0]
-        assert meas["value"] is None  # NaN -> null
+        assert meas["value"] == "NaN"  # the word; null is an empty reading
         assert "run_inputs" in data  # datetime/UUID didn't crash the dump
 
     def test_hdf5_nonprimitive_metadata_does_not_crash(self, tmp_path: Path):

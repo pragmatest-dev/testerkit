@@ -13,11 +13,12 @@ from collections.abc import Mapping, Sequence
 from datetime import datetime
 from enum import StrEnum
 from functools import lru_cache
-from typing import Any, NamedTuple
+from typing import Annotated, Any, NamedTuple
 
 import pyarrow as pa
 from pydantic import BaseModel, Field
 
+from testerkit.data._json_numbers import SPELLED
 from testerkit.data.models import _utcnow
 from testerkit.data.schema_versions import CURRENT_SCHEMA_VERSION, SchemaStore
 
@@ -224,7 +225,7 @@ class ChannelDescriptor(BaseModel):
     # ``attributes`` in build item 17 for cross-schema vocabulary
     # consistency (matches FileArtifactMetadata.attributes and
     # Waveform.attributes).
-    attributes: dict[str, Any] = Field(default_factory=dict)
+    attributes: Annotated[dict[str, Any], SPELLED] = Field(default_factory=dict)
     first_seen: datetime = Field(default_factory=_utcnow)
 
     @property
@@ -243,8 +244,8 @@ class ChannelRecent(BaseModel):
     """The recent-samples block of a stream's listing row: the sparkline series and
     the latest value (see ``channels_recent_query``)."""
 
-    latest: Any = None
-    samples: list[Any] = Field(default_factory=list)
+    latest: Annotated[Any, SPELLED] = None
+    samples: Annotated[list[Any], SPELLED] = Field(default_factory=list)
     last_updated: str | None = None
 
 
@@ -261,7 +262,7 @@ class ChannelStreamData(BaseModel):
     instrument_channel: str = ""
     uut_pin: str = ""
     site: str = ""
-    data: list[dict[str, Any]] = Field(default_factory=list)
+    data: Annotated[list[dict[str, Any]], SPELLED] = Field(default_factory=list)
 
 
 class ChannelQueryResult(BaseModel):
@@ -272,7 +273,7 @@ class ChannelQueryResult(BaseModel):
     """
 
     channel_id: str
-    data: list[dict[str, Any]] | None = None
+    data: Annotated[list[dict[str, Any]] | None, SPELLED] = None
     streams: list[ChannelStreamData] | None = None
 
     def to_json(self) -> dict[str, Any]:

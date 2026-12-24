@@ -89,7 +89,8 @@ def _build_measurement(
 
     Shared by step-scope (``StepBuilder.measure``) and vector-scope
     (``VectorBuilder.measure``) so both record identical limit/outcome
-    semantics: judged against limits when any are set, else ``DONE``
+    semantics: judged against limits when any are set (``ERRORED`` with no value; nothing is
+    raised, as for a missed limit), else ``DONE``
     ("ran, no judgment" — matches ``logger.measure``).
     """
     m = Measurement(
@@ -103,8 +104,8 @@ def _build_measurement(
         spec_ref=spec_ref,
     )
     has_limits = m.limit_low is not None or m.limit_high is not None or m.limit_nominal is not None
-    if m.value is not None and has_limits:
-        m.check_limit()
+    if has_limits:
+        m.check_limit()  # no value is ERRORED (Y242): it cannot be judged
     elif m.value is not None:
         m.outcome = Outcome.DONE
     return m

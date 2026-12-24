@@ -22,10 +22,11 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Iterable, Sequence
-from typing import Any, Literal, Self
+from typing import Annotated, Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, model_validator
 
+from testerkit.data._json_numbers import SPELLED
 from testerkit.data.read_models import (
     InputRow,
     MeasurementRow,
@@ -205,11 +206,11 @@ class LiveDoc(BaseModel):
     kind: Literal["step", "chunk"]
     key: LiveKey
     bucket: str | None = None
-    step: dict[str, Any] | None = None
-    vectors: Columns | None = None
-    measurements: Columns | None = None
-    inputs: Columns | None = None
-    outputs: Columns | None = None
+    step: Annotated[dict[str, Any] | None, SPELLED] = None
+    vectors: Annotated[Columns | None, SPELLED] = None
+    measurements: Annotated[Columns | None, SPELLED] = None
+    inputs: Annotated[Columns | None, SPELLED] = None
+    outputs: Annotated[Columns | None, SPELLED] = None
 
     @model_validator(mode="after")
     def _check_shape(self) -> Self:

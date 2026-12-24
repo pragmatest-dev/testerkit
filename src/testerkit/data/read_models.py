@@ -58,7 +58,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
-from typing import Any, Literal, TypeVar
+from typing import Annotated, Any, Literal, TypeVar
 
 import duckdb
 import pyarrow as pa
@@ -68,6 +68,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from testerkit.analysis.measurement_facets import FieldRef, FieldRole
 from testerkit.data import measurement_projection as mp
 from testerkit.data import run_projection as rp
+from testerkit.data._json_numbers import SPELLED, Number
 from testerkit.data.schema_versions import CURRENT_SCHEMA_VERSION, SchemaStore
 from testerkit.data.schemas import _SCHEMA_DICT, ADDITIVE_RUN_COLUMNS
 from testerkit.models.config_problem import RequestNotValidResponse
@@ -1128,10 +1129,10 @@ class StatsPart(BaseModel):
 
     row_count: int
     n: int
-    mean: float | None = None
-    m2: float | None = None
-    vmin: float | None = None
-    vmax: float | None = None
+    mean: Number | None = None
+    m2: Number | None = None
+    vmin: Number | None = None
+    vmax: Number | None = None
 
 
 def merge_stats(parts: Sequence[StatsPart]) -> StatsPart:
@@ -1994,13 +1995,13 @@ class MeasurementRow(BaseModel):
     ordinal: int | None = None
     index: int | None = None
     measurement_name: str | None = None
-    measurement_value: float | None = None
+    measurement_value: Number | None = None
     measurement_outcome: str | None = None
     measurement_unit: str | None = None
     measurement_timestamp: datetime | None = None
-    limit_low: float | None = None
-    limit_high: float | None = None
-    limit_nominal: float | None = None
+    limit_low: Number | None = None
+    limit_high: Number | None = None
+    limit_nominal: Number | None = None
     limit_comparator: str | None = None
     characteristic: str | None = None
     spec_ref: str | None = None
@@ -2022,8 +2023,8 @@ class InputSetValueRow(MeasurementRow):
     otherwise), keyed by field name like `MeasurementView` and `StepRow`."""
 
     attempt: Literal["final", "retried"]
-    inputs: dict[str, Any] = {}
-    outputs: dict[str, Any] = {}
+    inputs: Annotated[dict[str, Any], SPELLED] = {}
+    outputs: Annotated[dict[str, Any], SPELLED] = {}
 
 
 class InputRow(BaseModel):
@@ -2046,7 +2047,7 @@ class InputRow(BaseModel):
     name: str | None = None
     value_type: str | None = None
     value_int: int | None = None
-    value_double: float | None = None
+    value_double: Number | None = None
     value_bool: bool | None = None
     value_text: str | None = None
     value_timestamp: datetime | None = None
@@ -2075,7 +2076,7 @@ class OutputRow(BaseModel):
     name: str | None = None
     value_type: str | None = None
     value_int: int | None = None
-    value_double: float | None = None
+    value_double: Number | None = None
     value_bool: bool | None = None
     value_text: str | None = None
     value_timestamp: datetime | None = None
@@ -2458,16 +2459,16 @@ class MeasurementDaySummaryRow(BaseModel):
     sequence_id: str | None = None
     measurement_outcome: str | None = None
     attempt: Literal["final", "retried"]
-    limit_low: float | None = None
-    limit_high: float | None = None
+    limit_low: Number | None = None
+    limit_high: Number | None = None
     limit_comparator: str | None = None
     measurement_unit: str | None = None
     row_count: int
     n: int
-    mean: float | None = None
-    m2: float | None = None
-    vmin: float | None = None
-    vmax: float | None = None
+    mean: Number | None = None
+    m2: Number | None = None
+    vmin: Number | None = None
+    vmax: Number | None = None
 
 
 class MeasurementRunSummaryRow(BaseModel):
@@ -2488,16 +2489,16 @@ class MeasurementRunSummaryRow(BaseModel):
     sequence_id: str | None = None
     measurement_outcome: str | None = None
     attempt: Literal["final", "retried"]
-    limit_low: float | None = None
-    limit_high: float | None = None
+    limit_low: Number | None = None
+    limit_high: Number | None = None
     limit_comparator: str | None = None
     measurement_unit: str | None = None
     row_count: int
     n: int
-    mean: float | None = None
-    m2: float | None = None
-    vmin: float | None = None
-    vmax: float | None = None
+    mean: Number | None = None
+    m2: Number | None = None
+    vmin: Number | None = None
+    vmax: Number | None = None
 
 
 class InputSetCell(BaseModel):
@@ -2517,16 +2518,16 @@ class InputSetCell(BaseModel):
     sequence_id: str | None = None
     measurement_outcome: str | None = None
     attempt: Literal["final", "retried"]
-    limit_low: float | None = None
-    limit_high: float | None = None
+    limit_low: Number | None = None
+    limit_high: Number | None = None
     limit_comparator: str | None = None
     measurement_unit: str | None = None
     row_count: int
     n: int
-    mean: float | None = None
-    m2: float | None = None
-    vmin: float | None = None
-    vmax: float | None = None
+    mean: Number | None = None
+    m2: Number | None = None
+    vmin: Number | None = None
+    vmax: Number | None = None
 
 
 class StationTimeRow(BaseModel):

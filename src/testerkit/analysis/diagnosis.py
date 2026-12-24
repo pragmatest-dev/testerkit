@@ -22,13 +22,14 @@ import time
 from collections.abc import Sequence
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
 from pydantic import BaseModel, TypeAdapter
 
 from testerkit.analysis.measurements_query import MeasurementsQuery
 from testerkit.analysis.runs_query import RunRow, RunsQuery
 from testerkit.api.schemas import load_run_view
+from testerkit.data._json_numbers import SPELLED, Number
 from testerkit.data._sql_helpers import sql_escape
 from testerkit.data.measurement_text import conditions_text, limit_text, number_text
 from testerkit.data.read_models import (
@@ -92,19 +93,19 @@ class ConditionedReading(BaseModel):
     input_set_code: str
     conditions: str
     row: MeasurementRow
-    recorded: dict[str, Recorded] = {}
+    recorded: Annotated[dict[str, Recorded], SPELLED] = {}
 
 
 class SameRunReading(BaseModel):
     """This measurement at another condition of the same run."""
 
     conditions: str
-    measurement_value: float | None = None
+    measurement_value: Number | None = None
     measurement_unit: str | None = None
     measurement_outcome: str | None = None
-    limit_low: float | None = None
-    limit_high: float | None = None
-    limit_nominal: float | None = None
+    limit_low: Number | None = None
+    limit_high: Number | None = None
+    limit_nominal: Number | None = None
     limit_comparator: str | None = None
 
 
@@ -115,7 +116,7 @@ class Pattern(BaseModel):
 
     variable: str
     averages: str
-    chance: float
+    chance: Number
 
 
 class ReadingDiagnosis(BaseModel):
@@ -132,12 +133,12 @@ class ReadingDiagnosis(BaseModel):
     characteristic: str | None = None
     uut_pin: str | None = None
     conditions: str
-    measurement_value: float | None = None
+    measurement_value: Number | None = None
     measurement_unit: str | None = None
     measurement_outcome: str | None = None
-    limit_low: float | None = None
-    limit_high: float | None = None
-    limit_nominal: float | None = None
+    limit_low: Number | None = None
+    limit_high: Number | None = None
+    limit_nominal: Number | None = None
     limit_comparator: str | None = None
     summary: str
     same_run: list[SameRunReading]
@@ -145,7 +146,7 @@ class ReadingDiagnosis(BaseModel):
     readings_left_out: int = 0
     patterns: list[Pattern]
     always_together: dict[str, list[str]]
-    never_changed: dict[str, Recorded]
+    never_changed: Annotated[dict[str, Recorded], SPELLED]
     never_recorded: list[str]
 
 
@@ -162,7 +163,7 @@ class Diagnosis(BaseModel):
     run_id: str
     uut_serial_number: str | None = None
     message: str | None = None
-    never_changed: dict[str, Recorded] = {}
+    never_changed: Annotated[dict[str, Recorded], SPELLED] = {}
     readings: list[ReadingDiagnosis] = []
     overview: str = ""
     overview_checks_left_out: int = 0
@@ -486,7 +487,7 @@ def _against_nominal(
 ) -> str:
     """``load_current=0.05: 0.1275 V, 0.0075 V above nominal 0.12 V``."""
     text = _quantity(value, unit)
-    if value is not None and nominal is not None:
+    if value is not None and math.isfinite(value) and nominal is not None:
         gap = value - nominal
         nominal_text = f"nominal {_quantity(nominal, unit)}"
         if math.isclose(value, nominal, rel_tol=1e-9):
@@ -657,6 +658,8 @@ def _differs(value: float, others: Sequence[float]) -> float:
     """How far ``value`` is from ``others``, in their own scatter."""
     if len(others) < 2:
         return 0.0
+    if not math.isfinite(value):
+        return math.inf  # NaN and infinity stand out, and have no distance to sort by
     distance, scatter = abs(value - statistics.fmean(others)), statistics.stdev(others)
     return distance / scatter if scatter else math.inf if distance else 0.0
 

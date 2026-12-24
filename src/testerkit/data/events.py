@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Annotated, Any, Literal
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, Field, JsonValue, model_validator
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 
 from testerkit.data._process import process_uuid
 from testerkit.data._process import site_count as launch_site_count
@@ -115,6 +115,10 @@ class EventBase(BaseModel):
 
     Subclasses must define ``event_type`` as a ``Literal`` field.
     """
+
+    # NaN and infinity in a float field are written as the words (the default writes null, which
+    # reads back as no value). Free-form fields are handled by testerkit.data._event_json.
+    model_config = ConfigDict(ser_json_inf_nan="strings")
 
     id: UUID = Field(default_factory=uuid4)
     occurred_at: datetime = Field(default_factory=_utcnow)

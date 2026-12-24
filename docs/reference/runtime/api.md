@@ -116,6 +116,8 @@ testerkit serve --reload        # Dev mode with auto-reload
 
 Every route is mounted under the `/api/` prefix. Field shapes for request / response models live in [models.md](../data/models.md); query parameter detail is in the per-handler source.
 
+JSON has no `NaN` or infinity, so HTTP and MCP answers hold them as the words `"NaN"`, `"Infinity"` and `"-Infinity"`; `null` means an empty reading. In JavaScript check for `null` first, because `Number(null)` is 0: `const x = v === null ? null : Number(v);`
+
 <!-- GENERATED:api-http-routes:start -->
 ### Runs
 

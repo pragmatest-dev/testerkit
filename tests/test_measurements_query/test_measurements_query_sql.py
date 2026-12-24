@@ -295,6 +295,23 @@ class TestPpk:
         python_result = calculate_ppk(values, lsl=3.0, usl=3.6, min_samples=5)
         assert gold_ppk == pytest.approx(python_result["ppk"], abs=0.01)
 
+    def test_nan_and_infinity_stay_out_of_ppk_and_histogram(self):
+        part = f"TEST-MQS-NAN-{uuid4().hex[:8]}"
+        _write_measurements(
+            resolve_data_dir() / "runs" / "test-mqs-nan" / "2026-01-01",
+            [
+                _row(run_id=f"mqs-{uuid4()}", uut_part_number=part, uut_serial=f"SN{i}", value=v)
+                for i, v in enumerate([3.2, 3.4, float("nan"), float("inf")])
+            ],
+            filename=f"{part}_main.parquet",
+        )
+        store = MeasurementsQuery()
+        [row] = store.ppk(phase="all", part=part, min_samples=1)
+        assert (row.n, row.mean) == (2, 3.3)
+        scope = FilterSet(string_filters={"uut_part_number": [part]})
+        bins = store.histogram(field="vout", filters=scope, bins=2)
+        assert sum(b.y for b in bins) == 2
+
     def test_min_samples_filter(self):
         part = f"TEST-MQS-MIN-{uuid4().hex[:8]}"
         canonical_runs = resolve_data_dir() / "runs" / "test-mqs-min" / "2026-01-01"

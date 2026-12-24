@@ -901,7 +901,7 @@ SELECT
         ), 3)
     END AS ppk
 FROM measurement_facts
-WHERE measurement_value IS NOT NULL
+WHERE isfinite(measurement_value)
     {and_clauses}
 GROUP BY part, station, measurement_name, characteristic, uut_pin, limit_low, limit_high
 HAVING COUNT(*) >= {min_samples}
@@ -1610,7 +1610,8 @@ class MeasurementsQuery:
                 _safe_ident(group_by)
                 group_col = f"m.{group_by}"
 
-        clauses = [f"{field_col} IS NOT NULL", "m.run_outcome IS NOT NULL"]
+        # NaN and infinity have no bin (and isfinite(NULL) is not true).
+        clauses = [f"isfinite({field_col})", "m.run_outcome IS NOT NULL"]
         clauses.extend(joins.meas_name_clauses())
         clauses.extend(_filter_clauses(filters))
         where = " WHERE " + " AND ".join(clauses)
