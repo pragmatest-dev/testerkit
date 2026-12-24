@@ -180,6 +180,8 @@ Stopping a run and ending it without its cleanup are two different actions.
 
 A press counts for nothing: there is no limit on stops and no time window, and a Ctrl-C that the terminal delivers to the run and to every site is one stop.
 
+On Windows a stop ends the sites at once, without their cleanup, and there is no `Ctrl-\`.
+
 ### When whatever started the run is gone
 
 A run also stops, the same way and with its cleanup, when what started it is gone. This holds for a run with one site and with several. A question asked during cleanup stays open: answer it from the operator UI or with `testerkit dialogs answer` in another terminal. There is no time limit.
@@ -201,7 +203,7 @@ A run in a terminal says so at its start: `testerkit: closing this terminal stop
 - **A run started by an assistant in an editor** ends when the editor window is reloaded, since that ends the MCP server. Start a run that must survive a reload in a terminal, or from a `testerkit serve` that runs in one.
 - **A killed main process takes the shared instruments' connections with it**, so the sites' cleanup cannot reach them and an output can stay on. The run's message names the sequence cleanup steps that broke. The same holds for a run that is itself killed with `kill -9`: nothing can run its cleanup.
 
-All of this is tried on Linux only. macOS and Windows are untested, a closed console window on Windows included. Windows has no `Ctrl-\`.
+All of this is tried on Linux only. macOS and Windows are untested, a closed console window on Windows included.
 
 ## Debugging Failures
 

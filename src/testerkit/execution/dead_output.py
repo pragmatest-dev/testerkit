@@ -7,8 +7,14 @@ drops that output before it goes on.
 
 from __future__ import annotations
 
+import errno
 import os
 import stat
+from collections.abc import Callable
+from typing import Any
+
+#: What a write gets when its reader has gone: a pipe, a terminal.
+DEAD_OUTPUT = (errno.EPIPE, errno.EIO)
 
 
 def _standard_streams() -> dict[tuple[int, int], bool]:
@@ -50,16 +56,50 @@ def stdout_was_terminal() -> bool:
     return _stdout_was_terminal
 
 
-def drop(*, terminals_only: bool = False) -> None:
+def tolerate(*streams: Any) -> None:
+    """A write to one of *streams* whose reader has gone (``| tee`` ended) drops that output
+    instead of raising: a ``print`` must not end a cleanup half-way.
+
+    The write is replaced on the stream's raw file, so every holder of the stream has it.
+    """
+    for stream in streams:
+        buffer = getattr(stream, "buffer", None)
+        raw = getattr(buffer, "raw", buffer)
+        if raw is None or getattr(raw, "_tolerates_dead_output", False):
+            continue
+        raw.write = _tolerant(raw.write, raw.fileno)
+        raw._tolerates_dead_output = True
+
+
+def _tolerant(write: Callable[[Any], Any], fileno: Callable[[], int]) -> Callable[[Any], Any]:
+    def tolerant(data: Any) -> Any:
+        try:
+            return write(data)
+        except OSError as exc:
+            if exc.errno not in DEAD_OUTPUT:
+                raise
+            info = os.fstat(fileno())
+            if (info.st_dev, info.st_ino) not in _streams:
+                raise
+            drop(only=(info.st_dev, info.st_ino))
+            return memoryview(data).nbytes
+
+    return tolerant
+
+
+def drop(*, terminals_only: bool = False, only: tuple[int, int] | None = None) -> None:
     """Replace every open descriptor that is one of the standard streams the process started
     with by the null device: copies (pytest's) and what a tool started from now on inherits too.
 
     *terminals_only* leaves pipes and sockets, whose reader may well be alive: a process that
-    another one started keeps writing to it though the terminal has closed.
+    another one started keeps writing to it though the terminal has closed. *only* (device,
+    inode) drops that one.
 
     Safe in a signal handler: no lock, no buffered I/O.
     """
     wanted = {key for key, terminal in _streams.items() if terminal or not terminals_only}
+    if only is not None:
+        wanted = {only}
     if not wanted:
         return
     try:

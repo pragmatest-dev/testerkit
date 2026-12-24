@@ -17,6 +17,7 @@ from typing import Any
 
 from testerkit.api.runner import TestRunner, get_runner
 from testerkit.execution import dead_output, lifeline
+from testerkit.signals import STOP_SIGNALS
 
 _SIGQUIT: int | None = getattr(signal, "SIGQUIT", None)
 
@@ -48,10 +49,10 @@ def wait_for_runs_on_stop() -> None:
     uvicorn's own handlers, on the main thread). A signal that is ignored stays ignored."""
     if threading.current_thread() is not threading.main_thread():
         return
-    names = ("SIGINT", "SIGTERM", "SIGHUP", "SIGBREAK", "SIGQUIT")
+    others = [getattr(signal, name) for name in ("SIGBREAK", "SIGQUIT") if hasattr(signal, name)]
     previous: dict[int, Any] = {
         signum: signal.getsignal(signum)
-        for signum in (getattr(signal, name) for name in names if hasattr(signal, name))
+        for signum in (*STOP_SIGNALS, *others)
         if signal.getsignal(signum) is not signal.SIG_IGN
     }
     loop = asyncio.get_running_loop()

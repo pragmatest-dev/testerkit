@@ -32,7 +32,7 @@ from testerkit.data._ipc_writer import read_ipc_batches
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.event_store import EventStore
 from testerkit.data.models import UUT
-from testerkit.execution import site_runner
+from testerkit.execution import lifeline, site_runner
 from testerkit.execution.site_runner import SiteRunner
 from testerkit.execution.sites import ResolvedSite
 from testerkit.models.data_options import resolve_orphan_timeout
@@ -1922,7 +1922,14 @@ PID = os.getpid()
 
 @pytest.fixture
 def slow():
+    import testerkit.pytest_plugin as plugin
+
+    released = Path(f"released_{PID}.txt")
+    release = plugin.release_run_pool
+    plugin.release_run_pool = lambda session: (released.write_text("x"), release(session))
     yield
+    # Where a teardown switches off: the run has not disconnected its instruments yet.
+    Path(f"connected_{PID}.txt").write_text(str(not released.exists()))
     time.sleep(14)  # xdist ends the worker after 10 s
 
 
@@ -1941,8 +1948,10 @@ class TestXdistWorkersEndedAfterTenSeconds:
         while len(list(project.path.glob("up_*.txt"))) < 2 and time.monotonic() < deadline:
             assert run.proc.poll() is None, run.text
             time.sleep(0.1)
-        run.stop(signal.SIGINT, group=True)
+        run.stop(signal.SIGTERM)  # the controller alone: it interrupts its workers
         run.finish(timeout=60)
+        connected = [path.read_text() for path in project.path.glob("connected_*.txt")]
+        assert connected == ["True"] * 2, run.text
         # A run the worker did not end is closed as an orphan after the runs daemon's own
         # timeout; a run still missing or unfinished after that is lost.
         query = RunsQuery()
@@ -1958,6 +1967,7 @@ class TestXdistWorkersEndedAfterTenSeconds:
             query.close()
         assert len(runs) == 2, f"a worker's run was lost: {len(runs)} of 2 recorded\n{run.text}"
         assert [str(r.outcome) for r in runs] == ["terminated"] * 2, run.text
+        assert [r.message for r in runs] == [lifeline.STOPPED_BY_SIGTERM] * 2, run.text
         # The workers attach to the launched session: the controller starts and ends it, once.
         store = EventStore()
         try:

@@ -7,6 +7,7 @@ that skipped or lost its cleanup cannot pass. Linux only.
 
 from __future__ import annotations
 
+import ctypes
 import io
 import json
 import logging
@@ -17,6 +18,7 @@ import signal
 import socket
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -24,6 +26,7 @@ from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from unittest import mock
 from uuid import uuid4
 
 import pytest
@@ -34,10 +37,14 @@ from testerkit.api.runner import ServerStopping, TestRunner
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.event_store import EventStore
 from testerkit.data.events import DialogAnswer
-from testerkit.execution import lifeline
+from testerkit.execution import dead_output, lifeline
 from testerkit.execution.site_runner import SiteRunner
+from testerkit.instruments import locks
+from testerkit.models.project import ProjectConfig
 from testerkit.prompts.relay import offer_answer, open_dialogs
+from testerkit.pytest_plugin import PROJECT_KEY, hooks
 from testerkit.pytest_plugin.hooks import _closing_the_terminal_stops_the_run
+from testerkit.pytest_plugin.stop_signals import STOP_SIGNALS_KEY
 from tests.test_execution.test_reserve_before_setup import Project
 
 pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="tried on Linux only")
@@ -246,6 +253,7 @@ def test_closing_the_terminal_stops_every_site_and_a_background_job(project: Pro
         _assert_stopped(alone, 1, lifeline.STOPPED_TERMINAL_CLOSED, lambda: shown)
     finally:
         window.end()
+        _end_runs(project)
 
 
 # What ``testerkit serve`` does to start a run, and a forked child of it that stays behind.
@@ -281,6 +289,17 @@ asyncio.run(main())
 """
 
 
+def _end_runs(project: Project) -> None:
+    """For a test that failed: a run it started may wait for its answer for ever."""
+    for ready in project.path.glob("ready*.txt"):
+        try:
+            pid = int(ready.read_text())
+            if Path(f"/proc/{pid}/cwd").resolve() == project.path.resolve():
+                os.kill(pid, signal.SIGKILL)
+        except (OSError, ValueError):  # it has ended
+            pass
+
+
 def _launched_project(project: Project) -> None:
     project.write("test_body.py", _ASKS_IN_CLEANUP)
     project.write("testerkit.yaml", f"name: stops\ndata_dir: {resolve_data_dir()}\n")
@@ -312,6 +331,7 @@ def test_a_run_whose_starter_is_killed_cleans_up(project: Project) -> None:
             starter.kill()
         if (project.path / "fork.pid").exists():
             os.kill(int((project.path / "fork.pid").read_text()), signal.SIGKILL)
+        _end_runs(project)
 
 
 def _call(url: str, body: dict[str, Any] | None = None) -> tuple[int, Any]:
@@ -390,6 +410,7 @@ def test_serve_as_the_terminals_program_waits_for_its_run_on_ctrl_c(project: Pro
         _assert_stopped(session_id, 1, lifeline.STOPPED_BY_CTRL_C, lambda: serve.text)
     finally:
         serve.end()
+        _end_runs(project)
 
 
 # -- without a process ---------------------------------------------------------------------------
@@ -442,8 +463,6 @@ async def test_a_server_that_is_stopping_starts_no_run(tmp_path: Path) -> None:
     "case", ["a_terminal", "a_pipe", "collect_only", "launched", "site", "xdist", "nohup"]
 )
 def test_where_the_line_at_the_start_is_said(monkeypatch: pytest.MonkeyPatch, case: str) -> None:
-    from testerkit.pytest_plugin import hooks
-
     monkeypatch.setattr(hooks, "stdout_was_terminal", lambda: case != "a_pipe")
     monkeypatch.setattr(lifeline, "starter", lambda: "serve" if case == "launched" else None)
     monkeypatch.setattr(hooks, "is_worker_mode", lambda: case == "site")
@@ -453,3 +472,75 @@ def test_where_the_line_at_the_start_is_said(monkeypatch: pytest.MonkeyPatch, ca
     if case == "xdist":
         config.workerinput = {}
     assert _closing_the_terminal_stops_the_run(config) is (case == "a_terminal")
+
+
+def test_a_stop_sent_as_the_main_thread_enters_a_blocking_call_is_not_lost() -> None:
+    @lifeline.takes_stops
+    def stopped(signum: int, frame: Any) -> None:  # noqa: ARG001
+        lifeline.handled()
+        raise InterruptedError
+
+    previous = signal.signal(signal.SIGTERM, stopped)
+    read, write = os.pipe()
+
+    def watcher() -> None:
+        os.read(read, 1)
+        lifeline.deliver(signal.SIGTERM)
+
+    thread = threading.Thread(target=watcher)
+    try:
+        thread.start()
+        started = time.monotonic()
+        with pytest.raises(InterruptedError):
+            os.write(write, b"x")
+            # Holds the GIL, so the watcher sends as this thread lets go of it to sleep.
+            ctypes.PyDLL(None).poll(None, 0, 300)
+            time.sleep(5)
+        assert time.monotonic() - started < 3
+    finally:
+        thread.join()
+        signal.signal(signal.SIGTERM, previous)
+        os.close(read)
+        os.close(write)
+
+
+def test_a_stop_before_the_handlers_are_there_is_taken_as_they_are_installed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A starter that goes while pytest loads: the first question would wait for ever."""
+    monkeypatch.setattr(lifeline, "_requested", lifeline.STOPPED_SERVE_ENDED)
+    monkeypatch.setattr(lifeline, "starter", lambda: lifeline.SERVE)
+    config = SimpleNamespace(stash=pytest.Stash(), pluginmanager=mock.Mock())
+    config.pluginmanager.hasplugin.return_value = False
+    config.stash[PROJECT_KEY] = ProjectConfig(name="stops")
+    session = SimpleNamespace(stash=pytest.Stash(), config=config)
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            hooks._install_termination_handler(session)  # type: ignore[arg-type]
+    finally:
+        session.stash[STOP_SIGNALS_KEY].release()
+
+
+def test_a_hang_up_is_held_while_a_lock_is_taken() -> None:
+    got: list[int] = []
+    previous = signal.signal(signal.SIGHUP, lambda signum, frame: got.append(signum))
+    try:
+        with locks._stops_held():
+            signal.raise_signal(signal.SIGHUP)
+            assert got == []
+        assert got == [signal.SIGHUP]
+    finally:
+        signal.signal(signal.SIGHUP, previous)
+
+
+def test_a_print_into_a_pipe_whose_reader_has_gone_does_not_raise(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    read, write = os.pipe()
+    info = os.fstat(write)
+    monkeypatch.setitem(dead_output._streams, (info.st_dev, info.st_ino), False)
+    with open(write, "w") as stream:
+        dead_output.tolerate(stream)
+        os.close(read)
+        print("switching off", file=stream, flush=True)
+        print("off", file=stream, flush=True)

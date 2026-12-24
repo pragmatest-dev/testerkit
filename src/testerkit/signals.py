@@ -15,6 +15,11 @@ import signal
 from collections.abc import Callable
 from typing import Any
 
+#: What stops a run: Ctrl-C, SIGTERM and a closed terminal (Windows has no SIGHUP).
+STOP_SIGNALS: tuple[int, ...] = tuple(
+    getattr(signal, name) for name in ("SIGINT", "SIGTERM", "SIGHUP") if hasattr(signal, name)
+)
+
 _callbacks: dict[str, Callable[[], None]] = {}
 _installed = False
 

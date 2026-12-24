@@ -69,6 +69,7 @@ from testerkit.models.instrument import (
     ServedIdentity,
 )
 from testerkit.prompts.core import terminal_scope
+from testerkit.signals import STOP_SIGNALS
 from testerkit.utils.waiting import readable
 
 if TYPE_CHECKING:
@@ -166,9 +167,13 @@ class SiteResult:
     partial_line: str = field(default="", repr=False)
 
 
-# Windows has no SIGQUIT: there is no Ctrl-\\ there.
+# Windows has no SIGQUIT: there a stop ends the sites without cleanup and there is no Ctrl-\\.
 _SIGQUIT: int | None = getattr(signal, "SIGQUIT", None)
 _SIGHUP: int | None = getattr(signal, "SIGHUP", None)
+
+# A stop sent down a pipe reaches a site on Windows only once a blocked call returns, so there
+# the orchestrator ends the site.
+_ENDS_SITES_AT_ONCE = os.name == "nt"
 
 
 class SiteRunner:
@@ -238,7 +243,7 @@ class SiteRunner:
         self._status_dir = ""
 
     def _propagate_termination(self, reason: str | None = None) -> None:
-        """Ask every live child to stop, down its pipe.
+        """Ask every live child to stop, down its pipe (Windows: end it, see :meth:`_stop_site`).
 
         Called from the orchestrator's ``pytest_keyboard_interrupt``
         path so each child gets a chance to run its own cleanup chain
@@ -254,7 +259,14 @@ class SiteRunner:
         for site_index, proc in self._processes.items():
             if proc.poll() is None:
                 logger.info("Forwarding the stop to site %d", site_index)
-                self._lifelines[site_index].stop(why)
+                self._stop_site(site_index, proc, why)
+
+    def _stop_site(self, site_index: int, proc: subprocess.Popen, why: str) -> None:
+        if _ENDS_SITES_AT_ONCE:
+            with contextlib.suppress(OSError):
+                proc.terminate()
+        else:
+            self._lifelines[site_index].stop(why)
 
     @property
     def quit_requested(self) -> bool:
@@ -270,7 +282,9 @@ class SiteRunner:
             yield
             return
 
+        @lifeline.takes_stops
         def note(signum: int, frame: Any) -> None:  # noqa: ARG001
+            lifeline.handled()
             if signum == _SIGQUIT:
                 self._quits += 1
                 return
@@ -280,9 +294,9 @@ class SiteRunner:
                 self._reason = lifeline.requested_reason() or lifeline.signal_reason(signum)
             self._stops += 1
 
-        signums = [signal.SIGINT, signal.SIGTERM, *([_SIGQUIT] if _SIGQUIT is not None else [])]
-        if _SIGHUP is not None and signal.getsignal(_SIGHUP) != signal.SIG_IGN:
-            signums.append(_SIGHUP)
+        signums = [*STOP_SIGNALS, *([_SIGQUIT] if _SIGQUIT is not None else [])]
+        if _SIGHUP is not None and signal.getsignal(_SIGHUP) == signal.SIG_IGN:
+            signums.remove(_SIGHUP)
         saved = {sig: signal.signal(sig, note) for sig in signums}
         try:
             yield
@@ -588,7 +602,7 @@ class SiteRunner:
             for site_index, proc in self._processes.items():
                 if proc.poll() is None:
                     logger.warning("Stopping orphaned site %d", site_index)
-                    self._lifelines[site_index].stop(self._reason or "")
+                    self._stop_site(site_index, proc, self._reason or "")
                     try:
                         proc.wait(timeout=self._child_grace_seconds)
                     except subprocess.TimeoutExpired:

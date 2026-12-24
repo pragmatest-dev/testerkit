@@ -35,13 +35,14 @@ or session fixture its attempt set up without a teardown.
 
 from __future__ import annotations
 
-import errno
 import sys
 from collections.abc import Collection
 from pathlib import Path
 from typing import Any
 
 import pytest
+
+from testerkit.execution.dead_output import DEAD_OUTPUT
 
 
 def _definitions(node: pytest.Collector | pytest.Item, name: str) -> tuple[Any, ...] | None:
@@ -127,7 +128,7 @@ def make_output_tolerant(config: pytest.Config) -> None:
             try:
                 write(msg, **kwargs)
             except OSError as exc:
-                if exc.errno not in _DEAD_OUTPUT:
+                if exc.errno not in DEAD_OUTPUT:
                     raise
                 gone = True
 
@@ -137,16 +138,12 @@ def make_output_tolerant(config: pytest.Config) -> None:
             try:
                 flush()
             except OSError as exc:
-                if exc.errno not in _DEAD_OUTPUT:
+                if exc.errno not in DEAD_OUTPUT:
                     raise
                 gone = True
 
     writer.write = quiet_write  # type: ignore[method-assign]
     writer.flush = quiet_flush  # type: ignore[method-assign]
-
-
-# What a write gets when its reader has gone: a pipe, a terminal.
-_DEAD_OUTPUT = (errno.EPIPE, errno.EIO)
 
 
 def _is_testerkits(definition: Any) -> bool:

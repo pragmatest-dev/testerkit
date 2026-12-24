@@ -221,7 +221,7 @@ The runs daemon was asked to write a run that never saw a `RunEnded` event. The 
 
 The rig state is **unknown**. When a run is killed before it finalizes, TesterKit records the unfinished run as ABORTED automatically — so a process that dies mid-run is never silently lost. A non-pytest runner can also mark a run ABORTED through the results API; see the [client reference](../../reference/runtime/client.md).
 
-Ctrl-C and SIGTERM never skip a sequence's `cleanup:`, however often they come: each further one prints which cleanup step is running. A run whose cleanup was cut short is ABORTED, because the rig may not be safe.
+Ctrl-C and SIGTERM never skip a sequence's `cleanup:`, however often they come: each further one prints which cleanup step is running. A run whose cleanup was cut short is ABORTED, because the rig may not be safe. On Windows a multi-site run ends its sites without their cleanup on a stop.
 
 ABORTED on a parquet row means the run never closed cleanly — downstream tooling and operator runbooks should treat the rig as "physically inspect required."
 

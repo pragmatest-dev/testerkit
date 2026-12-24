@@ -54,7 +54,7 @@ from testerkit.data.models import (
     final_attempts,
     retry_aware_rollup,
 )
-from testerkit.execution import lifeline
+from testerkit.execution import dead_output, lifeline
 from testerkit.execution._state import (
     add_selection_line,
     clear_selection_lines,
@@ -449,6 +449,8 @@ def _install_termination_handler(session: pytest.Session | None = None) -> None:
         signals.install()
         if session.config.pluginmanager.hasplugin("terminalreporter"):
             make_output_tolerant(session.config)
+        dead_output.tolerate(sys.__stdout__, sys.__stderr__)  # a test's print, under ``-s``
+        signals.take_pending_stop()  # before anything can ask a question
         return
 
     existing = signal.getsignal(signal.SIGTERM)
@@ -1110,7 +1112,7 @@ def pytest_sessionstart(session):
 def pytest_configure_node(node) -> None:
     """The xdist controller of a launched run, before each worker starts: it ends the launched
     session, so on Ctrl-\\ it ends its workers first (``xdist_workers``)."""
-    xdist_workers.hand_notes(node.config, node.workerinput, crash_message)
+    xdist_workers.hand_notes(node.config, node.workerinput, crash_message, stop_reason)
     session = node.config.stash.get(_CONTROLLER_KEY, None)
     if session is None or not xdist_workers.hand_directory(node.config, node.workerinput):
         return
@@ -2399,15 +2401,19 @@ def pytest_sessionfinish(session, exitstatus):  # noqa: ARG001
     if hasattr(session.config, "workerinput") and exitstatus == pytest.ExitCode.INTERRUPTED:
         # xdist ends a worker 10 s after the controller stops, whatever it is doing: the run
         # closes now (before the fixtures come down) so it is recorded however long they take.
-        _close_session(session)
-        return (yield)
+        # The instruments stay connected until the teardowns, which switch off, have run.
+        _close_session(session, disconnect=False)
+        try:
+            return (yield)
+        finally:
+            _disconnect_instruments(session)
     try:
         return (yield)
     finally:
         _close_session(session)
 
 
-def _close_session(session: pytest.Session) -> None:
+def _close_session(session: pytest.Session, *, disconnect: bool = True) -> None:
     """Finalize the run, close the producer session and clear the session-scoped ContextVars."""
     signals = session.stash.get(STOP_SIGNALS_KEY, None)
     if signals is not None:
@@ -2415,17 +2421,24 @@ def _close_session(session: pytest.Session) -> None:
         if not signals.ending.acquire(blocking=False):
             threading.Event().wait()  # Ctrl-\\ is ending the run; it ends the process
     try:
-        _end_session(session)
+        _end_session(session, disconnect=disconnect)
     finally:
         if signals is not None:
             signals.closed()  # its handlers stay until pytest unconfigures: a late press is no stop
 
 
-def _end_session(session: pytest.Session) -> None:
+def _disconnect_instruments(session: pytest.Session) -> None:
+    from testerkit.pytest_plugin import release_run_pool  # circular at module level
+
+    release_run_pool(session)
+    # The unit's driver was connected at session start; it goes away with the session.
+    _disconnect_unit(session.config)
+
+
+def _end_session(session: pytest.Session, *, disconnect: bool = True) -> None:
     from testerkit.pytest_plugin import (  # circular at module level
         close_skipped_run,
         open_skipped_run,
-        release_run_pool,
     )
 
     if session.stash.get(_UNRECORDED, []):
@@ -2435,7 +2448,8 @@ def _end_session(session: pytest.Session) -> None:
         record_unrecorded_steps(session, session.stash[_RUN_SCOPE_KEY])
         _close_open_class_container(session.stash[_RUN_SCOPE_KEY])
     close_skipped_run(session)
-    release_run_pool(session)
+    if disconnect:
+        _disconnect_instruments(session)
     run = session.stash.get(_RUN_SCOPE_KEY, None)
     try:
         if run is not None:
@@ -2451,8 +2465,8 @@ def _end_session(session: pytest.Session) -> None:
             set_current_run_scope(None)
     finally:
         _end_run_record(session)
-        # The unit's driver was connected at session start; it goes away with the session.
-        _disconnect_unit(session.config)
+        if disconnect:
+            _disconnect_unit(session.config)  # again: the run can fail before the first call
 
     # Close the producer session: channel store flushes first (subscribers see
     # the final frames), then SessionEnded (orchestrator-only) + store teardown.

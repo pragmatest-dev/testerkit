@@ -69,11 +69,11 @@ from typing import Any, Protocol, TextIO
 import pytest
 
 from testerkit.execution import dead_output, lifeline
+from testerkit.pytest_plugin import xdist_workers
+from testerkit.signals import STOP_SIGNALS
 
 # Windows has no SIGHUP.
 SIGHUP: int | None = getattr(signal, "SIGHUP", None)
-
-_TERMINAL_CHECK_SECONDS = 0.25
 
 # Windows has no SIGQUIT: there is no Ctrl-\ there.
 SIGQUIT: int | None = getattr(signal, "SIGQUIT", None)
@@ -126,12 +126,7 @@ _live: list[weakref.ReferenceType[StopSignals]] = []
 
 
 # The signals this module handles, and the forking thread's mask while it forks.
-_FORK_SIGNALS = {
-    signal.SIGINT,
-    signal.SIGTERM,
-    *([SIGQUIT] if SIGQUIT is not None else []),
-    *([SIGHUP] if SIGHUP is not None else []),
-}
+_FORK_SIGNALS = {*STOP_SIGNALS, *([SIGQUIT] if SIGQUIT is not None else [])}
 _masks: list[set[int]] = []
 
 
@@ -224,6 +219,10 @@ class StopSignals:
         # Where status lines go (``_keep_stderr``): a descriptor of its own, or a stream.
         self._stderr: int | TextIO | None = None
 
+    @property
+    def session_config(self) -> pytest.Config:
+        return self._session.config
+
     # -- what the run is doing -------------------------------------------------------------
 
     def enter(self, phase: str, doing: str) -> None:
@@ -284,9 +283,7 @@ class StopSignals:
     def pytest_collection(self, session: pytest.Session) -> Any:
         self.enter("start", "collecting the tests")
         try:
-            # The starter asked for a stop, or ended, before the handlers were in place.
-            if lifeline.requested_reason() is not None and not self._stopped:
-                self.stop(signal.SIGTERM, None)
+            self.take_pending_stop()
             return (yield)
         finally:
             self.enter("between", "between two tests")
@@ -380,8 +377,10 @@ class StopSignals:
             return "report"
         return action
 
+    @lifeline.takes_stops
     def stop(self, signum: int, frame: Any) -> None:  # noqa: ARG002
         """The SIGINT, SIGTERM and SIGHUP handler."""
+        lifeline.handled()
         if self._released or os.getpid() != self._pid:
             raise KeyboardInterrupt
         if signum == SIGHUP:
@@ -401,8 +400,10 @@ class StopSignals:
         if action == "raise":
             raise KeyboardInterrupt
 
+    @lifeline.takes_stops
     def skip_cleanup(self, signum: int | None = None, frame: Any = None) -> None:  # noqa: ARG002
         """The SIGQUIT handler: wake the acting thread (start it again if it has died)."""
+        lifeline.handled()
         if self._released or os.getpid() != self._pid:
             return
         self.quit_pressed = True
@@ -435,11 +436,10 @@ class StopSignals:
         acts at once whichever thread the signal reaches.
         """
         self._keep_stderr()
-        handlers: list[tuple[int, Any]] = [(signal.SIGINT, self.stop), (signal.SIGTERM, self.stop)]
+        # A SIGHUP that is ignored (``nohup``) stays ignored.
+        handlers: list[tuple[int, Any]] = [(signum, self.stop) for signum in STOP_SIGNALS]
         if SIGQUIT is not None:
             handlers.append((SIGQUIT, self.skip_cleanup))
-        if SIGHUP is not None:  # one that is ignored (``nohup``) stays ignored
-            handlers.append((SIGHUP, self.stop))
         _live[:] = [ref for ref in _live if ref() is not None]
         _live.append(weakref.ref(self))
         self._start_actor()
@@ -454,6 +454,11 @@ class StopSignals:
                 target=self._watch_terminal, name="testerkit-terminal", daemon=True
             ).start()
 
+    def take_pending_stop(self) -> None:
+        """Take the stop the starter asked for (or its end) before the handlers were in place."""
+        if lifeline.requested_reason() is not None and not self._stopped:
+            self.stop(signal.SIGTERM, None)
+
     def _looks_for_its_terminal(self) -> bool:
         """A run of its own with a terminal. One started over a pipe belongs to its starter, and
         an xdist worker to its controller."""
@@ -464,7 +469,7 @@ class StopSignals:
         )
 
     def _watch_terminal(self) -> None:
-        while not self._unwatch.wait(_TERMINAL_CHECK_SECONDS):
+        while not self._unwatch.wait(lifeline.LOOK_SECONDS):
             if _terminal_gone():
                 dead_output.drop()
                 lifeline.deliver(SIGHUP or 0)
@@ -741,7 +746,10 @@ def stop_reason() -> str | None:
     for ref in reversed(list(_live)):
         stops = ref()
         if stops is not None:
-            return stops.reason
+            if stops.reason is None:
+                return None
+            # An xdist worker is interrupted by its controller, whose reason says more.
+            return xdist_workers.noted_stop(stops.session_config) or stops.reason
     return None
 
 

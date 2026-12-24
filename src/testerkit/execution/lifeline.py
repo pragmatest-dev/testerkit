@@ -17,7 +17,10 @@ import os
 import signal
 import stat
 import threading
+import time
 import weakref
+from collections.abc import Callable
+from typing import Any
 
 from testerkit.execution import dead_output
 
@@ -27,6 +30,9 @@ LIFELINE_ENV = "_TESTERKIT_LIFELINE"
 SERVE = "serve"
 ASSISTANT = "assistant"
 ORCHESTRATOR = "orchestrator"
+
+#: How often to look again: for the terminal, and for a stop the main thread has not taken.
+LOOK_SECONDS = 0.25
 
 # Why a run was stopped, as its message says it.
 STOPPED_BY_CTRL_C = "stopped with Ctrl-C"
@@ -182,12 +188,49 @@ def _request(reason: str, signum: int) -> None:
     deliver(signum)
 
 
+# How many times a stop handler of TesterKit's has run.
+_handled = 0
+
+
+def takes_stops(handler: Callable[..., Any]) -> Callable[..., Any]:
+    """Mark *handler* as one that calls :func:`handled`, so a delivery to it is repeated."""
+    handler._takes_stops = True  # type: ignore[attr-defined]
+    return handler
+
+
+def handled() -> None:
+    """A stop reached the main thread: called first by each handler :func:`takes_stops` marks."""
+    global _handled
+    _handled += 1
+
+
 def deliver(signum: int) -> None:
     """Send *signum* to the main thread, if something there handles it. A stop that comes before
-    that is kept (:func:`requested_reason`) and taken when the handlers are in place."""
+    that is kept (:func:`requested_reason`) and taken when the handlers are in place.
+
+    A signal that arrives just before the main thread enters a blocking call does not end the
+    call, and its handler waits for it. So it is sent again until a handler of TesterKit's has
+    run; a handler of somebody else's gets it once."""
     handler = signal.getsignal(signum)
     if not callable(handler) or handler is signal.default_int_handler:
         return
+    before = _handled
+    _send_to_main(signum)
+    if getattr(handler, "_takes_stops", False):
+        repeat = threading.Thread(target=_repeat, args=(signum, before), daemon=True)
+        repeat.name = "testerkit-stop-delivery"
+        repeat.start()
+
+
+def _repeat(signum: int, before: int) -> None:
+    while True:
+        time.sleep(LOOK_SECONDS)
+        if _handled != before or not getattr(signal.getsignal(signum), "_takes_stops", False):
+            return
+        _send_to_main(signum)
+
+
+def _send_to_main(signum: int) -> None:
     main = threading.main_thread().ident
     if main is None:
         return
