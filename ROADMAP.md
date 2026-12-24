@@ -134,7 +134,7 @@ to confirm direction.
 | Wait for another site's stream | — | — | — | — | Y218 (106): a sequence step that blocks until a named stream from another site of the launch has a sample (or a value), so one site can wait on a site that produces the signal it needs. Not designed: how the step names the site and stream, and what the wait does on a timeout. |
 | Per-process writer id in the stream duplicate check | — | — | — | — | Y218 (106): only if site restarts are ever built. A restarted site worker would write the same stream (session, site, name, wiring) from offset 0 again; the duplicate check would then need a hidden per-process writer id to tell the restart from a replay. Not needed while a site cannot restart inside its launch. |
 | Content-addressed store in the files store | — | — | — | — | Y218 (111): a store that names a file by the hash of its content, kept once per project. First use: prompt images (Y218 (108)-(110)). Candidates: firmware images, golden waveforms, instrument setup files, work instructions, code snapshots, resolved config snapshots, calibration certificates. It touches the session-scoped files store (URI form, catalog and index, read routes, the Files page, cloud). Not designed beyond the prompt-image use. Unscored. |
-| Switch-matrix routing | low (specialized) | 2 | 0.5 | 4.0 | Needed by some shops, irrelevant to many |
+| Switching: describe what is inside a switch | low (specialized) | 2 | 0.5 | 4.0 | Owner 2026-12-23. Closing and opening a connection's `route:` is built. Missing: a description of the switch itself (channels, rows and columns, where a path comes out), so System Designer can draw it, check a route before a run, and show which pins can reach which instrument. Needed by some shops, irrelevant to many. Detail in Backlog. |
 | Sequences for fine-grained execution control | low | 1 | 0.4 | 4.0 | Was deleted in v1; revisit if pytest's primitives prove insufficient |
 | `include` / `fields` across the query surfaces | medium | 2 | 0.6 | 3.0 | One convention for every row-returning call (Query API, HTTP, MCP, cloud API): `include: [{role, name}]` adds related values inline as `inputs`/`outputs` maps (first used by D28's raw-values call); `fields` (and `omit`) narrows to chosen columns. Prior art: JSON:API, Stripe v2, Google AIP-157/161, OData (owner 2026-11-19) |
 | TesterKit Cloud: fleet layout for measurement summaries | medium | 2 | 0.5 | 4.0 | Owner 2026-12-12: deferred until a real fleet. Today's shared DAY-partitioned summary table meets $5 for one free station, but at fleet scale: the 90-day cells read is refused from ≈15 orgs per day partition (cap checked vs the unpruned estimate), the 200 GiB/day project quota binds from ≈13 active orgs, the 1 GiB fold cap parks folds from ≈1,227 orgs. Options on file: daily compaction (R), per-org tables/datasets, capacity pricing — plus a billed block-size check. Evidence: testerkit-server `.tmp/desk-study-fleet-layouts-2026-12-12.md` + verify |
@@ -1121,56 +1121,26 @@ rewrite to benefit from TesterKit's config system, instrument layer,
 and results store. Each wrapper is a week or two of work once the
 two-wheel split lands.
 
-### Switch-matrix routing — `FixtureConnection.route` + `connection.connect()` / `.routed()`
+### Switching: describe what is inside a switch
 
-Real benches with relay matrices need explicit switching: a single
-pin reaches different instruments through different relay paths, and
-the test author (or platform) needs to actuate the right path before
-measuring. Today's `FixtureConnection` is implicitly "always wired" —
-the `function:` field added in the multi-char relax lets the resolver
-pick *which* connection routes for a given char's measurement, but
-doesn't actuate any switching.
+**Built:** a fixture connection's `route:` names a switch role, the channels to close and a settling
+time. TesterKit locks the switch, closes the channels before the measurement and opens them again.
 
-Add a `route:` field on `FixtureConnection` describing the relay /
-switch state needed to land the path:
+**Missing:** `channels:` is a list of free text (`["r0c0"]`). No file says what a switch contains: its
+channels, its rows and columns, or which terminal a path comes out at. So today:
 
-```yaml
-TP_VOUT_dc:
-  uut_pin: TP_VOUT
-  function: dc_voltage
-  instrument: dmm
-  instrument_channel: ch1
-  route:
-    - relay: rly_main
-      state: closed
-    - relay: rly_aux
-      state: open
-```
+- a wrong channel name is found only when the switch is driven;
+- System Designer can draw a switch only as a box with labels, not as a multiplexer or a matrix grid;
+- nothing can say which pins could reach which instrument, or that two paths would join two outputs
+  (the check deferred in Y27 and Y86).
 
-Add `connection.connect()` / `connection.disconnect()` (imperative)
-and `connection.routed()` (context-managed) methods:
+**To design:** where a switch is described (its instrument definition is the likely place), one form that
+covers multiplexers and matrices, paths through more than one switch, relays built into a fixture, and
+how existing `route:` entries keep working. Then the drawing, the pin list and the checks in the config
+editors use it.
 
-```python
-for connection in ctx.connections.for_characteristic("rail_3v3"):
-    with connection.routed():
-        verify("voltage",
-               float(dmm.measure_dc_voltage(connection.instrument_channel)))
-```
-
-Implementation seed: the existing `_route_manager` / `RoutedProxy`
-infrastructure (referenced by the `_route_cleanup` autouse at
-`autouse.py:81`) is the closest analog. The new design folds in
-conflict detection (two connections claiming the same relay),
-multi-stage routing (path through several relays), per-bench safety
-rules (don't actuate while another path is live), and session-level
-cleanup (release on test teardown).
-
-**Why:** the multi-char + per-function design picks the right
-connection for each measurement, but doesn't actuate the bench. For
-benches without switching it doesn't matter — for any bench with
-relays it does. The forward-compatible design landed in the
-multi-char relax means this can be added cleanly without reshaping
-`FixtureConnection`.
+Owner 2026-12-23, while reviewing the config editor mockups (`docs/_internal/explorations/config-editors.md`).
+Reference: Pickering's Test System Architect, for how it draws switches and connections.
 
 ### Sequences for fine-grained execution control
 
