@@ -37,7 +37,7 @@ def spell_non_finite(value: Any) -> Any:
 
 
 # Where a word could not be told from a text that says the same, JSON that TesterKit reads back
-# (events, a list or dict in a run file, a channel value) wraps the number instead, in MongoDB's
+# (events, a list or dict in a run file or a ``.json`` file) wraps the number instead, in MongoDB's
 # extended form. A user's own dict with that one key gets one more ``$``, taken off on reading.
 _KEY = "$numberDouble"
 _ESCAPABLE = re.compile(r"\$+numberDouble")
@@ -84,6 +84,21 @@ def loads_numbers(text: str) -> Any:
     """``json.loads`` with every wrapped number as a number. Bare ``NaN`` and ``Infinity``, which
     older files hold, are read too."""
     return json.loads(text, object_hook=_unwrap if "numberDouble" in text else None)
+
+
+def plain_json(text: str) -> str:
+    """Stored text of a list or dict as a person reads it: the words, with no wrapping."""
+    if "numberDouble" not in text:
+        return text
+    return json.dumps(spell_non_finite(loads_numbers(text)), allow_nan=False)
+
+
+def plain_json_sql(column: str) -> str:
+    """:func:`plain_json` in DuckDB SQL. A regex is safe here: inside a JSON string every
+    quote is escaped, so these patterns match only the structure."""
+    words = r"""'\{"\$numberDouble": "(NaN|-?Infinity)"\}', '"\1"', 'g'"""
+    escaped = r"""'\{"\$(\$+numberDouble)": ', '{"\1": ', 'g'"""
+    return f"regexp_replace(regexp_replace({column}, {words}), {escaped})"
 
 
 #: Marks a free-form field: ``Annotated[dict[str, Any], SPELLED]``.

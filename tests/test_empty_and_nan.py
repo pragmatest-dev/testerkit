@@ -5,29 +5,43 @@ from __future__ import annotations
 import json
 import math
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from typing import Any, get_args
 from uuid import uuid4
 
 import duckdb
+import pyarrow as pa
 import pytest
 from pydantic import BaseModel
 
-from testerkit.analysis.diagnosis import Diagnosis
+from testerkit.analysis.diagnosis import Diagnosis, _input_set_values
 from testerkit.analysis.metrics import calculate_ppk
 from testerkit.api import responses
 from testerkit.api.app import _serialize_ref
 from testerkit.api.schemas import MeasurementView, RunView
 from testerkit.data._event_json import read_event_json, write_event_json
-from testerkit.data._json_numbers import SPELLED, loads_numbers
+from testerkit.data._json_numbers import SPELLED, loads_numbers, plain_json, plain_json_sql
+from testerkit.data._sql_helpers import io_map_select
 from testerkit.data.backends._row_helpers import _io_entry
-from testerkit.data.channels.models import encode_value
+from testerkit.data.channels.models import (
+    ChannelQueryResult,
+    ChannelSample,
+    batch_row_to_sample,
+    sample_to_batch,
+)
+from testerkit.data.channels.window import decode_value_column
 from testerkit.data.events import MeasurementRecorded
 from testerkit.data.models import Waveform
-from testerkit.data.read_models import InputSetValuesRequest, input_set_text_expr
+from testerkit.data.read_models import (
+    InputSetsCatalogRow,
+    InputSetValuesRequest,
+    input_set_text_expr,
+)
 from testerkit.mcp.server import _marked
 from testerkit.models.enums import Comparator
 from testerkit.models.test_config import Limit
 from testerkit.ui.pages.channels.list import _sparkline_svg
+from testerkit.ui.pages.explore_model import parse_input_set
 
 _VALUES_REQUEST = {
     "step_path": "s",
@@ -83,12 +97,11 @@ def test_stored_event_json_keeps_numbers_as_numbers_and_text_as_text() -> None:
 
 
 def test_json_that_is_written_is_strict_and_reads_back() -> None:
-    """A list or dict in a run file and a channel value: no bare NaN, numbers stay numbers."""
+    """A list or dict in a run file: no bare NaN, numbers stay numbers."""
     value = [math.inf, "NaN", {"$numberDouble": "NaN"}]
-    for text in (encode_value(value), _io_entry("x", value)["value_json"]):
-        json.loads(text, parse_constant=pytest.fail)
-        assert loads_numbers(text) == value
-    assert math.isnan(loads_numbers(encode_value(math.nan)))
+    text = _io_entry("x", value)["value_json"]
+    json.loads(text, parse_constant=pytest.fail)
+    assert loads_numbers(text) == value
     assert math.isnan(loads_numbers("NaN"))  # as older files hold it
 
     entries = input_set_text_expr(
@@ -101,6 +114,46 @@ def test_json_that_is_written_is_strict_and_reads_back() -> None:
     ).fetchall()
     read = [json.loads(text, parse_constant=pytest.fail)[0]["value_double"] for (text,) in rows]
     assert read == ["NaN", "-Infinity", 1.5]
+
+
+def test_a_person_reads_a_stored_list_as_words_never_the_wrapping() -> None:
+    value = [math.nan, -math.inf, 1.5, "NaN", {"$numberDouble": "NaN"}, {"a": math.inf}]
+    stored = _io_entry("x", value)["value_json"]
+    read = ["NaN", "-Infinity", 1.5, "NaN", {"$numberDouble": "NaN"}, {"a": "Infinity"}]
+    assert json.loads(plain_json(stored), parse_constant=pytest.fail) == read
+    # The same in SQL, which run, step and report rows read through.
+    sql = f"SELECT {plain_json_sql('v')} FROM (VALUES (?)) t(v)"
+    assert duckdb.execute(sql, [stored]).fetchall() == [(plain_json(stored),)]
+    rows = io_map_select("t", "k", "m", "true")
+    table = (
+        "CREATE TABLE t AS SELECT 1 AS k, 'x' AS name, 0 AS ordinal, 'list' AS value_type, "
+        "? AS value_json, NULL::BOOLEAN AS value_bool, NULL::BIGINT AS value_int, "
+        "NULL::DOUBLE AS value_double, NULL::TIMESTAMP AS value_timestamp, "
+        "NULL::VARCHAR AS value_text"
+    )
+    with duckdb.connect() as db:
+        db.execute(table, [stored])
+        assert db.execute(rows).fetchall() == [(1, {"x": plain_json(stored)})]
+    catalog = json.dumps([{"name": "x", "value_type": "list", "value_json": stored}])
+    row = InputSetsCatalogRow.model_construct(input_set_code="c", input_set=catalog)
+    assert parse_input_set(row).values == {"x": plain_json(stored)}
+    assert _input_set_values(catalog) == {"x": plain_json(stored)}
+
+
+def test_a_channel_gives_back_nan_and_infinity_and_sends_words() -> None:
+    value = [1.0, math.nan, math.inf, -math.inf]
+    sample = ChannelSample(channel_id="c", value=value, received_at=datetime.now(UTC))
+    batch = sample_to_batch(sample)
+    for read in (
+        batch_row_to_sample(batch, 0).value,
+        decode_value_column(pa.Table.from_batches([batch])).column("value")[0].as_py(),
+    ):
+        assert math.isnan(read[1]) and read[2:] == [math.inf, -math.inf]
+    words = [1.0, "NaN", "Infinity", "-Infinity"]
+    result = ChannelQueryResult(channel_id="c", data=[{"value": value}])
+    assert json.loads(result.model_dump_json())["data"] == [{"value": words}]
+    ref = _serialize_ref(pa.table({"value": [value]}))
+    assert isinstance(ref, dict) and ref["data"] == [{"value": words}]
 
 
 def test_the_ref_route_and_the_values_request_take_nan_and_infinity() -> None:

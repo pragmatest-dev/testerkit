@@ -27,12 +27,15 @@ from typing import TYPE_CHECKING
 from urllib.parse import parse_qs, urlparse
 
 import pyarrow as pa
+import pyarrow.flight as flight
 
 from testerkit.data._duckdb_flight_server import DuckDBFlightServer
 from testerkit.data.channels.models import (
+    CHANNEL_TYPE_ERROR,
     CHANNELS_FLIGHT_DB,
     SEGMENT_PATH_COLUMN,
     ChannelDescriptor,
+    ChannelTypeError,
     StreamKey,
     WiringFilter,
     sample_schema,
@@ -80,6 +83,8 @@ def _make_query_hook(store: ChannelStore):  # type: ignore[no-untyped-def]
         channel_id, _, query_str = payload.partition("?")
         params = parse_qs(query_str, keep_blank_values=True)
         kwargs: dict[str, object] = {"wiring": WiringFilter.from_query_params(params)}
+        if "kind" in params:
+            kwargs["kind"] = params["kind"][0]
         if "session_id" in params:
             kwargs["session_id"] = params["session_id"][0]
         if params.get("keep_wiring") == ["1"]:
@@ -94,7 +99,13 @@ def _make_query_hook(store: ChannelStore):  # type: ignore[no-untyped-def]
             kwargs["start"] = ensure_utc(datetime.fromisoformat(params["start"][0]))
         if "end" in params:
             kwargs["end"] = ensure_utc(datetime.fromisoformat(params["end"][0]))
-        return store.query(channel_id, **kwargs)  # type: ignore[arg-type]
+        try:
+            return store.query(channel_id, **kwargs)  # type: ignore[arg-type]
+        except ChannelTypeError as exc:
+            # Carried as extra_info so the client raises it again, message intact.
+            raise flight.FlightServerError(
+                str(exc), extra_info=CHANNEL_TYPE_ERROR + str(exc).encode()
+            ) from exc
 
     return hook
 
@@ -133,13 +144,16 @@ def _make_put_hook(store: ChannelStore):  # type: ignore[no-untyped-def]
         # unwired stream).
         meta = (table.schema.metadata or {}).get(b"testerkit.channel_descriptor")
         key = _stream_key_from_descriptor(meta) if meta else stream_key(channel_id, "", "", "")
-        # Absorb the descriptor ONCE per stream (the bespoke server did it once
-        # per stream-open). After the first batch the registry holds it, so the
+        session_id = ""
+        if "session_id" in table.column_names:
+            session_id = table.column("session_id")[0].as_py() or ""
+        # Absorb the descriptor ONCE per stream and session (each session writes its own
+        # value type). After the first batch the registry holds it, so the
         # per-batch hot path skips the metadata parse + the registry INSERT under
         # _index_lock — and keeps ingest_batch's columnar fast path alive (it
         # needs the registered scalar descriptor to take the columnar branch).
-        if store._index is not None and not store._index.has(key):
-            store._index.absorb_descriptor(channel_id, table.schema)
+        if store._index is not None and not store._index.has_session(key, session_id):
+            store._index.absorb_descriptor(channel_id, table.schema, live=True)
         for batch in table.to_batches():
             try:
                 store.ingest_batch(key, batch)

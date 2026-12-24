@@ -867,6 +867,7 @@ def create_api_router() -> APIRouter:
         instrument_channel: str | None = None,
         uut_pin: str | None = None,
         site: str | None = None,
+        kind: str | None = None,
     ):
         """Query channel data.
 
@@ -874,21 +875,25 @@ def create_api_router() -> APIRouter:
         every one. ``instrument_role``, ``instrument_channel``, ``uut_pin`` and ``site``
         (the producing site of a multi-site launch) narrow it (``uut_pin=`` empty selects
         the stream with no pin, ``site=`` empty the streams outside a multi-site launch).
+        ``kind`` reads one kind: ``number``, ``bool``, ``text``, ``array`` or ``record``.
         """
         from testerkit.mcp.tools import channels_query
 
-        return channels_query(
-            channel_id,
-            session_id=session_id,
-            since=since,
-            until=until,
-            last_n=last_n,
-            max_points=max_points,
-            instrument_role=instrument_role,
-            instrument_channel=instrument_channel,
-            uut_pin=uut_pin,
-            site=site,
-            data_dir=data_dir,
+        return _tool_reply(
+            channels_query(
+                channel_id,
+                session_id=session_id,
+                since=since,
+                until=until,
+                last_n=last_n,
+                max_points=max_points,
+                instrument_role=instrument_role,
+                instrument_channel=instrument_channel,
+                uut_pin=uut_pin,
+                site=site,
+                kind=kind,
+                data_dir=data_dir,
+            )
         )
 
     # -------------------------------------------------------------------------

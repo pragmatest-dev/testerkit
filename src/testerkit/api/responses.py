@@ -516,13 +516,13 @@ class SessionDetailResponse(BaseModel):
 
 
 class ChannelsListResponse(BaseModel):
-    """``GET /channels`` — one descriptor per stream."""
+    """``GET /channels`` — one descriptor per stream and kind."""
 
     channels: list[ChannelDescriptor]
 
 
 class ChannelsRecentResponse(BaseModel):
-    """``GET /channels/_recent`` — each stream's descriptor with its recent samples."""
+    """``GET /channels/_recent`` — each stream and kind's descriptor with its recent samples."""
 
     channels: list[ChannelWithRecent]
 

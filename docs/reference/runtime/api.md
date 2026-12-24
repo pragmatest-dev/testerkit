@@ -65,7 +65,7 @@ All tools are prefixed `testerkit_`. Each tool's parameter shape and full docstr
 <!-- GENERATED:api-mcp-tools:start -->
 | Tool | Parameters | Summary |
 |---|---|---|
-| `testerkit_channels` | `channel_id`, `session_id`, `last_n`, `max_points`, `project`, `instrument_role`, `instrument_channel`, `uut_pin`, `site` | Query channel data from the streaming channel store. |
+| `testerkit_channels` | `channel_id`, `session_id`, `last_n`, `max_points`, `project`, `instrument_role`, `instrument_channel`, `uut_pin`, `site`, `kind` | Query channel data from the streaming channel store. |
 | `testerkit_diagnose` | `run_id`, `measurement_name`, `project` | The evidence for why a reading failed. Start here for a limit failure. It names no cause: look for the variable that goes with the bad readings yourself. |
 | `testerkit_dialogs` | `action`, `dialog_id`, `run_id`, `session_id`, `confirmed`, `choice`, `value`, `cancelled`, `answered_by`, `project` | The operator questions waiting in the project: read them, answer them. |
 | `testerkit_discover` | `protocols` | Scan for connected instruments across all protocols. |

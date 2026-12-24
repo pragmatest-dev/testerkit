@@ -13,6 +13,7 @@ Pure and dependency-light: no DuckDB, no I/O.
 from __future__ import annotations
 
 import json
+from collections.abc import Iterator
 from typing import Any
 
 import numpy as np
@@ -25,7 +26,13 @@ from testerkit.data._catalog_keys import (
     SAMPLE_SESSION_COL,
     SAMPLE_WIRING_COL,
 )
-from testerkit.data._json_numbers import loads_numbers
+from testerkit.data.channels.models import (
+    ChannelKind,
+    ChannelTypeError,
+    _flatten,
+    _type_name,
+    channel_kind,
+)
 
 
 def _numeric_values(table: pa.Table) -> np.ndarray | None:
@@ -147,12 +154,83 @@ def dedup_on_sample_offset(table: pa.Table) -> pa.Table:
     return table if len(keep) == table.num_rows else table.take(keep)
 
 
-def decode_value_column(table: pa.Table) -> pa.Table:
+def _types(value: Any, field: str = "") -> Iterator[tuple[str, str]]:
+    """``(field path, type)`` of a decoded value; a struct also yields its fields'."""
+    if isinstance(value, dict):
+        yield field, "struct"
+        for name, item in value.items():
+            yield from _types(item, f"{field}.{name}")
+    elif isinstance(value, list):
+        names = {_type_name(cls) for cls in set(map(type, value))}
+        while "list" in names:
+            value = _flatten(value)
+            names = {_type_name(cls) for cls in set(map(type, value))}
+        for name in names - {"NoneType"} or {"empty"}:
+            yield field, f"array:{name}"
+    elif value is not None:
+        yield field, f"scalar:{_type_name(type(value))}"
+
+
+def _conflict(
+    channel_id: str,
+    found: dict[str, str | None],
+    field: str,
+    values: dict[str, str | None],
+) -> ChannelTypeError:
+    """*found*: the types of *field*; *values*: the types of the whole values."""
+    present = {channel_kind(t) for t in values}
+    kinds = [k for k in ChannelKind if k in present]
+    if len(kinds) > 1:
+        advice = (
+            f"Pass kind (present: {', '.join(kinds)}) to read one kind, or session_id to "
+            "read one session's samples."
+        )
+    else:
+        advice = "Pass session_id to read one session's samples."
+    each = ", ".join(f"{t} (session {s or 'unknown'})" for t, s in found.items())
+    where = f" field '{field[1:]}'" if field else ""
+    return ChannelTypeError(
+        f"Channel '{channel_id}'{where} holds types that cannot be read together: {each}. {advice}"
+    )
+
+
+def _one_type(channel_id: str, values: list[Any], sessions: list[Any]) -> pa.Array:
+    """``values`` as one Arrow array. Ints with floats become floats, when exact.
+
+    Raises:
+        ChannelTypeError: any other mix, which pyarrow would refuse obscurely or
+            merge without a word (``True`` with ``2.5``).
+    """
+    plain = set(map(type, values)) - {type(None)}
+    if len(plain) <= 1 and plain <= {bool, float, str}:
+        return pa.array(values)
+    # field path -> type -> a session that wrote it
+    found: dict[str, dict[str, str | None]] = {}
+    for value, session in zip(values, sessions, strict=True):
+        for field, name in _types(value):
+            found.setdefault(field, {}).setdefault(name, session)
+    for field, types in found.items():
+        families = {t.replace(":int", ":number").replace(":float", ":number") for t in types}
+        if any(f.startswith("array:") for f in families):
+            families.discard("array:empty")
+        if len(families) > 1:
+            raise _conflict(channel_id, types, field, found[""])
+    try:
+        return pa.array(values)
+    except (pa.ArrowException, OverflowError) as exc:
+        # What is left: an int that float64 cannot hold, beside a float.
+        for field, types in found.items():
+            if len(types) > 1:
+                raise _conflict(channel_id, types, field, found[""]) from exc
+        raise ChannelTypeError(f"Channel '{channel_id}': {exc}") from exc
+
+
+def decode_value_column(table: pa.Table, channel_id: str = "") -> pa.Table:
     """JSON-decode the VARCHAR ``value`` column back to typed values.
 
     Inverse of ``encode_value``: non-JSON strings pass through (matches
-    ``batch_row_to_sample``). Values within one channel are homogeneous, so
-    Arrow infers a single column type.
+    ``batch_row_to_sample``). Sessions may have written different types; see
+    :func:`_one_type`.
     """
     if "value" not in table.column_names or table.num_rows == 0:
         return table
@@ -162,8 +240,13 @@ def decode_value_column(table: pa.Table) -> pa.Table:
             decoded.append(None)
             continue
         try:
-            decoded.append(loads_numbers(v))
+            decoded.append(json.loads(v))
         except (json.JSONDecodeError, TypeError):
             decoded.append(v)
     idx = table.column_names.index("value")
-    return table.set_column(idx, "value", pa.array(decoded))
+    sessions = (
+        table.column(SAMPLE_SESSION_COL).to_pylist()
+        if SAMPLE_SESSION_COL in table.column_names
+        else [None] * table.num_rows
+    )
+    return table.set_column(idx, "value", _one_type(channel_id, decoded, sessions))

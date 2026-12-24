@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Any, Literal
 
+from testerkit.data._json_numbers import plain_json
 from testerkit.data.read_models import (
     InputSetCell,
     InputSetsCatalogRow,
@@ -74,7 +75,8 @@ def _entry_value(entry: dict[str, Any]) -> Any:
     """The value of one input entry, picked by its ``value_type`` the way the projection does."""
     vtype = entry.get("value_type") or ""
     if vtype in ("list", "dict"):
-        return entry.get("value_json")
+        text = entry.get("value_json")
+        return None if text is None else plain_json(text)
     if vtype == "scalar:bool":
         return entry.get("value_bool")
     if vtype == "scalar:int":

@@ -1494,6 +1494,8 @@ What needs to land:
   - Image / SVG → small `<img>` thumbnail at fixed height.
   - Video → `<video>` with `preload="metadata"` for the poster frame.
   - Waveform — small ECharts sparkline (100×40), no axes.
+  - TDMS (`.tdms`) — a plot of its channels, picked from a list; today a
+    download only.
   - Text — first 3 lines in a `<pre>` with overflow-hidden.
   - PDF → page-icon SVG plus "PDF" badge (no native browser preview API).
   - Unknown / `.bin` without recognized magic — generic file icon.

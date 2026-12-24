@@ -1328,6 +1328,18 @@ A single channel data point delivered to subscribers.
 | `wiring` | `str` | `''` |
 | `site` | `str` | `''` |
 
+#### `ChannelKind`
+
+What a channel's values are, as readers list and choose channels.
+
+| Value | Description |
+|---|---|
+| `'number'` |  |
+| `'bool'` |  |
+| `'text'` |  |
+| `'array'` |  |
+| `'record'` |  |
+
 #### `SubscribePolicy`
 
 How a live subscriber's ring handles samples it hasn't drained yet.
@@ -1984,7 +1996,7 @@ One artifact of the file catalog. ``uri`` is the address of its bytes.
 
 #### `ChannelsListResponse`
 
-``GET /channels`` — one descriptor per stream.
+``GET /channels`` — one descriptor per stream and kind.
 
 | Field | Type | Default |
 |---|---|---|
@@ -1992,7 +2004,7 @@ One artifact of the file catalog. ``uri`` is the address of its bytes.
 
 #### `ChannelsRecentResponse`
 
-``GET /channels/_recent`` — each stream's descriptor with its recent samples.
+``GET /channels/_recent`` — each stream and kind's descriptor with its recent samples.
 
 | Field | Type | Default |
 |---|---|---|

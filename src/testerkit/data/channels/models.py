@@ -9,17 +9,18 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import datetime
 from enum import StrEnum
 from functools import lru_cache
 from typing import Annotated, Any, NamedTuple
 
+import numpy as np
 import pyarrow as pa
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, computed_field
 
-from testerkit.data._json_numbers import SPELLED, dumps_numbers, loads_numbers
-from testerkit.data.models import _utcnow
+from testerkit.data._json_numbers import SPELLED
+from testerkit.data.models import Waveform, _utcnow
 from testerkit.data.schema_versions import CURRENT_SCHEMA_VERSION, SchemaStore
 
 
@@ -151,6 +152,55 @@ class WiringFilter(BaseModel, frozen=True):
         return cls(**found)
 
 
+class ChannelKind(StrEnum):
+    """What a channel's values are, as readers list and choose channels.
+
+    Kind is not part of a stream's identity: it follows from the value type a
+    session wrote, so one stream can hold different kinds in different sessions.
+    """
+
+    NUMBER = "number"
+    BOOL = "bool"
+    TEXT = "text"
+    ARRAY = "array"
+    RECORD = "record"
+
+
+_SCALAR_KINDS = {
+    "scalar:int": ChannelKind.NUMBER,
+    "scalar:float": ChannelKind.NUMBER,
+    "scalar:bool": ChannelKind.BOOL,
+    "scalar:str": ChannelKind.TEXT,
+}
+
+
+def channel_kind(value_type: str | None) -> ChannelKind | None:
+    """The kind of a ``value_type``; ``None`` when it is absent or has no kind."""
+    if value_type is None:
+        return None
+    if value_type.startswith("array:"):
+        return ChannelKind.ARRAY
+    if value_type == "struct":
+        return ChannelKind.RECORD
+    return _SCALAR_KINDS.get(value_type)
+
+
+def parse_channel_kind(kind: str | None) -> ChannelKind | None:
+    """A reader's ``kind`` argument (``None`` = every kind).
+
+    Raises:
+        ValueError: ``kind`` is not one of the five.
+    """
+    if kind is None:
+        return None
+    try:
+        return ChannelKind(kind)
+    except ValueError:
+        raise ValueError(
+            f"unknown channel kind {kind!r}; one of: {', '.join(ChannelKind)}"
+        ) from None
+
+
 SEGMENT_STEM_RE = re.compile(
     r"^(?P<name>[^~]+)(?:~(?P<wiring>[0-9a-f]{8}))?_(?P<session>[0-9a-f]{8})(?:_(?P<seq>\d+))?$"
 )
@@ -228,6 +278,16 @@ class ChannelDescriptor(BaseModel):
     attributes: Annotated[dict[str, Any], SPELLED] = Field(default_factory=dict)
     first_seen: datetime = Field(default_factory=_utcnow)
 
+    @computed_field
+    @property
+    def kind(self) -> ChannelKind | None:
+        """The kind of ``value_type`` (derived, never stored)."""
+        return channel_kind(self.value_type)
+
+    def metadata_bytes(self) -> bytes:
+        """The descriptor as segment files and ``do_put`` carry it: stored fields only."""
+        return self.model_dump_json(exclude={"kind"}).encode()
+
     @property
     def stream_key(self) -> StreamKey:
         """This descriptor's stream identity: the name plus its wiring."""
@@ -238,6 +298,15 @@ class ChannelDescriptor(BaseModel):
             self.uut_pin,
             self.site,
         )
+
+
+class SessionStream(NamedTuple):
+    """What one session wrote on one stream (a registry row): its kind, and when last."""
+
+    session_id: str
+    stream: StreamKey
+    kind: ChannelKind | None
+    last_updated: datetime
 
 
 class ChannelRecent(BaseModel):
@@ -334,6 +403,142 @@ class ChannelSample(BaseModel):
     ``site`` column."""
 
 
+def waveform_channel_fields(waveform: Waveform) -> dict[str, Any]:
+    """A waveform as ``ChannelStore.write`` keywords: its samples, with their timing,
+    unit and attributes. Every writer of a waveform uses this."""
+    return {
+        # A float array, so an empty capture still has a type.
+        "value": np.asarray(waveform.Y, dtype=float),
+        "sample_interval": waveform.dt,
+        "sampled_at": waveform.t0,
+        "attributes": waveform.attributes or None,
+        "unit": waveform.attributes.get("unit"),
+    }
+
+
+class ChannelTypeError(ValueError):
+    """A read covers samples whose types cannot be combined."""
+
+
+# Prefix of the Flight ``extra_info`` that carries a ChannelTypeError to the client.
+CHANNEL_TYPE_ERROR = b"channel-type:"
+
+
+_PRIMITIVES = {bool, int, float, str, type(None)}
+
+
+def _plain(value: Any) -> Any:
+    """``value`` with numpy scalars, also inside lists and dicts, as Python values."""
+    if isinstance(value, np.generic):
+        return value.item() if value.dtype.kind in "biufU" else value
+    if isinstance(value, (list, tuple)):
+        if set(map(type, value)) <= _PRIMITIVES:
+            return value
+        items = [_plain(v) for v in value]
+        return items if isinstance(value, list) else tuple(items)
+    if isinstance(value, dict):
+        return {k: _plain(v) for k, v in value.items()}
+    return value
+
+
+def _type_name(cls: type) -> str:
+    if issubclass(cls, (list, tuple)):
+        return "list"
+    # bool before int: ``True`` is also an ``int``.
+    for base in (bool, int, float, str):
+        if issubclass(cls, base):
+            return base.__name__
+    return cls.__name__
+
+
+def _leaf_kind(values: Iterable[Any]) -> str | None:
+    """The one leaf type all ``values`` share: ``None`` when there is nothing to go on,
+    ``"float"`` for ints with floats, ``"list"`` for nested lists, ``"any"`` otherwise.
+
+    Raises:
+        ValueError: the values cannot be stored together.
+    """
+    names = {_type_name(cls) for cls in set(map(type, values)) - {type(None)}}
+    if names == {"int", "float"}:
+        return "float"
+    if len(names) > 1:
+        raise ValueError(f"cannot store {' and '.join(sorted(names))} values together")
+    if not names:
+        return None
+    name = names.pop()
+    return name if name in ("bool", "int", "float", "str", "list") else "any"
+
+
+def _flatten(values: Iterable[Any]) -> list[Any]:
+    return [x for v in values if v is not None for x in v]
+
+
+# Element types a column stores unchanged, so a list of them needs no per-element check.
+_AS_IS = {pa.float64(): {float}, pa.utf8(): {str}, pa.bool_(): {bool}}
+
+
+def _as_type(value: Any, arrow_type: pa.DataType) -> Any:
+    """``value`` as a column of ``arrow_type`` stores it, exactly.
+
+    An int becomes a float in a float column; pyarrow alone would instead cut a float
+    down to an int without a word.
+
+    Raises:
+        ValueError: the column cannot hold the value exactly.
+    """
+    if value is None:
+        return None
+    cls = type(value).__name__
+    if pa.types.is_list(arrow_type):
+        if hasattr(value, "tolist"):
+            value = value.tolist()
+        if isinstance(value, (list, tuple)):
+            leaf = arrow_type.value_type
+            types = set(map(type, value))
+            if types <= _AS_IS.get(leaf, set()):
+                return value
+            # The common int waveform, without a check per element.
+            if leaf == pa.int64() and types == {int}:
+                if -(2**63) <= min(value) and max(value) < 2**63:
+                    return value
+            return [_as_type(v, leaf) for v in value]
+    elif pa.types.is_floating(arrow_type):
+        if isinstance(value, float):
+            return value
+        if isinstance(value, int) and not isinstance(value, bool):
+            try:
+                number = float(value)
+            except OverflowError:
+                number = None
+            if number != value:
+                raise ValueError("an int is too large to store exactly as a float")
+            return number
+    elif pa.types.is_integer(arrow_type):
+        if isinstance(value, int) and not isinstance(value, bool):
+            if arrow_type == pa.int64() and not -(2**63) <= value < 2**63:
+                raise ValueError("an int is outside the 64-bit range")
+            return value
+    elif pa.types.is_boolean(arrow_type):
+        if isinstance(value, bool):
+            return value
+    elif pa.types.is_string(arrow_type):
+        if isinstance(value, str):
+            return value
+    else:
+        return value
+    raise ValueError(f"a {cls} value cannot be stored as {arrow_type}")
+
+
+def _prototype(values: list[Any]) -> Any:
+    """One value that has the type of a whole column, for :func:`_infer_schema`."""
+    present = [v for v in values if v is not None]
+    if not present:
+        return None
+    if all(isinstance(v, (list, tuple)) for v in present):
+        return present[0] if len(present) == 1 else _flatten(present)
+    return 0.0 if _leaf_kind(present) == "float" else present[0]
+
+
 # Arrow schemas — minimal columns, no per-row metadata duplication.
 
 
@@ -348,8 +553,8 @@ def _infer_field_type(value: object) -> pa.DataType:
     - scalar ``int`` → ``pa.int64()`` (was ``float64``)
     - scalar ``float`` → ``pa.float64()``
     - scalar ``str`` → ``pa.utf8()``
-    - list/tuple → ``pa.list_(<inferred leaf>)`` from first element
-      (or ``float64`` for empty)
+    - list/tuple → ``pa.list_(<inferred leaf>)`` from all elements
+      (ints with floats are floats; ``float64`` for empty)
     - numpy array → ``pa.list_(<dtype from numpy>)`` (was hardcoded
       float64)
     - else → ``pa.utf8()`` (repr fallback)
@@ -364,14 +569,13 @@ def _infer_field_type(value: object) -> pa.DataType:
     if isinstance(value, str):
         return pa.utf8()
     if isinstance(value, (list, tuple)):
-        if not value:
+        kind = _leaf_kind(value)
+        if kind is None:
             return pa.list_(pa.float64())
-        first = value[0]
-        if isinstance(first, (list, tuple)):
-            # Nested lists — fall back to the leaf of the inner list.
-            return pa.list_(_infer_field_type(first))
-        # Element type follows leaf-inference rules; bool before int.
-        return pa.list_(_infer_field_type(first))
+        if kind == "list":
+            return pa.list_(_infer_field_type(_flatten(value)))
+        first = next(v for v in value if v is not None)
+        return pa.list_(_infer_field_type(0.0 if kind == "float" else first))
     if hasattr(value, "tolist") and hasattr(value, "dtype"):
         # numpy array — preserve dtype (item 14: no more float64 erasure).
         try:
@@ -396,10 +600,10 @@ def _value_type_for(value: object) -> str:
     if isinstance(value, (list, tuple)) or (
         hasattr(value, "tolist") and not isinstance(value, str)
     ):
-        # array shape — leaf type from first element / dtype
+        # array shape — leaf type from all elements / dtype
         if isinstance(value, (list, tuple)) and value:
-            first = value[0]
-            return f"array:{_leaf_name_from_pytype(first)}"
+            kind = _leaf_kind(value) or "float"
+            return f"array:{'any' if kind == 'list' else kind}"
         if hasattr(value, "tolist") and hasattr(value, "dtype"):
             return f"array:{_leaf_name(value.dtype)}"  # type: ignore[attr-defined]
         return "array:float"  # empty or unknown
@@ -521,12 +725,12 @@ ARRAY_SCHEMA = pa.schema(
 def encode_value(value: object) -> str:
     """Encode a Python value to the wire string used in the ``value`` column.
 
-    Strings pass through verbatim (avoid double-encoding); everything
-    else goes through ``json.dumps``. The Flight transport stores all
-    values as ``pa.utf8`` for flexibility; readers JSON-decode and
-    fall back to the raw string when decode fails.
+    Everything is JSON, strings included, so the text ``"12"`` does not read back
+    as the number 12. The Flight transport stores all values as ``pa.utf8``;
+    readers JSON-decode and fall back to the raw string when decode fails
+    (older producers sent strings unencoded).
     """
-    return value if isinstance(value, str) else dumps_numbers(value)
+    return json.dumps(value)
 
 
 def sample_schema() -> pa.Schema:
@@ -637,7 +841,7 @@ def batch_row_to_sample(batch: pa.RecordBatch, i: int) -> ChannelSample:
     columns = set(batch.schema.names)
     value_raw = batch.column("value")[i].as_py()
     try:
-        value: Any = loads_numbers(value_raw)
+        value: Any = json.loads(value_raw)
     except (json.JSONDecodeError, TypeError):
         value = value_raw
 

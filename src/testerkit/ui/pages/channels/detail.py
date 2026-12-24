@@ -13,9 +13,11 @@ from nicegui import run, ui
 from testerkit.config_errors import ConfigError
 from testerkit.data.channels.models import (
     ChannelDescriptor,
+    ChannelKind,
     ChannelQueryResult,
     ChannelSample,
     WiringFilter,
+    parse_channel_kind,
     stream_key,
 )
 from testerkit.data.data_dir import resolve_data_dir
@@ -34,6 +36,7 @@ from testerkit.ui.shared.components import (
     render_definition_error,
     render_no_data_card,
     session_filter_banner,
+    time_axis_unit,
     utc_date_input,
 )
 from testerkit.ui.shared.event_binding import (
@@ -42,7 +45,7 @@ from testerkit.ui.shared.event_binding import (
     unsubscribe_when_page_closes,
 )
 from testerkit.ui.shared.layout import create_layout
-from testerkit.ui.shared.services import list_channels, query_channel
+from testerkit.ui.shared.services import list_channels, list_stream_kinds, query_channel
 from testerkit.ui.shared.timestamps import format_time_short
 
 logger = logging.getLogger(__name__)
@@ -59,6 +62,7 @@ def channel_detail_page(
     instrument_channel: str | None = None,
     uut_pin: str | None = None,
     site: str | None = None,
+    kind: str = "",
 ) -> None:
     """Single-channel browser with a chart and a raw-data tab.
 
@@ -66,6 +70,9 @@ def channel_detail_page(
     streams. The filters (``instrument_role``, ``instrument_channel``, ``uut_pin``,
     ``site``) narrow the page to one; with more than one stream left, the chart draws one
     series per stream.
+
+    A name holding several kinds of value is read one ``kind`` at a time: a switch beside
+    the name picks it, starting on the kind written last.
 
     Filter state is mirrored into the URL via ``history.replaceState``
     so a deep link reopens the same view. Same pattern as
@@ -78,15 +85,26 @@ def channel_detail_page(
         site=site,
     )
     try:
+        chosen = parse_channel_kind(kind or None)
+    except ValueError as exc:
+        create_layout(f"Channel {channel_id}")
+        _render_wrong_kind_card(channel_id, str(exc))
+        return
+    try:
         named = [d for d in list_channels() if d.channel_id == channel_id]
     except ConfigError as exc:
         create_layout(f"Channel {channel_id}")
         render_definition_error(exc)  # testerkit.yaml does not load: the card names why
         return
     streams = [d for d in named if wiring.matches(d)]
+    keys = {d.stream_key for d in streams}
     page_label = (
-        channel_stream_label(*streams[0].stream_key) if len(streams) == 1 else channel_id
+        channel_stream_label(*keys.pop()) if len(keys) == 1 else channel_id
     )  # a narrowed page reads as its stream
+    kinds = _kinds_held(channel_id, streams, wiring, session_id)
+    # The one kind the page reads and draws, moved by the switch (None: the name holds none).
+    page_kind = chosen or max(kinds, key=lambda k: kinds[k], default=None)
+    streams = _one_per_stream(streams, page_kind)
     create_layout(f"Channel {page_label}")
 
     with ui.column().classes("w-full p-6 gap-4"):
@@ -96,6 +114,7 @@ def channel_detail_page(
                 # Page-scoped so it survives chart rebuilds on every filter
                 # change. Driven by lifecycle events + sample activity below.
                 live_badge = LiveBadge()
+                kind_slot = ui.row()
             ui.button(
                 "Back",
                 icon="arrow_back",
@@ -103,7 +122,7 @@ def channel_detail_page(
             ).props("flat")
 
         if not streams:
-            _render_no_stream_card(channel_id, wiring)
+            _render_no_stream_card(channel_id, wiring, chosen)
             return
 
         # One card per stream; rebuilt by refresh() when the stream list changes.
@@ -115,7 +134,7 @@ def channel_detail_page(
         # (e.g. /results/{run_id} → /channels/{id}?session_id=...).
         # The banner is the only affordance to clear; there is no
         # add/change picker. UUIDs never appear in the UI.
-        session_filter_banner(session_id, clear_path=channel_href(channel_id, wiring))
+        session_filter_banner(session_id, clear_path=channel_href(channel_id, wiring, kind=kind))
 
         filters = _Filters()
 
@@ -125,6 +144,7 @@ def channel_detail_page(
         # before chart_card / data_card are built below.
         chart_card: ui.card | None = None
         data_card: ui.card | None = None
+        axis_switch: ui.toggle | None = None
         # X-axis mode for scalar plots: "time" (received timestamp) or
         # "offset" (per-session sample offset, so multiple sessions overlay
         # for shape comparison). Mutable cell — the toggle updates it.
@@ -151,6 +171,23 @@ def channel_detail_page(
         multi_chart = [False]
         rejected_tags: set[str] = set()
         drawn_through: list[datetime | None] = [None]
+        # (session, wiring tag) -> the kind that session wrote on that stream
+        sample_kinds: dict[tuple[str, str], ChannelKind | None] = {}
+
+        def _streams_shown() -> list[ChannelDescriptor]:
+            named_now = [d for d in list_channels() if d.channel_id == channel_id]
+            return _one_per_stream(named_now, page_kind)
+
+        async def _of_page_kind(samples: list[ChannelSample]) -> list[ChannelSample]:
+            """The samples of the page's kind; the registry says what each session wrote."""
+            if page_kind is None:
+                return samples
+            if {(s.session_id or "", s.wiring) for s in samples} - sample_kinds.keys():
+                rows = await run.io_bound(list_stream_kinds, channel_id)
+                sample_kinds.update({(sid, key.tag): found for sid, key, found, _last in rows})
+            return [
+                s for s in samples if sample_kinds.get((s.session_id or "", s.wiring)) is page_kind
+            ]
 
         def _on_live(sample: ChannelSample) -> None:
             live_samples.append(sample)
@@ -198,9 +235,7 @@ def channel_detail_page(
             started after the page opened and passes the wiring filter joins the page;
             one the filter excludes is remembered and never tailed. True when one
             joined."""
-            current = await run.io_bound(
-                lambda: [d for d in list_channels() if d.channel_id == channel_id]
-            )
+            current = await run.io_bound(_streams_shown)
             by_tag = {d.stream_key.tag: d for d in current}
             joined = False
             for tag in tags:
@@ -225,12 +260,20 @@ def channel_detail_page(
             fresh = [s for s in live_samples if cutoff is None or s.received_at > cutoff]
             if not fresh:
                 return
+            newest = fresh[-1].received_at
+            fresh = await _of_page_kind(fresh)
+            cutoff = drawn_through[0]  # a refresh may have run during the registry read
+            fresh = [s for s in fresh if cutoff is None or s.received_at > cutoff]
+            chart = chart_ref[0]
+            if chart is None or not fresh:
+                drawn_through[0] = max(newest, cutoff) if cutoff else newest
+                return
             unseen = {s.wiring for s in fresh} - labels.keys() - rejected_tags
             if unseen and await _admit_new_streams(unseen):
                 chart = chart_ref[0]
                 if chart is None:
                     return
-            drawn_through[0] = fresh[-1].received_at
+            drawn_through[0] = newest
             if not multi_chart[0] and any(
                 s.wiring in labels and s.wiring not in series_by_tag for s in fresh
             ):
@@ -254,14 +297,29 @@ def channel_detail_page(
                 until=filters.until() or None,
                 max_points=load_project_config().channels.display_max_points,
                 wiring=wiring,
+                kind=page_kind,
             )
-            current = [d for d in list_channels() if d.channel_id == channel_id]
-            return result, [d for d in current if wiring.matches(d)]
+            return result, [d for d in _streams_shown() if wiring.matches(d)]
+
+        def _wants_chart(rows: list[dict[str, Any]]) -> bool:
+            """Whether to draw the chart; without one its card and axis switch go too,
+            and the page is the table (text has nothing to draw). No rows at all keeps
+            the card, which says why it is empty."""
+            wanted = not rows or any(_is_plottable(r) for r in rows)
+            for part in (chart_card, axis_switch):
+                if part is not None:
+                    part.set_visibility(wanted)
+            if not wanted and chart_card is not None:
+                chart_card.clear()
+            return wanted
 
         async def refresh() -> None:
             if chart_card is None or data_card is None:
                 return
+            asked = page_kind
             given = wiring.to_query_params()
+            if asked is not None and (chosen is not None or len(kinds) > 1):
+                given["kind"] = asked.value
             push_url_state(
                 channel_href(channel_id),
                 {
@@ -278,8 +336,10 @@ def channel_detail_page(
             # io_bound: the channel query is a blocking gRPC call — run it
             # off the event loop so filter changes never freeze the page.
             result, current = await run.io_bound(_load)
-            if [d.stream_key for d in current] != [d.stream_key for d in streams]:
-                streams[:] = current  # a stream appeared (or went) since the page opened
+            if page_kind is not asked:
+                return  # the switch moved during the read: its own refresh draws
+            if current != streams:  # another kind, or a stream appeared (or went)
+                streams[:] = current
                 _render_descriptor_cards(descriptors_holder, streams)
             labels.clear()
             labels.update({d.stream_key.tag: channel_stream_label(*d.stream_key) for d in streams})
@@ -298,8 +358,12 @@ def channel_detail_page(
                     )
                     for st in result.streams
                 ]
-                chart_ref[0] = _render_streams_chart(
-                    chart_card, channel_id, per_stream, unit, x_mode=x_mode_state[0]
+                chart_ref[0] = (
+                    _render_streams_chart(
+                        chart_card, channel_id, per_stream, unit, x_mode=x_mode_state[0]
+                    )
+                    if _wants_chart([r for _, stream_rows in per_stream for r in stream_rows])
+                    else None
                 )
                 multi_chart[0] = True
                 series_by_tag.clear()
@@ -331,16 +395,28 @@ def channel_detail_page(
             series_by_tag.clear()
             if len(streams) == 1:
                 series_by_tag[streams[0].stream_key.tag] = 0
-            chart_ref[0] = _render_chart(
-                chart_card,
-                channel_id,
-                data,
-                unit,
-                x_mode=x_mode_state[0],
+            chart_ref[0] = (
+                _render_chart(chart_card, channel_id, data, unit, x_mode=x_mode_state[0])
+                if _wants_chart(data)
+                else None
             )
             # History now covers up to ~now; the live tail draws only newer.
             drawn_through[0] = datetime.now(UTC)
             _render_data_table(data_card, data)
+
+        async def _on_kind(e: Any) -> None:
+            nonlocal page_kind
+            page_kind = ChannelKind(e.value)
+            chart_ref[0] = None  # the live tail waits for the new kind's chart
+            rejected_tags.clear()
+            await refresh()
+
+        if page_kind is not None and page_kind in kinds and len(kinds) > 1:
+            names = [k.value for k in kinds]
+            with kind_slot:
+                ui.toggle(names, value=page_kind.value, on_change=_on_kind).props(
+                    'dense no-caps data-testid="channel-kind"'
+                ).tooltip("This name holds several kinds of value; the page shows one at a time")
 
         # Filters first (above chart + data) so the page reads top-down.
         with ui.card().classes("w-full"):
@@ -370,13 +446,18 @@ def channel_detail_page(
                     x_mode_state[0] = "offset" if e.value == "offset" else "time"
                     await refresh()
 
-                ui.toggle(
-                    {"time": "Time", "offset": "Offset"},
-                    value=x_mode_state[0],
-                    on_change=_on_x_mode,
-                ).props("dense").classes("ml-auto").tooltip(
-                    "X-axis: received time, or per-session sample offset "
-                    "(multiple sessions overlay for shape comparison)"
+                axis_switch = (
+                    ui.toggle(
+                        {"time": "Time", "offset": "Offset"},
+                        value=x_mode_state[0],
+                        on_change=_on_x_mode,
+                    )
+                    .props("dense")
+                    .classes("ml-auto")
+                    .tooltip(
+                        "X-axis: received time, or per-session sample offset "
+                        "(multiple sessions overlay for shape comparison)"
+                    )
                 )
 
         # data-testid attributes are stable selectors for the
@@ -450,10 +531,51 @@ class _BadgeLifecycle:
             self._badge.mark_started()
 
 
-def _render_no_stream_card(channel_id: str, wiring: WiringFilter) -> None:
-    """The empty state of a page whose name or wiring filter matches no stream."""
+def _one_per_stream(
+    descriptors: list[ChannelDescriptor], kind: ChannelKind | None
+) -> list[ChannelDescriptor]:
+    """The listed descriptors of *kind*; with none, one per stream."""
+    if kind is not None:
+        return [d for d in descriptors if d.kind is kind]
+    return list({d.stream_key: d for d in descriptors}.values())
+
+
+def _kinds_held(
+    channel_id: str,
+    streams: list[ChannelDescriptor],
+    wiring: WiringFilter,
+    session_id: str,
+) -> dict[ChannelKind, datetime]:
+    """The kinds the page's streams hold and when each was last written, in the order the
+    five are listed. With a session filter, the kinds that session wrote."""
+    found: dict[ChannelKind, datetime] = {}
+    for desc in streams:
+        if desc.kind:
+            found[desc.kind] = max(desc.first_seen, found.get(desc.kind, desc.first_seen))
+    if len(found) > 1 or (streams and session_id):
+        found = {}
+        for sid, key, kind, last in list_stream_kinds(channel_id):
+            if kind and wiring.matches(key) and sid[:8] == (session_id or sid)[:8]:
+                found[kind] = max(last, found.get(kind, last))
+    return {kind: found[kind] for kind in ChannelKind if kind in found}
+
+
+def _render_wrong_kind_card(channel_id: str, reason: str) -> None:
+    """The card of a URL naming a kind that does not exist."""
+    holder = ui.column().classes("w-full p-6")
+    render_no_data_card(holder, title="Unknown kind.", reason=reason, icon="signal_cellular_off")
+    with holder:
+        ui.link(f"Open {channel_id}", channel_href(channel_id)).classes(
+            "text-blue-600 hover:underline"
+        )
+
+
+def _render_no_stream_card(
+    channel_id: str, wiring: WiringFilter, kind: ChannelKind | None = None
+) -> None:
+    """The empty state of a page whose name, wiring or kind filter matches no stream."""
     holder = ui.column().classes("w-full")
-    if wiring.is_any:
+    if wiring.is_any and kind is None:
         render_no_data_card(
             holder,
             title=f"Channel {channel_id!r} is not registered.",
@@ -466,14 +588,17 @@ def _render_no_stream_card(channel_id: str, wiring: WiringFilter) -> None:
         with holder:
             ui.link("← Back to Channels", "/channels").classes("text-blue-600 hover:underline")
         return
-    given = ", ".join(f"{name}={value!r}" for name, value in wiring.to_query_params().items())
+    params = wiring.to_query_params()
+    if kind is not None:
+        params["kind"] = kind.value
+    given = ", ".join(f"{name}={value!r}" for name, value in params.items())
     render_no_data_card(
         holder,
         title=f"No stream of {channel_id!r} matches {given}.",
         reason=(
             "A name read through several wirings is several streams, each with its own "
-            "instrument role, instrument channel and UUT pin. Open the name without "
-            "the wiring filter to see every stream."
+            "instrument role, instrument channel and UUT pin, and each holds the kinds of "
+            "value written to it. Open the name without the filter to see every stream."
         ),
         icon="signal_cellular_off",
     )
@@ -973,6 +1098,12 @@ def _extract_scalar(row: dict[str, Any]) -> Any:
     return None
 
 
+def _is_plottable(row: dict[str, Any]) -> bool:
+    """True when the chart can draw the row: a number, a bool, or a list holding one."""
+    value = _extract_scalar(row)
+    return any(isinstance(v, (int, float)) for v in (value if isinstance(value, list) else [value]))
+
+
 def _value_summary(row: dict[str, Any]) -> str:
     """Render the row's value compactly (full numbers; truncate arrays).
 
@@ -993,19 +1124,9 @@ def _value_summary(row: dict[str, Any]) -> str:
 def _format_time_axis(interval: float, n: int) -> tuple[list[str], str]:
     """Build X-axis tick labels + axis title for a sample-interval capture.
 
-    Picks the most readable unit for the capture window so an
-    operator reading the chart sees ``200`` µs instead of
-    ``0.0002`` s.
+    In the unit :func:`time_axis_unit` picks for the capture window.
     """
-    span = interval * (n - 1) if n > 1 else interval
-    if span >= 1:
-        unit, scale = "s", 1.0
-    elif span >= 1e-3:
-        unit, scale = "ms", 1e3
-    elif span >= 1e-6:
-        unit, scale = "µs", 1e6
-    else:
-        unit, scale = "ns", 1e9
+    unit, scale = time_axis_unit(interval * max(n - 1, 1))
     return (
         [f"{i * interval * scale:.4g}" for i in range(n)],
         f"time ({unit})",

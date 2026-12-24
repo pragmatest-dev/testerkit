@@ -29,7 +29,7 @@ from pydantic import BaseModel, TypeAdapter
 from testerkit.analysis.measurements_query import MeasurementsQuery
 from testerkit.analysis.runs_query import RunRow, RunsQuery
 from testerkit.api.schemas import load_run_view
-from testerkit.data._json_numbers import SPELLED, Number
+from testerkit.data._json_numbers import SPELLED, Number, plain_json
 from testerkit.data._sql_helpers import sql_escape
 from testerkit.data.measurement_text import conditions_text, limit_text, number_text
 from testerkit.data.read_models import (
@@ -570,7 +570,7 @@ def _input_set_values(input_set: str) -> dict[str, object]:
                     entry.value_bool,
                     entry.value_text,
                     entry.value_timestamp,
-                    entry.value_json,
+                    None if entry.value_json is None else plain_json(entry.value_json),
                 )
                 if v is not None
             ),

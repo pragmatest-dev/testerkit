@@ -40,6 +40,7 @@ from testerkit.analysis.measurement_facets import (
 )
 from testerkit.data import runs_duckdb_manager
 from testerkit.data._flight_query import FlightQueryClient
+from testerkit.data._json_numbers import plain_json_sql
 from testerkit.data._sql_helpers import (
     glob_to_like_pattern,
     has_wildcard,
@@ -224,7 +225,7 @@ def _eav_typed_expr(ref: FieldRef, alias: str) -> str:
     if vt == "scalar:datetime":
         return f"{alias}.value_timestamp"
     if vt in ("list", "dict"):
-        return f"{alias}.value_json"
+        return plain_json_sql(f"{alias}.value_json")
     if not vt:
         return "CAST(NULL AS DOUBLE)"
     return f"{alias}.value_text"
