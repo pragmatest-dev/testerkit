@@ -17,6 +17,8 @@ import pytest
 
 from testerkit.analysis.runs_query import RunsQuery
 from testerkit.analysis.steps_query import StepsQuery
+from testerkit.execution.site_runner import SiteRunner
+from testerkit.models.instrument import ServedIdentity
 from tests.polling import wait_until
 from tests.test_execution.inner_run import run_pytest
 
@@ -58,6 +60,33 @@ _DRIVERS = textwrap.dedent(
 
     class OtherDmm(Dmm):
         model = "OTHER"
+
+
+    class VisaIOError(Exception):
+        pass
+
+
+    class StuckDmm:
+        # Answers nothing, its disconnect included.
+
+        def __init__(self, resource_name=""):
+            pass
+
+        def query(self, command):
+            raise VisaIOError("VI_ERROR_TMO")
+
+        def disconnect(self):
+            Path("disconnected.txt").write_text("yes")
+            raise VisaIOError("VI_ERROR_CONN_LOST")
+
+
+    class BadCalDate:
+        def __init__(self, resource_name=""):
+            pass
+
+        @property
+        def cal_due(self):
+            raise VisaIOError("VI_ERROR_TMO")
 
 
     class BadPsu:
@@ -187,6 +216,64 @@ def test_a_served_mismatch_stops_every_site_before_step_one(pytester: pytest.Pyt
     assert not list(Path(pytester.path).glob("ran_*.txt"))
     with RunsQuery() as rq:
         assert rq.list_recent(serial=[first, second], include_incomplete=True) == []
+
+
+def _handed_to_sites(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch, driver: str, phase: str
+) -> tuple[pytest.RunResult, list[ServedIdentity]]:
+    """Run the orchestrator here with no site started; return what it would hand them."""
+    monkeypatch.delenv("TESTERKIT_AUTO_CONFIRM", raising=False)  # production refuses it
+    _project(
+        pytester,
+        _DMM.replace("drivers.Dmm", f"drivers.{driver}"),
+        "def test_x(dmm):\n    pass\n",
+    )
+    (pytester.path / "testerkit.yaml").write_text(
+        "name: demo\nphases:\n  production:\n    files_committed: false\n"
+        "    required_inputs_recorded: false\n"
+    )
+    handed: list[ServedIdentity] = []
+
+    def no_sites(runner: SiteRunner, *args: object, **kwargs: object) -> dict:
+        handed.extend(runner._shared_identity.values())
+        return {}
+
+    monkeypatch.setattr(SiteRunner, "run", no_sites)
+    result = run_pytest(
+        pytester,
+        "--fixture=two",
+        "--station=bench",
+        f"--uut-serials={uuid.uuid4().hex},{uuid.uuid4().hex}",
+        f"--test-phase={phase}",
+    )
+    return result, handed
+
+
+@pytest.mark.parametrize(("phase", "unanswered"), [("production", True), ("development", False)])
+def test_the_sites_are_told_of_an_unanswered_shared_instrument_by_phase(
+    pytester: pytest.Pytester,
+    monkeypatch: pytest.MonkeyPatch,
+    recwarn: pytest.WarningsRecorder,
+    phase: str,
+    unanswered: bool,
+) -> None:
+    result, handed = _handed_to_sites(pytester, monkeypatch, "StuckDmm", phase)
+
+    (identity,) = handed
+    assert bool(identity.mismatches) is unanswered
+    warned = [str(w.message) for w in recwarn]
+    assert any("Failed to cleanup instrument 'dmm' at 'R1'" in text for text in warned), warned
+    assert (pytester.path / "disconnected.txt").exists()
+
+
+def test_a_shared_instrument_whose_cal_due_fails_stops_with_a_message(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    result, handed = _handed_to_sites(pytester, monkeypatch, "BadCalDate", "development")
+
+    assert result.ret == pytest.ExitCode.USAGE_ERROR, _text(result)
+    assert "reading `cal_due` from the instrument at 'R1'" in _text(result)
+    assert handed == []
 
 
 def test_the_orchestrator_connects_only_shared_roles_the_selected_tests_take(

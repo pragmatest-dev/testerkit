@@ -203,15 +203,38 @@ class IdentityUnanswered(IdentityMismatch):
     """
 
 
-def identity_unanswered_message(role: str, mismatches: list[str], resource_name: str = "") -> str:
-    """The text of an unanswered identity check: the role, where, what went wrong, the fix."""
+def identity_unanswered_message(
+    role: str,
+    mismatches: list[str],
+    resource_name: str = "",
+    expected: InstrumentInfo | None = None,
+) -> str:
+    """The text of an unanswered identity check: the role, where, what went wrong, what the
+    role declares, the fix."""
     where = f" at {resource_name!r}" if resource_name else ""
+    declared = []
+    if expected and expected.model:
+        declared.append(f"model {expected.model!r}")
+    if expected and expected.serial:
+        declared.append(f"serial number {expected.serial!r}")
+    wanted = f"Expected {', '.join(declared)}. " if declared else ""
     return (
         f"{role}: the instrument{where} did not answer when asked for its identity "
         f"({'; '.join(mismatches)}). "
+        f"{wanted}"
         "Fix: check the address, the cabling and that the instrument is on, or correct the "
         "driver's identity reading."
     )
+
+
+class _EmptyIdentity(Exception):
+    """The driver can report an identity and every field of it is empty."""
+
+    def __init__(self) -> None:
+        super().__init__("every identity field is empty")
+
+
+_IDENTITY_FIELDS = ("manufacturer", "model", "serial", "firmware")
 
 
 def get_instrument_info(inst: Any) -> InstrumentInfo | None:
@@ -220,25 +243,32 @@ def get_instrument_info(inst: Any) -> InstrumentInfo | None:
     Bring-your-own-driver: instruments may either expose typed
     ``manufacturer`` / ``model`` / ``serial`` / ``firmware`` attributes
     (PyMeasure, Lantz, qcodes patterns), or expose ``query("*IDN?")``
-    (raw VISA / SCPI). The first branch trusts ``manufacturer`` is
-    truthy and reads the others defensively — partial conformance
-    (``manufacturer`` set but ``firmware`` missing) is real.
+    (raw VISA / SCPI). A filled-in ``manufacturer`` means the attributes are the
+    identity; without one ``*IDN?`` is asked, and the attributes fill the gaps in
+    its reply. An attribute holding something other than text (a ``serial`` port
+    object) is not an identity field. A blank field is not reported.
 
     Returns ``None`` when the driver has no way to report an identity. Whatever the driver
-    raises while being asked propagates: the instrument did not answer.
+    raises while being asked propagates, and an identity that is entirely blank raises:
+    either way the instrument did not answer.
     """
-    if hasattr(inst, "manufacturer") and inst.manufacturer:
-        return InstrumentInfo(
-            manufacturer=inst.manufacturer,
-            model=getattr(inst, "model", None),
-            serial=getattr(inst, "serial", None),
-            firmware=getattr(inst, "firmware", None),
-        )
-    if hasattr(inst, "query"):
+    fields: dict[str, str | None] = {}
+    for name in _IDENTITY_FIELDS:
+        if hasattr(inst, name):
+            value = getattr(inst, name)
+            if value is None or isinstance(value, str):
+                fields[name] = value
+    filled = {name: value for name, value in fields.items() if value and value.strip()}
+    if "manufacturer" not in filled and hasattr(inst, "query"):
         from testerkit.instruments.discovery import parse_idn
 
-        return parse_idn(inst.query("*IDN?"))
-    return None
+        reply = parse_idn(inst.query("*IDN?")).model_dump(exclude_none=True)
+        filled = {**filled, **reply}
+    elif not fields:
+        return None
+    if not filled:
+        raise _EmptyIdentity
+    return InstrumentInfo.model_validate(filled)
 
 
 def read_reported_cal_due(driver: Any) -> date | None:
@@ -345,14 +375,34 @@ def check_identity(
         IdentityUnanswered: The instrument did not answer and *require_answer* is True.
     """
     declared = bool(expected.model or expected.serial)
-    record.reported_cal_due = read_reported_cal_due(driver)
+    actual_info = None
+    unanswered: Exception | None = None
+    message = ""
     try:
         actual_info = get_instrument_info(driver)
     except Exception as exc:  # whatever the driver raises, it did not answer
-        answers = [f"{type(exc).__name__}: {exc}"]
-        message = identity_unanswered_message(role, answers, record.resource_name)
+        unanswered = exc
+    if unanswered is not None:
+        answers = [
+            str(unanswered)
+            if isinstance(unanswered, _EmptyIdentity)
+            else f"{type(unanswered).__name__}: {unanswered}"
+        ]
+        message = identity_unanswered_message(role, answers, record.resource_name, expected)
         if require_answer:
-            raise IdentityUnanswered(message, answers) from exc
+            raise IdentityUnanswered(message, answers) from unanswered
+    try:
+        record.reported_cal_due = read_reported_cal_due(driver)
+    except Exception as exc:
+        where = f" at {record.resource_name!r}" if record.resource_name else ""
+        raise ConfigError(
+            field=f"instruments.{role}",
+            problem=(
+                f"reading `cal_due` from the instrument{where} failed: {type(exc).__name__}: {exc}"
+            ),
+            fix="check the instrument and its cabling, or correct the driver's `cal_due`",
+        ) from exc
+    if unanswered is not None:
         unverified = " The declared model / serial number was not verified." if declared else ""
         warnings.warn(
             f"could not query instrument identity. {message}{unverified}",
@@ -403,12 +453,24 @@ def verify_and_wrap(
     return driver
 
 
-def disconnect(inst: Any, role: str) -> None:
-    """Disconnect/close an instrument, swallowing errors."""
+def warn_cleanup_failed(subject: str, exc: Exception) -> None:
+    """Say that *subject* could not be disconnected. Never raises, also where warnings are
+    errors: the caller goes on to disconnect the rest."""
+    message = f"Failed to cleanup {subject}: {type(exc).__name__}: {exc}"
+    try:
+        warnings.warn(message, stacklevel=3)
+    except Warning:
+        logger.warning(message)
+
+
+def disconnect(inst: Any, role: str, resource_name: str = "") -> None:
+    """Disconnect/close an instrument. Whatever the driver raises is reported as a warning
+    (``KeyboardInterrupt`` and ``SystemExit`` still propagate)."""
     try:
         if hasattr(inst, "disconnect"):
             inst.disconnect()
         elif hasattr(inst, "close"):
             inst.close()
-    except (OSError, RuntimeError) as exc:
-        warnings.warn(f"Failed to cleanup instrument '{role}': {exc}", stacklevel=2)
+    except Exception as exc:  # a driver raises its library's own errors (VISA)
+        where = f" at {resource_name!r}" if resource_name else ""
+        warn_cleanup_failed(f"instrument '{role}'{where}", exc)

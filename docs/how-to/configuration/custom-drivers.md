@@ -288,7 +288,7 @@ class USBPowerSupply(Instrument):
 
 ### Identity fields on non-VISA drivers
 
-`VisaInstrument` populates `manufacturer` / `model` / `serial` / `firmware` from `*IDN?` automatically. Non-VISA drivers either leave them `None` (no identity verification) or populate them in `connect()`:
+`VisaInstrument` populates `manufacturer` / `model` / `serial` / `firmware` from `*IDN?` automatically. A non-VISA driver that subclasses `Instrument` has these fields, so populate them in `connect()`. Left `None`, they are an empty identity, and outside `development` the run does not start (see the [identity check](../../tutorial/07-real-instruments.md#identity-check)):
 
 ```python
 def connect(self) -> None:

@@ -50,6 +50,8 @@ The context-manager exit picks the session outcome from the exception type: `Non
 
 ## `StationConnection`
 
+A `connect()` script names no phase, so it is a `development` run: an instrument that does not answer the [identity check](../../tutorial/07-real-instruments.md#identity-check) is a warning, not an error.
+
 Constructor: `StationConnection(station_config: StationDefinition, *, data_dir: Path | None = None, mock: bool = False)` — typically constructed for you by `connect()`.
 
 ### Properties

@@ -861,13 +861,13 @@ def _connector_for(
                 record, inst_cfg, driver, require_answer=require_answer
             )
         except BaseException:
-            disconnect(driver, role)
+            disconnect(driver, role, record.resource_name)
             raise
         if not identity.mismatches:
             try:
                 _recover_switch_orphans(role, inst_cfg, driver, session_id, station_definition)
             except BaseException:
-                disconnect(driver, role)
+                disconnect(driver, role, record.resource_name)
                 raise
         return driver, identity
 
@@ -908,6 +908,12 @@ def _recover_switch_orphans(
         ) from exc
 
 
+def _address(station_instruments: dict[str, Any], role: str) -> str:
+    """The resource name the station gives *role*, or ``""``."""
+    inst_cfg = station_instruments.get(role)
+    return (inst_cfg.resource_name or "") if inst_cfg is not None else ""
+
+
 def _recover_served_switch_orphans(
     drivers: dict[str, Any],
     station_instruments: dict[str, Any],
@@ -922,7 +928,9 @@ def _recover_served_switch_orphans(
             )
         except Exception:
             for cleanup_role, cleanup_driver in drivers.items():
-                disconnect(cleanup_driver, cleanup_role)
+                disconnect(
+                    cleanup_driver, cleanup_role, _address(station_instruments, cleanup_role)
+                )
             raise
 
 
@@ -942,7 +950,7 @@ def _gate_shared_calibration(
         enforce_calibration(records, requirement, phase_rules(config).rules_phase)
     except ConfigError:
         for role, driver in drivers.items():
-            disconnect(driver, role)
+            disconnect(driver, role, records[role].resource_name if role in records else "")
         raise
 
 
@@ -983,7 +991,7 @@ def _run_subprocess_mode(
         with shared_lock:
             driver = shared_drivers.pop(role, None)
         if driver is not None:
-            disconnect(driver, role)
+            disconnect(driver, role, _address(station_instruments or {}, role))
 
     shared_records: dict[str, InstrumentRecord] = {}
     shared_roles = shared_roles or set()
@@ -1034,7 +1042,9 @@ def _run_subprocess_mode(
                     concurrent_roles.add(role)
             except Exception as exc:
                 for cleanup_role, cleanup_driver in shared_drivers.items():
-                    disconnect(cleanup_driver, cleanup_role)
+                    disconnect(
+                        cleanup_driver, cleanup_role, _address(station_instruments, cleanup_role)
+                    )
                 if isinstance(exc, ConfigError):
                     raise  # an asset or definition problem keeps its own message
                 raise RuntimeError(f"Failed to connect shared instrument {role!r}: {exc}") from exc

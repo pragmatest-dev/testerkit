@@ -53,6 +53,22 @@ _DRIVERS = textwrap.dedent(
             raise VisaIOError("VI_ERROR_TMO")
 
 
+    class Stuck(VisaTimesOut):
+        # Answers nothing, its disconnect included.
+
+        def disconnect(self):
+            raise VisaIOError("VI_ERROR_CONN_LOST")
+
+
+    class BadCalDate:
+        def __init__(self, resource_name=""):
+            pass
+
+        @property
+        def cal_due(self):
+            raise VisaIOError("VI_ERROR_TMO")
+
+
     class NoIdentity:
         def __init__(self, resource_name=""):
             pass
@@ -194,3 +210,62 @@ def test_development_warns_and_runs_on_the_serial_in_the_file(
     )
     sources = {e["role"]: e["identity_source"] for e in events if e["connected"]}
     assert sources == {"vmeter": "config", "aux": "config"}
+
+
+def _outcome(serial: str) -> str:
+    def find() -> str | None:
+        with RunsQuery() as rq:
+            runs = rq.list_recent(limit=1, serial=serial, include_incomplete=True)
+        outcome = runs[0].outcome if runs else None
+        return None if outcome in (None, "running") else str(outcome)
+
+    return wait_until(find, timeout=30.0, what=f"the end of the run for serial {serial}")
+
+
+def test_a_failing_disconnect_keeps_neither_the_others_nor_the_run_from_ending(
+    pytester: pytest.Pytester,
+) -> None:
+    _project(
+        pytester,
+        _role("psu", "Psu", pin="SN-2") + _role("vmeter", "Stuck"),
+        """
+        def test_x(psu, vmeter):
+            pass
+        """,
+    )
+    result, serial, text = _run(pytester)
+
+    result.assert_outcomes(passed=1, warnings=None)
+    assert "Failed to cleanup instrument 'vmeter' at 'ADDR-vmeter': VisaIOError" in text
+    assert (pytester.path / "disconnected_psu.txt").exists()
+    assert _outcome(serial) == "done"
+
+    (pytester.path / "disconnected_psu.txt").unlink()
+    result, _, text = _run(pytester, "--test-phase=production")
+
+    assert result.ret == pytest.ExitCode.USAGE_ERROR, text
+    assert "did not answer when asked for its identity (VisaIOError: VI_ERROR_TMO)" in text
+    assert "Expected serial number 'PIN-vmeter'." in text
+    assert "could not connect" not in text
+    assert (pytester.path / "disconnected_psu.txt").exists()
+
+
+@pytest.mark.parametrize(
+    ("driver", "phase", "message"),
+    [
+        ("Stuck", "production", "jig: the instrument at 'ADDR-jig' did not answer"),
+        ("BadCalDate", "development", "reading `cal_due` from the instrument at 'ADDR-jig'"),
+    ],
+)
+def test_a_broken_fixture_driver_stops_with_its_own_message(
+    pytester: pytest.Pytester, driver: str, phase: str, message: str
+) -> None:
+    _project(pytester, _role("psu", "Psu", pin="SN-2"), "def test_x():\n    pass\n")
+    (pytester.path / "fixtures").mkdir()
+    (pytester.path / "fixtures" / "jig.yaml").write_text(
+        f"driver: drivers.{driver}\nresource_name: ADDR-jig\nmodel: J1\n"
+    )
+    result, _, text = _run(pytester, f"--test-phase={phase}", "--fixture=jig")
+
+    assert result.ret == pytest.ExitCode.USAGE_ERROR, text
+    assert message in text

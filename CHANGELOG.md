@@ -32,6 +32,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- **Breaking:** an identity that comes back entirely empty (every attribute `None` or blank, or an empty `*IDN?` reply) counts as no answer, so outside `development` the run does not start. This includes a driver built on `Instrument` that never fills in `manufacturer`, `model` or `serial`. Whatever an instrument does report is now compared, so a missing manufacturer no longer hides a wrong serial number.
 - **Breaking:** outside `development` (and under `--rehearse`), a run does not start when an instrument whose driver can report its identity does not answer: it raises, times out or the connection is dead. Before, TesterKit warned and trusted the role's `serial_number`, so a swapped meter could be used with the other meter's calibration record. In `development` it is a warning, also for errors that stopped the run before (a VISA timeout). A driver with no way to report its identity is unchanged.
 - Every `required_inputs` answer is saved with its run, as an input of the run itself, and failure diagnosis compares it between units. A `number` is saved as a number with the prompt's `unit`, and a flag or variable that is not a number stops the run before step 1. Before, only `operator_id` and `uut_lot_number` were saved; any other answer, such as a room temperature, was lost when the run ended.
 - `testerkit runs`, the operator UI, HTML reports and the failure history show the first 12 characters of a run id (`3f9a1c2b-4d5e`) instead of 8, so two runs rarely look the same. Paste it back wherever a run id is taken. File names keep 8.
@@ -147,6 +148,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Fixed
 
+- A driver whose `disconnect()` or `close()` raises a library's own error (a VISA error) no longer stops the other instruments from being disconnected, leaves the run unfinished or hides why it stopped. The failure is a warning naming the role and address. A `cal_due` that raises such an error stops with a message instead of a traceback.
 - `testerkit station check` and `fixture check` report an instrument that does not answer its identity check as `not reachable` and exit 1, instead of `reachable; identity none`. A driver error such as a VISA timeout prints on its role's line instead of ending the command in a traceback.
 - An installed TesterKit could record a step that only takes readings (`measure`, or a `verify` with no limit in `development`) as **passed** instead of **done**, and so a run of only such steps. This happened in projects that set `enable_assertion_pass_hook = true`, which `testerkit init` writes: pytest rewrites the `assert` statements of installed plugins and packages, and TesterKit counted them, its own included, as verdicts. Only a passing `assert` in the project's own code counts now, not one in TesterKit or in an installed package. Runs recorded before keep the outcome they were saved with.
 - A run saved while the runs service was starting could be dropped from the run list until the

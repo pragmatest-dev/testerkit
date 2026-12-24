@@ -1278,7 +1278,13 @@ def _disconnect_driver(config: pytest.Config, key: pytest.StashKey[Any]) -> None
             del config.stash[key]
         except KeyError:  # another thread (Ctrl-\\) took it first
             return
-        disconnect_unit_driver(driver)
+        fixture = load_chosen_fixture(config) if key == FIXTURE_DRIVER_KEY else None
+        if fixture is None:
+            disconnect_unit_driver(driver)
+        else:
+            disconnect_unit_driver(
+                driver, f"fixture driver '{fixture.id}' at {fixture.resource_name!r}"
+            )
 
 
 def _hold_if_ending(config: pytest.Config, key: pytest.StashKey[Any]) -> None:
@@ -4294,7 +4300,8 @@ def pytest_runtestloop(session):
     before = os.environ.get(PHASE_RULES_ENV)
     os.environ[PHASE_RULES_ENV] = phase_rules(session.config).model_dump_json()
     try:
-        return run_multi_site_session(session, station_config=station_config_obj)
+        with _config_errors_as_usage():
+            return run_multi_site_session(session, station_config=station_config_obj)
     finally:
         _restore_env(PHASE_RULES_ENV, before)
 

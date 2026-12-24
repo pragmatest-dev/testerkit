@@ -265,7 +265,7 @@ instruments:
     resource_name: "TCPIP0::192.168.1.21::INSTR"
 ```
 
-The instrument identifies itself through `manufacturer`, `model` and `serial` attributes on its driver (used when `manufacturer` is set), otherwise by answering `*IDN?`. Model and serial number are compared ignoring case and surrounding spaces; the manufacturer is recorded, never compared.
+The instrument identifies itself through `manufacturer`, `model` and `serial` attributes on its driver (used when `manufacturer` is set), otherwise by answering `*IDN?`, with the attributes filling what the reply leaves out. Whatever it does report is compared, also when other fields are missing. Model and serial number are compared ignoring case and surrounding spaces; the manufacturer is recorded, never compared.
 
 The check runs before step 1, for every real role a selected test takes as an argument or a sequence step names. Take roles as test arguments (`def test_x(dmm)`) so they are connected and checked before step 1: a wrong instrument is then caught before the run starts. A role looked up by name in a test body (`instrument("dmm")`) connects and is checked the first time it is asked for; a mismatch there, or a role that cannot connect, errors that step and stops the run where it happens. A mismatch stops the run in every test phase, `development` included, and names the role, what was expected, what was found and the resource:
 
@@ -273,15 +273,15 @@ The check runs before step 1, for every real role a selected test takes as an ar
 dmm: the instrument at 'TCPIP0::192.168.1.21::INSTR' is not the one the role declares (model: expected '34465A', found '34461A'). Fix: point the role's resource_name at the right instrument, or correct the definition's model / the role's serial_number.
 ```
 
-Outside `development`, a run also does not start when the instrument can report its identity and does not answer: asking it raises an error or times out. This holds under `--rehearse` too, and whether or not the role declares a model or serial number. The message names the role, the address and the error:
+Outside `development`, a run also does not start when the instrument can report its identity and does not answer: asking it raises an error or times out, or everything it gives (the attributes and the `*IDN?` reply) is empty, `None` or blank. This holds under `--rehearse` too, and whether or not the role declares a model or serial number. The message names the role, the address and the error:
 
 ```text
-dmm: the instrument at 'TCPIP0::192.168.1.21::INSTR' did not answer when asked for its identity (TimeoutError: timed out). Fix: check the address, the cabling and that the instrument is on, or correct the driver's identity reading.
+dmm: the instrument at 'TCPIP0::192.168.1.21::INSTR' did not answer when asked for its identity (TimeoutError: timed out). Expected model '34465A', serial number 'MY456'. Fix: check the address, the cabling and that the instrument is on, or correct the driver's identity reading.
 ```
 
 A role looked up by name stops the run the same way when it is first asked for. In `development` this is a `UserWarning` and the run continues.
 
-A driver with no way to report an identity (no `manufacturer` attribute and no `query` method) runs in every phase on the role's `serial_number`, recorded with `identity_source: config`. If the role declares a model or serial number, the run warns `dmm: could not query instrument identity, so the declared model / serial number was not verified`.
+A driver with no way to report an identity (no `manufacturer`, `model` or `serial` attribute and no `query` method) runs in every phase on the role's `serial_number`, recorded with `identity_source: config`. If the role declares a model or serial number, the run warns `dmm: could not query instrument identity, so the declared model / serial number was not verified`.
 
 A mocked role is not checked. Each real role writes one `IdentityVerified` event with what was expected (empty when the role declares nothing, or the instrument reports no identity) and what the instrument reported.
 

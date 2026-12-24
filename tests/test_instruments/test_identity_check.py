@@ -14,7 +14,7 @@ from testerkit.cli import main
 from testerkit.config_errors import ConfigError
 from testerkit.data.event_log import EventLog
 from testerkit.data.events import IdentityVerified
-from testerkit.instruments.lifecycle import IdentityMismatch
+from testerkit.instruments.lifecycle import IdentityMismatch, IdentityUnanswered
 from testerkit.instruments.loader import check_identical_models_are_pinned
 from testerkit.instruments.pool import InstrumentPool
 from testerkit.models.instrument import InstrumentRecord
@@ -40,7 +40,12 @@ class _Log:
 class _Driver:
     """A driver that reports its identity through typed attributes."""
 
-    def __init__(self, manufacturer="Other Maker", model="M1", serial="SN1") -> None:
+    def __init__(
+        self,
+        manufacturer: str | None = "Other Maker",
+        model: str | None = "M1",
+        serial: str | None = "SN1",
+    ) -> None:
         self.manufacturer = manufacturer
         self.model = model
         self.serial = serial
@@ -279,6 +284,72 @@ def test_mocked_roles_are_not_checked_for_duplicates():
 
     real = {name: {"definition": "acme_m1", "driver": "x.Y"} for name in ("a", "b")}
     check_identical_models_are_pinned(_station(real), mock_all=True)
+
+
+class _Idn:
+    def __init__(self, reply: str, **attributes: str | None) -> None:
+        self.reply = reply
+        for name, value in attributes.items():
+            setattr(self, name, value)
+
+    def query(self, command: str) -> str:
+        return self.reply
+
+
+@pytest.mark.parametrize(
+    "driver",
+    [
+        _Driver(manufacturer=None, model=None, serial=None),
+        _Driver(manufacturer="", model="  ", serial=""),
+        _Idn(""),
+        _Idn(" , , "),
+    ],
+    ids=["none", "blank", "empty reply", "blank reply"],
+)
+def test_an_empty_identity_is_no_answer(project, monkeypatch, driver):
+    _patched(monkeypatch, driver)
+    _, record, log = _connect(None)
+    strict = InstrumentPool(
+        session_id=uuid4(),
+        event_log=cast(EventLog, log),
+        channel_store=None,
+        require_identity_answer=True,
+    )
+
+    with pytest.raises(IdentityUnanswered, match="every identity field is empty"):
+        strict.connect("dmm", record)
+
+    pool, record, _ = _connect(None)
+    with pytest.warns(UserWarning, match="every identity field is empty"):
+        pool.connect("dmm", record)
+    assert record.identity_source() == "none"
+
+
+@pytest.mark.parametrize(
+    "driver",
+    [
+        _Driver(manufacturer=None, serial="OTHER"),
+        _Idn(",M1,OTHER", manufacturer=None, model=None, serial=None),
+        _Idn("", serial="OTHER"),
+    ],
+    ids=["attributes", "reply", "attribute beside an empty reply"],
+)
+def test_a_reported_serial_is_compared_when_other_fields_are_missing(project, monkeypatch, driver):
+    _patched(monkeypatch, driver)
+    pool, record, _ = _connect(None, definition=None, pin="PIN-vm")
+
+    with pytest.raises(IdentityMismatch, match="expected 'PIN-vm', found 'OTHER'"):
+        pool.connect("dmm", record)
+
+
+def test_a_serial_port_attribute_is_not_an_identity_field(project, monkeypatch):
+    driver = type("Port", (), {"serial": object()})()
+    _patched(monkeypatch, driver)
+    pool, record, _ = _connect(None, definition=None)
+
+    pool.connect("dmm", record)
+
+    assert record.identity_reported is False
 
 
 def test_station_check_reports_every_role_that_does_not_answer(project):

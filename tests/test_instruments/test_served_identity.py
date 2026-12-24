@@ -262,7 +262,7 @@ class _Silent(_Driver):
 
 
 def test_a_served_instrument_that_does_not_answer_stops_the_site(project, served, monkeypatch):
-    config = StationInstrumentConfig(type="dmm", resource_name=_RESOURCE)
+    config = StationInstrumentConfig(type="dmm", definition="acme_m1", resource_name=_RESOURCE)
     identity = _check_shared_identity(
         InstrumentRecord(role="dmm", resource_name=_RESOURCE),
         config,
@@ -277,6 +277,7 @@ def test_a_served_instrument_that_does_not_answer_stops_the_site(project, served
 
     assert f"the instrument at '{_RESOURCE}' did not answer" in str(error.value)
     assert "TimeoutError: timed out" in str(error.value)
+    assert "Expected model 'M1'." in str(error.value)
     (event,) = _identity_events(log)
     assert event.matches is False
 
