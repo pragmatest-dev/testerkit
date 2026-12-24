@@ -3,10 +3,12 @@
 NO direct YAML parsing or Path I/O here — all persistence goes through testerkit.store.
 """
 
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
+import yaml
 from pydantic import BaseModel, Field
 
 from testerkit.analysis.runs_query import RefusedRun, RefusedRunFiles, RunsQuery
@@ -34,14 +36,15 @@ from testerkit.execution.sites import site_label
 from testerkit.instruments.loader import resolve_station_instruments
 from testerkit.matching import service as matching_service
 from testerkit.matching.service import MatchBuckets
-from testerkit.models.asset import Asset, InstrumentAsset
-from testerkit.models.config_problem import DefinitionScan
+from testerkit.models.asset import Asset, InstrumentAsset, asset_definition, kind_of_asset
+from testerkit.models.config_problem import ConfigProblem, DefinitionScan
 from testerkit.models.part import PartDefinition
 from testerkit.models.project import ProfileEntry
 from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import FixtureDefinition, PromptConfig
 from testerkit.store import (
     asset_file_stem,
+    declared_bases,
     definition_files,
     find_definition_file,
     get_station_paths,
@@ -52,6 +55,10 @@ from testerkit.store import (
     list_sequences,
     load_project_config,
     load_station,
+    scan_assets,
+    scan_catalog_entries,
+    scan_fixtures,
+    scan_stations,
     station_templates,
 )
 from testerkit.store import (
@@ -279,11 +286,35 @@ def discover_stations():
 def discover_launchable_stations(
     scan: DefinitionScan[StationDefinition],
 ) -> list[StationDefinition]:
-    """The stations a run can name: every station file that loaded, except a template (Y167)."""
+    """The stations a run can name: every station file that loaded, except a template (Y167).
+
+    Other files that do not load are passed over, so a page can open beside them.
+    """
     loaded = {station.id for station in scan.items}
     files = [path for kind_dir in get_station_paths() for path in kind_yaml_files(kind_dir)]
-    templates = {path.stem for path in station_templates([f for f in files if f.stem in loaded])}
-    return [station for station in scan.items if station.id not in templates]
+    templates = station_templates(
+        [f for f in files if f.stem in loaded],
+        assets=scan_assets(skip_broken_definitions=True).items,
+        also_built_on={base for f in files if f.stem not in loaded for base in declared_bases(f)},
+    )
+    names = {path.stem for path in templates}
+    return [station for station in scan.items if station.id not in names]
+
+
+def asset_definition_problems(assets: Sequence[Asset]) -> dict[str, list[ConfigProblem]]:
+    """By kind, the problems of the definitions *assets* name that did not load."""
+    named: dict[str, set[str]] = {"station": set(), "fixture": set(), "instrument": set()}
+    for asset in assets:
+        named[kind_of_asset(asset)].add(asset_definition(asset))
+    scans = {
+        "station": scan_stations,
+        "fixture": scan_fixtures,
+        "instrument": scan_catalog_entries,
+    }
+    return {
+        kind: [p for p in scans[kind]().problems if p.id in ids] if ids else []
+        for kind, ids in named.items()
+    }
 
 
 def definition_file(folder: str, definition_id: str) -> str | None:
@@ -320,7 +351,7 @@ def launch_station_choice() -> tuple[str, str] | None:
         if choice is None:
             return None
         station_id = load_station(choice.path).id
-    except ConfigError:
+    except (OSError, ValueError, yaml.YAMLError):  # ConfigError is a ValueError
         return None
     why = _STATION_CHOICE_WHY.get(choice.rule)
     return (station_id, why) if why else None
@@ -650,10 +681,12 @@ class LinkedStation(BaseModel):
     role: str
 
 
-def stations_using_definition(definition_id: str) -> list[LinkedStation]:
-    """The stations with a role whose definition is *definition_id* or builds on it."""
+def stations_using_definition(
+    definition_id: str, stations: Sequence[StationDefinition]
+) -> list[LinkedStation]:
+    """The *stations* with a role whose definition is *definition_id* or builds on it."""
     linked: list[LinkedStation] = []
-    for station in store_list_stations():
+    for station in stations:
         for role, config in station.instruments.items():
             if config.definition and definition_id in _definition_chain(config.definition):
                 linked.append(

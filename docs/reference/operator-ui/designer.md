@@ -32,7 +32,6 @@ always reflect the current graph state.
 
 | Field | Purpose |
 |---|---|
-| System ID | A label for the design, filled with `<part_id>_system` when a part is picked and the field is empty. It is not written to any file. |
 | Fixture ID | The fixture the design is for, filled with `<part_id>_fixture_v1` when a part is picked and the field is empty, or with the loaded fixture's ID. It is kept in the URL as `fixture=`. |
 
 ## Status bar

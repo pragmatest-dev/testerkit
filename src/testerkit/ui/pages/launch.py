@@ -8,7 +8,7 @@ from testerkit.api.models import LaunchRequest
 from testerkit.api.runner import get_runner, served_project_root
 from testerkit.config_errors import ConfigError
 from testerkit.models.test_config import PromptConfig
-from testerkit.store import scan_parts, scan_stations
+from testerkit.store import scan_assets, scan_parts, scan_stations
 from testerkit.ui.shared.components import (
     definition_problem_lines,
     push_url_state,
@@ -16,6 +16,7 @@ from testerkit.ui.shared.components import (
 )
 from testerkit.ui.shared.layout import create_layout
 from testerkit.ui.shared.services import (
+    asset_definition_problems,
     discover_launchable_stations,
     discover_parts,
     discover_profiles,
@@ -58,6 +59,15 @@ def launch_page(
         # A broken part or station file is left out and named on the form.
         part_scan = scan_parts()
         station_scan = scan_stations()
+        asset_scan = scan_assets(skip_broken_definitions=True)
+        # Files the assets name that did not load, unless a station line already names them.
+        shown = {p.file for p in station_scan.problems}
+        asset_problems = asset_scan.problems + [
+            p
+            for problems in asset_definition_problems(asset_scan.items).values()
+            for p in problems
+            if p.file not in shown
+        ]
         parts = discover_parts(part_scan)
         all_stations = discover_launchable_stations(station_scan)
         tests = discover_tests()
@@ -347,7 +357,9 @@ def launch_page(
                     station_hint = ui.label(
                         "Showing all stations. Select a part to filter."
                     ).classes("text-xs text-slate-500")
-                    definition_problem_lines(station_scan.problems)
+                    definition_problem_lines(station_scan.problems, kind="station")
+                    definition_problem_lines(asset_problems)
+                    update_station_options()  # the hint now exists: say what is shown
 
                 # 5. Profile (optional) — selects a testerkit.yaml profile
                 # for limit / fixture / sweep overrides. Empty = no

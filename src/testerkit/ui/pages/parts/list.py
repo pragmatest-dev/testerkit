@@ -59,9 +59,7 @@ def parts_page(filter: str = "All", status: str = ""):
         if not rows_data and not scan.problems:
             with ui.card().classes("w-full p-6 text-center"):
                 ui.label("No parts configured or observed.").classes("text-slate-500")
-                ui.label("Create part folders in parts/ directory.").classes(
-                    "text-sm text-slate-400"
-                )
+                ui.label("Add parts/<id>.yaml.").classes("text-sm text-slate-400")
             return
 
         columns = [

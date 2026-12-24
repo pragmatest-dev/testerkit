@@ -84,6 +84,13 @@ automatically:
   the asset's file name. The page opens an instrument, station or fixture
   asset; Kind says which.
 
+## A file that does not load
+
+A broken instrument definition or asset file is a row with its problem on its
+tab. A broken station or fixture file that an asset names is one line on the
+Inventory tab, and an instrument asset's page names a broken station file in one
+line above Linked Stations.
+
 ## Underlying data
 
 - Catalog types come from the project's `instruments/` directory only. The

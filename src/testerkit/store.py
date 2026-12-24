@@ -113,14 +113,18 @@ def id_key_error(entity_id: str, file: Path | None = None) -> ConfigError:
     )
 
 
+def _not_a_mapping(data: object, path: Path) -> ConfigError:
+    return ConfigError(
+        file=path,
+        problem=f"the file's top level is a {type(data).__name__}, not a mapping of fields",
+        fix="write `field: value` lines at the top level, with no leading `-`",
+    )
+
+
 def _validate_with_filename_id(model_cls: type[_M], data: dict[str, Any], path: Path) -> _M:
     """Validate a definition; its id is the file name stem and an ``id:`` key is an error."""
     if not isinstance(data, dict):
-        raise ConfigError(
-            file=path,
-            problem=f"the file's top level is a {type(data).__name__}, not a mapping of fields",
-            fix="write `field: value` lines at the top level, with no leading `-`",
-        )
+        raise _not_a_mapping(data, path)
     if "id" in data:
         raise id_key_error(path.stem, path)
     try:
@@ -911,10 +915,22 @@ def declaring_file(path: Path, role: str, *, kind: Literal["station", "fixture"]
     return path
 
 
+_BASE_LINE = re.compile(r"""^base:[ \t]*["']?([^\s"'#]+)""", re.MULTILINE)
+
+
+def declared_bases(path: Path) -> list[str]:
+    """The `base:` a definition file that does not load declares, read from its text."""
+    try:
+        return _BASE_LINE.findall(path.read_text(errors="replace"))
+    except OSError:
+        return []
+
+
 def station_templates(
     paths: Sequence[Path],
     *,
     assets: Sequence[Asset] | None = None,
+    also_built_on: Iterable[str] = (),
     project_root: Path | None = None,
 ) -> set[Path]:
     """The files among *paths* that are station templates (Y167).
@@ -923,10 +939,11 @@ def station_templates(
     role ``serial_number``) and another file among *paths* builds on it with ``base:``. A
     definition with instance facts stays selectable even when it is also a base. *assets* are
     the project's assets when the caller already loaded them; otherwise they are read from
-    *project_root*.
+    *project_root*. *also_built_on* names bases declared by files that are not in *paths*.
     """
     stations = {path: load_station(path) for path in paths}
     built_on = {station.base for station in stations.values() if station.base}
+    built_on.update(also_built_on)
     # A station copy names its definition: that definition is run on a real machine.
     if assets is None:
         assets = list_assets(project_root=project_root)
@@ -1578,6 +1595,8 @@ def _load_with_inheritance(
     """
     data = read_yaml(path)
     entity_id = path.stem
+    if not isinstance(data, dict):
+        raise _not_a_mapping(data, path)
     base_ref = data.get("base")
 
     if entity_id in seen:
@@ -1604,14 +1623,20 @@ def _load_with_inheritance(
             fix=f"name an existing {label.lower()} in `base:`, or remove it",
         )
 
-    base_data = _load_with_inheritance(
-        base_path,
-        label=label,
-        find_base=find_base,
-        merge=merge,
-        seen=seen,
-        files=files,
-    )
+    try:
+        base_data = _load_with_inheritance(
+            base_path,
+            label=label,
+            find_base=find_base,
+            merge=merge,
+            seen=seen,
+            files=files,
+        )
+    except (yaml.YAMLError, UnicodeDecodeError) as exc:
+        # Name the base: the caller only knows the file that builds on it.
+        mark = getattr(exc, "problem_mark", None)
+        line = None if mark is None else mark.line + 1
+        raise ConfigError(file=base_path, line=line, problem=str(exc)) from exc
     try:
         return merge(base_data, data)
     except ConfigError as exc:
@@ -2266,7 +2291,10 @@ def asset_file_stem(definition: str, serial_number: str) -> str:
 
 
 def _asset_cross_errors(
-    pairs: Sequence[tuple[Asset, Path]], project_root: Path | None
+    pairs: Sequence[tuple[Asset, Path]],
+    project_root: Path | None,
+    *,
+    skip_broken_definitions: bool = False,
 ) -> list[ConfigError]:
     """The cross-file checks: the definition exists, definition + serial is unique,
     station roles are roles of the definition, one hostname names one station asset."""
@@ -2289,7 +2317,12 @@ def _asset_cross_errors(
                 )
             )
         seen.setdefault(identity, path)
-        error = _asset_definition_error(asset, path, project_root)
+        try:
+            error = _asset_definition_error(asset, path, project_root)
+        except _YAML_LOAD_ERRORS:
+            if not skip_broken_definitions:
+                raise
+            error = None  # nothing to check against; the definition's own scan reports it
         if error is not None:
             errors.append(error)
         if isinstance(asset, StationAsset) and asset.hostname:
@@ -2719,14 +2752,21 @@ def scan_parts(*, project_root: Path | None = None) -> DefinitionScan[PartDefini
     return _scan_files(files, load_part, "part")
 
 
-def scan_assets(*, project_root: Path | None = None) -> DefinitionScan[Asset]:
+def scan_assets(
+    *, project_root: Path | None = None, skip_broken_definitions: bool = False
+) -> DefinitionScan[Asset]:
     """Every asset file: the assets that loaded and one problem per file that did not,
-    including the cross-file checks."""
+    including the cross-file checks.
+
+    A definition file that does not load raises, unless *skip_broken_definitions*: then the
+    assets naming it go unchecked and the caller reports the definition."""
     files = sorted(_find_yaml_files(get_asset_paths(project_root)))
     scan = _scan_files(files, load_asset, "asset")
     paths = {path.stem: path for path in files}
     pairs = [(asset, paths[asset.id]) for asset in scan.items]
-    for error in _asset_cross_errors(pairs, project_root):
+    for error in _asset_cross_errors(
+        pairs, project_root, skip_broken_definitions=skip_broken_definitions
+    ):
         assert error.file is not None
         scan.problems.append(ConfigProblem.from_error(error, error.file))
     return scan

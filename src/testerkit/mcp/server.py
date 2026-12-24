@@ -36,7 +36,7 @@ Tools shipped (22 + 1 prompt):
 - ``testerkit_run_status`` — Progress and status of any run in the project
 - ``testerkit_dialogs`` — The operator questions waiting in the project:
   list, get, respond
-- ``testerkit_open`` — Get URL to view/edit in browser
+- ``testerkit_open`` — Get URL to view in browser
 - ``testerkit_schema`` — Get JSON Schema for YAML validation
 - ``testerkit_events`` — Query events from the event store
 - ``testerkit_sessions`` — List known sessions
@@ -744,7 +744,7 @@ def create_mcp_server() -> FastMCP:
     def open_ui(
         type: str, id: str, base_url: str = "http://localhost:8000"
     ) -> dict[str, Any] | ToolResult:
-        """Get URL to view/edit an entity in the browser UI.
+        """Get URL to view an entity in the browser UI.
 
         Use this when detailed viewing or visual editing is needed.
 

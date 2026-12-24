@@ -177,7 +177,7 @@ def _render_stations_tab(part_id: str):
                 data_table(columns=columns, rows=rows, row_key="char")
 
     station_scan = scan_stations()
-    definition_problem_lines(station_scan.problems)
+    definition_problem_lines(station_scan.problems, kind="station")
     compatible_stations = get_compatible_stations_for_part(part_id, station_scan.items)
     with ui.row().classes("items-center gap-2 mt-4 mb-2"):
         ui.icon("memory").classes("text-slate-600")

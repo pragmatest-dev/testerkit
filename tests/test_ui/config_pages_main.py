@@ -9,6 +9,7 @@ for _page in (
     "testerkit.ui.pages.stations.detail",
     "testerkit.ui.pages.parts.detail",
     "testerkit.ui.pages.fixtures.detail",
+    "testerkit.ui.pages.instruments.list",
     "testerkit.ui.pages.instruments.detail",
     "testerkit.ui.pages.launch",
 ):

@@ -172,7 +172,7 @@ def _render_stations_tab(fixture_id: str, connections: dict):
                 ui.badge(inst).props("outline")
 
     station_scan = scan_stations()
-    definition_problem_lines(station_scan.problems)
+    definition_problem_lines(station_scan.problems, kind="station")
     compatible = get_compatible_stations_for_fixture(fixture_id, station_scan.items)
 
     if compatible:
@@ -190,8 +190,8 @@ def _render_stations_tab(fixture_id: str, connections: dict):
             ui.icon("warning", color="amber").classes("text-2xl")
             ui.label("No compatible stations found").classes("text-amber-800 font-semibold mt-2")
             ui.label(
-                "Create a station with the required instruments, "
-                "or check existing station configurations."
+                "Add these roles to a station file in stations/, "
+                "or add stations/<id>.yaml with them."
             ).classes("text-amber-700 text-sm mt-1")
 
 

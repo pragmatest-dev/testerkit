@@ -52,7 +52,7 @@ This is a collaborative workflow — the user approves at every gate. After rung
 | testerkit_match(part_definition="...", project=...) | Check part against the project's stations |
 | testerkit_run(project=..., test_path="..." or sequence="...", station_definition="...", uut_serial_number="...") | Start a run, returns `{run_id, status}` |
 | testerkit_run_status(run_id="...") | Status, outcome and progress of any run in the project |
-| testerkit_open(type="...", id="...") | Get browser URL for viewing/editing |
+| testerkit_open(type="...", id="...") | Get browser URL for viewing |
 </tools>
 
 ---

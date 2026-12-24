@@ -1022,9 +1022,6 @@ def render_summary_banner(
                             info_field(label, value or "")
 
 
-_RESOURCE_ID_PATTERN = r"^[a-z0-9][a-z0-9-]*[a-z0-9]$|^[a-z0-9]$"
-
-
 def render_empty_card(container: Any, title: str, message: str) -> None:
     """Render an empty-state card with title and message."""
     with container:
@@ -1809,6 +1806,7 @@ def problems_toggle_url(path: str, *, problems_only: bool, filter: str = "All") 
 def problem_one_line(problem: ConfigProblem) -> str:
     """The first line of the problem, prefixed with its field."""
     first = problem.problem.splitlines()[0] if problem.problem else ""
+    first = first.replace("Extra inputs are not permitted", "unknown key")
     return f"{problem.field}: {first}" if problem.field else first
 
 
@@ -1848,7 +1846,7 @@ def problem_table_rows(
         row[id_field] = problem.id
         row[status_field] = "error"
         path = _project_relative(problem.file)
-        row["problem"] = f"{path}: {problem_one_line(problem)}"
+        row["problem"] = f"{_problem_location(problem)}: {problem_one_line(problem)}"
         row["row_key"] = path
         rows.append(row)
     return rows
@@ -1860,13 +1858,27 @@ def _project_relative(file: str) -> str:
     return str(path.relative_to(Path.cwd())) if path.is_relative_to(Path.cwd()) else file
 
 
-def definition_problem_lines(problems: list[ConfigProblem]) -> None:
-    """One line per broken file, on a page that carries on with the files that loaded."""
+def _problem_location(problem: ConfigProblem) -> str:
+    """The project-relative file, with the line when the problem has one."""
+    path = _project_relative(problem.file)
+    return f"{path}:{problem.line}" if problem.line else path
+
+
+def definition_problem_lines(problems: list[ConfigProblem], *, kind: str | None = None) -> None:
+    """One line per broken file, on a page that carries on with the files that loaded.
+
+    With *kind*, a definition left out because of another file is named too.
+    """
     for problem in problems:
+        file = Path(problem.file)
+        other = kind is not None and (
+            file.stem != problem.id or detect_file_type(file) not in (kind, None)
+        )
+        left_out = f"{kind} {problem.id} is left out: " if other else ""
         with ui.row().classes("items-center gap-2 no-wrap"):
             ui.icon("warning").classes("text-red-700")
             ui.label(
-                f"Error: {_project_relative(problem.file)}: {problem_one_line(problem)}"
+                f"Error: {left_out}{_problem_location(problem)}: {problem_one_line(problem)}"
             ).classes("text-sm text-red-700")
 
 

@@ -108,7 +108,7 @@ you're asking for. Reach for:
 **MCP tools** (for remote/discovery use cases):
 - `testerkit_project` — CRUD on stations, parts, fixtures, instruments and assets (list also takes `run`; save also takes `test`). Profiles and catalog entries are not `testerkit_project` types
 - `testerkit_schema` — JSON Schema for a YAML type (call before generating any YAML)
-- `testerkit_open` — URL to view/edit an entity in the browser
+- `testerkit_open` — URL to view an entity in the browser
 - `testerkit_discover` — Discover instruments on VISA / NI / Serial / LXI buses
 - `testerkit_match` — Check whether a station can test a part
 - `testerkit_run` / `testerkit_run_status` — Start a run (returns `{run_id, status}` at once) and poll its progress

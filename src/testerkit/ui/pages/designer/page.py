@@ -173,9 +173,6 @@ def designer_page(part: str = "", station: str = "", fixture: str = ""):
 
         # --- IDs ---
         with ui.row().classes("w-full items-end gap-3"):
-            system_id_input = ui.input("System ID", value=state.system_id).classes("w-48")
-            system_id_input.bind_value(state, "system_id")
-
             fixture_id_input = ui.input("Fixture ID", value=state.fixture_id).classes("w-48")
             fixture_id_input.bind_value(state, "fixture_id")
 
