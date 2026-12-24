@@ -33,13 +33,29 @@ jobs:
           cd "$RUNNER_TEMP/start"
           uv run --project "$GITHUB_WORKSPACE" testerkit init demo
           cd demo
-          uv run --project "$GITHUB_WORKSPACE" pytest -q
+          printf 'def test_rail(verify):\n    verify("rail", 3.3, limit={"low": 3.2, "high": 3.4, "unit": "V"})\n' > tests/test_first.py
+          time uv run --project "$GITHUB_WORKSPACE" pytest -q --uut-serial=T1
+          uv run --project "$GITHUB_WORKSPACE" testerkit runs
+      - name: Load the test setup without fcntl (Windows)
+        if: runner.os == 'Windows'
+        shell: python
+        run: |
+          from pathlib import Path
+          path = Path("tests/conftest.py")
+          text = path.read_text(encoding="utf-8")
+          for old, new in (
+              ("import fcntl\n", ""),
+              ('if hasattr(config, "workerinput"):', 'if True:  # no machine-wide lock here'),
+          ):
+              assert text.count(old) == 1, old
+              text = text.replace(old, new)
+          path.write_text(text, encoding="utf-8")
       - name: Pytest
         timeout-minutes: 75
         shell: bash
         # -v prints each test as it ends, so a hang shows the last ones.
         run: >
-          uv run pytest -v --tb=short -rfE --benchmark-disable -n 4 --dist loadgroup
+          uv run pytest -v --tb=short -rfE --continue-on-collection-errors --benchmark-disable -n 4 --dist loadgroup
           --durations=20 --junitxml=results.xml
       - uses: actions/upload-artifact@v4
         if: always()
