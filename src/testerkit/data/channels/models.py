@@ -18,7 +18,7 @@ from typing import Annotated, Any, NamedTuple
 import pyarrow as pa
 from pydantic import BaseModel, Field
 
-from testerkit.data._json_numbers import SPELLED
+from testerkit.data._json_numbers import SPELLED, dumps_numbers, loads_numbers
 from testerkit.data.models import _utcnow
 from testerkit.data.schema_versions import CURRENT_SCHEMA_VERSION, SchemaStore
 
@@ -526,7 +526,7 @@ def encode_value(value: object) -> str:
     values as ``pa.utf8`` for flexibility; readers JSON-decode and
     fall back to the raw string when decode fails.
     """
-    return value if isinstance(value, str) else json.dumps(value)
+    return value if isinstance(value, str) else dumps_numbers(value)
 
 
 def sample_schema() -> pa.Schema:
@@ -637,7 +637,7 @@ def batch_row_to_sample(batch: pa.RecordBatch, i: int) -> ChannelSample:
     columns = set(batch.schema.names)
     value_raw = batch.column("value")[i].as_py()
     try:
-        value: Any = json.loads(value_raw)
+        value: Any = loads_numbers(value_raw)
     except (json.JSONDecodeError, TypeError):
         value = value_raw
 

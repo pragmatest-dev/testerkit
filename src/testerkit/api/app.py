@@ -110,6 +110,7 @@ from testerkit.api.schemas import (
     load_run_view,
 )
 from testerkit.config_errors import ConfigError
+from testerkit.data._json_numbers import spell_non_finite
 from testerkit.data.backends.parquet import ParquetBackend, is_file_reference, load_ref
 from testerkit.data.data_dir import project_data_dir, resolve_data_dir
 from testerkit.data.models import Waveform
@@ -230,6 +231,12 @@ def warm_data_daemons() -> None:
 
 
 def _serialize_ref(result: object) -> Response | dict:
+    """:func:`_ref_payload` with NaN and infinity as their words (Y243)."""
+    answer = _ref_payload(result)
+    return answer if isinstance(answer, Response) else spell_non_finite(answer)
+
+
+def _ref_payload(result: object) -> Response | dict:
     """Pick a wire format for a materialized ``load_ref`` return value.
 
     Browser-renderable bytes pass through with a magic-byte-sniffed

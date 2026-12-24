@@ -25,6 +25,7 @@ import pyarrow as pa
 
 from testerkit.data import _index_epoch
 from testerkit.data._daemon_lifecycle import _installed_version
+from testerkit.data._json_numbers import spell_non_finite
 from testerkit.data.files.models import FileArtifactMetadata
 from testerkit.data.schema_dispatch import (
     _ADAPTERS,
@@ -278,7 +279,7 @@ def catalog_row(
         "instrument_role": meta.instrument_role,
         "instrument_resource_name": meta.instrument_resource_name,
         "created_at": created_at,
-        "attributes": json.dumps(meta.attributes),
+        "attributes": json.dumps(spell_non_finite(meta.attributes)),
     }
 
 

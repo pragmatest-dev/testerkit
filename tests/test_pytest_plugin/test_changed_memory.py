@@ -44,6 +44,8 @@ def test_a_broken_vector_forgets_the_value_it_changed(pytester: pytest.Pytester)
         def test_empty(context, temp, verify):
             unread(context, temp, "empty", verify)
 
+        # The empty reading ends the loop; the rerun sets the chamber again.
+        @pytest.mark.testerkit_retry(max_retries=1)
         @pytest.mark.testerkit_sweeps([{"temp": [85]}, {"load": [1, 2]}])
         def test_loop_empty(context, vectors, verify):
             for vector in vectors:
@@ -76,6 +78,5 @@ def test_a_broken_vector_forgets_the_value_it_changed(pytester: pytest.Pytester)
         """
     )
     result = run_pytest(pytester, "-v")
-    # Failed: 25/load=1 and 85/load=1 (missed limit, broken setup) of the plain test, and
-    # the loop with the empty reading.
-    result.assert_outcomes(passed=4 + 4 + 1 + 1 + 2, failed=3)
+    # Failed: 25/load=1 and 85/load=1 (missed limit, broken setup) of the plain test.
+    result.assert_outcomes(passed=4 + 4 + 1 + 1 + 3, failed=2)

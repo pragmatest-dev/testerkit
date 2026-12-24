@@ -435,17 +435,15 @@ def _perform_verify(
         else:
             return _record_unjudged(run_scope, name, value, unit)
 
-    if outcome in (Outcome.FAILED, Outcome.ERRORED):
-        failure: Exception = (
-            EmptyReading(name)
-            if outcome == Outcome.ERRORED
-            else LimitFailure(
-                name=name,
-                value=measurement.value,
-                limit=effective_limit,  # pyright: ignore[reportArgumentType]  # judged
-                uut_pin=measurement.uut_pin,
-                spec_ref=measurement.spec_ref,
-            )
+    if outcome == Outcome.ERRORED:
+        raise EmptyReading(name)  # an error, so it ends a vectors loop too (Y218 (201))
+    if outcome == Outcome.FAILED:
+        failure = LimitFailure(
+            name=name,
+            value=measurement.value,
+            limit=effective_limit,  # pyright: ignore[reportArgumentType]  # judged
+            uut_pin=measurement.uut_pin,
+            spec_ref=measurement.spec_ref,
         )
         collected = get_limit_failures()
         if collected is None:

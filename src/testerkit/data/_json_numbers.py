@@ -9,7 +9,9 @@ stays a float.
 
 from __future__ import annotations
 
+import json
 import math
+import re
 from typing import Annotated, Any
 
 from pydantic import PlainSerializer, WithJsonSchema
@@ -32,6 +34,56 @@ def spell_non_finite(value: Any) -> Any:
     if isinstance(value, (list, tuple)):
         return [spell_non_finite(v) for v in value]
     return value
+
+
+# Where a word could not be told from a text that says the same, JSON that TesterKit reads back
+# (events, a list or dict in a run file, a channel value) wraps the number instead, in MongoDB's
+# extended form. A user's own dict with that one key gets one more ``$``, taken off on reading.
+_KEY = "$numberDouble"
+_ESCAPABLE = re.compile(r"\$+numberDouble")
+
+
+def wrap_numbers(value: Any) -> Any:
+    """``value`` ready to be written: NaN and infinity wrapped, at any depth."""
+    if isinstance(value, float):
+        return value if math.isfinite(value) else {_KEY: word_for(value)}
+    if isinstance(value, dict):
+        if len(value) == 1:
+            [(key, inner)] = value.items()
+            if isinstance(key, str) and _ESCAPABLE.fullmatch(key):
+                return {"$" + key: wrap_numbers(inner)}
+        return {spell_non_finite(k): wrap_numbers(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [wrap_numbers(v) for v in value]
+    return value
+
+
+def _unwrap(found: dict[str, Any]) -> Any:
+    if len(found) == 1:
+        [(key, inner)] = found.items()
+        if key == _KEY and inner in WORDS:
+            return float(inner)
+        if key.startswith("$$") and _ESCAPABLE.fullmatch(key):
+            return {key[1:]: inner}
+    return found
+
+
+def dumps_numbers(value: Any, **options: Any) -> str:
+    """``json.dumps`` in strict JSON, for text that :func:`loads_numbers` reads back."""
+    try:
+        text = json.dumps(value, allow_nan=False, **options)
+    except ValueError:  # a number that is not finite (or a cycle, which fails again below)
+        pass
+    else:
+        if "numberDouble" not in text:
+            return text
+    return json.dumps(wrap_numbers(value), allow_nan=False, **options)
+
+
+def loads_numbers(text: str) -> Any:
+    """``json.loads`` with every wrapped number as a number. Bare ``NaN`` and ``Infinity``, which
+    older files hold, are read too."""
+    return json.loads(text, object_hook=_unwrap if "numberDouble" in text else None)
 
 
 #: Marks a free-form field: ``Annotated[dict[str, Any], SPELLED]``.

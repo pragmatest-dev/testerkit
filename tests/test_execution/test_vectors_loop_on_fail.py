@@ -84,8 +84,8 @@ def test_a_failed_limit_does_not_end_the_loop(pytester: pytest.Pytester) -> None
     assert vectors["test_loop"] == ["passed", "failed", "passed", "failed"]
     for left_early in ("test_break", "test_skip", "test_error"):
         assert vectors[left_early][:2] == ["passed", "failed"] and len(vectors[left_early]) == 3
-    # An empty reading does not end the loop either: every vector is judged.
-    assert vectors["test_empty"] == ["passed", "failed", "errored", "failed"]
+    # An empty reading is an error, so it ends the loop; the miss before it is still listed.
+    assert vectors["test_empty"] == ["passed", "failed", "errored"]
     result.assert_outcomes(failed=6, passed=1)
     lines = result.stdout.str().splitlines()
     assert any(line.endswith("AFTER THE LOOP") for line in lines)
@@ -103,7 +103,8 @@ def test_a_failed_limit_does_not_end_the_loop(pytester: pytest.Pytester) -> None
             "*KeyError*",
             "*limits failed in the vectors loop: 1",
             "*EmptyReading: verify('v_rail', ...) got no value*",
-            "*verify calls that failed in the vectors loop: 3",
+            "*limits failed in the vectors loop: 1",
+            "*vin=5: *",
         ]
     )
 

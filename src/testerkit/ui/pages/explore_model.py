@@ -80,7 +80,8 @@ def _entry_value(entry: dict[str, Any]) -> Any:
     if vtype == "scalar:int":
         return entry.get("value_int")
     if vtype == "scalar:float":
-        return entry.get("value_double")
+        value = entry.get("value_double")
+        return None if value is None else float(value)  # NaN and infinity are words here
     if vtype == "scalar:datetime":
         return entry.get("value_timestamp")
     return entry.get("value_text")

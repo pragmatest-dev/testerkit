@@ -25,6 +25,7 @@ from testerkit.data._catalog_keys import (
     SAMPLE_SESSION_COL,
     SAMPLE_WIRING_COL,
 )
+from testerkit.data._json_numbers import loads_numbers
 
 
 def _numeric_values(table: pa.Table) -> np.ndarray | None:
@@ -161,7 +162,7 @@ def decode_value_column(table: pa.Table) -> pa.Table:
             decoded.append(None)
             continue
         try:
-            decoded.append(json.loads(v))
+            decoded.append(loads_numbers(v))
         except (json.JSONDecodeError, TypeError):
             decoded.append(v)
     idx = table.column_names.index("value")

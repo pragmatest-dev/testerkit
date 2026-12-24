@@ -8,19 +8,33 @@ from collections.abc import Iterator
 from typing import Any, get_args
 from uuid import uuid4
 
+import duckdb
 import pytest
 from pydantic import BaseModel
 
 from testerkit.analysis.diagnosis import Diagnosis
 from testerkit.analysis.metrics import calculate_ppk
 from testerkit.api import responses
+from testerkit.api.app import _serialize_ref
 from testerkit.api.schemas import MeasurementView, RunView
 from testerkit.data._event_json import read_event_json, write_event_json
-from testerkit.data._json_numbers import SPELLED
+from testerkit.data._json_numbers import SPELLED, loads_numbers
+from testerkit.data.backends._row_helpers import _io_entry
+from testerkit.data.channels.models import encode_value
 from testerkit.data.events import MeasurementRecorded
+from testerkit.data.models import Waveform
+from testerkit.data.read_models import InputSetValuesRequest, input_set_text_expr
 from testerkit.mcp.server import _marked
 from testerkit.models.enums import Comparator
 from testerkit.models.test_config import Limit
+from testerkit.ui.pages.channels.list import _sparkline_svg
+
+_VALUES_REQUEST = {
+    "step_path": "s",
+    "measurement_name": "m",
+    "since": "2026-01-01",
+    "input_set_code": "0",
+}
 
 _SIDES = {
     "EQ": {"nominal": 5},
@@ -66,6 +80,41 @@ def test_stored_event_json_keeps_numbers_as_numbers_and_text_as_text() -> None:
     assert math.isnan(outputs.pop("number"))
     assert outputs == {k: v for k, v in given.items() if k != "number"}
     assert event.outputs == given  # the event itself is left as it was
+
+
+def test_json_that_is_written_is_strict_and_reads_back() -> None:
+    """A list or dict in a run file and a channel value: no bare NaN, numbers stay numbers."""
+    value = [math.inf, "NaN", {"$numberDouble": "NaN"}]
+    for text in (encode_value(value), _io_entry("x", value)["value_json"]):
+        json.loads(text, parse_constant=pytest.fail)
+        assert loads_numbers(text) == value
+    assert math.isnan(loads_numbers(encode_value(math.nan)))
+    assert math.isnan(loads_numbers("NaN"))  # as older files hold it
+
+    entries = input_set_text_expr(
+        "[{'name': 'x', 'uut_pin': NULL, 'value_type': 'scalar:float', "
+        "'value_int': NULL, 'value_double': v, 'value_bool': NULL, 'value_text': NULL, "
+        "'value_timestamp': CAST(NULL AS TIMESTAMPTZ), 'value_json': NULL, 'unit': NULL}]"
+    )
+    rows = duckdb.execute(
+        f"SELECT {entries} FROM (VALUES ('nan'::DOUBLE), ('-inf'::DOUBLE), (1.5)) t(v)"
+    ).fetchall()
+    read = [json.loads(text, parse_constant=pytest.fail)[0]["value_double"] for (text,) in rows]
+    assert read == ["NaN", "-Infinity", 1.5]
+
+
+def test_the_ref_route_and_the_values_request_take_nan_and_infinity() -> None:
+    request = InputSetValuesRequest.model_validate(
+        {**_VALUES_REQUEST, "limit_low": 0, "limit_high": "Infinity"}
+    )
+    assert request.limit_high == math.inf
+    ref = _serialize_ref(Waveform(dt=1.0, Y=[1.0, math.nan, -math.inf]))
+    assert isinstance(ref, dict) and ref["Y"] == [1.0, "NaN", "-Infinity"]
+
+
+def test_the_channel_list_chart_leaves_nan_and_infinity_out() -> None:
+    svg = _sparkline_svg([1.0, math.nan, 2.0, math.inf])
+    assert "nan" not in svg and "inf" not in svg and "<polyline" in svg
 
 
 def test_ppk_leaves_nan_and_infinity_out() -> None:

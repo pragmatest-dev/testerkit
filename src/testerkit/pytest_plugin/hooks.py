@@ -171,7 +171,7 @@ from testerkit.execution.site_runner import is_orchestrator_mode, is_worker_mode
 from testerkit.execution.sites import site_label
 from testerkit.execution.step_timeout import StepTimeout, step_timeout, stop_step_timeout
 from testerkit.execution.vectors import Vector
-from testerkit.execution.verify import EmptyReading, exception_message
+from testerkit.execution.verify import LimitFailure, exception_message
 from testerkit.instruments.loader import check_identical_models_are_pinned
 from testerkit.instruments.locks import ReservationError, ResourceInUse
 from testerkit.instruments.pool import Held
@@ -3723,7 +3723,7 @@ def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
         try:
             outcome_obj = yield
             item.stash[_BODY_RUNNING] = False
-            _raise_loop_verify_failures(item, outcome_obj)
+            _raise_loop_limit_failures(item, outcome_obj)
             ends_session = outcome_obj.excinfo is not None and issubclass(
                 outcome_obj.excinfo[0], KeyboardInterrupt | pytest.exit.Exception
             )
@@ -3796,13 +3796,12 @@ def _keep_message(step: Any, message: str | None) -> None:
         step.message = message
 
 
-# What the ``verify`` calls of a ``vectors`` loop would have raised: missed limits, empty readings.
-_LOOP_VERIFY_FAILURES: pytest.StashKey[list[tuple[dict[str, Any], Exception]]] = pytest.StashKey()
+_LOOP_LIMIT_FAILURES: pytest.StashKey[list[tuple[dict[str, Any], LimitFailure]]] = pytest.StashKey()
 
 
 def loop_limit_failures(
     item: pytest.Item,
-) -> list[tuple[dict[str, Any], Exception]] | None:
+) -> list[tuple[dict[str, Any], LimitFailure]] | None:
     """Where the failing ``verify`` calls of *item*'s ``vectors`` loop are kept.
 
     ``None`` when the first one ends the loop: the step's ``on_fail`` is ``stop``, or pytest
@@ -3811,33 +3810,28 @@ def loop_limit_failures(
     policy = item.stash.get(_STEP_POLICY, None)
     if (policy is not None and policy.on_fail == "stop") or item.config.getoption("maxfail") == 1:
         return None
-    failures: list[tuple[dict[str, Any], Exception]] = []
-    item.stash[_LOOP_VERIFY_FAILURES] = failures
+    failures: list[tuple[dict[str, Any], LimitFailure]] = []
+    item.stash[_LOOP_LIMIT_FAILURES] = failures
     return failures
 
 
-def _raise_loop_verify_failures(item: pytest.Item, outcome_obj: Any) -> None:
-    """Fail the test body with what its ``vectors`` loop went on after: missed limits and
-    empty readings.
+def _raise_loop_limit_failures(item: pytest.Item, outcome_obj: Any) -> None:
+    """Fail the test body with the limit failures its ``vectors`` loop went on after.
 
-    The first empty reading (else the first miss) is the test's exception and lists them all.
-    When the body ended with an error of its own, that error stays the test's and lists them;
-    a skip gives way to them.
+    The first is the test's exception and lists them all. When the body ended with an error of
+    its own, that error stays the test's and lists them; a skip gives way to them.
     """
-    failures = item.stash.get(_LOOP_VERIFY_FAILURES, [])
+    failures = item.stash.get(_LOOP_LIMIT_FAILURES, [])
     if not failures:
         return
-    item.stash[_LOOP_VERIFY_FAILURES] = []
+    item.stash[_LOOP_LIMIT_FAILURES] = []
     ended_by = outcome_obj.excinfo[1] if outcome_obj.excinfo is not None else None
-    empty = [failure for _, failure in failures if isinstance(failure, EmptyReading)]
-    # An error outranks a miss, as ERRORED outranks FAILED.
-    first = empty[0] if empty else failures[0][1]
+    first = failures[0][1]
     raised: BaseException = first
     if ended_by is not None and not isinstance(ended_by, pytest.skip.Exception):
         raised = ended_by
     if raised is not first or len(failures) > 1:
-        what = "verify calls that failed" if empty else "limits failed"
-        lines = [f"{what} in the vectors loop: {len(failures)}"]
+        lines = [f"limits failed in the vectors loop: {len(failures)}"]
         for params, failure in failures:
             vector = ", ".join(f"{name}={value}" for name, value in params.items())
             lines.append(f"  {vector}: {failure}")

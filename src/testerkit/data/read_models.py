@@ -63,7 +63,7 @@ from typing import Annotated, Any, Literal, TypeVar
 import duckdb
 import pyarrow as pa
 import pyarrow.parquet as pq
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, field_validator, model_validator
 
 from testerkit.analysis.measurement_facets import FieldRef, FieldRole
 from testerkit.data import measurement_projection as mp
@@ -786,14 +786,20 @@ def input_set_text_expr(inputs: str) -> str:
     """The canonical text of an input set: `inputs` (a nested list of input entries) as JSON.
 
     Ten fields of each entry (the twelve of `MEASUREMENT_INPUT_ENTRY_COLUMNS` minus `ordinal`
-    and `index`), entries sorted by `name` then `uut_pin`. `-0.0` is `0.0`, every NaN is one
-    `NaN`, and a timestamp is its UTC text, so equal sets give equal text whatever the
-    session's time zone. DuckDB dialect (the per-run builders run in DuckDB)."""
+    and `index`), entries sorted by `name` then `uut_pin`. `-0.0` is `0.0`, NaN and infinity are
+    the words `"NaN"`, `"Infinity"` and `"-Infinity"`, and a timestamp is its UTC text, so equal
+    sets give equal text whatever the session's time zone. DuckDB dialect (the per-run builders
+    run in DuckDB)."""
     return (
         f"CAST(to_json(list_sort(list_transform({inputs}, lambda e: {{"
         "'name': e.name, 'uut_pin': e.uut_pin, 'value_type': e.value_type, "
         "'value_int': e.value_int, "
-        "'value_double': CAST(e.value_double AS DOUBLE) + 0.0, "
+        "'value_double': CASE "
+        "WHEN e.value_double IS NULL OR isfinite(e.value_double) "
+        "THEN to_json(CAST(e.value_double AS DOUBLE) + 0.0) "
+        "WHEN isnan(e.value_double) THEN to_json('NaN') "
+        "WHEN e.value_double > 0 THEN to_json('Infinity') "
+        "ELSE to_json('-Infinity') END, "
         "'value_bool': e.value_bool, 'value_text': e.value_text, "
         "'value_timestamp': strftime(timezone('UTC', e.value_timestamp), "
         "'%Y-%m-%dT%H:%M:%S.%fZ'), "
@@ -1436,8 +1442,8 @@ class InputSetValuesRequest(InputSetCellsRequest):
     day: date | None = None
     include: list[FieldRef] | None = None
     outcome: str | None = None
-    limit_low: float | None = Field(default=None, allow_inf_nan=False)
-    limit_high: float | None = Field(default=None, allow_inf_nan=False)
+    limit_low: float | None = None
+    limit_high: float | None = None
     limit_comparator: str | None = None
     cell: InputSetCell | None = None
 

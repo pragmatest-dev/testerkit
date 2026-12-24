@@ -42,6 +42,7 @@ import click
 
 from testerkit import __version__
 from testerkit.cli.root import main
+from testerkit.data._json_numbers import spell_non_finite
 from testerkit.data.data_dir import (
     get_or_create_machine_id,
     resolve_server_url,
@@ -61,7 +62,7 @@ def _post_json(url: str, path: str, payload: dict, *, timeout: float) -> tuple[i
     states as HTTP 400 + an ``error`` field (not just 2xx/5xx), so callers
     need the parsed body even when ``urlopen`` raises ``HTTPError``.
     """
-    body = json.dumps(payload).encode("utf-8")
+    body = json.dumps(spell_non_finite(payload)).encode("utf-8")
     req = urllib.request.Request(
         url.rstrip("/") + path,
         data=body,
