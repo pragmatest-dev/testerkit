@@ -5,14 +5,18 @@
 The System Designer is the visual surface for wiring a part's
 UUT pins to a station's instrument channels. Pick a part, pick
 a station, click a pin, click an instrument channel — the page
-draws the wire and auto-saves a fixture YAML to disk.
+draws the wire and shows the fixture YAML for it.
+
+**Nothing on this page is saved**, and the page says so. To keep a wiring,
+copy the connections from the YAML Preview tab into a fixture file under
+`fixtures/`. Reloading the page drops changes you made on it.
 
 The bottom of the page has two tabs (Connections, YAML Preview) that
 always reflect the current graph state.
 
 > **Experimental.** The System Designer is less mature than the rest
 > of TesterKit, and the screen carries an "Experimental" banner. Expect
-> rough edges, and check the saved fixture YAML before you depend on it
+> rough edges, and check the YAML you copy before you depend on it
 > in a run.
 
 ## Top bar — selection
@@ -28,24 +32,8 @@ always reflect the current graph state.
 
 | Field | Purpose |
 |---|---|
-| System ID | Name of the design. Picking a part fills it with `<part_id>_system` only when it is empty (Fixture ID likewise gets `<part_id>_fixture_v1` only when empty). Auto-save needs it set. It is not written to the fixture file or to any station file, and it is not what the URL's `station=` carries (that is the station chosen in the Station dropdown). |
-| Fixture ID | Identifier for the fixture YAML the designer writes on auto-save. |
-
-**Auto-save** writes `fixtures/<fixture_id>.yaml` whenever both IDs
-are set and the graph has at least one connection. It runs after:
-
-- Adding a wire (clicking a channel node while a pin is selected)
-- Auto-Match
-- Clear All
-
-Because auto-save only writes when at least one connection exists,
-**Clear All does not rewrite the file to the empty state** — the saved
-fixture keeps its last non-empty connections until you add the next
-wire. Drawer-initiated actions (Delete Connection, Delete Pin, Delete
-Instrument, editing a pin field) don't save on their own either; add a
-wire to write them out.
-
-There is no Save button anywhere on the page.
+| System ID | A label for the design, filled with `<part_id>_system` when a part is picked and the field is empty. It is not written to any file. |
+| Fixture ID | The fixture the design is for, filled with `<part_id>_fixture_v1` when a part is picked and the field is empty, or with the loaded fixture's ID. It is kept in the URL as `fixture=`. |
 
 ## Status bar
 
@@ -59,7 +47,7 @@ A row of counters and toggles, just above the design surface:
 | Wiring: \<pin\> | When a pin is selected and waiting for a channel click, the status bar shows it in a blue chip. |
 | Hide Unused checkbox | Filters the graph to only nodes with at least one connection. |
 | Auto-Match button | Walks every unconnected pin that has a characteristic defined on it, asks the matching engine for a compatible channel from the current station, and creates the connection. Pins without a characteristic are skipped silently. |
-| Clear All button | Wipes every connection on the current fixture in memory. The saved file is not rewritten to the empty state (auto-save only writes when at least one connection exists) — the cleared state lives in the page until you add the next wire. |
+| Clear All button | Removes every connection from the page. No file changes. |
 
 ## Design Surface
 
@@ -105,11 +93,7 @@ yet. Wire pins to instrument channels above."
 
 ### YAML Preview tab
 
-A live YAML preview of the fixture data the designer saves to
-`fixtures/<fixture_id>.yaml`. The preview shows the saved file's shape:
-`name`, `parts` (a one-item list holding the selected part, present only when a part is selected) and `connections` (keyed by connection name, each with `instrument_role`) at the top level, with no `fixture:` wrapper. Cross-check this
-against the [Fixture YAML schema](../configuration.md#fixture--fixturesidyaml)
-to confirm the shape before you depend on the fixture in a run. Auto-save changes only `name`, `parts` and `connections`; `stations:`, `uut_resource_name:`, `sites:` and any other lines in the file stay. When a part is selected, `parts:` in the file becomes that one part, replacing any longer list. The saved `name` is the loaded fixture's own name (a new fixture gets one derived from its Fixture ID), and each connection keeps the `description`, `function` and `route` it already had.
+A live YAML preview of the wiring in a fixture file's shape: `name`, `parts` (a one-item list holding the selected part, present only when a part is selected) and `connections` (keyed by connection name, each with `instrument_role`) at the top level, with no `fixture:` wrapper. Cross-check it against the [Fixture YAML schema](../configuration.md#fixture--fixturesidyaml). The preview does not hold everything a fixture file can, such as `stations:`, `uut_resource_name:`, `sites:` or further parts, so copy the connections into your file rather than replacing the file.
 
 When the fixture has no connections, the tab shows: "No connections
 to preview."
@@ -130,7 +114,7 @@ the current state is bookmarkable.
 
 - Parts come from `parts/`.
 - Stations come from `stations/`.
-- Fixtures (loaded and saved) live in `fixtures/`.
+- Fixtures are loaded from `fixtures/`; the page writes none.
 - Auto-Match is the designer's own pass, built on the same capability
   model as [station matching](../../concepts/configuration/capabilities.md)
   but not the same matcher. Signal and power pins get a channel whose
@@ -140,9 +124,8 @@ the current state is bookmarkable.
 
 ## Common tasks
 
-- **Wire a fresh fixture from scratch** — pick Part + Station,
-  set Fixture ID, click pins → click channels. Save happens
-  automatically.
+- **Draft a fixture from scratch** — pick Part + Station, click pins → click
+  channels, then copy the YAML Preview into a new file under `fixtures/`.
 - **Iterate on an existing fixture** — open the designer with
   `?fixture=<id>` (or pick it from Load Fixture), make changes,
   watch the YAML Preview tab confirm the shape.
@@ -152,8 +135,8 @@ the current state is bookmarkable.
 
 ## See also
 
-- [Fixtures](fixtures.md) — the entity reference for what gets saved
-- [Configuration reference → Fixture YAML](../configuration.md#fixture--fixturesidyaml) — the schema the designer writes
+- [Fixtures](fixtures.md) — the pages for fixture files
+- [Configuration reference → Fixture YAML](../configuration.md#fixture--fixturesidyaml) — the shape of the YAML Preview
 - [Concepts → Capabilities](../../concepts/configuration/capabilities.md) — the capability model Auto-Match draws on (it is not the station matcher)
 - [Stations](stations.md) — the station whose instruments populate the channel side
 - [Parts](parts.md) — the part whose pins populate the UUT side

@@ -1,23 +1,35 @@
-"""Designer: Add Instrument, auto-save keeps fields, URL restores the station (L1-11)."""
+"""Designer: Add Instrument, URL restores the station, and nothing writes a file (Y240)."""
 
 from __future__ import annotations
 
 from pathlib import Path
 
 import pytest
-from nicegui import ui
+from nicegui import events, ui
 from nicegui.testing.user_interaction import UserInteraction
 from nicegui.testing.user_simulation import user_simulation
 
-from testerkit.store import copy_instrument_template, get_catalog_entry, get_fixture
-from testerkit.ui.pages.designer.state import DesignerState
-from testerkit.ui.shared import services
+from testerkit.store import copy_instrument_template, get_catalog_entry
 
 _MAIN = Path(__file__).parent / "designer_page_main.py"
 
 _STATION = (
     "name: {n}\ninstruments:\n  dmm:\n    type: dmm\n    mock: true\n    definition: generic_dmm\n"
 )
+
+_PART = """\
+name: Board
+pins:
+  VOUT:
+    designator: J1.1
+    net: VOUT
+characteristics:
+  rail:
+    function: dc_voltage
+    direction: output
+    unit: V
+    pin: VOUT
+"""
 
 _FIXTURE = """\
 name: Board fixture
@@ -44,26 +56,10 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     (tmp_path / "stations" / "beta.yaml").write_text(_STATION.format(n="Beta"))
     (tmp_path / "fixtures").mkdir()
     (tmp_path / "fixtures" / "board.yaml").write_text(_FIXTURE)
+    (tmp_path / "parts").mkdir()
+    (tmp_path / "parts" / "board.yaml").write_text(_PART)
     copy_instrument_template("generic_dmm", project_root=tmp_path)
     return tmp_path
-
-
-def test_autosave_keeps_description_function_route_and_name(project: Path) -> None:
-    config = services.load_fixture_config("board")
-    state = DesignerState()
-    state.part_id = "board"
-    state.load_fixture(config)
-
-    data = state.to_fixture_yaml()
-    services.save_fixture("board", data["fixture"], data["connections"])
-
-    saved = get_fixture("board")
-    assert saved is not None
-    assert saved.name == "Board fixture"
-    conn = saved.connections["vout"]
-    assert conn.description == "output rail"
-    assert conn.function is not None and conn.function.value == "dc_voltage"
-    assert conn.route is not None and conn.route.settling_ms == 10
 
 
 async def test_url_names_the_station_the_page_shows(
@@ -103,3 +99,34 @@ async def test_add_instrument_with_catalog_models(project: Path) -> None:
         add = next(b for b in user.find(kind=ui.button).elements if b.text == "Add")
         UserInteraction(user, {add}, None).click()
         await user.should_see("2 instruments", retries=50)
+
+
+def _files(project: Path) -> dict[Path, bytes]:
+    return {path: path.read_bytes() for path in project.rglob("*.yaml")}
+
+
+def _press(button: ui.element) -> None:
+    """Run a button's click handler. ``user.find(...).click()`` fails when the handler rebuilds
+    the panel that holds the button."""
+    (listener,) = list(button._event_listeners.values())
+    with button:
+        events.handle_event(
+            listener.handler,
+            events.GenericEventArguments(sender=button, client=button.client, args={}),
+        )
+
+
+def _button(user, text: str) -> ui.button:
+    return next(b for b in user.find(kind=ui.button).elements if b.text == text)
+
+
+async def test_wiring_changes_write_no_file(project: Path) -> None:
+    before = _files(project)
+    async with user_simulation(main_file=_MAIN) as user:
+        await user.open("/designer?part=board&station=alpha")
+        await user.should_see("Nothing on this page is saved", retries=50)
+        _press(_button(user, "Auto-Match"))
+        await user.should_see("Auto-matched", retries=50)
+        _press(_button(user, "Clear All"))
+        await user.should_see("All connections cleared", retries=50)
+    assert _files(project) == before

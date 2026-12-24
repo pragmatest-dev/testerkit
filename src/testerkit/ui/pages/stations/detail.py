@@ -14,6 +14,7 @@ from testerkit.ui.shared.components import (
 )
 from testerkit.ui.shared.layout import create_layout
 from testerkit.ui.shared.services import (
+    definition_file,
     get_station_capabilities,
     load_station_config,
     resolve_station_instrument_records,
@@ -57,17 +58,11 @@ def _render_station_detail(station_id: str, config):
                 with ui.row().classes("items-center gap-4"):
                     ui.label("Station Information").classes("text-lg font-semibold")
                     _render_last_run(station_id)
-                with ui.row().classes("gap-2"):
-                    ui.button(
-                        "Back",
-                        icon="arrow_back",
-                        on_click=lambda: ui.navigate.to("/stations"),
-                    ).props("flat")
-                    ui.button(
-                        "Edit",
-                        icon="edit",
-                        on_click=lambda: ui.navigate.to(f"/stations/{station_id}/edit"),
-                    ).props("flat color=primary")
+                ui.button(
+                    "Back",
+                    icon="arrow_back",
+                    on_click=lambda: ui.navigate.to("/stations"),
+                ).props("flat")
 
         with ui.card_section():
             with ui.grid(columns=3).classes("gap-6"):
@@ -75,6 +70,7 @@ def _render_station_detail(station_id: str, config):
                 info_field("Name", config.name or "")
                 info_field("Location", config.location or "")
                 info_field("Base", config.base or "")
+                info_field("File to edit", definition_file("stations", station_id) or "")
                 with ui.column().classes("gap-1 col-span-3"):
                     ui.label("Description").classes("text-xs text-slate-500 uppercase")
                     ui.label(config.description or "").classes("font-semibold")

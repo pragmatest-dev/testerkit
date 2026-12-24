@@ -12,6 +12,7 @@ from testerkit.ui.shared.components import (
 )
 from testerkit.ui.shared.layout import create_layout
 from testerkit.ui.shared.services import (
+    definition_file,
     load_asset_by_id,
     load_catalog_entry_by_type,
     stations_using_definition,
@@ -73,6 +74,7 @@ def _render_instrument_detail(instrument_type: str, entry):
 
         with ui.card_section():
             ui.label(entry.description or "").classes("text-slate-600")
+            _info_field("File to edit", definition_file("instruments", entry.id) or "")
 
     # Tabs
     with ui.tabs().classes("w-full") as tabs:
@@ -236,7 +238,7 @@ def _render_asset_detail(instrument_id: str, asset):
 
         with ui.card_section():
             with ui.grid(columns=3).classes("gap-6"):
-                _info_field("File", instrument_id)
+                _info_field("File to edit", definition_file("assets", asset.id) or "")
                 _info_field("Kind", kind_of_asset(asset))
                 _info_field("Definition", asset_definition(asset))
                 _info_field("Serial", asset.serial_number)

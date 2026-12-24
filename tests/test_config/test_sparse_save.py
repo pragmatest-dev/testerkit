@@ -27,7 +27,6 @@ from testerkit.store import (
     update_fixture_in_place,
     update_station_in_place,
 )
-from testerkit.ui.shared import services
 
 _FILES = {
     "stations/family.yaml": """\
@@ -284,23 +283,6 @@ def test_instrument_clearing_an_inherited_key_persists_as_null(project: Path) ->
     assert "driver" in own and own["driver"] is None
     reloaded = get_catalog_entry("variant")
     assert reloaded is not None and reloaded.driver is None
-
-
-def test_fixture_ui_save_does_not_freeze_inherited_values_and_deleting_sticks(
-    project: Path,
-) -> None:
-    fixture = get_fixture("board")
-    assert fixture is not None
-    connections = {k: v.model_dump() for k, v in fixture.connections.items() if k != "gnd"}
-    services.save_fixture("board", {"name": "Board"}, connections)
-
-    own = _own(project, "fixtures/board.yaml")
-    assert own["base"] == "family"
-    assert own["connections"] == {"gnd": None}
-    assert "uut_resource_name" not in own and "description" not in own
-    reloaded = get_fixture("board")
-    assert reloaded is not None
-    assert set(reloaded.connections) == {"vout"} and reloaded.uut_resource_name == "COM3"
 
 
 # --- one rule for both save paths -------------------------------------------------------------

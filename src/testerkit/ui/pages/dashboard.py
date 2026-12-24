@@ -127,14 +127,8 @@ def _getting_started_card():
                         ui.label("Define which instruments are at your bench.").classes(
                             "text-sm text-slate-600"
                         )
-                        with ui.row().classes("gap-2 mt-1"):
-                            ui.button(
-                                "New Station",
-                                icon="add",
-                                on_click=lambda: ui.navigate.to("/stations/new"),
-                            ).props("outline size=sm")
-                        ui.label("or from CLI: testerkit station setup").classes(
-                            "text-xs text-slate-400 font-mono"
+                        ui.label("testerkit station setup").classes(
+                            "text-xs text-slate-400 font-mono mt-1"
                         )
 
                 # Step 2

@@ -30,14 +30,12 @@ from testerkit.execution.profiles import (
     mock_instruments_default,
     resolve_default_profile,
 )
-from testerkit.execution.role_clashes import station_save_warnings
 from testerkit.execution.sites import site_label
 from testerkit.instruments.loader import resolve_station_instruments
 from testerkit.matching import service as matching_service
 from testerkit.matching.service import MatchBuckets
 from testerkit.models.asset import Asset, InstrumentAsset
 from testerkit.models.config_problem import DefinitionScan
-from testerkit.models.enums import InstrumentType
 from testerkit.models.part import PartDefinition
 from testerkit.models.project import ProfileEntry
 from testerkit.models.station import StationDefinition
@@ -55,18 +53,6 @@ from testerkit.store import (
     load_project_config,
     load_station,
     station_templates,
-)
-from testerkit.store import (
-    create_catalog_entry as store_create_catalog_entry,
-)
-from testerkit.store import (
-    create_fixture as store_create_fixture,
-)
-from testerkit.store import (
-    create_part as store_create_part,
-)
-from testerkit.store import (
-    create_station as store_create_station,
 )
 from testerkit.store import (
     get_asset as store_get_asset,
@@ -94,15 +80,6 @@ from testerkit.store import (
 )
 from testerkit.store import (
     resolve_catalog_ref as store_resolve_catalog_ref,
-)
-from testerkit.store import (
-    save_fixture as store_save_fixture,
-)
-from testerkit.store import (
-    save_part as store_save_part,
-)
-from testerkit.store import (
-    save_station as store_save_station,
 )
 
 # -----------------------------------------------------------------------------
@@ -224,25 +201,6 @@ def load_part_model(part_id: str):
     return store_get_part(part_id)
 
 
-def create_part(part_id: str, name: str, description: str = "") -> dict | None:
-    """Create a new part folder.
-
-    Returns dict with part info if successful, None if part already exists.
-    """
-    part = store_create_part(part_id, name, description)
-    if part is None:
-        return None
-
-    parts_dir = Path.cwd() / "parts"
-    folder_path = parts_dir / part_id
-    return {
-        "id": part.id,
-        "name": part.name,
-        "description": part.description or "",
-        "folder_path": str(folder_path),
-    }
-
-
 def get_required_capabilities(part) -> list[dict]:
     """Get required instrument capabilities for a part."""
     if not part:
@@ -261,13 +219,18 @@ def get_required_capabilities(part) -> list[dict]:
     return capabilities
 
 
-def get_compatible_stations_for_part(part_id: str) -> list[dict]:
-    """Get stations that have instruments satisfying part requirements."""
+def get_compatible_stations_for_part(
+    part_id: str, stations: list[StationDefinition] | None = None
+) -> list[dict]:
+    """Get stations that have instruments satisfying part requirements.
+
+    A page passes the *stations* that loaded; without them a broken station file raises.
+    """
     part = store_get_part(part_id)
     if not part:
         return []
 
-    matches = matching_service.find_compatible_stations(part)
+    matches = matching_service.find_compatible_stations(part, stations)
     return [
         {"id": m.station_id, "name": m.station_name, "location": m.station_name}
         for m in matches
@@ -303,33 +266,6 @@ def get_all_station_matches_for_part(part_id: str) -> MatchBuckets:
     return matching_service.find_all_station_matches(part)
 
 
-def save_part(part_id: str, part_data: dict) -> None:
-    """Save part specification to YAML file."""
-    existing = store_get_part(part_id)
-    part_dict = existing.model_dump(exclude_none=True) if existing else {}
-    part_dict.update(
-        id=part_data.get("id", part_id),
-        name=part_data.get("name", ""),
-        characteristics=part_data.get("characteristics", {}),
-        pins={
-            pin["name"]: {
-                key: pin[key]
-                for key in ("designator", "type", "net", "description")
-                if pin.get(key)
-            }
-            for pin in part_data.get("pins") or []
-        },
-    )
-    for key in ("description", "revision"):
-        if part_data.get(key):
-            part_dict[key] = part_data[key]
-        else:
-            part_dict.pop(key, None)
-
-    part = PartDefinition.model_validate(part_dict)
-    store_save_part(part)
-
-
 # -----------------------------------------------------------------------------
 # Station Services
 # -----------------------------------------------------------------------------
@@ -340,12 +276,20 @@ def discover_stations():
     return store_list_stations()
 
 
-def discover_launchable_stations():
-    """The stations a run can name: every station file except a template (Y167)."""
-    stations = store_list_stations()  # a station file that does not load raises here
+def discover_launchable_stations(
+    scan: DefinitionScan[StationDefinition],
+) -> list[StationDefinition]:
+    """The stations a run can name: every station file that loaded, except a template (Y167)."""
+    loaded = {station.id for station in scan.items}
     files = [path for kind_dir in get_station_paths() for path in kind_yaml_files(kind_dir)]
-    templates = {path.stem for path in station_templates(files)}
-    return [station for station in stations if station.id not in templates]
+    templates = {path.stem for path in station_templates([f for f in files if f.stem in loaded])}
+    return [station for station in scan.items if station.id not in templates]
+
+
+def definition_file(folder: str, definition_id: str) -> str | None:
+    """The project's ``<folder>/**/<id>.yaml``, relative to the project, for a page to name."""
+    path = find_definition_file(Path.cwd() / folder, definition_id)
+    return str(path.relative_to(Path.cwd())) if path else None
 
 
 _STATION_CHOICE_WHY: dict[StationChoiceRule, str] = {
@@ -488,55 +432,6 @@ def stations_with_provenance(
 def load_station_config(station_id: str):
     """Load station configuration by ID."""
     return store_get_station(station_id)
-
-
-def create_station(
-    station_id: str,
-    name: str,
-    location: str = "",
-    description: str = "",
-    instruments_data: dict | None = None,
-):
-    """Create a new station file; the roles are validated first, so a bad role leaves no file."""
-    station = None
-    if instruments_data:
-        station = StationDefinition.model_validate(
-            {
-                "id": station_id,
-                "name": name,
-                "location": location or None,
-                "description": description or None,
-                "instruments": instruments_data,
-            }
-        )
-    created = store_create_station(station_id, name, location, description)
-    if created and station:
-        store_save_station(station)
-    return created
-
-
-def save_station(_station_id: str, station_data: dict, instruments_data: dict) -> None:
-    """Save station configuration to YAML file."""
-    station_dict = {key: value for key, value in station_data.items() if value != ""} | {
-        "instruments": instruments_data
-    }
-    station = StationDefinition.model_validate(station_dict)
-    store_save_station(station)
-
-
-def station_warnings(station_id: str) -> list[str]:
-    """What to tell the operator about the station just saved."""
-    return station_save_warnings(station_id)
-
-
-def instrument_type_options() -> list[str]:
-    """The ``type`` choices for a station role: every ``InstrumentType`` value."""
-    return [t.value for t in InstrumentType]
-
-
-def definition_options() -> list[str]:
-    """The ``definition`` choices for a station role: every instrument definition id."""
-    return sorted(entry.id for entry in list_catalog_entries())
 
 
 def get_station_capabilities(config):
@@ -842,15 +737,6 @@ def resolve_station_instrument_records(station_id: str) -> dict:
         return {}
 
     return resolve_station_instruments(config)
-
-
-def create_catalog_entry(
-    instrument_type: str,
-    name: str,
-    description: str = "",
-):
-    """Create a new catalog entry in instruments/."""
-    return store_create_catalog_entry(instrument_type, name, description)
 
 
 # -----------------------------------------------------------------------------
@@ -1252,53 +1138,14 @@ def load_fixture_config(fixture_id: str):
     return store_get_fixture(fixture_id)
 
 
-def create_fixture(
-    fixture_id: str,
-    name: str,
-    parts: list[str] | None = None,
-    description: str = "",
-):
-    """Create a new fixture configuration file."""
-    return store_create_fixture(fixture_id, name, parts, description)
-
-
-def save_fixture(fixture_id: str, fixture_data: dict, connections_data: dict) -> None:
-    """Save a fixture (``fixture_id`` = the file name).
-
-    The form fields and connections overlay the file's loaded model, so every
-    field the form does not show (``stations``, ``uut_resource_name``, ``sites``…) is kept.
-    """
-    existing = store_get_fixture(fixture_id)
-    held = existing.model_dump(exclude_none=True) if existing else {}
-    form = dict(fixture_data)
-    fixture_dict = {
-        key: value for key, value in {**held, **form}.items() if value != "" and value != []
-    }
-    fixture_dict["id"] = fixture_id
-    if connections_data or "sites" not in held:
-        fixture_dict["connections"] = connections_data
-    fixture = FixtureDefinition.model_validate(fixture_dict)
-    store_save_fixture(fixture)
-
-
-def get_instrument_channels_from_library(instrument_type: str) -> list[str]:
-    """Get channel names from a catalog entry matching the given type."""
-    entry = store_get_catalog_entry(instrument_type)
-    if entry:
-        if entry.channels:
-            return list(entry.channels.keys())
-        return ["1"]
-    return ["1"]
-
-
 def get_fixtures_for_part(part_id: str):
     """Get all fixtures that list *part_id* in ``parts:``."""
     all_fixtures = discover_fixtures()
     return [f for f in all_fixtures if part_id in (f.parts or [])]
 
 
-def get_compatible_stations_for_fixture(fixture_id: str):
-    """Get stations that have all instruments referenced by a fixture."""
+def get_compatible_stations_for_fixture(fixture_id: str, stations: list[StationDefinition]):
+    """The *stations* that have all instruments referenced by a fixture."""
     fixture = load_fixture_config(fixture_id)
     if not fixture:
         return []
@@ -1308,7 +1155,7 @@ def get_compatible_stations_for_fixture(fixture_id: str):
     }
 
     compatible = []
-    for station in discover_stations():
+    for station in stations:
         if not station.instruments:
             continue
         station_instruments = set(station.instruments.keys())

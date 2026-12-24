@@ -66,7 +66,6 @@ def instruments_page(filter: str = "All", status: str = ""):
                     )
                 ),
             ),
-            actions=[("New Instrument", "add", lambda: ui.navigate.to("/instruments/new"))],
         )
 
         with ui.tabs().props("inline-label no-caps dense").classes("w-full") as tabs:
@@ -99,11 +98,9 @@ def _render_catalog_tab(scan: DefinitionScan[InstrumentDefinition], problems_onl
         with ui.card().classes("w-full p-6 text-center"):
             ui.icon("precision_manufacturing").classes("text-4xl text-slate-300")
             ui.label("No instrument types defined.").classes("text-slate-500 mt-2")
-            ui.button(
-                "Create Instrument",
-                icon="add",
-                on_click=lambda: ui.navigate.to("/instruments/new"),
-            ).classes("mt-4")
+            ui.label(
+                "Run `testerkit instrument new --from generic_dmm`, or add instruments/<id>.yaml."
+            ).classes("text-sm text-slate-400")
         return
 
     columns = [

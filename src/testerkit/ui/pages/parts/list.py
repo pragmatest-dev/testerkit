@@ -54,7 +54,6 @@ def parts_page(filter: str = "All", status: str = ""):
             "Part Specifications",
             icon="inventory_2",
             problems=HeaderProblems(len(scan.problems), problems_only, lambda: _toggle_problems()),
-            actions=[("New Part", "add", lambda: ui.navigate.to("/parts/new"))],
         )
 
         if not rows_data and not scan.problems:

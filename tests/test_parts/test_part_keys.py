@@ -9,7 +9,7 @@ import pytest
 from testerkit.config_errors import ConfigError
 from testerkit.models.part import PinRole
 from testerkit.store import load_part
-from testerkit.ui.shared.services import discover_parts, save_part
+from testerkit.ui.shared.services import discover_parts
 
 _CHARACTERISTIC = """\
 characteristics:
@@ -111,21 +111,3 @@ def test_parts_page_rows_carry_designator_and_type(
     assert row["pins"] == [
         {"name": "GND", "designator": "J1.2", "type": "ground", "net": "GND", "description": ""}
     ]
-
-
-def test_saving_the_parts_page_data_keeps_pins(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.chdir(tmp_path)
-    _write(
-        tmp_path,
-        "board",
-        "name: Board\npins:\n  GND:\n    designator: J1.2\n    type: ground\n    net: GND\n"
-        + _CHARACTERISTIC.replace("pin: VOUT", "pin: GND"),
-    )
-    (row,) = discover_parts()
-
-    save_part("board", {"name": "Board", "pins": row["pins"]})
-
-    pin = load_part(tmp_path / "parts" / "board.yaml").pins["GND"]
-    assert (pin.designator, pin.type, pin.net) == ("J1.2", PinRole.GROUND, "GND")

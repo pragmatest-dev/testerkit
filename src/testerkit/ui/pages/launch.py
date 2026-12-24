@@ -8,7 +8,12 @@ from testerkit.api.models import LaunchRequest
 from testerkit.api.runner import get_runner, served_project_root
 from testerkit.config_errors import ConfigError
 from testerkit.models.test_config import PromptConfig
-from testerkit.ui.shared.components import push_url_state, render_definition_error
+from testerkit.store import scan_parts, scan_stations
+from testerkit.ui.shared.components import (
+    definition_problem_lines,
+    push_url_state,
+    render_definition_error,
+)
 from testerkit.ui.shared.layout import create_layout
 from testerkit.ui.shared.services import (
     discover_launchable_stations,
@@ -50,8 +55,11 @@ def launch_page(
     create_layout("Launch Test")
 
     try:
-        parts = discover_parts()
-        all_stations = discover_launchable_stations()
+        # A broken part or station file is left out and named on the form.
+        part_scan = scan_parts()
+        station_scan = scan_stations()
+        parts = discover_parts(part_scan)
+        all_stations = discover_launchable_stations(station_scan)
         tests = discover_tests()
         profiles = discover_profiles()
         sequences = discover_sequences()
@@ -76,8 +84,10 @@ def launch_page(
     unknown_part = part if part and part not in {p["id"] for p in parts} else ""
     if unknown_part:
         part = ""
+        if unknown_part in {p.id for p in part_scan.problems}:
+            unknown_part = ""  # its problem line says why
     # The only part file is pre-selected; with several the operator must choose.
-    if not unknown_part and not part and len(parts) == 1:
+    elif not part and len(parts) == 1 and not part_scan.problems:
         part = parts[0]["id"]
     form = {
         "part_id": part,
@@ -123,7 +133,7 @@ def launch_page(
             launchable = {s.id for s in all_stations}
             compatible = [
                 s
-                for s in get_compatible_stations_for_part(form["part_id"])
+                for s in get_compatible_stations_for_part(form["part_id"], station_scan.items)
                 if _id_name(s)[0] in launchable
             ]
             if compatible:
@@ -282,6 +292,7 @@ def launch_page(
                         ui.markdown(
                             f"part `{unknown_part}` from the link has no part file"
                         ).classes("text-xs text-amber-600")
+                    definition_problem_lines(part_scan.problems)
 
                 # 2. UUT Serial
                 _labeled_input(
@@ -336,6 +347,7 @@ def launch_page(
                     station_hint = ui.label(
                         "Showing all stations. Select a part to filter."
                     ).classes("text-xs text-slate-500")
+                    definition_problem_lines(station_scan.problems)
 
                 # 5. Profile (optional) — selects a testerkit.yaml profile
                 # for limit / fixture / sweep overrides. Empty = no
