@@ -45,7 +45,7 @@ Counts: **A 21, B 20, C 15.**
 | 5 | Seven pages about running a station day to day, such as backup, upgrades and setting up a PC, have no place in the menu. I suggest a section of their own, "Deploy and maintain". It costs one more menu entry. | 19 (docs-plan 7). |
 | 6 | Three page titles don't say what the page is for. I suggest "Use the bench from Python", "Send results to other systems" and "Organise a project", and splitting three long pages. Nothing is published under these names yet, so it costs little. | 19 (docs-plan 8). The three to split: Sweeps, Learn 7, Learn 8. |
 | 7 | The new pages were written with a style guide you haven't approved. It asks for one question per page, real output, and the reason behind each odd rule. I suggest adopting it. It costs nothing now; changing it later means redoing pages. | 19 (docs-plan 10), with the added rule: state the rule that lets a reader predict a new case. |
-| 8 | Our automatic tests run on Linux only. I suggest that the docs promise Linux and say that Windows and macOS are not tested yet. It may put off some Windows users, but a promise we can't check is worse. | 19 (docs-plan 9), 30.5. Read. On Windows a closed console leaves about 5 s for switching off (figure from stop-design.md). |
+| 8 | **Answered 2026-12-24, row Y253:** the docs promise Windows and Linux; macOS later. | 19 (docs-plan 9), 30.5. |
 | 9 | A test can say "this board is bad" with pytest's own command for that. Today pytest shows it as failed, but we save it as an error, as if the bench were at fault. I suggest saving it as failed. Old results stay as they are. | 21 (40), `pytest.fail`. Ran. pytest: "Explicitly fail an executing test with the given message" ([reference](https://docs.pytest.org/en/stable/reference/reference.html)). |
 | 10 | If you run only some tests of a plain project, the others are listed as "the run ended before it started". That isn't true: you left them out. I suggest "skipped, not selected", as sequences already say. It costs nothing. | 21 (115). Ran. Y138 rules it for sequences only. |
 | 11 | Once a fixture file lists a connection, a test that uses that pin by name passes and then gets an error, because it didn't loop over the connections. I suggest that using the pin counts as using the connection. A test that ignores its connections still gets the error. | 21 (31). Ran: 1 passed, 1 error. Y49 keeps the loop, Y233 (2) keeps the check for empty loops; neither rules on this. |
@@ -143,6 +143,8 @@ Counts: **A 21, B 20, C 15.**
 - **Rows:** Y238; docs/48, 2026-12-13, E4 (a stop tool exists, starting a run needs approval).
 
 ### C10. A run started with `nohup` (30.6). Already built one way
+
+**Answered 2026-12-24, row Y252: A.**
 
 - **Today:** the unmerged branch `build/stop-when-starter-gone` lets such a run go on when the terminal closes, and its docs say so (read). Y238 says a run "never goes on in the background".
 - **A.** Let it go on, because the person asked for exactly that.
