@@ -219,6 +219,9 @@ def card(name, title, unit, factor=1, limit=None):
 - **A limit holds only at its conditions.** Elsewhere say "No limit at this setting", and never
   judge with the output off. Where only the maximum counts, pass `comparator=Comparator.LE`
   (`testerkit.models.enums`), as the tests do.
+- **Go through every characteristic in the part file.** Judge each one the readings can give, also one
+  worked out from two of them (dropout is input minus output): add it to what `read()` returns and
+  give it a card. Tell the user which ones the panel does not judge.
 - **Show what your own `read()` returned.** Readings taken together stay together and are surely
   from this bench. `channel_data("dmm.dc_voltage")` hears every station that has a `dmm` role.
 - **Read once a second.** Every reading and reservation is stored while the page is open. Say so if
