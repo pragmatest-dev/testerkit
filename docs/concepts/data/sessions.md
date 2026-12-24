@@ -8,6 +8,8 @@ A session begins when a process calls `connect()` or a pytest run starts, and en
 
 There's no sessions table. A session is simply every event that shares one `session_id` — TesterKit groups them when you query. It "begins" and "ends" because the first and last events (`SessionStarted` / `SessionEnded`) mark the boundaries.
 
+The process that opened a session ends it. If that process dies without ending it, the session is closed for it once every process running it (the multi-site sites and `pytest-xdist` workers included) is dead and what they wrote has been read; its `SessionEnded` then carries `derived` and a reason. A running session is not closed however long it is quiet, so an operator prompt or a long soak can wait. A session run on another machine cannot be checked this way and is closed after `idle_lease_seconds` plus `abandon_grace_seconds` with no activity.
+
 A session is not the same as a test run. A pytest run is one session with one test run. A multi-site launch is one session with several test runs, one per site. A script or notebook that calls `connect()` is a session with no test run (e.g., a calibration script or manual instrument exploration). Testing the same UUT again is a new pytest run and so a new session: look up a unit's history by its serial number, not by `session_id`.
 
 ## Session Metadata

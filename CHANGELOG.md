@@ -153,7 +153,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
   service restarted (issue 141).
 - A run file announced to the runs service by a relative path, or through a linked data folder,
   is indexed once; its measurements were counted twice after a restart of the service.
-
+- A session that is still running is no longer closed for being quiet (a long soak step, an unanswered prompt, a sleeping laptop, Ctrl-Z), which dropped everything it wrote afterwards. A session whose opening process died without ending it is closed once no process running it is alive. The quiet-time rule now applies only to sessions run on another machine.
 - An event file cut off mid-write (a killed process) keeps its complete events; most cuts made
   the whole file unreadable.
 - A run that had just ended (stopped, failed or passed) could be reported as ABORTED (live view,
@@ -164,7 +164,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
   wrapped by `@staticmethod` (a project with `filterwarnings = error` could not start at all).
 - A run that starts a data daemon no longer raises `ResourceWarning: subprocess N is still
   running`, which failed a test under `filterwarnings = error`.
-- A Ctrl-C or SIGTERM that arrives while TesterKit is taking an instrument lock can no longer strand the lock, which made the cleanup steps that power equipment off fail with a `Deadlock` error. The stop is held for the take and acted on as soon as it ends; one that arrives while waiting for a busy lock still acts at once. TesterKit now requires `filelock` 3.24 or newer.
+- A Ctrl-C, SIGTERM or step timeout that arrives while TesterKit is taking an instrument lock can no longer strand the lock, which made the cleanup steps that power equipment off fail with a `Deadlock` error. It is held for the take and acted on as soon as it ends; one that arrives while waiting for a busy lock still acts at once. TesterKit now requires `filelock` 3.24 or newer.
 - Making a new project where another one was moved away from a few seconds earlier could end its first run with a lock timeout, and store nothing. The moved project's daemons, on quitting, deleted the new project's daemon files.
 - A project folder copied while its background daemons run no longer uses the original's daemons, which stored the copy's new runs in the original project with no message. The copy starts its own and leaves the original's running. A daemon started by an earlier version does not record its folder: once after upgrading, close TesterKit in the original and wait five minutes before copying it, so its daemons have stopped (`testerkit daemon stop --all` leaves the files daemon running).
 - A date or `period` the API cannot use is a `422` that names the parameter, on HTTP and MCP. On the metrics routes a bad date gave a `500` or no data, and an unknown `period` read as daily. A date is `2026-01-31` or `2026-01-31T14:00:00Z`; the metrics routes no longer take other forms, such as `2026/01/31` or `2026-1-31`. A bad id is the same `422` for events and sessions, which gave a `500`, and for dialogs, which gave a `400`; so is a `uri` that is not `file://` on `GET /api/files`.
