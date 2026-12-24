@@ -81,7 +81,12 @@ Severity: **blocks** (the demo stops), **wrong** (a wrong result or claim), **sl
 | 68 | Run inputs | wrong | agent | A choice input given by a flag is not checked against its choices: `--cso-code=DLN` ran although only RFB is allowed. It noticed, and wrote its own stop in `conftest.py`. The docs session has this on the owner's list. | sixth rehearsal | open |
 | 69 | Drivers | polish | agent | The first run could not import the project's `drivers/` until it wrote `pythonpath = .` in `pytest.ini`. `testerkit init` writes that line; `testerkit setup` in an empty folder does not. | sixth rehearsal | open |
 | 70 | Live readings | wrong | coordinator | Live samples do not say which station they come from: two benches with the same role names mix. A page that runs its own server and calls `bind_channel_store` before the first write hears only its own process. | panel rounds | open; the panel guidance works around both |
-| 71 | Live readings | polish | coordinator | A panel reading once a second stores about 36 KB/s, 7 parts in 10 of it reserve and release events: roughly 1 GB in 8 hours, worked out from 10 s. | panel rounds | open |
+| 71 | Live readings | polish | coordinator | A panel reading once a second stores about 36 KB/s, 7 parts in 10 of it reserve and release events: roughly 1 GB in 8 hours, worked out from 10 s. Left open for two hours with no browser connected, it kept reading and saving at 52 KB/s (180 MB an hour): nothing stops a panel's readings when nobody is viewing it. | panel rounds | open |
+| 72 | Trial runs | polish | agent | There is no way to delete one run: it looked for `testerkit data delete`, found only `prune` by age, and cleared the project's data folder by hand to get rid of its trial runs. | seventh rehearsal | open |
+| 73 | Run page | wrong | coordinator | "View Waveform" on a run's results fails for every `Waveform` (it reads the start time as a number), and a waveform kept in a channel gets only a download link. | code reading | open; next on the list |
+| 74 | Channel page | polish | coordinator | The data table does not update while samples arrive, only the chart does. A text channel shows only a table, so nothing moves on it until a refresh. | browser check | open |
+| 75 | Channel page | polish | coordinator | The Session column gives the run's start in UTC beside a Received column in local time. | browser check | open |
+| 76 | Channels | wrong | coordinator | A field added to a later write of a record is dropped with no message. | review of the channel kinds | open |
 
 ## What worked
 
@@ -197,6 +202,24 @@ checks on both benches at 6 min 52 s, 17 units in 90 s, the cause in 38 s, the p
 - An older project with `phases: require:` stops with the exact lines to write instead. Taken from the
   fifth rehearsal, corrected that way and committed, it passed its 18 tests in `validation`.
 - Its "5 warnings" are true: that station file gives no calibration dates.
+
+## Seventh rehearsal (2026-12-24, recorded)
+
+The run in the two-minute video. Same request, same planted contact fault (0.136 ohm by LP-218), TesterKit from
+`main` at 4cdfcd39. Clock times from the agent's session:
+
+| Stage | Took |
+|---|---|
+| Read the datasheet, asked for three facts and approval | 1 min 26 s |
+| LP-201 passes 17 checks on both benches | 5 min 47 s after the approval |
+| 17 more units; only LP-218 fails | about 2 min |
+| Diagnosis: keep the part, bench 1's VIN side, 137 milliohm, expects 183 mV on bench 2 | 34 s |
+| Proof on bench 2: 182.7 mV | 24 s |
+
+- It asked to make a git repository and kept `files_committed` on, unlike the sixth (issue 67). One run each way.
+- `testerkit schema TYPE` was tried for eight types and failed for each (issue 66).
+- `--cso-code DLN` was accepted by a flag again, and it wrote its own stop again (issue 68).
+- It called `testerkit_diagnose` twice, and said what the records cannot tell apart: the socket board or bench 1's wiring.
 
 ## Evals (2026-12-22)
 
