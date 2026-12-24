@@ -15,8 +15,8 @@ need that, and so does a class's reservation, so all read
 One more reads a private pytest name, for the reservation a test takes before its fixtures
 set up:
 
-* :func:`make_output_tolerant` - keep going when the pipe that reads pytest's output closes
-  (public ``config.get_terminal_writer()`` only).
+* :func:`make_output_tolerant` - keep going when the pipe or terminal that reads pytest's
+  output closes (public ``config.get_terminal_writer()`` only).
 * :func:`restore_suspended_finalizers` - put back a rerun's set-aside teardowns when a stop
   ends the run in the wait before the rerun.
 * :func:`merge_suspended_finalizers` - keep a rerun's fixture teardowns when
@@ -35,6 +35,7 @@ or session fixture its attempt set up without a teardown.
 
 from __future__ import annotations
 
+import errno
 import sys
 from collections.abc import Collection
 from pathlib import Path
@@ -110,8 +111,9 @@ def restore_suspended_finalizers(item: pytest.Item) -> bool:
 
 
 def make_output_tolerant(config: pytest.Config) -> None:
-    """Let the run go on when what reads its output (``| tee``) has gone: pytest's terminal
-    writer would raise ``BrokenPipeError`` at its next line and end the loop.
+    """Let the run go on when what reads its output (``| tee``, a terminal) has gone: pytest's
+    terminal writer would raise ``BrokenPipeError``, or ``EIO`` for a terminal, at its next line
+    and end the loop.
 
     Uses only the writer's public ``write`` and ``flush``, which every other method of it calls.
     """
@@ -124,7 +126,9 @@ def make_output_tolerant(config: pytest.Config) -> None:
         if not gone:
             try:
                 write(msg, **kwargs)
-            except BrokenPipeError:
+            except OSError as exc:
+                if exc.errno not in _DEAD_OUTPUT:
+                    raise
                 gone = True
 
     def quiet_flush() -> None:
@@ -132,11 +136,17 @@ def make_output_tolerant(config: pytest.Config) -> None:
         if not gone:
             try:
                 flush()
-            except BrokenPipeError:
+            except OSError as exc:
+                if exc.errno not in _DEAD_OUTPUT:
+                    raise
                 gone = True
 
     writer.write = quiet_write  # type: ignore[method-assign]
     writer.flush = quiet_flush  # type: ignore[method-assign]
+
+
+# What a write gets when its reader has gone: a pipe, a terminal.
+_DEAD_OUTPUT = (errno.EPIPE, errno.EIO)
 
 
 def _is_testerkits(definition: Any) -> bool:

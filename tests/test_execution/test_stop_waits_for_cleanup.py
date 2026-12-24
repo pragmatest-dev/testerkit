@@ -389,16 +389,13 @@ def _command_line(pid: str) -> str:
 
 
 class TestFirstStopWaits:
-    @pytest.mark.parametrize("how", ["sigterm", "ctrl_c_to_the_group"])
     def test_a_teardown_longer_than_the_old_grace_finishes_on_every_site(
-        self, project: Project, how: str
+        self, project: Project
     ) -> None:
         run = _slow(project)
         run.wait_for("ready_0.txt", "ready_1.txt")
-        if how == "sigterm":
-            run.stop(signal.SIGTERM)
-        else:  # one Ctrl-C: the orchestrator and both sites get it, once each
-            run.stop(signal.SIGINT, group=True)
+        # one Ctrl-C: the orchestrator and both sites get it, once each (SIGTERM: below)
+        run.stop(signal.SIGINT, group=True)
         code = run.finish()
         assert (project.path / "cleaned_0.txt").exists(), run.text
         assert (project.path / "cleaned_1.txt").exists(), run.text
@@ -407,10 +404,14 @@ class TestFirstStopWaits:
         assert set(run.outcomes().values()) == {"terminated"}, run.text
 
     def test_it_says_what_each_site_is_doing_and_how_to_end_the_run(self, project: Project) -> None:
-        run = _launch(project, _SLOW_TEARDOWN.format(seconds=6), verbose=False)
+        run = _launch(project, _SLOW_TEARDOWN.format(seconds=8), verbose=False)
         run.wait_for("ready_0.txt", "ready_1.txt")
-        run.stop(signal.SIGTERM)
-        run.finish()
+        run.stop(signal.SIGTERM)  # one SIGTERM, to the orchestrator alone
+        code = run.finish()
+        assert (project.path / "cleaned_0.txt").exists(), run.text
+        assert (project.path / "cleaned_1.txt").exists(), run.text
+        assert code == 2, run.text
+        assert set(run.outcomes().values()) == {"terminated"}, run.text
         text = run.text
         assert text.count("Waiting for cleanup") >= 1, text
         assert "Ctrl-\\" in text, text
@@ -678,7 +679,8 @@ class TestStopsThatMustNotBeLost:
 
         monkeypatch.setattr(site_runner.subprocess, "Popen", popen)
         with pytest.raises(KeyboardInterrupt):
-            runner.run([sys.executable, "-c", "import time; time.sleep(30)"])
+            # a site ends when the stop comes down its pipe
+            runner.run([sys.executable, "-c", "import sys; sys.stdin.readline()"])
         assert len(started) == 1
 
 
@@ -837,6 +839,12 @@ class TestStopDuringTeardown:
         assert not (project.path / "next_started.txt").exists(), run.text
         assert set(run.outcomes().values()) == {"terminated"}, run.text
         assert "teardown of" in run.text, run.text  # what the status line said was running
+        query = RunsQuery()
+        try:
+            [row] = query.list_for_session(run.session_id)
+        finally:
+            query.close()
+        assert row.message == "stopped with Ctrl-C", run.text
 
 
 class TestAStopTheTestSwallows:
@@ -864,12 +872,8 @@ class TestAStopTheTestSwallows:
         assert run.finish(timeout=30) == 2, run.text
         assert "Stopping: the test test_body.py::test_a is interrupted" in run.text, run.text
         assert "Ctrl-\\ ends the run now" in run.text, run.text
-
-    def test_a_test_that_swallows_the_only_stop_starts_no_next_test(self, project: Project) -> None:
-        run = _single(project, _SWALLOWS_STOP.replace(_SWALLOWED_ENDING, ""))
-        run.wait_for("ready.txt")
-        run.stop(signal.SIGINT)
-        assert run.finish(timeout=30) == 2, run.text
+        # it swallowed the only stop, and still no next test starts
+        assert (project.path / "swallowed.txt").exists(), run.text
         assert not (project.path / "next_started.txt").exists(), run.text
 
     def test_a_swallowed_stop_in_the_last_test_still_ends_the_run_terminated(
@@ -894,9 +898,18 @@ class TestForkedChildren:
     ) -> None:
         run = _single(project, _FORKS_A_HELPER)
         run.wait_for("ready.txt")
-        run.stop(signal.SIGINT)
+        run.stop(signal.SIGTERM)
         assert run.finish(timeout=30) == 2, run.text
         assert (project.path / "helper_joined.txt").exists(), run.text
+        # SIGTERM to a run of one process: recorded as stopped, ended, and it says why
+        assert set(run.outcomes().values()) == {"terminated"}, run.text
+        query = RunsQuery()
+        try:
+            [row] = query.list_for_session(run.session_id)
+        finally:
+            query.close()
+        assert row.ended_at is not None
+        assert row.message == "stopped by the system (SIGTERM)", run.text
 
 
 def test_the_site_runner_imports_on_its_own() -> None:
@@ -1545,17 +1558,13 @@ class TestOrchestratorCleanup:
 class TestEveryStopIsForwarded:
     def test_a_second_and_third_stop_reach_the_sites_too(self, tmp_path) -> None:
         seen = tmp_path / "terms.txt"
-        script = f"""import os, signal, time
+        script = f"""import os, sys
 seen = {str(seen)!r}
-n = [0]
-def h(*a):
-    n[0] += 1
-    open(seen, 'a').write('x')
-    if n[0] == 3:
-        os._exit(0)
-signal.signal(signal.SIGTERM, h)
 print('up', flush=True)
-time.sleep(60)
+for n in range(3):  # each stop is a line down the site's pipe
+    assert sys.stdin.readline() == 'stop stopped by the system (SIGTERM)\\n'
+    open(seen, 'a').write('x')
+os._exit(0)
 """
         for delay in (1.5, 2.0, 2.5):
             threading.Timer(delay, os.kill, args=(os.getpid(), signal.SIGTERM)).start()

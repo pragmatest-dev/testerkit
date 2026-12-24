@@ -329,11 +329,6 @@ class SiteConsole:
             for s in sites
         }
 
-    @property
-    def owns_keyboard(self) -> bool:
-        """Whether the parent asks the sites' questions (so the workers get no stdin)."""
-        return self._keyboard
-
     def say(self, text: str) -> None:
         """Print *text* above the progress rows (or plainly when there are none)."""
         if self.board is not None:

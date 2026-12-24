@@ -27,8 +27,13 @@ def mcp_serve(transport: str):
     Configure Claude Code to use this server:
         claude mcp add testerkit -- testerkit mcp serve
     """
+    from testerkit.api.runner import get_runner
+    from testerkit.execution.lifeline import ASSISTANT
     from testerkit.mcp.server import create_mcp_server
 
+    # A run this server starts says an assistant started it. It does not wait for them: an
+    # editor that closes the server ends its whole process tree if it lingers.
+    get_runner().starter = ASSISTANT
     mcp_server = create_mcp_server()
 
     if transport == "stdio":

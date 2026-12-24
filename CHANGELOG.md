@@ -12,6 +12,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Added
 
+- A run in a terminal says at its start that closing the terminal stops it and that its cleanup still runs.
 - `include_incomplete` on `GET /api/runs/{run_id}`, `/steps` and `/steps/tree`, on MCP `testerkit_steps` and `testerkit_project(action="get", type="run")`, and on `StepsQuery.tree_for_run`: also returns the steps that are running, waiting or never ran. During a run, a step with no start time and no outcome is waiting, and one that has started and not ended is running. The steps of `GET /api/runs/{run_id}` carry `message`, which says why a step never ran.
 - `/api/docs` and the OpenAPI document describe the answer of the files catalog, events, sessions, channels, discovery, schema, save, read, new, validate, open and enum routes. The answers themselves are unchanged.
 - A run's status (`GET /api/runs/{run_id}/status`, `GET /api/active`, MCP `testerkit_run_status`) carries `sequence_id`, the sequence the run follows. A caller that named no sequence can now see that a profile or `default_sequence` chose one.
@@ -32,6 +33,10 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- **A run ends when whatever started it is gone** (Linux; macOS and Windows are untested). When its terminal closes (also for a background job whose shell has left), when `testerkit serve` or the AI assistant that started it ends or is killed, or when the main process of a multi-site run is killed, the run now does what Ctrl-C does: it is TERMINATED and its cleanup runs, however long it takes. Before, a closed terminal ended the run with no cleanup, and a run whose `serve` or assistant had gone went on. A run started with `nohup` still goes on.
+- A run whose output is gone (`pytest | tee` when `tee` ends, a closed terminal) goes on and records its own result. Before, only a sequence run did, and any other run ended ERRORED.
+- A stopped run's message says what stopped it (`stopped with Ctrl-C`, `stopped by the system (SIGTERM)`, `stopped: the terminal was closed`, and so on) instead of `KeyboardInterrupt`.
+- **Breaking:** a site of a multi-site run has a pipe from the main process as its standard input, also when the run's own standard input is not a terminal.
 - Every `required_inputs` answer is saved with its run, as an input of the run itself, and failure diagnosis compares it between units. A `number` is saved as a number with the prompt's `unit`, and a flag or variable that is not a number stops the run before step 1. Before, only `operator_id` and `uut_lot_number` were saved; any other answer, such as a room temperature, was lost when the run ended.
 - `testerkit runs`, the operator UI, HTML reports and the failure history show the first 12 characters of a run id (`3f9a1c2b-4d5e`) instead of 8, so two runs rarely look the same. Paste it back wherever a run id is taken. File names keep 8.
 - **Breaking:** FastAPI 0.130 or newer is required. The API routes no longer use `ORJSONResponse`,

@@ -54,6 +54,7 @@ from testerkit.data.models import (
     final_attempts,
     retry_aware_rollup,
 )
+from testerkit.execution import lifeline
 from testerkit.execution._state import (
     add_selection_line,
     clear_selection_lines,
@@ -93,6 +94,7 @@ from testerkit.execution.agent_launch import (
     agent_auto_confirm_refusal,
 )
 from testerkit.execution.audit import audit_traceability
+from testerkit.execution.dead_output import stdout_was_terminal
 from testerkit.execution.identity import (
     ReportedIdentity,
     check_reported_part,
@@ -279,6 +281,7 @@ from testerkit.pytest_plugin.phase_check import check_launch
 from testerkit.pytest_plugin.pytest_internals import (
     conftest_definition,
     fixture_is_defined,
+    make_output_tolerant,
     merge_suspended_finalizers,
     restore_suspended_finalizers,
     wider_requesters,
@@ -317,6 +320,7 @@ from testerkit.pytest_plugin.stop_signals import (
     STOP_SIGNALS_KEY,
     STOP_SIGNALS_PLUGIN,
     StopSignals,
+    stop_reason,
 )
 from testerkit.pytest_plugin.sweeps import (
     parametrize_argnames,
@@ -443,6 +447,8 @@ def _install_termination_handler(session: pytest.Session | None = None) -> None:
             worker=is_worker_mode(),
         )
         signals.install()
+        if session.config.pluginmanager.hasplugin("terminalreporter"):
+            make_output_tolerant(session.config)
         return
 
     existing = signal.getsignal(signal.SIGTERM)
@@ -927,6 +933,9 @@ def pytest_report_header(config):
                 " — use --test-profile <name>)"
             )
 
+    if _closing_the_terminal_stops_the_run(config):
+        lines.append("testerkit: closing this terminal stops the run; its cleanup still runs")
+
     if not is_worker_mode():
         lines.extend(get_selection_lines())
         interrupted = skipped_finally_warning()
@@ -944,6 +953,22 @@ def pytest_report_header(config):
             lines.append(no_sequence_tip(config))
 
     return lines
+
+
+def _closing_the_terminal_stops_the_run(config) -> bool:
+    """Whether to say so at the start: a run of its own (not a site, an xdist worker or one
+    another process started) whose output is a terminal, where the hang-up signal is not
+    ignored (``nohup``). The header itself is left out with ``-q``."""
+    sighup = getattr(signal, "SIGHUP", None)  # not on Windows
+    return (
+        sighup is not None
+        and signal.getsignal(sighup) != signal.SIG_IGN
+        and stdout_was_terminal()
+        and lifeline.starter() is None
+        and not is_worker_mode()
+        and not hasattr(config, "workerinput")
+        and not config.option.collectonly
+    )
 
 
 # Stash keys for the producer session opened at sessionstart and closed at
@@ -4232,7 +4257,8 @@ def pytest_keyboard_interrupt(excinfo: Any) -> None:
         from testerkit.execution._state import get_current_step
 
         step = get_current_step()
-        message = exception_message(excinfo.value)
+        reason = stop_reason() if isinstance(excinfo.value, KeyboardInterrupt) else None
+        message = reason or exception_message(excinfo.value)
         _keep_message(step, message)
         logger_inst.record_run_message(message)
         _escalate_step_and_run(logger_inst, step, Outcome.TERMINATED)
@@ -4242,7 +4268,7 @@ def pytest_keyboard_interrupt(excinfo: Any) -> None:
         if runner.quit_requested and logger_inst is not None:
             # Ctrl-\\ ended the sites without their cleanup, so the run is aborted.
             logger_inst.record_external_outcome(Outcome.ABORTED)
-        runner._propagate_termination()
+        runner._propagate_termination(stop_reason())
 
 
 def _audit_traceability(item: pytest.Item, logger_inst: Any) -> None:
@@ -6661,7 +6687,7 @@ def _record_interrupt(item: pytest.Item | None, exc: BaseException) -> None:
     scope = get_current_run_scope()
     if scope is None:
         return
-    scope.record_run_message(exception_message(exc))
+    scope.record_run_message(stop_reason() or exception_message(exc))
     scope.record_external_outcome(Outcome.TERMINATED)
 
 

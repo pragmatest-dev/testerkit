@@ -101,7 +101,8 @@ class _Clock:
 
     def _wrap_stop_signals(self) -> None:
         """A Stop or Ctrl-C goes to whoever handled it; the clock ends only if that interrupts."""
-        for signum in (signal.SIGINT, signal.SIGTERM):
+        sighup = getattr(signal, "SIGHUP", None)  # not on Windows
+        for signum in (signal.SIGINT, signal.SIGTERM, *([sighup] if sighup else [])):
             handler = signal.getsignal(signum)
             if not callable(handler):
                 continue

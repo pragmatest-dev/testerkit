@@ -1,8 +1,17 @@
-"""What Ctrl-C, SIGTERM and Ctrl-\\ (SIGQUIT) do in a pytest process.
+"""What Ctrl-C, SIGTERM, a closed terminal and Ctrl-\\ (SIGQUIT) do in a pytest process.
 
-Stopping and ending a run are two actions. Ctrl-C and SIGTERM stop the run and always let its
-cleanup finish. SIGQUIT ends the run now: instruments are disconnected (each on a thread of its
-own), the run is recorded ``ABORTED`` and the process exits without the rest of its cleanup.
+Stopping and ending a run are two actions. Ctrl-C, SIGTERM and ``SIGHUP`` (the terminal closed)
+stop the run and always let its cleanup finish. SIGQUIT ends the run now: instruments are
+disconnected (each on a thread of its own), the run is recorded ``ABORTED`` and the process
+exits without the rest of its cleanup.
+
+A terminal that is gone does not always send ``SIGHUP`` (a background job whose shell has left
+gets none), so a run of its own, not one another process started over a pipe
+(:mod:`testerkit.execution.lifeline`), also looks four times a second for its terminal. Output
+that went with the terminal is dropped before the run goes on. A process that ignores
+``SIGHUP`` (``nohup``) keeps ignoring it and looks for no terminal.
+
+The first reason a stop came with is kept (:func:`stop_reason`) and becomes the run's message.
 
 One thread acts, the signal handlers only report. A handler decides nothing that needs a lock,
 does no I/O and waits for nothing: it reads the phase, raises ``KeyboardInterrupt`` when the
@@ -12,7 +21,8 @@ disconnects. A signal that reaches a thread that is not the main one also wakes 
 wake-up descriptor, even while the main thread is blocked in a call. If the acting thread never
 started or has died, a press raises ``KeyboardInterrupt`` as it does in plain pytest.
 
-What the first Ctrl-C or SIGTERM does depends on the phase (``_RULES``; the one place):
+What the first stop (Ctrl-C, SIGTERM, ``SIGHUP``) does depends on the phase (``_RULES``; the one
+place):
 
 ========  ===============================================  ==========  ========================
 phase     where                                            first press  later presses
@@ -44,6 +54,7 @@ arrives keeps closing it (``ending``); the acting thread only disconnects the in
 
 from __future__ import annotations
 
+import errno
 import os
 import queue
 import signal
@@ -57,7 +68,14 @@ from typing import Any, Protocol, TextIO
 
 import pytest
 
-# Windows has no SIGQUIT: there a stop ends the sites without cleanup and there is no Ctrl-\.
+from testerkit.execution import dead_output, lifeline
+
+# Windows has no SIGHUP.
+SIGHUP: int | None = getattr(signal, "SIGHUP", None)
+
+_TERMINAL_CHECK_SECONDS = 0.25
+
+# Windows has no SIGQUIT: there is no Ctrl-\ there.
 SIGQUIT: int | None = getattr(signal, "SIGQUIT", None)
 
 
@@ -93,7 +111,7 @@ STATUS_FILE_ENV = "_TESTERKIT_STATUS_FILE"
 STOP_SIGNALS_KEY: pytest.StashKey[StopSignals] = pytest.StashKey()
 STOP_SIGNALS_PLUGIN = "testerkit-stop-signals"
 
-# What the first Ctrl-C or SIGTERM does in each phase: raise, defer or report (see the module
+# What the first stop does in each phase: raise, defer or report (see the module
 # docstring). A phase not named here reports.
 _RULES: dict[str, str] = {
     "start": "raise",
@@ -112,6 +130,7 @@ _FORK_SIGNALS = {
     signal.SIGINT,
     signal.SIGTERM,
     *([SIGQUIT] if SIGQUIT is not None else []),
+    *([SIGHUP] if SIGHUP is not None else []),
 }
 _masks: list[set[int]] = []
 
@@ -191,6 +210,8 @@ class StopSignals:
         # Whoever closes the session holds this; the other leaves it alone.
         self.ending = threading.Lock()
         self._previous: dict[int, Any] = {}
+        self.reason: str | None = None  # why the run stops: the first stop's
+        self._unwatch = threading.Event()  # ends the look for the terminal
         self._inbox: queue.SimpleQueue[tuple[int, str, str, str]] = queue.SimpleQueue()
         self._wire: tuple[socket.socket, socket.socket] | None = None
         self._owns_wakeup = False
@@ -263,6 +284,9 @@ class StopSignals:
     def pytest_collection(self, session: pytest.Session) -> Any:
         self.enter("start", "collecting the tests")
         try:
+            # The starter asked for a stop, or ended, before the handlers were in place.
+            if lifeline.requested_reason() is not None and not self._stopped:
+                self.stop(signal.SIGTERM, None)
             return (yield)
         finally:
             self.enter("between", "between two tests")
@@ -357,11 +381,16 @@ class StopSignals:
         return action
 
     def stop(self, signum: int, frame: Any) -> None:  # noqa: ARG002
-        """The SIGINT and SIGTERM handler."""
+        """The SIGINT, SIGTERM and SIGHUP handler."""
         if self._released or os.getpid() != self._pid:
             raise KeyboardInterrupt
+        if signum == SIGHUP:
+            # Before anything more is written. A process another one started keeps its pipes.
+            dead_output.drop(terminals_only=lifeline.starter() is not None)
         if self._closed:
             return
+        if self.reason is None:
+            self.reason = lifeline.requested_reason() or lifeline.signal_reason(signum)
         action = self._decide()
         self._stopped = True
         if action == "raise":
@@ -409,6 +438,8 @@ class StopSignals:
         handlers: list[tuple[int, Any]] = [(signal.SIGINT, self.stop), (signal.SIGTERM, self.stop)]
         if SIGQUIT is not None:
             handlers.append((SIGQUIT, self.skip_cleanup))
+        if SIGHUP is not None:  # one that is ignored (``nohup``) stays ignored
+            handlers.append((SIGHUP, self.stop))
         _live[:] = [ref for ref in _live if ref() is not None]
         _live.append(weakref.ref(self))
         self._start_actor()
@@ -418,6 +449,26 @@ class StopSignals:
                 self._previous[signum] = signal.SIG_DFL if _is_stale(previous) else previous
                 signal.signal(signum, handler)
         self._session.config.pluginmanager.register(self, STOP_SIGNALS_PLUGIN)
+        if SIGHUP in self._previous and self._looks_for_its_terminal():
+            threading.Thread(
+                target=self._watch_terminal, name="testerkit-terminal", daemon=True
+            ).start()
+
+    def _looks_for_its_terminal(self) -> bool:
+        """A run of its own with a terminal. One started over a pipe belongs to its starter, and
+        an xdist worker to its controller."""
+        return (
+            lifeline.starter() is None
+            and not hasattr(self._session.config, "workerinput")
+            and _has_terminal()
+        )
+
+    def _watch_terminal(self) -> None:
+        while not self._unwatch.wait(_TERMINAL_CHECK_SECONDS):
+            if _terminal_gone():
+                dead_output.drop()
+                lifeline.deliver(SIGHUP or 0)
+                return
 
     def _start_actor(self) -> None:
         if self._wire is None:
@@ -639,6 +690,7 @@ class StopSignals:
     def disown(self) -> None:
         """In a forked child: default handlers, and no write to the parent's descriptor."""
         self._pid = -1
+        self._unwatch = threading.Event()  # no lock: a fork can copy the old one's held
         self._restore()
         self._close_stderr()  # no lock: a fork can copy it held
         if self._wire is not None:
@@ -653,6 +705,7 @@ class StopSignals:
         """Give back the handlers and the wake-up descriptor this session took, so a session
         that ends in a process that goes on (an in-process pytester run) leaves nothing."""
         self._released = True
+        self._unwatch.set()
         _live[:] = [ref for ref in _live if ref() not in (None, self)]
         self._session.config.pluginmanager.unregister(self)
         self._restore()
@@ -681,6 +734,33 @@ class StopSignals:
                 )
                 signal.signal(signum, _exit_quietly if quiet and self._pid != -1 else previous)
         self._previous.clear()
+
+
+def stop_reason() -> str | None:
+    """Why this process's run was stopped, as its message says it; ``None``: it was not."""
+    for ref in reversed(list(_live)):
+        stops = ref()
+        if stops is not None:
+            return stops.reason
+    return None
+
+
+def _open_terminal() -> int | None:
+    """Try the process's terminal (POSIX): ``None`` when it opens, else the error number."""
+    try:
+        os.close(os.open("/dev/tty", os.O_RDONLY | os.O_NOCTTY))
+    except OSError as exc:
+        return exc.errno
+    return None
+
+
+def _has_terminal() -> bool:
+    return _open_terminal() is None
+
+
+def _terminal_gone() -> bool:
+    """The process has no terminal (any more): it closed, or the shell that held it left."""
+    return _open_terminal() in (errno.ENXIO, errno.EIO)
 
 
 def _skip_hint() -> str:
