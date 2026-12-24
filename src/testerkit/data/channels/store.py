@@ -36,6 +36,7 @@ from testerkit.data.channels.models import (
     SEGMENT_NOTIFY_KEY,
     SEGMENT_PATH_COLUMN,
     ChannelDescriptor,
+    ChannelKind,
     ChannelSample,
     StreamKey,
     WiringFilter,
@@ -47,6 +48,7 @@ from testerkit.data.channels.models import (
     _value_type_for,
     batch_row_to_sample,
     encode_value,
+    parse_channel_kind,
     sample_schema,
     samples_to_batch,
     stamp_wiring,
@@ -364,19 +366,19 @@ class ChannelStore:
         self._opened = True
 
     def list_channel_info(self) -> list[tuple[ChannelDescriptor, pa.Schema]]:
-        """Return (descriptor, schema) for each known channel.
+        """Return (descriptor, schema) for each known stream and kind.
 
         A writer populates ``_registry`` on first write (producer / warm-index
         test); the daemon absorbs descriptors into its index (no writer, so the
         schema falls back to ``SCALAR_SCHEMA``). Both are surfaced.
         """
-        out: dict[StreamKey, tuple[ChannelDescriptor, pa.Schema]] = {}
+        out: dict[tuple[StreamKey, ChannelKind | None], tuple[ChannelDescriptor, pa.Schema]] = {}
         for key, desc in self._registry.items():
             writer = self._writers.get(key)
-            out[key] = (desc, writer.schema if writer else SCALAR_SCHEMA)
+            out[(key, desc.kind)] = (desc, writer.schema if writer else SCALAR_SCHEMA)
         if self._index is not None:
             for desc in self._index.descriptors():
-                out.setdefault(desc.stream_key, (desc, SCALAR_SCHEMA))
+                out.setdefault((desc.stream_key, desc.kind), (desc, SCALAR_SCHEMA))
         return list(out.values())
 
     def get_channel_schema(self, key: StreamKey) -> pa.Schema | None:
@@ -430,7 +432,7 @@ class ChannelStore:
         channel_id = key.channel_id
         schema = schema.with_metadata(
             {
-                b"testerkit.channel_descriptor": self._registry[key].model_dump_json().encode(),
+                b"testerkit.channel_descriptor": self._registry[key].metadata_bytes(),
                 b"schema_version": CHANNEL_SCHEMA_VERSION.encode(),
             }
         )
@@ -1278,6 +1280,7 @@ class ChannelStore:
         sample_offset: int | None = None,
         wiring: WiringFilter | None = None,
         keep_wiring: bool = False,
+        kind: str | None = None,
     ) -> pa.Table:
         """Query channel data, merging flushed files + in-memory buffer.
 
@@ -1303,7 +1306,10 @@ class ChannelStore:
                 time order.
             keep_wiring: Keep each row's ``wiring`` tag column (indexed daemon
                 only; the live/history seam keys by it).
+            kind: Read only the samples of the sessions that wrote this kind
+                (see :class:`ChannelKind`); ``None`` reads every kind.
         """
+        chosen = parse_channel_kind(kind)
         if self._index is not None:
             return self._index.query(
                 channel_id,
@@ -1315,13 +1321,17 @@ class ChannelStore:
                 sample_offset=sample_offset,
                 wiring=wiring,
                 keep_wiring=keep_wiring,
+                kind=chosen,
             )
 
         session_short = session_id[:8] if session_id else None
         wiring = wiring or WiringFilter()
 
         def _matches(key: StreamKey) -> bool:
-            return key.channel_id == channel_id and wiring.matches(key)
+            if key.channel_id != channel_id or not wiring.matches(key):
+                return False
+            desc = self._registry.get(key)
+            return chosen is None or (desc is not None and desc.kind is chosen)
 
         writers = [w for k, w in self._writers.items() if _matches(k)]
         matched_streams = len(writers)
@@ -1448,7 +1458,9 @@ class ChannelStore:
             if sids and sids[0] and recv:
                 self._index.bump_last_updated(key, sids[0], max(recv))
 
-        desc = self._index.descriptor(key) if self._index is not None else None
+        desc = None
+        if self._index is not None and batch.num_rows and "session_id" in batch.schema.names:
+            desc = self._index.session_descriptor(key, batch.column("session_id")[0].as_py() or "")
         is_scalar = desc is not None and desc.value_type.startswith("scalar:")
         has_sample_subs = bool(self._subscribers.get(channel_id) or self._global_subscribers)
         # Columnar fast path: for a scalar channel with no per-sample in-process
@@ -1519,7 +1531,7 @@ class ChannelStore:
                 desc_obj = self._registry.get(key)
                 if desc_obj is not None:
                     put_schema = put_schema.with_metadata(
-                        {b"testerkit.channel_descriptor": desc_obj.model_dump_json().encode()}
+                        {b"testerkit.channel_descriptor": desc_obj.metadata_bytes()}
                     )
                 writer, _ = client.do_put(descriptor, put_schema)
                 self._flight_writers[key] = writer

@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from nicegui import ui
 from nicegui.testing.user_simulation import user_simulation
 
 from testerkit.data.channels.models import (
@@ -24,6 +26,7 @@ from testerkit.ui.pages.channels import list as list_page
 from testerkit.ui.pages.channels.detail import _append_live_samples, _BadgeLifecycle
 from testerkit.ui.shared import services
 from testerkit.ui.shared.components import channel_href
+from testerkit.ui.shared.event_binding import ui_channel_data
 
 _MAIN = Path(__file__).parent / "channel_pages_main.py"
 
@@ -31,6 +34,12 @@ _MAIN = Path(__file__).parent / "channel_pages_main.py"
 def _stream(pin: str | None, role: str = "dmm") -> ChannelDescriptor:
     return ChannelDescriptor(
         channel_id="v_sense", instrument_role=role, uut_pin=pin, unit="V", session_id="s1"
+    )
+
+
+def _of_type(value_type: str) -> ChannelDescriptor:
+    return ChannelDescriptor(
+        channel_id="v_sense", value_type=value_type, session_id=value_type.removeprefix("scalar:")
     )
 
 
@@ -60,11 +69,24 @@ class TestHelpers:
             **_stream("TP1").model_dump(), recent=ChannelRecent(latest=1.5, samples=[1.0, 2.0])
         )
         row = list_page._row_for_channel(stream)
-        assert row["key"] == "\x1f".join(StreamKey("v_sense", "dmm", "", "TP1"))
+        assert row["key"] == "\x1f".join((*StreamKey("v_sense", "dmm", "", "TP1"), "number"))
         assert row["label"] == "v_sense · TP1"
         assert list_page._stream_href(row, "S") == (
-            "/channels/v_sense?instrument_role=dmm&instrument_channel=&uut_pin=TP1&session_id=S"
+            "/channels/v_sense?instrument_role=dmm&instrument_channel=&uut_pin=TP1"
+            "&kind=number&session_id=S"
         )
+
+    def test_list_has_a_row_per_kind_and_filters_by_it(self) -> None:
+        rows = [
+            list_page._row_for_channel(ChannelWithRecent(**_of_type(t).model_dump()))
+            for t in ("scalar:int", "scalar:str")
+        ]
+        assert [r["kind"] for r in rows] == ["number", "text"]
+        assert rows[0]["key"] != rows[1]["key"]
+        kept = list_page._apply_filters(
+            rows, name="", kind="text", instrument="", since="", until=""
+        )
+        assert kept == [rows[1]]
 
 
 @pytest.fixture
@@ -143,6 +165,62 @@ async def test_a_multi_stream_chart_with_no_samples_is_a_card(
     async with user_simulation(main_file=_MAIN) as user:
         await user.open("/channels/v_sense")
         await user.should_see("No samples in any stream for the current filters.", retries=50)
+
+
+async def test_a_name_of_several_kinds_is_read_one_kind_at_a_time(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    number, text = _of_type("scalar:float"), _of_type("scalar:str")
+    kinds_queried: list[object] = []
+
+    def _query(channel_id: str, **kwargs: object) -> ChannelQueryResult:
+        kinds_queried.append(kwargs["kind"])
+        return ChannelQueryResult(channel_id=channel_id, data=_rows(2))
+
+    monkeypatch.setattr(services, "list_channels", lambda: [number, text])
+    monkeypatch.setattr(services, "query_channel", _query)
+    monkeypatch.setattr(
+        services,
+        "list_stream_kinds",
+        lambda _: [(d.session_id, d.stream_key, d.kind) for d in (number, text)],
+    )
+    async with user_simulation(main_file=_MAIN) as user:
+        # None chosen: the choices, as links, and nothing is read.
+        await user.open("/channels/v_sense?since=2026-01-01")
+        await user.should_see("v_sense holds several kinds of value. Choose one.", retries=50)
+        links = {link.text: link.props["href"] for link in user.find(kind=ui.link).elements}
+        assert links["number"] == "/channels/v_sense?kind=number&since=2026-01-01"
+        assert links["text"] == "/channels/v_sense?kind=text&since=2026-01-01"
+        assert kinds_queried == []
+
+        await user.open("/channels/v_sense?kind=float")
+        await user.should_see("one of: number, bool, text, array, record", retries=50)
+
+        # A session that wrote one of them needs no choice.
+        await user.open("/channels/v_sense?session_id=str")
+        await user.should_see("Chart", retries=50)
+        await user.should_not_see("holds several kinds")
+        assert kinds_queried == ["text"]
+
+        await user.open("/channels/v_sense?kind=number")
+        await user.should_see("Chart", retries=50)
+        assert kinds_queried[-1] == "number"
+        # A live sample of the other kind is not drawn.
+        for session, value in ((text.session_id, 99.0), (number.session_id, 7.0)):
+            ui_channel_data("v_sense").emit(
+                ChannelSample(
+                    channel_id="v_sense",
+                    received_at=datetime.now(UTC),
+                    value=value,
+                    session_id=session,
+                )
+            )
+        (chart,) = user.find(kind=ui.echart).elements
+        for _ in range(100):
+            if 7.0 in chart.options["series"][0]["data"]:
+                break
+            await asyncio.sleep(0.05)
+        assert chart.options["series"][0]["data"] == [0.0, 1.0, 7.0]
 
 
 class _FakeChart:

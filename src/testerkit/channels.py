@@ -45,6 +45,7 @@ from testerkit.data.channels.models import (
     SubscribePolicy,
     WiringFilter,
     encode_value,
+    parse_channel_kind,
     sample_schema,
     stream_key,
 )
@@ -344,6 +345,7 @@ def query(
     instrument_channel: str | None = None,
     uut_pin: str | None = None,
     site: str | None = None,
+    kind: str | None = None,
 ) -> pa.Table:
     """One-shot at-rest read of a channel (the pull verb).
 
@@ -355,6 +357,12 @@ def query(
     every one. ``instrument_role``, ``instrument_channel``, ``uut_pin`` and ``site``
     (the producing site of a multi-site launch) narrow it: ``None`` is any value, a value
     is an exact match, ``""`` selects the streams with none of that field.
+
+    ``kind`` reads only the samples of one kind: ``number``, ``bool``, ``text``, ``array``
+    or ``record`` (``None`` reads every kind).
+
+    Raises:
+        ValueError: ``kind`` is not one of the five.
     """
     full_name = f"{namespace}.{name}" if namespace else name
     with channel_query_client(_channels_dir()) as client:
@@ -371,6 +379,7 @@ def query(
                 uut_pin=uut_pin,
                 site=site,
             ),
+            kind=kind,
         )
     # ``sample_offset`` is an internal ordering cursor (the window-stitch dedup key),
     # never part of the public read contract — drop it from query results.
@@ -388,6 +397,7 @@ def latest(
     instrument_channel: str | None = None,
     uut_pin: str | None = None,
     site: str | None = None,
+    kind: str | None = None,
 ) -> Callable[[], None]:
     """Subscribe to the **newest sample** of a channel, conflated per stream (the gauge).
 
@@ -398,7 +408,8 @@ def latest(
 
     A name read through several wirings or sites is several streams; ``instrument_role``,
     ``instrument_channel``, ``uut_pin`` and ``site`` narrow it as they do for :func:`query`
-    (``None`` is any value, a value is an exact match, ``""`` selects the streams with none).
+    (``None`` is any value, a value is an exact match, ``""`` selects the streams with none),
+    and ``kind`` keeps the samples of one kind, also as for :func:`query`.
     """
     full_name = f"{namespace}.{name}" if namespace else name
     wiring = WiringFilter(
@@ -407,9 +418,10 @@ def latest(
         uut_pin=uut_pin,
         site=site,
     )
+    parse_channel_kind(kind)  # a wrong name fails before anything is acquired
     client = ChannelClient(flight_manager.acquire(_channels_dir()))
     unsub_reader = client.on_channel(
-        full_name, callback, policy=SubscribePolicy.LATEST, wiring=wiring
+        full_name, callback, policy=SubscribePolicy.LATEST, wiring=wiring, kind=kind
     )
 
     def unsub() -> None:
@@ -430,6 +442,7 @@ def live(
     instrument_channel: str | None = None,
     uut_pin: str | None = None,
     site: str | None = None,
+    kind: str | None = None,
 ) -> Callable[[], None]:
     """Subscribe to **every sample** of a channel, batched (the chart edge).
 
@@ -440,7 +453,8 @@ def live(
 
     A name read through several wirings or sites is several streams; ``instrument_role``,
     ``instrument_channel``, ``uut_pin`` and ``site`` narrow it as they do for :func:`query`
-    (``None`` is any value, a value is an exact match, ``""`` selects the streams with none).
+    (``None`` is any value, a value is an exact match, ``""`` selects the streams with none),
+    and ``kind`` keeps the samples of one kind, also as for :func:`query`.
     """
     full_name = f"{namespace}.{name}" if namespace else name
     wiring = WiringFilter(
@@ -450,8 +464,11 @@ def live(
         site=site,
     )
     cb = _throttle_batches(callback, 1.0 / max_hz) if max_hz else callback
+    parse_channel_kind(kind)  # a wrong name fails before anything is acquired
     client = ChannelClient(flight_manager.acquire(_channels_dir()))
-    unsub_reader = client.on_channel_batch(full_name, cb, policy=SubscribePolicy.ALL, wiring=wiring)
+    unsub_reader = client.on_channel_batch(
+        full_name, cb, policy=SubscribePolicy.ALL, wiring=wiring, kind=kind
+    )
 
     def unsub() -> None:
         unsub_reader()
@@ -562,6 +579,7 @@ def window(
     instrument_channel: str | None = None,
     uut_pin: str | None = None,
     site: str | None = None,
+    kind: str | None = None,
 ) -> Callable[[], None]:
     """Backfill the last ``duration`` seconds, then continue live (the chart window).
 
@@ -575,10 +593,12 @@ def window(
     read through several wirings loses no row. ``max_hz`` throttles the live tail.
     Returns an unsubscribe callable.
 
-    The wiring fields narrow the streams (history and live) as they do for :func:`query`.
+    The wiring fields and ``kind`` narrow the samples (history and live) as they do for
+    :func:`query`.
 
     Raises:
         TypeError: ``dur`` was passed (use ``duration``).
+        ValueError: ``kind`` is not one of the five.
     """
     full_name = f"{namespace}.{name}" if namespace else name
     wiring = WiringFilter(
@@ -605,9 +625,10 @@ def window(
 
     # Subscribe BEFORE the history read so nothing written in between is lost
     # (subscribe-before-query closes the gap; the sample_offset closes the dup).
+    parse_channel_kind(kind)  # a wrong name fails before anything is acquired
     client = ChannelClient(flight_manager.acquire(_channels_dir()))
     unsub_reader = client.on_channel_batch(
-        full_name, _on_live, policy=SubscribePolicy.ALL, wiring=wiring
+        full_name, _on_live, policy=SubscribePolicy.ALL, wiring=wiring, kind=kind
     )
 
     now = datetime.now(UTC)
@@ -618,6 +639,7 @@ def window(
         max_points=max_points,
         keep_wiring=True,
         wiring=wiring,
+        kind=kind,
     )
     if SAMPLE_OFFSET_COL in history.column_names and history.num_rows:
         for s, w, q in zip(

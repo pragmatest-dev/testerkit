@@ -60,10 +60,17 @@ def channel_stream_label(
     return f"{label} @ {site}" if site else label
 
 
-def channel_href(channel_id: str, wiring: WiringFilter | None = None, session_id: str = "") -> str:
+def channel_href(
+    channel_id: str,
+    wiring: WiringFilter | None = None,
+    session_id: str = "",
+    kind: str = "",
+) -> str:
     """The channel detail page's link: the name, then the wiring filters it is
-    narrowed by (an empty value is kept: it means "has none") and the session."""
+    narrowed by (an empty value is kept: it means "has none"), the kind and the session."""
     params = dict(wiring.to_query_params()) if wiring is not None else {}
+    if kind:
+        params["kind"] = kind
     if session_id:
         params["session_id"] = session_id
     path = f"/channels/{quote(channel_id, safe='.')}"

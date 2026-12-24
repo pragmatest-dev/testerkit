@@ -56,6 +56,7 @@ from testerkit.cli.validate import validate_project
 from testerkit.config_errors import ConfigError, did_you_mean
 from testerkit.data.channels.models import (
     ChannelDescriptor,
+    ChannelKind,
     ChannelQueryResult,
     ChannelRecent,
     ChannelStreamData,
@@ -63,7 +64,7 @@ from testerkit.data.channels.models import (
     ChannelWithRecent,
     StreamKey,
     WiringFilter,
-    stream_key,
+    parse_channel_kind,
 )
 from testerkit.data.data_dir import project_data_dir
 from testerkit.data.models import ensure_utc
@@ -1409,16 +1410,22 @@ def query_channel_streams(
     last_n: int | None = None,
     max_points: int | None = None,
     wiring: WiringFilter | None = None,
+    kind: str | None = None,
     *,
     data_dir: Path | None = None,
 ) -> ChannelQueryResult:
     """Query channel data as a typed result (see :func:`channels_query`).
 
     One matching stream gives ``data``; several give ``streams``, one entry per
-    wiring. With ``session_id`` the streams counted are the ones that session wrote.
+    wiring. With ``session_id`` the streams counted are the ones that session wrote,
+    with ``kind`` the ones holding that kind.
+
+    Raises:
+        ValueError: ``kind`` is not one of the five.
     """
     from testerkit.data.channels.client import channel_query_client
 
+    chosen = parse_channel_kind(kind)
     base = data_dir if data_dir else _resolve_data_dir(None)
     if not (base / "channels").exists():
         return ChannelQueryResult(channel_id=channel_id, data=[])
@@ -1428,13 +1435,14 @@ def query_channel_streams(
     wiring = wiring or WiringFilter()
 
     with channel_query_client(base / "channels") as client:
-        streams = _matching_streams(client, channel_id, session_id, wiring)
+        streams = _matching_streams(client, channel_id, session_id, wiring, chosen)
         common: dict[str, Any] = {
             "session_id": session_id,
             "start": since_dt,
             "end": until_dt,
             "last_n": last_n,
             "max_points": max_points,
+            "kind": chosen,
         }
         if len(streams) <= 1:
             table = client.query(channel_id, **common, wiring=wiring)
@@ -1472,31 +1480,38 @@ def list_stream_keys(
 
 
 def _matching_streams(
-    client: Any, channel_id: str, session_id: str | None, wiring: WiringFilter
+    client: Any,
+    channel_id: str,
+    session_id: str | None,
+    wiring: WiringFilter,
+    kind: ChannelKind | None = None,
 ) -> list[StreamKey]:
-    """The streams of a name that pass ``wiring`` (and, with ``session_id``, that
-    the session wrote), sorted — read from the daemon's per-session registry."""
-    registry = client.channel_registry()
-    if registry.num_rows == 0:
+    """The streams of a name that pass ``wiring`` (and, with ``session_id`` or ``kind``,
+    that the session wrote, holding that kind), sorted — read from the daemon's
+    per-session registry."""
+    return sorted(
+        {
+            key
+            for session, key, found in client.stream_kinds()
+            if key.channel_id == channel_id
+            and (not session_id or session[:8] == session_id[:8])
+            and (kind is None or found is kind)
+            and wiring.matches(key)
+        }
+    )
+
+
+def list_stream_kinds(
+    channel_id: str, *, data_dir: Path | None = None
+) -> list[tuple[str, StreamKey, ChannelKind | None]]:
+    """``(session_id, stream, kind)`` for each session that wrote a stream of the name."""
+    from testerkit.data.channels.client import channel_query_client
+
+    base = data_dir if data_dir else _resolve_data_dir(None)
+    if not (base / "channels").exists():
         return []
-    keys: set[StreamKey] = set()
-    for row in registry.select(
-        ["channel_id", "session_id", "instrument_role", "instrument_channel", "uut_pin", "site"]
-    ).to_pylist():
-        if row["channel_id"] != channel_id:
-            continue
-        if session_id and (row["session_id"] or "")[:8] != session_id[:8]:
-            continue
-        key = stream_key(
-            channel_id,
-            row["instrument_role"],
-            row["instrument_channel"],
-            row["uut_pin"],
-            row["site"],
-        )
-        if wiring.matches(key):
-            keys.add(key)
-    return sorted(keys)
+    with channel_query_client(base / "channels") as client:
+        return [row for row in client.stream_kinds() if row[1].channel_id == channel_id]
 
 
 def channels_query(
@@ -1510,6 +1525,7 @@ def channels_query(
     instrument_channel: str | None = None,
     uut_pin: str | None = None,
     site: str | None = None,
+    kind: str | None = None,
     *,
     data_dir: Path | None = None,
 ) -> dict[str, Any]:
@@ -1539,8 +1555,14 @@ def channels_query(
         uut_pin: Only the stream wired to this UUT pin; ``""`` for streams with no pin.
         site: Only the stream written by this site of a multi-site launch; ``""`` for
             streams outside one.
+        kind: Only the samples of one kind: ``number``, ``bool``, ``text``, ``array`` or
+            ``record``.
         data_dir: Explicit results directory (takes precedence).
     """
+    try:
+        parse_channel_kind(kind)
+    except ValueError as exc:
+        return problem(422, str(exc))
     try:
         return query_channel_streams(
             channel_id,
@@ -1555,6 +1577,7 @@ def channels_query(
                 uut_pin=uut_pin,
                 site=site,
             ),
+            kind,
             data_dir=data_dir,
         ).to_json()
     except ChannelTypeError as exc:
@@ -1594,7 +1617,7 @@ def files_query(
 
 
 def list_channel_streams(*, data_dir: Path | None = None) -> list[ChannelDescriptor]:
-    """The known streams' descriptors, served by the daemon — one per stream."""
+    """The known streams' descriptors, served by the daemon — one per stream and kind."""
     from testerkit.data.channels.client import channel_query_client
 
     base = data_dir if data_dir else _resolve_data_dir(None)
@@ -1608,9 +1631,9 @@ def channels_list_query(*, data_dir: Path | None = None) -> dict[str, Any]:
     """List known streams with their descriptors, served by the daemon.
 
     Shared implementation for HTTP API and MCP tool. Returns
-    ``{"channels": [descriptor, ...]}``, one entry per stream — a channel name read
-    through one wiring. Reads the daemon's descriptor map (Flight ``list_flights``),
-    never the channel store's files.
+    ``{"channels": [descriptor, ...]}``, one entry per stream (a channel name read
+    through one wiring) and kind, each with its ``kind``. Reads the daemon's descriptor map
+    (Flight ``list_flights``), never the channel store's files.
     """
     return {
         "channels": [d.model_dump(mode="json") for d in list_channel_streams(data_dir=data_dir)]
@@ -1635,7 +1658,10 @@ def recent_channel_streams(
         for d in client.channels():
             try:
                 table = client.query(
-                    d.channel_id, last_n=last_n, wiring=WiringFilter.from_descriptor(d)
+                    d.channel_id,
+                    last_n=last_n,
+                    wiring=WiringFilter.from_descriptor(d),
+                    kind=d.kind,
                 )
                 rows = table.to_pylist()
             except (OSError, ValueError, RuntimeError):
@@ -1659,7 +1685,7 @@ def channels_recent_query(
     last_n: int = 50,
     data_dir: Path | None = None,
 ) -> dict[str, Any]:
-    """Registry + recent samples per stream for live dashboards.
+    """Registry + recent samples per stream and kind for live dashboards.
 
     Returns the same descriptors as :func:`channels_list_query`, plus
     a ``recent`` block per stream: the most recent ``last_n`` samples
@@ -1862,6 +1888,7 @@ def channels_tool(
     instrument_channel: str | None = None,
     uut_pin: str | None = None,
     site: str | None = None,
+    kind: str | None = None,
 ) -> dict[str, Any]:
     """Query channel data (MCP tool wrapper)."""
     return channels_query(
@@ -1873,6 +1900,7 @@ def channels_tool(
         instrument_channel=instrument_channel,
         uut_pin=uut_pin,
         site=site,
+        kind=kind,
         data_dir=_resolve_data_dir(project),
     )
 

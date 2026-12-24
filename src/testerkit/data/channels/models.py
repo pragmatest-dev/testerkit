@@ -17,7 +17,7 @@ from typing import Any, NamedTuple
 
 import numpy as np
 import pyarrow as pa
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, computed_field
 
 from testerkit.data.models import Waveform, _utcnow
 from testerkit.data.schema_versions import CURRENT_SCHEMA_VERSION, SchemaStore
@@ -151,6 +151,55 @@ class WiringFilter(BaseModel, frozen=True):
         return cls(**found)
 
 
+class ChannelKind(StrEnum):
+    """What a channel's values are, as readers list and choose channels.
+
+    Kind is not part of a stream's identity: it follows from the value type a
+    session wrote, so one stream can hold different kinds in different sessions.
+    """
+
+    NUMBER = "number"
+    BOOL = "bool"
+    TEXT = "text"
+    ARRAY = "array"
+    RECORD = "record"
+
+
+_SCALAR_KINDS = {
+    "scalar:int": ChannelKind.NUMBER,
+    "scalar:float": ChannelKind.NUMBER,
+    "scalar:bool": ChannelKind.BOOL,
+    "scalar:str": ChannelKind.TEXT,
+}
+
+
+def channel_kind(value_type: str | None) -> ChannelKind | None:
+    """The kind of a ``value_type``; ``None`` when it is absent or has no kind."""
+    if value_type is None:
+        return None
+    if value_type.startswith("array:"):
+        return ChannelKind.ARRAY
+    if value_type == "struct":
+        return ChannelKind.RECORD
+    return _SCALAR_KINDS.get(value_type)
+
+
+def parse_channel_kind(kind: str | None) -> ChannelKind | None:
+    """A reader's ``kind`` argument (``None`` = every kind).
+
+    Raises:
+        ValueError: ``kind`` is not one of the five.
+    """
+    if kind is None:
+        return None
+    try:
+        return ChannelKind(kind)
+    except ValueError:
+        raise ValueError(
+            f"unknown channel kind {kind!r}; one of: {', '.join(ChannelKind)}"
+        ) from None
+
+
 SEGMENT_STEM_RE = re.compile(
     r"^(?P<name>[^~]+)(?:~(?P<wiring>[0-9a-f]{8}))?_(?P<session>[0-9a-f]{8})(?:_(?P<seq>\d+))?$"
 )
@@ -227,6 +276,16 @@ class ChannelDescriptor(BaseModel):
     # Waveform.attributes).
     attributes: dict[str, Any] = Field(default_factory=dict)
     first_seen: datetime = Field(default_factory=_utcnow)
+
+    @computed_field
+    @property
+    def kind(self) -> ChannelKind | None:
+        """The kind of ``value_type`` (derived, never stored)."""
+        return channel_kind(self.value_type)
+
+    def metadata_bytes(self) -> bytes:
+        """The descriptor as segment files and ``do_put`` carry it: stored fields only."""
+        return self.model_dump_json(exclude={"kind"}).encode()
 
     @property
     def stream_key(self) -> StreamKey:

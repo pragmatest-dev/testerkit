@@ -109,7 +109,7 @@ stop_chart()
 stop_window()
 ```
 
-`latest`, `live`, and `window` each call your function every time new data arrives, until you call the stop handle they return. `window` first replays the last `duration` seconds, then continues live. Every batch `live` and `window` deliver has a `wiring` column naming the stream each row belongs to (empty for an unwired stream), because each stream counts its own `sample_offset`; `window` joins history to live per stream, so a name read through several wirings loses no row. For a one-shot read (or to poll a refreshing view) use `channels.query(...)` instead. See [Choosing a channel verb](choosing-a-channel-verb.md) for which to reach for; a runnable consumer lives at `examples/09-instrument-streaming/scripts/live_dmm_reader.py`.
+`latest`, `live`, and `window` each call your function every time new data arrives, until you call the stop handle they return. `window` first replays the last `duration` seconds, then continues live. Every batch `live` and `window` deliver has a `wiring` column naming the stream each row belongs to (empty for an unwired stream), because each stream counts its own `sample_offset`; `window` joins history to live per stream, so a name read through several wirings loses no row. All three take `kind` (`number`, `bool`, `text`, `array`, `record`) to receive only the samples of sessions that wrote that kind. For a one-shot read (or to poll a refreshing view) use `channels.query(...)` instead. See [Choosing a channel verb](choosing-a-channel-verb.md) for which to reach for; a runnable consumer lives at `examples/09-instrument-streaming/scripts/live_dmm_reader.py`.
 
 ## Writing without a sink: one-shot and batch
 

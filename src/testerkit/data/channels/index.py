@@ -18,6 +18,7 @@ read filters by a ``session_id`` query parameter, never an instance field.
 from __future__ import annotations
 
 import hashlib
+import json
 import threading
 import warnings
 from datetime import UTC, datetime
@@ -37,10 +38,13 @@ from testerkit.data._daemon_lifecycle import _installed_version
 from testerkit.data.channels.models import (
     SEGMENT_STEM_RE,
     ChannelDescriptor,
+    ChannelKind,
     ChannelSample,
     StreamKey,
     WiringFilter,
+    channel_kind,
     encode_value,
+    parse_channel_kind,
     wiring_tag,
 )
 from testerkit.data.channels.window import decode_value_column, dedup_on_sample_offset, m4_table
@@ -236,9 +240,12 @@ class ChannelIndex:
 
     def __init__(self, channels_dir: Path) -> None:
         self._channels_dir = channels_dir
-        # Served descriptor cache (stream-keyed, first-wins) populated by
-        # absorb_descriptor as segments/streams are read.
+        # Served descriptor caches, read back from the registry on open and kept current by
+        # absorb_descriptor: the newest per stream, and the listing (the newest session's
+        # descriptor per stream and kind). Then each live session's own.
         self._descriptors: dict[StreamKey, ChannelDescriptor] = {}
+        self._listed: dict[tuple[StreamKey, ChannelKind | None], ChannelDescriptor] = {}
+        self._sessions: dict[tuple[StreamKey, str], ChannelDescriptor] = {}
         self._index_db: duckdb.DuckDBPyConnection | None = None
         self._index_local = threading.local()
         self._index_lock = threading.Lock()
@@ -254,13 +261,21 @@ class ChannelIndex:
         """Whether a descriptor has been absorbed for this stream."""
         return key in self._descriptors
 
+    def has_session(self, key: StreamKey, session_id: str) -> bool:
+        """Whether this live session's descriptor of the stream has been absorbed."""
+        return (key, session_id) in self._sessions
+
+    def session_descriptor(self, key: StreamKey, session_id: str) -> ChannelDescriptor | None:
+        """One live session's absorbed descriptor of a stream, or None."""
+        return self._sessions.get((key, session_id))
+
     def descriptor(self, key: StreamKey) -> ChannelDescriptor | None:
-        """The absorbed descriptor for a stream, or None."""
+        """The newest absorbed descriptor for a stream, or None."""
         return self._descriptors.get(key)
 
     def descriptors(self) -> list[ChannelDescriptor]:
-        """All absorbed descriptors (one per stream)."""
-        return list(self._descriptors.values())
+        """The absorbed descriptors, one per stream and kind."""
+        return list(self._listed.values())
 
     # ---- lifecycle ----
 
@@ -301,6 +316,7 @@ class ChannelIndex:
         self._index_db.execute(
             "CREATE TABLE live.channel_live AS SELECT * FROM channel_index LIMIT 0"
         )
+        self._load_listing()
         if scan:
             self._scan_disk()
 
@@ -378,6 +394,7 @@ class ChannelIndex:
                 uut_pin VARCHAR NOT NULL DEFAULT '',
                 site VARCHAR NOT NULL DEFAULT '',
                 unit VARCHAR,
+                attributes VARCHAR,
                 first_seen TIMESTAMPTZ,
                 last_updated TIMESTAMPTZ,
                 PRIMARY KEY (
@@ -522,25 +539,53 @@ class ChannelIndex:
 
     # ---- registry ----
 
-    def absorb_descriptor(self, channel_id: str, schema: pa.Schema) -> ChannelDescriptor | None:
+    def _load_listing(self) -> None:
+        """Fill the listing from the registry: the scan reads only segments it has not
+        seen, so the streams of an index already built come from here."""
+        cols = [c.strip() for c in self._REGISTRY_COLUMNS.split(",") if "last_updated" not in c]
+        rows = self._cursor().execute(
+            f"SELECT {', '.join(cols)}, attributes FROM channel_registry "
+            "QUALIFY row_number() OVER (PARTITION BY channel_id, instrument_role, "
+            "instrument_channel, uut_pin, site, value_type ORDER BY first_seen DESC) = 1"
+        )
+        for *values, attributes in rows.fetchall():
+            fields = dict(zip(cols, values, strict=True)) | json.loads(attributes)
+            for name in ("instrument_channel", "uut_pin"):
+                fields[name] = fields[name] or None
+            fields["first_seen"] = _to_utc(fields["first_seen"])
+            self._list_descriptor(ChannelDescriptor(**fields))
+
+    def _list_descriptor(self, desc: ChannelDescriptor) -> None:
+        """Serve *desc* where it is the newest of its stream, or of its stream and kind."""
+        key = desc.stream_key
+        newest = self._descriptors.get(key)
+        if newest is None or desc.first_seen > newest.first_seen:
+            self._descriptors[key] = desc
+        listed = self._listed.get((key, desc.kind))
+        if listed is None or desc.first_seen > listed.first_seen:
+            self._listed[(key, desc.kind)] = desc
+
+    def absorb_descriptor(
+        self, channel_id: str, schema: pa.Schema, *, live: bool = False
+    ) -> ChannelDescriptor | None:
         """Populate the served descriptor map + registry from segment/stream metadata.
 
         Producers stamp the ``ChannelDescriptor`` as Arrow schema metadata on
         every segment; the daemon (which never calls ``write()``) reads it here
         so ``list_channel_info`` can serve it. Returns the parsed descriptor (or
-        ``None`` if absent) so callers can reuse it without re-parsing.
+        ``None`` if absent) so callers can reuse it without re-parsing. ``live`` keeps
+        it as its session's own too, for the batches that follow on the same stream.
         """
         meta = (schema.metadata or {}).get(b"testerkit.channel_descriptor")
         if not meta:
             return None
         desc = ChannelDescriptor.model_validate_json(meta)
-        # Registry row is per (stream, session): establish it even when the
-        # stream-keyed descriptor cache already holds another session's descriptor
-        # (its last-write-wins would otherwise drop this session's version row).
+        # Registry row is per (stream, session): establish it even when the listing
+        # already holds another session's descriptor of this stream and kind.
         self._register_descriptor_row(desc)
-        key = desc.stream_key
-        if key not in self._descriptors:
-            self._descriptors[key] = desc
+        if live:
+            self._sessions[(desc.stream_key, desc.session_id)] = desc
+        self._list_descriptor(desc)
         return desc
 
     def _register_descriptor_row(self, desc: ChannelDescriptor) -> None:
@@ -557,8 +602,8 @@ class ChannelIndex:
                 INSERT INTO channel_registry
                     (channel_id, session_id, hostname, value_type, instrument_role,
                      instrument_resource_name, instrument_channel, uut_pin, site, unit,
-                     first_seen, last_updated)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
+                     attributes, first_seen, last_updated)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
                 ON CONFLICT (
                     channel_id, instrument_role, instrument_channel, uut_pin, site, session_id
                 )
@@ -575,6 +620,7 @@ class ChannelIndex:
                     desc.uut_pin or "",
                     desc.site,
                     desc.unit,
+                    desc.model_dump_json(include={"attributes"}),
                     desc.first_seen,
                 ],
             )
@@ -793,28 +839,44 @@ class ChannelIndex:
         sample_offset: int | None = None,
         wiring: WiringFilter | None = None,
         keep_wiring: bool = False,
+        kind: str | None = None,
     ) -> pa.Table:
         """At-rest query served from the warm index (∪ pending buffer).
 
         ``wiring`` narrows a name to some of its streams (see :class:`WiringFilter`).
         ``keep_wiring`` keeps the per-row ``wiring`` tag column the dedup keys by; it
-        is dropped otherwise.
+        is dropped otherwise. ``kind`` keeps the samples of the sessions whose registry
+        row has that kind.
         """
+        chosen = parse_channel_kind(kind)
         self._flush_pending()
         cur = self._cursor()
-        tags: list[str] | None = None
-        if wiring is not None and not wiring.is_any:
+        # The samples to keep, as one SQL condition: by wiring tag, or (with a kind) by
+        # (session, wiring tag). Both are read from the registry.
+        stream_sql = ""
+        stream_params: list[Any] = []
+        if chosen is not None or (wiring is not None and not wiring.is_any):
             reg_sql = (
-                "SELECT DISTINCT instrument_role, instrument_channel, uut_pin, site "
-                "FROM channel_registry WHERE channel_id = ?"
+                "SELECT DISTINCT session_id, value_type, instrument_role, instrument_channel, "
+                "uut_pin, site FROM channel_registry WHERE channel_id = ?"
             )
             reg_params: list[Any] = [channel_id]
-            for col, val in wiring.to_query_params().items():
+            for col, val in (wiring or WiringFilter()).to_query_params().items():
                 reg_sql += f" AND {col} = ?"
                 reg_params.append(val)
-            wirings = cur.execute(reg_sql, reg_params).fetchall()
-            tags = sorted({wiring_tag(r, c, p, st) or "" for r, c, p, st in wirings})
-            if not tags:
+            wanted: set[str] = set()
+            for session, value_type, r, c, p, st in cur.execute(reg_sql, reg_params).fetchall():
+                tag = wiring_tag(r, c, p, st) or ""
+                if chosen is None:
+                    wanted.add(tag)
+                elif channel_kind(value_type) is chosen:
+                    wanted.add(f"{session}|{tag}")
+            column = SAMPLE_WIRING_COL
+            if chosen is not None:
+                column = f"(coalesce(session_id, '') || '|' || {SAMPLE_WIRING_COL})"
+            stream_sql = f"AND {column} IN (SELECT unnest(?))"
+            stream_params = [sorted(wanted)]
+            if not wanted:
                 empty = cur.sql(
                     "SELECT received_at, sampled_at, value, source_method, "
                     "session_id, sample_interval, sample_offset"
@@ -831,10 +893,9 @@ class ChannelIndex:
             ") WHERE channel_id = ?"
         ]
         params: list[Any] = [channel_id]
-        marks = ", ".join("?" for _ in tags) if tags is not None else ""
-        if tags is not None:
-            sql.append(f"AND {SAMPLE_WIRING_COL} IN ({marks})")
-            params.extend(tags)
+        if stream_sql:
+            sql.append(stream_sql)
+            params.extend(stream_params)
         if session_id:
             sql.append("AND left(session_id, 8) = left(?, 8)")
             params.append(session_id)
@@ -856,9 +917,9 @@ class ChannelIndex:
             # collapse), then keep the last ``last_n``.
             overlay_sql = "SELECT count(*) FROM live.channel_live WHERE channel_id = ?"
             overlay_params: list[Any] = [channel_id]
-            if tags is not None:
-                overlay_sql += f" AND {SAMPLE_WIRING_COL} IN ({marks})"
-                overlay_params.extend(tags)
+            if stream_sql:
+                overlay_sql += f" {stream_sql}"
+                overlay_params.extend(stream_params)
             overlay = cur.execute(overlay_sql, overlay_params).fetchall()
             take = last_n + (int(overlay[0][0]) if overlay else 0)
             sql.append("ORDER BY received_at DESC LIMIT ?")

@@ -17,8 +17,10 @@ from testerkit.data.backends.parquet import ParquetBackend, link_notice
 from testerkit.data.channels.client import channel_query_client
 from testerkit.data.channels.models import (
     ChannelDescriptor,
+    ChannelKind,
     ChannelQueryResult,
     ChannelWithRecent,
+    StreamKey,
     WiringFilter,
 )
 from testerkit.data.data_dir import resolve_data_dir
@@ -1793,14 +1795,14 @@ def query_sessions() -> dict[str, Any]:
 
 
 def list_channels() -> list[ChannelDescriptor]:
-    """The channel registry's streams, one descriptor per stream."""
+    """The channel registry's streams, one descriptor per stream and kind."""
     from testerkit.mcp.tools import list_channel_streams
 
     return list_channel_streams(data_dir=resolve_data_dir())
 
 
 def list_channels_recent(*, last_n: int = 50) -> list[ChannelWithRecent]:
-    """The channel registry's streams plus recent samples per stream.
+    """The channel registry's streams plus recent samples, per stream and kind.
 
     Used by the operator UI to render sparkline cells and a live-
     updating "Latest" column. ``last_n`` caps the per-stream sample
@@ -1809,6 +1811,13 @@ def list_channels_recent(*, last_n: int = 50) -> list[ChannelWithRecent]:
     from testerkit.mcp.tools import recent_channel_streams
 
     return recent_channel_streams(last_n=last_n, data_dir=resolve_data_dir())
+
+
+def list_stream_kinds(channel_id: str) -> list[tuple[str, StreamKey, ChannelKind | None]]:
+    """``(session_id, stream, kind)`` for each session that wrote a stream of the name."""
+    from testerkit.mcp.tools import list_stream_kinds as tool
+
+    return tool(channel_id, data_dir=resolve_data_dir())
 
 
 def query_channel(
@@ -1820,6 +1829,7 @@ def query_channel(
     last_n: int | None = None,
     max_points: int | None = None,
     wiring: WiringFilter | None = None,
+    kind: str | None = None,
 ) -> ChannelQueryResult:
     """Query data for one channel name with optional filters / M4 display reduction.
 
@@ -1838,6 +1848,7 @@ def query_channel(
         last_n=last_n,
         max_points=max_points,
         wiring=wiring,
+        kind=kind,
         data_dir=resolve_data_dir(),
     )
 

@@ -2,30 +2,43 @@
 
 from __future__ import annotations
 
+import asyncio
+import queue
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 from uuid import uuid4
 
 import pyarrow as pa
+import pyarrow.flight as flight
 import pyarrow.ipc as ipc
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from testerkit import channels
 from testerkit.api.app import create_api_router
 from testerkit.data.channels import client as channel_client
+from testerkit.data.channels import flight_manager
 from testerkit.data.channels import index as channel_index
 from testerkit.data.channels.client import ChannelClient
 from testerkit.data.channels.models import (
     CHANNEL_SCHEMA_VERSION,
+    CHANNELS_PUT_COMMAND,
+    ChannelDescriptor,
     ChannelSample,
     ChannelTypeError,
+    WiringFilter,
+    channel_kind,
+    sample_to_batch,
     stream_key,
 )
 from testerkit.data.channels.server import start_server_background
 from testerkit.data.channels.store import ChannelStore
 from testerkit.data.channels.window import decode_value_column
-from testerkit.mcp.tools import channels_query
+from testerkit.mcp.server import create_mcp_server
+from testerkit.mcp.tools import channels_query, channels_recent_query
 from testerkit.models.config_problem import is_problem
 from testerkit.models.project import ProjectConfig
 
@@ -584,3 +597,198 @@ def test_strings_written_unencoded_still_decode_and_the_index_is_rebuilt(monkeyp
     before = channel_index._projection_fingerprint()
     monkeypatch.setattr(channel_index, "encode_value", lambda value: str(value))
     assert channel_index._projection_fingerprint() != before
+
+
+_FIVE = "number, bool, text, array, record"
+# One name, one session per value type: (value, kind).
+_MIXED = [
+    (1, "number"),
+    (2.5, "number"),
+    (True, "bool"),
+    ("ready", "text"),
+    ([1.0, 2.0], "array"),
+    ({"a": 1}, "record"),
+]
+
+
+def _put_live(client: ChannelClient, desc: ChannelDescriptor, value: object) -> None:
+    """One live sample of *desc*'s session, as a producing store pushes it."""
+    batch = sample_to_batch(
+        ChannelSample(
+            channel_id=desc.channel_id,
+            received_at=datetime.now(UTC),
+            value=value,
+            session_id=desc.session_id,
+            sample_offset=0,
+        )
+    )
+    schema = batch.schema.with_metadata({b"testerkit.channel_descriptor": desc.metadata_bytes()})
+    writer, _ = client._client.do_put(
+        flight.FlightDescriptor.for_command(CHANNELS_PUT_COMMAND), schema
+    )
+    writer.write_batch(batch)
+    writer.close()  # returns once the server has ingested the batch
+
+
+def test_the_channel_list_is_the_same_after_a_restart(tmp_path: Path):
+    for value, attributes in ((1.0, {"coupling": "DC"}), (2, None), ("ready", None)):
+        writer = ChannelStore(tmp_path, uuid4(), site="left")
+        writer.write("x", value, unit="V", uut_pin="TP1", attributes=attributes)
+        writer.write("y", value, instrument_resource_name="SIM")
+        writer.close()
+
+    def listed() -> list[str]:
+        reader = ChannelStore(tmp_path, uuid4(), index=True)
+        reader.open()
+        try:
+            assert reader._index is not None and not reader._index._sessions
+            return sorted(d.model_dump_json() for d, _schema in reader.list_channel_info())
+        finally:
+            reader.close()
+
+    first = listed()
+    assert len(first) == 4  # x and y, each as number and text
+    assert listed() == first
+
+
+def test_channels_are_listed_and_read_by_kind(tmp_path: Path, monkeypatch):
+    for value_type, kind in {
+        "scalar:int": "number",
+        "scalar:float": "number",
+        "scalar:bool": "bool",
+        "scalar:str": "text",
+        "array:float": "array",
+        "array:str": "array",
+        "array:bool": "array",
+        "array:any": "array",
+        "struct": "record",
+        "scalar:any": None,
+        "scalar": None,
+        None: None,
+    }.items():
+        assert channel_kind(value_type) == kind, value_type
+
+    sessions = []
+    for value, _kind in _MIXED:
+        sessions.append(uuid4())
+        writer = ChannelStore(tmp_path, sessions[-1])
+        writer.write("x", value)
+        writer.write("x", value)
+        if value == 2.5:
+            writer.write("x", 9.0, uut_pin="TP1")
+        # Without an index, a store reads its own streams, also by kind.
+        assert writer.query("x", kind=_kind).num_rows == 2 + (value == 2.5)
+        assert writer.query("x", kind="text" if _kind != "text" else "bool").num_rows == 0
+        writer.close()
+
+    reader = ChannelStore(tmp_path, uuid4(), index=True)
+    reader.open()
+    server, location = start_server_background(reader)
+    client = ChannelClient(location)
+    try:
+        # One entry per stream and kind, the newest session's: int and float are one.
+        listed = {(d.uut_pin or "", str(d.kind)): d for d in client.channels()}
+        assert sorted(listed) == sorted(
+            [("", k) for k in ("number", "bool", "text", "array", "record")] + [("TP1", "number")]
+        )
+        assert listed[("", "number")].session_id == str(sessions[1])
+        stored = listed[("", "number")].metadata_bytes()
+        assert b'"kind"' not in stored
+        assert ChannelDescriptor.model_validate_json(stored).kind == "number"
+        assert listed[("", "number")].model_dump(mode="json")["kind"] == "number"
+
+        def values(**kwargs: Any) -> list[Any]:
+            return client.query("x", **kwargs).column("value").to_pylist()
+
+        unwired = WiringFilter(uut_pin="")
+        assert values(kind="number", wiring=unwired) == [1.0, 1.0, 2.5, 2.5]
+        assert sorted(values(kind="number")) == [1.0, 1.0, 2.5, 2.5, 9.0]
+        assert values(kind="bool") == [True, True]
+        assert values(kind="text") == ["ready", "ready"]
+        assert values(kind="array") == [[1.0, 2.0], [1.0, 2.0]]
+        assert values(kind="record") == [{"a": 1}, {"a": 1}]
+        # The kind is chosen before last_n and max_points count rows.
+        assert values(kind="number", wiring=unwired, last_n=3) == [1.0, 2.5, 2.5]
+        assert values(kind="bool", last_n=1) == [True]
+        assert len(values(kind="number", max_points=4)) <= 4
+        assert values(kind="text", session_id=str(sessions[0])) == []
+
+        with pytest.raises(ChannelTypeError, match=r"present: number, bool, text, array, record"):
+            client.query("x")
+        with pytest.raises(ChannelTypeError, match="session_id"):
+            client.query("x")
+        with pytest.raises(ValueError, match=_FIVE):
+            client.query("x", kind="float")
+
+        # A second live session of a stream that is already known, with another kind: its
+        # samples are read by kind at once, and only its kind's subscriber gets them.
+        texts: queue.Queue[pa.RecordBatch] = queue.Queue()
+        client.on_channel_batch("live", texts.put, kind="text")
+        deadline = datetime.now(UTC).timestamp() + 10
+        while not server.has_subscribers("channels"):
+            assert datetime.now(UTC).timestamp() < deadline
+        number, text = (
+            ChannelDescriptor(channel_id="live", value_type=t, session_id=str(uuid4()))
+            for t in ("scalar:float", "scalar:str")
+        )
+        _put_live(client, number, 1.5)
+        _put_live(client, text, "go")
+        assert client.query("live", kind="text").column("value").to_pylist() == ["go"]
+        assert client.query("live", kind="number", last_n=5).column("value").to_pylist() == [1.5]
+        got = texts.get(timeout=10)
+        assert got.column("session_id").to_pylist() == [text.session_id]
+        assert texts.empty()
+
+        @contextmanager
+        def in_process(_channels_dir: Path):
+            yield client
+
+        monkeypatch.setattr(channel_client, "channel_query_client", in_process)
+        monkeypatch.setattr(channels, "channel_query_client", in_process)
+        monkeypatch.setattr(flight_manager, "acquire", lambda *a: location)
+        monkeypatch.setattr(flight_manager, "release", lambda *a: None)
+        monkeypatch.setattr(
+            "testerkit.store.load_project_config",
+            lambda: ProjectConfig(name="t", data_dir=str(tmp_path)),
+        )
+        assert channels.query("x", kind="bool").column("value").to_pylist() == [True, True]
+        backfill: list[pa.RecordBatch] = []
+        channels.window("x", backfill.append, duration=600, kind="text")()
+        assert backfill[0].column("value").to_pylist() == ['"ready"', '"ready"']
+        for verb, extra in ((channels.query, ()), (channels.live, (print,))):
+            with pytest.raises(ValueError, match=_FIVE):
+                verb("x", *extra, kind="nope")
+
+        # Each row of the recent listing holds its own kind's samples.
+        recent = channels_recent_query(data_dir=tmp_path)["channels"]
+        latest = {
+            (c["kind"], c["uut_pin"]): c["recent"]["latest"]
+            for c in recent
+            if c["channel_id"] == "x"
+        }
+        assert latest[("number", None)] == 2.5 and latest[("text", None)] == "ready"
+
+        # HTTP and MCP: the kind reads one stream's rows, a wrong one names the five. The
+        # pin's stream holds only numbers, so a text read has one stream left.
+        app = FastAPI()
+        app.include_router(create_api_router())
+        http = TestClient(app)
+        assert [r["value"] for r in http.get("/api/channels/x?kind=bool").json()["data"]] == [
+            True,
+            True,
+        ]
+        assert len(http.get("/api/channels/x?kind=number").json()["streams"]) == 2
+        wrong = http.get("/api/channels/x?kind=int")
+        assert wrong.status_code == 422 and _FIVE in wrong.json()["detail"]
+        answer = channels_query("x", kind="int", data_dir=tmp_path)
+        assert is_problem(answer) and answer["detail"] == wrong.json()["detail"]
+        assert len(channels_query("x", kind="text", data_dir=tmp_path)["data"]) == 2
+        tool = asyncio.run(create_mcp_server().get_tool("testerkit_channels"))
+        assert "kind" in tool.parameters["properties"]
+        assert {c["kind"] for c in http.get("/api/channels").json()["channels"]} == set(
+            _FIVE.split(", ")
+        )
+    finally:
+        client.close()
+        server.shutdown()
+        reader.close()

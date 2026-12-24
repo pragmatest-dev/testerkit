@@ -7,15 +7,18 @@ from collections import deque
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from typing import Any, Protocol
+from urllib.parse import urlencode
 
 from nicegui import run, ui
 
 from testerkit.config_errors import ConfigError
 from testerkit.data.channels.models import (
     ChannelDescriptor,
+    ChannelKind,
     ChannelQueryResult,
     ChannelSample,
     WiringFilter,
+    parse_channel_kind,
     stream_key,
 )
 from testerkit.data.data_dir import resolve_data_dir
@@ -42,7 +45,7 @@ from testerkit.ui.shared.event_binding import (
     unsubscribe_when_page_closes,
 )
 from testerkit.ui.shared.layout import create_layout
-from testerkit.ui.shared.services import list_channels, query_channel
+from testerkit.ui.shared.services import list_channels, list_stream_kinds, query_channel
 from testerkit.ui.shared.timestamps import format_time_short
 
 logger = logging.getLogger(__name__)
@@ -59,6 +62,7 @@ def channel_detail_page(
     instrument_channel: str | None = None,
     uut_pin: str | None = None,
     site: str | None = None,
+    kind: str = "",
 ) -> None:
     """Single-channel browser with a chart and a raw-data tab.
 
@@ -66,6 +70,9 @@ def channel_detail_page(
     streams. The filters (``instrument_role``, ``instrument_channel``, ``uut_pin``,
     ``site``) narrow the page to one; with more than one stream left, the chart draws one
     series per stream.
+
+    A name holding several kinds of value is read one ``kind`` at a time: with none
+    chosen the page lists the choices.
 
     Filter state is mirrored into the URL via ``history.replaceState``
     so a deep link reopens the same view. Same pattern as
@@ -78,12 +85,23 @@ def channel_detail_page(
         site=site,
     )
     try:
+        chosen = parse_channel_kind(kind or None)
+    except ValueError as exc:
+        create_layout(f"Channel {channel_id}")
+        _render_wrong_kind_card(channel_id, str(exc))
+        return
+    try:
         named = [d for d in list_channels() if d.channel_id == channel_id]
     except ConfigError as exc:
         create_layout(f"Channel {channel_id}")
         render_definition_error(exc)  # testerkit.yaml does not load: the card names why
         return
     streams = [d for d in named if wiring.matches(d)]
+    kinds = _kinds_held(channel_id, streams, wiring, session_id)
+    # The one kind this page reads and draws (None: the name holds no kind).
+    page_kind = chosen or (kinds[0] if len(kinds) == 1 else None)
+    choosing = chosen is None and len(kinds) > 1
+    streams = _one_per_stream(streams, page_kind)
     page_label = (
         channel_stream_label(*streams[0].stream_key) if len(streams) == 1 else channel_id
     )  # a narrowed page reads as its stream
@@ -102,8 +120,17 @@ def channel_detail_page(
                 on_click=lambda: ui.navigate.to("/channels"),
             ).props("flat")
 
+        if choosing:
+            session_filter_banner(session_id, clear_path=channel_href(channel_id, wiring))
+            kept = {
+                "since": since,
+                "until": until,
+                "x_mode": "offset" if x_mode == "offset" else "",
+            }
+            _render_kind_choices(channel_id, wiring, session_id, kinds, kept)
+            return
         if not streams:
-            _render_no_stream_card(channel_id, wiring)
+            _render_no_stream_card(channel_id, wiring, chosen)
             return
 
         # One card per stream; rebuilt by refresh() when the stream list changes.
@@ -115,7 +142,7 @@ def channel_detail_page(
         # (e.g. /results/{run_id} → /channels/{id}?session_id=...).
         # The banner is the only affordance to clear; there is no
         # add/change picker. UUIDs never appear in the UI.
-        session_filter_banner(session_id, clear_path=channel_href(channel_id, wiring))
+        session_filter_banner(session_id, clear_path=channel_href(channel_id, wiring, kind=kind))
 
         filters = _Filters()
 
@@ -151,6 +178,23 @@ def channel_detail_page(
         multi_chart = [False]
         rejected_tags: set[str] = set()
         drawn_through: list[datetime | None] = [None]
+        # (session, wiring tag) -> the kind that session wrote on that stream
+        sample_kinds: dict[tuple[str, str], ChannelKind | None] = {}
+
+        def _streams_shown() -> list[ChannelDescriptor]:
+            named_now = [d for d in list_channels() if d.channel_id == channel_id]
+            return _one_per_stream(named_now, page_kind)
+
+        async def _of_page_kind(samples: list[ChannelSample]) -> list[ChannelSample]:
+            """The samples of the page's kind; the registry says what each session wrote."""
+            if page_kind is None:
+                return samples
+            if {(s.session_id or "", s.wiring) for s in samples} - sample_kinds.keys():
+                rows = await run.io_bound(list_stream_kinds, channel_id)
+                sample_kinds.update({(sid, key.tag): found for sid, key, found in rows})
+            return [
+                s for s in samples if sample_kinds.get((s.session_id or "", s.wiring)) is page_kind
+            ]
 
         def _on_live(sample: ChannelSample) -> None:
             live_samples.append(sample)
@@ -198,9 +242,7 @@ def channel_detail_page(
             started after the page opened and passes the wiring filter joins the page;
             one the filter excludes is remembered and never tailed. True when one
             joined."""
-            current = await run.io_bound(
-                lambda: [d for d in list_channels() if d.channel_id == channel_id]
-            )
+            current = await run.io_bound(_streams_shown)
             by_tag = {d.stream_key.tag: d for d in current}
             joined = False
             for tag in tags:
@@ -225,12 +267,20 @@ def channel_detail_page(
             fresh = [s for s in live_samples if cutoff is None or s.received_at > cutoff]
             if not fresh:
                 return
+            newest = fresh[-1].received_at
+            fresh = await _of_page_kind(fresh)
+            cutoff = drawn_through[0]  # a refresh may have run during the registry read
+            fresh = [s for s in fresh if cutoff is None or s.received_at > cutoff]
+            chart = chart_ref[0]
+            if chart is None or not fresh:
+                drawn_through[0] = max(newest, cutoff) if cutoff else newest
+                return
             unseen = {s.wiring for s in fresh} - labels.keys() - rejected_tags
             if unseen and await _admit_new_streams(unseen):
                 chart = chart_ref[0]
                 if chart is None:
                     return
-            drawn_through[0] = fresh[-1].received_at
+            drawn_through[0] = newest
             if not multi_chart[0] and any(
                 s.wiring in labels and s.wiring not in series_by_tag for s in fresh
             ):
@@ -254,14 +304,16 @@ def channel_detail_page(
                 until=filters.until() or None,
                 max_points=load_project_config().channels.display_max_points,
                 wiring=wiring,
+                kind=page_kind,
             )
-            current = [d for d in list_channels() if d.channel_id == channel_id]
-            return result, [d for d in current if wiring.matches(d)]
+            return result, [d for d in _streams_shown() if wiring.matches(d)]
 
         async def refresh() -> None:
             if chart_card is None or data_card is None:
                 return
             given = wiring.to_query_params()
+            if chosen is not None:
+                given["kind"] = chosen.value
             push_url_state(
                 channel_href(channel_id),
                 {
@@ -450,10 +502,73 @@ class _BadgeLifecycle:
             self._badge.mark_started()
 
 
-def _render_no_stream_card(channel_id: str, wiring: WiringFilter) -> None:
-    """The empty state of a page whose name or wiring filter matches no stream."""
+def _one_per_stream(
+    descriptors: list[ChannelDescriptor], kind: ChannelKind | None
+) -> list[ChannelDescriptor]:
+    """The listed descriptors of *kind*; with none, one per stream."""
+    if kind is not None:
+        return [d for d in descriptors if d.kind is kind]
+    return list({d.stream_key: d for d in descriptors}.values())
+
+
+def _kinds_held(
+    channel_id: str,
+    streams: list[ChannelDescriptor],
+    wiring: WiringFilter,
+    session_id: str,
+) -> list[ChannelKind]:
+    """The kinds the page's streams hold, in the order the five are listed. With a
+    session filter, the kinds that session wrote."""
+    if not session_id:
+        found = {d.kind for d in streams}
+    elif streams:
+        found = {
+            kind
+            for sid, key, kind in list_stream_kinds(channel_id)
+            if sid[:8] == session_id[:8] and wiring.matches(key)
+        }
+    else:
+        found = set()
+    return [k for k in ChannelKind if k in found]
+
+
+def _render_kind_choices(
+    channel_id: str,
+    wiring: WiringFilter,
+    session_id: str,
+    kinds: list[ChannelKind],
+    kept: dict[str, str],
+) -> None:
+    """One link per kind the name holds; *kept* is the rest of the URL's view state."""
+    extra = urlencode({name: value for name, value in kept.items() if value})
+    with ui.card().classes("w-full").props('data-testid="channel-kinds"'):
+        with ui.card_section():
+            ui.label(f"{channel_id} holds several kinds of value. Choose one.").classes(
+                "font-semibold"
+            )
+            for kind in kinds:
+                href = channel_href(channel_id, wiring, session_id, kind)
+                if extra:
+                    href += ("&" if "?" in href else "?") + extra
+                ui.link(kind.value, href).classes("block text-blue-600 hover:underline")
+
+
+def _render_wrong_kind_card(channel_id: str, reason: str) -> None:
+    """The card of a URL naming a kind that does not exist."""
+    holder = ui.column().classes("w-full p-6")
+    render_no_data_card(holder, title="Unknown kind.", reason=reason, icon="signal_cellular_off")
+    with holder:
+        ui.link(f"Open {channel_id}", channel_href(channel_id)).classes(
+            "text-blue-600 hover:underline"
+        )
+
+
+def _render_no_stream_card(
+    channel_id: str, wiring: WiringFilter, kind: ChannelKind | None = None
+) -> None:
+    """The empty state of a page whose name, wiring or kind filter matches no stream."""
     holder = ui.column().classes("w-full")
-    if wiring.is_any:
+    if wiring.is_any and kind is None:
         render_no_data_card(
             holder,
             title=f"Channel {channel_id!r} is not registered.",
@@ -466,14 +581,17 @@ def _render_no_stream_card(channel_id: str, wiring: WiringFilter) -> None:
         with holder:
             ui.link("← Back to Channels", "/channels").classes("text-blue-600 hover:underline")
         return
-    given = ", ".join(f"{name}={value!r}" for name, value in wiring.to_query_params().items())
+    params = wiring.to_query_params()
+    if kind is not None:
+        params["kind"] = kind.value
+    given = ", ".join(f"{name}={value!r}" for name, value in params.items())
     render_no_data_card(
         holder,
         title=f"No stream of {channel_id!r} matches {given}.",
         reason=(
             "A name read through several wirings is several streams, each with its own "
-            "instrument role, instrument channel and UUT pin. Open the name without "
-            "the wiring filter to see every stream."
+            "instrument role, instrument channel and UUT pin, and each holds the kinds of "
+            "value written to it. Open the name without the filter to see every stream."
         ),
         icon="signal_cellular_off",
     )

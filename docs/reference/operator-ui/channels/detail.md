@@ -17,6 +17,14 @@ If the channel ID in the URL isn't registered, the page shows a
 "Channel `<id>` is not registered." card with a link back to
 `/channels`.
 
+## Several kinds under one name
+
+When the name holds more than one kind of value (`number`, `bool`,
+`text`, `array`, `record`) and the URL names none, the page shows one
+link per kind instead of the chart. With a session in the URL, only the
+kinds that session wrote count. A page reading one kind draws only that
+kind's live samples.
+
 ## Descriptor card
 
 Below the header, a card summarises the channel's static metadata:
@@ -63,6 +71,7 @@ the UUT serial + run start, not a UUID). Useful for copying specific
 | Parameter | Meaning |
 |---|---|
 | `session_id` | Session scope (set by a deep-link from a run) |
+| `kind` | The kind of value read (set by a row of the list, or by the page's choices) |
 | `since` | Earliest sample timestamp |
 | `until` | Latest sample timestamp |
 | `x_mode` | X axis: `time` (absolute) or `offset` (elapsed) |

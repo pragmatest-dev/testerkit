@@ -26,7 +26,13 @@ from testerkit.data._catalog_keys import (
     SAMPLE_SESSION_COL,
     SAMPLE_WIRING_COL,
 )
-from testerkit.data.channels.models import ChannelTypeError, _flatten, _type_name
+from testerkit.data.channels.models import (
+    ChannelKind,
+    ChannelTypeError,
+    _flatten,
+    _type_name,
+    channel_kind,
+)
 
 
 def _numeric_values(table: pa.Table) -> np.ndarray | None:
@@ -165,12 +171,26 @@ def _types(value: Any, field: str = "") -> Iterator[tuple[str, str]]:
         yield field, f"scalar:{_type_name(type(value))}"
 
 
-def _conflict(channel_id: str, found: dict[str, str | None], field: str) -> ChannelTypeError:
+def _conflict(
+    channel_id: str,
+    found: dict[str, str | None],
+    field: str,
+    values: dict[str, str | None],
+) -> ChannelTypeError:
+    """*found*: the types of *field*; *values*: the types of the whole values."""
+    present = {channel_kind(t) for t in values}
+    kinds = [k for k in ChannelKind if k in present]
+    if len(kinds) > 1:
+        advice = (
+            f"Pass kind (present: {', '.join(kinds)}) to read one kind, or session_id to "
+            "read one session's samples."
+        )
+    else:
+        advice = "Pass session_id to read one session's samples."
     each = ", ".join(f"{t} (session {s or 'unknown'})" for t, s in found.items())
     where = f" field '{field[1:]}'" if field else ""
     return ChannelTypeError(
-        f"Channel '{channel_id}'{where} holds types that cannot be read together: {each}. "
-        "Pass session_id to read one session's samples."
+        f"Channel '{channel_id}'{where} holds types that cannot be read together: {each}. {advice}"
     )
 
 
@@ -194,14 +214,14 @@ def _one_type(channel_id: str, values: list[Any], sessions: list[Any]) -> pa.Arr
         if any(f.startswith("array:") for f in families):
             families.discard("array:empty")
         if len(families) > 1:
-            raise _conflict(channel_id, types, field)
+            raise _conflict(channel_id, types, field, found[""])
     try:
         return pa.array(values)
     except (pa.ArrowException, OverflowError) as exc:
         # What is left: an int that float64 cannot hold, beside a float.
         for field, types in found.items():
             if len(types) > 1:
-                raise _conflict(channel_id, types, field) from exc
+                raise _conflict(channel_id, types, field, found[""]) from exc
         raise ChannelTypeError(f"Channel '{channel_id}': {exc}") from exc
 
 

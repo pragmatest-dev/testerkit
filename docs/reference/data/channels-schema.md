@@ -105,7 +105,17 @@ The Arrow schema for each channel is fixed on the **first write** to that channe
 
 ## Reading across sessions
 
-Each session fixes its own type, so sessions of one channel can differ. A query that covers them returns `float64` for int with float, when every int is exact. Any other mix (text with numbers, booleans with numbers, single values with arrays) raises `ValueError` naming each type and a session that wrote it; pass `session_id` to read one session. Over HTTP the same message comes back with status 409, and as a tool error over MCP.
+Each session fixes its own type, so sessions of one channel can differ. Readers group types into five kinds and can read one with `kind`:
+
+| `kind` | Value types |
+|---|---|
+| `number` | `scalar:int`, `scalar:float` |
+| `bool` | `scalar:bool` |
+| `text` | `scalar:str` |
+| `array` | every `array:*` |
+| `record` | `struct` |
+
+A query that covers them returns `float64` for int with float, when every int is exact. Any other mix (text with numbers, booleans with numbers, single values with arrays) raises `ValueError` naming each type and a session that wrote it; pass `kind` to read one kind, or `session_id` to read one session. Over HTTP the same message comes back with status 409, and as a tool error over MCP.
 
 ## Schema metadata
 
