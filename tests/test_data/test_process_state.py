@@ -1,10 +1,12 @@
-"""Asking whether a process lives, on Linux and on a faked Windows.
+"""Asking whether a process lives, and ending one, on Linux and on a faked Windows.
 
-On Windows ``os.kill(pid, 0)`` sends Ctrl-C and fails for a live background service.
+On Windows ``os.kill(pid, 0)`` sends Ctrl-C and fails for a live background service, and there
+is no ``SIGKILL``.
 """
 
 import ctypes
 import os
+import signal
 import sys
 
 import pytest
@@ -47,3 +49,12 @@ def test_windows_asks_the_process_handle_and_signals_nothing(
     monkeypatch.setattr(os, "kill", lambda *a: pytest.fail("os.kill on Windows"))
     assert _process.process_state(1234) == state
     assert kernel32.closed == ([handle] if handle else [])
+
+
+@pytest.mark.parametrize("force", [False, True])
+def test_ending_a_process_needs_no_sigkill(monkeypatch, force):
+    sent: list[tuple[int, int]] = []
+    monkeypatch.delattr(signal, "SIGKILL", raising=False)
+    monkeypatch.setattr(os, "kill", lambda pid, signum: sent.append((pid, signum)))
+    _process.end_process(1234, force=force)
+    assert sent == [(1234, signal.SIGTERM)]

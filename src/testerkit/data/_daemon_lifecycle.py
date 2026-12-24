@@ -19,7 +19,6 @@ import json
 import logging
 import os
 import shutil
-import signal
 import subprocess
 import sys
 import threading
@@ -32,7 +31,7 @@ from typing import Any
 
 from filelock import BaseFileLock, FileLock, Timeout
 
-from testerkit.data._process import process_state
+from testerkit.data._process import end_process, process_state
 
 logger = logging.getLogger(__name__)
 
@@ -463,12 +462,12 @@ class DaemonManager:
     def _kill_daemon(pid: int) -> None:
         """Kill a daemon process and wait for it to exit."""
         try:
-            os.kill(pid, signal.SIGTERM)
+            end_process(pid)
             for _ in range(20):
                 time.sleep(0.1)
                 if not _pid_alive(pid):
                     return
-            os.kill(pid, signal.SIGKILL)
+            end_process(pid, force=True)
         except (OSError, PermissionError):
             pass
 

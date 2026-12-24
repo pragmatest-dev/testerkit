@@ -10,6 +10,7 @@ not the original one.
 from __future__ import annotations
 
 import os
+import signal
 import sys
 from typing import Literal
 from uuid import uuid4
@@ -72,6 +73,16 @@ def _windows_process_state(pid: int) -> ProcessState:
     if waited == still_running:
         return "running"
     return "gone" if waited == exited else "unknown"
+
+
+def end_process(pid: int, *, force: bool = False) -> None:
+    """Ask process *pid* to end; with *force*, kill it. Windows can only kill: there both do.
+
+    Raises:
+        OSError: there is no such process, or it may not be ended.
+    """
+    # ``SIGKILL`` does not exist on Windows, where ``SIGTERM`` ends the process at once.
+    os.kill(pid, getattr(signal, "SIGKILL", signal.SIGTERM) if force else signal.SIGTERM)
 
 
 def process_uuid() -> str:
