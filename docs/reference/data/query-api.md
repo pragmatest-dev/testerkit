@@ -148,7 +148,7 @@ Return every step row across every run sharing a ``session_id``.
 
 ### `StepsQuery.tree_for_run`
 
-`tree_for_run(run_id: str) → list[StepNode]`
+`tree_for_run(run_id: str, *, include_incomplete: bool = False) → list[StepNode]`
 
 Return the step tree for a run, built from ``step_path``.
 

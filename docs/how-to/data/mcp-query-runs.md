@@ -20,7 +20,7 @@ the three tools you'll use most.
 | `testerkit_runs(action="get", run_id=...)` | "tell me about run X" — one run's full summary, takes the run's id, or a start of it that only one run has |
 | `testerkit_runs(action="refused")` | "which runs didn't show up" — the runs the index could not list, with the reason each was refused |
 | `testerkit_runs(action="try_adding_again")` | "try those again" — re-reads each refused run file once and reports what happened to each; never deletes a file |
-| `testerkit_steps(run_id=...)` | "what did run X actually execute" — flat list (`action="list"`) or hierarchy (`action="tree"`) |
+| `testerkit_steps(run_id=...)` | "what did run X actually execute" — flat list (`action="list"`) or hierarchy (`action="tree"`). `include_incomplete=true` adds the steps that are running, waiting or never ran |
 | `testerkit_metrics(action=...)` | "is the line healthy" — aggregate analytics over a date range |
 
 These tools return the same numbers you see on the operator UI's

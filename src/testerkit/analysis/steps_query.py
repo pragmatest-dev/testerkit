@@ -160,6 +160,11 @@ class StepRow(BaseModel):
     inputs: dict[str, Any] = Field(default_factory=dict)
     outputs: dict[str, Any] = Field(default_factory=dict)
 
+    @property
+    def is_final(self) -> bool:
+        """Whether the record is final: the rows ``_FINALIZED_CLAUSE`` keeps."""
+        return self.ended_at is not None or self.outcome in ("skipped", "aborted")
+
 
 class StepNode(BaseModel):
     """One node in a hierarchical step tree, built from ``step_path``.
@@ -422,7 +427,7 @@ class StepsQuery:
             ORDER BY s.site_index, s.step_index, s.step_retry, s.vector_index
         """)
 
-    def tree_for_run(self, run_id: str) -> list[StepNode]:
+    def tree_for_run(self, run_id: str, *, include_incomplete: bool = False) -> list[StepNode]:
         """Return the step tree for a run, built from ``step_path``.
 
         Top-level paths (no ``/``) are roots. Children are appended
@@ -436,13 +441,16 @@ class StepsQuery:
         show a swept step as N+1 same-named nodes). A step record is keyed by
         ``(step_path, step_retry, vector_outer_index)`` so a method run under
         each outer sweep iteration keeps its own node and gets its own vectors.
+
+        ``include_incomplete`` also returns the steps and vectors that are running, waiting
+        or never ran.
         """
         run_id = resolve_run_id(run_id, self._query_dicts) or run_id
         parent_anchor: dict[str, StepNode] = {}
         node_by_key: dict[tuple[str, int, int | None], StepNode] = {}
         roots: list[StepNode] = []
         nodes: list[tuple[str, StepNode]] = []
-        for row in self.list_for_run(run_id):
+        for row in self.list_for_run(run_id, include_incomplete=include_incomplete):
             path = row.step_path or row.step_name or ""
             key = (path, row.step_retry or 0, row.vector_outer_index)
             node = StepNode(step=row)
@@ -465,7 +473,7 @@ class StepsQuery:
         # Nest condition points under their step node, matched on the full
         # step-execution key (a vector's ``vector_outer_index`` routes it to
         # the right per-outer method record).
-        for vec_row in self.list_vectors_for_run(run_id):
+        for vec_row in self.list_vectors_for_run(run_id, include_incomplete=include_incomplete):
             path = vec_row.step_path or vec_row.step_name or ""
             node = node_by_key.get((path, vec_row.step_retry or 0, vec_row.vector_outer_index))
             if node is not None:

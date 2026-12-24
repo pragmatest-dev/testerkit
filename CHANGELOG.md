@@ -12,6 +12,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Added
 
+- `include_incomplete` on `GET /api/runs/{run_id}`, `/steps` and `/steps/tree`, on MCP `testerkit_steps` and `testerkit_project(action="get", type="run")`, and on `StepsQuery.tree_for_run`: also returns the steps that are running, waiting or never ran. During a run, a step with no start time and no outcome is waiting, and one that has started and not ended is running. The steps of `GET /api/runs/{run_id}` carry `message`, which says why a step never ran.
 - `/api/docs` and the OpenAPI document describe the answer of the files catalog, events, sessions, channels, discovery, schema, save, read, new, validate, open and enum routes. The answers themselves are unchanged.
 - A run's status (`GET /api/runs/{run_id}/status`, `GET /api/active`, MCP `testerkit_run_status`) carries `sequence_id`, the sequence the run follows. A caller that named no sequence can now see that a profile or `default_sequence` chose one.
 - Failure history: MCP `testerkit_diagnose` and `GET /api/runs/{run_id}/diagnosis` give the evidence for why a reading failed. For each failed reading of a run (or one measurement at every condition) they return a table of every reading like it with what was recorded about each run, each variable's averages with how often chance looks as strong, the variables that always changed together, and what was never recorded, with one table of every check of every run. They name no cause: an agent or a person finds it in the evidence and confirms it with a test. It reads stored runs only and calls no model. The `testerkit-debug` skill starts a limit failure here.
@@ -252,6 +253,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 - The runs service no longer crashes when one run records an input or output while another run
   is being read ("Attempting to dereference an optional pointer that is not set"). The cause is
   a DuckDB 2.0.1 fault in reading stored maps; TesterKit no longer stores any.
+- Asking for the steps of a run that has started and finished none answers an empty list. It answered "not found" (`GET /api/runs/{run_id}/steps`, `/steps/tree`, MCP `testerkit_steps`).
 - A run looked up by its full id is that run. Only the first 8 characters were compared, so a mistyped id could show another run without saying so. A shorter start of the id, of any length, still finds the run when only one run has it. When several do it is an error that names two of them (HTTP and MCP: 422), where one of them was shown before. An empty id finds nothing. The status of a run (`GET /api/runs/{run_id}/status`, MCP `testerkit_run_status`) takes a short id too.
 - `testerkit show` on a run that does not exist prints the message to stderr and exits 1, as it already did with `-f`.
 - The instructions the MCP server gives an agent show their part and station examples again, also in an installed copy. They said "example file not found".
