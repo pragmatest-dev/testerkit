@@ -233,8 +233,11 @@ def card(name, title, unit, factor=1, limit=None):
 
 1. Run `testerkit serve` in the background (`--port` when 8000 is taken). A page that did not
    load is named in its output with the error.
-2. As soon as the page loads, give the user the address. Say that readings are live and that you
-   are still checking the controls, so they should leave Set alone until you say so.
-3. In a browser: set a value and see the readings follow; try one value that must be refused.
+2. The moment the page loads, before any check, write to the user: the address, that readings are
+   live, and to leave Set alone until you say the controls are checked. They can watch it meanwhile.
+3. In a browser: set a value and see the readings follow; try one value that must be refused; look
+   at one screenshot. With no browser tool, run a short Playwright script with
+   `uv run --no-project --with playwright python <script>`. If no browser starts, say what you
+   could not check. Never search the disk for one.
 4. Run the bench's tests once with the page open. They pass, and the page pauses and resumes.
 5. Turn the outputs off, and tell the user the controls are ready.

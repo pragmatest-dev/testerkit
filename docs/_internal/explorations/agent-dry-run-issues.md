@@ -222,3 +222,21 @@ Also superseded: the final version gives no advice to follow.
 Runs needed after the first failure: a bench fault usually 3, a bad unit 2, bad seating 1, a bad lot 4, the very first unit 6 to 7 (it needs a normal range first).
 
 Two scoring choices to know about. The limit was raised from 6 runs to 10 before the change was scored, because a first unit needs more. And when a cause is named while a check on another unit of the lot is still suggested, the script does that check before scoring; the old version suggested no such check. The stories use the same model of the part and benches as `evals.py`, so this measures the logic, not a real lab.
+
+## Live panel guidance: the same request to fresh agents (2026-12-23)
+
+Request: a live panel for bench 1, simulated benches, one fresh agent each time. The guidance is
+`testerkit-interactive/references/bench-panel.md`. "Worn contact" is a planted 0.16 ohm that puts
+dropout over its 198 mV maximum at 150 mA.
+
+| Round | Finished | Page up | Lines | Bench code shared with tests | Worn contact shown | What the guidance changed next |
+|---|---|---|---|---|---|---|
+| none | 5 min 55 s | not measured | 633 | no | yes | first version: use TesterKit's own parts |
+| 1 | 6 min 15 s | not measured | 367 | no | no | one bench class for tests and panel; `ui/` hosting |
+| 2 | 5 min 51 s | not measured | 240 | yes | no | show it first, then check it |
+| 3 | 3 min 12 s | 89 s | 199 | yes | no | judge every limit the readings can give |
+| 4 | 6 min 57 s | about 98 s | 229 | yes | yes | no disk search for a browser (it cost 2 min); address first, again |
+
+Two other requests, once each: an intermittent-contact finder (247 lines, 3 min 41 s, caught both
+planted jumps) and dropout curves for units swapped by hand (253 lines, 5 min 40 s, showed the worn
+contact). Every panel refused 16 V at 150 mA where checked, and the 18 tests passed with it open.
