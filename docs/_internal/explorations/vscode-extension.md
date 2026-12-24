@@ -76,3 +76,19 @@ Tested in code-server 4.151 (VS Code 1.151) on WSL. Desktop VS Code, Codespaces 
   project's own code is named, not run. It also answers in a session VS Code's Testing panel started (not tried yet).
 - VS Code puts an extension's section last and closed. The extension opens it once; the user can drag it.
 - Needs VS Code 1.90 (`activeStackItem`).
+
+## Setup panel (2026-12-24)
+
+- **TesterKit is never bundled** (owner "Yes"). LVKit bundles its program and ignores the repo's; it only reads files.
+  TesterKit imports the project's tests, drivers and plugins, so only the project's Python can run them.
+- Like Git's panel before there is a repo: one message and its buttons in place of the views. States: no folder, no
+  `testerkit.yaml` (Create Project), TesterKit not detected (Install, Choose Python), older than 0.8.0 (Update, Choose Python).
+- A VS Code welcome message is fixed text, and a view with a dynamic message hides its buttons. So the version and the
+  environment found are in the panel's title.
+- Every button shows its commands first. `uv add` in a uv project, else `uv pip` or `pip`; never into the system's Python.
+  Create makes the project its own `.venv`: the first version borrowed the one in the shell's `VIRTUAL_ENV`.
+- A source checkout is accepted whatever its number, which is the last release's.
+- Needs Attention runs `testerkit validate --json`. The MCP `validate` needs a path, and `.` includes the `.venv`,
+  whose YAML files were all reported as errors. A whole-project validate in MCP and HTTP belongs to the API cleanup.
+- Checked in browser VS Code on WSL with uv and a stand-in 0.8.0 package. The commands without uv were checked as text only.
+  Not tried: Windows, macOS, conda, desktop VS Code.

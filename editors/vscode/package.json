@@ -95,7 +95,23 @@
     "viewsWelcome": [
       {
         "view": "testerkit.empty",
-        "contents": "This folder has no `testerkit.yaml`.\n\nOpen a TesterKit project, or run `testerkit init` in a terminal to make one here.\n[Open Folder](command:vscode.openFolder)"
+        "contents": "Open a folder to use TesterKit.\n[Open Folder](command:vscode.openFolder)",
+        "when": "testerkit.setup == closed"
+      },
+      {
+        "view": "testerkit.empty",
+        "contents": "This folder isn't a TesterKit project.\n[Create Project](command:testerkit.createProject)\nIt has no testerkit.yaml. If your project is somewhere else, [open its folder](command:vscode.openFolder).",
+        "when": "testerkit.setup == none"
+      },
+      {
+        "view": "testerkit.empty",
+        "contents": "TesterKit isn't detected in this project's Python.\n[Install TesterKit](command:testerkit.install)\nIf it is installed in another environment, choose that one.\n[Choose Python](command:testerkit.choosePython)",
+        "when": "testerkit.setup == missing"
+      },
+      {
+        "view": "testerkit.empty",
+        "contents": "This project's TesterKit is too old for this extension, which needs 0.8.0 or newer.\n[Update TesterKit](command:testerkit.install)\nUpdating changes the environment your tests run in.\n[Choose Python](command:testerkit.choosePython)",
+        "when": "testerkit.setup == old"
       },
       {
         "view": "testerkit.attention",
@@ -109,6 +125,21 @@
       }
     ],
     "commands": [
+      {
+        "command": "testerkit.createProject",
+        "title": "Create Project",
+        "category": "TesterKit"
+      },
+      {
+        "command": "testerkit.install",
+        "title": "Install or Update TesterKit",
+        "category": "TesterKit"
+      },
+      {
+        "command": "testerkit.choosePython",
+        "title": "Choose Python",
+        "category": "TesterKit"
+      },
       {
         "command": "testerkit.run",
         "title": "Run",
@@ -242,6 +273,14 @@
         }
       ],
       "commandPalette": [
+        {
+          "command": "testerkit.createProject",
+          "when": "testerkit.setup == none"
+        },
+        {
+          "command": "testerkit.install",
+          "when": "testerkit.setup == missing || testerkit.setup == old"
+        },
         {
           "command": "testerkit.runStep",
           "when": "false"

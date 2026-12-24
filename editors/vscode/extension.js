@@ -5,6 +5,7 @@ const net = require('net');
 const path = require('path');
 const vscode = require('vscode');
 const { Mcp } = require('./mcp');
+const setup = require('./setup');
 
 const RUN_POLL_MS = 2000;
 const KINDS = [
@@ -108,19 +109,7 @@ class Project {
 
   // --- TesterKit -----------------------------------------------------------------------------
 
-  async python() {
-    const set = vscode.workspace.getConfiguration('testerkit').get('python');
-    if (set) return set;
-    const own = path.join(this.root, '.venv', ...(process.platform === 'win32' ? ['Scripts', 'python.exe'] : ['bin', 'python']));
-    if (fs.existsSync(own)) return own;
-    const extension = vscode.extensions.getExtension('ms-python.python');
-    if (extension) {
-      const api = await extension.activate();
-      const active = api?.environments?.getActiveEnvironmentPath?.(vscode.Uri.file(this.root));
-      if (active?.path && path.isAbsolute(active.path)) return active.path;
-    }
-    return process.platform === 'win32' ? 'python' : 'python3';
-  }
+  python() { return setup.pythonOf(this.root); }
 
   async command() {
     const python = await this.python();
@@ -137,13 +126,23 @@ class Project {
     return this.mcp.call(tool, { ...args, project: this.root });
   }
 
+  /** Every definition file, checked. The MCP tool needs a path, and the whole folder includes the `.venv`. */
+  async validate() {
+    const command = await this.command();
+    return new Promise((resolve, reject) => {
+      cp.execFile(command, ['validate', '--json'], { cwd: this.root, windowsHide: true, maxBuffer: 1 << 26 }, (error, stdout, stderr) => {
+        try { resolve(JSON.parse(stdout)); } catch (_) { reject(error ? new Error(stderr.trim() || error.message) : _); }
+      });
+    });
+  }
+
   async refresh() {
     this.readDefaults();
     this.project.refresh();
     this.next.refresh();
     try {
       const [checked, ...lists] = await Promise.all([
-        this.call('testerkit_project', { action: 'validate', path: '.' }),
+        this.validate(),
         ...KINDS.map(([kind]) => this.call('testerkit_project', { action: 'list', type: kind })),
       ]);
       this.problems = checked.files.filter((f) => f.errors.length);
@@ -627,6 +626,29 @@ class Project {
     }
   }
 
+  /** Reads the project and follows its runs, with the Python it uses now. */
+  async open() {
+    this.close();
+    await this.refresh();
+    let polling = false;
+    const poll = async () => {
+      if (polling) return;
+      polling = true;
+      try { await this.poll(); } catch (e) { log(e.message); } finally { polling = false; }
+    };
+    await poll();
+    clearInterval(this.timer);
+    this.timer = setInterval(poll, RUN_POLL_MS);
+  }
+
+  close() {
+    clearInterval(this.timer);
+    this.bar.hide();
+    this.mcp?.dispose();
+    this.mcp = null;
+    this.starting = null;
+  }
+
   dispose() {
     clearInterval(this.timer);
     this.mcp?.dispose();
@@ -652,11 +674,54 @@ function stepLines(lines) {
 async function activate(context) {
   output = vscode.window.createOutputChannel('TesterKit');
   context.subscriptions.push(output);
-  const folder = (vscode.workspace.workspaceFolders || []).find((f) => fs.existsSync(path.join(f.uri.fsPath, 'testerkit.yaml')));
-  vscode.commands.executeCommand('setContext', 'testerkit.project', Boolean(folder));
-  if (!folder) return;
+  const folders = () => vscode.workspace.workspaceFolders || [];
+  const projectFolder = () => folders().find((f) => fs.existsSync(path.join(f.uri.fsPath, 'testerkit.yaml')));
+  const empty = vscode.window.createTreeView('testerkit.empty', { treeDataProvider: { getTreeItem: (it) => it, getChildren: () => [] } });
+  let project = null;
+  let using = null;
 
-  const project = new Project(folder.uri.fsPath, context);
+  /** Shows the project, or what is missing before there is one. */
+  const look = async () => {
+    const folder = projectFolder();
+    const found = folder && await setup.look(folder.uri.fsPath);
+    const state = folder ? setup.stateOf(found) : folders().length ? 'none' : 'closed';
+    const env = found && path.dirname(path.dirname(found.python));
+    const where = env && (path.dirname(env) === folder.uri.fsPath ? path.basename(env) : env);
+    // Buttons need the message's text to be fixed, so the part that varies is the panel's title.
+    empty.title = !folder ? 'TesterKit' : !found ? 'No Python found'
+      : state === 'old' ? `${found.version} (${where})` : where;
+    vscode.commands.executeCommand('setContext', 'testerkit.setup', state);
+    vscode.commands.executeCommand('setContext', 'testerkit.project', state === 'ready');
+    if (state !== 'ready') {
+      if (using) project.close();
+      using = null;
+      return;
+    }
+    const now = `${found.python} ${found.version}`;
+    if (now === using) return;
+    using = now;
+    if (!project) {
+      project = new Project(folder.uri.fsPath, context);
+      context.subscriptions.push(project);
+      follow(folder);
+    }
+    await project.open();
+  };
+  let checking = Promise.resolve();
+  const check = () => (checking = checking.then(look).catch((e) => log(e.stack || e.message)));
+
+  /** One of the panel's buttons, for the project's folder or the one to make a project in. */
+  const button = (run) => async () => {
+    const folder = projectFolder() || (folders().length > 1 ? await vscode.window.showWorkspaceFolderPick() : folders()[0]);
+    if (!folder) return;
+    try { await run(folder.uri.fsPath); } catch (e) { vscode.window.showErrorMessage(e.message); }
+    await check();
+  };
+  const buttons = { createProject: setup.create, install: setup.install, choosePython: setup.choosePython };
+  for (const [name, run] of Object.entries(buttons)) {
+    context.subscriptions.push(vscode.commands.registerCommand('testerkit.' + name, button(run)));
+  }
+
   const pick = async (kind, title, none) => {
     const ids = (project.lists[kind] || []).map((e) => e.id);
     const options = [...(none ? [{ label: none, id: null }] : []), ...ids.map((id) => ({
@@ -704,46 +769,54 @@ async function activate(context) {
     showLog: () => output.show(),
   };
   for (const [name, run] of Object.entries(commands)) {
-    context.subscriptions.push(vscode.commands.registerCommand('testerkit.' + name, run));
+    context.subscriptions.push(vscode.commands.registerCommand('testerkit.' + name, (...args) => project && run(...args)));
   }
 
-  context.subscriptions.push(vscode.debug.onDidChangeActiveStackItem((it) => project.showStep(it)));
-  context.subscriptions.push(vscode.debug.registerDebugAdapterTrackerFactory('debugpy', {
-    createDebugAdapterTracker: (session) => (session.configuration.testerkit && !session.parentSession ? project.debugSession(session) : undefined),
-  }));
+  const follow = (folder) => {
+    context.subscriptions.push(vscode.debug.onDidChangeActiveStackItem((it) => project.showStep(it)));
+    context.subscriptions.push(vscode.debug.registerDebugAdapterTrackerFactory('debugpy', {
+      createDebugAdapterTracker: (session) => (session.configuration.testerkit && !session.parentSession ? project.debugSession(session) : undefined),
+    }));
 
-  context.subscriptions.push(vscode.languages.registerCodeLensProvider({ pattern: new vscode.RelativePattern(folder, 'sequences/**/*.{yaml,yml}') }, {
-    onDidChangeCodeLenses: project.lenses.event,
-    provideCodeLenses(document) {
-      const { sequence } = sequenceOf(document.uri);
-      const lens = (line, title, command, args) => new vscode.CodeLens(new vscode.Range(line, 0, line, 0), { title, command: 'testerkit.' + command, arguments: args });
-      return [
-        lens(0, '▶ Run sequence', 'run', [document.uri]),
-        lens(0, 'Debug', 'debug', [document.uri]),
-        ...stepLines(document.getText().split('\n')).flatMap((name, line) => (name ? [
-          lens(line, '▶ Run step', 'runStep', [sequence, name]), lens(line, 'Debug', 'debugStep', [sequence, name]),
-        ] : [])),
-      ];
-    },
-  }));
+    context.subscriptions.push(vscode.languages.registerCodeLensProvider({ pattern: new vscode.RelativePattern(folder, 'sequences/**/*.{yaml,yml}') }, {
+      onDidChangeCodeLenses: project.lenses.event,
+      provideCodeLenses(document) {
+        const { sequence } = sequenceOf(document.uri);
+        const lens = (line, title, command, args) => new vscode.CodeLens(new vscode.Range(line, 0, line, 0), { title, command: 'testerkit.' + command, arguments: args });
+        return [
+          lens(0, '▶ Run sequence', 'run', [document.uri]),
+          lens(0, 'Debug', 'debug', [document.uri]),
+          ...stepLines(document.getText().split('\n')).flatMap((name, line) => (name ? [
+            lens(line, '▶ Run step', 'runStep', [sequence, name]), lens(line, 'Debug', 'debugStep', [sequence, name]),
+          ] : [])),
+        ];
+      },
+    }));
 
-  const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(folder, '{testerkit.yaml,{sequences,profiles,parts,stations,fixtures,instruments}/**/*.{yaml,yml}}'));
-  let soon;
-  const changed = () => { clearTimeout(soon); soon = setTimeout(() => project.refresh(), 300); };
-  watcher.onDidChange(changed);
-  watcher.onDidCreate(changed);
-  watcher.onDidDelete(changed);
-  context.subscriptions.push(watcher, project);
-
-  await project.refresh();
-  let polling = false;
-  const poll = async () => {
-    if (polling) return;
-    polling = true;
-    try { await project.poll(); } catch (e) { log(e.message); } finally { polling = false; }
+    const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(folder, '{testerkit.yaml,{sequences,profiles,parts,stations,fixtures,instruments}/**/*.{yaml,yml}}'));
+    let soon;
+    const changed = () => { clearTimeout(soon); soon = setTimeout(() => project.refresh(), 300); };
+    watcher.onDidChange(changed);
+    watcher.onDidCreate(changed);
+    watcher.onDidDelete(changed);
+    context.subscriptions.push(watcher);
   };
-  await poll();
-  project.timer = setInterval(poll, RUN_POLL_MS);
+
+  // TesterKit can also arrive from a terminal: the project file, its environment, or another choice of Python.
+  let later;
+  const again = () => { clearTimeout(later); later = setTimeout(check, 1000); };
+  for (const what of ['testerkit.yaml', '.venv/pyvenv.cfg', '.venv/{lib/python*,Lib}/site-packages/testerkit-*.dist-info/METADATA']) {
+    for (const folder of folders()) {
+      const arrivals = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(folder, what), false, true, false);
+      arrivals.onDidCreate(again);
+      arrivals.onDidDelete(again);
+      context.subscriptions.push(arrivals);
+    }
+  }
+  context.subscriptions.push(empty,
+    vscode.workspace.onDidChangeConfiguration((e) => { if (e.affectsConfiguration('testerkit.python')) check(); }),
+    vscode.workspace.onDidChangeWorkspaceFolders(check));
+  await check();
 }
 
 module.exports = { activate, deactivate() {}, stepLines };

@@ -12,5 +12,12 @@ Run TesterKit sequences from the editor and see what happened.
   also when the test does not take `context`. Drag it higher if you like; VS Code puts it last.
 - A run's page opens in a tab beside the code.
 
-It needs a folder with a `testerkit.yaml`, and a Python environment with TesterKit installed.
+TesterKit itself comes from your project's Python, never from the extension, so the editor, the terminal and your
+tests use the same one. The panel says what is missing and offers to fix it:
+
+- **Create Project** in a folder without a `testerkit.yaml`: makes a `.venv`, installs TesterKit and adds the starter files.
+- **Install TesterKit** when the project's Python does not have it, or **Choose Python** if another one does.
+- **Update TesterKit** when it is older than 0.8.0, which this extension needs.
+
+Each shows its commands before it runs them.
 It uses the Python named in `testerkit.python`, then the project's `.venv`, then the interpreter chosen in the Python extension.
