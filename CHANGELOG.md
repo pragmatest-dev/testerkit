@@ -32,6 +32,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- Every `required_inputs` answer is saved with its run, as an input of the run itself, and failure diagnosis compares it between units. A `number` is saved as a number with the prompt's `unit`, and a flag or variable that is not a number stops the run before step 1. Before, only `operator_id` and `uut_lot_number` were saved; any other answer, such as a room temperature, was lost when the run ended.
 - `testerkit runs`, the operator UI, HTML reports and the failure history show the first 12 characters of a run id (`3f9a1c2b-4d5e`) instead of 8, so two runs rarely look the same. Paste it back wherever a run id is taken. File names keep 8.
 - **Breaking:** FastAPI 0.130 or newer is required. The API routes no longer use `ORJSONResponse`,
   which newer FastAPI deprecates; a NaN value is still served as `null`.
@@ -152,6 +153,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
   - A value read from an instrument that cannot be stored now warns, once per channel and reason, instead of being dropped silently.
   - Text reads back as text: `"12"`, `"true"`, `"null"` came back changed or broke the query. The channel index is rebuilt once. In raw SQL (`testerkit data`, Grafana) a text value is now JSON-quoted, and numeric-looking text is no longer read as a number.
   - Reading sessions of a channel whose types differ raises an error naming each type and a session, saying to pass `session_id` (HTTP 409, MCP tool error). Booleans and numbers were merged silently.
+- An installed TesterKit could record a step that only takes readings (`measure`, or a `verify` with no limit in `development`) as **passed** instead of **done**, and so a run of only such steps. This happened in projects that set `enable_assertion_pass_hook = true`, which `testerkit init` writes: pytest rewrites the `assert` statements of installed plugins and packages, and TesterKit counted them, its own included, as verdicts. Only a passing `assert` in the project's own code counts now, not one in TesterKit or in an installed package. Runs recorded before keep the outcome they were saved with.
 - A run saved while the runs service was starting could be dropped from the run list until the
   service restarted (issue 141).
 - A run file announced to the runs service by a relative path, or through a linked data folder,
@@ -167,7 +169,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
   wrapped by `@staticmethod` (a project with `filterwarnings = error` could not start at all).
 - A run that starts a data daemon no longer raises `ResourceWarning: subprocess N is still
   running`, which failed a test under `filterwarnings = error`.
-- A Ctrl-C or SIGTERM that arrives while TesterKit is taking an instrument lock can no longer strand the lock, which made the cleanup steps that power equipment off fail with a `Deadlock` error. The stop is held for the take and acted on as soon as it ends; one that arrives while waiting for a busy lock still acts at once. TesterKit now requires `filelock` 3.24 or newer.
+- A Ctrl-C, SIGTERM or step timeout that arrives while TesterKit is taking an instrument lock can no longer strand the lock, which made the cleanup steps that power equipment off fail with a `Deadlock` error. It is held for the take and acted on as soon as it ends; one that arrives while waiting for a busy lock still acts at once. TesterKit now requires `filelock` 3.24 or newer.
 - Making a new project where another one was moved away from a few seconds earlier could end its first run with a lock timeout, and store nothing. The moved project's daemons, on quitting, deleted the new project's daemon files.
 - A project folder copied while its background daemons run no longer uses the original's daemons, which stored the copy's new runs in the original project with no message. The copy starts its own and leaves the original's running. A daemon started by an earlier version does not record its folder: once after upgrading, close TesterKit in the original and wait five minutes before copying it, so its daemons have stopped (`testerkit daemon stop --all` leaves the files daemon running).
 - A date or `period` the API cannot use is a `422` that names the parameter, on HTTP and MCP. On the metrics routes a bad date gave a `500` or no data, and an unknown `period` read as daily. A date is `2026-01-31` or `2026-01-31T14:00:00Z`; the metrics routes no longer take other forms, such as `2026/01/31` or `2026-1-31`. A bad id is the same `422` for events and sessions, which gave a `500`, and for dialogs, which gave a `400`; so is a `uri` that is not `file://` on `GET /api/files`.

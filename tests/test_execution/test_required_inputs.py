@@ -52,6 +52,20 @@ class _StubConfig:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize("given", ["abc", "23,4", "nan"])
+@pytest.mark.parametrize("by_flag", [True, False])
+def test_a_number_input_refuses_anything_else_before_the_run(
+    monkeypatch: pytest.MonkeyPatch, given: str, by_flag: bool
+) -> None:
+    room = PromptConfig(message="Room?", prompt_type="number")
+    project = ProjectConfig(name="demo", required_inputs={"room": room})
+    if not by_flag:
+        monkeypatch.setenv("TESTERKIT_ROOM", given)
+    config = _StubConfig({"--room": given} if by_flag else {})
+    with pytest.raises(ConfigError, match="--room" if by_flag else "TESTERKIT_ROOM"):
+        resolve_required_inputs(project, config)
+
+
 def test_cli_flag_underscore_to_hyphen() -> None:
     assert required_input_key_to_cli_flag("lot_number") == "--lot-number"
     assert required_input_key_to_cli_flag("wafer_id") == "--wafer-id"

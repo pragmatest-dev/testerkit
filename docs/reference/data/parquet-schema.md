@@ -221,7 +221,7 @@ The Query API projects these lane structs into the `inputs` EAV table (keyed by 
 | `value_json` | string | Set when `value_type` is `list` or `dict`; NULL otherwise |
 | `unit` | string | Engineering unit set via `context.configure(key, value, unit="V")` |
 | `uut_pin` | string | UUT pin driven by this input (NULL if not applicable) |
-| `source_method` | string | How the value was captured: `code` (the default), `operator` (a prompt answer), `agent` (a prompt an AI agent answered itself), or `stand_in` (a prompt answered by the auto-confirm switch). Every entry carries one. |
+| `source_method` | string | How the value was captured: `code` (the default), `operator` (a prompt answer, or any `required_inputs` value), `agent` (a prompt an AI agent answered itself), or `stand_in` (a prompt answered by the auto-confirm switch). Every entry carries one. |
 
 **Naming convention** (applies to `name` inside each entry):
 
