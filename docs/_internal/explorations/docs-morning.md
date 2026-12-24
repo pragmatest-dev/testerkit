@@ -17,7 +17,7 @@ One at a time, in this order. "No ruling found" means the decision log and the s
 
 ### First: so that work can go on
 
-1. **Test runs.** Run the full suite only for a merge into `main`; for a merge elsewhere, run only the tests of the changed files?
+1. **Test runs.** Answered 2026-12-23: only merges into `main` run the full suite. Built on `build/full-suite-on-main` (`56b94bba`), not merged. A combined branch gets one full run by hand (`scripts/commit_tests.py --all`) before the merge is asked for.
 2. **Decision log.** Answered 2026-12-23: yes, merged.
 
 ### Then: six that decide the most
@@ -53,3 +53,4 @@ One at a time, in this order. "No ruling found" means the decision log and the s
 25. **From the review of the decided fixes:** an instrument fixture in a test file, or in a module named in `pytest_plugins`, still replaces the station's instrument without a word. Y226 names only `conftest.py`. Extend it to any pytest fixture with the name of a station role? Suggested: yes, it is the same mistake. And: a results script that calls `abort()` now leaves a saved, aborted run (71). It follows from Y229, but no row says it. Keep it? Last: a test that calls `pytest.skip` right after `context.changed` still counts the change as made, so the next vector skips the setup. Y228 says it is forgotten when the vector breaks. Suggested: forget it after a skip too.
 26. **From the concept pages:** should TesterKit know which sequences a product needs? Today nothing reports that a board never saw one of them. And what is "the same measurement"? The failure history leaves out the step when a reading has a characteristic; the Measurements screen doesn't.
 27. **Run files outside a date folder (141).** A program can announce a run file that isn't in its date folder. The index then lists it until the next rebuild, and drops it without a word. Refuse such a file when it is announced? Suggested: yes. No ruling found.
+28. **Checks in a shared, installed package (143).** After the fix, a passing `assert` counts as a judgement only in the project's own code. If a company keeps its checks in an installed package and a test does nothing else, the step is now done, not passed. A failing one still fails. Suggested: keep it so, and tell those users to use `verify`, which always counts.
