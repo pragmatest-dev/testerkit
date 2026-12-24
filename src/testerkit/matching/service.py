@@ -737,13 +737,17 @@ def match_capabilities(
     )
 
 
-def find_compatible_stations(part: PartDefinition) -> list[StationMatch]:
+def find_compatible_stations(
+    part: PartDefinition, stations: list[StationDefinition] | None = None
+) -> list[StationMatch]:
     """Find all stations that can test the given part.
+
+    Matches against *stations* when given, else every station file.
 
     Returns a list of StationMatch objects with compatibility details.
     """
     required = get_required_capabilities(part)
-    stations_list = list_stations()
+    stations_list = list_stations() if stations is None else stations
     results = []
 
     for station in stations_list:
