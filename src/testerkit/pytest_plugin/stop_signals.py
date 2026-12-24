@@ -272,6 +272,12 @@ class StopSignals:
         except OSError:  # a status line is never worth a failed run
             pass
 
+    def _take_controllers_stop(self) -> None:
+        """An xdist worker is interrupted some seconds after its controller stopped, which the
+        controller's note says at once: no test starts meanwhile."""
+        if not self._stopped and (why := xdist_workers.noted_stop(self._session.config)):
+            self._stopped, self.reason = True, why
+
     def _stop_if_asked(self) -> None:
         """A stop was asked for and pytest has not taken it (the test swallowed it, or it came
         in a teardown): take it now, here, between two units of work."""
@@ -297,6 +303,7 @@ class StopSignals:
     @pytest.hookimpl(wrapper=True, tryfirst=True)
     def pytest_runtest_protocol(self, item: pytest.Item, nextitem: pytest.Item | None) -> Any:
         self._hold_if_ending()
+        self._take_controllers_stop()
         self._stop_if_asked()  # no next test starts after a stop
         self._raised = False  # each attempt can be interrupted once
         self._item = item.nodeid

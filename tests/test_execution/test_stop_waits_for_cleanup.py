@@ -1918,6 +1918,7 @@ from pathlib import Path
 import pytest
 
 PID = os.getpid()
+WORKER = os.environ["PYTEST_XDIST_WORKER"]
 
 
 @pytest.fixture
@@ -1930,12 +1931,23 @@ def slow():
     yield
     # Where a teardown switches off: the run has not disconnected its instruments yet.
     Path(f"connected_{PID}.txt").write_text(str(not released.exists()))
-    time.sleep(14)  # xdist ends the worker after 10 s
+    if WORKER == "gw0":
+        time.sleep(14)  # xdist ends the worker after 10 s
 
 
-def test_a(slow):
+def test_a(slow, request):
     Path(f"up_{PID}.txt").write_text("x")
-    time.sleep(60)
+    if WORKER == "gw0":
+        time.sleep(60)
+    # The other ends by itself after the controller's stop, before xdist interrupts it.
+    from testerkit.pytest_plugin import xdist_workers
+
+    while not xdist_workers.noted_stop(request.config):
+        time.sleep(0.05)
+
+
+def test_next():
+    Path(f"next_{PID}.txt").write_text("x")
 """
 
 
@@ -1952,6 +1964,7 @@ class TestXdistWorkersEndedAfterTenSeconds:
         run.finish(timeout=60)
         connected = [path.read_text() for path in project.path.glob("connected_*.txt")]
         assert connected == ["True"] * 2, run.text
+        assert not list(project.path.glob("next_*.txt")), "a test started after the stop"
         # A run the worker did not end is closed as an orphan after the runs daemon's own
         # timeout; a run still missing or unfinished after that is lost.
         query = RunsQuery()

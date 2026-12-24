@@ -14,6 +14,7 @@ import logging
 import os
 import select
 import shlex
+import shutil
 import signal
 import socket
 import subprocess
@@ -256,6 +257,22 @@ def test_closing_the_terminal_stops_every_site_and_a_background_job(project: Pro
         _end_runs(project)
 
 
+# Back-to-back calls into a library that starts its wait again on EINTR, as a vendor's may: a
+# stop sent again and again at a fixed short gap would never let one end.
+_WAITS_IN_A_VENDOR_CALL = _ASKS_IN_CLEANUP.replace(
+    "    time.sleep(120)",
+    """    import ctypes, subprocess
+
+    Path("vendor.c").write_text(
+        "#include <errno.h>\\n#include <poll.h>\\n"
+        "void wait_ms(int ms) { while (poll(0, 0, ms) < 0 && errno == EINTR) {} }\\n"
+    )
+    subprocess.run(["cc", "-shared", "-fPIC", "-o", "vendor.so", "vendor.c"], check=True)
+    vendor = ctypes.CDLL(str(Path("vendor.so").resolve()))
+    while True:
+        vendor.wait_ms(1000)""",
+)
+
 # What ``testerkit serve`` does to start a run, and a forked child of it that stays behind.
 _STARTER = """
 import asyncio, os, signal
@@ -307,6 +324,8 @@ def _launched_project(project: Project) -> None:
 
 def test_a_run_whose_starter_is_killed_cleans_up(project: Project) -> None:
     _launched_project(project)
+    if shutil.which("cc"):  # without a compiler the run waits in Python instead
+        project.write("test_body.py", _WAITS_IN_A_VENDOR_CALL)
     project.write("starter.py", _STARTER)
     out = project.path / "out.txt"
     with out.open("w") as handle:

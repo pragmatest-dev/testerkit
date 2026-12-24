@@ -210,7 +210,7 @@ def deliver(signum: int) -> None:
 
     A signal that arrives just before the main thread enters a blocking call does not end the
     call, and its handler waits for it. So it is sent again until a handler of TesterKit's has
-    run; a handler of somebody else's gets it once."""
+    run, after gaps that double; a handler of somebody else's gets it once."""
     handler = signal.getsignal(signum)
     if not callable(handler) or handler is signal.default_int_handler:
         return
@@ -223,11 +223,17 @@ def deliver(signum: int) -> None:
 
 
 def _repeat(signum: int, before: int) -> None:
+    # The gap doubles because a repeat also interrupts a call that is already waiting, and one
+    # that starts again on EINTR (vendor libraries may) then begins its wait anew: at a fixed gap
+    # shorter than that wait it never ends. From here there is no telling a main thread about to
+    # block from one that is blocked, and every signal gives the blocked one EINTR.
+    gap = LOOK_SECONDS
     while True:
-        time.sleep(LOOK_SECONDS)
+        time.sleep(gap)
         if _handled != before or not getattr(signal.getsignal(signum), "_takes_stops", False):
             return
         _send_to_main(signum)
+        gap *= 2
 
 
 def _send_to_main(signum: int) -> None:
