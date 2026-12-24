@@ -1397,7 +1397,7 @@ def get_run_detail(run_id: str):
             siblings = rq.list_for_session(str(run.session_id), include_incomplete=True)
             is_multi_site = len(siblings) > 1
 
-    measurements: list[dict] = backend.get_measurements(run_id) if run.file_path else []
+    measurements: list[dict] = backend.get_measurements(run_id)
 
     with StepsQuery(_data_dir=backend.data_dir) as q:
         steps = q.list_for_run(run_id, include_incomplete=True)
@@ -1412,22 +1412,33 @@ def get_run_vectors(run_id: str) -> list[StepRow]:
         return q.list_vectors_for_run(run_id, include_incomplete=True)
 
 
-def get_run_channels(run: RunSummary, *, multi_site: bool) -> list[ChannelWithRecent]:
-    """The channels the run's session wrote, with recent samples. Sites of one launch share a
-    session, so a multi-site run leaves out the other sites' channels."""
-    streams = list_channels_recent(session_id=str(run.session_id))
+def get_launch_runs(run: RunSummary) -> list[RunSummary]:
+    """The runs of the launch *run* belongs to (its session), in site order; *run* alone when
+    it was launched alone."""
+    if not run.session_id:
+        return [run]
+    with RunsQuery(_data_dir=resolve_data_dir()) as rq:
+        rows = rq.list_for_session(str(run.session_id), include_incomplete=True)
+    runs = [_run_row_to_summary(row) for row in rows]
+    return sorted(runs, key=lambda r: (r.site_index or 0, str(r.started_at))) or [run]
+
+
+def get_run_channels(runs: list[RunSummary], *, multi_site: bool) -> list[ChannelWithRecent]:
+    """The channels the session of *runs* wrote, with recent samples. Sites of one launch share
+    a session, so in a multi-site launch only the channels of these runs' sites are listed."""
+    streams = list_channels_recent(session_id=str(runs[0].session_id))
     if not multi_site:
         return streams
-    own = ("", run.site_name, str(run.site_index))
+    own = {"", *(r.site_name for r in runs), *(str(r.site_index) for r in runs)}
     return [s for s in streams if s.site in own]
 
 
-def get_run_events(run_id: str, session_id: str, limit: int) -> list[dict[str, Any]]:
-    """The run's events, oldest first, with the events of its session that belong to no single
+def get_run_events(run_ids: list[str], session_id: str, limit: int) -> list[dict[str, Any]]:
+    """The runs' events, oldest first, with the events of their session that belong to no single
     run (the session's start, its instruments and channels); of the newest ``limit``."""
     store = EventStore.get_shared(resolve_data_dir())
     events = store.events(session_id=UUID(session_id), limit=limit)
-    return [e for e in events if e.get("run_id") in (None, "", run_id)]
+    return [e for e in events if e.get("run_id") in (None, "", *run_ids)]
 
 
 def load_artifact_ref(run_id: str, uri: str):

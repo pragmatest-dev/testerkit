@@ -185,6 +185,7 @@ def render_events_table(
     slot: ui.column,
     events: list[dict[str, Any]],
     *,
+    sites: dict[str, str] | None = None,
     none_title: str = "No events match the current filters.",
     none_reason: str = "Clear the filters above (or widen the time window) to see more events.",
 ) -> ui.table | None:
@@ -207,17 +208,22 @@ def render_events_table(
             {"name": "role", "label": "Role", "field": "role", "align": "left"},
             {"name": "summary", "label": "Summary", "field": "summary", "align": "left"},
         ]
+        if sites:
+            columns.insert(1, {"name": "site", "label": "Site", "field": "site", "align": "left"})
         return data_table(
             columns=columns,
-            rows=event_rows(events),
+            rows=event_rows(events, sites),
             row_key="id",
             on_row_click=lambda r: _show_detail_dialog(events[int(r["id"])]),
             time_columns=["occurred_at"],
         )
 
 
-def event_rows(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The table's rows, one per event; ``id`` is the event's place in ``events``."""
+def event_rows(
+    events: list[dict[str, Any]], sites: dict[str, str] | None = None
+) -> list[dict[str, Any]]:
+    """The table's rows, one per event; ``id`` is the event's place in ``events``. ``sites``
+    names the site of each run."""
     return [
         {
             "id": str(idx),
@@ -225,6 +231,7 @@ def event_rows(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
             "event_type": evt.get("event_type") or "",
             "role": evt.get("instrument_role") or evt.get("role") or "",
             "summary": _summarize(evt),
+            "site": (sites or {}).get(evt.get("run_id") or "", ""),
         }
         for idx, evt in enumerate(events)
     ]

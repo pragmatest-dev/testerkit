@@ -34,6 +34,25 @@ content. It carries:
 | Started | Run start timestamp, rendered in browser-local time |
 | Ended | Run end timestamp, `—` while the run is in-flight (replaced live when the `run.ended` event arrives) |
 
+## Sites
+
+A launch that tested several units at once shows a **Sites** filter
+above the tabs: each site with its unit's serial and outcome. The page
+opens on the run you clicked. Click a site to add or remove it, or
+**All** to show every one. A launch with one site has no filter.
+
+With several sites shown, every tab covers them together:
+
+- The header counts their outcomes (`7 PASSED`, `1 FAILED`).
+- Steps, Measurements and Events have a **Site** column, and the same
+  step's rows of each site are next to each other.
+- Files and captures of the same step are side by side, each named with
+  its site.
+- UUT History lists the other runs of every unit shown, with its serial.
+
+The filter is there while the launch is still running, and adds a site
+when its run starts.
+
 ## Tabs
 
 Below the header, a tab strip switches between eight views. The
@@ -48,7 +67,7 @@ that holds more than one run, one per site).
 | Files | Every file the run saved, as a grid of previews |
 | Channels | The channels the run recorded, and the waveforms its steps captured |
 | Events | The run's event log |
-| Execution Timeline | (multi-site only) Gantt-style chart of all sites in the parallel session, with this run's site highlighted |
+| Execution Timeline | (multi-site only) Gantt-style chart of all sites in the parallel session, with this run's site highlighted when it is the only one shown |
 | UUT History | A short list of other runs for the same UUT serial |
 
 The active tab is mirrored into the URL (`?tab=Steps`, `?tab=Measurements`,
@@ -273,6 +292,8 @@ and the Steps **Show** filter via the `show` query parameter:
 | `/results/{run_id}?tab=Files` | Files |
 | `/results/{run_id}?tab=Files&step=test_ripple` | Files, only those `test_ripple` saved |
 | `/results/{run_id}?tab=Channels` | Channels |
+| `/results/{run_id}?tab=Measurements&site=all` | Measurements of every site of the launch |
+| `/results/{run_id}?site=left,right` | Overview of the sites named `left` and `right`; a site without a name is its index |
 | `/results/{run_id}?tab=Events` | Events |
 | `/results/{run_id}?tab=Execution%20Timeline` | Execution Timeline (multi-site only) |
 | `/results/{run_id}?tab=UUT%20History` | UUT History |

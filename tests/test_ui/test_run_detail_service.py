@@ -9,6 +9,7 @@ fan-out. Uses the canonical singleton runs daemon, same pattern as
 
 from __future__ import annotations
 
+import time
 from collections.abc import Generator
 from datetime import UTC, datetime
 from pathlib import Path
@@ -20,6 +21,8 @@ import pyarrow.parquet as pq
 import pytest
 
 from testerkit.data.data_dir import resolve_data_dir
+from testerkit.data.event_store import EventStore
+from testerkit.data.events import MeasurementRecorded, RunEnded, RunStarted
 from testerkit.data.run_store import RunStore
 from testerkit.data.schemas import RUN_ROW_SCHEMA
 from testerkit.ui.shared.services import aggregate_run_stats, get_run_detail
@@ -143,3 +146,39 @@ def test_launch_sites_lists_every_run_of_the_launch_session(runs_store: RunStore
     assert [(s.run_id, s.uut_serial) for s in sites] == [(run_a, "SN020"), (run_b, "SN021")]
     assert resolve_launch_id(session_id) == session_id
     assert resolve_launch_id(run_b) == session_id
+
+
+def test_a_run_that_is_still_going_shows_the_measurements_taken_so_far() -> None:
+    session_id, run_id = uuid4(), uuid4()
+    store = EventStore()
+    try:
+        store.emit(
+            RunStarted(
+                session_id=session_id,
+                run_id=run_id,
+                station_definition="station-detail",
+                site_index=0,
+            )
+        )
+        store.emit(
+            MeasurementRecorded(
+                session_id=session_id,
+                run_id=run_id,
+                step_name="t",
+                step_index=0,
+                step_path="t",
+                measurement_name="v",
+                value=3.3,
+            )
+        )
+        store.flush()
+        until = time.monotonic() + 10
+        run, _steps, measured, _ = get_run_detail(str(run_id))
+        while not measured and time.monotonic() < until:
+            time.sleep(0.05)
+            run, _steps, measured, _ = get_run_detail(str(run_id))
+        assert run is not None and run.ended_at is None
+        assert [(m["measurement_name"], m["measurement_value"]) for m in measured] == [("v", 3.3)]
+    finally:
+        store.emit(RunEnded(session_id=session_id, run_id=run_id, outcome="passed"))
+        store.close()
