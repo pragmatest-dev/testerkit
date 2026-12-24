@@ -296,6 +296,7 @@ A profile with its name, as listed by the browsing scan.
 |---|---|---|
 | `id` | `str` | *required* |
 | `config` | `ProfileConfig` | *required* |
+| `version` | `str \| None` | `None` |
 
 #### `MultiSiteConfig`
 
@@ -1460,6 +1461,8 @@ Request body for saving an entity via the unified save endpoint.
 |---|---|---|
 | `content` | `dict[str, Any]` | *required* |
 | `project` | `str \| None` | `None` |
+| `version` | `str \| None` | `None` |
+| `preview` | `bool` | `False` |
 
 ### HTTP API response shapes — `testerkit.api.responses`
 
@@ -1591,6 +1594,7 @@ One node of the step tree: the step, its vector rows and its child steps.
 | `description` | `str \| None` | `None` |
 | `instruments` | `dict[str, StationInstrumentConfig]` | `{}` |
 | `files` | `DefinitionFiles` | *required* |
+| `version` | `str \| None` | `None` |
 
 #### `PartResponse`
 
@@ -1611,6 +1615,7 @@ One node of the step tree: the step, its vector rows and its child steps.
 | `signal_groups` | `dict[str, SignalGroup]` | `{}` |
 | `characteristics` | `dict[str, PartCharacteristic]` | `{}` |
 | `files` | `DefinitionFiles` | *required* |
+| `version` | `str \| None` | `None` |
 
 #### `SequenceResponse`
 
@@ -1636,6 +1641,7 @@ One node of the step tree: the step, its vector rows and its child steps.
 | `setup` | `list[SequenceStep \| ActionStep \| CallStep \| PromptStep]` | `[]` |
 | `steps` | `list[SequenceStep \| ActionStep \| CallStep \| PromptStep]` | `[]` |
 | `cleanup` | `list[SequenceStep \| ActionStep \| CallStep \| PromptStep]` | `[]` |
+| `version` | `str \| None` | `None` |
 
 #### `FixtureResponse`
 
@@ -1660,6 +1666,7 @@ One node of the step tree: the step, its vector rows and its child steps.
 | `sites` | `list[FixtureSite]` | `[]` |
 | `description` | `str \| None` | `None` |
 | `files` | `DefinitionFiles` | *required* |
+| `version` | `str \| None` | `None` |
 
 #### `InstrumentResponse`
 
@@ -1683,6 +1690,7 @@ One node of the step tree: the step, its vector rows and its child steps.
 | `attributes` | `dict[str, Attribute]` | `{}` |
 | `capabilities` | `list[InstrumentCapability]` | `[]` |
 | `files` | `DefinitionFiles` | *required* |
+| `version` | `str \| None` | `None` |
 
 #### `PartsListResponse`
 
@@ -1721,6 +1729,7 @@ One sequence in ``GET /sequences``: its id and interface, e.g. ``buck(temp=25, v
 | `interface` | `str` | *required* |
 | `description` | `str \| None` | `None` |
 | `step_count` | `int` | *required* |
+| `version` | `str \| None` | `None` |
 
 #### `SequencesListResponse`
 
@@ -1804,6 +1813,7 @@ One ``steps:`` key of a profile and what it names.
 | `config` | `ProfileConfig` | *required* |
 | `steps` | `list[ProfileStepView]` | *required* |
 | `keys` | `list[ProfileKeyMatch]` | *required* |
+| `version` | `str \| None` | `None` |
 
 #### `StationCapabilitiesResponse`
 
@@ -1854,6 +1864,7 @@ One asset record: a physical copy of an instrument, a fixture or a station.
 | `cal_last` | `date \| None` | `None` |
 | `cal_certificate` | `str \| None` | `None` |
 | `cal_lab` | `str \| None` | `None` |
+| `version` | `str \| None` | `None` |
 
 #### `AssetsResponse`
 
@@ -2064,13 +2075,15 @@ One instrument a scan found; identity fields are null when it reported none.
 
 #### `SaveResponse`
 
-``POST /save/{entity_type}/{entity_id}`` — what was written.
+``POST /save/{entity_type}/{entity_id}`` — what was written, or would be.
 
 | Field | Type | Default |
 |---|---|---|
 | `success` | `bool` | *required* |
 | `id` | `str \| None` | `None` |
 | `path` | `str` | *required* |
+| `diff` | `str \| None` | `None` |
+| `version` | `str \| None` | `None` |
 | `warnings` | `list[str] \| None` | `None` |
 
 #### `NewEntityResponse`
@@ -2194,6 +2207,16 @@ The files a definition was merged from — itself first, then each base — and 
 |---|---|---|
 | `relative_to` | `str` | *required* |
 | `chain` | `list[DefinitionFile]` | *required* |
+
+#### `SaveResult`
+
+What saving a definition file did, or with ``preview`` would do.
+
+| Field | Type | Default |
+|---|---|---|
+| `path` | `Path` | *required* |
+| `diff` | `str` | *required* |
+| `version` | `str \| None` | *required* |
 
 ### Capability matching (the `match` response) — `testerkit.matching.service`
 

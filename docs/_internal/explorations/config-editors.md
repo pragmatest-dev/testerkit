@@ -29,13 +29,15 @@ model-and-decisions, prior-art. Known issues: 150 to 163 in docs-redesign.md on 
 - **Atomic.** Write a temporary file in the same folder, flush it to disk, then `os.replace`. Keep the
   file's permissions; follow a symlink to its target. No temporary file is left behind on failure.
 - **Version check.** A file's version is a hash of its bytes. A save may be given the version its caller
-  read; if the file differs or is gone, it raises an error naming the file and writes nothing.
+  read; if the file differs or is gone, it raises an error naming the file and writes nothing. The version
+  comes from the same read as the content, and is checked again directly before the replace.
 - **Preview.** The same call can return the change as a unified diff without writing.
 
 ### 1b. HTTP and MCP save (one function, Y144)
 
-- A field left out is unchanged; `null` removes it (the meaning `null` already has, Y218 (95)). A list
-  that is sent is the whole new list.
+- A field left out is unchanged, at every depth and also when the content holds `id`; `null` removes it
+  (the meaning `null` already has, Y218 (95)). Where the file format itself gives null a meaning (an entry
+  of a profile's `limits`, `mock_config`), `null` is written. A list that is sent is the whole new list.
 - `get` returns `version`. Saving over an existing file needs that `version`; without it, or with an
   old one, the save is refused (HTTP 409 for an old one) and says to read the file again.
 - `preview: true` returns the diff and writes nothing. A real save returns the diff and the new version.
@@ -71,3 +73,6 @@ cloud share editor code, and how the cloud saves an edit (testerkit-server docs/
 ## Log
 
 - 2026-12-23: Y240 adopted. Branch `build/safe-config-saving` from `main` 4cdfcd39.
+- 2026-12-24: 1a and 1b built. Review: 13 findings, fix before merge. Two rules above were too loose and are
+  now stated: null where it is content, and the version's read. A comment that cannot stay with its value
+  makes the save refuse.

@@ -7,8 +7,13 @@ import socket
 import click
 
 from testerkit.cli._check import check_roles, select_station
-from testerkit.cli._common import load_or_exit, with_base_suffix
-from testerkit.cli._setup import confirm_plan, plan_instrument_setup, scan
+from testerkit.cli._common import load_or_exit, stop_if_changed, with_base_suffix
+from testerkit.cli._setup import (
+    confirm_plan,
+    load_asset_for_setup,
+    plan_instrument_setup,
+    scan,
+)
 from testerkit.cli.root import main
 from testerkit.execution.role_clashes import station_save_warnings
 from testerkit.models.asset import StationAsset
@@ -17,6 +22,8 @@ from testerkit.store import (
     asset_file_stem,
     authoring_dump,
     base_chain_comment,
+    definition_file,
+    definition_snapshot,
     get_station,
     list_assets,
     list_stations,
@@ -24,8 +31,8 @@ from testerkit.store import (
     same_hostname,
     same_serial,
     save_station,
+    save_target,
     scan_stations,
-    update_station_in_place,
 )
 
 
@@ -107,7 +114,9 @@ def station_setup(protocols: tuple[str, ...], assume_yes: bool):
     default = known[0] if len(known) == 1 else "bench_01"
     listed = f" (existing: {', '.join(known)})" if known else ""
     station_id = click.prompt(f"Station id{listed}", default=default).strip()
-    existing = load_or_exit(lambda: get_station(station_id))
+    load_or_exit(lambda: definition_file("stations", station_id))  # refuses an unusable id
+    with definition_snapshot("stations", station_id) as version:
+        existing = load_or_exit(lambda: get_station(station_id))
     host = socket.gethostname()
 
     copies = [
@@ -116,6 +125,10 @@ def station_setup(protocols: tuple[str, ...], assume_yes: bool):
         if isinstance(asset, StationAsset) and asset.station == station_id
     ]
     mine = next((a for a in copies if a.hostname and same_hostname(a.hostname, host)), None)
+    mine_version = None
+    if mine is not None:
+        loaded, mine_version = load_asset_for_setup(mine.id)
+        mine = loaded if isinstance(loaded, StationAsset) else mine
     # A station whose file names another machine, or that already has copy records, is a
     # design this machine is a further copy of: its facts go in an asset record (Y62, Y63).
     further = existing is not None and (
@@ -136,9 +149,12 @@ def station_setup(protocols: tuple[str, ...], assume_yes: bool):
         if existing is None or existing.hostname is None:
             plan.hostname = host
             plan.lines.append(f"set hostname {host}")
+    if mine is not None and mine_version is not None:
+        plan.versions[mine.id] = mine_version
     if not confirm_plan(plan, assume_yes):
         return
-    plan.write_definitions_and_assets()
+    stop_if_changed("stations", station_id, version, "testerkit station setup")
+    last = None
     if plan.roles is not None or plan.hostname is not None:
         station_definition = existing or StationDefinition(id=station_id)
         update: dict = {
@@ -147,8 +163,9 @@ def station_setup(protocols: tuple[str, ...], assume_yes: bool):
         if plan.hostname is not None:
             update["hostname"] = plan.hostname
         changed = station_definition.model_copy(update=update)
-        if not update_station_in_place(changed):
-            save_station(changed)
+        target = load_or_exit(lambda: save_target("stations", station_id))
+        last = (target, lambda: save_station(changed, version=version))
+    plan.write_files("testerkit station setup", last)
     click.echo("Written. Check them with: testerkit validate")
     for warning in station_save_warnings(station_id):
         click.echo(f"Warning: {warning}", err=True)

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from pydantic import BaseModel
 
 
@@ -19,3 +21,16 @@ class DefinitionFiles(BaseModel):
 
     relative_to: str
     chain: list[DefinitionFile]
+
+
+class SaveResult(BaseModel):
+    """What saving a definition file did, or with ``preview`` would do.
+
+    ``diff`` is the change as a unified diff, empty when the file would not change.
+    ``version`` is the file's version after the call: a hash of its bytes, ``None`` when
+    there is no file (a preview of a new one).
+    """
+
+    path: Path
+    diff: str
+    version: str | None

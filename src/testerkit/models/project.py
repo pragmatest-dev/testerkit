@@ -182,6 +182,8 @@ class ProfileEntry(BaseModel):
 
     id: str
     config: ProfileConfig
+    version: str | None = None
+    """What a save over the file needs."""
 
 
 class MultiSiteConfig(BaseModel):

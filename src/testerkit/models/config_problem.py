@@ -79,6 +79,8 @@ class DefinitionScan(Generic[_T]):
 
     items: list[_T] = dataclass_field(default_factory=list)
     problems: list[ConfigProblem] = dataclass_field(default_factory=list)
+    versions: dict[str, str] = dataclass_field(default_factory=dict)
+    """By id, the version of each loaded file, from the read that gave its content."""
 
 
 class DefinitionProblemResponse(BaseModel):

@@ -9,7 +9,7 @@ from pydantic import ValidationError
 
 from testerkit.api.config_lists import list_fixtures_response
 from testerkit.cli._check import check_roles, select_fixture, select_station
-from testerkit.cli._common import load_or_exit, with_base_suffix
+from testerkit.cli._common import load_or_exit, stop_if_changed, with_base_suffix
 from testerkit.cli._setup import confirm_plan, plan_instrument_setup, scan
 from testerkit.cli.root import main
 from testerkit.config_errors import ConfigError
@@ -20,14 +20,15 @@ from testerkit.store import (
     authoring_dump,
     base_chain_comment,
     check_fixture_fit,
+    definition_snapshot,
     fixture_parts_to_check,
     fixture_roles,
     get_fixture,
     get_part,
     overlay_fixture_asset,
     save_fixture,
+    save_target,
     scan_fixtures,
-    update_fixture_in_place,
 )
 
 
@@ -108,7 +109,8 @@ def fixture_setup(name: str, protocols: tuple[str, ...], assume_yes: bool):
     Example:
         testerkit fixture setup buck_3v3_bench
     """
-    definition = load_or_exit(lambda: get_fixture(name))
+    with definition_snapshot("fixtures", name) as version:
+        definition = load_or_exit(lambda: get_fixture(name))
     if definition is None:
         click.echo(f"Fixture not found: {name}", err=True)
         raise SystemExit(1)
@@ -151,10 +153,11 @@ def fixture_setup(name: str, protocols: tuple[str, ...], assume_yes: bool):
     plan.lines = lines + plan.lines
     if not confirm_plan(plan, assume_yes):
         return
-    plan.write_definitions_and_assets()
+    stop_if_changed("fixtures", name, version, f"testerkit fixture setup {name}")
     changes: dict = dict(update)
     if plan.roles is not None:
         changes["instruments"] = plan.roles
+    last = None
     if changes:
         try:
             # Validated, so a fixture with `sites:` cannot be written with roles (Y70).
@@ -164,8 +167,9 @@ def fixture_setup(name: str, protocols: tuple[str, ...], assume_yes: bool):
         except ValidationError as exc:
             click.echo(f"Not written: the changes make fixture {name!r} invalid: {exc}", err=True)
             raise SystemExit(1) from exc
-        if not update_fixture_in_place(updated):
-            save_fixture(updated)
+        target = load_or_exit(lambda: save_target("fixtures", name))
+        last = (target, lambda: save_fixture(updated, version=version))
+    plan.write_files(f"testerkit fixture setup {name}", last)
     click.echo("Written. Check them with: testerkit validate")
 
 

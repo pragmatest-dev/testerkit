@@ -56,6 +56,7 @@ from testerkit.models.sequence import (
 )
 from testerkit.models.test_config import MeasurementLimitConfig, PromptConfig
 from testerkit.store import (
+    definition_snapshot,
     scan_assets,
     scan_catalog_entries,
     scan_fixtures,
@@ -82,6 +83,7 @@ def list_sequences_response(project_root: Path | None = None) -> SequencesListRe
                 interface=sequence_interface(s),
                 description=s.description,
                 step_count=len(s.all_steps),
+                version=scan.versions[s.id],
             )
             for s in sorted(scan.items, key=lambda s: s.id)
         ],
@@ -96,7 +98,10 @@ def list_parts_response(project_root: Path | None = None) -> PartsListResponse:
     """
     scan = scan_parts(project_root=project_root)
     return PartsListResponse(
-        parts=[definition_response(PartResponse, "part", p, project_root) for p in scan.items],
+        parts=[
+            definition_response(PartResponse, "part", p, project_root, version=scan.versions[p.id])
+            for p in scan.items
+        ],
         problems=scan.problems,
     )
 
@@ -106,7 +111,10 @@ def list_stations_response(project_root: Path | None = None) -> StationsListResp
     scan = scan_stations(project_root=project_root)
     return StationsListResponse(
         stations=[
-            definition_response(StationResponse, "station", s, project_root) for s in scan.items
+            definition_response(
+                StationResponse, "station", s, project_root, version=scan.versions[s.id]
+            )
+            for s in scan.items
         ],
         problems=scan.problems,
     )
@@ -117,7 +125,10 @@ def list_fixtures_response(project_root: Path | None = None) -> FixturesListResp
     scan = scan_fixtures(project_root=project_root)
     return FixturesListResponse(
         fixtures=[
-            definition_response(FixtureResponse, "fixture", f, project_root) for f in scan.items
+            definition_response(
+                FixtureResponse, "fixture", f, project_root, version=scan.versions[f.id]
+            )
+            for f in scan.items
         ],
         problems=scan.problems,
     )
@@ -128,7 +139,9 @@ def list_instruments_response(project_root: Path | None = None) -> InstrumentsLi
     scan = scan_catalog_entries(project_root=project_root)
     return InstrumentsListResponse(
         instruments=[
-            definition_response(InstrumentResponse, "instrument", e, project_root)
+            definition_response(
+                InstrumentResponse, "instrument", e, project_root, version=scan.versions[e.id]
+            )
             for e in scan.items
         ],
         problems=scan.problems,
@@ -148,7 +161,7 @@ def list_profiles_response(
     """
     scan = scan_profiles(project_root=project_root)
     profiles = [
-        p
+        p.model_copy(update={"version": scan.versions[p.id]})
         for p in scan.items
         if (test_phase is None or p.config.test_phase == test_phase)
         and (sequence is None or p.config.sequence == sequence)
@@ -427,7 +440,8 @@ def profile_detail(profile_id: str, project_root: Path | None = None) -> Profile
     project's test files.
     ``None`` when there is no such profile.
     """
-    found = get_profile_entry(profile_id, project_root)
+    with definition_snapshot("profiles", profile_id, project_root=project_root) as version:
+        found = get_profile_entry(profile_id, project_root)
     if found is None:
         return None
     config = found.config
@@ -436,6 +450,7 @@ def profile_detail(profile_id: str, project_root: Path | None = None) -> Profile
         return ProfileDetail(
             id=found.id,
             config=config,
+            version=version,
             steps=[],
             keys=[
                 ProfileKeyMatch(
@@ -458,16 +473,18 @@ def profile_detail(profile_id: str, project_root: Path | None = None) -> Profile
     return ProfileDetail(
         id=found.id,
         config=config,
+        version=version,
         steps=steps,
         keys=[ProfileKeyMatch(key=key, matched=[key]) for key in config.steps],
     )
 
 
-def asset_row(asset: Asset) -> AssetRow:
+def asset_row(asset: Asset, version: str | None = None) -> AssetRow:
     """An asset as HTTP, MCP and the CLI return it: its fields plus ``id`` and ``kind``."""
     return AssetRow(
         id=asset.id,
         kind=kind_of_asset(asset),
+        version=version,
         **asset.model_dump(exclude_none=True),
     )
 
@@ -475,4 +492,5 @@ def asset_row(asset: Asset) -> AssetRow:
 def list_assets_response(project_root: Path | None = None) -> AssetsResponse:
     """Every asset file: the assets that loaded and the files that did not."""
     scan = scan_assets(project_root=project_root)
-    return AssetsResponse(assets=[asset_row(a) for a in scan.items], problems=scan.problems)
+    rows = [asset_row(a, scan.versions[a.id]) for a in scan.items]
+    return AssetsResponse(assets=rows, problems=scan.problems)
