@@ -290,7 +290,10 @@ def test_development_asks_a_required_input_its_requirement_names(
         "  room_temperature: {message: Room, prompt_type: number, unit: degC}\n"
         "  wafer_id: {message: Wafer, prompt_type: text}\n"
     )
-    _project(pytester, conftest=_LOT_PROMPT_CONFTEST, yaml=_LOT_YAML + others)
+    # A folder change before the run opens must not change whose inputs are saved.
+    change_folder = "def pytest_collection_finish():\n    os.chdir('elsewhere')\n"
+    pytester.mkdir("elsewhere")
+    _project(pytester, conftest=_LOT_PROMPT_CONFTEST + change_folder, yaml=_LOT_YAML + others)
     serial = uuid.uuid4().hex
     result, back = _run(
         pytester, f"--uut-serial={serial}", "--room-temperature=23.4", "--wafer-id=7", serial=serial

@@ -100,7 +100,9 @@ def chosen_tests(changed: list[str], test_files: dict[str, str]) -> list[str] | 
 
 def main() -> int:
     changed = _git("diff", "--cached", "--name-only", "--diff-filter=ACMR").split()
-    code = any(path.endswith(".py") or path in SHARED for path in changed)
+    # Deleted files too: a merge that only deletes code still runs everything.
+    touched = _git("diff", "--cached", "--name-only").split()
+    code = any(path.endswith(".py") or path in SHARED for path in touched)
     branch = _git("symbolic-ref", "--short", "-q", "HEAD").strip()
     if runs_everything(sys.argv[1:], branch, code and _merging()):
         print("Running the full suite.")

@@ -510,8 +510,11 @@ def _is_project_code(filename: str) -> bool:
     """True unless *filename* is TesterKit's own or an installed package's."""
     if not filename:
         return False
+    # Both the path as given and the one it links to: installers may link a package's files.
     path = Path(filename).resolve()
-    installed = {"site-packages", "dist-packages"}.intersection(path.parts)
+    installed = {"site-packages", "dist-packages"}.intersection(
+        (*Path(filename).parts, *path.parts)
+    )
     return not installed and not path.is_relative_to(_TESTERKIT_DIR)
 
 

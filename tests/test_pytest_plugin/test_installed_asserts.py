@@ -79,3 +79,14 @@ def test_only_the_projects_own_asserts_judge(pytester: pytest.Pytester) -> None:
 def test_testerkits_own_files_are_not_project_code() -> None:
     """A source checkout has TesterKit outside site-packages."""
     assert not _is_project_code(str(Path(testerkit.execution.run_scope.__file__)))
+
+
+def test_a_linked_file_in_an_installed_package_is_not_project_code(tmp_path: Path) -> None:
+    """Some installers link a package's files into site-packages from a cache."""
+    cached = tmp_path / "checks.py"
+    cached.touch()
+    installed = tmp_path / "site-packages" / "checks.py"
+    installed.parent.mkdir()
+    installed.symlink_to(cached)
+    assert not _is_project_code(str(installed))
+    assert _is_project_code(str(cached))

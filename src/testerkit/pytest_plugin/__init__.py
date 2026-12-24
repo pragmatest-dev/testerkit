@@ -71,6 +71,7 @@ from testerkit.pytest_plugin.autouse import (
     _testerkit_resolve_connections,  # noqa: F401
 )
 from testerkit.pytest_plugin.helpers import (
+    PROJECT_KEY,
     RAN_KEY,
     RUN_POOL_KEY,
     RUN_RECORDS_KEY,
@@ -154,7 +155,6 @@ from testerkit.pytest_plugin.hooks import (
 # named with leading ``_``).
 from testerkit.pytest_plugin.run_config import build_run_config
 from testerkit.pytest_plugin.run_instruments import RunRoles, build_instrument_records
-from testerkit.store import load_project_config
 
 # Pytest discovers hooks and fixtures by attribute lookup on this
 # module, not by ``__all__``. ``__all__`` lists only the pytest hook
@@ -418,7 +418,7 @@ def _open_run(session: pytest.Session, get: Callable[[str], Any]) -> RunScope:
     # The selected sequence's params are the run's own inputs.
     for name, value in session.config.stash.get(SEQUENCE_PARAMS_KEY, {}).items():
         run_scope.record_run_input(name, value)
-    record_required_inputs(run_scope, load_project_config())
+    record_required_inputs(run_scope, session.config.stash[PROJECT_KEY])
     # Store this session's run so pytest_sessionfinish finalizes THIS run on a
     # KeyboardInterrupt — not get_current_run_scope() (a nested pytester run
     # restores that to the outer run, which we must not seal mid-suite).

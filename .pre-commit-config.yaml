@@ -49,7 +49,7 @@ repos:
       # cannot land without it (scripts/commit_tests.py has the rules). Git runs no hook for a
       # fast-forward, so merges into main are set to always make a merge commit:
       #     git config branch.main.mergeoptions --no-ff
-      # cherry-pick, rebase and reset onto main still skip the full suite.
+      # cherry-pick, rebase, reset, merge --squash and moving main to a commit still skip the full suite.
       # Shown on every commit (verbose), so a slow new test is seen when it is added.
       - id: pytest
         name: pytest
