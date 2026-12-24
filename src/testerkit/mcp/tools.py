@@ -65,7 +65,7 @@ from testerkit.data.channels.models import (
     stream_key,
 )
 from testerkit.data.data_dir import project_data_dir
-from testerkit.data.models import ensure_utc
+from testerkit.data.models import Outcome, ensure_utc
 from testerkit.execution.role_clashes import station_save_warnings
 from testerkit.matching.service import (
     MatchAllResponse,
@@ -1927,6 +1927,14 @@ def runs_tool(
     run_id: str | None = None,
     limit: int = 50,
     project: str | None = None,
+    *,
+    uut_serial_number: str | None = None,
+    uut_part_number: str | None = None,
+    uut_lot_number: str | None = None,
+    station_definition: str | None = None,
+    station_hostname: str | None = None,
+    test_phase: str | None = None,
+    outcome: Outcome | None = None,
 ) -> dict[str, Any]:
     """Query the runs table.
 
@@ -1941,7 +1949,22 @@ def runs_tool(
             run has.
         limit: Cap on rows returned by ``list`` (default 50).
         project: Project root path.
+        uut_serial_number, uut_part_number, uut_lot_number, station_definition,
+            station_hostname, test_phase, outcome: Filters of ``list``, each a run column
+            matched exactly, as on ``GET /runs``.
     """
+    filters: dict[str, Any] = {
+        "serial": uut_serial_number,
+        "part": uut_part_number,
+        "lot": uut_lot_number,
+        "station_definition": station_definition,
+        "station": station_hostname,
+        "phase": test_phase,
+        "outcome": outcome,
+    }
+    if action != "list" and any(filters.values()):
+        return problem(422, f"Filters work only with action='list', not '{action}'")
+
     from testerkit.analysis.runs_query import RunsQuery
     from testerkit.data.refused_runs import refused_runs_report, try_adding_refused_runs_again
 
@@ -1961,8 +1984,8 @@ def runs_tool(
             return {"run": run.model_dump(mode="json") if run else None}
         return {
             "runs": [
-                r.model_dump(mode="json")
-                for r in q.list_recent(limit=limit, include_incomplete=True)
+                r.model_dump(mode="json", exclude={"file_path"})
+                for r in q.list_recent(limit=limit, include_incomplete=True, **filters)
             ]
         }
     finally:

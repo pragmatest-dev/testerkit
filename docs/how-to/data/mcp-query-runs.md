@@ -16,7 +16,7 @@ the three tools you'll use most.
 
 | Tool | Use it for |
 |---|---|
-| `testerkit_runs(action="list")` | "show me recent runs" — returns the most recent N run summaries (the MCP tool accepts only `limit`; for per-part / per-station filtering, follow up and the assistant filters the results for you) |
+| `testerkit_runs(action="list")` | "show me recent runs" — the most recent run summaries, newest first (`limit`, default 50). Narrow them with `uut_serial_number`, `uut_part_number`, `uut_lot_number`, `station_definition`, `station_hostname`, `test_phase` or `outcome`, each matched exactly; a blank value counts as not given |
 | `testerkit_runs(action="get", run_id=...)` | "tell me about run X" — one run's full summary, takes the run's id, or a start of it that only one run has |
 | `testerkit_runs(action="refused")` | "which runs didn't show up" — the runs the index could not list, with the reason each was refused |
 | `testerkit_runs(action="try_adding_again")` | "try those again" — re-reads each refused run file once and reports what happened to each; never deletes a file |
@@ -34,8 +34,9 @@ Ask your assistant:
 
 It calls `testerkit_runs(action="list", limit=20)` and gets back the
 recent runs with each one's outcome, serial, station, and part.
-Then you can ask follow-ups like "filter to the ones that failed",
-and the assistant re-queries or narrows the results for you.
+Then you can ask follow-ups like "only the ones that failed"
+(`outcome="failed"`) or "the runs of serial 00123"
+(`uut_serial_number="00123"`). `GET /api/runs` takes the same filters.
 
 ## Recipe 2 — "What does this run look like?"
 

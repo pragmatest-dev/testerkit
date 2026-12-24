@@ -1463,13 +1463,65 @@ Request body for saving an entity via the unified save endpoint.
 
 ### HTTP API response shapes — `testerkit.api.responses`
 
+#### `RunResponse`
+
+One run as the API lists it: ``file_path``, a storage path, is left out.
+
+| Field | Type | Default |
+|---|---|---|
+| `run_id` | `str \| None` | `None` |
+| `session_id` | `str \| None` | `None` |
+| `site_index` | `int \| None` | `None` |
+| `site_name` | `str \| None` | `None` |
+| `uut_serial_number` | `str \| None` | `None` |
+| `uut_part_number` | `str \| None` | `None` |
+| `uut_revision` | `str \| None` | `None` |
+| `uut_lot_number` | `str \| None` | `None` |
+| `uut_identity_source` | `str \| None` | `None` |
+| `station_definition` | `str \| None` | `None` |
+| `station_name` | `str \| None` | `None` |
+| `station_hostname` | `str \| None` | `None` |
+| `station_serial_number` | `str \| None` | `None` |
+| `station_manufacturer` | `str \| None` | `None` |
+| `station_model` | `str \| None` | `None` |
+| `station_utc_offset_minutes` | `int \| None` | `None` |
+| `station_timezone` | `str \| None` | `None` |
+| `machine_id` | `str \| None` | `None` |
+| `config_hash` | `str \| None` | `None` |
+| `fixture_definition` | `str \| None` | `None` |
+| `fixture_serial_number` | `str \| None` | `None` |
+| `fixture_manufacturer` | `str \| None` | `None` |
+| `fixture_model` | `str \| None` | `None` |
+| `outcome` | `str \| None` | `None` |
+| `message` | `str \| None` | `None` |
+| `started_at` | `datetime \| None` | `None` |
+| `ended_at` | `datetime \| None` | `None` |
+| `num_measurements` | `int \| None` | `None` |
+| `num_steps` | `int \| None` | `None` |
+| `test_phase` | `str \| None` | `None` |
+| `sequence_id` | `str \| None` | `None` |
+| `profile_id` | `str \| None` | `None` |
+| `part_definition` | `str \| None` | `None` |
+| `part_name` | `str \| None` | `None` |
+| `part_revision` | `str \| None` | `None` |
+| `operator_id` | `str \| None` | `None` |
+| `operator_name` | `str \| None` | `None` |
+| `project_name` | `str \| None` | `None` |
+| `station_location` | `str \| None` | `None` |
+| `git_commit` | `str \| None` | `None` |
+| `git_branch` | `str \| None` | `None` |
+| `git_remote` | `str \| None` | `None` |
+| `python_version` | `str \| None` | `None` |
+| `testerkit_version` | `str \| None` | `None` |
+| `env_fingerprint` | `str \| None` | `None` |
+
 #### `RunsListResponse`
 
 ``GET /runs`` — list of recent runs (denormalized run-level summaries).
 
 | Field | Type | Default |
 |---|---|---|
-| `runs` | `list[RunRow]` | *required* |
+| `runs` | `list[RunResponse]` | *required* |
 
 #### `StepResponse`
 

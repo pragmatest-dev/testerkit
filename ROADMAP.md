@@ -104,6 +104,26 @@ Design: `docs/_internal/explorations/0.3.0-analytics-metrics.md`.
 | Per-condition Ppk grouping — extend the homogeneous-population grain (0.2.0 splits by characteristic / pin / limit pair) to also split/pool by condition values (e.g. temperature / vin) via the `measurements_dynamic` EAV join; decide whether `spec_ref` joins the grain | medium | 2 | 0.6 | 2.0 | medium |
 | Colab analytics notebook — no-install, notebook-native test-data analytics (Query API + DuckDB + plotting); distinct from the Codespace starter eval | medium | 1.5 | 0.8 | 1.5 | medium |
 
+### 0.8.0 — API cleanup (blocks the release)
+
+Owner, 2026-12-22: the rest of the API cleanup follows the use-case fixes at once and blocks 0.8.0.
+`tests/test_api/test_use_cases.py` walks the API as its callers use it; a gap found here gets a
+case there.
+
+- **Answers that mislead.** Input values that look like numbers or booleans change type
+  (`"00123"` reads `123.0`). A measurement query that fails reads as "no measurements". An event
+  `role` filter can miss newer matches.
+- **Just-ended runs.** For about 0.2 s after `/runs/{run_id}/status` says `ended`,
+  `/runs/{run_id}` can be a 404 or lack inputs, outputs and instruments. Decide: status says
+  `ended` only once the run is stored, or the run route waits.
+- **Errors.** Negative `limit` or `top_n` and extreme dates are a 500; MCP `testerkit_runs(action="get")` answers
+  `null` for an unknown run; a launch naming a sequence that does not exist returns 200 and later
+  says only "usage error".
+- **One convention (Y144).** Paging everywhere as `limit` + `cursor` in, `next_cursor` + `total` out
+  (Y218 (182)); `since` / `until` meaning the same day on every route, then on `/runs`; the `outcome`
+  filter on input-set values named as the field it filters; no `file_path` in MCP
+  `testerkit_runs(action="get")`.
+
 ### Later — strategic but not pre-1.0
 
 Big architectural moves or features that depend on adoption signals

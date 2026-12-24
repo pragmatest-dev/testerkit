@@ -12,6 +12,8 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Added
 
+- `GET /api/runs` and MCP `testerkit_runs` find runs by `uut_serial_number`, `uut_part_number`, `uut_lot_number`, `station_definition`, `station_hostname`, `test_phase` and `outcome`.
+- `GET /api/runs/{run_id}` gives the run's `message`, `sequence_id`, `profile_id` and `fixture_definition`, each step attempt's `step_retry`, `vector_outer_index` and `duration_s`, and each reading's `vector_index` and `vector_retry`.
 - `include_incomplete` on `GET /api/runs/{run_id}`, `/steps` and `/steps/tree`, on MCP `testerkit_steps` and `testerkit_project(action="get", type="run")`, and on `StepsQuery.tree_for_run`: also returns the steps that are running, waiting or never ran. During a run, a step with no start time and no outcome is waiting, and one that has started and not ended is running. The steps of `GET /api/runs/{run_id}` carry `message`, which says why a step never ran.
 - `/api/docs` and the OpenAPI document describe the answer of the files catalog, events, sessions, channels, discovery, schema, save, read, new, validate, open and enum routes. The answers themselves are unchanged.
 - A run's status (`GET /api/runs/{run_id}/status`, `GET /api/active`, MCP `testerkit_run_status`) carries `sequence_id`, the sequence the run follows. A caller that named no sequence can now see that a profile or `default_sequence` chose one.
@@ -32,6 +34,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- `GET /api/runs` and MCP `testerkit_runs(action="list")` no longer have `file_path` in a run. It was always empty over HTTP.
 - `testerkit runs`, the operator UI, HTML reports and the failure history show the first 12 characters of a run id (`3f9a1c2b-4d5e`) instead of 8, so two runs rarely look the same. Paste it back wherever a run id is taken. File names keep 8.
 - **Breaking:** FastAPI 0.130 or newer is required. The API routes no longer use `ORJSONResponse`,
   which newer FastAPI deprecates; a NaN value is still served as `null`.

@@ -76,6 +76,7 @@ except ImportError:  # FastMCP 4 has it only here; FastMCP 2 has it only in the 
 from testerkit.api.models import DialogRespondRequest, InlineSequence
 from testerkit.api.params import IsoTime, Period, UuidText
 from testerkit.config_errors import ConfigError
+from testerkit.data.models import Outcome
 from testerkit.data.run_ids import AmbiguousRunIdError
 from testerkit.mcp.tools import (
     channels_tool,
@@ -1263,6 +1264,13 @@ def create_mcp_server() -> FastMCP:
         run_id: str | None = None,
         limit: int = 50,
         project: str | None = None,
+        uut_serial_number: str | None = None,
+        uut_part_number: str | None = None,
+        uut_lot_number: str | None = None,
+        station_definition: str | None = None,
+        station_hostname: str | None = None,
+        test_phase: str | None = None,
+        outcome: Outcome | None = None,
     ) -> dict[str, Any] | ToolResult:
         """Query the runs table — denormalized run-level summaries.
 
@@ -1275,6 +1283,15 @@ def create_mcp_server() -> FastMCP:
                 only one run has.
             limit: Max rows when ``action='list'`` (default 50).
             project: Project root path.
+            uut_serial_number: Only runs of this unit. This and the filters below are run
+                columns, matched exactly, for ``action='list'``. A blank one counts as not given.
+            uut_part_number: Only runs of this part number.
+            uut_lot_number: Only runs of this lot.
+            station_definition: Only runs on this station file's id.
+            station_hostname: Only runs on this computer.
+            test_phase: Only runs of this phase.
+            outcome: Only runs that ended so: passed, failed, errored, skipped, done,
+                terminated or aborted.
         """
         if action not in ("list", "get", "refused", "try_adding_again"):
             return _marked(
@@ -1284,7 +1301,21 @@ def create_mcp_server() -> FastMCP:
                     "['list', 'get', 'refused', 'try_adding_again']",
                 )
             )
-        return _marked(runs_tool(action=action, run_id=run_id, limit=limit, project=project))  # type: ignore[arg-type]
+        return _marked(
+            runs_tool(
+                action=action,  # type: ignore[arg-type]
+                run_id=run_id,
+                limit=limit,
+                project=project,
+                uut_serial_number=uut_serial_number,
+                uut_part_number=uut_part_number,
+                uut_lot_number=uut_lot_number,
+                station_definition=station_definition,
+                station_hostname=station_hostname,
+                test_phase=test_phase,
+                outcome=outcome,
+            )
+        )
 
     # -------------------------------------------------------------------------
     # Tool: testerkit_steps
