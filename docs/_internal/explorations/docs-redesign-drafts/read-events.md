@@ -4,7 +4,7 @@ An event is one thing that happened during a run, with its time: an instrument c
 
 For the result itself, [Find and read a run](find-and-read-a-run.md) is quicker.
 
-> **Draft note, remove before publishing.** Checked on main `87c5dabd` (0.7.2), run 2026-12-23. Outputs are trimmed to the lines that matter.
+> **Draft note, remove before publishing.** Checked on main `e48fa091`, run 2026-12-23. Outputs are trimmed to the lines that matter.
 
 ## Look at them on the screen
 
@@ -78,7 +78,7 @@ v_rail_lowest 3.02 V failed
 While `testerkit serve` runs, the same events are at an address any program can read, as JSON:
 
 ```bash
-curl "http://localhost:8000/api/events?type=test.measurement&limit=20"
+curl "http://localhost:8000/api/events?event_type=test.measurement&limit=20"
 ```
 
 ## Good to know
@@ -87,5 +87,3 @@ curl "http://localhost:8000/api/events?type=test.measurement&limit=20"
 - **A misspelled type gives an empty list, not an error.** Copy the name from the list of event types.
 - **The samples of a channel aren't events.** You see that a recording started and ended. The samples are in [the channel](read-channel-data.md).
 - **For yield, or to compare many runs, don't count events.** [Yield and metrics](yield-and-metrics.md) and [Explore measurements](explore-measurements.md) already know which attempts count.
-
-WAITS: Y144. In the events request, the filter `type` will have the name of the column, `event_type`.

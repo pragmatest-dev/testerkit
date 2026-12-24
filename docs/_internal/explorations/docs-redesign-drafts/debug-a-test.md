@@ -6,7 +6,7 @@ A reading is wrong and you want to know why. Python's debugger stops the test wi
 
 With no test written yet, [use the bench from Python](../run-and-operate/interactive-sessions.md) instead.
 
-> **Draft note, remove before publishing.** Run on 0.7.2 (main `87c5dabd`), 2026-12-23, on Linux with simulated instruments. Outputs are trimmed to the lines that matter.
+> **Draft note, remove before publishing.** Checked on main `e48fa091`, run 2026-12-23. Outputs are trimmed to the lines that matter.
 
 ## Stop at a line
 
@@ -50,14 +50,13 @@ pytest --pdb --tb=short tests/test_rail.py
 
 ```text
 E   testerkit.execution.verify.LimitFailure: v_rail = 3.05 V fails limit 3.2 ≤ v_rail ≤ 3.4 V
--> raise failure
-(Pdb) u
-> tests/test_rail.py(2)test_rail()
+> tests/test_rail.py(3)test_rail()
+-> verify("v_rail", dmm.measure_dc_voltage(), limit={"low": 3.2, "high": 3.4, "unit": "V"})
 (Pdb) dmm.measure_dc_voltage()
 3.05
 ```
 
-A missed limit stops inside `verify`. `u` takes you back to your test.
+It stops at the line of your test that failed.
 
 > **Don't use `--pdb` when a step has a [retry](retries.md).** The run ends when it reaches that step, with `ERROR: --reruns incompatible with --pdb`. In a sequence, the supply stays on. Add `-p no:rerunfailures` to switch retries off for this run, or use `breakpoint()`.
 
@@ -76,7 +75,9 @@ Step Results:
    0. power_on [setup]: done
    1. rail [steps]: failed (1 measurements)
    2. led [steps]: never_ran
+      not started: the run ended before its cleanup steps ran
    3. power_off [cleanup]: never_ran
+      not started: the run ended before its cleanup steps ran
 ```
 
 A pytest fixture such as `powered` does switch off after `q`. After Ctrl-C the debugger may open once more; type `c` again. If you typed `q`, [treat the bench as live](../run-and-operate/stop-a-run-safely.md#after-an-aborted-run).

@@ -4,7 +4,7 @@ An instrument definition is a file that describes one model of instrument: who m
 
 Without it, TesterKit can't notice that the wrong model answers at an address. Write one for each model on your bench, not one for each instrument.
 
-> **Draft note, remove before publishing.** Checked on main `87c5dabd` (0.7.2), run 2026-12-23. Outputs are trimmed to the lines that matter. The instruments were simulated.
+> **Draft note, remove before publishing.** Checked on main `e48fa091`, run 2026-12-23. Outputs are trimmed to the lines that matter. The instruments were simulated.
 
 ## Start with four lines
 

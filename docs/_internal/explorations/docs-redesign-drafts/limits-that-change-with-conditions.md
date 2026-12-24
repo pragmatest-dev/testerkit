@@ -4,7 +4,7 @@ A rail that must stay above 3.2 V at room temperature may be allowed down to 3.1
 
 Use bands when a reading is [swept](sweeps.md) over temperature, load or input voltage and the limit isn't the same everywhere. If it is, a plain [limit](limits.md) is all you need.
 
-> **Draft note, remove before publishing.** Checked on main `87c5dabd` (0.7.2), run 2026-12-23 with simulated instruments. Outputs are trimmed to the lines that matter.
+> **Draft note, remove before publishing.** Checked on main `e48fa091`, run 2026-12-23. Outputs are trimmed to the lines that matter.
 
 ## Give one condition its own limit
 
@@ -45,10 +45,10 @@ steps:
 A weak board shows both limits at work. `testerkit show` prints the one each reading was judged by:
 
 ```text
-v_rail: 3.086 V [failed]  limit 3.1 to 3.4  at temp=85, load=1
-v_rail: 3.186 V [passed]  limit 3.1 to 3.4  at temp=85, load=0
-v_rail: 3.14 V [failed]  limit 3.2 to 3.4  at temp=25, load=1
-v_rail: 3.24 V [passed]  limit 3.2 to 3.4  at temp=25, load=0
+v_rail: 3.24 V [passed]  limit 3.2 to 3.4  at load=0, temp=25
+v_rail: 3.14 V [failed]  limit 3.2 to 3.4  at load=1, temp=25
+v_rail: 3.186 V [passed]  limit 3.1 to 3.4  at load=0, temp=85
+v_rail: 3.086 V [failed]  limit 3.1 to 3.4  at load=1, temp=85
 ```
 
 **Write both edges in every band.** Then each band can be read on its own. An edge you leave out is taken from the limit around the bands, and so are the unit, the tolerance and the guardband.
@@ -86,7 +86,7 @@ At 85 °C and 1 A both bands apply. **The innermost one wins,** because it descr
 The weak board's hot, loaded reading now passes:
 
 ```text
-v_rail: 3.086 V [passed]  limit 3 to 3.4  at temp=85, load=1
+v_rail: 3.086 V [passed]  limit 3 to 3.4  at load=1, temp=85
 ```
 
 For that rule to give one answer, a band must lie wholly inside another or not touch it. Two bands that only partly overlap are refused. Here one is for any hot board and the other for any loaded one, and neither is inside the other:

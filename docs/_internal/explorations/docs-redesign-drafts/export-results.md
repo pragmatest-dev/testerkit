@@ -17,6 +17,8 @@ There are two commands. `testerkit show -f` makes a **report** for a person to r
 
 The last four together are `pip install "testerkit[all-exporters]"`. Get the run ID from `testerkit runs`.
 
+> **Draft note, remove before publishing.** Checked on main `e48fa091`, run 2026-12-23. Outputs are trimmed to the lines that matter. Reports, csv, json, tdms, hdf5, stdf and mdf4 were made. pdf and the template were not made again.
+
 ## A report
 
 ```bash
@@ -27,7 +29,7 @@ testerkit show b436772a-6cf5 -f pdf -o reports/
 Report generated: reports/report_b436772a.pdf
 ```
 
-It shows the unit, the station, the operator, the times, the phase, the git commit, and every reading with its limits.
+It shows the unit, the station, the operator, the times, the phase, the git commit, every reading with its limits, and the instruments with their serial numbers and calibration dates.
 
 ### Your own layout
 
@@ -123,16 +125,8 @@ WAITS: finding RES-1. **Don't publish the STDF row before this is fixed.** Today
 
 WAITS: finding RES-2. Today, exporting a session with several units puts all readings under one serial number.
 
-WAITS: finding RES-3. Today tdms, hdf5, stdf and mdf4 files land in a nested folder, such as `exports/tdms/exports/tdms/`, and the command says it found no file.
+WAITS: finding RES-3. Today tdms, hdf5, stdf and mdf4 files land in a nested folder, such as `exports/tdms/exports/tdms/`.
 
 WAITS: finding RES-4. Today tdms, hdf5 and stdf stop with an error if the run had no station file, and hdf5 also if a test was retried.
 
 WAITS: finding RES-10. Today the report's unit column is empty.
-
-WAITS: issue 58. Until it's fixed, the report doesn't name the instruments or their calibration, so it can't serve as a calibration certificate. Then add them to the list of what the report shows.
-
-WAITS: issue 68. Until it's fixed, STDF marks every run as production.
-
-WAITS: issue 5. Today a report lists the readings of a retried test more than once.
-
-WAITS: issue 37. Today the `retry` column is 0 for every attempt of a test without a sweep.

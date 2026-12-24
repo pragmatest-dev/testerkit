@@ -6,7 +6,7 @@ Some things no instrument can do: seat the board, read a label, judge the colour
 
 Don't use a prompt for anything an instrument can read. People get tired, and meters don't. For the unit's serial number, use the question TesterKit already asks [before a production run](../run-and-operate/production-runs.md#test-a-unit), not a prompt.
 
-> **Draft note, remove before publishing.** Outputs come from an unfinished build of the phases design (`build/docs-check-phases`, `3efd4f37` plus uncommitted work, run 2026-12-23), trimmed to the lines that matter.
+> **Draft note, remove before publishing.** Checked on main `e48fa091`, run 2026-12-23. Outputs are trimmed to the lines that matter.
 
 ## Ask in a sequence
 
@@ -82,9 +82,7 @@ Only a prompt's answer can be passed on. For a value that a test measured, measu
 
 ### Answer it
 
-The operator can answer in the operator UI or in the terminal. The first valid answer counts.
-
-> **The first choice is already selected in the operator UI.** An operator who presses OK without looking gives that answer. Don't put the passing answer first.
+The operator can answer in the operator UI or in the terminal. The first valid answer counts. A choice opens with nothing selected, and OK is refused until the operator picks one.
 
 > **Ask for the board back at the end.** Put "Take the board out" under [`cleanup`](sequences.md#turn-things-on-and-off), after the step that turns the supply off. Cleanup runs in order, so if the prompt comes first, the supply stays on until someone answers. The operator is asked even when a step fails. After a cancel it's asked too, and the run waits for the answer.
 
@@ -158,7 +156,3 @@ Without the flag, a production run asks the operator, and the automatic answers 
 - **Put quotes around `"yes"` and `"no"` in `choices`.** Without them, YAML reads them as true and false.
 
 OPEN: Does a test path that names every test of a sequence still run its prompt steps? If not, such a run can't start as production. (docs-plan.md, question 1)
-
-WAITS: Y227. A choice prompt will open with nothing selected. Delete the box "The first choice is already selected" then.
-
-WAITS: phases. Today a production run with auto-confirm on starts, and is saved as `development`.

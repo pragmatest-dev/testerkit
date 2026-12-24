@@ -2,7 +2,7 @@
 
 A board fails on the line. Is it the board or the bench? Do you test it again, repair it or scrap it, and which result counts in the end? This page is for whoever decides.
 
-> **Draft note, remove before publishing.** Run on 0.7.2 (main `87c5dabd`), 2026-12-23.
+> **Draft note, remove before publishing.** Checked on main `e48fa091`, 2026-12-23. The outputs are from the same runs on an earlier version, in the order `show` prints them now. The repair prompt was not run again.
 
 ## Read the failure first
 
@@ -15,9 +15,9 @@ testerkit show 97c9eb0a-5875
   Outcome: failed
 
 Measurements:
-  output_voltage: 3.1 V [failed]  limit 3.2 to 3.4  at vin=5.5
-  output_voltage: 3.1 V [failed]  limit 3.2 to 3.4  at vin=5
   output_voltage: 3.1 V [failed]  limit 3.2 to 3.4  at vin=4.5
+  output_voltage: 3.1 V [failed]  limit 3.2 to 3.4  at vin=5
+  output_voltage: 3.1 V [failed]  limit 3.2 to 3.4  at vin=5.5
   input_current: 0.11 A [passed]  limit 0.05 to 0.2
 ```
 

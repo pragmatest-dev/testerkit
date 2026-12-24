@@ -2,6 +2,8 @@
 
 Where did 3.135 V come from? It's 3.3 V less 5%, worked out by hand from the board's spec. When the spec changes, someone has to find every number like that. In this step we write the spec down once, in a [part](../fundamentals/parts-stations-and-fixtures.md) file, and let TesterKit work out the limits.
 
+> **Draft note, remove before publishing.** Checked on main `e48fa091`, run 2026-12-23. Outputs are trimmed to the lines that matter.
+
 ## Write the part file
 
 ```yaml
@@ -86,7 +88,7 @@ sequences/power_board.yaml::output_voltage[vin=4.5] PASSED               [ 25%]
 sequences/power_board.yaml::output_voltage[vin=5.0] PASSED               [ 50%]
 sequences/power_board.yaml::output_voltage[vin=5.5] PASSED               [ 75%]
 sequences/power_board.yaml::input_current PASSED                         [100%]
-4 passed in 0.06s
+4 passed in 0.20s
 ```
 
 ## Check the limits it used

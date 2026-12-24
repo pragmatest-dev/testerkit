@@ -4,7 +4,7 @@ The power board's 3.3 V rail read 3.17 V this morning and failed. An hour later 
 
 A yield or a trend is only right if it puts the right results together. TesterKit does that by a few names and numbers you give it. This page says which, and what goes wrong when they change.
 
-> **Draft note, remove before publishing.** Run on `integrate/docs-check` (`f16d659a`), 2026-12-23. Outputs are trimmed to the columns that matter.
+> **Draft note, remove before publishing.** Run on `f16d659a`, and the yields again on main `e48fa091`, 2026-12-23. Outputs are trimmed to the columns that matter.
 
 ## The same unit
 

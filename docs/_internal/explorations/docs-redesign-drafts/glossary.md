@@ -96,8 +96,6 @@ One sentence for each word, and the page that explains it. Use it when a word in
 
 OPEN: "reading" and "measurement" both appear in these pages for one thing. See the findings; one of them should be chosen.
 
-WAITS: phases. The rules in the entry for Phase are the new design. Today a run that doesn't meet them is saved as `development`.
-
 WAITS: metrics rules (Y229). Today a run that errored or was stopped counts against yield.
 
 WAITS: Limits from a part spec isn't written yet. Part and Capability link to the nearest page until Parts and Capabilities and matching exist.

@@ -2,7 +2,7 @@
 
 TesterKit comes with a set of screens that run in a web browser. Operators start tests and read results there. Engineers also use them to see yield and to look at stations and sequences. This page says what each screen is for.
 
-> **Draft note, remove before publishing.** Opened on 0.7.2 (main `87c5dabd`), 2026-12-23. Screenshots to be added.
+> **Draft note, remove before publishing.** Opened on 0.7.2 (main `87c5dabd`), 2026-12-23; Results and Launch Test again on main `e48fa091`. Screenshots to be added.
 
 ## Open it
 

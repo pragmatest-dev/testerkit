@@ -2,7 +2,7 @@
 
 A customer sends back unit PB-0040. You want to know what was measured, with which meter, by whom, and with which version of the test. This page shows where each answer is, and which answers TesterKit can't give.
 
-> **Draft note, remove before publishing.** Run on 0.7.2 (main `87c5dabd`), 2026-12-23. WAITS: phases. The plan says there is no answer for "one bad meter"; the script below gives one from the saved files.
+> **Draft note, remove before publishing.** Checked on main `e48fa091`, run 2026-12-23. Outputs are trimmed to the lines that matter. The plan says there is no answer for "one bad meter"; the script below gives one from the saved files.
 
 ## One serial number
 
@@ -34,7 +34,7 @@ You don't have to ask for these:
 | Who, when, which bench? | The run in **Results**, or `testerkit show <run_id> -f html` |
 | Which version of the tests? | The Git commit and branch, in the same report |
 | Which settings? | `run_config.json` on the **Files** screen names every project file the run used, with a fingerprint (`content_hash`). The contents are kept under that fingerprint in `files/_sections/` in the data folder |
-| Which instruments, and was calibration due? | In the saved run file. See below |
+| Which instruments, and was calibration due? | `testerkit show <run_id> -f html`, in the table at the end |
 | Which Python and TesterKit? | `testerkit show <run_id> --env` |
 
 So you can see the limits a run used even if somebody has changed them since, and [the result stays as it was judged](../fundamentals/what-makes-results-comparable.md#a-new-limit-doesnt-rejudge-old-results). Passwords and tokens are removed before the settings are saved, if their name says what they are (`password`, `api_key`).
@@ -89,5 +89,3 @@ To be able to answer this later, commit a file with exact versions (`uv.lock`, o
 - **To link a reading to a pin and a specification,** see [Fixtures and wiring](../set-up-the-bench/fixtures-and-wiring.md).
 - **TesterKit doesn't know what a unit is made of.** Which finished product holds which board isn't saved. Keep that list in the system that tracks your units.
 - **Nothing here is signed.** Somebody with access to the data folder can change a file. Keep [a backup](keep-move-and-clean-up-data.md#back-up) they can't reach.
-
-WAITS: Y226. The same name in both places will be an error. Today the run saves the station's serial number, though your test read the other meter.

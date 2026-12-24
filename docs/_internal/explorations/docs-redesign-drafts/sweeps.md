@@ -4,6 +4,8 @@ A sweep runs the same test at several conditions, such as input voltage, load or
 
 A rail that's fine at 5 V and no load can still drop out at 4.5 V and full load. Testing one condition misses that. Copying the test for each condition works until the third copy. With a sweep you list the values once, and every combination gets its own result.
 
+> **Draft note, remove before publishing.** Checked on main `e48fa091`, run 2026-12-23. Outputs are trimmed to the lines that matter.
+
 ## Sweep a value
 
 List the values, and take the name as an argument of the test:
@@ -131,7 +133,7 @@ On the first vector there's nothing before it, so everything counts as changed a
 | 85 °C, 0.0 A | yes | yes |
 | 85 °C, 1.0 A | no | yes |
 
-It compares the values in the list and knows nothing about the hardware. If the change itself fails, a [retry](retries.md) or the next vector sees "no change" and skips it. When the instrument can answer, ask the instrument.
+It compares the values in the list and knows nothing about the hardware. It remembers a value only if the test asked about it. If the vector breaks right after the change, the next vector or a [retry](retries.md) sees "changed" again, so the setting is made once more. When the instrument can answer, ask the instrument.
 
 ## Generate the values
 
@@ -241,5 +243,4 @@ With `on_fail: stop`, both end at the first vector that misses its limit.
 - **If several boards share a chamber, reserve it for the whole class.** Between two tests it's free, so another board can change the temperature, and nothing warns you. See [Two boards in one chamber](several-units.md#two-boards-in-one-chamber).
 - **In a loop of your own, a false `assert` ends the loop,** as an error does. An empty reading doesn't: the loop finishes, then the step is errored.
 
-WAITS: `context.changed` (Y228). It will remember a value only if the test asked about it, and forget it when the vector breaks right after the change. The sentence about a failed change goes then.
 OPEN: question 8 in docs-plan.md, whether to split this page. The part on slow changes and the chamber would be the second page.

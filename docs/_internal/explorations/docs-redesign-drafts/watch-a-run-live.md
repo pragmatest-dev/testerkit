@@ -2,7 +2,7 @@
 
 See which step a run is on, what the instruments read, and whether it waits for you. This helps when a test takes hours, or when you debug a step while the bench is running.
 
-> **Draft note, remove before publishing.** Checked on 0.7.2 (main `87c5dabd`), 2026-12-23.
+> **Draft note, remove before publishing.** Checked on 0.7.2 (main `87c5dabd`), 2026-12-23. The status request and the page of a refused launch were tried again on main `e48fa091`.
 
 ## Open the page
 

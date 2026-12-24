@@ -2,7 +2,7 @@
 
 Your company keeps its numbers in one place, such as Snowflake, BigQuery or Databricks, and wants the test results there too. This page is for whoever loads them. Only want to look at your results? Use the [Metrics screen](../analyze-results/yield-and-metrics.md) or [export a run](../analyze-results/export-results.md).
 
-> **Draft note, remove before publishing.** The script ran on 0.7.2 (main `87c5dabd`) with pandas, 2026-12-23. Loading into a real warehouse was not tried.
+> **Draft note, remove before publishing.** The script ran on main `e48fa091` with pandas, 2026-12-23. The outputs shown are from an earlier run of the same script. Loading into a real warehouse was not tried.
 
 ## What you load
 

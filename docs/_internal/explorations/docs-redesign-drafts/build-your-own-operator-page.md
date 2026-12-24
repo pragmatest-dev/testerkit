@@ -2,7 +2,7 @@
 
 The standard screens fit most benches. Build your own when an operator needs three large buttons and nothing else, or when you want live readings next to your own controls. You write it in Python with [NiceGUI](https://nicegui.io/documentation), the library the standard screens use.
 
-> **Draft note, remove before publishing.** Run and clicked through on 0.7.2 (main `87c5dabd`), 2026-12-23. Screenshot to be added.
+> **Draft note, remove before publishing.** Run and clicked through on main `e48fa091`, 2026-12-23. Screenshot to be added.
 
 ## A bring-up page
 

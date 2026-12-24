@@ -4,7 +4,7 @@ Many boards need firmware before you can test them. Your chip vendor's command l
 
 If the boards arrive programmed, keep only the version check.
 
-> **Draft note, remove before publishing.** Run on 0.7.2 (main `87c5dabd`), 2026-12-23, on Linux with simulated instruments. Outputs are trimmed to the lines that matter.
+> **Draft note, remove before publishing.** Checked on main `e48fa091`, run 2026-12-23. Outputs are trimmed to the lines that matter.
 
 ## Write the step
 

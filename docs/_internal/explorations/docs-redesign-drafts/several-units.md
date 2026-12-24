@@ -6,6 +6,8 @@ You don't change your tests for this. You do have to know what the sites share, 
 
 With one place for a board you don't need this page.
 
+> **Draft note, remove before publishing.** Checked on main `e48fa091`, run 2026-12-23. Outputs are trimmed to the lines that matter. The two boards in one chamber were not run again.
+
 ## Describe the sites
 
 Two boards on one bench. The meter reads the left board on input 1 and the right one on input 2:
@@ -62,17 +64,17 @@ The right board is bad. Site 0 is `left` and site 1 is `right`, in the order of 
 [site:1] E     pin: VOUT
 
 Multi-UUT Results
-  site[0]: PASS  1 passed in 1.14s
-  site[1]: FAIL  1 failed in 1.25s
-2 sites: 1 passed, 1 failed
+  site[0]: PASS  1 passed in 2.46s
+  site[1]: FAIL  1 failed in 2.23s
+2 sites: 1 passed, 1 failed in 7.32s
 ```
 
 `testerkit runs` lists one run per board:
 
 ```text
 Run ID         UUT Serial   Project       Station    Outcome
-5700d227-80c6  PB-0002      power_board   bench_1    failed
-296e3fe9-e4ef  PB-0001      power_board   bench_1    passed
+8c17a06e-4de1  PB-0002      power_board   bench_1    failed
+54e84820-e4e7  PB-0001      power_board   bench_1    passed
 ```
 
 A bad board doesn't stop the other one. The exit code is `1` if any site failed, so to know which board is good, read its run.
@@ -189,17 +191,13 @@ It also refuses a test that takes `instrument` or `instruments`, because nobody 
 
 - **Two sites don't read exactly alike.** Each has [its own wires and contacts](../fundamentals/how-far-to-trust-a-result.md#where-the-reading-is-taken). If one site fails more often, swap the boards before you blame them.
 - **Always give the serial numbers.** In `development`, boards started without them are saved with no number, and you can't tell the two runs apart.
-- **Give a number for every site, and a different one for each.** Leave one out and the run stops with a long Python error. Give the same number twice and TesterKit accepts it.
-- **Don't use `--uut-serials` with `--site`.** The numbers are dropped. One site takes `--uut-serial`.
+- **Give a number for every site, and a different one for each.** Leave one out and the run doesn't start. Give the same number twice and TesterKit accepts it.
+- **`--uut-serials` with `--site` is refused.** One site takes `--uut-serial`.
 - **Waiting for an instrument has no time limit.** If one site hangs while it holds the meter, the others wait. [Give the step a time limit](order-dependencies-and-stopping.md#end-a-step-that-hangs).
 - **Take instruments in the same order everywhere.** If one class keeps the meter and then takes the supply, and another does the opposite, each could wait for the other for ever. TesterKit refuses to start and names both.
 - **Ctrl-C stops every site,** and each one does its cleanup first. On Windows the sites end at once, without cleanup, so make the bench safe by hand.
-- **Name the driver in the station file.** With several sites, a `driver:` that's only in the instrument's definition file isn't used, and the run stops.
+- **`pytest -n 2` is refused** with a fixture that has several sites, because each worker would run every site again. If your project always uses `-n`, add `-n 0`.
 
 How a relay is shared, and how to lock an instrument for longer, is in [Shared instruments and switching](../set-up-the-bench/shared-instruments-and-switching.md). All site settings are in the [configuration reference](../reference/configuration.md).
-
-WAITS: fixes branch, for `--site` with `--uut-serials` (issue 10) and the ignored `driver:` (issue 66). Delete those lines when they're fixed.
-
-WAITS: phases. Today both boards started without serial numbers are saved as `UUT001` (issue 16).
 
 OPEN: issue 67. Should TesterKit warn, or refuse to start, when a shared instrument is set in one test and only read in the next, and nothing keeps it? Until that's settled, this page is the only protection.

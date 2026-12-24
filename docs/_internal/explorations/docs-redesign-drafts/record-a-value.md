@@ -2,6 +2,8 @@
 
 A test produces more than a pass or fail. There's the reading you judge, the reading you only want on file, the room temperature, and the voltage you set. TesterKit has one call for each, so that a year from now you can tell a reading that was checked from one that was only written down.
 
+> **Draft note, remove before publishing.** Checked on main `e48fa091`, run 2026-12-23. Outputs are trimmed to the lines that matter.
+
 ## Pick the right one
 
 | You want to | Use | Can fail the unit |
@@ -37,7 +39,7 @@ Measurements:
   v_rail: 3.05 V [failed]  limit 3.2 to 3.4  at vin=5
 ```
 
-`input_current` is **done**: it's on file and nobody judged it. The room temperature and `vin` are saved with the **step**, which is one named use of a test. You'll see them under **Outputs** and **Inputs** on the run's page.
+`input_current` is **done**: it's on file and nobody judged it. The room temperature and `vin` are saved with the **step**, which is one named use of a test. `testerkit show` prints it as `observed room_temp=23.4`, and the run's page has both under **Outputs** and **Inputs**.
 
 `context.configure` writes the setting down. It doesn't change the supply; `psu.set_voltage` does. TesterKit can't see what you send to your own driver, so you tell it. In a [sweep](sweeps.md) you don't have to, because the swept values come from TesterKit and it saves them itself.
 
@@ -58,13 +60,13 @@ So record everything you want on file, then judge. When a test has two readings 
 
 ## How `verify` and `measure` differ
 
-Both save a number under a name. The rest follows from one fact: **`verify` gives a verdict and `measure` never does.**
+Both save a number under a name. The rest follows from one fact: **`verify` judges by a limit and `measure` never judges.**
 
 | | `verify` | `measure` |
 |---|---|---|
-| The reading is saved as | passed, failed or errored | done, always |
+| The reading is saved as | passed, failed or errored, or done without a limit | done, always |
 | A value outside the limit | Ends the test | The test goes on |
-| No limit anywhere | The step is [errored](../fundamentals/outcomes.md), because there's nothing to judge by | Fine |
+| No limit anywhere | In `development` the reading is done, with a warning. In any other [phase](../fundamentals/phases.md) the step is [errored](../fundamentals/outcomes.md) | Fine |
 | Nothing came back (`None`) | errored, and the test goes on | done, with an empty value |
 
 **Don't give `measure` a limit.** It accepts one and doesn't judge by it. The reading says done, but today the step then says **passed**, whatever the value was. If you know the limit, you want `verify`.
@@ -89,6 +91,6 @@ Limits, charts and comparisons all find a reading by its name, so [a rename star
 - **`verify` can get its limit from** the call, the [sequence](sequences.md), a [profile](profiles.md) or the [part](limits-from-a-part-spec.md).
 - **A value can belong to the whole run.** For something that's true from start to finish, such as the humidity that day, write `context.observe("humidity", 41, unit="%", level="run")`. `context.configure` takes `level="run"` too. The short form `observe(…)` doesn't. Today such a value shows only in an export. See [Test context](test-context.md#tell-it-something).
 
-WAITS: phases. In `development`, a `verify` with no limit will be saved as done, with a warning. It stays errored in other phases.
+WAITS: a fix. Today, in an installed TesterKit, a step that only records readings without judging them is saved as passed, not done, and so is a run of nothing but such steps.
 
-WAITS: issue 1. When it's fixed, a `measure` with a limit will leave the step done, and the paragraph about it goes.
+WAITS: issue 1 and the fix above. When they're in, a `measure` with a limit will leave the step done, and the paragraph about it goes.

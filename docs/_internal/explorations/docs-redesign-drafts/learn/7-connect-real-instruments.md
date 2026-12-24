@@ -2,6 +2,8 @@
 
 Our instrument addresses are buried in `conftest.py`. A second bench with other addresses would need its own copy of the code. In this step we describe the bench in a [**station**](../fundamentals/parts-stations-and-fixtures.md) file, so the same tests run on any bench.
 
+> **Draft note, remove before publishing.** Checked on main `e48fa091`, run 2026-12-23. Outputs are trimmed to the lines that matter.
+
 ## Say what each instrument is
 
 One file per model. It names the driver to use:
@@ -43,12 +45,23 @@ On a real bench, `testerkit discover` lists the instruments it can see, and `tes
 
 ## Remove psu and dmm from conftest.py
 
-This step is easy to miss. `psu` and `dmm` may be defined in one place only, and that is now the station. Replace the file:
+`psu` and `dmm` may be defined in one place only, and that is now the station. Replace the file:
 
 ```python
 # tests/conftest.py
 # psu and dmm come from the station file
 ```
+
+If you forget one, the run stops before it connects to anything. Otherwise your tests would read from one instrument while the run is saved with the other:
+
+```text
+stations/bench_1.yaml: instruments.dmm: `dmm` is a fixture in tests/conftest.py and an instrument in
+stations/bench_1.yaml: a test reads from the conftest.py fixture, while the run records the station's instrument
+  Fix: delete `dmm` from conftest.py, or give a wrapper its own name that takes the role, for example `def my_dmm(dmm):`
+no tests ran in 0.08s
+```
+
+`testerkit validate` reports the same mistake.
 
 ## Turn the supply off at the end
 
@@ -90,7 +103,7 @@ sequences/power_board.yaml::input_current PASSED                         [ 80%]
 sequences/power_board.yaml::power_off PASSED                             [100%]
 ConfigWarning: dmm: no calibration record
 ConfigWarning: psu: no calibration record
-5 passed, 2 warnings in 0.78s
+5 passed, 2 warnings in 1.38s
 ```
 
 The run found the station, and it has a complaint: neither instrument has a calibration record.
@@ -124,7 +137,7 @@ sequences/power_board.yaml::output_voltage[vin=5.0] PASSED               [ 40%]
 sequences/power_board.yaml::output_voltage[vin=5.5] PASSED               [ 60%]
 sequences/power_board.yaml::input_current PASSED                         [ 80%]
 sequences/power_board.yaml::power_off PASSED                             [100%]
-5 passed in 0.18s
+5 passed in 0.38s
 ```
 
 The warnings are gone. Each time it connects, TesterKit reads the `manufacturer`, `model` and `serial` we put in the drivers. It stops if the wrong model answers, and it warns when the calibration is due. A valid date [doesn't prove a good reading](../fundamentals/how-far-to-trust-a-result.md#what-calibration-tells-you), but without one you have nothing to go by.
@@ -153,5 +166,3 @@ Do the same for `psu`, with `measure_current: 0.11`. A role without `mock_config
 ## Next
 
 The bench and the part are both described. Next we'll connect the two and [run it in production](8-run-it-in-production.md).
-
-WAITS: Y226. `psu` or `dmm` in both places will be an error before anything connects. Today nothing tells you: the tests use the ones in `conftest.py`, and the run is saved with the station's.

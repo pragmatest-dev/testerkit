@@ -4,6 +4,8 @@ In this series we take one power board from its first measurement to a productio
 
 In this step we measure the 3.3 V output, check it against a limit and see the result saved.
 
+> **Draft note, remove before publishing.** Checked on main `e48fa091`, run 2026-12-23. Outputs are trimmed to the lines that matter.
+
 ## Create the project
 
 If you haven't installed TesterKit yet, do the [Quickstart](../get-started/quickstart.md) first. Then create a project and remove its example test, because we'll write our own:
@@ -47,7 +49,7 @@ Nothing switches the supply off yet. With simulated instruments that does no har
 
 ## Run it
 
-Give the run your board's serial number, so you can find its results later. It's also how TesterKit knows that [two runs are of the same board](../fundamentals/what-makes-results-comparable.md#the-same-unit). Leave it out and the run is saved as `UUT001`, the same as every other board you forgot to name:
+Give the run your board's serial number, so you can find its results later. It's also how TesterKit knows that [two runs are of the same board](../fundamentals/what-makes-results-comparable.md#the-same-unit). Leave it out and the run is saved without one, and nobody can tell later which board it was:
 
 ```bash
 pytest -v --uut-serial PB-0001
@@ -56,7 +58,7 @@ pytest -v --uut-serial PB-0001
 ```text
 tests/test_power_board.py::test_output_voltage PASSED                    [ 50%]
 tests/test_power_board.py::test_input_current PASSED                     [100%]
-2 passed in 0.07s
+2 passed in 0.19s
 ```
 
 ## See what was saved
@@ -69,7 +71,7 @@ Each row is one run. We've left out a few columns here:
 
 ```text
 Run ID         Started                    UUT Serial   Outcome
-6e055c9f-24b0  2026-12-23T02:26:15-0700   PB-0001      passed
+c7680e6b-46b6  2026-12-23T17:27:24-0700   PB-0001      passed
 ```
 
 Use the ID from your own list to open the run:
@@ -99,4 +101,4 @@ To see what happened between the command and the result, read [From test to resu
 
 A test that always passes hasn't proved much. Next we'll [watch it fail](2-watch-it-fail.md).
 
-WAITS: phases. A run with no serial number will be saved with an empty one, not `UUT001`.
+WAITS: a fix. Today, in an installed TesterKit, a step that only records readings without judging them is saved as passed, not done, and so is a run of nothing but such steps. Here `test_input_current` says passed, so the text under "See what was saved" isn't true yet.

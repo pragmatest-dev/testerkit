@@ -6,7 +6,7 @@ Without it, addresses end up inside the tests, and a second bench needs its own 
 
 You bring the **drivers**, the Python classes that talk to your instruments. The station file says which one to use. If you're still on one bench with the driver created in `conftest.py`, you don't need a station file yet.
 
-> **Draft note, remove before publishing.** Checked on main `87c5dabd` (0.7.2), 2026-12-23, with simulated instruments. Outputs are trimmed to the lines that matter. WAITS: fixes branch, for `testerkit station check` with a driver in the project's own `drivers/` folder.
+> **Draft note, remove before publishing.** Checked on main `e48fa091`, run 2026-12-23. Outputs are trimmed to the lines that matter.
 
 ## Describe a bench
 
@@ -156,7 +156,7 @@ To name it yourself, use `pytest --station-serial BENCH-0002`. A copy can change
 - **Instruments connect before the first step.** A meter that's switched off should stop the run at the start, not three hours in. If one doesn't answer, no step runs, and neither does cleanup.
 - **An instrument no test asks for isn't connected.** A broken load doesn't stop a voltage check.
 - **`fixture 'scope' not found` usually means this bench has no `scope`.** pytest calls it a fixture because every role becomes a [pytest fixture](../get-started/the-pytest-you-need.md). Look in the station file.
-- **Don't define `dmm` in `conftest.py` as well.** An instrument has one home, and with a station that is the station file.
+- **Don't define `dmm` in `conftest.py` as well.** An instrument has one home, and with a station that is the station file. The run doesn't start, and `testerkit validate` finds it too.
 - **A file with no `hostname`, `location`, address or serial number, that another file uses as its `base`, isn't a station.** It's a design with no bench behind it. It's never picked, and naming it is an error.
 - **The time zone decides which day a run counts in.** TesterKit uses the PC's own. Set `timezone: America/Denver` only when the PC's clock is on another zone. If you copy a file from another site, remove that line, or runs land on the wrong day.
 - **Making a disk image of a PC?** First [delete its machine id](../run-and-operate/set-up-a-station-pc.md#copy-a-pc), or every PC made from it counts as one machine.
@@ -164,5 +164,3 @@ To name it yourself, use `pytest --station-serial BENCH-0002`. A copy can change
 - **To run without a bench,** see [Mock instruments](../build-tests/mock-instruments.md).
 
 Every key is in the [configuration reference](../reference/configuration.md).
-
-WAITS: Y226. The same name in both places will be an error in the test list, in `testerkit validate` and in pytest, and a warning when you save the station. Today your tests read from the one in `conftest.py`, while the run saves the station's meter.

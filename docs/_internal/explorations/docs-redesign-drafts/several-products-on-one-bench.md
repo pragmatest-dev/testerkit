@@ -4,7 +4,7 @@ One bench often tests two products, or two revisions of one board. Then every ru
 
 This page makes the right choice short and shows what catches a wrong one. With one product, TesterKit picks the only files there are.
 
-> **Draft note, remove before publishing.** Run on 0.7.2 (main `87c5dabd`), 2026-12-23, on Linux with simulated instruments. Outputs are trimmed to the lines that matter.
+> **Draft note, remove before publishing.** Checked on main `e48fa091`, run 2026-12-23. Outputs are trimmed to the lines that matter.
 
 ## One file for each revision
 
@@ -73,7 +73,7 @@ A profile can't choose the part. In the operator UI, **Part** and **Profile** ar
 
 | Mistake | What happens |
 |---|---|
-| No part number, or no revision when there are several | Stops and lists them |
+| No part number, or no revision when there are several | Stops and lists them. In a [phase that counts](../fundamentals/phases.md), it asks the operator and shows the choices |
 | A part number or revision no file has | Stops |
 | The profile's fixture isn't for this part | Stops |
 | The profile isn't for this station | Stops |
@@ -108,8 +108,8 @@ Make it the first [setup](../build-tests/sequences.md#turn-things-on-and-off) st
 
 ```text
 sequences/power_board.yaml::right_board FAILED
-sequences/power_board.yaml::power_on SKIPPED
-sequences/power_board.yaml::output SKIPPED
+sequences/power_board.yaml::power_on SKIPPED (step 'power_on' not run: setup step 'right_board' errored)
+sequences/power_board.yaml::output SKIPPED (step 'output' not run: setup step 'right_board' errored)
 sequences/power_board.yaml::power_off PASSED
 E   RuntimeError: the board in the fixture is PB-100 B, the run is for PB-100 A
 ```
@@ -131,5 +131,3 @@ With `--mock-instruments` this check is off.
 - **Read the first lines of a run.** They name the part, the sequence and the fixture that were used.
 
 [How each file is picked](run-tests.md#how-each-file-is-picked) has the full order.
-
-WAITS: phases. Outside `development`, TesterKit asks for a missing part number or revision and shows the choices. Today a run that is saved as `development` stops instead.

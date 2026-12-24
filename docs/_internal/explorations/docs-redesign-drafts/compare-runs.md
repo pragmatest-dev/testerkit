@@ -4,6 +4,8 @@ When a unit fails, the quickest clue is often a run that passed. Put the two sid
 
 Pick a good run that's as close as you can get to the bad one: same test, same part, same station. The more that differs between them, the less each difference tells you: see [What makes results comparable](../fundamentals/what-makes-results-comparable.md). If the same unit keeps changing its answer, see [Find flaky tests](find-flaky-tests.md) instead.
 
+> **Draft note, remove before publishing.** Checked on main `e48fa091`, run 2026-12-23. Outputs are trimmed to the lines that matter.
+
 ## Look at both runs
 
 Start on screen, because the cause is often visible before you reach the readings. Start the operator UI with `testerkit serve` and open each run from **Results** in its own browser tab. If you want an earlier run of the same unit, its **UUT History** tab lists them.
@@ -24,14 +26,14 @@ On a long test, the interesting difference may be a reading that still passed. A
 Get both run IDs from `testerkit runs`, then export each run:
 
 ```bash
-testerkit export f312618e-4c44 -f csv
-testerkit export 59817342-6308 -f csv
+testerkit export cff50183-432d -f csv
+testerkit export 352353a4-7093 -f csv
 ```
 
 The script [at the end of this page](#the-script) pairs each reading with the same reading in the other run, by test, name and input values, and prints the pairs that differ. Give it the good run first:
 
 ```bash
-python compare_runs.py exports/csv/f312618e.csv exports/csv/59817342.csv
+python compare_runs.py exports/csv/cff50183.csv exports/csv/352353a4.csv
 ```
 
 ```text
@@ -98,7 +100,5 @@ for name in good | bad:
     if limits_1 != limits_2:
         print(f"{name}: limits changed, {limits_1} -> {limits_2}")
 ```
-
-WAITS: phases. Delete this line when they are in main: a new script or an `exports/` folder then doesn't matter. Until then it turns the next production run into a `development` one.
 
 WAITS: issue 17. A command that compares two runs would replace the exports and the script.

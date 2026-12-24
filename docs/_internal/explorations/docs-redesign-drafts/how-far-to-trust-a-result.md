@@ -4,7 +4,7 @@ Board PB-0050 passed. Its 3.3 V rail may be anywhere within ±1%, so from 3.267 
 
 TesterKit compares the reading with the limit. It doesn't know how good the reading is. That judgement is yours.
 
-> **Draft note, remove before publishing.** Checked against `integrate/docs-check` (`f16d659a`), run 2026-12-23. The bench numbers are worked examples. The guardband limits come from a run.
+> **Draft note, remove before publishing.** Checked on main `e48fa091`, run 2026-12-23. The bench numbers are worked examples. The guardband limits come from a run.
 
 ## A pass covers only what was tested
 
@@ -73,5 +73,3 @@ A board whose rail sits exactly on the limit passes about half the time. Give it
 Repeat for a reason you can name, such as a reseated contact or a meter that didn't answer, and decide how often [before you see the result](https://www.qualitymag.com/articles/99937-pass-fail-or-test-again-the-hidden-risk-behind-borderline-production-results). A [retry](../build-tests/retries.md) can be limited to tests that errored, which gave no verdict at all.
 
 The last attempt of a retry decides. TesterKit saves them all, but doesn't stop you from [testing again](../run-and-operate/when-a-unit-fails.md#test-it-again).
-
-WAITS: Y224. Limiting a retry to errored tests (`when: errored`) is on `integrate/docs-check`, not in a release yet.

@@ -2,7 +2,7 @@
 
 Every result has the same four levels. Knowing them helps you find a reading, and choose names you won't regret.
 
-> **Draft note, remove before publishing.** Checked against main `87c5dabd` (TesterKit 0.7.2), run 2026-12-23. Outputs are trimmed to the lines that matter.
+> **Draft note, remove before publishing.** Checked on main `e48fa091`, run 2026-12-23. Outputs are trimmed to the lines that matter.
 
 | Level | What it is | Example |
 |---|---|---|
@@ -44,9 +44,9 @@ Step Results:
    1. test_input_current: passed (1 measurements)
 
 Measurements:
-  v_rail: 3.31 V [passed]  limit 3.2 to 3.4  at vin=5.5
-  v_rail: 3.31 V [passed]  limit 3.2 to 3.4  at vin=5
   v_rail: 3.12 V [failed]  limit 3.2 to 3.4  at vin=4.5
+  v_rail: 3.31 V [passed]  limit 3.2 to 3.4  at vin=5
+  v_rail: 3.31 V [passed]  limit 3.2 to 3.4  at vin=5.5
   i_in: 0.18 A [passed]  limit <= 0.25
 ```
 

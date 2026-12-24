@@ -4,6 +4,8 @@ How to stop a run, and what may still be switched on afterwards. Read it before 
 
 > **TesterKit is not a safety device.** It is a program on a PC, and a program can freeze, crash or lose power. Interlocks and emergency stops must be hardware that removes power on its own, even with the PC switched off.
 
+> **Draft note, remove before publishing.** Checked on main `e48fa091`, run 2026-12-23. Outputs are trimmed to the lines that matter. The rows of the table were tried on `87c5dabd`; Ctrl-C and Ctrl-\\ again on `e48fa091`.
+
 ## Stop it
 
 Press **Ctrl-C** once, in the terminal where the run is. The step that's running is interrupted, cleanup runs, and the results are saved.
@@ -99,7 +101,7 @@ Treat the bench as live.
    ```
 
 2. Check with a meter, not with the screen.
-3. Then look at the run. The readings taken before it ended are in `testerkit show <run_id>`. The step that was running is listed as `never_ran`, though it may well have touched the unit.
+3. Then look at the run. The readings taken before it ended are in `testerkit show <run_id>`. The step that was running is listed as **aborted**, with what it had measured. Later steps are listed as `never_ran`.
 
 ## Good to know
 
@@ -114,4 +116,4 @@ Treat the bench as live.
 
 See also [Order, dependencies and stopping](../build-tests/order-dependencies-and-stopping.md) for stopping by rule, and [Test several units at once](../build-tests/several-units.md).
 
-WAITS: `testerkit stop <run>` (decided 2026-12-19). It stops a run from any terminal and lets cleanup finish. With `--now` it skips the rest of cleanup. It replaces `kill <pid>` on this page.
+WAITS: `testerkit stop <run>`, with `--now` to skip the rest of cleanup. It replaces `kill <pid>` on this page.

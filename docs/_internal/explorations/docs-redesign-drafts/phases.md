@@ -4,7 +4,7 @@ A phase is a stage in a product's testing, plus the rules a run must meet to cou
 
 A run that breaks a rule does not start, or cannot pass. So when a yield figure says `production`, every run in it had a serial number, committed tests and real instruments. You don't have to remember which runs to leave out.
 
-> **Draft note, remove before publishing.** Outputs come from an unfinished build of the phases design (`build/docs-check-phases`, `3efd4f37` plus uncommitted work, run 2026-12-23), trimmed to the lines that matter. Published pages must not go out before that build is in main.
+> **Draft note, remove before publishing.** Checked on main `e48fa091`, run 2026-12-23. Outputs are trimmed to the lines that matter.
 
 ## Two kinds of phase
 
@@ -70,7 +70,7 @@ A name you haven't declared stops the run. Otherwise a typing mistake would drop
 
 ```text
 ERROR: test_phase: unknown phase 'prodcution'
-  Fix: did you mean 'production'? declared: development, production, characterization, golden.
+  Fix: did you mean 'production'? declared: development, production, golden, characterization.
   To add it, name it under `phases:` in testerkit.yaml
 ```
 
@@ -189,6 +189,7 @@ ERROR: phase 'production': the run does not start:
   - auto-confirm is on. Fix: drop --auto-confirm / TESTERKIT_AUTO_CONFIRM / the profile's auto_confirm
   - requirement 'all_steps_selected' (built in): steps were left out: input_current.
     Fix: run the whole sequence, or set `all_steps_selected: false` under phases.production in testerkit.yaml
+1 deselected in 0.21s
 ```
 
 No test ran and nothing was powered. The refused start is saved and shown in **Results** with its reasons, so a line that stood still overnight can tell you why.
@@ -223,11 +224,14 @@ In `development` the phase says little about a run. The profile's name, also sav
 ## Open
 
 - OPEN: Does the project that `testerkit init --tier factory` writes declare only `production`, or also `validation` and `characterization`? (docs-morning.md, Phases)
-- OPEN: Does the launch form offer a choice between the real run, a rehearsal and `development`? (docs-morning.md, Phases)
+- OPEN: The launch form has a **Run as** choice between the real run, a rehearsal and `development`. Does it stay? (docs-morning.md, Phases)
+- OPEN: Does a mocked instrument that the run doesn't use stop it? Today it doesn't. (docs-morning.md, Phases)
 - OPEN: Does a test path that names every test of a sequence still run its prompt steps? If not, such a run can't start as production. (docs-plan.md, question 1)
 
 ## Next
 
 [Production runs](../run-and-operate/production-runs.md) sets up a line step by step. Every key is in the [configuration reference](../reference/configuration.md#phase-requirements).
 
-WAITS: phases. Today a run that breaks a rule starts anyway and is saved as `development`, the rules are a `require:` list, and there is no `--rehearse`.
+WAITS: a refused start in **Results** (Y229; how it is kept is undecided). Today such a start leaves nothing: its reasons are only in the output of the launch.
+
+WAITS: a fix. Today, in an installed TesterKit, a step that only records readings without judging them is saved as passed, not done, and so is a run of nothing but such steps.

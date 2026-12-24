@@ -4,7 +4,7 @@ A driver is a Python class that talks to one kind of instrument. You bring it; T
 
 This page is for whoever connects a new instrument. It shows what the class needs, how to use PyVISA, PyMeasure or a vendor's own library inside it, and which calls TesterKit records. If somebody on your team already wrote a class for the instrument, use that: any class works, and it doesn't have to inherit from anything.
 
-> **Draft note, remove before publishing.** Checked on main `87c5dabd` (0.7.2), 2026-12-23. No instrument was attached: the PyVISA, PyMeasure, shared-library and serial examples ran against simulated instruments on the same PC. PyVISA 1.16, pyvisa-py 0.8.1, PyMeasure 0.16.0, pySerial 3.5. The NI-DMM example was **not run**: it needs NI's runtime. Its calls come from the library's documentation.
+> **Draft note, remove before publishing.** Checked on main `87c5dabd` (0.7.2), 2026-12-23. Not run again on `e48fa091`. No instrument was attached: the PyVISA, PyMeasure, shared-library and serial examples ran against simulated instruments on the same PC. PyVISA 1.16, pyvisa-py 0.8.1, PyMeasure 0.16.0, pySerial 3.5. The NI-DMM example was **not run**: it needs NI's runtime. Its calls come from the library's documentation.
 
 ## The smallest driver
 

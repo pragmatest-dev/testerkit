@@ -6,6 +6,8 @@ A failure is about the unit, and one run should show everything that's wrong wit
 
 Sometimes that isn't what you want. There's no point in testing the load response of a board that's shorted, and it may do damage. This page is about deciding what still runs.
 
+> **Draft note, remove before publishing.** Checked on main `e48fa091`, run 2026-12-23. Outputs are trimmed to the lines that matter.
+
 ## Pick what should stop
 
 | You want to | Use | On |
@@ -45,7 +47,7 @@ Here is what each problem does to the four steps:
 
 Rows two and three are the ones to compare. The same step goes wrong, but a low reading is news about the unit and the run goes on. A meter that doesn't answer stops the run, even though nobody wrote `on_error`.
 
-Why does a step need `requires` when `input_short` already stops the run? Because you may run one step on its own. `pytest -k led` then checks for a short first, and doesn't power a shorted board.
+Why does a step need `requires` when `input_short` already stops the run? Because in `development` you may run one step on its own. `pytest -k led` then checks for a short first, and doesn't power a shorted board.
 
 ## Skip what can't work
 
@@ -72,8 +74,11 @@ Use `on_fail: stop` when carrying on is unsafe or a waste of time. The steps tha
 Step Results:
    0. input_short: failed (1 measurements)
    1. output: never_ran
+      not started: run stopped after `input_short` failed (on_fail: stop)
    2. load_response: never_ran
+      not started: run stopped after `input_short` failed (on_fail: stop)
    3. led: never_ran
+      not started: run stopped after `input_short` failed (on_fail: stop)
 ```
 
 `never_ran` means the run ended before the step's turn came. pytest prints the same steps as `SKIPPED (not started: the run is stopping)`. A step that is **skipped** in the results had its turn, and there was a reason to leave it out.
@@ -92,7 +97,9 @@ Use `on_error: continue` for a step that can break without spoiling the ones aft
 Step Results:
    0. input_short: passed (1 measurements)
    1. output: errored
+      TimeoutError: no reply from the DMM
    2. load_response: skipped
+      step 'load_response' requires 'output', which errored
    3. led: passed (1 measurements)
 ```
 
@@ -140,9 +147,7 @@ The reason is saved with the run, so a missing result explains itself.
 
 - **`requires` can only name an earlier step.** Steps run from top to bottom, so a later one has no result yet. `testerkit validate` reports a name that comes later or doesn't exist.
 - **Readings after a stop come only from the better units.** The bad ones never got that far, so the later steps look better than they are.
-- **A skipped step doesn't fail the run.** The run can still say passed, though [a pass covers only what was tested](../fundamentals/how-far-to-trust-a-result.md#a-pass-covers-only-what-was-tested). Look for skipped steps before you release a unit.
+- **A skipped step doesn't fail the run.** The run can still say passed, though [a pass covers only what was tested](../fundamentals/how-far-to-trust-a-result.md#a-pass-covers-only-what-was-tested). Look for skipped steps before you release a unit. In a [phase that counts](../fundamentals/phases.md#the-rules-you-can-change), a run with steps left out by `-k` or a path doesn't start. A `skip:` in a file is allowed.
 - **[Retries](retries.md) come first.** `on_fail` and `requires` look at the last attempt.
 - **In a [sweep](sweeps.md), `on_fail: stop` ends at the first failed vector.** A vector that errors ends it too, unless the step says `on_error: continue`.
 - **Cleanup still runs after a stop:** every step under [`cleanup`](sequences.md#turn-things-on-and-off), and the code after `yield` in a fixture.
-
-WAITS: phases. Outside `development`, a run that leaves steps out will not start (`all_steps_selected`), so running one step with `-k led` becomes something you do in `development`.

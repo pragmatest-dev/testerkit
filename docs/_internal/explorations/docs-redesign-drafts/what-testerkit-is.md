@@ -2,7 +2,7 @@
 
 TesterKit is a Python platform for testing electronics, on the bench and in production. You write tests in [pytest](https://docs.pytest.org/en/stable/). TesterKit connects the instruments, judges readings against limits, and saves every result. Read this page to decide whether it fits your work.
 
-> **Draft note, remove before publishing.** Checked against main `87c5dabd` (TesterKit 0.7.2), run 2026-12-23. Outputs are trimmed to the lines that matter.
+> **Draft note, remove before publishing.** Checked on main `e48fa091`, run 2026-12-23. Outputs are trimmed to the lines that matter.
 
 ## What you write, and what you get
 

@@ -6,28 +6,26 @@ The agent asks TesterKit through its tools. TesterKit itself never calls an AI. 
 
 > **What the agent reads goes to the company that runs it.** That includes serial numbers and readings. Check that you may send them.
 
+> **Draft note, remove before publishing.** Checked on main `e48fa091`, run 2026-12-23. Outputs are trimmed to the lines that matter. The tools were called by a script. No real assistant was used.
+
 ## Ask why a unit failed
 
-> Why did run 96d27cb9-71e1 fail?
+> Why did run 31c34035-959e fail?
 
-For a reading outside its limits, the agent uses the tool `testerkit_diagnose`. It compares the reading with the same unit's other runs, with other units and with other benches. This is what the agent gets back:
+For a reading outside its limits, the agent uses the tool `testerkit_diagnose`. It gathers every reading like this one: the same unit's other runs, other units and other benches. The agent gets them as a table, with this summary:
 
 ```text
-ripple: PB-0003 read 50.2 mV on a bench with no station name [failed], limit <= 50 mV
-Not enough data to know the cause yet. No other unit was measured on another bench to compare with.
-Causes:
-- unit: possible
-- contact: possible
-- bench: possible
-- batch: possible
-- design: possible
-- limit_or_test: possible
-Next checks:
-1. Reseat PB-0003 and retest it on this bench. Tells a contact problem at this one reading from a failure that repeats.
-2. Retest PB-0003 on another bench. Tells the bench from the unit: a failure that moves with the unit is not the bench.
+ripple: PB-0003 read 50.2 mV [failed], limit <= 50 mV
+9 other units measured at these conditions and read 32 to 37 mV; 0 failed. This unit has 2 other readings here.
+Strongest patterns, with how often chance looks as strong:
+- uut_serial_number: PB-0003 50.1 mV (3), B 37 mV (1), PB-0001 32 mV (1), ... Chance 2.0%
+- run order: low 41.025 mV (4), middle 35.64 mV (5), high 33.25 mV (4). Chance 64.2%
+Never recorded: uut_lot_number, uut_revision, fixture_serial_number.
 ```
 
-It names a likely cause only when the readings support one. Here they don't, because all runs came from one bench, so it says what to try next. An agent that gives you a firm cause from this answer is guessing.
+**It names no cause.** It shows what changed together with the reading. Here that is the unit: PB-0003 reads about 50 mV each time and the others 32 to 37. The order of the runs explains nothing, because chance gives a pattern as strong 64 times in 100.
+
+The agent draws the conclusion, and a test confirms it. Everything here came from one bench, so measure PB-0003 on another bench, or seat it again. An agent that calls the cause certain before that is guessing.
 
 ## Other things to ask
 
@@ -46,7 +44,7 @@ You don't have to name the tools. Naming the part, the phase and the dates helps
 
 - **Ask for the run IDs,** and open one or two of them. The [run's page](find-and-read-a-run.md) is the record. The agent's words aren't.
 - **Ask what was counted.** "80%" of 10 boards and of 1,000 boards are different news.
-- **A failure isn't always about the unit.** Ask whether the step failed or errored.
+- **A failure isn't always about the unit.** Ask whether the step failed or errored. The agent also gets the reason for an error, such as `TimeoutError: no reply from the DMM`.
 - **Repairs aren't recorded,** so neither the agent nor TesterKit knows that you changed a capacitor between two runs. Tell it.
 
 ## Good to know
@@ -54,5 +52,3 @@ You don't have to name the tools. Naming the part, the phase and the dates helps
 - **The numbers are the screens' numbers,** with the same [rules and limits](yield-and-metrics.md).
 - **An agent can also start runs,** on real instruments too. Reading results never does. [AI agents](../connect-other-tools/ai-agents.md) says how to keep the two apart.
 - **An agent with a terminal** can use the same commands as you: `testerkit runs`, `show` and `metrics`.
-
-WAITS: issue 24. The step list that agents read doesn't hold the reason for an error. Until it does, ask the agent to look at the run's page, or paste the pytest output.

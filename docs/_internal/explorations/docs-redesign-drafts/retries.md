@@ -6,6 +6,8 @@ A test on a good unit sometimes breaks for a reason that passes on its own: now 
 
 A retry is for the occasional miss. If a test often needs one, fix the cause. A rail that's slow to settle isn't a miss: [wait until it's ready](write-a-test.md#wait-until-its-ready).
 
+> **Draft note, remove before publishing.** Checked on main `e48fa091`, run 2026-12-23. Outputs are trimmed to the lines that matter.
+
 ## Add a retry
 
 Say your meter misses about one reply in a thousand, and its driver then raises an error. There's no reading, so you know nothing about the board yet. Asking again is enough:
@@ -89,7 +91,5 @@ A step's `retry` replaces the whole one in the test, `when` included. A profile'
 - **Only fixtures created for that test are set up again.** A fixture that pytest [shares between tests](https://docs.pytest.org/en/stable/how-to/fixtures.html#scope-sharing-fixtures-across-classes-modules-packages-or-session) keeps its state, so a supply it turned on stays on.
 - **[`on_fail: stop`](order-dependencies-and-stopping.md#stop-the-run) waits for the retries.** The run stops only if the last attempt fails. In a sequence, a step that still errors on its last attempt stops the run by default.
 - **A run that somebody stops is never retried.** Neither is a cancelled [prompt](operator-prompts.md) or one that times out.
-
-WAITS: Y224. `when`, and another try after an empty reading, are in `integrate/docs-check` (`f16d659a`), where this page was run, and not yet in `main`.
 
 WAITS: the widget (`widgets.html`) still shows the slow rail, `slow_bench` and no `when`.

@@ -2,6 +2,8 @@
 
 A board that works at exactly 5.0 V may not work at the edges of its input range. In this step we run the same check at several input voltages without copying the test.
 
+> **Draft note, remove before publishing.** Checked on main `e48fa091`, run 2026-12-23. Outputs are trimmed to the lines that matter.
+
 ## Add the sweep
 
 List the values, and take `vin` as an argument:
@@ -35,7 +37,7 @@ tests/test_power_board.py::test_output_voltage[5.0] PASSED               [ 60%]
 tests/test_power_board.py::test_output_voltage[5.5] PASSED               [ 80%]
 tests/test_power_board.py::test_input_current PASSED                     [100%]
 E   testerkit.execution.verify.LimitFailure: output_voltage = 2.9 V fails limit 3.135 ≤ output_voltage ≤ 3.465 V
-1 failed, 4 passed in 0.09s
+1 failed, 4 passed in 0.20s
 ```
 
 The line that starts with `@` is a [**marker**](https://docs.pytest.org/en/stable/how-to/mark.html). In plain pytest it mostly labels a test. TesterKit's own give settings to the test below them. `vin` now gets its value from the marker, where `psu` still gets it from `conftest.py`. The value in square brackets tells you which run of the test you're looking at.

@@ -4,6 +4,8 @@ Your tests already run somewhere else, and you want their results in the same pl
 
 You don't have to move the tests. If they're written in Python already, look at [Add it to an existing pytest project](../get-started/existing-pytest-project.md) first: it records more.
 
+> **Draft note, remove before publishing.** Checked on main `e48fa091`, run 2026-12-23. Outputs are trimmed to the lines that matter.
+
 ## Save a result
 
 ```python
@@ -33,7 +35,7 @@ Measurements:
   v_5v0: 5.6 V [failed]  limit 4.75 to 5.25
 ```
 
-> **Nothing is saved until `finish()`.** If the script crashes before that line, or calls `abort()`, there is no run at all.
+> **Nothing is saved until `finish()`.** If the script crashes before that line, there is no run at all. `run.abort()` in place of `finish()` saves what you have so far, and the run says **aborted**.
 
 ## From another program
 
@@ -93,7 +95,7 @@ python save_result.py result.json
 ```
 
 ```text
-failed 0cd349d9-5146-4ee3-a047-1e878940d615
+failed c148fea9-3938-4616-a66b-0c337ed78f16
 ```
 
 Run it in your project folder, so the result goes to that project's [data folder](../fundamentals/where-your-data-goes.md#find-the-folder).
@@ -126,7 +128,7 @@ finally:
 
 It counts as a failed unit, although the bench was at fault. This client has no way to save a step as errored.
 
-**An empty reading isn't judged either.** `measure("v_3v3", None, low=3.2, high=3.4)` saves no verdict, and the run then says `RUNNING` for good. `save_result.py` calls `step.fail` for these.
+**An empty reading isn't judged either.** `measure("v_3v3", None, low=3.2, high=3.4)` saves no verdict. The run then takes its outcome from the other readings, and if there are none it says `RUNNING` for good. `save_result.py` calls `step.fail` for these.
 
 ## Readings at several conditions
 
@@ -145,10 +147,9 @@ with run.step("load_sweep") as step:
 
 ## Good to know
 
-- **A run may not be in the list yet.** If TesterKit's services were already running, it can stay out until you run `testerkit data reindex`. The file is saved.
 - **Give a range or a one-sided limit.** `nominal` alone doesn't say how far off a reading may be. Today every value then passes.
 - **The run is dated when you send it.** You can't give an earlier date, so old results loaded today look like today's.
-- **Say which [phase](../fundamentals/phases.md) the results belong to.** Leave `test_phase` out and the run is saved as `development`, which doesn't count. `test_phase="production"` is only a label here. TesterKit wasn't there for the test, so it checks nothing: no serial, no calibration, no committed files.
+- **Say which [phase](../fundamentals/phases.md) the results belong to.** Leave `test_phase` out and the run is saved as `development`, which doesn't count. A name that isn't in `testerkit.yaml` gives a warning. `test_phase="production"` is only a label here. TesterKit wasn't there for the test, so it checks nothing: no serial, no calibration, no committed files.
 - **Only numbers are judged.** Waveforms, images and text answers have no place in this client.
 - **These runs are never uploaded** by `testerkit forward`. To move them, [copy the data folder](../run-and-operate/keep-move-and-clean-up-data.md#move-to-a-new-pc-or-bring-benches-together).
 - **All arguments** are in the [client reference](../reference/runtime/client.md).
@@ -157,8 +158,6 @@ with run.step("load_sweep") as step:
 
 Run both for a while. Save the old tool's results with this script, rewrite one test for TesterKit, and compare the readings for the same units. When they agree, do the next.
 
-WAITS: Y229. Once the first step has started there will always be a run, also when the script crashes or calls `abort()`. The box "Nothing is saved until `finish()`" goes then.
+WAITS: Y229. Once the first step has started there will always be a run, also when the script crashes. The box "Nothing is saved until `finish()`" goes then.
 
 WAITS: the limits rule (Y230). A number with only `nominal` will be an error.
-
-WAITS: phases. Today a run sent without a phase has none, and counts in the metrics unless you filter.

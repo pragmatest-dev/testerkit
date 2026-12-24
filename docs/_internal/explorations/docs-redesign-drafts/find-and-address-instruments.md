@@ -4,7 +4,7 @@ Every instrument needs an address, so your tests reach the right one. This page 
 
 You need it once per bench, and again when an instrument moves. If your bench has a finished [station file](stations.md) and the run connects, skip it.
 
-> **Draft note, remove before publishing.** Checked on main `87c5dabd` (0.7.2), 2026-12-23. No instrument was attached and no network was scanned. The two instruments are simulated on the same PC, and a small discovery plugin listed them. The outputs show `VISA` in place of the plugin's name, and example addresses in place of the simulated ones. USB, GPIB, NI and LXI were **not tried**. Everything about Windows is **not tested**.
+> **Draft note, remove before publishing.** Checked on main `87c5dabd` (0.7.2), 2026-12-23. Not run again on `e48fa091`; the search for instruments hasn't changed since. No instrument was attached and no network was scanned. The two instruments are simulated on the same PC, and a small discovery plugin listed them. The outputs show `VISA` in place of the plugin's name, and example addresses in place of the simulated ones. USB, GPIB, NI and LXI were **not tried**. Everything about Windows is **not tested**.
 
 ## Install a VISA library
 

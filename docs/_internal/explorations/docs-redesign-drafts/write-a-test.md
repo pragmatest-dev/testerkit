@@ -6,6 +6,8 @@ The last part is the one people miss. A test that turns the supply off on its la
 
 New to Python? The first five chapters of the [Python tutorial](https://docs.python.org/3/tutorial/index.html) are enough for these pages. New to pytest? Read [The pytest you need](../get-started/the-pytest-you-need.md) first.
 
+> **Draft note, remove before publishing.** Checked on main `e48fa091`, run 2026-12-23. Outputs are trimmed to the lines that matter.
+
 ## Start with one reading
 
 ```python
@@ -171,5 +173,3 @@ A board that never boots has no reading, so `assert` fails it. If you wait for t
 - **A Python fake such as `MagicMock` isn't seen by TesterKit.** The run looks real. Use [mock instruments](mock-instruments.md).
 
 Every pytest fixture TesterKit gives you is in the [fixtures reference](../reference/pytest/fixtures.md).
-
-WAITS: phases. In `production`, a `verify` without a limit will be an error; in `development` it will be saved as done. The examples here have limits.

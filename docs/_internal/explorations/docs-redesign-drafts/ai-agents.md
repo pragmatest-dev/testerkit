@@ -2,7 +2,7 @@
 
 You use an AI assistant such as Claude Code, Codex or Cursor, and you want it to write tests, start runs and explain failures. TesterKit gives it two ways in: its own set of tools, and the command line. TesterKit itself never calls an AI model. You bring the assistant, and nothing here needs one.
 
-> **Draft note, remove before publishing.** Tried on 0.7.2 (main `87c5dabd`), 2026-12-23, with a test client that calls the same tools an assistant does, on simulated instruments. No real assistant was used. WAITS: phases.
+> **Draft note, remove before publishing.** Tried on 0.7.2 (main `87c5dabd`), 2026-12-23, with a test client that calls the same tools an assistant does, on simulated instruments. No real assistant was used. `testerkit_steps` and `testerkit_diagnose` were tried again on main `e48fa091`.
 
 ## Connect it
 

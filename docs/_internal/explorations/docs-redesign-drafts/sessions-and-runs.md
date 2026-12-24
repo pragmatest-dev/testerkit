@@ -2,7 +2,7 @@
 
 A **run** is one unit tested once. A **session** is one stretch of work with the bench, from when TesterKit starts until it lets go. Most of the time you only need runs. Sessions matter when you test several units at once, or use the bench without testing a unit.
 
-> **Draft note, remove before publishing.** Checked against main `87c5dabd` (TesterKit 0.7.2), run 2026-12-23. Outputs are trimmed to the lines that matter.
+> **Draft note, remove before publishing.** Checked on main `e48fa091`, run 2026-12-23. Outputs are trimmed to the lines that matter.
 
 | You do this | Sessions | Runs |
 |---|---|---|
@@ -55,7 +55,6 @@ Leaving the `with` block ends the session and disconnects the instruments.
 
 ## Open
 
-- WAITS: phases. An unknown serial number will stay empty. Today both units are saved as `UUT001`.
 - OPEN: `testerkit export` also takes a session's ID, but with two units it writes both readings into one file, under one unit's serial number. Left out of this page until that's fixed; export each run by its own ID. See the findings.
 
 ## Next

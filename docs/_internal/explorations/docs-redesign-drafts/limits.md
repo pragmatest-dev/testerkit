@@ -4,7 +4,7 @@ A limit says which readings pass. You write it once, and TesterKit judges every 
 
 This page is for whoever decides what's good enough. If you don't know that yet, record the value with `measure` and choose a limit when you have some readings. [A limit you don't have yet](../fundamentals/where-a-limit-comes-from.md#a-limit-you-dont-have-yet) explains why that beats a guess, and [Record a value](record-a-value.md) shows how.
 
-> **Draft note, remove before publishing.** Checked on main `87c5dabd` (0.7.2), run 2026-12-23. Outputs are trimmed to the lines that matter.
+> **Draft note, remove before publishing.** Checked on main `e48fa091`, run 2026-12-23. Outputs are trimmed to the lines that matter.
 
 ## Give a lowest and a highest value
 
@@ -118,7 +118,7 @@ testerkit validate
 It finds a wrong key, an unknown unit, or two ways to say the same limit:
 
 ```text
-'min' is not a limit key. Did you mean 'low'?
+'max' is not a limit key. Did you mean 'high'?
 ```
 
 It doesn't know which names your tests use. If you write `v_rial`, it says `OK`.

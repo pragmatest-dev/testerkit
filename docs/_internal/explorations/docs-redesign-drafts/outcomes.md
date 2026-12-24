@@ -6,6 +6,8 @@ A run is made of **steps**, usually one per test. A test that runs at several co
 
 pytest only knows passed and failed. A meter that didn't answer and a rail that's out of limits look the same to it. TesterKit keeps them apart, because one is a problem with your bench and the other is a problem with the unit.
 
+> **Draft note, remove before publishing.** Checked on main `e48fa091`, run 2026-12-23. Outputs are trimmed to the lines that matter.
+
 ## Two questions decide it
 
 ```text
@@ -58,6 +60,7 @@ Step Results:
    0. test_passed: passed (1 measurements)
    1. test_failed: failed (1 measurements)
    2. test_errored: errored
+      TimeoutError: no reply from the DMM
    3. test_done: done (1 measurements)
 ```
 
@@ -70,7 +73,7 @@ Step Results:
 | Any other error: a timeout, a typo, a fixture that can't connect | errored |
 | `pytest.fail("…")`, in spite of its name | errored |
 | `verify` with an empty reading (`None`) | errored |
-| `verify` with no limit anywhere | errored |
+| `verify` with no limit anywhere | done in `development`, with a warning. errored in any other [phase](phases.md) |
 | [`measure`](../build-tests/record-a-value.md#how-verify-and-measure-differ), or no check at all | done |
 
 A reading exactly on the limit passes. If you expected passed and got done, a `verify` is missing.
@@ -104,7 +107,7 @@ The order answers one question: how much can you still trust this record?
 
 The four tests above make a run that is **errored**. Without `test_errored` it would be failed, and without `test_failed` as well it would be passed.
 
-Cleanup counts too. If the code after `yield` in a fixture breaks, the run is errored, even though the test itself still says passed. The unit was good, and the supply may still be on.
+Cleanup counts too. If the code after `yield` in a fixture breaks, the step and the run are errored, although pytest prints `PASSED` first. The unit was good, and the supply may still be on.
 
 With [retries](../build-tests/retries.md), only the last attempt counts. The earlier ones keep their own outcomes.
 
@@ -120,6 +123,7 @@ A run can [stop early](../build-tests/order-dependencies-and-stopping.md): a ste
 Step Results:
    0. power: failed (1 measurements)
    1. ripple: never_ran
+      not started: run stopped after `power` failed (on_fail: stop)
 ```
 
 `never_ran` isn't an outcome, because nothing happened to judge. It doesn't change the outcome of the run either. That's why you check the list before you ship.
@@ -130,10 +134,8 @@ Step Results:
 - **A test marked `xfail` is saved as passed** when it fails, because you said you expected it. Don't use it on a unit.
 - **An aborted run says `RUNNING` at first,** usually for less than a minute, and for 15 minutes or more after a power cut. See [Where your data goes](where-your-data-goes.md#when-something-goes-wrong).
 
-WAITS: phases. In `development`, a `verify` with no limit will be done, with a warning. It stays errored in other phases.
+WAITS: a fix. Today, in an installed TesterKit, a step that only records readings without judging them is saved as passed, not done, and so is a run of nothing but such steps. The output above shows step 3 as it will be.
 
 WAITS: metrics rules (Y229). "What an errored run does to yield" describes them, as Yield and metrics does. Today an errored run counts against yield, as if the unit had failed.
 
-WAITS: Y225. A run in which pytest itself crashes, but cleanup still runs, will be saved as errored.
-
-WAITS: issue 1. When it's fixed, a `measure` with a limit leaves the step done, and the warning about it goes.
+WAITS: issue 1 and the fix above. When they're in, a `measure` with a limit leaves the step done, and the warning about it goes.

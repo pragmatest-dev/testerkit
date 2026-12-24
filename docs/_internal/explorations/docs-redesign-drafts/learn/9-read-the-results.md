@@ -2,7 +2,7 @@
 
 One run tells you about one board. A day of runs tells you about your line. In this step we test a small batch and look at it as a whole.
 
-> **Draft note, remove before publishing.** Outputs come from an unfinished build of the phases design (`build/docs-check-phases`, `8f47be99`, run 2026-12-23), trimmed to the lines that matter. WAITS: phases. This page must not go out before that build is in main.
+> **Draft note, remove before publishing.** Checked on main `e48fa091`, run 2026-12-23. Outputs are trimmed to the lines that matter.
 
 ## Test a batch
 
@@ -26,7 +26,7 @@ testerkit metrics summary --test-phase production
 ```text
 Period       Part             Station           Runs  Pass  Fail    FPY  Final    RTY     DPMO     DPPM  Avg(s)
 ------------------------------------------------------------------------------------------------------------------------
-2026-12-23   power_board      bench-pc-01         5     4     1  80.0%  80.0%  80.0%   150000   200000     0.0
+2026-12-23   power_board      bench-pc-01         5     4     1  80.0%  80.0%  80.0%   150000   200000     0.1
 ```
 
 - **FPY** is first-pass yield: the share of boards that passed the first time. There are five boards, because `PB-0001` from the last step counts too. Its rehearsal and all our earlier runs don't: they were `development`.
@@ -60,23 +60,23 @@ testerkit runs --limit 4
 
 ```text
 Run ID         Started                    UUT Serial   Outcome
-562e55c5-8837  2026-12-23T03:26:51-0700   PB-0104      passed
-f1d99583-0de5  2026-12-23T03:26:50-0700   PB-0103      failed
-fdfea8a5-d68d  2026-12-23T03:26:48-0700   PB-0102      passed
-469b06cb-bf1e  2026-12-23T03:26:47-0700   PB-0101      passed
+c59d8db6-f5e5  2026-12-23T17:29:56-0700   PB-0104      passed
+39bcefef-d8be  2026-12-23T17:29:53-0700   PB-0103      failed
+124f2037-ea6b  2026-12-23T17:29:50-0700   PB-0102      passed
+d4d0bfe8-e655  2026-12-23T17:29:46-0700   PB-0101      passed
 ```
 
 Open `PB-0103` with the ID from your own list, or click it on the **Results** screen:
 
 ```bash
-testerkit show f1d99583-0de5
+testerkit show 39bcefef-d8be
 ```
 
 ```text
 Measurements:
-  output_voltage: 3.05 V [failed]  limit 3.135 to 3.465  at vin=5.5
-  output_voltage: 3.05 V [failed]  limit 3.135 to 3.465  at vin=5
   output_voltage: 3.05 V [failed]  limit 3.135 to 3.465  at vin=4.5
+  output_voltage: 3.05 V [failed]  limit 3.135 to 3.465  at vin=5
+  output_voltage: 3.05 V [failed]  limit 3.135 to 3.465  at vin=5.5
   input_current: 0.12 A [passed]  limit 0.06 to 0.18
 ```
 

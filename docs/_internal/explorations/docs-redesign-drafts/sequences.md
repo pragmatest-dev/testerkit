@@ -6,6 +6,8 @@ Without one, pytest runs whatever tests it finds, and changing a limit means edi
 
 You don't need a sequence on day one. Add it when the order matters, or when someone who doesn't write Python has to change a number.
 
+> **Draft note, remove before publishing.** Checked on main `e48fa091`, run 2026-12-23. Outputs are trimmed to the lines that matter.
+
 ## Write a sequence
 
 The tests say how to measure:
@@ -62,7 +64,7 @@ By name. `verify("v_rail", …)` in the test looks for `v_rail`, first in the st
 
 Two things can let a bad board through. A limit replaces the weaker one whole, so with only `v_rail: {low: 3.1}` in the step there's no upper limit left. And a limit written inside `verify` beats every file, so leave limits out of the test. See [Where a setting comes from](../fundamentals/where-a-setting-comes-from.md#combined-or-replaced).
 
-If no limit has that name, `verify` has nothing to judge by and the step is [errored](../fundamentals/outcomes.md). To record a reading in one step without judging it, write `v_rail: null` there. It's saved as done.
+If no limit has that name, `verify` has nothing to judge by. In `development` the reading is saved as [done](../fundamentals/outcomes.md), with a warning. In any other [phase](../fundamentals/phases.md) the step is errored. To record a reading in one step without judging it, write `v_rail: null` there. It's saved as done.
 
 ## Check it before you run it
 
@@ -114,7 +116,7 @@ data_dir: "data"
 default_sequence: board_check
 ```
 
-`pytest --no-sequence` runs plain pytest for once: the tests in `tests/`, not the list in the file. The limits in the sequence don't apply then, so a `verify` with no limit of its own is errored.
+`pytest --no-sequence` runs plain pytest for once: the tests in `tests/`, not the list in the file. The limits in the sequence don't apply then, so a `verify` with no limit of its own judges nothing.
 
 ### Run one step
 
@@ -126,7 +128,7 @@ While you chase a problem you rarely want the whole list. These are pytest's [wa
 | `pytest --sequence board_check -k output` | Steps with `output` in their name. Here, two |
 | `pytest --sequence board_check tests/test_board.py::test_output` | Every step that runs this test. Here, the same two |
 
-Setup, cleanup and any step it `requires` still run, because the one you picked can't work without them. The other steps are saved as skipped, but the run can still say passed. Don't release a unit on it.
+Setup, cleanup and any step it `requires` still run, because the one you picked can't work without them. The other steps are saved as skipped, and the run can still say passed. So this is for `development`: in a phase that counts, a run with steps left out [doesn't start](../fundamentals/phases.md#the-rules-you-can-change).
 
 [`-k`](https://docs.pytest.org/en/stable/example/markers.html#using-k-expr-to-select-tests-by-keyword) looks at the step's name here, not the test's: `-k test_output` finds nothing.
 
@@ -206,5 +208,3 @@ Make one for each time the unit is tested: `board_check` after assembly, `final`
 - **Every argument needs a value** from `params`, `sweeps`, a [pytest fixture](https://docs.pytest.org/en/stable/how-to/fixtures.html#requesting-fixtures) such as `dmm`, or a default. If one is missing, the run stops before the first step. `testerkit validate` doesn't catch this one.
 - **Put quotes around `"on"`, `"off"`, `"yes"` and `"no"`** if you use one as a step name. YAML reads them as true and false.
 - **One sequence runs in one process.** Its steps depend on their order, so `pytest -n 2` is refused. If your project always uses `-n`, add `-n 0` or `--no-sequence`.
-
-WAITS: phases. In `development`, a `verify` with no limit will be saved as done, with a warning. In other phases it stays errored. Outside `development`, a run that leaves steps out will not start (`all_steps_selected`), so "Don't release a unit on it" goes.

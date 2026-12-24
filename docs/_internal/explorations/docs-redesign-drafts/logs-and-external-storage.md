@@ -2,7 +2,7 @@
 
 Your factory system (MES or ERP) must know whether a unit passed. Or your results must also be on a server. TesterKit has nothing ready-made for a particular MES, and it doesn't call other systems when a run ends. You write a short script that does it.
 
-> **Draft note, remove before publishing.** Run on 0.7.2 (main `87c5dabd`) against a small web server on the same PC, 2026-12-23. WAITS: question 8 (this title, or "Logs and external storage").
+> **Draft note, remove before publishing.** Run on main `e48fa091` against a small web server on the same PC, 2026-12-23. WAITS: question 8 (this title, or "Logs and external storage").
 
 ## Send each finished run
 

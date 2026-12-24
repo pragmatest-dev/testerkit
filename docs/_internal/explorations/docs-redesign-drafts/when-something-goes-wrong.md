@@ -4,6 +4,8 @@ Find what you see, do the first thing it says, and follow the link if you need m
 
 If the bench may still be powered, start with [Stop a run safely](stop-a-run-safely.md#after-an-aborted-run).
 
+> **Draft note, remove before publishing.** Checked on main `e48fa091`, run 2026-12-23. Outputs are trimmed to the lines that matter. Not run again: a damaged or older file, the port in use, the power cut.
+
 ## The run didn't start
 
 **`fixture 'dmm' not found`**
@@ -25,6 +27,9 @@ Check that it's switched on, then the cable, then the address. No step ran and n
 
 **`phase 'production': the run does not start`**
 The lines below it name every rule the run didn't meet, and the fix: mocks, automatic confirmation, a file that isn't committed, a missing serial number. See [Phases](../fundamentals/phases.md#when-a-run-doesnt-start). To try something quickly, add `--test-phase development`.
+
+**`` `dmm` is a fixture in tests/conftest.py and an instrument in stations/bench_1.yaml ``**
+An instrument has one home. Delete the fixture from `conftest.py`. See [Stations](../set-up-the-bench/stations.md).
 
 **It asks for something nobody can answer, or seems to wait forever**
 `testerkit dialogs list` shows questions that are waiting. If there are none, another run may be using the same instrument: the second run waits, usually without a message, until the first lets go.
@@ -49,7 +54,7 @@ It was started with `--rehearse` or `--test-phase development`. Both use the pro
 A mock answers at once and always the same way. Look first for a missing wait, then for a unit mix-up, such as mV for V.
 
 **It passes on one bench and fails on another**
-Compare the two runs: `testerkit show <run_id>` lists the readings and their limits. [Which instrument was used](../set-up-the-bench/serial-numbers-and-calibration.md#see-which-instrument-was-used) is in an export. Then swap the unit, then the meter. See [Compare two runs](../analyze-results/compare-runs.md).
+Compare the two runs: `testerkit show <run_id>` lists the readings and their limits. [Which instrument was used](../set-up-the-bench/serial-numbers-and-calibration.md#see-which-instrument-was-used) is in a report. Then swap the unit, then the meter. See [Compare two runs](../analyze-results/compare-runs.md).
 
 ## The run is missing
 
@@ -68,7 +73,7 @@ Work down this list:
    The **Results** screen has the same list under **Show runs**. **Try adding again** beside it reads them once more, which helps if a file was in use or out of reach.
 
    For an older format, see [Upgrade TesterKit](upgrade.md). A damaged file can only come back from a [backup](keep-move-and-clean-up-data.md#back-up).
-4. **Sent from Python.** A run saved with `TesterKitClient` can stay out of the list until you run `testerkit data reindex`. The run itself is safe.
+4. **Sent from Python.** A script that uses `TesterKitClient` saves nothing until it calls `finish()`.
 5. **The PC lost power, or everything was killed.** The run comes back when the next run starts in that project. It can drop off the list again while nothing is running, until it has been marked as aborted.
 6. **It was killed in its first moments.** Such a run can leave no record at all.
 
@@ -76,7 +81,7 @@ Work down this list:
 
 A killed run says `RUNNING` at first and then `aborted`. That takes less than a minute, or 15 minutes and more after a power cut. See [When something goes wrong](../fundamentals/where-your-data-goes.md#when-something-goes-wrong).
 
-If the run came from `TesterKitClient` and holds no judged reading, it says `RUNNING` for good. It is finished. See [Results from LabVIEW, TestStand and scripts](../connect-other-tools/results-from-other-tools.md).
+If the run came from `TesterKitClient` and all its readings were empty, it says `RUNNING` for good. It is finished. See [Results from LabVIEW, TestStand and scripts](../connect-other-tools/results-from-other-tools.md).
 
 ## The screens or lists look wrong
 
@@ -96,7 +101,5 @@ Send these, and remove names and serial numbers you can't share:
 - `testerkit show <run_id> --env`
 - `testerkit daemon status`
 - The command you typed and everything it printed
-
-WAITS: phases. Today a run that breaks a rule of `production` starts and is saved as `development`. The start of the run gives the reason, unless you use `-q`.
 
 WAITS: Y229. Point 6 goes when a run is saved from its first step on.

@@ -4,7 +4,7 @@ This page takes you from a blank PC to an operator pressing Start: install, chec
 
 It's for whoever looks after the bench PCs. Without a fixed recipe, every PC ends up with slightly different versions, and a unit can pass on one bench and fail on the next. On your own laptop, `pip install testerkit` is enough.
 
-> **Draft note, remove before publishing.** Checked on Linux with TesterKit 0.7.2 from PyPI and uv, 2026-12-23. The install, the locked versions, `validate`, the runs, the offline install and the start of the operator UI were run. The service file was checked with `systemd-analyze verify`, but not installed, and no PC was restarted. The `git` commands were not run. **Everything about Windows is not tested.**
+> **Draft note, remove before publishing.** Checked on Linux with TesterKit 0.7.2 from PyPI and uv, 2026-12-23. The install, the locked versions, `validate`, the runs, the offline install and the start of the operator UI were run. The service file was checked with `systemd-analyze verify`, but not installed, and no PC was restarted. The `git` commands were not run. `station check` was tried again on main `e48fa091`, and finds the project's drivers without `PYTHONPATH`. WAITS: the next release, for that line. **Everything about Windows is not tested.**
 
 OPEN: Which operating systems may these docs promise? TesterKit's own tests run on Linux only (Python 3.11 to 3.14). (docs-plan.md, question 9)
 
@@ -75,7 +75,7 @@ Do these in order. Each one finds what the one before can't.
 |---|---|
 | `uv run --locked testerkit validate` | Mistakes in the YAML files |
 | `uv run --locked pytest -v --mock-instruments` | Broken tests and missing packages, with no bench |
-| `PYTHONPATH=. uv run --locked testerkit station check bench_1` | Wrong addresses and wrong instruments |
+| `uv run --locked testerkit station check bench_1` | Wrong addresses and wrong instruments |
 | `uv run --locked pytest -v --uut-serial GOOD-1` with a board you know is good | Wrong wiring |
 
 ```text

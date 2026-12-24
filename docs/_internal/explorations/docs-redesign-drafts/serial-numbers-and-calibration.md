@@ -4,7 +4,7 @@ A reading is only [as good as the meter behind it](../fundamentals/how-far-to-tr
 
 When a customer asks two years later which meter tested their unit, [the run has the answer](../run-and-operate/traceability.md#one-bad-meter).
 
-> **Draft note, remove before publishing.** Outputs come from an unfinished build of the phases design (`build/docs-check-phases`, `3efd4f37` plus uncommitted work, run 2026-12-23), trimmed to the lines that matter.
+> **Draft note, remove before publishing.** Checked on main `e48fa091`, run 2026-12-23. Outputs are trimmed to the lines that matter.
 
 Three kinds of file describe an instrument:
 
@@ -82,6 +82,8 @@ The other rules of the phase stay as they are. [Phases](../fundamentals/phases.m
 ```text
 requirement 'instruments_in_calibration' (testerkit.yaml:7): instruments are not in calibration:
   dmm: calibration past due (2026-06-01)
+  Fix: record a calibration due date for each (an asset file; a date the driver reports is not a record),
+  pin or report its serial, or set `instruments_in_calibration: false` under phases.production in testerkit.yaml
 ```
 
 No step ran.
@@ -99,14 +101,20 @@ This check comes later than the phase's other checks. TesterKit has to connect t
 
 ## See which instrument was used
 
-The run saves the model, serial number and calibration date of every instrument it used. They are in the HDF5 export, which needs an extra:
+The run saves the model, serial number and calibration date of every instrument it used. A [report](../analyze-results/export-results.md#a-report) lists them:
 
 ```bash
-pip install "testerkit[hdf5]"
-testerkit export <run id> -f hdf5
+testerkit show <run_id> -f html
 ```
 
-The run's page and `testerkit show` don't list them yet.
+```text
+Instruments
+Role   Manufacturer   Model   Serial number   Cal Due
+dmm    Tutorial       DMM-1   DMM001          2027-12-01
+psu    Tutorial       PSU-1   PSU001          2027-12-01
+```
+
+The PDF report has the same table, and `-f json` gives it to a program. The run's page and plain `testerkit show` don't list them yet.
 
 ## Good to know
 

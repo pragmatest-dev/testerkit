@@ -4,6 +4,8 @@
 
 Most tests don't need it. `dmm`, `verify` and swept values arrive by name. Ask for `context` when a test has to decide something, such as talking to the unit by its serial number, and don't type into the test what the run already knows.
 
+> **Draft note, remove before publishing.** Checked on main `e48fa091`, run 2026-12-23. Outputs are trimmed to the lines that matter.
+
 ## Ask it
 
 ```python
@@ -16,7 +18,7 @@ def test_label(context, scanner):
 |---|---|---|
 | The unit's serial number | `context.run.uut.serial` | |
 | The phase | `context.run.test_phase` | |
-| The bench | `context.station.name` | |
+| The bench | `context.station.name` | `context.station` is `None` |
 | The part's spec | `context.part` | `None` |
 | The wires this test uses | `context.connections` | empty |
 | A setting of this vector | `context.get_param("vin", 5.0)` | the second value, or `None` |
@@ -73,7 +75,7 @@ def bench_facts(context):
 
 ## `changed` and `last`
 
-In a sweep, `context.changed("temp")` is true when this vector's `temp` differs from the one before, so you can skip a wait. It's true on the first vector, where there's nothing to compare with.
+In a sweep, `context.changed("temp")` is true when this vector's `temp` differs from the one before, so you can skip a wait. It's true on the first vector, where there's nothing to compare with. If a vector breaks right after the change, the next one sees "changed" again, so the setting is made once more.
 
 **It knows the list, not the hardware.** If the chamber never got there, or another site moved it, `changed` still says no. When the instrument can answer, ask the instrument. [Sweeps](sweeps.md#skip-the-wait-when-its-already-there) shows both.
 
@@ -93,5 +95,3 @@ No error, no warning. An `observe` of the real temperature beside the reading is
 - **Don't change the test by serial number.** Two units tested in two ways [can't be compared](../fundamentals/what-makes-results-comparable.md#the-same-conditions). Use a [profile](profiles.md).
 
 Everything on `context` is in the [fixtures reference](../reference/pytest/fixtures.md).
-
-WAITS: Y228. `context.changed` will remember a value only if the test asked about it, and forget it when the vector breaks right after the change. Then add to "`changed` and `last`": "If a vector breaks right after the change, the next one sees 'changed' again, so the setting is made once more."

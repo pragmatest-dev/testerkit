@@ -2,6 +2,8 @@
 
 Every run is saved, also the ones that failed or stopped halfway. This page shows how to find one and what to look at first.
 
+> **Draft note, remove before publishing.** Checked on main `e48fa091`, run 2026-12-23. Outputs are trimmed to the lines that matter.
+
 ## Find it
 
 Start the operator UI with `testerkit serve` and open **Results**. The newest run is at the top. Click a row to open it.
@@ -13,15 +15,15 @@ testerkit runs --limit 4
 ```
 
 ```text
-Run ID         Started                    UUT Serial      Project              Station              Outcome
---------------------------------------------------------------------------------------------------------------
-2dfb28f2-0f5f  2026-12-23T03:03:01-0700   X5              power_board          bench_1              terminated
-b436772a-6cf5  2026-12-23T03:02:59-0700   X4              power_board          bench_1              passed
-8c060f30-e421  2026-12-23T03:02:57-0700   X3              power_board          bench_1              errored
-00871b04-ef80  2026-12-23T03:02:55-0700   X2              power_board          bench_1              failed
+Run ID         Started                    UUT Serial      Project              Station              Outcome    Phase
+-------------------------------------------------------------------------------------------------------------------------------
+aa6fac91-1275  2026-12-23T18:04:56-0700   X5              power_board          bench_1              terminated development
+b810580a-12a4  2026-12-23T18:04:53-0700   X4              power_board          bench_1              passed     development
+5dba36de-6fc7  2026-12-23T18:04:50-0700   X3              power_board          bench_1              errored    development
+65249e0b-2ede  2026-12-23T18:04:47-0700   X2              power_board          bench_1              failed     development
 ```
 
-The run ID here is the first 12 characters of a longer one, with their dash. To show or export a run, any start of its ID is enough if only one run has it, such as `testerkit show 2dfb`. If several runs start that way, you get an error that names two of them. File names hold only the first 8 characters.
+The run ID here is the first 12 characters of a longer one, with their dash. To show or export a run, any start of its ID is enough if only one run has it, such as `testerkit show aa6f`. If several runs start that way, you get an error that names two of them. File names hold only the first 8 characters.
 
 | You want | Do this |
 |---|---|
@@ -55,6 +57,7 @@ Test Run: 0e88b66b-ad7f-4119-8eb2-486191e48c94
   UUT Serial: PB-07
   Station:
   Outcome: failed
+  Phase: development
   Started: 2026-12-23T02:57:32-0700
   Ended:   2026-12-23T02:57:32-0700
   Steps: 2
@@ -75,7 +78,7 @@ Read it from the top down:
 2. **The first step that didn't pass.** Later ones are often a result of it.
 3. **The reading and its limit.** Ripple was 61 mV, 11 over.
 
-The run's page shows the same, and more:
+A step that errored has its reason on the next line, such as `TimeoutError: no reply from the DMM`. The run's page shows the same, and more:
 
 | Tab | Use it to see |
 |---|---|
@@ -108,11 +111,7 @@ A run you expected isn't there at all? Work down the list in [The run is missing
 
 To compare this run with a good one, see [Compare two runs](compare-runs.md). To give it to someone else, see [Export results](export-results.md).
 
-WAITS: phases. Refused starts are saved and shown only in the new design. Today such a start leaves nothing.
-
-WAITS: issue 5. `testerkit show` lists the readings of a retried test more than once.
-
-WAITS: issue 24. `testerkit show` doesn't print the reason for an error.
+WAITS: a refused start in **Results** (Y229; how it is kept is undecided). Today such a start leaves nothing: its reasons are only in the output of the launch.
 
 WAITS: issue 20. The Overview counts errored and skipped steps as passed.
 

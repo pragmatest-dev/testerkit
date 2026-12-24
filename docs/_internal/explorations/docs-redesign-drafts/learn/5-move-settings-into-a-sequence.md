@@ -2,6 +2,8 @@
 
 The voltages and limits are settings, and people who don't write Python need to read and change them. In this step we move them into a [**sequence**](../build-tests/sequences.md): a file that lists the steps of a run and the settings for each one.
 
+> **Draft note, remove before publishing.** Checked on main `e48fa091`, run 2026-12-23. Outputs are trimmed to the lines that matter.
+
 ## Write the sequence
 
 ```yaml
@@ -78,7 +80,7 @@ sequences/power_board.yaml::output_voltage[vin=4.5] PASSED               [ 25%]
 sequences/power_board.yaml::output_voltage[vin=5.0] PASSED               [ 50%]
 sequences/power_board.yaml::output_voltage[vin=5.5] PASSED               [ 75%]
 sequences/power_board.yaml::input_current PASSED                         [100%]
-4 passed in 0.11s
+4 passed in 0.18s
 ```
 
 The steps now have the names from the sequence. Try it: change `high` to 3.3 in the sequence and run again. All three vectors fail, and you didn't touch any Python. Then change it back.
@@ -86,12 +88,11 @@ The steps now have the names from the sequence. Try it: change `high` to 3.3 in 
 Now misspell the name on purpose. Write `verify("vout", …)` in the test and run:
 
 ```text
-E   testerkit.config_errors.ConfigError: vout: verify('vout', ...) has no limit, and phase 'development' has requirement 'verify_limit_configured' (built in)
-E     Fix: give it a limit (pass limit=, or set one in the sequence, a profile or a part characteristic), or write `vout: null` under limits to record it without judging
-1 failed, 3 skipped in 0.14s
+ConfigWarning: verify('vout', ...) has no limit, so it was recorded without judging. give it a limit (pass limit=, or set one in the sequence, a profile or a part characteristic), or write `vout: null` under limits to record it without judging
+4 passed, 1 warning in 0.17s
 ```
 
-The sequence has no limit called `vout`, so there's nothing to judge by and the step is errored. Change it back.
+The sequence has no limit called `vout`, so there's nothing to judge by. The readings are saved as done, and only the warning tells you. That's allowed because this run doesn't count yet. In step 8 we make runs that do, and there the same mistake is an error. Change it back.
 
 > **The test needs its sequence now.** It takes `vin` as an argument, and only the sequence supplies it. `pytest tests/test_power_board.py` still works, because the default sequence comes along. With `pytest --no-sequence` pytest is on its own, looks for a fixture called `vin` and stops with `fixture 'vin' not found`.
 
@@ -101,4 +102,4 @@ The sequence has no limit called `vout`, so there's nothing to judge by and the 
 
 We typed 3.135 and 3.465 by hand. Next we'll [describe the part](6-describe-the-part.md) and let the limits come from its spec.
 
-WAITS: phases. In `development`, a `verify` with no limit will be saved as done, with a warning, so the misspelled name above will no longer stop the run.
+WAITS: a fix. Today, in an installed TesterKit, a step that only records readings without judging them is saved as passed, not done, and so is a run of nothing but such steps. With the misspelled name, the step and the run say passed.

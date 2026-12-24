@@ -7,6 +7,8 @@ TesterKit runs your tests with **pytest**, a test tool made for Python software.
 
 The links go to pytest's own documentation, for when you want more.
 
+> **Draft note, remove before publishing.** Checked on main `e48fa091`, run 2026-12-23. Outputs are trimmed to the lines that matter.
+
 ## Just enough pytest
 
 ### A test is a function whose name starts with `test_`
@@ -102,7 +104,7 @@ With a [station](../set-up-the-bench/stations.md), every instrument name in it i
 
 - **It's one connection for the whole run,** made before the first test, so a missing meter is found at once and not an hour later. If it can't connect, no test runs.
 - **A setting stays on from test to test.** A plain pytest fixture starts fresh each time. This one doesn't.
-- **An instrument has one home.** When you add a station, delete the fixtures with the same names from `conftest.py`.
+- **An instrument has one home.** When you add a station, delete the fixtures with the same names from `conftest.py`. Until you do, the run doesn't start.
 
 ### With a sequence, pytest runs the file and not the folder
 
@@ -112,7 +114,7 @@ A [sequence](../build-tests/sequences.md) lists the steps, in order. When one is
 - **The names change.** `tests/test_rail.py::test_rail` becomes `sequences/board_check.yaml::rail`. Both work on the command line. The [Sequences](../build-tests/sequences.md#run-one-step) page has more.
 - **Choosing narrows the list.** A path, `-k` or `-m` picks steps, and these come back with them: the steps they need, `setup` and `cleanup`. That's how a supply gets turned on for a single step.
 - **`-k` looks at the step's name, not the test's.** If the step `rail` runs `test_v_rail`, use `-k rail`. `-k test_v_rail` finds nothing. A path and `-m` do look at the test.
-- **Steps you left out are saved as skipped,** and the run can still say passed.
+- **Steps you left out are saved as skipped,** and the run can still say passed. That's for `development`: in a [phase that counts](../fundamentals/phases.md), such a run doesn't start.
 - **An error stops the run; a missed limit doesn't.** pytest alone carries on after both. After an error the bench can't be trusted, so the next readings mean nothing. [Change it](../build-tests/order-dependencies-and-stopping.md).
 - **The order is fixed,** and the steps can't be split over several processes with `pytest -n`, because one step can depend on the one before it.
 
@@ -153,11 +155,11 @@ E   testerkit.execution.verify.LimitFailure: output_voltage = 3.05 V fails limit
 ```
 
 ```text
-E   testerkit.config_errors.ConfigError: vout: verify('vout', ...) has no limit, and phase 'development' has requirement 'verify_limit_configured' (built in)
+E   testerkit.config_errors.ConfigError: vout: verify('vout', ...) has no limit, and phase 'validation' has requirement 'verify_limit_configured' (built in)
 E     Fix: give it a limit (pass limit=, or set one in the sequence, a profile or a part characteristic), or write `vout: null` under limits to record it without judging
 ```
 
-The first is about the unit. The second is about your files.
+The first is about the unit. The second is about your files. It stops the step in any phase except `development`, which saves the reading without judging it and prints a warning.
 
 **Your own code,** or a driver you installed, broke. The name is an ordinary Python error, and the lines above it name your file and line:
 
@@ -168,17 +170,15 @@ tests/test_retry.py:7: in test_typo
 E   AttributeError: 'DMM' object has no attribute 'measure_volts'
 ```
 
-If nothing ran at all, look for a line that starts with `ERROR:` or for one between exclamation marks. This one is TesterKit's, and an instrument was off:
+If nothing ran at all, look for a line that starts with `ERROR:`. This one is TesterKit's, and an instrument was off:
 
 ```text
-! _pytest.outcomes.Exit: stations/bench_1.yaml: instruments.psu2: instrument at TCPIP::192.168.1.101::INSTR could not connect: no reply at TCPIP::192.168.1.101::INSTR
-  Fix: check the address, the cabling and that the instrument is on, or run with --mock-instruments !
+ERROR: stations/bench_1.yaml: instruments.psu: instrument at TCPIP::192.168.1.101::INSTR could not connect: no reply at TCPIP::192.168.1.101::INSTR
+  Fix: check the address, the cabling and that the instrument is on, or run with --mock-instruments
 ```
 
 The full lists are in the reference: [TesterKit's fixtures](../reference/pytest/fixtures.md), [its markers](../reference/pytest/markers.md) and [pytest with TesterKit](../reference/overview/pytest-native.md).
 
 OPEN: the topic map has no place for this page. Other pages link to it as if it were in Get started.
 
-WAITS: phases. In `development`, a `verify` with no limit will be saved as done, with a warning, so the `ConfigError` above will only appear in other phases.
-
-WAITS: Y226. The same instrument name in `conftest.py` and the station will be an error before anything connects. Today the one in `conftest.py` wins and nothing tells you, while the run is saved with the station's.
+WAITS: a fix. Today, in an installed TesterKit, a step that only records readings without judging them is saved as passed, not done, and so is a run of nothing but such steps.

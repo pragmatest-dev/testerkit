@@ -4,7 +4,7 @@ One good meter often serves two boards, or ten pins through relays. This page sh
 
 If two tests use one meter at the same time, one of them can read the other's board. The number looks normal, so a bad board can pass. TesterKit prevents this on one PC. If every site has its own instruments and nothing is switched, you don't need this page.
 
-> **Draft note, remove before publishing.** Checked on main `87c5dabd` (0.7.2), 2026-12-23, with simulated instruments and a simulated relay card. Outputs are trimmed to the lines that matter. What happens after a crash was read in the code, not run.
+> **Draft note, remove before publishing.** Checked on main `e48fa091`, run 2026-12-23. Outputs are trimmed to the lines that matter. The instruments and the relay card were simulated. The two-board timing and the opposite-order message are from an earlier version. What happens after a crash was read in the code, not run.
 
 ## Share a meter between two boards
 

@@ -4,7 +4,7 @@ See a test pass, see one fail, and find both results. It takes about five minute
 
 Already know TesterKit is for you, and want to learn it properly? Do this page first anyway, then [Learn](../learn/1-measure-a-rail.md), which builds one project up to production.
 
-> **Draft note, remove before publishing.** Checked on main `87c5dabd` (0.7.2), run 2026-12-23. Outputs are trimmed to the lines that matter. WAITS: the next release. PyPI's 0.7.2 is older than main and doesn't print the limit in `testerkit show`. Installing, making the project and the first run took the computer 14 seconds with uv, with nothing downloaded beforehand. The pip lines weren't timed, and nobody has timed a new reader.
+> **Draft note, remove before publishing.** Checked on main `e48fa091`, run 2026-12-23. Outputs are trimmed to the lines that matter. WAITS: the next release. PyPI's 0.7.2 is older than main: it doesn't print the limit in `testerkit show` and saves a run without a serial number under `UUT001`. Installing, making the project and the first run took the computer 14 seconds with uv, with nothing downloaded beforehand. The pip lines weren't timed, and nobody has timed a new reader.
 
 ## Install it and make a project
 
@@ -57,10 +57,10 @@ pytest -v --uut-serial PB-0001
 
 ```text
 tests/test_example.py::test_rail PASSED                                  [100%]
-1 passed in 0.05s
+1 passed in 0.19s
 ```
 
-UUT stands for "unit under test": the board you're testing. If you leave the number out, the run is saved under the made-up name `UUT001`.
+UUT stands for "unit under test": the board you're testing. If you leave the number out, the run is saved without one.
 
 ## Test a bad board
 
@@ -78,7 +78,7 @@ pytest prints a lot of code when a test fails. Look for the line that starts wit
 
 ```text
 E   testerkit.execution.verify.LimitFailure: v_rail = 3.05 V fails limit 3.2 ≤ v_rail ≤ 3.4 V
-1 failed in 0.07s
+1 failed in 0.24s
 ```
 
 The supply was switched off this time too.
@@ -90,15 +90,15 @@ testerkit runs
 ```
 
 ```text
-Run ID         Started                    UUT Serial   Project      Outcome
-0360f759-c25e  2026-12-23T03:27:26-0700   PB-0002      my_project   failed
-031b63f1-4388  2026-12-23T03:27:24-0700   PB-0001      my_project   passed
+Run ID         Started                    UUT Serial   Project      Outcome   Phase
+115c4039-bbaf  2026-12-23T17:56:03-0700   PB-0002      my_project   failed    development
+142eb753-6086  2026-12-23T17:56:01-0700   PB-0001      my_project   passed    development
 ```
 
 Open one with its ID from your own list:
 
 ```bash
-testerkit show 0360f759-c25e
+testerkit show 115c4039-bbaf
 ```
 
 ```text
@@ -115,6 +115,8 @@ To see the same in a browser, start the **operator UI**, TesterKit's own web pag
 testerkit serve
 ```
 
+The last column is the [phase](../fundamentals/phases.md). `development` means that you were trying something out.
+
 The results are files in the project's `data` folder. [Where your data goes](../fundamentals/where-your-data-goes.md) says how to keep them somewhere else.
 
 ## Next
@@ -122,5 +124,3 @@ The results are files in the project's `data` folder. [Where your data goes](../
 - **Learn it step by step:** [Measure a rail and judge it](../learn/1-measure-a-rail.md) starts a project that grows to a production line.
 - **Start from working code:** the [examples](https://github.com/pragmatest-dev/testerkit/tree/main/examples) go from `01-vanilla` to `12-parallel-sites`, and each one runs without hardware.
 - **Use your own instruments:** see [Instrument drivers](../set-up-the-bench/instrument-drivers.md).
-
-WAITS: phases. A run without a serial number will be saved with an empty one, not `UUT001`.

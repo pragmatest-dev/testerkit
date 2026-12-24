@@ -4,6 +4,8 @@ So far `dmm` returns 3.3 V whatever we do, even with the supply turned off. In t
 
 TesterKit doesn't come with instrument drivers. You bring your own: PyVISA, PyMeasure, the vendor's library or a class you wrote. Any Python class works. [Instrument drivers](../set-up-the-bench/instrument-drivers.md) shows how to choose.
 
+> **Draft note, remove before publishing.** Checked on main `e48fa091`, run 2026-12-23. Outputs are trimmed to the lines that matter.
+
 ## Write the drivers
 
 These two talk to a simulated board, so you can follow along without hardware. A real driver has the same methods and sends commands to the instrument instead.
@@ -91,13 +93,13 @@ def dmm():
 
 That makes the last part the place to turn things off.
 
-Two settings need to change. `conftest.py` imports from `drivers/`, and pytest doesn't look in the project folder by default. Without help it stops with `No module named 'drivers'`. Add this [setting](https://docs.pytest.org/en/stable/reference/reference.html#confval-pythonpath) to `pyproject.toml`, under `[tool.pytest.ini_options]`:
+`conftest.py` imports from `drivers/`, and pytest doesn't look in the project folder by default. `testerkit init` has already told it to, with this [setting](https://docs.pytest.org/en/stable/reference/reference.html#confval-pythonpath) in `pyproject.toml`. If you ever see `No module named 'drivers'`, check that it's still there:
 
 ```toml
 pythonpath = ["."]
 ```
 
-The project was created with [mock instruments](../build-tests/mock-instruments.md) turned on: they take the place of real ones and return the fixed values we used so far. We have drivers now, so take that line out of `testerkit.yaml`. This is all that's left:
+One setting does need to change. The project was created with [mock instruments](../build-tests/mock-instruments.md) turned on: they take the place of real ones and return the fixed values we used so far. We have drivers now, so take that line out of `testerkit.yaml`. This is all that's left:
 
 ```yaml
 # testerkit.yaml
@@ -114,7 +116,7 @@ pytest -v --uut-serial PB-0001
 ```text
 tests/test_power_board.py::test_output_voltage PASSED                    [ 50%]
 tests/test_power_board.py::test_input_current PASSED                     [100%]
-2 passed in 0.08s
+2 passed in 0.14s
 ```
 
 The tests didn't change at all. That's the point of asking for `dmm` by name: the same test runs on fixed values, a simulator or the real meter.

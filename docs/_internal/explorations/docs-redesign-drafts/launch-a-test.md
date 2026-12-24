@@ -2,7 +2,7 @@
 
 This page is for the person at the bench: start a run, answer its questions, and go on to the next unit. You need the operator UI open; see the [tour](operator-ui-tour.md).
 
-> **Draft note, remove before publishing.** Done on 0.7.2 (main `87c5dabd`), 2026-12-23.
+> **Draft note, remove before publishing.** Checked on main `e48fa091`, run 2026-12-23. Outputs are trimmed to the lines that matter.
 
 ## Start a run
 
@@ -12,6 +12,7 @@ Choose **Launch Test**, fill in the form and press **Start Test**.
 |---|---|
 | Part | What you are testing, if the project describes parts |
 | UUT Serial Number | The unit's serial number. A barcode scanner that types like a keyboard works |
+| Run as | **The profile's phase** for a real unit. **Rehearsal** checks everything that a real run checks, and **Development** is for working on the tests. [Neither counts](../fundamentals/phases.md#try-a-production-run-without-it-counting) |
 | Sequence | What to run |
 | Test Path | Usually empty. For engineers: run only [some of the tests](run-tests.md#run-only-some-steps) |
 | Station | This bench. With only one, it is chosen already |
@@ -44,7 +45,7 @@ If your operators test hundreds of units a day, a [page of your own](build-your-
 
 ## When it doesn't start
 
-You may see **ended before a run started**, with a message from pytest such as `pytest exit 4 (usage error)`. The names or settings don't fit together. Run the same thing in a terminal to get the full message:
+You may see **ended before a run started**, with a message from pytest such as `pytest exit 4 (usage error)`. The names or settings don't fit together, or the unit's [phase](../fundamentals/phases.md#when-a-run-doesnt-start) has a rule that isn't met. The **Output** tab has the full message. In a terminal you get it from the same launch:
 
 ```bash
 pytest --station bench_1 --sequence power_board --uut-serial PB-0001
@@ -59,6 +60,6 @@ An operator should call the engineer here. Trying again gives the same answer.
 - **The Tests and Sequences screens show what can be run.** Look there if you don't know the name.
 - **The operator's name isn't checked.** Left empty, it is the name of the PC account.
 
-WAITS: phases. An unknown serial number will stay empty, and refused starts will show in Results. Today the run is saved under `UUT001`, and a refused start leaves nothing.
+WAITS: a refused start in **Results** (Y229; how it is kept is undecided). Today such a start leaves nothing: its reasons are only in the **Output** tab of the launch.
 
-OPEN: Does the form offer a choice between the real run, a rehearsal and `development`? (docs-morning.md, Phases)
+OPEN: The launch form has a **Run as** choice between the real run, a rehearsal and `development`. Does it stay? (docs-morning.md, Phases)

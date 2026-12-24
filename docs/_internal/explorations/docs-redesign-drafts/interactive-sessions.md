@@ -2,7 +2,7 @@
 
 A new board arrives and there is no test yet. You want to turn the supply on, read a voltage and try things. With `connect()` you get the bench's instruments in a script or a notebook, by the same names your tests use.
 
-> **Draft note, remove before publishing.** Run on 0.7.2 (main `87c5dabd`), 2026-12-23. The notebook cells were run as one script, not in Jupyter. WAITS: question 8 (this title, or "Interactive sessions"). The published docs link to `examples/interactive_station.py`; it isn't linked here because it doesn't start.
+> **Draft note, remove before publishing.** Checked on main `e48fa091`, run 2026-12-23. Outputs are trimmed to the lines that matter. The notebook cells were run as one script on an older version, not in Jupyter. WAITS: question 8 (this title, or "Interactive sessions"). The published docs link to `examples/interactive_station.py`; it isn't linked here because it doesn't start.
 
 ## Read a voltage
 

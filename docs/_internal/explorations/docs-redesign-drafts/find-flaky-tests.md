@@ -6,6 +6,8 @@ Flaky tests cost you twice. Good units get tested again, and people stop believi
 
 A unit that fails the same test every time isn't flaky. Treat that as a real failure.
 
+> **Draft note, remove before publishing.** Checked on main `e48fa091`, run 2026-12-23. Outputs are trimmed to the lines that matter.
+
 ## The two signs
 
 Here are ten runs of six boards. Every test not mentioned passed.
@@ -89,7 +91,7 @@ Is the unit on the edge, or is it the meter? The readings differ by 0.7 mV. Meas
 ## Good to know
 
 - **The Retest tab doesn't show flaky tests.** It counts units that ran more than once. A test that recovers inside one run never appears there, and a bad unit that was tested twice does.
-- **Give every unit [its own serial number](../fundamentals/what-makes-results-comparable.md#the-same-unit).** Runs started without `--uut-serial` are all saved as `UUT001`, so different boards look like one unit that keeps changing its answer.
+- **Give every unit [its own serial number](../fundamentals/what-makes-results-comparable.md#the-same-unit).** The script leaves out runs without one, because nobody knows which board they were.
 - **A step that errors can hide others.** In a sequence it stops the run, so the steps after it have no result.
 - **One failure isn't a pattern.** Look for the same test across several units before you change it.
 - **Same unit, [same conditions](../fundamentals/what-makes-results-comparable.md#the-same-conditions).** If the station, limits or test changed between runs, a different answer may be correct.
@@ -109,6 +111,8 @@ results = defaultdict(list)    # (unit, test) -> its result in each run
 
 with RunsQuery() as runs, StepsQuery() as steps:
     for run in runs.list_recent(limit=200):
+        if not run.uut_serial_number:    # nobody knows which board this was
+            continue
         last = {}
         for step in steps.list_for_run(run.run_id):    # attempts come in order
             last[step.step_path] = step.outcome        # a later attempt replaces an earlier one
@@ -129,5 +133,3 @@ for (unit, test), seen in sorted(results.items()):
 ```
 
 WAITS: issue 14. A command that lists flaky tests would replace the script.
-
-WAITS: phases. A run without a serial number will have an empty one, not `UUT001`. The script must then leave out runs with no serial number.

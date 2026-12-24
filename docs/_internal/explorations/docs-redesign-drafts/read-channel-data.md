@@ -4,7 +4,7 @@ A channel holds a value that was recorded over time, with the time of each sampl
 
 To record one, see [Live streams](../build-tests/live-streams.md). For the single numbers a test judged, see [Find and read a run](find-and-read-a-run.md).
 
-> **Draft note, remove before publishing.** Checked on main `87c5dabd` (0.7.2), run 2026-12-23. Outputs are trimmed to the lines that matter. The meter was simulated.
+> **Draft note, remove before publishing.** Checked on main `e48fa091`, run 2026-12-23. Outputs are trimmed to the lines that matter. The meter was simulated. The screen was not opened again.
 
 The example is a three-second soak. `v_rail_soak` holds 50 samples of a 3.3 V rail, with one dip to 3.02 V.
 

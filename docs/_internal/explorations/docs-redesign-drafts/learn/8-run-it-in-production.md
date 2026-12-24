@@ -2,7 +2,7 @@
 
 On your desk, a missing serial number is a nuisance. On the line, it's a board nobody can trace. In this step we say which runs count as production. TesterKit then refuses to start one that breaks the rules.
 
-> **Draft note, remove before publishing.** Outputs come from an unfinished build of the phases design (`build/docs-check-phases`, `8f47be99`, run 2026-12-23), trimmed to the lines that matter. WAITS: phases. This page must not go out before that build is in main.
+> **Draft note, remove before publishing.** Checked on main `e48fa091`, run 2026-12-23. Outputs are trimmed to the lines that matter.
 
 ## Say how the board is wired
 
@@ -92,7 +92,7 @@ pytest -v --test-profile line --uut-serial PB-0001 --rehearse
 
 ```text
 testerkit: Rehearsal of production, saved as development
-5 passed in 0.29s
+5 passed in 0.69s
 ```
 
 ## Run it for real
@@ -121,7 +121,7 @@ sequences/power_board.yaml::output_voltage[vin=5.5] PASSED               [ 60%]
 sequences/power_board.yaml::input_current PASSED                         [ 80%]
 sequences/power_board.yaml::power_off PASSED                             [100%]
 testerkit: phase 'production'
-5 passed in 0.33s
+5 passed in 0.64s
 ```
 
 The start lists each rule and where it comes from: `built in`, or a line in our file.
@@ -142,7 +142,7 @@ Set `cal_due` in `assets/bench_dmm.yaml` to `2026-06-01`, and run it again:
 ```text
   - requirement 'files_committed' (built in): the test files are not committed: assets/bench_dmm.yaml is changed.
     Fix: commit them, or set `files_committed: false` under phases.production in testerkit.yaml
-no tests ran in 0.09s
+no tests ran in 0.27s
 ```
 
 Calibration dates are part of the evidence too, so that change has to be committed. Do that and run once more:

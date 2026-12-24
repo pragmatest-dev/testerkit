@@ -4,6 +4,8 @@ One run tells you what a reading was. The **Measurements** screen shows how that
 
 Use it when nothing has failed yet and you want to know how close you are, or when you have a pile of characterization data and need to choose limits.
 
+> **Draft note, remove before publishing.** The text was checked on 0.7.2, 2026-12-23. The screen was not opened again on main `e48fa091`.
+
 ## See one reading at every condition
 
 Say a 3.3 V output is measured at a load of 0, 1 and 2 A, and ten boards have been tested. The limits are 3.2 to 3.4 V. Open **Measurements** and choose `v_out`.
@@ -71,5 +73,3 @@ How far from the mean should a limit be? A common target is a Ppk of 1.33, which
 - **The address of the page holds your choices.** Copy it to show somebody the same view.
 
 Every control is in the [Measurements reference](../reference/operator-ui/measurements.md).
-
-WAITS: phases. Today a `verify` without a limit is errored in `development` too.

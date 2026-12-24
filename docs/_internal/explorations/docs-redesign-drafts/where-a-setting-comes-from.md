@@ -2,7 +2,7 @@
 
 The same limit can be written in the test, in a sequence and in a profile. This page says which one counts. You need it when you change a number and nothing happens, or when a unit fails a limit you didn't expect. To decide where to write a number in the first place, see [Which file a number belongs in](where-a-limit-comes-from.md#which-file-a-number-belongs-in).
 
-> **Draft note, remove before publishing.** Checked against main `87c5dabd` (TesterKit 0.7.2), run 2026-12-23. Outputs are trimmed to the lines that matter. The `null` example ran in `development`; other phases follow [Phases](phases.md).
+> **Draft note, remove before publishing.** Checked on main `e48fa091`, run 2026-12-23. Outputs are trimmed to the lines that matter.
 
 ## The rule
 
@@ -129,7 +129,7 @@ These are the places where the rule alone would mislead you.
 
 ## Open
 
-- WAITS: Y218 (191). `testerkit sequence show power_board --test-profile tight --resolved` will print each step's final settings and where each came from. It replaces the last lines of "See it happen".
+- WAITS: Y218 (191), `testerkit sequence show power_board --test-profile tight --resolved`, which prints each step's final settings and where each came from. It replaces the last lines of "See it happen".
 - WAITS: Y218 (95) and (96). `null` clears a plain setting too. The rule is older than `timeout_seconds`; confirm that it covers it.
 - OPEN: Should these exceptions stay? They are listed with their decision rows in the findings: the inline limit, `parametrize`, `roles`, and starting from a subfolder.
 

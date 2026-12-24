@@ -2,6 +2,8 @@
 
 Is the line healthy, and can you report this number? The **Metrics** screen and `testerkit metrics` answer the first question. This page is mostly about the second: what each number counts, and what it leaves out.
 
+> **Draft note, remove before publishing.** `summary`, `retest` and `pareto` for the ten boards were run on main `e48fa091`, 2026-12-23. The other numbers are from an earlier version, and nothing they come from has changed since.
+
 ## One example for the whole page
 
 Ten boards, twelve runs. Each run takes two readings: `v_rail` (3.2 to 3.4 V) and `ripple` (50 mV or less).

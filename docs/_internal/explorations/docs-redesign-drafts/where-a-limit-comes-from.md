@@ -4,7 +4,7 @@ You're writing the first production test for a power board. The datasheet promis
 
 You can, and some boards that break the promise will pass. This page explains why, and where each number belongs.
 
-> **Draft note, remove before publishing.** Run on `integrate/docs-check` (`f16d659a`), 2026-12-23. Outputs are trimmed to the lines that matter.
+> **Draft note, remove before publishing.** Checked on main `e48fa091`, run 2026-12-23. Outputs are trimmed to the lines that matter.
 
 ## The promise and the test
 
@@ -76,7 +76,4 @@ It looks like a hole in the spec, but it's a difference in spelling. TesterKit d
 The two names are often written by two people, the designer and the test engineer. Agree on them early, and copy them. [Limits that change with conditions](../build-tests/limits-that-change-with-conditions.md) shows how to write such a limit.
 
 WAITS: how a part file writes its values (lowest, typical, highest). It's undecided, so this page shows no part file. Also, today a part with a second, general value doesn't report the wrong name: with ±10% as the general value, 3.5 V passed (issue 91).
-
-WAITS: phases. In releases so far, `verify` without a limit is errored in `development` too.
-
 WAITS: the limits rule (Y230). Today `{nominal: 3.3}` in a file means exactly 3.3 V, and inside `verify` it passes any reading: 0.2 V passed.

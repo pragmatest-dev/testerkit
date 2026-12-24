@@ -8,7 +8,7 @@ You don't need one if each instrument is always on one pin and you test one boar
 
 **The word means two things.** This page is about the **test fixture**: the box or bed of nails that holds the board. A **pytest fixture** is a Python function that prepares something for a test ([the pytest you need](../get-started/the-pytest-you-need.md)). They share only the name. We write *fixture file* for the first and *pytest fixture* for the second.
 
-> **Draft note, remove before publishing.** Checked on main `87c5dabd` (0.7.2), 2026-12-23, with simulated instruments. Outputs are trimmed to the lines that matter. The part file here has only pins; its page waits for the part shape.
+> **Draft note, remove before publishing.** Checked on main `e48fa091`, run 2026-12-23. Outputs are trimmed to the lines that matter. The instruments were simulated. The part file here has only pins; its page waits for the part shape. The relay and connection examples were not run again.
 
 ## Write the wiring down
 

@@ -2,7 +2,7 @@
 
 If your company already watches its machines in [Grafana](https://grafana.com/docs/grafana/latest/setup-grafana/installation/), you can put test results next to them. TesterKit comes with ten ready dashboards. If you don't use Grafana, stay with the **Metrics** screen: it needs no setup, and its yield numbers are more complete.
 
-> **Draft note, remove before publishing.** Run with TesterKit 0.7.2 and Grafana 12.4.1, both on one PC, 2026-12-23. All ten dashboards showed data. Screenshot to be added.
+> **Draft note, remove before publishing.** Run with TesterKit 0.7.2 and Grafana 12.4.1, both on one PC, 2026-12-23. Not run again on main `e48fa091`; the dashboards haven't changed since. All ten dashboards showed data. Screenshot to be added.
 
 ## Set it up
 
@@ -80,4 +80,4 @@ Delete the **TesterKit** data source in Grafana before this. Setup keeps an exis
 - **Want another view?** Copy a dashboard in Grafana and change its panels. For other numbers, use the [Query API](../reference/data/query-api.md) in Python.
 - **The data server shows one project.** Start it in that project's folder.
 
-WAITS: phases. Totals must never mix phases, and the Grafana dashboards still do under "All".
+WAITS: Totals must never mix phases, and the Grafana dashboards still do under "All".

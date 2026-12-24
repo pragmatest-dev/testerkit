@@ -6,7 +6,7 @@ The lab wants five input voltages and the line has time for three. Two copies of
 
 If you only ever run a sequence one way, you don't need one. [Which file a number belongs in](../fundamentals/where-a-limit-comes-from.md#which-file-a-number-belongs-in) helps you decide.
 
-> **Draft note, remove before publishing.** Outputs come from an unfinished build of the phases design (`build/docs-check-phases`, `3efd4f37` plus uncommitted work, run 2026-12-23), trimmed to the lines that matter.
+> **Draft note, remove before publishing.** Checked on main `e48fa091`, run 2026-12-23. Outputs are trimmed to the lines that matter.
 
 ## Write a profile
 
@@ -141,5 +141,3 @@ A limit written inside `verify` beats every file, so keep limits out of the test
 WAITS: a fix. Today `on_fail`, `on_error` and `timeout_seconds` at the top of a profile without a sequence are ignored without a warning. They must be refused.
 
 WAITS: Y218 (191). `testerkit sequence show power_board --test-profile line --resolved` will be the one place that shows where each setting comes from.
-
-WAITS: phases. Today a profile that asks for production can be saved as `development`, and there is no `--rehearse`.

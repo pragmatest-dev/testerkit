@@ -2,7 +2,7 @@
 
 This page follows one run from the command you type to the result you look up later. Read it if you want to know what TesterKit does around your test, or where in that chain a run stopped.
 
-> **Draft note, remove before publishing.** Checked against main `87c5dabd` (TesterKit 0.7.2), run 2026-12-23. Outputs are trimmed to the lines that matter. The checks at the start change with the phases work: see [Phases](phases.md).
+> **Draft note, remove before publishing.** Checked on main `e48fa091`, run 2026-12-23. Outputs are trimmed to the lines that matter.
 
 ## The test
 
@@ -52,7 +52,7 @@ ERROR: --station: --station 'nope' matches no station definition (found: bench_1
 Only the instruments your tests ask for are connected, and before the first test. If one doesn't answer, no test runs. The reason is on your screen, and later in **Results**:
 
 ```text
-stations/bench_1.yaml: instruments.dmm: instrument at TCPIP::192.168.1.100::INSTR could not connect
+ERROR: stations/bench_1.yaml: instruments.dmm: instrument at TCPIP::192.168.1.100::INSTR could not connect: no reply
   Fix: check the address, the cabling and that the instrument is on, or run with --mock-instruments
 no tests ran
 ```
@@ -68,7 +68,7 @@ tests/test_board.py::test_rail[5.5] PASSED
 tests/test_board.py::test_input_current PASSED
 
 LimitFailure: v_rail = 3.12 V fails limit 3.2 ≤ v_rail ≤ 3.4 V
-1 failed, 3 passed
+1 failed, 3 passed in 2.22s
 ```
 
 A pass covers only [what the tests measured](how-far-to-trust-a-result.md#a-pass-covers-only-what-was-tested). To keep the unit from going further after a failure, see [Order, dependencies and stopping](../build-tests/order-dependencies-and-stopping.md).
@@ -81,7 +81,7 @@ The worst thing that happened decides. One failed reading makes the test failed,
 
 ```bash
 testerkit runs          # the latest runs
-testerkit show 3eb59a91-b687
+testerkit show aed65d9c-0251
 ```
 
 ```text
@@ -94,9 +94,9 @@ Step Results:
    1. test_input_current: passed (1 measurements)
 
 Measurements:
-  v_rail: 3.31 V [passed]  limit 3.2 to 3.4  at vin=5.5
-  v_rail: 3.31 V [passed]  limit 3.2 to 3.4  at vin=5
   v_rail: 3.12 V [failed]  limit 3.2 to 3.4  at vin=4.5
+  v_rail: 3.31 V [passed]  limit 3.2 to 3.4  at vin=5
+  v_rail: 3.31 V [passed]  limit 3.2 to 3.4  at vin=5.5
   i_in: 0.18 A [passed]  limit <= 0.25
 ```
 
@@ -136,7 +136,7 @@ So after a change, run every step once with [mock instruments](../build-tests/mo
 
 ## Open
 
-- WAITS: phases (Y223, Y229). Today a run without a serial number is saved under `UUT001`, and a start that was refused leaves nothing.
+- WAITS: a start that didn't happen in **Results** (Y229; how it is kept is undecided). Today it leaves nothing, also when an instrument doesn't connect.
 
 ## Next
 

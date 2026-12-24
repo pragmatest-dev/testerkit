@@ -4,7 +4,7 @@ A production run is one you can defend later: which unit, which instruments, whi
 
 This page is for whoever sets up the line. It lists what to prepare, and shows what the operator sees. A production run is a run in a phase with rules. [Phases](../fundamentals/phases.md) explains the rules and the reason for each.
 
-> **Draft note, remove before publishing.** Outputs come from an unfinished build of the phases design (`build/docs-check-phases`, `3efd4f37` plus uncommitted work, run 2026-12-23), trimmed to the lines that matter.
+> **Draft note, remove before publishing.** Checked on main `e48fa091`, run 2026-12-23. Outputs are trimmed to the lines that matter.
 
 ## Before the first unit
 
@@ -49,14 +49,14 @@ pytest -v --test-profile line
 ```
 
 ```text
+testerkit: phase 'production'
+...
 [Prompt] Scan your badge
 Enter value: jdoe
 
 [Prompt] Scan the lot label
 Enter value: LOT-42
 
-testerkit: phase 'production'
-...
 [Prompt] Serial number of the unit under test
 Enter value: PB-0005
 
@@ -90,6 +90,7 @@ Each required input has its own flag, and an environment variable such as `TESTE
 
 ```text
 requirement 'required_inputs_recorded' (built in): required input 'uut_lot_number' was not supplied
+  (CI is set, so nothing would answer its prompt)
   Fix: pass --uut-lot-number=<value>, set TESTERKIT_UUT_LOT_NUMBER, or run interactively
 ```
 
@@ -121,10 +122,10 @@ To see what a run has, use `testerkit runs` and `testerkit show`, or open it on 
 - **An errored run gives no verdict.** Units without one are [shown beside the yield](../analyze-results/yield-and-metrics.md#first-pass-and-final-yield), so watch that number too.
 - **Commit the calibration dates too.** `testerkit asset cal` changes a file, and an uncommitted change stops the next run.
 
-OPEN: Does the launch form offer a choice between the real run, a rehearsal and `development`? (docs-morning.md, Phases)
+OPEN: The launch form has a **Run as** choice between the real run, a rehearsal and `development`. Does it stay? (docs-morning.md, Phases)
 
 Every key is in the [configuration reference](../reference/configuration.md).
 
 WAITS: metrics rules (Y229). Today an errored run counts against yield, and the number of units with no verdict isn't shown.
 
-WAITS: phases. Today a run that breaks a rule starts anyway and is saved as `development`.
+WAITS: a refused start in **Results** (Y229; how it is kept is undecided). Today such a start leaves nothing: its reasons are only in the output of the launch.

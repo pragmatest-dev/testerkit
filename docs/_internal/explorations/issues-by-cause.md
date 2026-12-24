@@ -44,6 +44,7 @@ Found after the double check, not rerun: **COND-1**, a `bench` project turns sim
 | Cause, and the one change | Issues | Branch | Owner |
 |---|---|---|---|
 | **How a run or step ends.** Y225 and Y229 for every way of ending, in pytest and the results client. 126 and 137 pass a bad unit, 138 hides a failed switch-off | 1, 9, 20, 39, 40, 42, 44, 52, 60, 71, 73, 126, 127, 137, 138, 140, BASE-4, BASE-5 | 9, 39, 44, 73 plain; 52 decided | 40, 60 |
+| **An installed TesterKit judges by its own asserts.** Can pass a bad unit | 143 | `fix/installed-asserts` | No |
 | **A run saved while the runs service is starting is not listed until a restart** | 141 | `integrate/docs-check` | No |
 | **Runs whose process is gone** | 4, 130, 142, BUILD-18, BASE-14, BASE-15 | 4, plain | No |
 | **Serial numbers with several sites.** Two boards can share one | BASE-3, BUILD-3, BUILD-5, BASE-12 | none | No |
@@ -52,7 +53,7 @@ Found after the double check, not rerun: **COND-1**, a `bench` project turns sim
 | **Values that aren't saved** | 110, 111, 118, BENCH-5, BUILD-2, 7 to 11, 17, 21, LAST-7, LAST-9 | none | 110 |
 | **Exporters** crash or write to another folder | RES-3, 4, 16, 17, 18 | RES-3 in part, plain | No |
 | **Data folder commands** | 102, 104, 128, 129, 131, TOOL-14 | none | 104, 128 |
-| **`show`, reports and screens leave things out** | 5, 18, 19, 24, 25, 26, 37, 43, 53, 58, 61, 98, 117, RES-9 to 12, 20, 21, BUILD-6, BUILD-14, TOOL-11, 12, 13, 15 | the numbered ones, plain, except 98 and 117 | No |
+| **`show`, reports and screens leave things out** | 5, 18, 19, 24, 25, 26, 144, 145, 37, 43, 53, 58, 61, 98, 117, RES-9 to 12, 20, 21, BUILD-6, BUILD-14, TOOL-11, 12, 13, 15 | the numbered ones, plain, except 98 and 117 | No |
 
 ## Stops work, or confuses
 
@@ -61,6 +62,7 @@ Found after the double check, not rerun: **COND-1**, a `bench` project turns sim
 | Retry | 6, 7, 8, 35 | 6 plain; the rest decided | No (Y224, Y228) |
 | Choosing steps | 113, 114, 115 | none | 115 |
 | A run nobody can answer waits forever | 139 | none | No |
+| `init` on an existing project; order of the part prompt | 146, 147 | none | No |
 | Declared connections must be looped over | 31 | none | Is the rule still wanted? |
 | Preselected answer in a prompt | 48 | decided | No (Y227) |
 | Waiting for an instrument in silence | 135, BENCH-10 | none | Show it? Recorded as open |

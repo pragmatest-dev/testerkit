@@ -2,7 +2,7 @@
 
 You have a program of your own that decides what to test: a production system, a LabVIEW front panel or a Python script. This page shows how it can work with TesterKit without giving up its place.
 
-> **Draft note, remove before publishing.** Run on 0.7.2 (main `87c5dabd`), 2026-12-23. WAITS: fixes branch (issue 9).
+> **Draft note, remove before publishing.** Checked on main `e48fa091`, run 2026-12-23. Outputs are trimmed to the lines that matter.
 
 ## Choose how much to hand over
 
@@ -85,9 +85,9 @@ testerkit show ab952a77-3a4c
   Outcome: failed
 
 Measurements:
-  output_voltage: 3.29 V [passed]  limit 3.2 to 3.4  at vin=5.5
-  output_voltage: 3.29 V [passed]  limit 3.2 to 3.4  at vin=5
   output_voltage: 2.99 V [failed]  limit 3.2 to 3.4  at vin=4
+  output_voltage: 3.29 V [passed]  limit 3.2 to 3.4  at vin=5
+  output_voltage: 3.29 V [passed]  limit 3.2 to 3.4  at vin=5.5
 ```
 
 Everything else is now your program's work: the order of steps, retries, prompts and stopping.
@@ -101,5 +101,3 @@ Everything else is now your program's work: the order of steps, retries, prompts
 - **Your program and TesterKit on different PCs?** Read [Who can reach TesterKit](../run-and-operate/who-can-reach-testerkit.md) first. The request has no password.
 
 OPEN: the published docs also describe the test harness, a class that runs a function over a list of vectors. Outside pytest it needs about 25 lines of event code before anything is saved, and the saved run has no project or phase. Leave it out here, or make it simpler first?
-
-WAITS: phases. Today a run sent without a phase has none, and counts in the metrics unless you filter.

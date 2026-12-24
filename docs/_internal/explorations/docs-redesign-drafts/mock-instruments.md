@@ -4,7 +4,7 @@ A mock stands in for an instrument and returns the values you choose, so you can
 
 That lets you write tests on a laptop, and [check every change automatically](../run-and-operate/run-in-ci.md) before it reaches the line. A mock proves that your test runs. It says nothing about the unit, so a run with a mock only starts in the `development` [phase](../fundamentals/phases.md), where results don't count.
 
-> **Draft note, remove before publishing.** Outputs come from an unfinished build of the phases design (`build/docs-check-phases`, `3efd4f37` plus uncommitted work, run 2026-12-23), trimmed to the lines that matter.
+> **Draft note, remove before publishing.** Checked on main `e48fa091`, run 2026-12-23. Outputs are trimmed to the lines that matter.
 
 ## Run without a bench
 
@@ -73,7 +73,7 @@ LimitFailure: i_in = 0.5 A fails limit i_in ≤ 0.3 A
 
 The station file gives the everyday reading, and a step's `mocks` overrides it for that step. This works on a real bench too: everything else is measured, and this one method is faked.
 
-> **Check that the step fails.** If it still passes, look at the spelling of the method first. With `--mock-instruments`, a wrong name is ignored.
+> **Check that the step fails.** If it still passes, look at the spelling of the method first. A name your driver doesn't have gives a warning that suggests the closest one, `closest name: 'measure_current'`. On a real bench the step is errored.
 
 ## Replace one instrument
 
@@ -109,5 +109,3 @@ If a sequence has `mocks` you want to keep, clear them in the production profile
 - **Mocks skip the identity and calibration checks,** because there's nothing to check.
 - **A mock doesn't test your driver.** It takes the driver's place, so none of the driver's code runs. Test a driver on the instrument itself.
 - **A fake you write in Python isn't seen.** pytest has its own way to replace code during a test, [`monkeypatch`](https://docs.pytest.org/en/stable/how-to/monkeypatch.html). TesterKit can't tell that a value came from it, so nothing stops a production run. Use `mocks` instead.
-
-WAITS: phases. Today a production run with a mock starts, and is saved as `development`.

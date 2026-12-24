@@ -2,7 +2,7 @@
 
 Three kinds of file describe your bench. Together they let one test say "measure VOUT" and run on any bench, without naming an instrument or one of its inputs.
 
-> **Draft note, remove before publishing.** Checked against main `87c5dabd` (TesterKit 0.7.2), run 2026-12-23. Outputs are trimmed to the lines that matter.
+> **Draft note, remove before publishing.** Checked on main `e48fa091`, run 2026-12-23. Outputs are trimmed to the lines that matter.
 
 | File | Answers | Changes when |
 |---|---|---|
