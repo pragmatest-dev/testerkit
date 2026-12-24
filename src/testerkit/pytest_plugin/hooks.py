@@ -477,13 +477,42 @@ def pytest_assertion_pass(item: pytest.Item, lineno: int, orig: str, expl: str) 
     analysis, no module/function scoping puzzles. Cross-module
     helpers come along for free as long as their module is
     registered with ``pytest.register_assert_rewrite()``.
+
+    Only an assert in the project's own code is a verdict. pytest also rewrites
+    TesterKit and every other installed pytest plugin, whose asserts check their
+    own workings and say nothing about the unit (Y124: a step that only records
+    is ``DONE``).
     """
     _ = item, lineno, orig, expl
     from testerkit.execution._state import get_current_step
 
     step = get_current_step()
-    if step is not None:
+    if step is not None and _is_project_code(_asserting_file()):
         _STEP_JUDGMENT_INTENT.add(str(step.id))
+
+
+_TESTERKIT_DIR = Path(__file__).resolve().parents[1]
+
+
+def _asserting_file() -> str:
+    """The file of the assert that fired :func:`pytest_assertion_pass`: the hook is given
+    none, so it is the nearest caller that is not the pytest or pluggy code calling the hook."""
+    frame: types.FrameType | None = sys._getframe(2)  # past this function and the hook
+    while frame is not None:
+        if str(frame.f_globals.get("__name__", "")).partition(".")[0] not in ("_pytest", "pluggy"):
+            return str(frame.f_globals.get("__file__") or frame.f_code.co_filename)
+        frame = frame.f_back
+    return ""
+
+
+@functools.cache
+def _is_project_code(filename: str) -> bool:
+    """True unless *filename* is TesterKit's own or an installed package's."""
+    if not filename:
+        return False
+    path = Path(filename).resolve()
+    installed = {"site-packages", "dist-packages"}.intersection(path.parts)
+    return not installed and not path.is_relative_to(_TESTERKIT_DIR)
 
 
 @contextmanager
