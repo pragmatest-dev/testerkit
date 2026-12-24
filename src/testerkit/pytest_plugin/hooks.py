@@ -1282,7 +1282,13 @@ def _disconnect_driver(config: pytest.Config, key: pytest.StashKey[Any]) -> None
             del config.stash[key]
         except KeyError:  # another thread (Ctrl-\\) took it first
             return
-        disconnect_unit_driver(driver)
+        fixture = load_chosen_fixture(config) if key == FIXTURE_DRIVER_KEY else None
+        if fixture is None:
+            disconnect_unit_driver(driver)
+        else:
+            disconnect_unit_driver(
+                driver, f"fixture driver '{fixture.id}' at {fixture.resource_name!r}"
+            )
 
 
 def _hold_if_ending(config: pytest.Config, key: pytest.StashKey[Any]) -> None:

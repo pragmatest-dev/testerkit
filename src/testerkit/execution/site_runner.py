@@ -62,7 +62,6 @@ from testerkit.instruments.route_manager import recover_switch_orphans
 from testerkit.instruments.server import InstrumentServer
 from testerkit.models.instrument import (
     SERVED_IDENTITIES,
-    InstrumentInfo,
     InstrumentRecord,
     ServedIdentity,
 )
@@ -811,7 +810,7 @@ def _check_shared_identity(record: InstrumentRecord, inst_cfg: Any, driver: Any)
         )
     apply_asset_calibration(record)
     return ServedIdentity(
-        expected=expected if compared else InstrumentInfo(),
+        expected=compared,
         actual=record.info,
         reported=record.identity_reported,
     )

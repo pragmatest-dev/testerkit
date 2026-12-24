@@ -235,7 +235,7 @@ class InstrumentPool:
             driver_class = _resolve_driver_class(record, definition) if not use_mock else None
         except BaseException:
             if driver is not None:
-                disconnect(driver, role)
+                disconnect(driver, role, record.resource_name)
             raise
         if driver is None:
             driver = load_and_connect(
@@ -247,21 +247,20 @@ class InstrumentPool:
 
         try:
             expected = _expected_identity(record, definition)
-            compared = False
             if not use_mock:
                 try:
                     compared = check_identity(driver, role, record, expected)
                 except IdentityMismatch as exc:
                     self._emit_identity(role, expected, record, exc.mismatches)
                     raise
-                self._emit_identity(role, expected if compared else InstrumentInfo(), record, [])
+                self._emit_identity(role, compared, record, [])
                 apply_asset_calibration(record)
             observer = self._build_observer(role, record, driver, driver_class)
             inst = verify_and_wrap(
                 driver, role, record, self._event_log, self._session_id, observer=observer
             )
         except BaseException:
-            disconnect(driver, role)
+            disconnect(driver, role, record.resource_name)
             raise
 
         if not use_mock and record.resource_name and _is_switch_role(inst_config):
@@ -975,8 +974,9 @@ class InstrumentPool:
         record = self._records.pop(role, None)
         proxy = self._remote_proxies.pop(role, None)
         self._turn_roles.discard(role)
+        address = record.resource_name if record is not None else ""
         if proxy is not None:
-            proxy.disconnect()
+            disconnect(proxy, role, address)
 
         if inst is not None:
             if self._event_log and record:
@@ -989,7 +989,7 @@ class InstrumentPool:
                         serial_number=record.info.serial if record.info else None,
                     )
                 )
-            disconnect(inst, role)
+            disconnect(inst, role, address)
 
         lock = self._locks.pop(role, None)
         held = self._lock_counts.pop(role, 0)

@@ -168,7 +168,7 @@ class InstrumentRecord(BaseModel):
 
     def identity_source(self) -> SourceWord:
         """Where the identity came from: the driver, the role's serial pin, or nowhere."""
-        if self.identity_reported:
+        if self.identity_reported and (self.info.serial or not self.serial_number):
             return "reported"
         return "config" if self.serial_number else "none"
 
