@@ -151,6 +151,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Fixed
 
+- Windows: a finished run is listed. TesterKit took its own background services for stopped, started a second set on every use and lost the runs service to a lock timeout, so `testerkit runs` said "No test runs found." (the event files were complete).
 - A step's `timeout_seconds` does not count while a debugger is attached (VS Code, PyCharm, `breakpoint()`). Pausing longer than the limit used to hang the run on Continue, and its cleanup never ran. A step that really hangs under a debugger needs a Stop.
 - "View Waveform" on a run's results opens the plot. It failed for every stored `Waveform` and `XYData`. A waveform kept in a channel is plotted too; it had only a download link.
 - A `Waveform` returned by an instrument driver is saved to a channel, with its sample spacing, start time and unit, as `observe` does. It was saved as a file, and twice when the test also observed it.

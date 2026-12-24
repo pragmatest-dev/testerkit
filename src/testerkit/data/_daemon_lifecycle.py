@@ -32,6 +32,8 @@ from typing import Any
 
 from filelock import BaseFileLock, FileLock, Timeout
 
+from testerkit.data._process import process_state
+
 logger = logging.getLogger(__name__)
 
 # 300s (5 min) so daemons survive routine UI page switches. The
@@ -274,12 +276,8 @@ def write_state_atomic(state: Path, data: dict[str, Any]) -> None:
 
 
 def _pid_alive(pid: int) -> bool:
-    """Check if a process is alive (cross-platform)."""
-    try:
-        os.kill(pid, 0)
-        return True
-    except (OSError, PermissionError):
-        return False
+    """Whether *pid* is a running process of ours."""
+    return process_state(pid) == "running"
 
 
 # The daemons this process started, which are meant to outlive it. A ``Popen`` collected while
