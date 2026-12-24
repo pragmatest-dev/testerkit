@@ -40,6 +40,11 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 - A run whose output is gone (`pytest | tee` when `tee` ends, a closed terminal) goes on and records its own result. Before, only a sequence run did, and any other run ended ERRORED.
 - A stopped run's message says what stopped it (`stopped with Ctrl-C`, `stopped by the system (SIGTERM)`, `stopped: the terminal was closed`, and so on) instead of `KeyboardInterrupt`.
 - **Breaking:** a site of a multi-site run has a pipe from the main process as its standard input, also when the run's own standard input is not a terminal.
+- A run's results show everything the run collected, in tabs, in place of the links to the Events, Channels and Files screens:
+  - **Files**: every file the run saved, once, as a grid of previews (a small curve, picture, video frame or the first lines of text, with type and size) under the step that saved it, instead of a row of buttons under the measurements. A step's files appear when it ends, during the run. A file from a step without a measurement was missing, and others were repeated for every measurement of their step.
+  - **Channels**: the channels the run recorded, and the waveforms its steps captured.
+  - **Events**: the run's event log.
+  - A measurement's **Saved** column opens the files and captures its step saved under the same conditions.
 - Every `required_inputs` answer is saved with its run, as an input of the run itself, and failure diagnosis compares it between units. A `number` is saved as a number with the prompt's `unit`, and a flag or variable that is not a number stops the run before step 1. Before, only `operator_id` and `uut_lot_number` were saved; any other answer, such as a room temperature, was lost when the run ended.
 - `testerkit runs`, the operator UI, HTML reports and the failure history show the first 12 characters of a run id (`3f9a1c2b-4d5e`) instead of 8, so two runs rarely look the same. Paste it back wherever a run id is taken. File names keep 8.
 - **Breaking:** FastAPI 0.130 or newer is required. The API routes no longer use `ORJSONResponse`,

@@ -90,7 +90,7 @@ class TestHelpers:
         stream = ChannelWithRecent(
             **_stream("TP1").model_dump(), recent=ChannelRecent(latest=1.5, samples=[1.0, 2.0])
         )
-        row = list_page._row_for_channel(stream)
+        row = list_page.channel_row(stream)
         assert row["key"] == "\x1f".join((*StreamKey("v_sense", "dmm", "", "TP1"), "number"))
         assert row["label"] == "v_sense · TP1"
         assert list_page._stream_href(row, "S") == (
@@ -100,7 +100,7 @@ class TestHelpers:
 
     def test_list_has_a_row_per_kind_and_filters_by_it(self) -> None:
         rows = [
-            list_page._row_for_channel(ChannelWithRecent(**_of_type(t).model_dump()))
+            list_page.channel_row(ChannelWithRecent(**_of_type(t).model_dump()))
             for t in ("scalar:int", "scalar:str")
         ]
         assert [r["kind"] for r in rows] == ["number", "text"]
