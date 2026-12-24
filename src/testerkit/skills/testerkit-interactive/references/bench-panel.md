@@ -145,12 +145,37 @@ def vout_limit(now):
         return None
 
 
+JUDGED = {"vout": ("Output voltage", vout_limit)}  # reading: (name shown, its limit)
+
+
+def overall(now):
+    """The whole bench in one line, and its color."""
+    if status["text"] != "Live":
+        return status["text"], "text-slate-500"
+    found = {title: (limit(now), now[name]) for name, (title, limit) in JUDGED.items()}
+    judged = {title: value in applies for title, (applies, value) in found.items()
+              if applies is not None}
+    bad = [title for title, good in judged.items() if not good]
+    if bad:
+        return f"OUT OF SPEC: {', '.join(bad)}", "text-red-700"
+    if judged:
+        return f"In spec: {', '.join(judged)}", "text-green-700"
+    return "No limit at this setting", "text-slate-500"
+
+
 @ui.page("/buck")
 def page():
     create_layout("Buck bench")
     with page_layout():
         page_header("Buck bench", icon="speed")
-        ui.label().bind_text_from(status, "text")
+        headline = ui.label(status["text"])
+
+        def paint_headline():
+            text, color = overall(points[-1][1]) if points else (status["text"], "")
+            headline.set_text(text)
+            headline.classes(replace=f"text-2xl font-bold {color}")
+
+        ui.timer(1, paint_headline)
         with ui.row().classes("items-start gap-4"):
             volts = ui.number("Input voltage", value=12, suffix="V", validation={
                 "4.5 to 18 V": lambda v: v is not None and 4.5 <= v <= 18})
@@ -170,12 +195,13 @@ def page():
             ui.button("Set", on_click=set_clicked).classes("mt-3")
             ui.button("Off", on_click=lambda: click(off)).props("outline").classes("mt-3")
         with ui.element("div").classes("w-full grid grid-cols-1 md:grid-cols-2 gap-4"):
-            card("vout", "Output voltage", "V", limit=vout_limit)
+            card("vout", "Output voltage", "V")  # judged readings first
             card("vin", "Input voltage", "V")
             card("load", "Load current", "A")
 
 
-def card(name, title, unit, factor=1, limit=None):
+def card(name, title, unit, factor=1):
+    limit = JUDGED[name][1] if name in JUDGED else None
     with ui.card().classes("w-full"):
         ui.label(title)
         value = ui.label("-").classes("text-3xl font-semibold")
@@ -221,7 +247,8 @@ def card(name, title, unit, factor=1, limit=None):
   (`testerkit.models.enums`), as the tests do.
 - **Go through every characteristic in the part file.** Judge each one the readings can give, also one
   worked out from two of them (dropout is input minus output): add it to what `read()` returns and
-  give it a card. Tell the user which ones the panel does not judge.
+  to `JUDGED`, and give it a card. Judged readings come first, and the headline names any that is
+  out of spec, so nobody has to scroll to see a failure. Tell the user which ones the panel does not judge.
 - **Show what your own `read()` returned.** Readings taken together stay together and are surely
   from this bench. `channel_data("dmm.dc_voltage")` hears every station that has a `dmm` role.
 - **Read once a second.** Every reading and reservation is stored while the page is open. Say so if
@@ -231,10 +258,12 @@ def card(name, title, unit, factor=1, limit=None):
 
 ## Show it, then check it
 
-1. Run `testerkit serve` in the background (`--port` when 8000 is taken). A page that did not
-   load is named in its output with the error.
-2. The moment the page loads, before any check, write to the user: the address, that readings are
-   live, and to leave Set alone until you say the controls are checked. They can watch it meanwhile.
+1. Start it so that it outlives your session:
+   `setsid nohup testerkit serve --port 8000 > /tmp/<project>-serve.log 2>&1 < /dev/null &` (another
+   port when 8000 is taken). A page that did not load is named in that log with the error.
+2. The moment the page loads, send the user this message, before any other tool call: "The panel is
+   up at http://localhost:8000/buck and its readings are live. Please leave Set alone until I have
+   checked the controls." They watch it while you go on.
 3. In a browser: set a value and see the readings follow; try one value that must be refused; look
    at one screenshot. With no browser tool, run a short Playwright script with
    `uv run --no-project --with playwright python <script>`. If no browser starts, say what you

@@ -236,7 +236,12 @@ dropout over its 198 mV maximum at 150 mA.
 | 2 | 5 min 51 s | not measured | 240 | yes | no | show it first, then check it |
 | 3 | 3 min 12 s | 89 s | 199 | yes | no | judge every limit the readings can give |
 | 4 | 6 min 57 s | about 98 s | 229 | yes | yes | no disk search for a browser (it cost 2 min); address first, again |
+| 5 | 4 min 42 s | about 100 s | 232 | yes | yes, but below the fold | one line at the top for the whole bench; the exact first message to send |
+| 6 | 4 min 22 s | 116 s, and the user was told | 259 | yes | yes, at the top | nothing yet |
 
 Two other requests, once each: an intermittent-contact finder (247 lines, 3 min 41 s, caught both
 planted jumps) and dropout curves for units swapped by hand (253 lines, 5 min 40 s, showed the worn
 contact). Every panel refused 16 V at 150 mA where checked, and the 18 tests passed with it open.
+
+Caveat: rounds 5 and 6 found the unit-comparison page of another round, still served on port 8000,
+and round 6 searched it for connection code. A clean check needs a round with nothing else running.
