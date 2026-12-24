@@ -263,15 +263,37 @@ def _will_of(payload: str | None) -> tuple[float, float, str]:
     return lease, grace, reason
 
 
-def _many(cur: duckdb.DuckDBPyConnection, sql: str, rows: list[list[Any]]) -> None:
-    """``executemany`` that tolerates an empty parameter list."""
-    if rows:
-        cur.executemany(sql, rows)
+def _with_rows(
+    cur: duckdb.DuckDBPyConnection, sql: str, columns: dict[str, pa.Array | list[Any]]
+) -> None:
+    """Run ``sql`` once over ``columns``, registered as ``_derived``; nothing for no rows."""
+    rows = pa.table(columns)
+    if rows.num_rows == 0:
+        return
+    cur.register("_derived", rows)
+    try:
+        cur.execute(sql)
+    finally:
+        cur.unregister("_derived")
+
+
+def _strings(values: list[Any]) -> pa.Array:
+    return pa.array(values, pa.string())
+
+
+def _delete_in(cur: duckdb.DuckDBPyConnection, table: str, column: str, keys: list[str]) -> None:
+    """Delete the rows of ``table`` whose ``column`` is one of ``keys``."""
+    _with_rows(
+        cur,
+        f"DELETE FROM {table} WHERE {column} IN (SELECT k FROM _derived)",
+        {"k": _strings(keys)},
+    )
 
 
 def _maintain_derived_state(cur: duckdb.DuckDBPyConnection, table: pa.Table) -> None:
     """Fold one inserted batch into ``open_sessions`` / ``sealed_sessions`` /
-    ``unmaterialized_runs`` / ``open_dialogs``. Cost follows the batch, never the history."""
+    ``unmaterialized_runs`` / ``open_dialogs``. Cost follows the batch, never the history.
+    One statement per change, over the whole batch."""
     if table.num_rows == 0:
         return
     ets = table.column("event_type")
@@ -281,12 +303,11 @@ def _maintain_derived_state(cur: duckdb.DuckDBPyConnection, table: pa.Table) -> 
         return [s for s in pc.unique(sel).to_pylist() if s]  # type: ignore[attr-defined]  # pyarrow.compute stubs omit these
 
     ended = _ids("session.ended", "session_id")
-    if ended:
-        _many(
-            cur,
-            "INSERT INTO sealed_sessions VALUES (?) ON CONFLICT DO NOTHING",
-            [[s] for s in ended],
-        )
+    _with_rows(
+        cur,
+        "INSERT INTO sealed_sessions SELECT k FROM _derived WHERE true ON CONFLICT DO NOTHING",
+        {"k": _strings(ended)},
+    )
     started = table.filter(pc.equal(ets, "session.started")).select(  # type: ignore[attr-defined]  # pyarrow.compute stubs omit these
         ["session_id", "occurred_at", "json"]
     )
@@ -296,37 +317,45 @@ def _maintain_derived_state(cur: duckdb.DuckDBPyConnection, table: pa.Table) -> 
             "SELECT session_id FROM sealed_sessions WHERE session_id IN ({ph})",
             [s for s in pc.unique(started.column("session_id")).to_pylist() if s],  # type: ignore[attr-defined]  # pyarrow.compute stubs omit these
         )
-        for sid, at, payload in zip(
-            started.column("session_id").to_pylist(),
-            started.column("occurred_at").to_pylist(),
-            started.column("json").to_pylist(),
-            strict=True,
+        # One row per session: the first ``session.started`` in the batch dates the row,
+        # the last one's will wins.
+        first: dict[str, int] = {}
+        wills: dict[str, tuple[float, float, str]] = {}
+        for i, (sid, payload) in enumerate(
+            zip(
+                started.column("session_id").to_pylist(),
+                started.column("json").to_pylist(),
+                strict=True,
+            )
         ):
             if not sid or sid in sealed:
                 continue
-            lease, grace, reason = _will_of(payload)
-            cur.execute(
-                "INSERT INTO open_sessions VALUES (?, ?, ?, ?, ?) "
-                "ON CONFLICT (session_id) DO UPDATE SET lease=excluded.lease, "
-                "grace=excluded.grace, reason=excluded.reason",
-                [sid, lease, grace, reason, at],
-            )
+            first.setdefault(sid, i)
+            wills[sid] = _will_of(payload)
+        _with_rows(
+            cur,
+            "INSERT INTO open_sessions "
+            "SELECT sid, lease, grace, reason, seen_at FROM _derived WHERE true "
+            "ON CONFLICT (session_id) DO UPDATE SET lease=excluded.lease, "
+            "grace=excluded.grace, reason=excluded.reason",
+            {
+                "sid": _strings(list(wills)),
+                "lease": pa.array([w[0] for w in wills.values()], pa.float64()),
+                "grace": pa.array([w[1] for w in wills.values()], pa.float64()),
+                "reason": _strings([w[2] for w in wills.values()]),
+                "seen_at": started.column("occurred_at").take(
+                    pa.array(list(first.values()), pa.int64())
+                ),
+            },
+        )
     latest = table.group_by("session_id").aggregate([("occurred_at", "max")])
-    _many(
+    _with_rows(
         cur,
-        "UPDATE open_sessions SET last_event = greatest(last_event, ?) WHERE session_id = ?",
-        [
-            [at, sid]
-            for sid, at in zip(
-                latest.column("session_id").to_pylist(),
-                latest.column("occurred_at_max").to_pylist(),
-                strict=True,
-            )
-            if sid
-        ],
+        "UPDATE open_sessions SET last_event = greatest(open_sessions.last_event, _derived.at) "
+        "FROM _derived WHERE open_sessions.session_id = _derived.sid",
+        {"sid": latest.column("session_id"), "at": latest.column("occurred_at_max")},
     )
-    if ended:
-        _many(cur, "DELETE FROM open_sessions WHERE session_id = ?", [[s] for s in ended])
+    _delete_in(cur, "open_sessions", "session_id", ended)
 
     materialized = _ids("run.materialized", "run_id")
     new_runs = _ids("run.started", "run_id")
@@ -336,13 +365,13 @@ def _maintain_derived_state(cur: duckdb.DuckDBPyConnection, table: pa.Table) -> 
             "SELECT run_id FROM events WHERE event_type = 'run.materialized' AND run_id IN ({ph})",
             new_runs,
         )
-        _many(
+        _with_rows(
             cur,
-            "INSERT INTO unmaterialized_runs VALUES (?) ON CONFLICT DO NOTHING",
-            [[r] for r in new_runs if r not in done and r not in materialized],
+            "INSERT INTO unmaterialized_runs SELECT k FROM _derived WHERE true "
+            "ON CONFLICT DO NOTHING",
+            {"k": _strings([r for r in new_runs if r not in done and r not in materialized])},
         )
-    if materialized:
-        _many(cur, "DELETE FROM unmaterialized_runs WHERE run_id = ?", [[r] for r in materialized])
+    _delete_in(cur, "unmaterialized_runs", "run_id", materialized)
 
     _maintain_open_dialogs(cur, table)
 
@@ -379,30 +408,27 @@ def _maintain_open_dialogs(cur: duckdb.DuckDBPyConnection, table: pa.Table) -> N
             "AND session_id IN ({ph})",
             session_ids,
         )
-        _many(
+        # One row per opened event; a repeat within the batch keeps the first.
+        fresh: dict[str, tuple[Any, ...]] = {}
+        for row in opened:
+            i, d, s, r = row
+            if d not in answered and r not in run_ended and s not in session_ended:
+                fresh.setdefault(i, row)
+        _with_rows(
             cur,
-            "INSERT INTO open_dialogs VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING",
-            [
-                [i, d, s, r]
-                for i, d, s, r in opened
-                if d not in answered and r not in run_ended and s not in session_ended
-            ],
+            "INSERT INTO open_dialogs SELECT id, dialog_id, session_id, run_id FROM _derived "
+            "ON CONFLICT DO NOTHING",
+            {
+                name: _strings([row[n] for row in fresh.values()])
+                for n, name in enumerate(("id", "dialog_id", "session_id", "run_id"))
+            },
         )
-    _many(
-        cur,
-        "DELETE FROM open_dialogs WHERE dialog_id = ?",
-        [[d] for (d,) in _rows("dialog.responded", "dialog_id") if d],
-    )
-    _many(
-        cur,
-        "DELETE FROM open_dialogs WHERE run_id = ?",
-        [[r] for (r,) in _rows("run.ended", "run_id") if r],
-    )
-    _many(
-        cur,
-        "DELETE FROM open_dialogs WHERE session_id = ?",
-        [[x] for (x,) in _rows("session.ended", "session_id") if x],
-    )
+    for event_type, column in (
+        ("dialog.responded", "dialog_id"),
+        ("run.ended", "run_id"),
+        ("session.ended", "session_id"),
+    ):
+        _delete_in(cur, "open_dialogs", column, [k for (k,) in _rows(event_type, column) if k])
 
 
 def _apply_batch(cur: duckdb.DuckDBPyConnection, table: pa.Table) -> int:
@@ -725,12 +751,6 @@ class _EventFile:
     table: pa.Table
 
 
-# A group is one insert plus one ledger write, whatever it holds. The row cap keeps
-# a group's rows in one DuckDB row group, so they are numbered in file order.
-_GROUP_FILES = 500
-_GROUP_ROWS = 50_000
-
-
 def _ingest_new_files(
     conn: duckdb.DuckDBPyConnection,
     files: list[tuple[Path, os.stat_result]],
@@ -776,8 +796,8 @@ def _ingest_new_files(
             warnings.warn(f"Ingest skipped {fpath}: {exc}", stacklevel=2)
             continue
         if (
-            len(group) >= _GROUP_FILES
-            or rows + table.num_rows > _GROUP_ROWS
+            len(group) >= _index_epoch.GROUP_FILES
+            or rows + table.num_rows > _index_epoch.GROUP_ROWS
             or not ended.isdisjoint(sessions)
         ):
             _flush()

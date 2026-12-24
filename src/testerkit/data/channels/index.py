@@ -20,6 +20,7 @@ from __future__ import annotations
 import hashlib
 import threading
 import warnings
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -161,6 +162,16 @@ def _stamp_index_meta(conn: duckdb.DuckDBPyConnection) -> None:
         schema_version=schema_version,
         fingerprint=fingerprint,
     )
+
+
+@dataclass(frozen=True)
+class _Segment:
+    """One segment read and converted, waiting for its group's insert."""
+
+    path: Path
+    desc: ChannelDescriptor | None
+    newest: datetime | None
+    rows: pa.Table
 
 
 class ChannelIndex:
@@ -396,21 +407,21 @@ class ChannelIndex:
 
     # ---- segment scanning ----
 
-    def _ingest_segment(self, arrow_file: Path) -> bool:
-        """Read one closed segment into the index (idempotent via the ledger).
+    def _read_segment(self, arrow_file: Path) -> tuple[str, str, pa.Table] | None:
+        """One closed segment as ``(channel name, filename wiring tag, table)``.
 
-        Returns True when the segment is now in the index. A torn / still-open or
-        schema-refused segment is left out of the ledger so a later pass re-reads it.
+        ``None`` for a file that is not a segment, is torn / still open, or whose schema is
+        refused.
         """
         path_str = str(arrow_file)
         m = SEGMENT_STEM_RE.match(arrow_file.stem)
         if not m:
-            return False
+            return None
         try:
             reader = ipc.open_stream(pa.OSFile(path_str, "rb"))
             table = reader.read_all()
         except (pa.ArrowInvalid, OSError):
-            return False
+            return None
         try:
             adapter = dispatch(
                 SchemaStore.CHANNELS, stamp_from_arrow_metadata(table.schema.metadata)
@@ -420,21 +431,137 @@ class ChannelIndex:
             # WITHOUT ledgering so a deferrable (newer) segment is re-read next
             # scan and a newer daemon ingests it (#43).
             report_schema_refusal(exc, path_str)
+            return None
+        return m["name"], m["wiring"] or "", adapter(table)
+
+    def _ingest_segment(self, arrow_file: Path) -> bool:
+        """Read one closed segment into the index (idempotent via the ledger).
+
+        Returns True when the segment is now in the index. A torn / still-open or
+        schema-refused segment is left out of the ledger so a later pass re-reads it.
+        """
+        segment = self._read_segment(arrow_file)
+        if segment is None:
             return False
-        table = adapter(table)
-        name = m["name"]
+        name, file_wiring, table = segment
         desc = self.absorb_descriptor(name, table.schema)
         # The descriptor names the wiring; the file's tag is the fallback. An
         # existing role-only file ``{name}_{session8}.arrow`` thereby gets the same
         # tag as new files of that wiring.
-        wiring = desc.stream_key.tag if desc is not None else (m["wiring"] or "")
+        wiring = desc.stream_key.tag if desc is not None else file_wiring
         if desc is not None and "received_at" in table.column_names:
             recv = [t for t in table.column("received_at").to_pylist() if t is not None]
             if recv:
                 self.bump_last_updated(desc.stream_key, desc.session_id, max(recv))
         rows = self._segment_rows_to_index(name, table, wiring)
-        self._insert_index_rows(rows, "channel_index", ledger_path=path_str)
+        self._insert_index_rows(rows, "channel_index", ledger_path=str(arrow_file))
         return True
+
+    def _ingest_segments(self, files: list[Path]) -> None:
+        """Ingest ``files`` in order, in groups, with the result of one at a time.
+
+        A file that cannot be read or converted is left out alone. A group whose insert
+        fails is ingested again file by file, which leaves the fault on its own file.
+        """
+        group: list[_Segment] = []
+        rows = 0
+
+        def _flush() -> None:
+            nonlocal rows
+            if not group:
+                return
+            try:
+                self._ingest_group(group)
+            except Exception:  # noqa: BLE001 — the file-by-file pass names the bad file
+                for seg in group:
+                    try:
+                        self._ingest_segment(seg.path)
+                    except Exception as exc:  # noqa: BLE001
+                        warnings.warn(f"Ingest skipped {seg.path}: {exc}", stacklevel=2)
+            group.clear()
+            rows = 0
+
+        for arrow_file in files:
+            try:
+                segment = self._prepare_segment(arrow_file)
+            except Exception as exc:  # noqa: BLE001
+                warnings.warn(f"Ingest skipped {arrow_file}: {exc}", stacklevel=2)
+                continue
+            if segment is None:
+                continue
+            if (
+                len(group) >= _index_epoch.GROUP_FILES
+                or rows + segment.rows.num_rows > _index_epoch.GROUP_ROWS
+            ):
+                _flush()
+            group.append(segment)
+            rows += segment.rows.num_rows
+        _flush()
+
+    def _prepare_segment(self, arrow_file: Path) -> _Segment | None:
+        """Read and convert one segment for a group, writing nothing."""
+        segment = self._read_segment(arrow_file)
+        if segment is None:
+            return None
+        name, file_wiring, table = segment
+        desc = self._descriptor_of(table.schema)
+        wiring = desc.stream_key.tag if desc is not None else file_wiring
+        newest = None
+        if desc is not None and "received_at" in table.column_names:
+            newest = max(
+                (t for t in table.column("received_at").to_pylist() if t is not None), default=None
+            )
+        rows = pa.Table.from_pylist(
+            self._segment_rows_to_index(name, table, wiring), schema=self._INDEX_ARROW_SCHEMA
+        )
+        return _Segment(arrow_file, desc, newest, rows)
+
+    def _ingest_group(self, group: list[_Segment]) -> None:
+        """One registry write per (stream, session), one row insert, one ledger write."""
+        if self._index_db is None:
+            return
+        streams: dict[tuple[StreamKey, str | None], tuple[ChannelDescriptor, datetime | None]] = {}
+        for seg in group:
+            if seg.desc is None:
+                continue
+            key = (seg.desc.stream_key, seg.desc.session_id)
+            desc, newest = streams.get(key, (seg.desc, None))
+            if seg.newest is not None and (newest is None or seg.newest > newest):
+                newest = seg.newest
+            streams[key] = (desc, newest)
+        for (stream, session_id), (desc, newest) in streams.items():
+            self._absorb(desc)
+            self.bump_last_updated(stream, session_id or "", newest)
+        with self._index_lock:
+            # The writer's notify may have ingested a file since the scan listed it.
+            seen = _index_epoch.known_paths(
+                self._index_db, "_ingested", [str(s.path) for s in group]
+            )
+            new = [s for s in group if str(s.path) not in seen]
+            if not new:
+                return
+            self._index_db.register("_incoming", pa.concat_tables([s.rows for s in new]))
+            self._index_db.register(
+                "_group_ledger",
+                pa.table(
+                    {
+                        "path": [str(s.path) for s in new],
+                        "row_count": [s.rows.num_rows for s in new],
+                    }
+                ),
+            )
+            try:
+                self._index_db.execute(
+                    f"INSERT INTO channel_index ({self._INDEX_COLUMN_NAMES}) "
+                    f"SELECT {self._INDEX_COLUMN_NAMES} FROM _incoming"
+                )
+                self._index_db.execute(
+                    "INSERT OR IGNORE INTO _ingested (path, row_count) "
+                    "SELECT path, row_count FROM _group_ledger"
+                )
+            finally:
+                self._index_db.unregister("_incoming")
+                self._index_db.unregister("_group_ledger")
 
     def ingest_segment(self, path: str | Path) -> None:
         """The writer's notify: a segment just closed. Fold it into the index at once
@@ -490,9 +617,7 @@ class ChannelIndex:
                 seen = _index_epoch.known_paths(
                     self._index_db, "_ingested", [str(f) for f in files]
                 )
-            for arrow_file in files:
-                if str(arrow_file) not in seen:
-                    self._ingest_segment(arrow_file)
+            self._ingest_segments([f for f in files if str(f) not in seen])
         self.trim_live()
         with self._index_lock:
             _index_epoch.bump_after_scan(self._index_db, folders)
@@ -528,10 +653,17 @@ class ChannelIndex:
         so ``list_channel_info`` can serve it. Returns the parsed descriptor (or
         ``None`` if absent) so callers can reuse it without re-parsing.
         """
+        desc = self._descriptor_of(schema)
+        if desc is not None:
+            self._absorb(desc)
+        return desc
+
+    @staticmethod
+    def _descriptor_of(schema: pa.Schema) -> ChannelDescriptor | None:
         meta = (schema.metadata or {}).get(b"testerkit.channel_descriptor")
-        if not meta:
-            return None
-        desc = ChannelDescriptor.model_validate_json(meta)
+        return ChannelDescriptor.model_validate_json(meta) if meta else None
+
+    def _absorb(self, desc: ChannelDescriptor) -> None:
         # Registry row is per (stream, session): establish it even when the
         # stream-keyed descriptor cache already holds another session's descriptor
         # (its last-write-wins would otherwise drop this session's version row).
@@ -539,7 +671,6 @@ class ChannelIndex:
         key = desc.stream_key
         if key not in self._descriptors:
             self._descriptors[key] = desc
-        return desc
 
     def _register_descriptor_row(self, desc: ChannelDescriptor) -> None:
         """Establish a (channel, session) registry version row (idempotent).

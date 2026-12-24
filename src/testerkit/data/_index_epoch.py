@@ -150,6 +150,13 @@ def watermark_after(folders: list[Path], *, today: date | None = None) -> str:
     return min(max(names), ceiling) if names else ceiling
 
 
+# One group of files an index ingests together: one insert plus one ledger write,
+# whatever it holds. The row cap keeps a group's rows in one DuckDB row group, so they
+# are numbered in file order.
+GROUP_FILES = 500
+GROUP_ROWS = 50_000
+
+
 def folders_to_scan(
     store_dir: Path, watermark: str | None, *, today: date | None = None
 ) -> tuple[list[Path], bool]:
