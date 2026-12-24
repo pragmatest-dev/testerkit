@@ -5,10 +5,10 @@ Started 2026-12-23. This page holds what needs an answer or a look.
 ## Where things are
 
 - **Pages:** a draft for every page that doesn't wait for code, in [docs-redesign-drafts](docs-redesign-drafts). They describe `main`, and PyPI's 0.7.2 is older, so they need a release with a new number. The phases pages also need the phases build.
-- **Published pages:** corrections on `docs/fix-wrong-text`, among them two PyMeasure drivers that don't exist or do nothing.
-- **Decision log:** ten missing rows, Y223 to Y232, on `docs/decision-rows-y223`.
+- **Published pages:** corrected, in local `main`.
+- **Decision log:** Y223 to Y232 are in local `main`.
 - **Issues:** checked by two fresh agents and grouped in [issues-by-cause.md](issues-by-cause.md). Most need building, not deciding.
-- **Fix branches:** plain, decided and phases are built, each reviewed by a fresh agent and corrected. They are merged with `main` `29b52fc5` into one branch, `integrate/docs-check`; the full suite passed there (7467 tests). A fourth reviewer checked the merges. The published corrections and the decision rows are in it too: one branch, one yes. Only question 13 is missing from phases.
+- **Fixes:** plain, decided and phases, the corrected published pages and Y223 to Y232 are in local `main` since 2026-12-23 (`e48fa091`, 7502 tests passed), not pushed. Only question 13 is missing from phases.
 - **Working in parallel:** [parallel-plan.md](parallel-plan.md).
 
 ## Questions
@@ -18,7 +18,7 @@ One at a time, in this order. "No ruling found" means the decision log and the s
 ### First: so that work can go on
 
 1. **Test runs.** Run the full suite only for a merge into `main`; for a merge elsewhere, run only the tests of the changed files?
-2. **Decision log.** May `docs/decision-rows-y223` go to `main`?
+2. **Decision log.** Answered 2026-12-23: yes, merged.
 
 ### Then: six that decide the most
 

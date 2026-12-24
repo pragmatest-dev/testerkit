@@ -1,5 +1,7 @@
 # Issues by cause
 
+> **2026-12-23:** the branches named here as plain, decided, phases and `integrate/docs-check` are merged in local `main` `e48fa091`.
+
 Made on 2026-12-23 from a double check by two fresh agents, who found and fixed none of these. They took all 136 numbered issues in [docs-redesign.md](docs-redesign.md) and the 119 findings in [findings-2026-12-23.md](docs-redesign-reviews/findings-2026-12-23.md) (codes such as RES-1). Work from this page; the other two hold the details. Fix branches were read, not run.
 
 | Verdict | 1 to 136 | Coded findings |
@@ -43,7 +45,7 @@ Found after the double check, not rerun: **COND-1**, a `bench` project turns sim
 |---|---|---|---|
 | **How a run or step ends.** Y225 and Y229 for every way of ending, in pytest and the results client. 126 and 137 pass a bad unit, 138 hides a failed switch-off | 1, 9, 20, 39, 40, 42, 44, 52, 60, 71, 73, 126, 127, 137, 138, 140, BASE-4, BASE-5 | 9, 39, 44, 73 plain; 52 decided | 40, 60 |
 | **A run saved while the runs service is starting is not listed until a restart** | 141 | `integrate/docs-check` | No |
-| **Runs whose process is gone** | 4, 130, BUILD-18, BASE-14, BASE-15 | 4, plain | No |
+| **Runs whose process is gone** | 4, 130, 142, BUILD-18, BASE-14, BASE-15 | 4, plain | No |
 | **Serial numbers with several sites.** Two boards can share one | BASE-3, BUILD-3, BUILD-5, BASE-12 | none | No |
 | **Metrics count the wrong thing.** One counting rule (Y83, Y229) for every metric and dashboard | 13, 76, 77, 78, RES-5 to 8, 13, 14, 15, 19, TOOL-3, TOOL-4 | none | Q6 |
 | **Channel samples are indexed twice,** so `last_n` returns half | LAST-2 | none | No |
