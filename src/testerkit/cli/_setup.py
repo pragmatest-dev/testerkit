@@ -23,6 +23,7 @@ from testerkit.models.definition_files import SaveResult
 from testerkit.models.instrument import InstrumentInfo
 from testerkit.models.station import StationInstrumentConfig
 from testerkit.store import (
+    NEW_FILE,
     asset_file_stem,
     check_writable,
     definition_snapshot,
@@ -78,12 +79,12 @@ class SetupPlan:
         for definition in self.definitions:
             preview = load_or_exit(lambda d=definition: save_catalog_entry(d, preview=True))
             _check_target(preview, None, command)
-            saves.append(lambda d=definition: save_catalog_entry(d))
+            saves.append(lambda d=definition: save_catalog_entry(d, version=NEW_FILE))
         for asset in self._planned_assets():
             preview = load_or_exit(lambda a=asset: save_asset(a, preview=True))
             version = self.versions.get(asset.id)
             _check_target(preview, version, command)
-            saves.append(lambda a=asset, v=version: save_asset(a, version=v))
+            saves.append(lambda a=asset, v=version or NEW_FILE: save_asset(a, version=v))
         if last is not None:
             path, save = last
             load_or_exit(lambda: check_writable(path))

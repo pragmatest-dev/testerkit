@@ -20,6 +20,9 @@ from testerkit.store import (
     UnwritableChangeError,
     definition_snapshot,
     file_version,
+    get_catalog_entry,
+    get_fixture,
+    get_part,
     get_station,
     load_asset,
     load_catalog_entry,
@@ -35,6 +38,10 @@ from testerkit.store import (
     save_profile,
     save_sequence,
     save_station,
+    scan_catalog_entries,
+    scan_fixtures,
+    scan_parts,
+    scan_stations,
 )
 
 _EXAMPLES = Path(__file__).parents[2] / "examples"
@@ -580,3 +587,83 @@ def test_setup_checks_that_every_file_is_writable_and_names_what_it_wrote(
     assert failed.exit_code == 1 and definition.exists(), failed.output
     assert "nothing was written" not in failed.output
     assert "Already written: instruments/acme_dmm_1.yaml, assets/" in failed.output
+
+
+def test_a_new_definition_does_not_edit_a_file_that_appears(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    info = InstrumentInfo(manufacturer="Acme", model="DMM-1", serial="")
+    monkeypatch.setattr("testerkit.cli.station.scan", lambda *a, **k: [("R", info)])
+    station = tmp_path / "stations" / "b.yaml"
+    definition = tmp_path / "instruments" / "acme_dmm_1.yaml"
+    theirs = "manufacturer: Acme\nmodel: DMM-1\ntype: dmm\ndescription: theirs\n"
+
+    def setup_with(save: str, real, path: Path, text: str):
+        def appear_then_save(*args, **kwargs):
+            if not kwargs.get("preview"):
+                path.parent.mkdir(exist_ok=True)
+                path.write_text(text)
+            return real(*args, **kwargs)
+
+        with monkeypatch.context() as patched:
+            patched.setattr(save, appear_then_save)
+            result = CliRunner().invoke(main, ["station", "setup", "--yes"], input="b\ndmm\ndmm\n")
+        assert result.exit_code == 1 and "changed or was removed" in result.output, result.output
+        assert path.read_text() == text
+        return result
+
+    setup_with("testerkit.cli._setup.save_catalog_entry", save_catalog_entry, definition, theirs)
+    definition.unlink()
+    result = setup_with(
+        "testerkit.cli.station.save_station", save_station, station, "description: theirs\n"
+    )
+    assert "Already written: instruments/acme_dmm_1.yaml" in result.output
+
+
+def test_a_new_file_that_cannot_be_written_whole_is_removed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real_open = Path.open
+
+    def no_links(*args: object) -> None:
+        raise OSError("no hard links here")
+
+    def disk_full(self: Path, mode: str = "r", *args, **kwargs):
+        handle = real_open(self, mode, *args, **kwargs)
+        if self.name == "b.yaml" and mode == "xb":
+            write = handle.write
+
+            def part_of(data: bytes) -> int:
+                write(data[:3])
+                raise OSError("disk full")
+
+            handle.write = part_of  # type: ignore[method-assign]
+        return handle
+
+    monkeypatch.setattr(os, "link", no_links)
+    with monkeypatch.context() as patched:
+        patched.setattr(Path, "open", disk_full)
+        with pytest.raises(OSError, match="disk full"):
+            save_station(StationDefinition(id="b", location="mine"), project_root=tmp_path)
+    assert list((tmp_path / "stations").iterdir()) == []
+
+    save_station(StationDefinition(id="b", location="mine"), project_root=tmp_path)
+    assert load_station(tmp_path / "stations" / "b.yaml").location == "mine"
+
+
+@pytest.mark.parametrize("text", ["locat\n", "- a\n"])
+def test_a_file_without_fields_is_an_invalid_file(tmp_path: Path, text: str) -> None:
+    for kind, scan_kind, get_kind in (
+        ("stations", scan_stations, get_station),
+        ("parts", scan_parts, get_part),
+        ("fixtures", scan_fixtures, get_fixture),
+        ("instruments", scan_catalog_entries, get_catalog_entry),
+    ):
+        path = tmp_path / kind / "odd.yaml"
+        path.parent.mkdir()
+        path.write_text(text)
+        problems = scan_kind(project_root=tmp_path).problems
+        assert [p.id for p in problems] == ["odd"] and "not a mapping" in problems[0].problem
+        with pytest.raises(ConfigError, match="not a mapping"):
+            get_kind("odd", project_root=tmp_path)

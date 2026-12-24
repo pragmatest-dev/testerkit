@@ -933,6 +933,10 @@ def check_version(path: Path, version: str | None) -> None:
         raise _stale(path)
 
 
+# The ``version`` of a save that found no file: one that is there now is not edited.
+NEW_FILE = "new"
+
+
 def _stale(path: Path) -> StaleVersionError:
     return StaleVersionError(
         file=path,
@@ -1004,8 +1008,14 @@ def _create(temporary: Path, target: Path) -> None:
     except FileExistsError:
         raise
     except OSError:  # a file system without hard links
-        with target.open("xb") as handle:
-            handle.write(temporary.read_bytes())
+        data = temporary.read_bytes()
+        handle = target.open("xb")  # a FileExistsError here means nothing was created
+        try:
+            with handle:
+                handle.write(data)
+        except BaseException:
+            target.unlink(missing_ok=True)  # the partly written file this call created
+            raise
 
 
 def _diff(path: Path, before: str, after: str) -> str:
@@ -1053,10 +1063,16 @@ def save_text(
     reaches *path*.
 
     Raises:
-        StaleVersionError: *version* is given and is not the file's.
+        StaleVersionError: *version* is given and is not the file's, or is :data:`NEW_FILE`
+            and there is a file.
     """
-    check_version(path, version)
     data = path.read_bytes() if path.exists() else None
+    # Checked against the very bytes the change is made to.
+    if version == NEW_FILE:
+        if data is not None:
+            raise _stale(path)
+    elif version is not None and (data is None or version_of(data) != version):
+        raise _stale(path)
     try:
         original = "" if data is None else data.decode("utf-8")
     except UnicodeDecodeError as exc:

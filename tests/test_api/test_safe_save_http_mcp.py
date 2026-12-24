@@ -187,6 +187,27 @@ def test_get_can_be_sent_back_and_null_is_content_where_the_file_means_it(
             assert refused["status"] == 422 and "usable id" in refused["detail"], refused
     assert sorted(tmp_path.rglob("*")) == before
 
+    # A save that found no file does not edit one that appears before it writes.
+    real = mcp_tools._current_content
+    theirs = "location: theirs\ndescription: kept\n"
+    late = tmp_path / "stations" / "late.yaml"
+
+    def appear(*args: Any) -> Any:
+        late.write_text(theirs)
+        return real(*args)
+
+    mine = {"content": {"location": "mine"}, "project": str(tmp_path)}
+    for send in (
+        lambda: mcp("station", "late", action="save", content=mine["content"]),
+        lambda: client.post("/api/save/station/late", json=mine).json(),
+    ):
+        with monkeypatch.context() as patched:
+            patched.setattr(mcp_tools, "_current_content", appear)
+            refused = send()
+        assert refused["status"] == 409, refused
+        assert late.read_text() == theirs
+        late.unlink()
+
     # A file that cannot be decoded is named, as any file that does not load is.
     latin = tmp_path / "stations" / "latin.yaml"
     latin.write_bytes(b"location: caf\xe9\n")

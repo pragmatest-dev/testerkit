@@ -19,6 +19,7 @@ from testerkit.execution.role_clashes import station_save_warnings
 from testerkit.models.asset import StationAsset
 from testerkit.models.station import StationDefinition
 from testerkit.store import (
+    NEW_FILE,
     asset_file_stem,
     authoring_dump,
     base_chain_comment,
@@ -164,7 +165,7 @@ def station_setup(protocols: tuple[str, ...], assume_yes: bool):
             update["hostname"] = plan.hostname
         changed = station_definition.model_copy(update=update)
         target = load_or_exit(lambda: save_target("stations", station_id))
-        last = (target, lambda: save_station(changed, version=version))
+        last = (target, lambda: save_station(changed, version=version or NEW_FILE))
     plan.write_files("testerkit station setup", last)
     click.echo("Written. Check them with: testerkit validate")
     for warning in station_save_warnings(station_id):

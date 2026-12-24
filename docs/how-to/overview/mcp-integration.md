@@ -154,7 +154,7 @@ testerkit_project(action="save", type="station", id="bench_01",
 A save returns `path`, `diff` (empty when nothing changes) and the new `version`. It is refused, and nothing is written, when:
 
 - the file exists and no `version` is sent (422),
-- the `version` is old or the file is gone (409): read the file again and repeat the change,
+- the `version` is old or the file is gone, or a file appeared where the save would have created one (409): read the file again and repeat the change,
 - the file, or the result of the change, does not load (422),
 - several list items changed at once and comments cannot be matched to them (422),
 - the change cannot be written without rewriting other lines or losing a comment, for example adding to a multi-line `[...]` that does not have one value per line (422): the message names the file, so make that change by hand,

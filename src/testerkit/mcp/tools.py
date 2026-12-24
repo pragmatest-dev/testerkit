@@ -90,6 +90,7 @@ from testerkit.models.sequence import SequenceConfig
 from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import FixtureDefinition
 from testerkit.store import (
+    NEW_FILE,
     StaleVersionError,
     UnwritableChangeError,
     check_asset_save,
@@ -902,6 +903,7 @@ def _save_definition(
             "get returns.",
         )
 
+    expected = NEW_FILE if path is None else version
     current = _current_content(kind, path, content, root)
     merged = _merge_patch(current, content, kind.model)
     schema_errors = _validate_against_schema(entity_type, id, merged)
@@ -915,7 +917,7 @@ def _save_definition(
     warnings: list[str] = []
     if entity_type == "profile":
         profile = ProfileConfig.model_validate(merged)
-        result = save_profile(id, profile, project_root=root, version=version, preview=preview)
+        result = save_profile(id, profile, project_root=root, version=expected, preview=preview)
     else:
         # An asset already on disk keeps its file name as its id.
         name = path.stem if path is not None else id
@@ -925,7 +927,7 @@ def _save_definition(
             check_asset_save(model, project_root=root)
         elif entity_type == "station":
             warnings = check_instrument_types(model.instruments)
-        result = kind.save(model, project_root=root, version=version, preview=preview)
+        result = kind.save(model, project_root=root, version=expected, preview=preview)
         if entity_type == "station" and not preview:
             warnings += station_save_warnings(id, root)
 
