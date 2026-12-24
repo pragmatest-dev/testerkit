@@ -7,7 +7,7 @@
 # Run against all files (e.g. after editing config):
 #     uv run pre-commit run --all-files
 
-# The merge hook runs the full suite (see the pytest hook).
+# The merge hook runs the full suite for a merge into main (see the pytest hook).
 default_install_hook_types: [pre-commit, pre-merge-commit]
 
 repos:
@@ -45,7 +45,7 @@ repos:
         pass_filenames: false
         require_serial: true
 
-      # A commit runs the tests of what it changes; a merge runs the full suite, so a branch
+      # A commit runs the tests of what it changes; a merge into main runs the full suite, so a branch
       # cannot land without it (scripts/commit_tests.py has the rules). Git runs no hook for a
       # fast-forward, so merges into main are set to always make a merge commit:
       #     git config branch.main.mergeoptions --no-ff
@@ -65,7 +65,7 @@ repos:
 
       # Git has not written MERGE_HEAD yet when this runs, so the merge says so itself.
       - id: pytest-merge
-        name: pytest (full suite, merge)
+        name: pytest (merge; full suite into main)
         entry: uv run python scripts/commit_tests.py --merge
         verbose: true
         language: system
