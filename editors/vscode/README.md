@@ -3,11 +3,15 @@
 Run TesterKit sequences from the editor and see what happened.
 
 - **Run**: the profile, sequence, station and instruments the next run uses. Click one to change it.
-- **Needs Attention**: files that do not load, and units whose last run failed, with the reading and its limit.
+- **Needs Attention**: files that do not load, and units that failed a sequence and have not passed the whole of it since,
+  with the reading and its limit.
 - **Project**: sequences, profiles, parts, stations, fixtures and instruments.
 - **Runs**: runs by unit, with their steps and readings, updated while a run is in progress.
 - **Run sequence**, **Run step** and **Debug** above the lines of a sequence file. Debug stops at breakpoints in
   tests and drivers; Stop ends the step and runs the sequence's cleanup. It needs the Python Debugger extension.
+- **Each step's last result** beside it in the sequence file: passed or failed, the reading, the unit and the time.
+- **Rerun failed**, above a sequence whose last run failed and on a failed run: only the failed steps, on the same unit,
+  profile and station. Setup and cleanup run too.
 - **Step**, in the Run and Debug panel while a run is paused: the step's inputs, limits, observations, station and part,
   also when the test does not take `context`. Drag it higher if you like; VS Code puts it last.
 - A run's page opens in a tab beside the code.

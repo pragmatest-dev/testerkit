@@ -8,6 +8,7 @@ const { Mcp } = require('./mcp');
 const setup = require('./setup');
 
 const RUN_POLL_MS = 2000;
+const MARK_RUNS = 10;
 const KINDS = [
   ['sequence', 'Sequences', 'list-ordered'],
   ['profile', 'Profiles', 'settings'],
@@ -68,6 +69,20 @@ function outcomeIcon(row, over) {
   return { icon, color };
 }
 
+// A run narrowed to some steps records the others as skipped, with this reason.
+const notSelected = (step) => step.outcome === 'skipped' && (step.message || '').startsWith('not selected');
+const partial = (view) => view.steps.some(notSelected);
+const topStep = (step) => (step.step_path || step.step_name).split('/')[0];
+const sequenceId = (file) => path.basename(file).replace(/\.ya?ml$/, '');
+
+/** The steps whose last attempt failed. Setup and cleanup run with any step, so they are not picked. */
+function failedSteps(steps) {
+  const last = new Map();
+  for (const step of steps) if (step.step_section === 'steps') last.set(step.step_path || step.step_name, step);
+  const failed = [...last].filter(([, s]) => BAD.has(s.outcome)).map(([name]) => name);
+  return failed.filter((name) => !failed.some((other) => other.startsWith(name + '/')));  // A call step: its own failed steps.
+}
+
 const number = (v) => (typeof v === 'number' ? String(Number(v.toPrecision(5))) : String(v ?? 'no value'));
 
 function limitText(m) {
@@ -93,6 +108,7 @@ class Project {
     this.lists = {};
     this.defaults = {};
     this.problems = [];
+    this.failing = [];
     this.details = new Map();
     this.debugging = new Map();
     this.stepRows = [];
@@ -105,6 +121,10 @@ class Project {
     this.step = new Tree('testerkit.step', () => this.stepRows);
     this.bar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 50);
     this.lenses = new vscode.EventEmitter();
+    this.marks = Object.fromEntries(['passed', 'failed', 'errored', 'other'].map((kind) => [kind, vscode.window.createTextEditorDecorationType({
+      gutterIconPath: context.asAbsolutePath(`media/${kind}.svg`), gutterIconSize: '80%',
+      rangeBehavior: vscode.DecorationRangeBehavior.ClosedClosed,
+    })]));
   }
 
   // --- TesterKit -----------------------------------------------------------------------------
@@ -230,14 +250,25 @@ class Project {
         command: this.openFile(f.file),
       });
     });
-    const failed = [...this.units()].filter(([, runs]) => {
-      const last = runs.find((r) => r.ended_at);
-      return last && BAD.has(last.outcome);
-    }).map(([serial, runs]) => {
-      const run = runs.find((r) => r.ended_at);
-      return this.runItem(run, `${serial || 'No serial'} ${run.outcome}`, this.failure(this.details.get(run.run_id)));
-    });
-    return [...files, ...failed];
+    return [...files, ...this.failing.map((run) => (
+      this.runItem(run, `${run.uut_serial_number || 'No serial'} ${run.outcome}`, this.failure(this.details.get(run.run_id)))))];
+  }
+
+  /** Each unit's runs that failed a sequence it has not passed since. Passing only some of the steps does not count. */
+  async findFailing() {
+    const failing = [];
+    for (const [, runs] of this.units()) {
+      const settled = new Set();
+      for (const [i, run] of runs.entries()) {
+        if (!run.ended_at || settled.has(run.sequence_id)) continue;
+        const bad = BAD.has(run.outcome);
+        const failedBefore = () => runs.slice(i + 1).some((r) => r.sequence_id === run.sequence_id && BAD.has(r.outcome));
+        if (!bad && failedBefore() && partial(await this.detail(run))) continue;
+        settled.add(run.sequence_id);
+        if (bad) failing.push(run);
+      }
+    }
+    return failing;
   }
 
   /** The first reading outside its limit, else why a step ended badly. */
@@ -251,6 +282,8 @@ class Project {
   }
 
   async showAttention() {
+    this.failing = await this.findFailing();
+    this.tree.refresh();
     const items = this.attentionItems();
     const count = items.length;
     this.attention.view.badge = { value: count, tooltip: count === 1 ? '1 needs attention' : count + ' need attention' };
@@ -333,15 +366,18 @@ class Project {
 
   unitItems() {
     return [...this.units()].map(([serial, runs], i) => item(serial || 'No serial number', {
-      description: runs[0].uut_part_number || '', open: i < 3, id: 'unit:' + serial, ...outcomeIcon(runs[0]),
+      description: runs[0].uut_part_number || '', open: i < 3, id: 'unit:' + serial,
+      ...outcomeIcon(runs[0].ended_at && this.failing.find((run) => runs.includes(run)) || runs[0]),
       children: runs.map((run) => this.runItem(run)),
     }));
   }
 
   runItem(run, label, about) {
-    return item(label || (run.ended_at ? run.outcome || 'ended' : 'running'), {
+    const seen = this.details.get(run.run_id);
+    const some = !BAD.has(run.outcome) && seen && partial(seen) ? ' (some steps)' : '';
+    return item(label || (run.ended_at ? (run.outcome || 'ended') + some : 'running'), {
       description: about || [when(run.started_at), run.station_definition, run.profile_id || run.sequence_id].filter(Boolean).join(' · '),
-      tooltip: run.message || undefined, contextValue: 'run', run, ...outcomeIcon(run.ended_at ? run : { started_at: run.started_at }),
+      tooltip: run.message || undefined, contextValue: BAD.has(run.outcome) ? 'badRun' : 'run', run, ...outcomeIcon(run.ended_at ? run : { started_at: run.started_at }),
       children: () => this.runSteps(run),
     });
   }
@@ -393,6 +429,8 @@ class Project {
       }
     }
     this.tree.refresh();
+    this.markAll();
+    this.lenses.fire();
     this.showAttention().catch((e) => log(e.message));
     this.showBar();
   }
@@ -421,13 +459,14 @@ class Project {
   }
 
   async start(target, debug = false) {
-    const { profile, sequence, station, mock } = this.upNext();
+    const { profile, sequence, station, mock } = { ...this.upNext(), ...target?.as };
     const chosen = target?.sequence || sequence;
     const ofProfile = profile && (!target?.sequence || target.sequence === sequence);
-    const what = target?.step ? `${chosen} › ${target.step}` : chosen || 'the project\'s tests';
+    const what = target?.step ? `${chosen} › ${target.step}`
+      : target?.steps ? `${chosen} › ${target.steps.join(', ')}` : chosen || 'the project\'s tests';
     const serial = await vscode.window.showInputBox({
       title: `${debug ? 'Debug' : 'Run'} ${what} on ${station || 'no station'} with ${mock ? 'mock' : 'REAL'} instruments`,
-      prompt: 'Serial number of the unit', placeHolder: 'SN-0001', ignoreFocusOut: true,
+      prompt: 'Serial number of the unit', placeHolder: 'SN-0001', value: target?.serial, ignoreFocusOut: true,
       validateInput: (text) => (text.trim() ? null : 'Type the serial number of the unit on the bench'),
     });
     if (!serial) return;
@@ -438,12 +477,74 @@ class Project {
       if (chosen) args.push('--sequence', chosen);
     }
     if (station) args.push('--station', station);
-    if (target?.step) args.push(`sequences/${chosen}.yaml::${target.step}`);
+    for (const step of target?.steps || (target?.step ? [target.step] : [])) args.push(`sequences/${chosen}.yaml::${step}`);
     if (debug) {
       await this.debug(`${serial.trim()} ${what}`, args.slice(2));
       return;
     }
     await this.inTerminal(`${serial.trim()} ${what}`, args);
+  }
+
+  /** The failed steps of a run again: same unit, sequence, profile and station. */
+  async rerunFailed(run) {
+    const { steps } = await this.detail(run);
+    const failed = run.sequence_id ? failedSteps(steps) : [];
+    if (!failed.length) {
+      vscode.window.showInformationMessage(run.sequence_id
+        ? 'No step of this run failed by itself. Run the whole sequence again.'
+        : 'This run did not follow a sequence, so its steps cannot be picked. Run it again.');
+      return;
+    }
+    await this.start({
+      sequence: run.sequence_id, steps: failed, serial: run.uut_serial_number,
+      as: { sequence: run.sequence_id, profile: run.profile_id, station: run.station_definition },
+    });
+  }
+
+  // --- each step's last result, beside it in the sequence file -----------------------------------
+
+  /** For each step of a sequence, its last result, from as many runs as it takes. */
+  async lastResults(sequence, names) {
+    const found = new Map();
+    for (const run of this.runs.filter((r) => r.sequence_id === sequence).slice(0, MARK_RUNS)) {
+      if (names.every((name) => found.has(name))) break;
+      const { steps } = await this.detail(run);
+      for (const name of names) {
+        const own = steps.filter((s) => topStep(s) === name && !notSelected(s));
+        const step = own.filter((s) => s.step_path === name).pop() || own.pop();
+        if (step && !found.has(name) && (step.outcome || step.started_at)) found.set(name, { run, step, own });
+      }
+    }
+    return found;
+  }
+
+  async mark(editor) {
+    const folder = path.join(this.root, 'sequences') + path.sep;
+    if (!editor.document.uri.fsPath.startsWith(folder)) return;
+    const lines = stepLines(editor.document.getText().split('\n'));
+    const found = await this.lastResults(sequenceId(editor.document.uri.fsPath), lines.filter(Boolean));
+    const marks = Object.fromEntries(Object.keys(this.marks).map((kind) => [kind, []]));
+    lines.forEach((name, line) => {
+      const last = found.get(name);
+      if (!last || line >= editor.document.lineCount) return;
+      const { run, step, own } = last;
+      const running = !step.ended_at && !run.ended_at;
+      const bad = BAD.has(step.outcome);
+      const simulated = own.some((s) => s.instruments.some((i) => i.mocked));
+      const text = [(running ? 'running' : step.outcome) + (simulated ? ' (simulated)' : ''), bad && this.failure({ steps: own }), run.uut_serial_number,
+        when(run.started_at)].filter(Boolean).join(' · ');
+      const kind = running ? 'other' : { passed: 'passed', done: 'passed', failed: 'failed' }[step.outcome] || (bad ? 'errored' : 'other');
+      marks[kind].push({
+        range: editor.document.lineAt(line).range, hoverMessage: new vscode.MarkdownString().appendText(text),
+        renderOptions: { after: { contentText: text, margin: '0 0 0 3em', color: new vscode.ThemeColor(bad ? 'testing.iconFailed' : 'editorCodeLens.foreground') } },
+      });
+    });
+    for (const [kind, ranges] of Object.entries(marks)) editor.setDecorations(this.marks[kind], ranges);
+  }
+
+  markAll() {
+    if (this.unavailable) return;
+    for (const editor of vscode.window.visibleTextEditors) this.mark(editor).catch((e) => log(e.message));
   }
 
   /** Runs Python in a terminal of its own that stays open when the run ends. */
@@ -764,6 +865,11 @@ async function activate(context) {
       const run = project.runs.find((r) => BAD.has(r.outcome));
       return run ? project.openRun(run) : vscode.window.showInformationMessage('No failed run in the last 100.');
     },
+    rerunFailed: (arg) => {
+      const sequence = arg?.fsPath && sequenceId(arg.fsPath);
+      const run = arg?.run || project.runs.find((r) => BAD.has(r.outcome) && (!sequence || r.sequence_id === sequence));
+      return run ? project.rerunFailed(run) : vscode.window.showInformationMessage('No failed run in the last 100.');
+    },
     copyRunId: (it) => vscode.env.clipboard.writeText(it.run.run_id),
     refresh: () => project.refresh(),
     showLog: () => output.show(),
@@ -786,6 +892,7 @@ async function activate(context) {
         return [
           lens(0, '▶ Run sequence', 'run', [document.uri]),
           lens(0, 'Debug', 'debug', [document.uri]),
+          ...(BAD.has(project.runs.find((r) => r.ended_at && r.sequence_id === sequence)?.outcome) ? [lens(0, 'Rerun failed', 'rerunFailed', [document.uri])] : []),
           ...stepLines(document.getText().split('\n')).flatMap((name, line) => (name ? [
             lens(line, '▶ Run step', 'runStep', [sequence, name]), lens(line, 'Debug', 'debugStep', [sequence, name]),
           ] : [])),
@@ -795,6 +902,11 @@ async function activate(context) {
 
     const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(folder, '{testerkit.yaml,{sequences,profiles,parts,stations,fixtures,instruments}/**/*.{yaml,yml}}'));
     let soon;
+    let typing;
+    context.subscriptions.push(
+      vscode.window.onDidChangeVisibleTextEditors(() => project.markAll()),
+      vscode.workspace.onDidChangeTextDocument(() => { clearTimeout(typing); typing = setTimeout(() => project.markAll(), 300); }),
+    );
     const changed = () => { clearTimeout(soon); soon = setTimeout(() => project.refresh(), 300); };
     watcher.onDidChange(changed);
     watcher.onDidCreate(changed);

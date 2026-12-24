@@ -92,3 +92,17 @@ Tested in code-server 4.151 (VS Code 1.151) on WSL. Desktop VS Code, Codespaces 
   whose YAML files were all reported as errors. A whole-project validate in MCP and HTTP belongs to the API cleanup.
 - Checked in browser VS Code on WSL with uv and a stand-in 0.8.0 package. The commands without uv were checked as text only.
   Not tried: Windows, macOS, conda, desktop VS Code.
+
+## Step marks and Rerun Failed (2026-12-24)
+
+- What VS Code's own test runner gives a Python test: a pass/fail icon in the gutter, the failure beside the line, and
+  Rerun Failed Tests. Steps in a sequence file now have the same, from the stored runs, so a run from a terminal counts too.
+- A mark is the step's last result in the newest 10 runs of that sequence. It names the unit, and says "(simulated)" first,
+  because a narrow window cuts the end off. Hover shows all of it.
+- Rerun Failed picks the failed steps by path (`call/step` inside a called sequence) and uses the failed run's unit, sequence,
+  profile and station. It is a narrowed run (Y137): the other steps are SKIPPED, "not selected" (Y138).
+- **A partial pass does not clear a unit.** Needs Attention looked at the latest run only, so passing one step, or another
+  sequence, cleared a unit that had failed. Now a unit stays until the whole of the sequence it failed passes; its row in Runs
+  keeps the failed icon, and the partial run reads "passed (some steps)".
+- Checked in browser VS Code with simulated instruments: fail, rerun, partial pass (still listed), whole pass (cleared).
+  Not run: rerun inside a called sequence (its path was checked with pytest's collection), and with a profile.
