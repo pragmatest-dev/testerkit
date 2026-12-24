@@ -1517,7 +1517,7 @@ def get_run_detail(run_id: str):
             siblings = rq.list_for_session(str(run.session_id), include_incomplete=True)
             is_multi_site = len(siblings) > 1
 
-    measurements: list[dict] = backend.get_measurements(run_id) if run.file_path else []
+    measurements: list[dict] = backend.get_measurements(run_id)
 
     with StepsQuery(_data_dir=backend.data_dir) as q:
         steps = q.list_for_run(run_id, include_incomplete=True)
