@@ -8,6 +8,6 @@ The interactive and programmatic surfaces — for LabVIEW, TestStand, scripts, d
 
 ## See also
 
-- [Integration](../../integration/) — runner-side bridges for non-pytest entry points (OpenHTF, LabVIEW, TestStand, plain scripts)
+- [Integration](../../integration/) — recording results from sources other than pytest (LabVIEW, TestStand, plain scripts)
 - [How-to → MCP integration](../../how-to/overview/mcp-integration.md) — register the MCP server with each supported AI client
 - [How-to → Query runs and metrics via MCP](../../how-to/data/mcp-query-runs.md) — worked recipes for the data-side MCP tools

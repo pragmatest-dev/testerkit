@@ -22,6 +22,10 @@ Taking an instrument lock holds the clock back (:func:`held_step_timeout`): time
 during the take still ends a wait for a busy lock, and interrupts the body only once the lock is
 taken and recorded.
 
+A debugger turns the limit off: a person looking around at a breakpoint is not a slow step, and an
+exception raised inside a paused debugger hangs the run. It is checked as the time runs out, so a
+debugger attached during the step counts too (Y254).
+
 Limits: a call stuck in code that never returns to Python (a vendor library) is stopped only
 when it returns; a step that sets its own SIGALRM timer replaces this one.
 """
@@ -30,6 +34,7 @@ from __future__ import annotations
 
 import ctypes
 import signal
+import sys
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -39,6 +44,7 @@ from typing import Any
 
 __all__ = [
     "StepTimeout",
+    "drop_step_timeout",
     "held_step_timeout",
     "paused_step_timeout",
     "restart_step_timeout",
@@ -53,6 +59,18 @@ class StepTimeout(BaseException):  # noqa: N818  (not an Exception on purpose)
 
 def _message(name: str, limit: float) -> str:
     return f"step {name!r} ran past its limit of {limit:g} s (`timeout_seconds`)"
+
+
+_DEBUGGERS = {"pydevd", "_pydevd_bundle", "_pydevd_frame_eval", "bdb", "pdb"}
+
+
+def _being_debugged() -> bool:
+    """A debugger is attached: debugpy (VS Code), PyCharm or pdb, not a coverage tool."""
+    if sys.version_info >= (3, 12) and sys.monitoring.get_tool(sys.monitoring.DEBUGGER_ID):
+        return True
+    trace = sys.gettrace()
+    module = getattr(trace, "__module__", None) or type(trace).__module__
+    return trace is not None and module.partition(".")[0] in _DEBUGGERS
 
 
 class _Clock:
@@ -254,10 +272,12 @@ class _Clock:
             # A clock whose step is over (a firing that raced its end): never raise from it.
             signal.setitimer(signal.ITIMER_REAL, 0)
             return
-        self.fired = True
-        self._spent = True
         # One shot: nothing a restart armed in the same instant may fire later.
         signal.setitimer(signal.ITIMER_REAL, 0)
+        if _being_debugged():
+            return
+        self.fired = True
+        self._spent = True
         if self._holding:
             self._due = True
             return
@@ -272,6 +292,8 @@ class _Clock:
         with self._lock:
             # Under the lock that ``stop`` takes: nothing is raised once the clock is stopped.
             if not self.active or _current is not self or self._thread.ident is None:
+                return
+            if _being_debugged():
                 return
             self.fired = True
             self._spent = True
@@ -364,6 +386,12 @@ def stop_step_timeout() -> None:
             return
         except StepTimeout:
             continue
+
+
+def drop_step_timeout() -> None:
+    """No limit for the value being run: its test stopped at a ``breakpoint()``."""
+    if _current is not None:
+        _current.pause()
 
 
 @contextmanager
