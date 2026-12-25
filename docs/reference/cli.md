@@ -669,6 +669,14 @@ Refresh .vscode/schemas/ and .vscode/settings.json after a TesterKit upgrade.
 |---|---|---|
 | `--project-dir` | `text` | Project root (defaults to current directory).  *(default: `.`)* |
 
+#### `testerkit schema show`
+
+Print the JSON Schema for one TesterKit YAML type to stdout.
+
+| Argument / option | Type | Description |
+|---|---|---|
+| `YAML_TYPE` | `text` |  |
+
 ### `testerkit sequence` (group)
 
 Sequence commands.

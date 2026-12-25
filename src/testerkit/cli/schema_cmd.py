@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
+from typing import cast
 
 import click
 
@@ -36,6 +38,26 @@ def schema_export(output_dir: str):
     click.echo(f"\nExported {len(paths)} schema(s) to {output_dir}/")
 
 
+@schema.command("show")
+@click.argument("yaml_type")
+def schema_show(yaml_type: str):
+    """Print the JSON Schema for one TesterKit YAML type to stdout.
+
+    Example:
+        testerkit schema show part
+    """
+    from testerkit.schema_export import SCHEMA_MAP, FileType
+
+    if yaml_type not in SCHEMA_MAP:
+        choices = ", ".join(SCHEMA_MAP)
+        raise click.BadParameter(
+            f"Unknown type '{yaml_type}'. Valid types: {choices}",
+            param_hint="YAML_TYPE",
+        )
+    model = SCHEMA_MAP[cast("FileType", yaml_type)]
+    click.echo(json.dumps(model.model_json_schema(), indent=2))
+
+
 @schema.command("refresh")
 @click.option(
     "--project-dir",
@@ -58,8 +80,6 @@ def schema_refresh(project_dir: str):
         pip install -U testerkit
         testerkit schema refresh
     """
-    import json
-
     from testerkit.schema_export import export_schemas, vscode_yaml_schemas
 
     root = Path(project_dir).resolve()
