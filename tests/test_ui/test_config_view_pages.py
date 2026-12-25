@@ -1,4 +1,4 @@
-"""The config pages only view (Y256): no New or Edit page, each detail page names its file,
+"""The config detail pages only view (Y256): each names its file and has no form of its own,
 and one broken station or part file leaves the fixture page, the part page and Launch working."""
 
 from __future__ import annotations

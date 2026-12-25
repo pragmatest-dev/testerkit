@@ -198,9 +198,79 @@ body.tk-editor .tk-problem.tk-before{color:var(--mute)}
 body.tk-editor .tk-card h2~h2{margin-top:18px;color:var(--mute)}
 body.tk-editor .tk-problem-text{flex:1;min-width:0;overflow-wrap:anywhere}
 
+/* a list as a table: specs and pins, one line each */
+body.tk-editor .tk-kh,body.tk-editor .tk-kr{display:grid;column-gap:10px;align-items:center;padding:0 14px;width:100%}
+body.tk-editor .tk-kh{position:sticky;top:0;background:var(--page);z-index:4;border-bottom:1px solid var(--line2);color:var(--mute);font-size:12px;height:29px}
+body.tk-editor .tk-kh>span{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body.tk-editor .tk-kr{min-height:34px;border-bottom:1px solid var(--line);position:relative;cursor:pointer}
+body.tk-editor .tk-kr:hover{background:var(--sunk)}
+body.tk-editor .tk-kr.tk-on{background:var(--actbg)}
+body.tk-editor .tk-kr.tk-inh .tk-nm,body.tk-editor .tk-kr.tk-inh input{color:var(--mute);font-style:italic}
+body.tk-editor .tk-specs :is(.tk-kh,.tk-kr){grid-template-columns:minmax(170px,1.25fr) minmax(110px,1fr) 66px 66px 66px 76px 40px}
+body.tk-editor .tk-pins :is(.tk-kh,.tk-kr){grid-template-columns:minmax(110px,1fr) 84px 100px 108px minmax(110px,1.3fr) minmax(90px,1fr)}
+body.tk-editor .tk-r{text-align:right}
+body.tk-editor .tk-nm{display:flex;flex-wrap:nowrap;align-items:center;gap:7px;min-width:0;background:none;border:0;padding:0;color:inherit;font:inherit;text-align:left;cursor:pointer;align-self:stretch}
+body.tk-editor .tk-nm b{font-weight:500}
+body.tk-editor .tk-pinc{color:var(--mute);font-size:11.5px;white-space:nowrap}
+body.tk-editor .tk-wh{color:var(--mute);font-size:12.5px}
+body.tk-editor .tk-kr.tk-sub{min-height:29px}
+body.tk-editor .tk-kr.tk-sub .tk-nm{padding-left:16px;border-left:2px solid var(--line2);margin-left:4px}
+body.tk-editor .tk-cel{min-width:0}
+body.tk-editor .tk-specs .tk-cel{margin:0 -5px}
+body.tk-editor .tk-barc{min-width:0;display:flex;align-items:center}
+body.tk-editor .tk-un{color:var(--mute);white-space:nowrap}
+body.tk-editor .tk-nou{display:inline;color:var(--mute);margin-left:5px}
+body.tk-editor .tk-ph{display:none}
+body.tk-editor .tk-addrow{display:flex;align-items:center;gap:8px;width:calc(100% - 24px);margin:7px 12px;padding:8px 12px;border:1px dashed var(--line2);border-radius:8px;background:none;color:var(--mute);font:inherit;text-align:left;cursor:pointer}
+body.tk-editor .tk-addrow:hover{border-color:var(--act);color:var(--act)}
+body.tk-editor .tk-pt{width:9px;height:9px;border-radius:9px;border:2px solid var(--mute);flex:none}
+body.tk-editor .tk-pt.tk-power{background:var(--ink);border-color:var(--ink)}
+body.tk-editor .tk-pt.tk-ground{border-radius:0;height:0;border-width:1.5px 0;width:11px}
+body.tk-editor .tk-pt.tk-reference{border-radius:2px;transform:rotate(45deg);width:7px;height:7px}
+body.tk-editor .tk-ksec{display:flex;gap:10px;align-items:baseline;padding:14px 14px 6px}
+body.tk-editor .tk-ksec h3{margin:0;font:700 15px/1.25 var(--disp);letter-spacing:0}
+body.tk-editor .tk-buses{display:flex;flex-wrap:wrap;gap:8px;padding:0 14px 16px}
+body.tk-editor .tk-bus{border:1px solid var(--line2);border-radius:9px;padding:8px 11px;text-align:left;background:var(--raise);color:var(--ink);font:inherit;cursor:pointer}
+body.tk-editor .tk-bus.tk-on{border-color:var(--act);box-shadow:0 0 0 1px var(--act)}
+body.tk-editor .tk-bus.tk-add{border-style:dashed;color:var(--mute);background:none}
+body.tk-editor .tk-bus b{display:inline-block}
+body.tk-editor .tk-bl{display:flex;flex-wrap:wrap;gap:12px;margin-top:4px}
+body.tk-editor .tk-bl i{font-style:normal;color:var(--mute);font-size:12px;display:inline-block}
+
+/* what the spec and pin panels hold */
+body.tk-editor .tk-why{font-size:12px;color:var(--mute);line-height:1.45}
+body.tk-editor .tk-nd{color:var(--warn);font-size:12px;font-weight:500}
+body.tk-editor .tk-h3{font:700 13px var(--disp)}
+body.tk-editor .tk-ul{margin:0;padding:0;list-style:none;width:100%}
+body.tk-editor .tk-ul li{padding:5px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+body.tk-editor .tk-chart{display:block;width:100%}
+body.tk-editor .tk-crow{display:flex;flex-direction:column;flex-wrap:nowrap;gap:5px;width:100%;border:1px solid var(--line2);border-radius:9px;padding:7px 9px;background:var(--page)}
+body.tk-editor .tk-crow.tk-on{border-color:var(--act)}
+body.tk-editor .tk-ln1{display:flex;justify-content:space-between;align-items:center;gap:8px}
+body.tk-editor .tk-wq{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1fr) 18px;gap:6px;align-items:center;width:100%}
+body.tk-editor .tk-wq .tk-f{gap:0}
+body.tk-editor .tk-wq .tk-lb{display:none}
+body.tk-editor .tk-wq .q-field.tk-inp .q-field__control{height:28px;min-height:28px;padding:0 6px}
+body.tk-editor .tk-wq .q-field.tk-inp .q-field__native{height:26px;line-height:26px}
+body.tk-editor .tk-wq .q-field.tk-inp .q-field__marginal{height:26px}
+body.tk-editor .tk-wq .tk-ro{grid-column:2/-1;color:var(--mute);font-size:12px}
+body.tk-editor .tk-wq.tk-signal{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 32px}
+body.tk-editor .tk-add2{align-self:flex-start;min-width:150px}
+body.tk-editor .tk-add2 .tk-lb{display:none}
+body.tk-editor .tk-yaml pre span.tk-hi{background:var(--actbg)}
+body.tk-editor .tk-diff.tk-yaml{flex:none}
+
+body.tk-editor .tk-empty{display:flex;flex-direction:column;align-items:flex-start;gap:10px;padding:18px 16px}
+body.tk-editor .tk-empty a{color:var(--act)}
+body.tk-editor .tk-empty h3{margin:0;font:700 16px var(--disp);letter-spacing:0}
+
 /* 1180 px and narrower: a narrower panel */
 @media (min-width:821px) and (max-width:1180px){
   body.tk-editor .tk-frame{grid-template-columns:minmax(0,1fr) 340px}
+  body.tk-editor .tk-specs :is(.tk-kh,.tk-kr){grid-template-columns:minmax(120px,1fr) 58px 58px 58px 64px 34px}
+  body.tk-editor .tk-specs .tk-barc{display:none}
+  body.tk-editor .tk-pins :is(.tk-kh,.tk-kr){grid-template-columns:minmax(90px,1fr) 70px 86px 96px minmax(80px,1fr)}
+  body.tk-editor .tk-pins .tk-wired{display:none}
 }
 
 /* the app's own navigation folds away: nothing keeps room for it */
@@ -246,6 +316,22 @@ body.tk-editor .tk-problem-text{flex:1;min-width:0;overflow-wrap:anywhere}
   body.tk-editor .tk-panel-hd{position:relative;padding-top:22px}
   body.tk-editor .tk-panel-hd::before{content:"";position:absolute;left:50%;top:8px;width:38px;height:4px;margin-left:-19px;border-radius:3px;background:var(--line2)}
   body.tk-editor .tk-bodies{grid-template-rows:auto}
+  body.tk-editor .tk-hp,body.tk-editor .tk-kh{display:none!important}
+  body.tk-editor .tk-kr{min-height:46px;padding:5px 14px}
+  body.tk-editor .tk-specs .tk-kr{grid-template-columns:minmax(0,1fr) auto;row-gap:3px}
+  body.tk-editor .tk-specs .tk-barc{grid-column:1/-1;grid-row:2}
+  body.tk-editor .tk-specs .tk-un{display:none}
+  body.tk-editor .tk-ph{display:block;grid-row:1;grid-column:2;white-space:nowrap}
+  body.tk-editor .tk-kr.tk-sub{min-height:44px}
+  body.tk-editor .tk-nm b{font-size:15px}
+  body.tk-editor .tk-pins .tk-kr{grid-template-columns:minmax(0,1fr) 72px 92px}
+  body.tk-editor .tk-pins .tk-wired{display:none}
+  body.tk-editor .tk-wq .q-field.tk-inp .q-field__control{height:36px;min-height:36px}
+  body.tk-editor .tk-wq .q-field.tk-inp .q-field__native{height:34px;line-height:34px}
+  body.tk-editor .tk-wq .q-field.tk-inp .q-field__marginal{height:34px}
+  body.tk-editor .tk-wq.tk-signal{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 38px}
+  body.tk-editor .tk-yaml pre{white-space:pre-wrap;overflow-wrap:anywhere}
+  body.tk-editor .tk-yaml pre span.tk-l{min-width:0;padding-left:50px;text-indent:-50px}
   body.tk-editor .tk-dialog .q-dialog__inner{padding:0;align-items:flex-end}
   body.tk-editor .tk-dialog .q-card.tk-card{width:100%;max-width:100%!important;border-radius:16px 16px 0 0}
 }

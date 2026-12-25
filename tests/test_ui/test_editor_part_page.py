@@ -1,0 +1,401 @@
+"""The part editor: what each action writes, what it refuses, and the page itself.
+
+The projects here are temporary and hold no run history; the query for past readings is
+replaced, so no daemon starts.
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+from nicegui import ui
+from nicegui.testing import User
+from nicegui.testing.user_simulation import user_simulation
+
+from testerkit.analysis.measurement_facets import ParametricRow
+from testerkit.data.read_models import MeasurementCombinationsCatalogRow
+from testerkit.editing import Workspace
+from testerkit.ui.editor.dialogs import yaml_html
+from testerkit.ui.editor.marks import Window, condition_chart_svg
+from testerkit.ui.pages.parts import editor, readings
+from testerkit.ui.pages.parts import editor_data as data
+
+# Fields the editor never offers (resolution, qualifier, a list of values, attributes), numbers
+# written in their own way, and comments.
+_BOARD = """\
+# Example board.
+name: Board  # the name
+pins:
+  VOUT: {designator: J1.1, net: 3V3}
+  GND: {designator: J1.2, type: ground}
+  SPARE: {designator: J1.3}
+characteristics:
+  # The rail.
+  rail:
+    function: dc_voltage
+    direction: output
+    unit: V
+    pin: VOUT
+    datasheet_ref: "Table 4"
+    bands:
+      # warm
+      - value: 3.30
+        accuracy: {pct_reading: 2}
+        resolution: {value: 0.001, unit: V}
+        qualifier: typical
+        when:
+          load: {values: [0.1, 0.5], unit: A}
+  leak:
+    function: dc_current
+    direction: input
+    unit: uA
+    pin: VOUT
+    bands:
+      - value: 0.000002
+  resistance:
+    function: resistance
+    direction: output
+    unit: ohm
+    pin: VOUT
+    bands:
+      - value: 1200000
+"""
+_FIXTURE = """\
+name: Jig
+parts: [board]
+connections:
+  measure: {uut_pin: VOUT, instrument_role: dmm}
+"""
+_SEQUENCE = """\
+name: rail
+steps:
+  - name: check_rail
+    test: tests/test_rail.py::test_rail
+    limits:
+      v_rail: {characteristic: rail, tolerance_pct: 2}
+"""
+
+
+def _project(root: Path, files: dict[str, str]) -> Path:
+    for name, text in {"testerkit.yaml": "name: example\n", **files}.items():
+        path = root / name
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    return root
+
+
+def _board(root: Path) -> Workspace:
+    files = {"parts/board.yaml": _BOARD, "fixtures/jig.yaml": _FIXTURE}
+    return Workspace(_project(root, files | {"sequences/rail.yaml": _SEQUENCE}))
+
+
+def _editor(workspace: Workspace, part: str = "board") -> data.Editor:
+    return data.Editor(data.Part(workspace, part))
+
+
+def _rows(workspace: Workspace, part: str = "board") -> dict[tuple[str, int], data.SpecRow]:
+    return {(r.name, r.index): r for r in data.Part(workspace, part).spec_rows()}
+
+
+def _file(workspace: Workspace) -> str:
+    return (workspace.root / "parts/board.yaml").read_text(encoding="utf-8")
+
+
+def test_typed_numbers_and_tolerances(tmp_path: Path) -> None:
+    ws = _board(tmp_path)
+    rows = _rows(ws)
+    assert (rows["rail", 0].low, rows["rail", 0].high) == (3.234, 3.366)
+    assert rows["rail", 0].tolerance == "2%"
+    assert data.plain(rows["leak", 0].middle) == "2e-06"
+    assert data.plain(rows["resistance", 0].middle) == "1200000"
+    assert data.unit_text("uA") == "µA" and data.unit_text("ohm") == "Ω"
+    assert rows["rail", 0].when == "load 0.1, 0.5 A"
+
+    _editor(ws).value("leak", 0, "tolerance", "1% + 1e-9")
+    _editor(ws).value("resistance", 0, "low", "1199999.5")
+    assert _rows(ws)["resistance", 0].high == 1200000.5
+    _editor(ws).value("leak", 0, "middle", "1e-6")
+    ws.save()
+    text = _file(ws)
+    assert "3.30" in text  # a number that was not changed keeps the way it is written
+    assert "# warm" in text and "# the name" in text and "# The rail." in text
+    assert "1.0e-06" in text  # a small number is written so it reads back as a number
+    assert data.Part(Workspace(tmp_path), "board").entries("characteristics")["leak"]
+
+    assert data.parse_tolerance("") is None
+    assert data.parse_tolerance("±0.06") == {"absolute": 0.06}
+    assert data.parse_tolerance("5% of range") == {"pct_range": 5.0}
+    for text in ("abc", "-1", "0", "1 +", "2%%"):
+        with pytest.raises(data.Refused, match="A tolerance is a number above 0"):
+            data.parse_tolerance(text)
+    with pytest.raises(data.Refused, match="not a number"):
+        data.number("nan")
+
+
+def test_refusals_leave_the_part_alone(tmp_path: Path) -> None:
+    ws = _board(tmp_path)
+    project = data.Project(ws)
+    refused = [
+        (lambda e: e.value("rail", 0, "middle", ""), "needs a middle value"),
+        (lambda e: e.value("rail", 0, "high", "3"), "High must be above the middle"),
+        (lambda e: e.value("rail", 0, "low", "4"), "Low must be below the middle"),
+        (lambda e: e.paste("rail", 0, "1\t9\t10"), "not even around its middle"),
+        (lambda e: e.paste("rail", 0, "a\tb"), "Nothing pasted. rail is not numbers"),
+        (lambda e: e.rename(project, "characteristics", "rail", "vout"), "check_rail"),
+        (lambda e: e.delete(project, "characteristics", "rail"), "Take it out there first"),
+        (lambda e: e.delete(project, "pins", "VOUT"), "used by spec rail and spec leak"),
+        (lambda e: e.rename(project, "pins", "SPARE", "GND"), "GND is taken"),
+    ]
+    for change, reason in refused:
+        with pytest.raises(data.Refused, match=reason):
+            change(_editor(ws))
+    assert not ws.changed()
+    assert [str(u) for u in project.wires("board", "VOUT", "3V3")] == ["jig › measure"]
+    assert [str(u) for u in project.spec_steps("rail")] == ["rail › check_rail"]
+
+
+def test_editing_keeps_what_it_does_not_offer(tmp_path: Path) -> None:
+    ws = _board(tmp_path)
+    project = data.Project(ws)
+    kept = ("resolution", "qualifier: typical", "values: [0.1, 0.5]", 'datasheet_ref: "Table 4"')
+
+    _editor(ws).value("rail", 0, "middle", "3.31")
+    _editor(ws).value("rail", 0, "tolerance", "0.1")
+    _editor(ws).field("characteristics", "rail", "direction", "bidir")
+    number = _editor(ws).add_row("rail")
+    _editor(ws).condition("rail", number, "temperature", "low", "-20")
+    _editor(ws).condition("rail", number, "", "name", "vin")
+    _editor(ws).condition("rail", number, "vin", "name", "")
+    _editor(ws).delete_row("rail", number)
+    assert _editor(ws).rename(project, "pins", "SPARE", "test point 2") == "test_point_2"
+    _editor(ws).delete(project, "pins", "test_point_2")
+    _editor(ws).setting("revision", "B")
+    _editor(ws).add_pin()
+    bus = _editor(ws).add_bus()
+    _editor(ws).add_signal(bus)
+    _editor(ws).add_signal(bus)
+    _editor(ws).signal(bus, 1, "role", "clock")
+    _editor(ws).frequency(bus, 400000)
+    _editor(ws).remove_signal(bus, 0)
+    text = ws.text("part", "board")
+    for part in (*kept, "# warm", "# The rail.", "frequency: 400000", 'role: "clock"'):
+        assert part in text
+    group = data.Part(ws, "board").entries("signal_groups")[bus]
+    assert group["signals"] == [{"pin": "GND", "role": "clock"}]
+
+    while ws.undo():
+        pass
+    assert not ws.changed() and ws.text("part", "board") == _BOARD
+
+
+def test_rows_that_touch_and_pasted_rows(tmp_path: Path) -> None:
+    ws = Workspace(
+        _project(
+            tmp_path,
+            {
+                "parts/board.yaml": "name: B\npins:\n  P: {designator: J1}\ncharacteristics:\n"
+                "  rail:\n    function: dc_voltage\n    direction: output\n    unit: V\n"
+                "    pin: P\n    bands:\n      - value: 3.3\n"
+            },
+        )
+    )
+    cold = _editor(ws).add_row("rail")
+    warm = _editor(ws).add_row("rail")
+    rows = _rows(ws)
+    assert rows["rail", cold].when == "temperature -40 to below 0 °C"
+    assert rows["rail", warm].when == "temperature 0 to 20 °C"
+    _editor(ws).condition("rail", warm, "temperature", "high", "60")
+    _editor(ws).condition("rail", warm, "temperature", "low", "25")
+    assert _rows(ws)["rail", cold].when == "temperature -40 to 0 °C"
+    with pytest.raises(data.Refused, match="must not be above"):
+        _editor(ws).condition("rail", warm, "temperature", "high", "10")
+
+    said = _editor(ws).paste("rail", 0, "3\t3.3\t3.6\n4\t6\nx\ty")
+    assert said == "Pasted 2 rows. Left out rail is not numbers"
+    rows = _rows(ws)
+    assert (rows["rail", 0].low, rows["rail", 0].high) == (3.0, 3.6)
+    assert (rows["rail", cold].low, rows["rail", cold].middle, rows["rail", cold].high) == (4, 5, 6)
+
+
+def test_a_part_that_builds_on_another(tmp_path: Path) -> None:
+    ws = _board(tmp_path)
+    ws.new("part", "small", {"name": "Small", "base": "board"})
+    assert _rows(ws, "small")["rail", 0].inherited
+    _editor(ws, "small").value("rail", 0, "tolerance", "1%")
+    assert not _rows(ws, "small")["rail", 0].inherited
+    assert _rows(ws)["rail", 0].tolerance == "2%"  # the base is left as it is
+
+    project = data.Project(ws)
+    for name, reason in (("rail", "check_rail"), ("leak", "comes from board")):
+        with pytest.raises(data.Refused, match=reason):
+            _editor(ws, "small").rename(project, "characteristics", name, "other")
+    with pytest.raises(data.Refused, match="part small"):
+        _editor(ws).delete(project, "characteristics", "rail")
+
+    _editor(ws, "small").delete(project, "characteristics", "leak")
+    assert ("leak", 0) not in _rows(ws, "small")
+    assert data.Part(ws, "small").left_out() == [("characteristics", "leak")]
+    _editor(ws, "small").restore("characteristics", "leak")
+    assert _rows(ws, "small")["leak", 0].inherited
+    _editor(ws, "small").build_on("")
+    assert [name for name, _ in _rows(ws, "small")] == ["rail"]
+
+
+def test_what_the_panel_shows(tmp_path: Path) -> None:
+    text = _board(tmp_path).text("part", "board")
+    lines = data.entry_lines(text, "characteristics", "leak")
+    shown = text.splitlines()[lines.start : lines.stop]
+    assert shown[0] == "  leak:" and shown[-1] == "      - value: 0.000002"
+    assert yaml_html(text, lines).count("tk-hi") == len(shown)
+    assert data.entry_lines(text, "pins", "nothing") == range(0)
+    chart = condition_chart_svg(
+        [Window(start=0, end=10, low=1, high=2), Window(low=0, high=3)],
+        unit="V",
+        axis_unit="°C",
+        label="Allowed range",
+    )
+    assert chart.count("<rect") == 3 and ">10 °C<" in chart
+    assert condition_chart_svg([Window(low=0, high=1)], unit="V", axis_unit="", label="") == ""
+
+
+class _Query:
+    """The measurement query, answering from rows given here."""
+
+    # measurement name -> (step path, spec, unit, minute, value)
+    rows = {
+        "v_rail": [
+            ("a/one", "rail", "V", 2, 3.31),
+            ("a/one", "rail", "V", 1, 3.29),
+            ("a/two", "rail", "V", 3, 3.0),  # this step has meant two specs
+            ("a/two", "other", "V", 4, 3.0),
+            ("a/three", None, "V", 5, 9.0),  # a reading of no spec
+        ],
+        "i_leak": [("a/one", "leak", "uA", 1, 2.0), ("a/four", "leak", "nA", 2, 2000.0)],
+    }
+
+    def __enter__(self) -> _Query:
+        return self
+
+    def __exit__(self, *_args: object) -> None:
+        return None
+
+    def measurement_identities(self, *, part: str) -> list[MeasurementCombinationsCatalogRow]:
+        return [
+            MeasurementCombinationsCatalogRow(
+                step_path=step, measurement_name=name, characteristic=spec
+            )
+            for name, rows in self.rows.items()
+            for step, spec, *_ in rows
+        ]
+
+    def parametric(self, *, y, x: str, group_by: str, **_kwargs: object) -> list[ParametricRow]:
+        found = []
+        for step, _, unit, minute, value in self.rows[y.name]:
+            when = datetime(2030, 1, 1, 0, minute, tzinfo=UTC)
+            at = when if x == "measurement_timestamp" else step
+            found.append(
+                ParametricRow(x=at, y=value, group=step if group_by == "step_path" else unit)
+            )
+        return found
+
+
+def test_past_readings_are_used_only_when_their_spec_is_certain(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(readings, "MeasurementsQuery", _Query)
+    # "rail" from the one step that only ever meant it; "leak" has two units, so none
+    assert readings.past_readings("PN") == {"rail": ("V", [3.29, 3.31])}
+    assert readings.converted([2000.0], "mV", "V") == [2.0]
+    assert readings.converted([1.0], "A", "V") == []
+    assert readings.converted([1.0], "widgets", "V") == []
+
+
+# -- the page ------------------------------------------------------------------
+
+
+def _root() -> None:
+    ui.label("root")
+
+
+def _spec_row(user: User, label: str) -> ui.input:
+    fields = [e for e in user.find(kind=ui.input).elements if e.props.get("aria-label") == label]
+    assert len(fields) == 1, label
+    return fields[0]
+
+
+def _fire(user: User, element: ui.element, event: str) -> None:
+    assert user.client is not None
+    for listener in list(element._event_listeners.values()):
+        if listener.type == event:
+            user.client.handle_event({"id": element.id, "listener_id": listener.id, "args": {}})
+
+
+def _type(user: User, label: str, text: str) -> None:
+    field = _spec_row(user, label)
+    field.value = text
+    _fire(user, field, "keydown.enter")
+
+
+def _press(user: User, text: str) -> None:
+    """Click a plain ``<button>`` of the editor by the text in it."""
+    for label in user.find(text).elements:
+        button = label.parent_slot.parent if label.parent_slot else None
+        if button is not None and button.tag == "button":
+            _fire(user, button, "click")
+            return
+    raise AssertionError(f"no button says {text!r}")
+
+
+def _save(user: User) -> None:
+    """Click the newest Save: the top bar's, or the one of the dialog it opened."""
+    buttons = [b for b in user.find(kind=ui.button).elements if b.text == "Save"]
+    _fire(user, max(buttons, key=lambda b: b.id), "click")
+
+
+async def test_the_page(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    files = {"parts/board.yaml": _BOARD, "parts/broken.yaml": "name: x\nwrong_key: 1\n"}
+    _project(tmp_path, files)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(readings, "past_readings", lambda _part_number: {})
+    async with user_simulation(root=_root) as user:
+        ui.page("/parts/{part_id}/edit")(editor.part_editor_page)
+
+        await user.open("/parts/nothing/edit")
+        await user.should_see("There is no part nothing.", retries=50)
+        await user.open("/parts/broken/edit")
+        await user.should_see("Correct the file in a text editor", retries=50)
+
+        await user.open("/parts/board/edit")
+        await user.should_see("+ Add a spec", retries=50)
+        _type(user, "rail Middle", "3.4")
+        await user.should_see("rail changed")
+        assert _spec_row(user, "rail Low").value == "3.332"
+        _type(user, "rail High", "1")
+        await user.should_see("High must be above the middle")
+        assert _spec_row(user, "rail High").value == "3.468"
+
+        _press(user, "+ Add a spec")
+        await user.should_see("Added a spec")
+        await user.should_see("left", retries=100)  # it has no pin and no value yet
+        _press(user, "Undo")
+        await user.should_not_see("new_spec", retries=50)
+
+        _save(user)
+        await user.should_see("1 file changed", retries=100)
+        (tmp_path / "parts/board.yaml").write_text(_BOARD + "# someone else\n", encoding="utf-8")
+        _save(user)  # the dialog's Save
+        await user.should_see("Saving is refused", retries=100)
+        assert _file(Workspace(tmp_path)).endswith("# someone else\n")
+        user.find("Drop my changes and read again").click()
+        await user.open("/parts/board/edit")
+        await user.should_see("+ Add a spec", retries=50)
+        await user.should_not_see("Saving is refused")
+        _type(user, "rail Middle", "3.4")
+        await user.should_see("rail changed")
+        _save(user)
+        await user.should_see("1 file changed", retries=100)
+        _save(user)
+        await user.should_see("Saved 1 file", retries=100)
+        assert "value: 3.4" in _file(Workspace(tmp_path))

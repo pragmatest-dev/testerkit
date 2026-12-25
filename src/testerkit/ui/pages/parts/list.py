@@ -1,10 +1,13 @@
 """Part list page — table view with merged YAML + observed-from-runs rows."""
 
+from pathlib import Path
 from typing import Any
 
 from nicegui import ui
 
 from testerkit.store import scan_parts
+from testerkit.ui.editor import session
+from testerkit.ui.pages.parts import editor
 from testerkit.ui.shared.components import (
     HeaderProblems,
     data_table,
@@ -50,16 +53,22 @@ def parts_page(filter: str = "All", status: str = ""):
     problems_only = problems_filter_active(status)
 
     with page_layout():
+
+        def _new_part() -> None:
+            root = Path.cwd()
+            editor.new_part(session.workspace(root), root)
+
         page_header(
             "Part Specifications",
             icon="inventory_2",
+            actions=[("New", "add", _new_part)],
             problems=HeaderProblems(len(scan.problems), problems_only, lambda: _toggle_problems()),
         )
 
         if not rows_data and not scan.problems:
             with ui.card().classes("w-full p-6 text-center"):
                 ui.label("No parts configured or observed.").classes("text-slate-500")
-                ui.label("Add parts/<id>.yaml.").classes("text-sm text-slate-400")
+                ui.label("Press New, or add parts/<id>.yaml.").classes("text-sm text-slate-400")
             return
 
         columns = [
