@@ -77,9 +77,9 @@ A test can run without its instruments. With `--mock-instruments`, TesterKit con
 
 ## Recorded data
 
-Each run is saved with the instruments it used: role, address, model, serial number and calibration date, as far as they're known. TesterKit also saves the readings that a test takes through the driver, including those the test doesn't check.
+Each run is saved with the instruments it used: role, address, model, serial number and calibration date, as far as they're known. TesterKit also saves the readings a test takes with driver methods such as `measure_dc_voltage`, including those the test doesn't check.
 
-**Why:** if a meter turns out to be faulty or out of calibration, you can find the runs that used it.
+**Why:** a measurement depends on the instrument that made it. The saved run shows which one that was.
 
 ## Related pages
 
