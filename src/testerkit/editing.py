@@ -1,0 +1,424 @@
+"""Unsaved changes to a project's definition files.
+
+A :class:`Workspace` holds the text of each file it has open. Nothing is written until
+:meth:`Workspace.save`; until then the loaders and ``validate`` can be run over the unsaved
+text. All YAML is read and written by :mod:`testerkit.store`.
+
+The working copy of a file is what the file itself states: a value it inherits through
+``base:`` is not in it.
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+from collections.abc import Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Literal
+
+from pydantic import BaseModel, Field
+
+from testerkit import store
+from testerkit.cli.validate import validate_project
+from testerkit.config_errors import ConfigError
+from testerkit.models.config_problem import ConfigProblem
+from testerkit.models.definition_files import SaveResult
+from testerkit.schema_export import FileType
+
+__all__ = [
+    "Edit",
+    "EditorProblem",
+    "OpenFile",
+    "PartialSaveError",
+    "RemoveValue",
+    "SetValue",
+    "Workspace",
+]
+
+KeyPath = tuple[str | int, ...]
+FileChange = Literal["unchanged", "new", "changed", "deleted"]
+
+
+class SetValue(BaseModel):
+    """Give the file of (``kind``, ``id``) the value ``value`` at ``path``.
+
+    ``path`` is mapping keys and list indexes. Everything above the last step must be in the
+    file already; an index equal to the list's length appends. ``None`` writes ``null``, which
+    in a ``base:`` file removes an inherited entry.
+    """
+
+    kind: FileType
+    id: str
+    path: KeyPath = Field(min_length=1)
+    value: Any
+
+
+class RemoveValue(BaseModel):
+    """Delete what the file of (``kind``, ``id``) states at ``path``."""
+
+    kind: FileType
+    id: str
+    path: KeyPath = Field(min_length=1)
+
+
+Edit = SetValue | RemoveValue
+
+
+class OpenFile(BaseModel):
+    """A file of the workspace and what saving would do to it."""
+
+    kind: FileType
+    id: str
+    path: Path
+    change: FileChange
+
+
+class EditorProblem(ConfigProblem):
+    """One problem ``validate`` finds; ``file`` is relative to the project when inside it."""
+
+    existed_before: bool
+    """It is there without the unsaved changes too."""
+
+
+class PartialSaveError(ConfigError):
+    """A write failed part way: ``written`` files are saved, ``not_written`` are not."""
+
+    def __init__(self, cause: Exception, written: list[Path], not_written: list[Path]) -> None:
+        self.written = written
+        self.not_written = not_written
+        super().__init__(
+            problem=(
+                f"the save stopped: {cause}. Written: {_names(written)}. "
+                f"Not written: {_names(not_written)}"
+            ),
+            fix="correct the cause and save again; the files not written keep their changes",
+        )
+
+
+def _names(paths: Sequence[Path]) -> str:
+    return ", ".join(str(path) for path in paths) or "none"
+
+
+@dataclass
+class _Doc:
+    path: Path
+    disk: bytes | None
+    """The bytes read, or last written; ``None`` for no file."""
+    text: str | None
+    """The unsaved text; ``None`` for no file."""
+
+    @property
+    def original(self) -> str | None:
+        return None if self.disk is None else store.definition_text(self.disk, self.path)
+
+    @property
+    def change(self) -> FileChange:
+        if self.text == self.original:
+            return "unchanged"
+        if self.disk is None:
+            return "new"
+        return "deleted" if self.text is None else "changed"
+
+
+_Key = tuple[FileType, str]
+
+
+@dataclass
+class _Step:
+    label: str
+    before: dict[_Key, str | None]
+    after: dict[_Key, str | None]
+
+
+class Workspace:
+    """Several open files of one project, their unsaved changes and the undo history.
+
+    A file is opened by the first call that names it.
+    """
+
+    def __init__(self, project_root: Path) -> None:
+        self.root = Path(project_root).resolve()
+        self._docs: dict[_Key, _Doc] = {}
+        self._undo: list[_Step] = []
+        self._redo: list[_Step] = []
+
+    # -- files ------------------------------------------------------------
+
+    def open(self, kind: FileType, id: str) -> OpenFile:
+        """Read the file; one already open keeps its unsaved changes.
+
+        Raises:
+            ConfigError: there is no such file, or it is not a YAML mapping.
+        """
+        key = (kind, id)
+        if key not in self._docs:
+            path, _ = store.definition_path(kind, id, self.root)
+            data = store.read_definition_bytes(path)
+            if data is None:
+                raise ConfigError(file=path, problem=f"there is no {kind} {id!r}")
+            text = store.definition_text(data, path)
+            store.parse_definition_text(text, path)
+            self._docs[key] = _Doc(path, data, text)
+        return self._state(key)
+
+    def new(self, kind: FileType, id: str, content: dict[str, Any]) -> OpenFile:
+        """A file that is not there yet, holding *content*; one undo step.
+
+        Raises:
+            ConfigError: *id* is taken, or cannot name a file.
+        """
+        key = (kind, id)
+        doc = self._docs.get(key)
+        if doc is None:
+            path, there = store.definition_path(kind, id, self.root)
+            if there:
+                raise ConfigError(file=path, problem=f"{kind} {id!r} already exists")
+            doc = _Doc(path, None, None)
+        elif doc.text is not None:
+            raise ConfigError(file=doc.path, problem=f"{kind} {id!r} already exists")
+        text = store.new_definition_text(content)
+        store.parse_definition_text(text, doc.path)
+        self._docs[key] = doc
+        self._commit(f"New {kind} {id}", {key: text})
+        return self._state(key)
+
+    def delete(self, kind: FileType, id: str) -> None:
+        """Mark the file to be deleted by the next save; one undo step."""
+        self._present(kind, id)
+        self._commit(f"Delete {kind} {id}", {(kind, id): None})
+
+    def content(self, kind: FileType, id: str) -> dict[str, Any]:
+        """A copy of what the file itself states, with the unsaved changes."""
+        doc, text = self._present(kind, id)
+        return store.parse_definition_text(text, doc.path)
+
+    def effective(self, kind: FileType, id: str) -> dict[str, Any]:
+        """:meth:`content` with the ``base:`` chain merged, unsaved changes to a base included."""
+        doc, _ = self._present(kind, id)
+        with store.pending_texts(self._pending()):
+            return store.merged_content(kind, doc.path)
+
+    # -- changes ----------------------------------------------------------
+
+    def change(self, label: str, edits: Sequence[Edit]) -> None:
+        """Make *edits*, to one file or several, as one undo step.
+
+        Whether the result is a valid definition is for :meth:`problems`, not for this call.
+
+        Raises:
+            ConfigError: an edit names nothing, or a file's text cannot hold the change.
+                Nothing is changed.
+        """
+        data: dict[_Key, dict[str, Any]] = {}
+        for edit in edits:
+            key = (edit.kind, edit.id)
+            if key not in data:
+                data[key] = self.content(edit.kind, edit.id)
+            _apply(data[key], edit, self._docs[key].path)
+        texts: dict[_Key, str | None] = {}
+        for key, content in data.items():
+            doc, text = self._present(*key)
+            texts[key] = store.patched_definition_text(text, content, doc.path)
+        self._commit(label, texts)
+
+    def undo(self) -> str | None:
+        """Take back the last step; its label, ``None`` when there is none."""
+        if not self._undo:
+            return None
+        step = self._undo.pop()
+        self._set(step.before)
+        self._redo.append(step)
+        return step.label
+
+    def redo(self) -> str | None:
+        """Make the last step undone again; its label, ``None`` when there is none."""
+        if not self._redo:
+            return None
+        step = self._redo.pop()
+        self._set(step.after)
+        self._undo.append(step)
+        return step.label
+
+    def changed(self) -> list[OpenFile]:
+        """The files a save would write or delete."""
+        return [self._state(key) for key, doc in self._docs.items() if doc.change != "unchanged"]
+
+    def discard(self) -> None:
+        """Drop every unsaved change and the history; files are read again when next named."""
+        self._docs.clear()
+        self._undo.clear()
+        self._redo.clear()
+
+    # -- checking and saving ----------------------------------------------
+
+    def problems(self) -> list[EditorProblem]:
+        """What ``testerkit validate`` would report once saved.
+
+        Safe to call from a worker thread. ``validate`` may import the project's test files.
+        """
+        docs = [doc for doc in list(self._docs.values()) if doc.change != "unchanged"]
+        now = self._validate({doc.path: doc.text for doc in docs})
+        if not docs:
+            return [_editor_problem(problem, self.root, True) for problem in now]
+        before = Counter(
+            _identity(problem)
+            for problem in self._validate({doc.path: doc.original for doc in docs})
+        )
+        found = []
+        for problem in now:
+            identity = _identity(problem)
+            found.append(_editor_problem(problem, self.root, before[identity] > 0))
+            before[identity] -= 1
+        return found
+
+    def preview(self) -> list[SaveResult]:
+        """One unified diff per changed file; ``version`` is the version the change was made to."""
+        results = []
+        for doc in self._docs.values():
+            if doc.change == "unchanged":
+                continue
+            diff = store.definition_diff(doc.path, doc.original or "", doc.text or "")
+            version = None if doc.disk is None else store.version_of(doc.disk)
+            results.append(SaveResult(path=doc.path, diff=diff, version=version))
+        return results
+
+    def save(self) -> list[SaveResult]:
+        """Write the changed files and delete the deleted ones.
+
+        Every file is checked before the first is written. It does not run :meth:`problems`.
+        Returns what :meth:`preview` showed, with each file's new version.
+
+        Raises:
+            StaleVersionError: a file changed, appeared or went since it was read.
+            UnwritableChangeError: a file or its folder is read-only.
+            PartialSaveError: a write failed after the checks.
+        """
+        keys = [key for key, doc in self._docs.items() if doc.change != "unchanged"]
+        # Writes before deletions: a failure then leaves a file too many, not one too few.
+        keys.sort(key=lambda key: self._docs[key].text is None)
+        for key in keys:
+            self._check_unmoved(key)
+        results = {result.path: result for result in self.preview()}
+        saved: list[SaveResult] = []
+        for index, key in enumerate(keys):
+            doc = self._docs[key]
+            try:
+                self._write(doc)
+            except (OSError, ConfigError) as exc:
+                paths = [self._docs[other].path for other in keys]
+                raise PartialSaveError(exc, paths[:index], paths[index:]) from exc
+            version = None if doc.disk is None else store.version_of(doc.disk)
+            saved.append(results[doc.path].model_copy(update={"version": version}))
+        return saved
+
+    # -- internal ---------------------------------------------------------
+
+    def _state(self, key: _Key) -> OpenFile:
+        doc = self._docs[key]
+        return OpenFile(kind=key[0], id=key[1], path=doc.path, change=doc.change)
+
+    def _present(self, kind: FileType, id: str) -> tuple[_Doc, str]:
+        """The open file and its text; a file marked as deleted is an error."""
+        self.open(kind, id)
+        doc = self._docs[(kind, id)]
+        if doc.text is None:
+            raise ConfigError(file=doc.path, problem=f"there is no {kind} {id!r}")
+        return doc, doc.text
+
+    def _pending(self) -> dict[Path, str | None]:
+        return {doc.path: doc.text for doc in self._docs.values() if doc.change != "unchanged"}
+
+    def _set(self, texts: dict[_Key, str | None]) -> None:
+        for key, text in texts.items():
+            self._docs[key].text = text
+
+    def _commit(self, label: str, texts: dict[_Key, str | None]) -> None:
+        texts = {key: text for key, text in texts.items() if text != self._docs[key].text}
+        if not texts:
+            return
+        self._undo.append(_Step(label, {key: self._docs[key].text for key in texts}, texts))
+        self._redo.clear()
+        self._set(texts)
+
+    def _validate(self, texts: dict[Path, str | None]) -> list[ConfigProblem]:
+        # Set here, not by the caller: a context variable does not follow into a thread.
+        with store.pending_texts(texts):
+            report = validate_project(self.root)
+        return [problem for result in report.files for problem in result.problems]
+
+    def _check_unmoved(self, key: _Key) -> None:
+        kind, id = key
+        doc = self._docs[key]
+        if doc.disk is None:
+            path, there = store.definition_path(kind, id, self.root)
+            if there:
+                raise store.StaleVersionError(
+                    file=path,
+                    problem=f"{kind} {id!r} was created meanwhile; nothing was written",
+                    fix="discard the change and open the file",
+                )
+        else:
+            store.check_version(doc.path, store.version_of(doc.disk))
+        store.check_writable(doc.path)
+
+    def _write(self, doc: _Doc) -> None:
+        if doc.text is None:
+            assert doc.disk is not None  # a deletion is of a file that was read
+            store.delete_definition_file(doc.path, version=store.version_of(doc.disk))
+            doc.disk = None
+        else:
+            doc.disk = store.write_definition_text(doc.path, doc.text, original=doc.disk)
+
+
+def _apply(data: dict[str, Any], edit: Edit, file: Path) -> None:
+    """Make *edit* in *data*, a file's content."""
+
+    def refuse(problem: str, fix: str) -> ConfigError:
+        field = ".".join(str(step) for step in edit.path)
+        return store.UnwritableChangeError(file=file, field=field, problem=problem, fix=fix)
+
+    holder: Any = data
+    for step in edit.path[:-1]:
+        try:
+            holder = holder[step]
+        except (KeyError, IndexError, TypeError) as exc:
+            raise refuse(
+                f"the file holds nothing at {step!r}", "set the whole value one level up"
+            ) from exc
+    last = edit.path[-1]
+    if isinstance(holder, list) and isinstance(last, int):
+        end = len(holder) if isinstance(edit, RemoveValue) else len(holder) + 1
+        if not 0 <= last < end:
+            raise refuse(f"the list has no item {last!r}", f"use an index below {end}")
+        if isinstance(edit, RemoveValue):
+            del holder[last]
+        elif last == len(holder):
+            holder.append(edit.value)
+        else:
+            holder[last] = edit.value
+    elif isinstance(holder, dict) and isinstance(last, str):
+        if isinstance(edit, SetValue):
+            holder[last] = edit.value
+        elif last in holder:
+            del holder[last]
+        else:
+            raise refuse(
+                f"the file does not state {last!r}",
+                "to remove what `base:` gives, set it to null",
+            )
+    else:
+        raise refuse(f"nothing can hold {last!r} there", "name a key of a mapping, or a list index")
+
+
+def _identity(problem: ConfigProblem) -> tuple[str, str | None, str]:
+    """What makes two problems the same one; the line moves with unrelated edits."""
+    return problem.file, problem.field, problem.problem
+
+
+def _editor_problem(problem: ConfigProblem, root: Path, existed_before: bool) -> EditorProblem:
+    file = Path(problem.file)
+    if file.is_relative_to(root):
+        file = file.relative_to(root)
+    return EditorProblem(
+        **problem.model_dump(exclude={"file"}), file=str(file), existed_before=existed_before
+    )
