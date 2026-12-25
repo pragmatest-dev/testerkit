@@ -117,7 +117,9 @@ def build_run_config(
                         "profiles": {},
                         "phases": {
                             phase: policy_for(phase, project).complete(phase)
-                            for phase in (DEVELOPMENT, *project.phases)
+                            for phase in dict.fromkeys(
+                                (DEVELOPMENT, *project.phases, rules.rules_phase)
+                            )
                         },
                     }
                 ),

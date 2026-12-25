@@ -1,8 +1,8 @@
 """Phase policy: what a run of each phase requires.
 
 A phase is a stage in a product's testing plus the rules a run must meet to count as that
-stage. ``testerkit.yaml`` ``phases.<phase>`` declares the name and turns requirements on
-or off; ``development`` needs no entry and requires nothing by default.
+stage. Any name runs. ``testerkit.yaml`` ``phases.<phase>`` turns requirements on or off for a
+name; ``development`` requires nothing by default, every other name the default rules.
 """
 
 from __future__ import annotations
@@ -120,18 +120,16 @@ def requirements_for(
     return in_force
 
 
-def check_phase_name(phase: str, project: ProjectConfig) -> None:
-    """Refuse a phase that is neither ``development`` nor named under ``phases:``."""
+def unlisted_phase_line(phase: str, project: ProjectConfig) -> str | None:
+    """What a run says about a phase that ``phases:`` does not list, else ``None``.
+
+    Any name runs: an unlisted one gets the default rules of every phase but ``development``.
+    """
     if phase == DEVELOPMENT or phase in project.phases:
-        return
-    declared = [DEVELOPMENT, *project.phases]
-    hint = did_you_mean(phase, declared)
-    raise ConfigError(
-        field="test_phase",
-        problem=f"unknown phase {phase!r}",
-        fix=(f"did you mean {hint!r}? " if hint else "")
-        + f"declared: {', '.join(declared)}. To add it, name it under `phases:` in testerkit.yaml",
-    )
+        return None
+    hint = did_you_mean(phase, [DEVELOPMENT, *project.phases])
+    near = f" (did you mean {hint!r}?)" if hint else ""
+    return f"phase {phase!r} is not in testerkit.yaml: default rules apply{near}"
 
 
 def requirement_in_force(
@@ -203,11 +201,14 @@ def turned_off(phase: str, project: ProjectConfig) -> list[Requirement]:
 
 
 def banner_lines(phase: str, project: ProjectConfig, file: Path | None = None) -> list[str]:
-    """The start-banner lines: one per requirement in force, one per default turned off."""
-    lines = [
+    """The start-banner lines: an unlisted phase, one line per requirement in force, one per
+    default turned off."""
+    unlisted = unlisted_phase_line(phase, project)
+    lines = [f"testerkit: {unlisted}"] if unlisted else []
+    lines.extend(
         f"testerkit: requires {requirement.name} ({requirement.source})"
         for requirement in requirements_for(phase, project, file)
-    ]
+    )
     lines.extend(
         f"testerkit: {name} is off for {phase!r} (phases.{phase}.{name})"
         for name in turned_off(phase, project)

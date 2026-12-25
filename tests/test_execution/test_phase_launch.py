@@ -302,7 +302,6 @@ def test_which_launches_rehearse_and_override(pytester: pytest.Pytester) -> None
     for args, expected in (
         (("--rehearse",), "there is nothing to rehearse"),
         (("--rehearse", "--test-profile=prod", "--test-phase=development"), "give one of them"),
-        (("--test-phase=prodcution",), "did you mean 'production'?"),
         (("--test-profile=prod",), "mock instruments are on (mock_instruments in profile"),
         (("--test-profile=prod", "--rehearse"), "rehearsal of 'production'"),
     ):
@@ -420,6 +419,21 @@ def test_a_near_name_is_suggested_and_the_cli_says_the_phase(pytester: pytest.Py
     listed = cli.invoke(main, ["runs", "--limit", "200"])
     [line] = [line for line in listed.output.splitlines() if serial in line]
     assert "Phase" in listed.output and line.rstrip().endswith("development"), line
+
+
+def test_an_unlisted_phase_runs_and_says_so_once(pytester: pytest.Pytester) -> None:
+    _project(pytester, station=False)
+    _write(pytester, "test_rail.py", "def test_ok():\n    pass\n")
+    serial = uuid.uuid4().hex
+
+    result = run_pytest(pytester, "--test-phase=prodcution", f"--uut-serial={serial}", "-q")
+
+    text = "\n".join(result.outlines + result.errlines)
+    result.assert_outcomes(passed=1)
+    assert text.count("phase 'prodcution' is not in testerkit.yaml") == 1, text
+    assert "did you mean 'production'?" in text, text
+    run, _ = read_back(serial, want=1)
+    assert run.test_phase == "prodcution"
 
 
 _BROKEN_TOO = ("--continue-on-collection-errors", "test_rail.py", "test_broken.py")

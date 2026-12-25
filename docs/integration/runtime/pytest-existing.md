@@ -272,7 +272,7 @@ pytest tests/ \
   --test-phase=production
 ```
 
-`production` has to be named under `phases:` in `testerkit.yaml`. A production run does not start with mocks, `--auto-confirm`, uncommitted test files or steps left out; the message lists each problem and its fix (see [`cli.md`](../../reference/cli.md#test-phase)).
+`phases:` in `testerkit.yaml` changes what `production` requires. A production run does not start with mocks, `--auto-confirm`, uncommitted test files or steps left out; the message lists each problem and its fix (see [`cli.md`](../../reference/cli.md#test-phase)).
 
 ## How do I know it worked?
 

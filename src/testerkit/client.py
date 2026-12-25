@@ -60,7 +60,7 @@ from testerkit.data.models import (
     escalate_outcome,
 )
 from testerkit.data.run_store import announce_run_file
-from testerkit.execution.phase_policy import DEVELOPMENT, check_phase_name
+from testerkit.execution.phase_policy import DEVELOPMENT, unlisted_phase_line
 from testerkit.store import load_project_config
 from testerkit.utils.renamed_keywords import renamed_keywords
 
@@ -289,11 +289,13 @@ class StepBuilder:
 
 def _warn_on_unknown_phase(test_phase: str) -> None:
     """Results arriving from elsewhere are never refused: a phase name the project does not
-    declare under ``phases:`` is kept as sent, with a warning."""
+    list under ``phases:`` is kept as sent, with a warning. So is a broken ``testerkit.yaml``."""
     try:
-        check_phase_name(test_phase, load_project_config())
+        line = unlisted_phase_line(test_phase, load_project_config())
     except ConfigError as exc:
-        warnings.warn(str(exc), stacklevel=3)
+        line = str(exc)
+    if line:
+        warnings.warn(line, stacklevel=3)
 
 
 class RunBuilder:

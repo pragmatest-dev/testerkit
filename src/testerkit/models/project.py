@@ -233,7 +233,7 @@ class PhasePolicy(BaseModel):
     Each setting is yes or no. One that is left out keeps its default: off in
     ``development``; in every other phase on for the serial, the required inputs, the
     limit, committed files and all steps selected, off for the rest. A phase with nothing
-    under it declares the phase name.
+    under it lists the name, so a run of it says nothing about an unlisted phase.
     """
 
     model_config = ConfigDict(extra="forbid")

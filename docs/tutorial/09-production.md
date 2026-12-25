@@ -285,7 +285,7 @@ pytest --sequence production \
 
 ## Requiring More of a Production Run
 
-A run's phase says what stage it counts as. Until now every run was `development`, which requires nothing. A production run has to be declared, and already asks for the unit serial, a limit on every `verify`, the required inputs, committed test files and every step of the sequence. To ask for more, turn settings on in `testerkit.yaml`:
+A run's phase says what stage it counts as. Until now every run was `development`, which requires nothing. A production run already asks for the unit serial, a limit on every `verify`, the required inputs, committed test files and every step of the sequence. To ask for more, turn settings on in `testerkit.yaml`:
 
 ```yaml
 # testerkit.yaml (under phases:)

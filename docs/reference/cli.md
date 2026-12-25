@@ -829,7 +829,7 @@ Validate YAML configuration files.
 
 ## Test phase
 
-`test_phase` tags every run with the phase it was produced in: `development`, or one declared under `phases:` in `testerkit.yaml`. It lands on every parquet row so dashboards and queries can filter by phase.
+`test_phase` tags every run with the phase it was produced in: `development` (the default) or any other name. It lands on every parquet row so dashboards and queries can filter by phase.
 
 ### Setting the phase
 
@@ -850,7 +850,7 @@ A run is never recorded in a phase other than the one it asked for. Outside `dev
 | `--test-phase=production`, a rule not met | does not start |
 | `--test-phase=production --rehearse` | held to the rules of `production`, recorded as `development` |
 | A profile with `test_phase: production` and `--test-phase=development` | the profile's settings without the rules, recorded as `development` |
-| A phase that `phases:` does not name | does not start |
+| A phase that `phases:` does not list | held to the default rules; one line at the start says so |
 
 `--rehearse` and `--test-phase=development` over a profile apply to one launch: the flag has to be typed (or sent in the launch request), not set in the environment or `addopts`. `--rehearse` is an error when the run would be `development` anyway, and together with `--test-phase=development`.
 

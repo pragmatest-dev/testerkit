@@ -126,11 +126,20 @@ profile `bench_quick` sets steps for the plain pytest run; sequence `rail` was s
 
 ## Phase, mocks and auto-confirm
 
+A **phase** is the stage a product's testing is in; a [**sequence**](sequences.md) is the steps that run. A production line with an in-circuit test and a functional test has one phase and two sequences:
+
+```bash
+pytest --test-phase=production --sequence=ict
+pytest --test-phase=production --sequence=fct
+```
+
+A unit counts as passed in `production` only if it passed both, and yield can be read per sequence. FCT can be a phase too, with its own rules and its own yield.
+
 The run's phase is, in order: the profile's `test_phase`, then `--test-phase` or
 `TESTERKIT_TEST_PHASE`, then `development`. A profile with a `test_phase` and a
 flag naming a different phase is an error.
 
-The run is recorded in that phase or does not start. Outside `development`, a run with mock instruments or auto-confirm on, or one that does not meet the phase's [requirements](../../reference/configuration.md#phase-requirements), is refused before anything connects, with every problem listed. A phase has to be named under `phases:` in `testerkit.yaml`.
+The run is recorded in that phase or does not start. Outside `development`, a run with mock instruments or auto-confirm on, or one that does not meet the phase's [requirements](../../reference/configuration.md#phase-requirements), is refused before anything connects, with every problem listed. Any phase name runs; [`phases:`](../../reference/configuration.md#phase-requirements) in `testerkit.yaml` changes its rules.
 
 Two flags run a profile of another phase without its records counting:
 

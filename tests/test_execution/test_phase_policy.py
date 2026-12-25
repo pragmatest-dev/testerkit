@@ -9,10 +9,10 @@ import pytest
 from testerkit.config_errors import ConfigError
 from testerkit.execution.phase_policy import (
     banner_lines,
-    check_phase_name,
     requirement_in_force,
     requirements_for,
     turned_off,
+    unlisted_phase_line,
 )
 from testerkit.models.project import PhasePolicy, ProjectConfig
 from testerkit.store import load_project
@@ -90,15 +90,21 @@ class TestWrittenSettings:
 
 
 class TestPhaseNames:
-    def test_declared_and_development_pass(self) -> None:
+    def test_listed_and_development_say_nothing(self) -> None:
         project = ProjectConfig(name="p", phases={"golden": PhasePolicy()})
-        check_phase_name("golden", project)
-        check_phase_name("development", project)
+        assert unlisted_phase_line("golden", project) is None
+        assert unlisted_phase_line("development", project) is None
 
-    def test_unknown_offers_the_nearest(self) -> None:
+    def test_an_unlisted_name_gets_the_default_rules(self) -> None:
         project = ProjectConfig(name="p", phases={"production": PhasePolicy()})
-        with pytest.raises(ConfigError, match="did you mean 'production'"):
-            check_phase_name("prodcution", project)
+        assert unlisted_phase_line("prodcution", project) == (
+            "phase 'prodcution' is not in testerkit.yaml: default rules apply "
+            "(did you mean 'production'?)"
+        )
+        assert unlisted_phase_line("fct", project) == (
+            "phase 'fct' is not in testerkit.yaml: default rules apply"
+        )
+        assert [r.name for r in requirements_for("fct", project)] == _DEFAULTS
 
 
 class TestLoadErrors:

@@ -111,6 +111,7 @@ from testerkit.execution.phase_policy import (
     banner_lines,
     project_file,
     run_requirement,
+    unlisted_phase_line,
 )
 from testerkit.execution.profile_steps import (
     REPLACED_WHOLE,
@@ -1715,6 +1716,12 @@ def pytest_terminal_summary(terminalreporter: Any, config: pytest.Config) -> Non
         return
     # An xdist controller opens no run of its own; its workers' runs are this launch's.
     if config.stash.get(RAN_KEY, False) or config.pluginmanager.hasplugin("dsession"):
+        # ``-q`` shows no header, so what the header says of an unlisted phase comes here.
+        if config.option.verbose < 0:
+            project = config.stash.get(PROJECT_KEY, None) or load_project_defaults()
+            unlisted = unlisted_phase_line(phase_rules(config).rules_phase, project)
+            if unlisted:
+                terminalreporter.write_line(f"testerkit: {unlisted}")
         terminalreporter.write_line(phase_line(config))
 
 
@@ -2706,9 +2713,9 @@ def pytest_addoption(parser):
         "--test-phase",
         default=None,
         help="The phase the run is saved in and whose rules it must meet: development "
-        "(default, no rules) or a name under `phases:` in testerkit.yaml. Typed with a "
-        "profile of another phase, only development is accepted: it runs the profile without "
-        "the phase's rules.",
+        "(default, no rules) or any other name, with the rules `phases:` in testerkit.yaml "
+        "sets for it. Typed with a profile of another phase, only development is accepted: it "
+        "runs the profile without the phase's rules.",
     )
     group.addoption(
         "--rehearse",
