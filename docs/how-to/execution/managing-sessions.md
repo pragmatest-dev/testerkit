@@ -94,7 +94,13 @@ testerkit data prune --older-than 90d --store all
 
 `--store` is required and names what to prune: `channels`, `files`, `events`, `runs` (repeatable) or `all`. Without `--dry-run`, the prune is permanent.
 
-When the prune removes session event files, it also removes those sessions from the event index (their events, and the records that mark them open, ended or already read), then rebuilds the index file so the disk space comes back. Date folders holding events not yet uploaded by `testerkit forward` are kept, and so are their sessions in the index; this includes every folder on a bench that has never run `testerkit forward`. The prune prints how many folders it kept and why. A session that also has an event file in a kept date folder stays in the index. The rebuild restarts the events data process, so a running UI or script reconnects by itself on its next query. Nothing is removed unless you run the prune.
+When the prune removes session event files, it also removes those sessions from the event index (their events, and the records that mark them open, ended or already read), then rebuilds the index file so the disk space comes back. A date folder is deleted only when every event in it is known to have reached the server. A kept folder keeps its sessions in the index. The prune prints how many folders it kept and why:
+
+- it holds events `testerkit forward` has not sent, which includes every folder on a bench that has never run `testerkit forward`;
+- it holds events the server rejected (listed in `runs/_forward_conflicts.jsonl`);
+- it holds a file that cannot be read to its end, such as one without read permission, a damaged one, or one a stopped process left half written.
+
+ A session that also has an event file in a kept date folder stays in the index. The rebuild restarts the events data process, so a running UI or script reconnects by itself on its next query. Nothing is removed unless you run the prune.
 
 ### Pruning runs
 

@@ -134,6 +134,7 @@ from testerkit.data.live_rows import (
 from testerkit.data.retention import (
     FORWARD_LOCK_SUFFIX,
     FORWARD_TOKEN_KEY,
+    set_aside_ids,
 )
 from testerkit.replication import (
     ChannelFile,
@@ -543,6 +544,9 @@ def _forward_once(
             )
         disp = _post_ingest(url, token, body, timeout=timeout)
         rejected = {str(x) for x in disp.get("rejected_ids", [])}
+        _record_rejected_events(
+            events_dir.parent / "runs" / "_forward_conflicts.jsonl", rejected, url
+        )
         cursor = _advance_cursor(cursor, chunk, rejected)
         if use_cursor:
             _save_cursor(cursor_path, cursor)
@@ -1013,15 +1017,16 @@ class RunIngestResponse(BaseModel):
 
 
 class ForwardConflictRecord(BaseModel):
-    """One append-only line of ``<data_dir>/runs/_forward_conflicts.jsonl`` —
-    written whenever the server quarantines a forwarded run (``conflict`` or
-    ``rejected`` disposition) so an operator can find what didn't make it in
-    without digging through logs."""
+    """One append-only line of ``<data_dir>/runs/_forward_conflicts.jsonl``: what the server
+    did not take, a forwarded run it set aside (``run_id``, ``local_hash``) or an event it
+    rejected (``event_id``). ``testerkit data prune`` keeps the data it names, and an operator
+    can find it without digging through logs."""
 
     ts: datetime
-    run_id: str
+    run_id: str | None = None
+    event_id: str | None = None
     disposition: Literal["conflict", "rejected"]
-    local_hash: str
+    local_hash: str | None = None
     reason: str | None = None
     quarantined_as: str | None = None
     server: str
@@ -1030,8 +1035,23 @@ class ForwardConflictRecord(BaseModel):
 def _append_forward_conflict(path: Path, record: ForwardConflictRecord) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as f:
-        f.write(record.model_dump_json())
+        f.write(record.model_dump_json(exclude_none=True))
         f.write("\n")
+        f.flush()
+        os.fsync(f.fileno())  # on disk before any cursor moves past what it names
+
+
+def _record_rejected_events(path: Path, rejected_ids: set[str], url: str) -> None:
+    """Note each event the server rejected, once: the cursor moves past one when a later
+    event of its writer is accepted, and nothing else would say it never arrived."""
+    for event_id in sorted(rejected_ids - set_aside_ids(path, "event_id")):
+        log.warning("event %s rejected by server (not ingested)", event_id)
+        _append_forward_conflict(
+            path,
+            ForwardConflictRecord(
+                ts=datetime.now(UTC), event_id=event_id, disposition="rejected", server=url
+            ),
+        )
 
 
 def _post_run_parquet(url: str, token: str, artifact: RunArtifact, *, timeout: float) -> dict:

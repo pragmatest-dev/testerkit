@@ -100,6 +100,11 @@ KEPT_SET_ASIDE = "set aside by the server"
 KEPT_CLIENT = "saved through the Python client, which never uploads"
 KEPT_DAMAGED = "damaged, cannot be read"
 
+# Why `data prune` keeps an event date folder older than the cutoff.
+KEPT_EVENTS_UNREADABLE = "they hold a file that cannot be read to its end"
+KEPT_EVENTS_REJECTED = "they hold events the server rejected"
+KEPT_EVENTS_WAITING = "they hold events that `testerkit forward` has not sent"
+
 
 def parse_duration(s: str) -> timedelta:
     """Parse a duration string like '30d' into a timedelta.
@@ -152,7 +157,7 @@ def _is_project_owned(path: Path) -> bool:
 def _load_forward_cursor(events_dir: Path) -> dict[str, int]:
     """The forwarder's ``{writer_key: last_forwarded_offset}`` cursor for
     ``events_dir``, or ``{}`` when missing/unreadable — which, combined with
-    :func:`_date_dir_is_forwarded`'s conservative default, means "nothing
+    :func:`_why_events_kept`'s conservative default, means "nothing
     forwarded yet" (never a false "safe to prune"). Mirrors
     ``forward_cmd._load_cursor``'s tolerant parsing (a malformed file is
     treated as empty, not raised) without importing that CLI-layer module."""
@@ -167,32 +172,39 @@ def _load_forward_cursor(events_dir: Path) -> dict[str, int]:
         return {}
 
 
-def _date_dir_is_forwarded(date_dir: Path, cursor: dict[str, int]) -> bool:
-    """True if every WAL segment under ``date_dir`` (an events date dir, one
-    level under ``events_dir`` — the same ``events_dir/<date>/*.arrow``
-    layout :func:`testerkit.replication.read_segments` reads) has been fully
-    forwarded per ``cursor``.
+def _why_events_kept(date_dir: Path, cursor: dict[str, int], rejected: set[str]) -> str | None:
+    """Why the events date folder *date_dir* must be kept, or ``None`` when every event in it
+    is known to have reached the server.
 
-    A segment that fails to parse (still being written — the same brief,
-    tolerated race every WAL reader here accepts) is conservatively treated
-    as NOT forwarded, never green-lighting a prune of data that might still
-    be in flight. A date dir with no readable/complete/non-empty segments at
-    all returns True (nothing there to lose).
+    A file that cannot be read to its end holds events nobody can show were sent. An event
+    the server rejected is not on it, although the cursor moves past it once a later event of
+    the same writer is accepted. An event past the cursor was not sent. A folder with no rows
+    has nothing to lose.
     """
-    from testerkit.data._ipc_writer import read_ipc_batches
+    from testerkit.data._ipc_writer import read_whole_ipc_stream
 
-    for seg in sorted(date_dir.glob("*.arrow")):
-        table = read_ipc_batches(seg)
-        if table is None or table.num_rows == 0:
-            continue
-        writer_keys = table.column("writer_key").to_pylist()
-        offsets = table.column("event_offset").to_pylist()
-        for wk, off in zip(writer_keys, offsets, strict=True):
-            if off is None:
+    waiting = refused = False
+    try:
+        # Listing raises on a folder that cannot be read; a glob would call it empty.
+        for seg in sorted(p for p in date_dir.iterdir() if p.suffix == ".arrow"):
+            table = read_whole_ipc_stream(seg)
+            if table is None or table.num_rows == 0:
                 continue
-            if off > cursor.get(str(wk), -1):
-                return False
-    return True
+            ids = table.column("id").to_pylist() if rejected else [None] * table.num_rows
+            for writer_key, offset, event_id in zip(
+                table.column("writer_key").to_pylist(),
+                table.column("event_offset").to_pylist(),
+                ids,
+                strict=True,
+            ):
+                refused = refused or str(event_id) in rejected
+                if offset is not None and offset > cursor.get(str(writer_key), -1):
+                    waiting = True
+    except (OSError, ValueError, KeyError):
+        return KEPT_EVENTS_UNREADABLE
+    if refused:
+        return KEPT_EVENTS_REJECTED
+    return KEPT_EVENTS_WAITING if waiting else None
 
 
 def prune_date_dirs(
@@ -202,7 +214,7 @@ def prune_date_dirs(
     dry_run: bool = False,
     skip_unforwarded: bool = False,
     removed_files: list[Path] | None = None,
-    kept: list[Path] | None = None,
+    kept: dict[str, list[Path]] | None = None,
 ) -> list[Path]:
     """Delete date-named subdirectories older than *cutoff*.
 
@@ -212,9 +224,8 @@ def prune_date_dirs(
     ``skip_unforwarded`` (docs/36 P2; testerkit-server docs/06 F10 —
     "retention prunes whole date dirs; a pruned, not-yet-forwarded segment is
     silent loss"): when True, *base_dir* is treated as an events dir and a
-    date dir containing any WAL segment not yet past the forwarder's durable
-    cursor (:func:`_load_forward_cursor`) is PINNED — left in place — even
-    though it predates *cutoff*. A bench that has never run ``testerkit
+    date dir that :func:`_why_events_kept` cannot show reached the server is
+    PINNED, left in place even though it predates *cutoff*. A bench that has never run ``testerkit
     forward`` (no cursor file at all) pins every date dir, the safe default
     (nothing is ever known-forwarded, so nothing is ever silently lost) —
     retention then does nothing until forwarding starts, exactly like the
@@ -223,7 +234,7 @@ def prune_date_dirs(
 
     ``removed_files``, when given, is filled with the ``*.arrow`` files inside the
     directories that were (or would be) deleted, so the caller can tidy what indexes them.
-    ``kept``, when given, is filled with the directories older than *cutoff* that are pinned.
+    ``kept``, when given, is filled with the pinned directories older than *cutoff*, by reason.
 
     Raises:
         PermissionError: If *base_dir* is not owned by the current project.
@@ -240,7 +251,12 @@ def prune_date_dirs(
     removed: list[Path] = []
     if not base_dir.is_dir():
         return removed
-    cursor = _load_forward_cursor(base_dir) if skip_unforwarded else {}
+    cursor: dict[str, int] = {}
+    rejected: set[str] = set()
+    if skip_unforwarded:
+        cursor = _load_forward_cursor(base_dir)
+        # The uploader's set-aside log lives beside the runs, for runs and events alike.
+        rejected = set_aside_ids(base_dir.parent / "runs" / _FORWARD_CONFLICTS_NAME, "event_id")
     for child in sorted(base_dir.iterdir()):
         if not child.is_dir():
             continue
@@ -250,10 +266,11 @@ def prune_date_dirs(
             continue
         if dir_date >= cutoff:
             continue
-        if skip_unforwarded and not _date_dir_is_forwarded(child, cursor):
+        reason = _why_events_kept(child, cursor, rejected) if skip_unforwarded else None
+        if reason is not None:
             if kept is not None:
-                kept.append(child)
-            continue  # pinned — not yet forwarded, F10's guard
+                kept.setdefault(reason, []).append(child)
+            continue  # pinned — not known to be on the server, F10's guard
         removed.append(child)
         if removed_files is not None:
             removed_files.extend(sorted(child.glob("*.arrow")))
@@ -273,8 +290,8 @@ class PruneNotes:
     kept_runs: dict[str, list[Path]] = field(default_factory=dict)
     # Run files that cannot be read. While any exist, files and channels pruning delete nothing.
     unreadable_runs: list[Path] = field(default_factory=list)
-    # Event date folders older than the cutoff that were kept: not all of their events are sent.
-    kept_event_folders: list[Path] = field(default_factory=list)
+    # Event date folders older than the cutoff that were kept, by reason.
+    kept_event_folders: dict[str, list[Path]] = field(default_factory=dict)
 
 
 @dataclass
@@ -495,9 +512,10 @@ def _read_json(path: Path) -> dict:
     return raw if isinstance(raw, dict) else {}
 
 
-def _set_aside_run_ids(conflicts_path: Path) -> set[str]:
-    """The run ids the server set aside, from the uploader's ``_forward_conflicts.jsonl``
-    (one JSON record per line; a torn last line is skipped)."""
+def set_aside_ids(conflicts_path: Path, key: str) -> set[str]:
+    """What the server set aside, from the uploader's ``_forward_conflicts.jsonl``: the run
+    ids (``key="run_id"``) or the rejected events' ids (``"event_id"``). One JSON record per
+    line; a torn last line is skipped."""
     ids: set[str] = set()
     try:
         lines = conflicts_path.read_text(encoding="utf-8").splitlines()
@@ -508,8 +526,8 @@ def _set_aside_run_ids(conflicts_path: Path) -> set[str]:
             record = json.loads(line)
         except ValueError:
             continue
-        if isinstance(record, dict) and record.get("run_id"):
-            ids.add(str(record["run_id"]))
+        if isinstance(record, dict) and record.get(key):
+            ids.add(str(record[key]))
     return ids
 
 
@@ -543,7 +561,7 @@ def _upload_state(data_dir: Path) -> _UploadState | None:
     if not has_marks and not any(f.exists() for f in uploader_files):
         return None
     sent = {(str(r), str(h)) for r, h in _read_json(cursor_path).get("sent_runs", [])}
-    return _UploadState(sent, _set_aside_run_ids(conflicts_path))
+    return _UploadState(sent, set_aside_ids(conflicts_path, "run_id"))
 
 
 def _why_kept(run_file: Path, *, client_root: bool, state: _UploadState) -> str | None:

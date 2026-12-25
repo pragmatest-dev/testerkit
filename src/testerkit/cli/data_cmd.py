@@ -166,8 +166,9 @@ def data_prune(
     Channels and files prune reference-aware (data a run references is kept);
     ``--ext`` further limits file pruning to specific types. Pruning events also
     drops those sessions from the event index and rebuilds the index file. An event date folder
-    holding events that ``testerkit forward`` has not sent is kept, on any bench, and the count
-    is printed.
+    is kept, on any bench, unless every event in it is known to have reached the server: one
+    holding events that ``testerkit forward`` has not sent, events the server rejected, or a
+    file that cannot be read to its end. The count and the reason are printed.
 
     Runs are pruned from both run folders and leave the runs index. A bench that never
     uploads prunes runs by age and keeps any run file that cannot
@@ -209,11 +210,8 @@ def data_prune(
         click.echo(f"\n{total} items removed.")
     for reason, kept in notes.kept_runs.items():
         click.echo(f"Kept {len(kept)} run(s) older than {older_than}: {reason}.")
-    if notes.kept_event_folders:
-        click.echo(
-            f"Kept {len(notes.kept_event_folders)} event folder(s) older than {older_than}: "
-            "they hold events that `testerkit forward` has not sent."
-        )
+    for reason, folders in notes.kept_event_folders.items():
+        click.echo(f"Kept {len(folders)} event folder(s) older than {older_than}: {reason}.")
     if notes.unreadable_runs:
         click.echo(
             f"Files and channels were not pruned: {len(notes.unreadable_runs)} run file(s) "

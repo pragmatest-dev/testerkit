@@ -9,7 +9,9 @@ from __future__ import annotations
 import hashlib
 import json
 import threading
+from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
+from functools import partial
 from pathlib import Path
 
 import duckdb
@@ -287,6 +289,100 @@ def test_cli_says_which_event_folders_it_kept_and_why(data: Path) -> None:
         "has not sent." in result.output
     )
     assert day.exists()
+
+
+def _event_file(data: Path, ids: list[str]) -> Path:
+    """An event file in an old date folder: one writer, one batch for each event."""
+    day = data / "events" / (date.today() - timedelta(days=_OLD_DAYS)).isoformat()
+    day.mkdir(parents=True)
+    batches = [
+        pa.record_batch(
+            {"writer_key": ["w0"], "event_offset": [n], "id": [i], "occurred_at": [_old()]}
+        )
+        for n, i in enumerate(ids)
+    ]
+    with pa.OSFile(str(day / "w0.arrow"), "wb") as sink:
+        with pa.ipc.new_stream(sink, batches[0].schema) as writer:
+            for batch in batches:
+                writer.write_batch(batch)
+    return day / "w0.arrow"
+
+
+def _events_prune(data: Path, *flags: str) -> str:
+    result = CliRunner().invoke(
+        main,
+        ["data", "prune", "--older-than", "30d", "--store", "events", *flags]
+        + ["--data-dir", str(data)],
+    )
+    assert result.exit_code == 0, result.output
+    return result.output
+
+
+def _overwrite(path: Path, at: float, filler: bytes) -> None:
+    body = path.read_bytes()
+    start = int(len(body) * at)
+    path.write_bytes(body[:start] + filler + body[start + len(filler) :])
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [
+        lambda f: f.chmod(0),
+        lambda f: _overwrite(f, 0, bytes(8)),
+        lambda f: _overwrite(f, 0.5, b"\xff" * 64),
+        lambda f: _overwrite(f, 0.5, bytes(64)),
+        lambda f: f.write_bytes(f.read_bytes()[: f.stat().st_size // 2]),
+    ],
+    ids=["no-permission", "start-damaged", "middle-ff", "middle-zero", "cut-short"],
+)
+def test_an_event_file_that_cannot_be_read_to_its_end_keeps_its_folder(
+    data: Path, damage: Callable[[Path], object]
+) -> None:
+    events = _event_file(data, [str(n) for n in range(20)])
+    (data / "events" / "_forward_cursor.json").write_text(json.dumps({"w0": 19}))  # all sent
+    damage(events)
+
+    try:
+        for flags in (["--dry-run"], []):
+            output = _events_prune(data, *flags)
+            assert "Nothing to prune." in output
+            assert (
+                "Kept 1 event folder(s) older than 30d: they hold a file that cannot be read "
+                "to its end." in output
+            )
+            assert events.exists()
+    finally:
+        events.chmod(0o644)
+
+
+def test_a_rejected_event_keeps_its_folder_after_the_cursor_passes_it(
+    data: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    events = _event_file(data, ["a", "b", "c"])
+    monkeypatch.setattr(forward_cmd, "_post_ingest", lambda *a, **k: {"rejected_ids": ["b"]})
+    cursor = data / "events" / "_forward_cursor.json"
+    forward = partial(
+        forward_cmd._forward_once,
+        data / "events",
+        cursor,
+        "http://server.invalid",
+        "token",
+        timeout=1,
+        flush_all=True,
+    )
+    forward()
+    assert json.loads(cursor.read_text()) == {"w0": 2}  # past the rejected event
+    cursor.write_text(json.dumps({"w0": 0}))  # sent again, rejected again
+    forward()
+    log = (data / "runs" / "_forward_conflicts.jsonl").read_text().splitlines()
+    assert [json.loads(line)["event_id"] for line in log] == ["b"]
+
+    for flags in (["--dry-run"], []):
+        output = _events_prune(data, *flags)
+        assert (
+            "Kept 1 event folder(s) older than 30d: they hold events the server rejected." in output
+        )
+        assert events.exists()
 
 
 def test_a_runs_dry_run_deletes_nothing(data: Path) -> None:

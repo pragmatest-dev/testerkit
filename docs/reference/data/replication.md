@@ -63,6 +63,8 @@ Each finished run file is uploaded once to `/ingest/runs`. The list of uploaded 
 
 ## Changing servers
 
+An event the server rejects is listed in `runs/_forward_conflicts.jsonl`, and `testerkit data prune` keeps its date folder.
+
 The upload records do not know which server they belong to. After you point `testerkit forward` at a different server, run `testerkit forward --once --no-cursor` and let it finish before you run `testerkit data prune`: it sends every enabled store's full set to the new server without reading or writing the records.
 
 ## Forwarding files
