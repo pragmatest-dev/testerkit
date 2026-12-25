@@ -136,7 +136,7 @@ flag naming a different phase is an error.
 
 The run is recorded in that phase or does not start. Outside `development`, a run with mock instruments or auto-confirm on, or one that does not meet the phase's [policies](../../reference/configuration.md#phase-policies), is refused before anything connects, with every problem listed. A phase has to be named under `phases:` in `testerkit.yaml`.
 
-Two flags run a profile of another phase without its records counting:
+Two flags run a profile of another phase and save the run as `development`:
 
 - `--test-phase development` runs the profile's settings without the phase's policies, for scripts and debugging with mocks.
 - `--rehearse` holds the run to the phase's policies, mocks refused and serial asked, and records it as `development`.

@@ -23,7 +23,7 @@ Mix them, and your production yield includes every slipped probe. So TesterKit s
 
 A label isn't enough. Someone could mark a run `production` after using a simulated meter, and it would look as good as the rest.
 
-So each phase has [policies](policies.md): things that must be true for a run to belong to that phase. One policy is that the unit's serial number is known, so you can find its results if it comes back. TesterKit checks it for you: a production run without a serial number either asks for one or doesn't start.
+So each phase has [policies](policies.md): the things it requires of every run. One policy is that the unit's serial number is known, so you can find its results if it comes back. TesterKit checks it for you: a production run without a serial number either asks for one or doesn't start.
 
 **A phase you add starts with the [default policies](policies.md#the-default-policies) on.** You can turn any of them off, and turn on others. For instance, when you're characterizing boards you might not require limits, because you don't have any yet.
 

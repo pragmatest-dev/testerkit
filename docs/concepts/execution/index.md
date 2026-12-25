@@ -3,7 +3,7 @@
 How a test run unfolds — the step model, what each step records, and how outcomes roll up from leaves to runs.
 
 - [Phases](phases.md) — the stages of testing a product, and why each run has one
-- [Policies](policies.md) — what must be true for a run to count, and the problem each one prevents
+- [Policies](policies.md) — what a phase requires of every run, and the problem each one prevents
 - [Profiles](profiles.md) — a named set of choices for running the same tests in different situations
 - [Sequences](sequences.md) — what a step is, where its configuration comes from, and how classes and sequence files relate
 - [Step hierarchy](step-hierarchy.md) — how test classes, methods, and parametrize vectors nest into a tree of step events

@@ -1,6 +1,6 @@
 # Policies
 
-A policy is something that must be true for a run to belong to a [phase](phases.md). For example: the unit's serial number is known.
+A policy is something a [phase](phases.md) requires of every run. For example, production can require that the unit's serial number is known.
 
 Say a customer returns a board and you want its production results. If nobody recorded the serial number, you can't find them, and it's too late to ask. With the policy on, TesterKit asks before the test starts.
 

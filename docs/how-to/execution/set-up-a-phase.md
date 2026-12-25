@@ -1,6 +1,6 @@
 # Set up a phase
 
-Declare a phase, choose its [policies](../../concepts/execution/policies.md), and try it before it counts. For what a phase is and why it matters, read [Phases](../../concepts/execution/phases.md).
+Declare a phase, choose its [policies](../../concepts/execution/policies.md), and rehearse a run in it. For what a phase is and why it matters, read [Phases](../../concepts/execution/phases.md).
 
 ## Declare a phase
 
@@ -68,7 +68,7 @@ phases:
 
 A policy you don't mention keeps its default. To turn one on, write `true`, in `development` too. [Policies](../../concepts/execution/policies.md) explains each one and when to change it.
 
-## Try a production run without it counting
+## Try a production run without saving it as production
 
 The profile `line` asks for production. You can run it in different ways:
 
@@ -95,7 +95,7 @@ testerkit: Rehearsal of production, saved as development
 2 passed
 ```
 
-A rehearsal powers the real instruments and the real unit. The only difference is that it doesn't count.
+A rehearsal powers the real instruments and the real unit. The only difference is that it's saved as `development`, so it stays out of production's results.
 
 ```bash
 pytest -v --test-profile line --uut-serial PB-0001 --test-phase development
@@ -111,7 +111,7 @@ testerkit: phase 'development'
 2 passed
 ```
 
-Both are for one launch: type the flag, or set it in the launch request. In a file or an environment variable they are refused, because a setting somebody forgot would keep good production runs from counting.
+Both are for one launch: type the flag, or set it in the launch request. In a file or an environment variable they are refused, because a setting somebody forgot would save real production runs as `development`.
 
 `development` is the only phase you can switch a profile to. `--rehearse` is an error together with `--test-phase development`, and when the run would be `development` anyway: there is no other phase to rehearse.
 
@@ -155,7 +155,7 @@ In `development` the phase says little about a run. The profile's name, also sav
 - **"Committed" means every file git tracks in the repository is unchanged, and every file the run loaded is in git.** Notes, exports and caches don't matter. A sequence or profile sent inside a launch request is not committed either.
 - **One changed file can stop a line.** An unattended start then tests nothing until somebody looks. Rehearse after every change.
 - **A bench without git can't meet `files_committed`.** Set it to `false` for that phase.
-- **`skip:` written in a sequence or profile is allowed** by `all_steps_selected`. It is a committed decision, not one made at this launch. `--no-sequence` counts as leaving out every step.
+- **`skip:` written in a sequence or profile is allowed** by `all_steps_selected`. It is a committed decision, not one made at this launch. `--no-sequence` leaves out every step, so it is refused.
 - **A fake written in Python is not seen,** such as a `MagicMock` or pytest's [`monkeypatch`](https://docs.pytest.org/en/stable/how-to/monkeypatch.html). Nor is a module or data file that a test opens only while it runs. Keep those out of production tests.
 - **A sequence that fakes a fault on purpose can't run as production.** Give it a profile of its own, in `development`.
 - **Rehearsing until a unit passes hides its first failure from first-pass yield.** The rehearsals stay on record under the same serial number.

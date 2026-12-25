@@ -68,7 +68,7 @@ units:                            # optional — extra unit symbols
 
 What a phase is: [Phases](../concepts/execution/phases.md). What each policy is for: [Policies](../concepts/execution/policies.md). Worked examples: [Set up a phase](../how-to/execution/set-up-a-phase.md).
 
-A phase is a stage in a product's testing, plus the policies a run must meet to count as that stage. `development` is the default and requires nothing. Every other phase (`production`, `validation`, `characterization` are example names) is declared under `phases:`, and an unknown name stops the run with the closest declared one. A run is saved in the phase it asked for, or it does not start.
+A phase is the stage of testing a product is in. Its policies are what it requires of every run. `development` is the default and requires nothing. Every other phase (`production`, `validation`, `characterization` are example names) is declared under `phases:`, and an unknown name stops the run with the closest declared one. A run is saved in the phase it asked for, or it does not start.
 
 Each policy is a yes/no setting under the phase. Write only what you want to change:
 

@@ -48,7 +48,7 @@ Put a choice in a profile when it depends on the situation:
 - which limits to use
 - whether to stop at the first failure
 - which station and fixture it's meant for
-- which phase the results belong to
+- which phase the product is in
 
 Other things have their own place:
 
@@ -57,11 +57,11 @@ Other things have their own place:
 
 ## A profile isn't a phase
 
-The two are easy to mix up. A profile says **how** to run the tests. A [phase](phases.md) says **what the results count as**.
+The two are easy to mix up. A [phase](phases.md) is the stage of testing the product is in, such as validation or production. A profile is how you run the tests in one situation, and it names the phase that situation belongs to.
 
-Say you test some production boards at room temperature and some in an oven. The limits differ, so you have a profile for each. Both name the phase `production`, so their results count together.
+One phase can have several profiles. Say you test some production boards at room temperature and others in an oven. The limits differ, so each has its own profile. Both boards are in production, so both profiles name the phase `production`, and one yield figure covers them both.
 
-A profile chooses a phase, but it can't change the phase's [policies](policies.md). Otherwise somebody could write a profile that skips the serial number and still counts as production.
+A profile chooses a phase, but it can't change the phase's [policies](policies.md). Otherwise somebody could write a profile that skips the serial number, and its runs would still be saved as production.
 
 ## When nobody picks one
 
@@ -77,4 +77,4 @@ You don't need a profile to begin. Add the first one when you want to run the sa
 
 - [Set up a profile](../../how-to/execution/profiles.md): write one, run with it, and see every key it can have.
 - [Sequences](sequences.md): the list of tests a profile starts from.
-- [Phases](phases.md): what the results of a run count as.
+- [Phases](phases.md): the stages of testing a product goes through.
