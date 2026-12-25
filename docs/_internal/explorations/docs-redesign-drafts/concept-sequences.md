@@ -10,9 +10,17 @@ A sequence is an ordered list of the steps a test run goes through. Say you test
 
 A sequence is that list, written in a file. TesterKit goes through it in order and records how each step ended.
 
+## Repeatable tests
+
+A list in somebody's head changes from day to day. One person skips the LED on a busy afternoon. Another measures the current before the rail has settled. Later a customer returns a board, and you can't say what was checked before it shipped.
+
+With a sequence, every board gets the same steps in the same order, whoever runs the test. If a step didn't run, the results say so. When two boards give different readings, you know it isn't because they were tested differently.
+
 ## Steps
 
-A step does one thing. There are different kinds:
+A run is split into steps so that a bad result points to one thing. "The board failed" sends you looking everywhere; "`input_current` failed" tells you where to start.
+
+Each step does one thing. There are different kinds:
 
 - **A test** measures something and judges it, such as the rail voltage.
 - **An action** does something without judging, such as turning on the supply.
@@ -48,9 +56,9 @@ cleanup:
 
 ## Tests and limits
 
-The test itself is a Python function. It knows **how** to measure the rail. The sequence knows **when** to do it and **which limits** apply.
+Limits change more often than the way you measure, and often the person who decides them doesn't write Python. So the two are kept apart: the test, a Python function, knows **how** to measure the rail. The sequence knows **when** to do it and **which limits** apply.
 
-Because they're separate, somebody can change a limit without editing Python, and the change is easy to review. You can also use one test many times. A board with a 3.3 V and a 5 V rail needs one rail test, listed as two steps with different limits.
+Somebody can then change a limit without touching the code, and the change is easy to review. You can also use one test many times. A board with a 3.3 V and a 5 V rail needs one rail test, listed as two steps with different limits.
 
 ## Failures and errors
 
@@ -65,7 +73,7 @@ Every step is in the results, including those that were skipped or never started
 
 ## Cleanup steps
 
-Cleanup steps run however the test ends: after a pass, a failure, an error, or when somebody stops the run. That's why turning off the supply belongs in `cleanup`. As the last entry under `steps`, it wouldn't run when an earlier step errors, and the board would stay powered.
+If turning off the supply were just the last step, an error halfway through would leave the board powered while the operator reaches in to remove it. Cleanup steps prevent that. They run however the test ends: after a pass, a failure, an error, or when somebody stops the run.
 
 They can't run if the PC loses power or the program is killed. Don't rely on them where someone could get hurt; use a hardware interlock.
 

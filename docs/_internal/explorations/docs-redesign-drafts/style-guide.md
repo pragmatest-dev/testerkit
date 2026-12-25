@@ -7,7 +7,7 @@ The reader is a test engineer with a unit on the bench and a deadline. They know
 ## Clarity
 
 1. **One page answers one question.** Write the question down first. Cut what doesn't answer it.
-2. **Every page has an intro.** It says what the thing is, what goes wrong without it, and when not to use it.
+2. **Every page gives the why on its first screen,** right after what the thing is: what goes wrong at the bench without it. Not scattered further down. Then say when not to use it. (Owner, 2026-12-25)
 3. **Every section starts with a reason,** one to three sentences on why a test engineer would want this. Then the example.
 4. **Say what happens, then the setting that causes it.** Leave out how the code does it.
 5. **Show the failure too.** A reader usually arrives because something failed.
