@@ -1,0 +1,164 @@
+<!-- Follows examples/01 to 07; all run on main 10486c90, 2026-12-25. Links are for the new page tree. -->
+
+# Simple to advanced
+
+A TesterKit project can be a few pytest tests and nothing else. As it grows, settings such as limits and instrument addresses can move from the code into files.
+
+This page follows one check, the output of a board that turns 5 V into 3.3 V, through example projects `01` to `07`. Each project adds one thing, and each section gives the reason for it. All of them run without hardware.
+
+Everything after the first section is optional.
+
+## Plain pytest
+
+```python
+# examples/01-vanilla/tests/test_rail.py
+def test_rail_within_spec(psu, dmm):
+    psu.set_voltage(5.0)
+    psu.enable_output()
+    v = dmm.measure_dc_voltage()
+    assert 3.2 <= v <= 3.4
+```
+
+This is an ordinary pytest test. `psu` and `dmm` are fixtures that return your own drivers. TesterKit records the run, the unit's serial number and whether each test passed.
+
+**What's missing:** the reading. `assert` gives pass or fail, so the run has no measurements:
+
+```text
+Measurements: 0 (0 failed)
+0. test_rail_within_spec: passed
+```
+
+## Saved measurements
+
+`verify` replaces `assert`, and the limit gets a name:
+
+```python
+# examples/03-inline-limits/tests/test_rail.py
+@pytest.mark.testerkit_limits(v_rail={"low": 3.2, "high": 3.4, "unit": "V"})
+def test_rail_within_spec(verify, psu, dmm):
+    psu.set_voltage(5.0)
+    psu.enable_output()
+    verify("v_rail", dmm.measure_dc_voltage())
+```
+
+**Why:** the value, its unit and its limit are saved with the result, for a pass as well as a failure. You can then compare readings between units and over time.
+
+```text
+v_rail: 3.31 V [passed]  limit 3.2 to 3.4
+```
+
+**What's missing:** the limit is in the test. Changing it means editing Python, and a second product that uses the same test needs a different limit.
+
+## Sequence
+
+A [sequence](sequences.md) is a file that lists the steps of a run and the settings of each one:
+
+```yaml
+# examples/04-sequence/sequences/rail.yaml
+steps:
+  - name: rail_within_spec
+    test: tests/test_rail.py::test_rail_within_spec
+    limits:
+      v_rail: {low: 3.2, high: 3.4, unit: V}
+```
+
+The test no longer contains a limit.
+
+**Why:** limits, input values and the order of the tests can be read and changed in one file, and the test can be used in other sequences with other limits. A sequence can also hold steps that aren't tests, such as a question for the operator, or a cleanup that always runs.
+
+**What's missing:** where 3.2 and 3.4 come from. They were calculated from the product's specification, and nothing connects them to it.
+
+## Part
+
+A [part](../configuration/parts.md) file holds the product's specification:
+
+```yaml
+# examples/05-part-spec/parts/buck_3v3.yaml (under characteristics:)
+  rail_3v3:
+    function: dc_voltage
+    direction: output
+    unit: V
+    pin: TP_VOUT
+    bands:
+      - value: 3.3
+```
+
+The sequence refers to it by name and adds a tolerance:
+
+```yaml
+# examples/05-part-spec/sequences/rail.yaml (under a step)
+    limits:
+      v_rail: {characteristic: rail_3v3, tolerance_pct: 2}
+```
+
+**Why:** TesterKit calculates the limits. If the specified voltage changes, one edit in the part file changes the limits of every step that refers to it. Each measurement is also saved with the name of the characteristic it checks.
+
+```text
+v_rail: 3.31 V [passed]  limit 3.234 to 3.366
+```
+
+**What's missing:** the bench is still described in Python. The instrument addresses are in `conftest.py`, so a second bench needs different code.
+
+## Station
+
+A [station](../configuration/stations.md) file describes one bench:
+
+```yaml
+# examples/06-station-instruments/stations/bench_01.yaml (under instruments:)
+  dmm:
+    type: dmm
+    driver: drivers.DMM
+    resource_name: TCPIP::192.168.1.102::INSTR
+```
+
+TesterKit creates `dmm` and `psu` from this file, and `conftest.py` is gone.
+
+**Why:** a second bench is a second file, and the tests stay the same. Each run records its station and instruments.
+
+This example also adds a [fixture](../configuration/fixtures.md) file, which says which pin of the board is wired to which instrument. The results then name the pin that was measured.
+
+**What's missing:** there is one set of limits. Characterization needs more input voltages and no limit on the rail. Production needs tighter limits.
+
+## Profile
+
+A [profile](profiles.md) changes a sequence's settings for one situation:
+
+```yaml
+# examples/07-profiles/profiles/production.yaml
+sequence: rail
+test_phase: production
+steps:
+  within_spec:
+    limits:
+      v_rail: {characteristic: rail_3v3, tolerance_pct: 1}
+```
+
+**Why:** each profile holds only what differs, so there is one sequence to maintain. The example's profiles give the same step these limits:
+
+| Profile | Tolerance | Limits |
+|---|---|---|
+| `development` | ± 5 % | 3.135 V to 3.465 V |
+| `production` | ± 1 % | 3.267 V to 3.333 V |
+| `characterization` | none | none, the value is recorded |
+
+**What's missing:** the tighter limits alone don't make it a production result. The run could still use simulated instruments.
+
+## Phase
+
+The profile above also names a [phase](phases.md), the stage of testing the product is in. A phase has [policies](policies.md), which every run in it must meet. The example runs on simulated instruments, so `production` doesn't start:
+
+```text
+ERROR: phase 'production': the run does not start:
+  - mock instruments are on
+```
+
+**Why:** every result saved as `production` was made under the same conditions, with real instruments and a known serial number, for example.
+
+## A different order
+
+The examples add one thing at a time in this order, but your project can differ. A station works without a sequence, and a sequence works without a part file. A project with a few tests and its limits in the code is complete as it is.
+
+## Related pages
+
+- [Examples](https://github.com/pragmatest-dev/testerkit/tree/main/examples): the projects on this page, with the changes between them.
+- [Choose your starting point](../../get-started/choose-your-starting-point.md): what `testerkit init` creates.

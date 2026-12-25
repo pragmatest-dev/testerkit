@@ -136,6 +136,8 @@ Waits:
 
 ### 3. Fundamentals
 
+- **Simple to advanced** (new, drafted; first page of the section). When is plain pytest enough, and what does each file add?
+  - Takes in: today's `concepts/overview/tiers`, which redirects here. It follows examples 01 to 07, with the reason for each addition. (Owner, 2026-12-25)
 - **From test to result** (rewrite; batch 4). What happens when a test runs?
 - **Runs, steps, vectors, measurements** (rewrite; batch 4). How is a run organised?
   - Takes in: a name is an identity: rename it and its history starts again (D67).
