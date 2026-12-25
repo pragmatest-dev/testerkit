@@ -442,6 +442,18 @@ def test_f7_every_reply_belongs_to_its_request_across_many_interrupts(
     assert hits > 100 and wrong == 0, f"{wrong} wrong answers in {hits} interrupts"
 
 
+def test_a_connection_whose_thread_is_wrongly_called_ended_still_answers(
+    rigs: Callable[..., _Rig], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Before Python 3.13 an interrupt inside ``Thread.is_alive()`` marks a running thread as
+    ended; the cleanup after a stop must still reach the instrument."""
+    rig = rigs({"dmm": (f"R5::{uuid4().hex}", "d")}, {"dmm"})
+    proxy = RemoteInstrumentProxy(_addr(rig.server), "dmm")
+    thread = object.__getattribute__(proxy, "_wire")._thread
+    monkeypatch.setattr(thread, "is_alive", lambda: False)
+    assert proxy.echo("still here") == "still here"
+
+
 # -- F8: a forced stop never frees the file while a driver call is running ----------------------
 
 
