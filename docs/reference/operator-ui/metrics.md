@@ -12,7 +12,8 @@ Retest, Time loss, Assets.
 
 | Control | What it filters | Notes |
 |---|---|---|
-| Phase | The run's [test phase](../../how-to/execution/profiles.md) (`development`, `validation`, `characterization`, `production`, or `all`) | Multi-select. Pick phases to show only those; picking `all` with other phases means `all`. With none picked, the tabs other than Assets apply one rule, evaluated once over everything Part, Station, Lot, Since and Until leave in view, not once per part: if any measurement in view is from a phase other than `development` (`validation`, `characterization`, `production`, or no phase recorded), `development` runs are left out of every part. A part that has only development runs then disappears while another part in view has other-phase data; narrow Part to that part (or Lot to a lot that holds only development runs) and its development runs show, under the note "Showing development runs. None are production or validation yet." (shown when development is all that is in view). While development is left out, a **development hidden** chip appears beside the filters. Click it to include development: Phase becomes `all`. To return to the default rule, clear Phase. TesterKit stamps a run `development` when no phase is set, the git tree is dirty, or instruments are mocked; see [test phase](../cli.md#test-phase). |
+| Phase | The run's [test phase](../../how-to/execution/profiles.md): `development`, each phase found in the runs, or `all` | Multi-select. Pick phases to show only those; picking `all` with other phases means `all`. With none picked, the tabs other than Assets apply one rule, evaluated once over everything Part, Station, Lot, Since and Until leave in view, not once per part: if any measurement in view is from a phase other than `development` (`validation`, `characterization`, `production`, or no phase recorded), `development` runs are left out of every part. A part that has only development runs then disappears while another part in view has other-phase data; narrow Part to that part (or Lot to a lot that holds only development runs) and its development runs show, under the note "Showing development runs. None are production or validation yet." (shown when development is all that is in view). While development is left out, a **development hidden** chip appears beside the filters. Click it to include development: Phase becomes `all`. To return to the default rule, clear Phase. TesterKit stamps a run `development` when no phase is set, the git tree is dirty, or instruments are mocked; see [test phase](../cli.md#test-phase). |
+| Sequence | The [sequence](../../concepts/execution/sequences.md) the run ran | Multi-select. Shown when the runs hold at least two choices. Runs without a sequence (plain `pytest`) are the choice `(no sequence)`. |
 | Part | UUT part number | Multi-select. Populated from runs in the index. |
 | Station | Station hostname | Multi-select. Populated from runs in the index. |
 | Lot (optional) | Lot number (the run's `uut_lot_number`) | Free-text, matched exactly: case-sensitive, no wildcards. Leave blank for all. The lot number comes from the run's `--uut-lot-number` option (see [command-line flags](../overview/pytest-native.md#command-line-flags)). Narrows every tab except Assets, and the Phase rule above counts only the runs of that lot. Changes re-fetch after a short pause in typing. |
@@ -25,7 +26,7 @@ Every filter applies to every tab, except that Assets uses only Since
 and Until: instruments are keyed by role + resource rather than by run context.
 
 Assets reads Since and Until differently from the other tabs; see [Assets](#assets). The
-axis labels on the Yield trend, Retest and Time loss are described under [Day labels](#day-labels).
+axis labels on the yield trend, Retest and Time loss are described under [Day labels](#day-labels).
 
 ### Station days
 
@@ -36,9 +37,9 @@ dates you pick to those local dates as they are; it does not convert them to you
 zone. A run that crosses local midnight counts on the day it started, and a run with no
 recorded offset counts on its UTC date.
 
-Trend, Retest and Time loss return one row per part, station, phase and day. The page does not
+Retest and Time loss return one row per part, station, phase and day. The page does not
 add stations together: with several parts, stations or phases in view, the same day appears
-once for each. The same rule draws the days on the
+once for each. The yield trend adds them together and draws one line per sequence. The same rule draws the days on the
 [Measurements page](measurements.md#station-days).
 
 A run gets its offset from the station's time zone when it starts: the machine's own setting,
@@ -59,6 +60,26 @@ the same filtered set of runs.
 
 ### Yield
 
+#### How yield is counted
+
+- A **unit** is a part number and a serial number. A run with no serial is a unit of its own.
+- An **attempt** is a run that passed, failed or errored. An errored run is an attempt that did
+  not pass. A run that was stopped, or in which nothing was judged, is not an attempt.
+- A unit's **first attempt** is its first ever for that part, phase and sequence.
+- **First-pass yield** is the units that passed on their first attempt. **Final yield** is the
+  units that eventually passed: a later failed or errored run does not take a pass back.
+- A unit that went through several sequences or phases counts as passed only if it passed in
+  each of them.
+- Station, Lot, Profile, Since and Until choose which first attempts are counted; they never
+  turn a later attempt into a first one. A unit that failed on one station and passed on a
+  second is not a first pass on the second. Its later attempts count wherever and whenever they
+  ran. A unit whose first attempt is outside the filters is in neither first-pass nor final
+  yield.
+- **Total yield** (passed runs ÷ attempts) and **runs per unit** (attempts ÷ units) count the
+  runs the filters leave. To judge one station on its own runs, use total yield.
+
+With no first attempt in view, first-pass and final yield show `—`.
+
 ![Metrics — Yield tab](../../_assets/operator-ui/metrics/yield.png)
 
 The default landing tab. Three blocks stacked vertically.
@@ -67,16 +88,30 @@ The default landing tab. Three blocks stacked vertically.
 
 | Card | Meaning |
 |---|---|
-| First Pass Yield | Percentage of UUT serials that passed on their first run |
-| Final Yield | Percentage of units that ultimately passed (first run or any retest). A unit is a serial; a run with no serial is a unit of its own, here and in first-pass yield and Retest |
-| RTY | Rolled throughput yield — the chance a unit clears every step with no rework |
+| First Pass Yield | Percentage of [units](#how-yield-is-counted) that passed on their first attempt |
+| Final Yield | Percentage of units that eventually passed (on the first attempt or a later one) |
+| RTY | Rolled throughput yield — the chance a unit clears every step with no rework. A step that failed or errored and never passed makes it 0 |
 | Total Runs | Run count in the filtered window |
 | Total Failures | Run count with outcome `Failed` only. Errored runs are tracked separately under [Time loss](#time-loss); they don't roll into this count. |
 | DPMO | Defects per million opportunities |
-| DPPM | Defective parts per million |
+| Units without an attempt | Units with runs in view but none that passed, failed or errored, for example every run was stopped |
 
-**Yield Trend Over Time** — line chart of yield percentage bucketed
-by station day, with the [day label](#day-labels) as its x-axis name.
+A line under the cards says which units and runs the figures count.
+
+**Yield by sequence** — shown when two or more sequences are in view, one row per sequence, with these columns:
+
+| Column | Meaning |
+|---|---|
+| Sequence | The sequence, or `(no sequence)` for runs without one |
+| Units first tested | Units whose first attempt is in view |
+| First pass yield / Final yield | As on the cards, for this sequence |
+| Runs | Attempts in view: runs that passed, failed or errored |
+| Total yield | Passed runs ÷ runs |
+| Runs per unit | Runs ÷ the units those runs tested |
+| Units without an attempt | As on the card, for this sequence |
+
+**Total yield over time** — one line per sequence: passed runs as a percentage of runs, by
+station day, with the [day label](#day-labels) as its x-axis name.
 The window's resolution is always daily; longer ranges show
 more daily points, not a coarser bucket.
 
@@ -197,6 +232,7 @@ parameters, so a URL captures the view it names. Two defaults are not written to
 | Parameter | Meaning |
 |---|---|
 | `phase` | Repeat for each selected phase: `?phase=production&phase=validation`. `phase=all` includes every phase, development too. A link without `phase` applies the Phase rule to the recipient's data, so two people can see different runs. |
+| `sequence` | Repeat per selected sequence |
 | `part` | Repeat per selected part |
 | `station` | Repeat per selected station |
 | `lot` | Lot number, one value (matched exactly) |
@@ -216,16 +252,16 @@ picks up the new data automatically (it watches for `run.ended`) —
 no Refresh needed.
 
 CLI equivalents per tab, all accepting the flags `--test-phase`, `--uut-part-number`,
-`--station-hostname`, `--uut-lot-number`, `--profile-id`, `--since`, `--until` and `--json` for
+`--station-hostname`, `--uut-lot-number`, `--profile-id`, `--sequence-id`, `--since`, `--until` and `--json` for
 machine-readable output. The flags differ from the page's filters:
 `--since` and `--until` take a local datetime (UTC with `--utc`) or a
 duration such as `7d`, not station days; `--test-phase`, `--uut-part-number` and
-`--station-hostname` take one value each.
+`--station-hostname` and `--sequence-id` take one value each.
 
 | Tab | CLI |
 |---|---|
 | Yield (cards + Test Time Statistics) | [`testerkit metrics summary`](../cli.md#testerkit-metrics-summary) |
-| Yield Trend Over Time chart | [`testerkit metrics trend`](../cli.md#testerkit-metrics-trend) |
+| Total yield over time chart | [`testerkit metrics trend`](../cli.md#testerkit-metrics-trend) |
 | Pareto | [`testerkit metrics pareto`](../cli.md#testerkit-metrics-pareto) |
 | Ppk | [`testerkit metrics ppk`](../cli.md#testerkit-metrics-ppk) |
 | Retest | [`testerkit metrics retest`](../cli.md#testerkit-metrics-retest) |

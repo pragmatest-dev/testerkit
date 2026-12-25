@@ -2335,18 +2335,21 @@ def metrics_tool(
     project: str | None = None,
     uut_lot_number: str | None = None,
     profile_id: str | None = None,
+    sequence_id: str | None = None,
 ) -> dict[str, Any]:
     """Query manufacturing-test analytics (DuckDB SQL aggregated from parquet rows).
 
     Args:
         action: One of: summary, pareto, ppk, trend, retest, time_loss.
-            ``summary`` returns yield rows with FPY, final yield, run counts,
-            duration stats, RTY (rolled throughput yield), DPMO (defects per
-            million step opportunities), and DPPM (defective parts per million).
+            ``summary`` returns yield rows per (part, station, phase, sequence, period)
+            with FPY, final yield, total yield (passes per run), runs per unit, run
+            counts, duration stats, RTY (rolled throughput yield) and DPMO (defects
+            per million measurement opportunities).
         uut_part_number: Filter by part number.
         station_hostname: Filter by station hostname.
         uut_lot_number: Filter by lot number.
         profile_id: Filter by the test profile the run used.
+        sequence_id: Filter by sequence. "(no sequence)" selects the runs that have none.
         test_phase: Filter by test phase. With none, development is hidden only when the other
             filters leave data from another phase; 'all' = no filter.
         since: Start date (ISO 8601 date or UTC timestamp, inclusive). The server is
@@ -2374,6 +2377,7 @@ def metrics_tool(
         "until": until,
         "lot": uut_lot_number,
         "profile": profile_id,
+        "sequence": sequence_id,
     }
 
     with MeasurementsQuery(_data_dir=data_dir) as store:

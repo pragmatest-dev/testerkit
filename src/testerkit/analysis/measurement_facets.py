@@ -26,7 +26,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from enum import StrEnum
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, computed_field, model_validator
 
 from testerkit.data.models import Outcome
 from testerkit.models.enums import Comparator
@@ -204,24 +204,39 @@ class YieldRow(BaseModel):
     part: str
     station: str
     phase: str
+    sequence: str  # "(no sequence)" for runs that have none
     period: object  # date from DuckDB — typed as object to accept date/str
-    total_runs: int
+    total_runs: int  # every run
     passed: int
     failed: int
     errored: int
-    unique_serials: int
-    first_pass_total: int
-    first_pass_passed: int
-    final_passed: int
+    unique_serials: int  # units with a run in the dates
+    attempts: int  # runs that passed, failed or errored
+    attempt_units: int  # units with such a run
+    units_without_attempt: int  # units with a run but never an attempt
+    first_pass_total: int  # units first attempted in the dates: denominator of both yields
+    first_pass_passed: int  # of those, passed on the first attempt
+    final_passed: int  # of those, passed on any attempt
     avg_duration_s: float | None = None
     p95_duration_s: float | None = None
     min_duration_s: float | None = None
     max_duration_s: float | None = None
-    # Quality metrics — rty from step records; dpmo from measurement records; dppm from runs.
+    # Quality metrics — rty from step records; dpmo from measurement records.
     # rty is None when no step records exist in the matching scope.
     rty: float | None = None  # Rolled Throughput Yield — product of per-step FPY
     dpmo: float | None = None  # Defects Per Million Opportunities (measurement-level)
-    dppm: float | None = None  # Defective Parts Per Million (run-level)
+
+    @computed_field
+    @property
+    def total_yield(self) -> float | None:
+        """Passed runs per attempt."""
+        return self.passed / self.attempts if self.attempts else None
+
+    @computed_field
+    @property
+    def runs_per_unit(self) -> float | None:
+        """Attempts per unit that has one."""
+        return self.attempts / self.attempt_units if self.attempt_units else None
 
 
 class ParetoRow(BaseModel):
@@ -270,13 +285,15 @@ class PpkRow(BaseModel):
 
 
 class TrendRow(BaseModel):
-    """One row from :meth:`MeasurementsQuery.trend` — one (part, station, phase, period)."""
+    """One row from :meth:`MeasurementsQuery.trend` — one (part, station, phase, sequence,
+    period)."""
 
     part: str
     station: str
     phase: str
+    sequence: str
     period: object  # date from DuckDB — typed as object to accept date/str
-    total: int
+    total: int  # attempts
     passed: int
     yield_pct: float | None = None
 

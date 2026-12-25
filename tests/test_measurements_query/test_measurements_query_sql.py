@@ -1077,9 +1077,6 @@ def rty_fixture_data() -> dict[str, str]:
 
       total_measurements = 3 (one _row per run), failed_measurements = 1 (run-B)
       DPMO = 1/3 * 1e6 ≈ 333333
-
-      total_runs = 3, failed_runs = 1
-      DPPM = 1/3 * 1e6 ≈ 333333
     """
     part = f"TEST-RTY-{uuid4().hex[:8]}"
     canonical_runs = resolve_data_dir() / "runs" / "test-rty" / "2026-01-01"
@@ -1179,8 +1176,8 @@ def rty_fixture_data() -> dict[str, str]:
     return {"part": part, "station": "STA-RTY"}
 
 
-class TestYieldRTY_DPMO_DPPM:
-    """RTY (step-based), DPMO (measurement-based), DPPM (run-based)."""
+class TestYieldRTY_DPMO:
+    """RTY (step-based) and DPMO (measurement-based)."""
 
     def test_rty_is_product_of_step_fpy(self, rty_fixture_data):
         store = MeasurementsQuery()
@@ -1201,15 +1198,6 @@ class TestYieldRTY_DPMO_DPPM:
         # 3 measurement records (1 per run): run_b=failed, run_a/c=passed
         # failed_measurements=1, total_measurements=3 → 1/3 * 1e6 ≈ 333333
         assert dpmo_val == pytest.approx(1_000_000 / 3, rel=0.01)
-
-    def test_dppm_is_failed_runs_per_million(self, rty_fixture_data):
-        store = MeasurementsQuery()
-        rows = store.yield_summary(phase="all", part=rty_fixture_data["part"])
-        assert rows
-        dppm_val = next((r.dppm for r in rows if r.dppm is not None), None)
-        assert dppm_val is not None, "dppm must be populated"
-        # 1 failed run out of 3 → 1/3 * 1e6 ≈ 333333
-        assert dppm_val == pytest.approx(1_000_000 / 3, rel=0.01)
 
     def test_no_step_data_yields_none_rty(self):
         """No step records → rty is None; measurement-based dpmo is 0 when all pass."""
@@ -1240,8 +1228,8 @@ def overall_fixture_data() -> dict[str, str]:
     Expected overall pooled values:
       unique_serials = 2  (DISTINCT — no double-count across stations)
       first_pass_total = 2, first_pass_passed = 1  → FPY = 0.5
-      final_passed = 2  (both pass on their last run)  → Final Yield = 1.0
-      total_runs = 3, failed = 1  → DPPM = 1/3 × 1e6 ≈ 333333
+      final_passed = 2  (both eventually pass)  → Final Yield = 1.0
+      total_runs = 3, failed = 1
       step_a: 3/3=1.0, step_b: 2/3  → RTY = 2/3 ≈ 0.6667
       total_measurements = 3 (one _row per run), failed_measurements = 1 (run_x)
       DPMO = 1/3 × 1e6 ≈ 333333
@@ -1414,13 +1402,6 @@ class TestYieldOverall:
         # 3 measurement records (1 per run): run_x=failed, run_y/z=passed
         # failed_measurements=1, total_measurements=3 → 1/3 * 1e6 ≈ 333333
         assert row.dpmo == pytest.approx(1_000_000 / 3, rel=0.01)
-
-    def test_dppm_pooled(self, overall_fixture_data):
-        """DPPM = 1 failed run / 3 total runs × 1e6."""
-        store = MeasurementsQuery()
-        row = store.yield_overall(phase="all", part=overall_fixture_data["part"])
-        assert row is not None
-        assert row.dppm == pytest.approx(1_000_000 / 3, rel=0.01)
 
     def test_duration_min_max(self, overall_fixture_data):
         """min_duration_s and max_duration_s reflect true MIN/MAX over all runs."""

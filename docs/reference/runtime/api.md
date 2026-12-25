@@ -77,7 +77,7 @@ All tools are prefixed `testerkit_`. Each tool's parameter shape and full docstr
 | `testerkit_input_sets` | `step_path`, `measurement_name`, `characteristic`, `uut_pin`, `project` | The input sets seen on one measurement. |
 | `testerkit_match` | `part_definition`, `station_definition`, `fixture_definition`, `requirements`, `project` | Check compatibility between parts, stations, and fixtures. |
 | `testerkit_measurement_identities` | `uut_part_number`, `station_hostname`, `project` | The measurement identities (step, name, characteristic ID, pin) seen on each part and station, narrowed to ``uut_part_number`` and ``station_hostname`` when given. |
-| `testerkit_metrics` | `action`, `uut_part_number`, `station_hostname`, `test_phase`, `since`, `until`, `period`, `top_n`, `min_samples`, `project`, `uut_lot_number`, `profile_id` | Query manufacturing-test analytics (DuckDB SQL aggregated from parquet rows). |
+| `testerkit_metrics` | `action`, `uut_part_number`, `station_hostname`, `test_phase`, `since`, `until`, `period`, `top_n`, `min_samples`, `project`, `uut_lot_number`, `profile_id`, `sequence_id` | Query manufacturing-test analytics (DuckDB SQL aggregated from parquet rows). |
 | `testerkit_open` | `type`, `id`, `base_url` | Get URL to view an entity in the browser UI. |
 | `testerkit_project` | `action`, `type`, `id`, `path`, `content`, `create`, `scaffold`, `project`, `test_phase`, `sequence`, `template`, `include_incomplete`, `version`, `preview` | Unified TesterKit operations: init, list, get, save, read, new, validate. |
 | `testerkit_run` | `project`, `mock_instruments`, `uut_part_number`, `uut_revision`, `uut_serial_number`, `uut_serial_numbers`, `uut_lot_number`, `station_definition`, `station_serial_number`, `fixture_definition`, `fixture_serial_number`, `site`, `test_path`, `keyword`, `sequence`, `no_sequence`, `test_profile`, `no_test_profile`, `test_phase`, `rehearse`, `operator_id`, `auto_confirm`, `inputs`, `inline_sequence`, `inline_profile` | Start a run and return at once with `{run_id, status}`. |
@@ -203,7 +203,7 @@ JSON has no `NaN` or infinity, so HTTP and MCP answers hold them as the words `"
 
 | Method | Path | Response model | Summary |
 |---|---|---|---|
-| `GET` | `/api/metrics/summary` | `MetricsResponse` | Yield summary — FPY, final yield, RTY, DPMO, DPPM per (part, station, phase, period). |
+| `GET` | `/api/metrics/summary` | `MetricsResponse` | Yield summary — FPY, final yield, total yield, runs per unit, RTY, DPMO per (part, station, phase, sequence, period). |
 | `GET` | `/api/metrics/pareto` | `MetricsResponse` | Top failure modes (DuckDB SQL). |
 | `GET` | `/api/metrics/ppk` | `MetricsResponse` | Process performance (DuckDB SQL). |
 | `GET` | `/api/metrics/trend` | `MetricsResponse` | Yield trend (DuckDB SQL). |

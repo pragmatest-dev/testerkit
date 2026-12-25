@@ -925,11 +925,13 @@ def create_mcp_server() -> FastMCP:
         project: str | None = None,
         uut_lot_number: str | None = None,
         profile_id: str | None = None,
+        sequence_id: str | None = None,
     ) -> dict[str, Any] | ToolResult:
         """Query manufacturing-test analytics (DuckDB SQL aggregated from parquet rows).
 
         Fast analytics without loading all data into Python. Supports:
-        - summary: FPY, final yield, run counts, duration stats
+        - summary: FPY, final yield, total yield, runs per unit, run counts, duration stats,
+          one row per part, station, phase, sequence and period
         - pareto: Top failure modes by count
         - ppk: Process performance (Ppk/Pp) per measurement
         - trend: Yield trend over time
@@ -942,6 +944,7 @@ def create_mcp_server() -> FastMCP:
             station_hostname: Filter by station hostname.
             uut_lot_number: Filter by lot number.
             profile_id: Filter by the test profile the run used.
+            sequence_id: Filter by sequence. "(no sequence)" selects the runs that have none.
             test_phase: Test phase. With none, development is hidden only when the other filters
                 leave data from another phase; 'all' = no filter.
             since: Start date (ISO 8601 date or UTC timestamp, inclusive). The server
@@ -968,6 +971,7 @@ def create_mcp_server() -> FastMCP:
                 project=project,
                 uut_lot_number=uut_lot_number,
                 profile_id=profile_id,
+                sequence_id=sequence_id,
             )
         )
 

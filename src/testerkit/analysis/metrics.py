@@ -8,65 +8,53 @@ from __future__ import annotations
 
 import math
 from collections import defaultdict
+from collections.abc import Callable
 from datetime import datetime
 
 from testerkit.analysis._common import parse_datetime
 
+_ATTEMPTS = ("passed", "failed", "errored")
 
-def _yield_by_position(runs: list[dict], position: int) -> float:
-    """Calculate yield at a run position per serial (0=first, -1=last).
 
-    Groups runs by ``(uut_part_number, uut_serial_number, test_phase,
-    sequence_id)`` (a missing ``sequence_id`` is its own group, and a run with no serial is
-    a unit of its own), sorts each
-    group by run_started_at, then checks the run at the given position.
+def _unit_yield(runs: list[dict], passed: Callable[[list[str]], bool]) -> float:
+    """The share of units that passed, by ``passed`` over the outcomes of one result in order.
 
-    Returns:
-        Yield as a fraction (0.0–1.0). Returns 0.0 if no serials.
+    Only attempts count: runs that passed, failed or errored. A unit, its part and serial (a run
+    with no serial is a unit of its own), has one result per phase and sequence (a missing
+    ``sequence_id`` is its own group), and is good only if every one of its results passed.
     """
-    if not runs:
-        return 0.0
-
-    by_serial: dict[tuple, list[dict]] = defaultdict(list)
+    by_result: dict[tuple, list[dict]] = defaultdict(list)
     for r in runs:
-        # A run with no serial is a unit of its own.
         serial = r.get("uut_serial_number") or r.get("run_id")
-        if serial:
-            key = (
-                r.get("uut_part_number"),
-                serial,
-                r.get("test_phase"),
-                r.get("sequence_id"),
-            )
-            by_serial[key].append(r)
+        if serial and r.get("run_outcome") in _ATTEMPTS:
+            unit = (r.get("uut_part_number"), serial)
+            by_result[(unit, r.get("test_phase"), r.get("sequence_id") or None)].append(r)
 
-    if not by_serial:
-        return 0.0
+    good: dict[tuple, bool] = {}
+    for (unit, _, _), group in by_result.items():
+        group.sort(key=lambda r: r.get("run_started_at") or "")
+        good[unit] = good.get(unit, True) and passed([r["run_outcome"] for r in group])
 
-    passed = 0
-    for serial_runs in by_serial.values():
-        serial_runs.sort(key=lambda r: r.get("run_started_at") or "")
-        if serial_runs[position].get("run_outcome") == "passed":
-            passed += 1
-
-    return passed / len(by_serial)
+    return sum(good.values()) / len(good) if good else 0.0
 
 
 def calculate_fpy(runs: list[dict]) -> float:
-    """First-pass yield: % of serials whose *first* run passed.
+    """First-pass yield: % of units that passed on their *first* attempt of every phase and
+    sequence.
 
     Args:
         runs: List of run dicts with keys: uut_serial_number, run_outcome, run_started_at.
-              Must be deduplicated to one row per run_id.
+              Must be deduplicated to one row per run_id, and hold each unit's whole history.
 
     Returns:
-        FPY as a fraction (0.0–1.0). Returns 0.0 if no serials.
+        FPY as a fraction (0.0–1.0). Returns 0.0 if no unit has an attempt.
     """
-    return _yield_by_position(runs, 0)
+    return _unit_yield(runs, lambda outcomes: outcomes[0] == "passed")
 
 
 def calculate_final_yield(runs: list[dict]) -> float:
-    """Final yield: % of serials whose *last* run passed.
+    """Final yield: % of units that *eventually* passed every phase and sequence; a later failed
+    or errored run does not take a pass back.
 
     Args:
         runs: List of run dicts (deduplicated to one row per run_id).
@@ -74,7 +62,7 @@ def calculate_final_yield(runs: list[dict]) -> float:
     Returns:
         Final yield as a fraction (0.0–1.0).
     """
-    return _yield_by_position(runs, -1)
+    return _unit_yield(runs, lambda outcomes: "passed" in outcomes)
 
 
 def calculate_rty(fpy_by_phase: dict[str, float]) -> float:
@@ -259,7 +247,7 @@ def trend_by_period(
     runs: list[dict],
     period: str = "day",
 ) -> list[dict]:
-    """Yield trend grouped by time period.
+    """Yield trend grouped by time period, over the attempts (passed, failed or errored runs).
 
     Args:
         runs: Deduplicated run dicts with run_outcome, run_started_at.
@@ -283,7 +271,7 @@ def trend_by_period(
     buckets: dict[str, dict] = defaultdict(lambda: {"total": 0, "passed": 0})
     for r in runs:
         started = parse_datetime(r.get("run_started_at"))
-        if started is None:
+        if started is None or r.get("run_outcome") not in _ATTEMPTS:
             continue
 
         key = _period_key(started)

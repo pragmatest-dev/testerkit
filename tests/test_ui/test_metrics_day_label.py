@@ -46,7 +46,7 @@ def _period_label(columns: list[dict[str, Any]]) -> str:
 
 @pytest.mark.parametrize("label", _LABELS)
 def test_yield_trend_axis_is_named_with_the_label(capture: _Capture, label: str) -> None:
-    trend = [SimpleNamespace(period="2026-09-26", yield_pct=90.0)]
+    trend = [SimpleNamespace(period="2026-09-26", sequence="ict", passed=9, total=10)]
     metrics_page._render_trend_chart(MagicMock(), trend, label)
     assert capture.charts[0]["xAxis"]["name"] == label
 
@@ -154,6 +154,7 @@ def test_run_level_counts_pass_the_filters_to_every_count(monkeypatch: pytest.Mo
             "station": ["bench"],
             "lot": ["L1"],
             "profile": None,
+            "sequence": None,
             "since": "2026-09-01",
             "until": "2026-09-30",
         }

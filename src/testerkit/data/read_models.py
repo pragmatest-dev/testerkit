@@ -160,7 +160,7 @@ def runs_select(source_sql: str, *, config_hash: bool = True) -> str:
 # runs (slim) — docs/48 D19                                                   #
 # --------------------------------------------------------------------------- #
 
-# Exactly the columns yield (all runs, first/final pass, DPPM), retest and
+# Exactly the columns yield (all runs, first/final pass), retest and
 # trend group or filter by — derived from BOTH `testerkit_server.metrics_
 # service`'s SQL (`build_yield_sql`'s `runs` CTE: `run_id, uut_serial_number,
 # run_outcome, run_started_at, run_ended_at`, plus its `_common_filters`

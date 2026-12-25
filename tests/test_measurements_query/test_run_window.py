@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from testerkit.analysis.measurements_query import (
     _TIME_LOSS_SQL,
-    _TREND_SQL,
     _prune_runs_scan,
     _run_window_clauses,
 )
@@ -31,7 +30,7 @@ def test_open_ended_and_unparseable_bounds_add_no_clause() -> None:
 
 
 def test_bounds_land_in_the_scan_before_the_distinct_on() -> None:
-    sql = _prune_runs_scan(_TREND_SQL, "2026-03-10", None)
+    sql = _prune_runs_scan(_TIME_LOSS_SQL, "2026-03-10", None)
     scan = sql.split("FROM measurement_facts")[1].split("ORDER BY run_id")[0]
     assert "run_started_at >= '2026-03-09'" in scan
 
@@ -44,4 +43,4 @@ def test_bounds_join_an_existing_where() -> None:
 
 
 def test_no_bounds_leaves_the_sql_alone() -> None:
-    assert _prune_runs_scan(_TREND_SQL, None, None) == _TREND_SQL
+    assert _prune_runs_scan(_TIME_LOSS_SQL, None, None) == _TIME_LOSS_SQL

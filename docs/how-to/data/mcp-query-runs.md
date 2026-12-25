@@ -61,7 +61,7 @@ Overview tab renders.
 
 | Action | Question it answers |
 |---|---|
-| `summary` | First-pass yield, final yield, run counts, duration stats |
+| `summary` | First-pass yield, final yield, total yield, runs per unit, run counts, duration stats, per sequence |
 | `pareto` | Top failure modes ranked by count |
 | `ppk` | Per-measurement process performance (Ppk / Pp) |
 | `trend` | Yield trend over time, bucketed by `period` (`day` / `week` / `month`) |

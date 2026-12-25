@@ -2612,12 +2612,16 @@ One row from :meth:`MeasurementsQuery.yield_summary` or :meth:`MeasurementsQuery
 | `part` | `str` | *required* |
 | `station` | `str` | *required* |
 | `phase` | `str` | *required* |
+| `sequence` | `str` | *required* |
 | `period` | `object` | *required* |
 | `total_runs` | `int` | *required* |
 | `passed` | `int` | *required* |
 | `failed` | `int` | *required* |
 | `errored` | `int` | *required* |
 | `unique_serials` | `int` | *required* |
+| `attempts` | `int` | *required* |
+| `attempt_units` | `int` | *required* |
+| `units_without_attempt` | `int` | *required* |
 | `first_pass_total` | `int` | *required* |
 | `first_pass_passed` | `int` | *required* |
 | `final_passed` | `int` | *required* |
@@ -2627,7 +2631,6 @@ One row from :meth:`MeasurementsQuery.yield_summary` or :meth:`MeasurementsQuery
 | `max_duration_s` | `float \| None` | `None` |
 | `rty` | `float \| None` | `None` |
 | `dpmo` | `float \| None` | `None` |
-| `dppm` | `float \| None` | `None` |
 
 #### `ParetoRow`
 
@@ -2664,13 +2667,14 @@ One row from :meth:`MeasurementsQuery.ppk` — one homogeneous population: one (
 
 #### `TrendRow`
 
-One row from :meth:`MeasurementsQuery.trend` — one (part, station, phase, period).
+One row from :meth:`MeasurementsQuery.trend` — one (part, station, phase, sequence, period).
 
 | Field | Type | Default |
 |---|---|---|
 | `part` | `str` | *required* |
 | `station` | `str` | *required* |
 | `phase` | `str` | *required* |
+| `sequence` | `str` | *required* |
 | `period` | `object` | *required* |
 | `total` | `int` | *required* |
 | `passed` | `int` | *required* |

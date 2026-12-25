@@ -465,6 +465,7 @@ Top failures (Pareto). Group by part / step / measurement.
 |---|---|---|
 | `--json` | `flag` | Output as JSON |
 | `--utc` | `flag` | Interpret bare --since/--until values as UTC.  Also enabled by setting TESTERKIT_UTC=1 in the environment. |
+| `--sequence-id` | `text` | Sequence the run ran ('(no sequence)' for runs that have none) |
 | `--profile-id` | `text` | Test profile the run used |
 | `--uut-lot-number` | `text` | UUT lot number |
 | `--station-hostname` | `text` | Station hostname (the station_hostname column) |
@@ -484,6 +485,7 @@ Process performance (Ppk/Pp) per measurement.
 |---|---|---|
 | `--json` | `flag` | Output as JSON |
 | `--utc` | `flag` | Interpret bare --since/--until values as UTC.  Also enabled by setting TESTERKIT_UTC=1 in the environment. |
+| `--sequence-id` | `text` | Sequence the run ran ('(no sequence)' for runs that have none) |
 | `--profile-id` | `text` | Test profile the run used |
 | `--uut-lot-number` | `text` | UUT lot number |
 | `--station-hostname` | `text` | Station hostname (the station_hostname column) |
@@ -502,6 +504,7 @@ Retest rates: how often UUTs are retried.
 |---|---|---|
 | `--json` | `flag` | Output as JSON |
 | `--utc` | `flag` | Interpret bare --since/--until values as UTC.  Also enabled by setting TESTERKIT_UTC=1 in the environment. |
+| `--sequence-id` | `text` | Sequence the run ran ('(no sequence)' for runs that have none) |
 | `--profile-id` | `text` | Test profile the run used |
 | `--uut-lot-number` | `text` | UUT lot number |
 | `--station-hostname` | `text` | Station hostname (the station_hostname column) |
@@ -514,12 +517,13 @@ Retest rates: how often UUTs are retried.
 
 #### `testerkit metrics summary`
 
-Yield summary: FPY, final yield, run counts, RTY, DPMO, DPPM, duration stats.
+Yield summary: FPY, final yield, total yield, runs per unit, RTY, DPMO, duration stats.
 
 | Argument / option | Type | Description |
 |---|---|---|
 | `--json` | `flag` | Output as JSON |
 | `--utc` | `flag` | Interpret bare --since/--until values as UTC.  Also enabled by setting TESTERKIT_UTC=1 in the environment. |
+| `--sequence-id` | `text` | Sequence the run ran ('(no sequence)' for runs that have none) |
 | `--profile-id` | `text` | Test profile the run used |
 | `--uut-lot-number` | `text` | UUT lot number |
 | `--station-hostname` | `text` | Station hostname (the station_hostname column) |
@@ -538,6 +542,7 @@ Time lost to failures and errors.
 |---|---|---|
 | `--json` | `flag` | Output as JSON |
 | `--utc` | `flag` | Interpret bare --since/--until values as UTC.  Also enabled by setting TESTERKIT_UTC=1 in the environment. |
+| `--sequence-id` | `text` | Sequence the run ran ('(no sequence)' for runs that have none) |
 | `--profile-id` | `text` | Test profile the run used |
 | `--uut-lot-number` | `text` | UUT lot number |
 | `--station-hostname` | `text` | Station hostname (the station_hostname column) |
@@ -556,6 +561,7 @@ Yield trend over time.
 |---|---|---|
 | `--json` | `flag` | Output as JSON |
 | `--utc` | `flag` | Interpret bare --since/--until values as UTC.  Also enabled by setting TESTERKIT_UTC=1 in the environment. |
+| `--sequence-id` | `text` | Sequence the run ran ('(no sequence)' for runs that have none) |
 | `--profile-id` | `text` | Test profile the run used |
 | `--uut-lot-number` | `text` | UUT lot number |
 | `--station-hostname` | `text` | Station hostname (the station_hostname column) |

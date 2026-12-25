@@ -27,6 +27,7 @@ from testerkit.data._sql_helpers import (
     io_map_select,
     multi_filter_clauses,
     phase_clauses,
+    sequence_expr,
     sql_escape,
 )
 from testerkit.data.backends._row_helpers import _decode_io_maps
@@ -320,6 +321,7 @@ class StepsQuery:
         until: str | None = None,
         lot: str | list[str] | None = None,
         profile: str | list[str] | None = None,
+        sequence: str | list[str] | None = None,
     ) -> list[dict[str, Any]]:
         """Failure pareto of failing steps grouped by ``step_path``.
 
@@ -354,6 +356,7 @@ class StepsQuery:
                     "runs.station_hostname": station,
                     "runs.uut_lot_number": lot,
                     "runs.profile_id": profile,
+                    sequence_expr("runs.sequence_id"): sequence,
                 }
             )
         )
@@ -374,6 +377,7 @@ class StepsQuery:
                 until=until,
                 lot=lot,
                 profile=profile,
+                sequence=sequence,
             )
 
         run_filters.extend(

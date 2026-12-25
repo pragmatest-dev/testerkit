@@ -90,6 +90,15 @@ def partition_exact_and_glob(values: list[str]) -> tuple[list[str], list[str]]:
     return exact, globs
 
 
+# The group of the runs that have no sequence (plain pytest): the value rows carry and filters take.
+NO_SEQUENCE = "(no sequence)"
+
+
+def sequence_expr(column: str = "sequence_id") -> str:
+    """The SQL expression of a run's sequence group over ``column``."""
+    return f"COALESCE(NULLIF({column}, ''), '{NO_SEQUENCE}')"
+
+
 def multi_filter_clauses(filters: dict[str, str | list[str] | None]) -> list[str]:
     """Build ``col = '…' / col IN (…)`` clauses from multi-value filters.
 
