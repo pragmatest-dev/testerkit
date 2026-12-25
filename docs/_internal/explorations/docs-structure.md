@@ -4,7 +4,7 @@ A structure for TesterKit's user documentation, designed from the product outwar
 
 - **Written:** 2026-12-25, against `main` at `7ae39de0`.
 - **Method:** the inventory was read from the code first (configuration models, pytest plugin, command line, HTTP routes, MCP server, screens, data stores, analysis). The structure was then designed from that list and from other documentation sites, and only afterwards compared with the current plan.
-- **Size:** 266 pages in 17 topics: 13 landing, 105 concept, 74 guide, 10 lesson, 1 progression, 40 reference, 3 comparison, 19 screen, 1 troubleshooting.
+- **Size:** 260 pages in 17 topics: 13 landing, 103 concept, 71 guide, 10 lesson, 1 progression, 39 reference, 3 comparison, 19 screen, 1 troubleshooting.
 - **Reader:** a test engineer on a bench or a production line, who may know LabVIEW or TestStand and may not know pytest. Also the operator, the person who analyses yield, the person who runs station PCs, and AI agents that read the docs.
 
 ## Deviations from the brief, and what looked wrong in it
@@ -26,7 +26,7 @@ Each principle names the owner's point it comes from (numbers are those of the b
 1. **The sidebar is organised by topic, and a topic holds pages of several kinds.** (Point 1.) TofuPilot's topics each open with an overview and continue with one page per setting. Terraform's Modules topic holds an overview, "Use modules", "Develop modules" and the block reference. Playwright has one page per feature noun. Django's index lists, for each layer, its topic guides, reference and how-to pages side by side.
 2. **Each concept has one home page, and the page's title is the concept's name.** Every other page that mentions it says what it is in a few words and links there. (Point 12.)
 3. **Everything that has a name gets a home:** each configuration key, fixture, marker, option, command, screen, route, tool, store, event, metric and file format. The coverage matrix in section 5 is the check. A new name in the code needs a row there before it ships. (Points 2 and 3.)
-4. **The sidebar follows the order in which a project grows.** Topics 2 to 8 are in the order of examples 01 to 07 and of the Simple to advanced page: tests, limits, sequences, parts, stations and instruments, fixtures, profiles and phases. The first page of each of those topics says what the reader had before it and what was missing. (Point 5.)
+4. **The sidebar follows the order in which a project grows.** Topics 2 to 8 are in the order of examples 01 to 07 and of the Tutorial page: tests, limits, sequences, parts, stations and instruments, fixtures, profiles and phases. The first page of each of those topics says what the reader had before it and what was missing. (Point 5.)
 5. **The kind of page decides how it opens.** A page that progresses starts from the code the reader has without the new thing. A page that stands alone starts with the thing and what it does. (Point 6.)
 6. **A concept, its task and its field list are three pages.** The concept page says what the thing is, shows it, and gives the reason. The guide does a task with commands and real output. The reference lists every field. (Owner, 2026-12-25, as the new Phases, Policies and Set up a phase pages do.) A topic's first concept page summarises each child in a few lines and links to it, as TofuPilot's Phases page and the Instruments draft do.
 7. **Every feature's reason comes from the record,** and stands on the first screen of its home page. Each contract names the decision. Where there is none, it says so, and the writer asks the owner. (Point 4.)
@@ -43,7 +43,7 @@ Each principle names the owner's point it comes from (numbers are those of the b
 
 ## 2. Navigation tree
 
-**Changed with the owner, 2026-12-25:** the tutorial is part of Get started, its lessons under Simple to advanced; the topics stand under plain headings that do not open or close; no heading is called "Setup". The sidebar is a tree: topics are closed until opened, one at a time, and a guide stands under the concept it uses.
+**Changed with the owner, 2026-12-25:** Get started has five entries: Overview, Quickstart, Tutorial (its lessons folded), Existing pytest project, and Comparisons (folded). Install, starting a project, the pytest ideas and the first real measurement have no page of their own there; the topics stand under plain headings that do not open or close; no heading is called "Setup". The sidebar is a tree: topics are closed until opened, one at a time, and a guide stands under the concept it uses.
 
 In the tables below, ↳ marks a page that stands under the page above it. The Reference topic is divided into small groups: Commands and pytest, Files you write, Python, HTTP and MCP, Saved data.
 
@@ -65,17 +65,13 @@ Pages marked as held or waiting are listed in section 7.
 
 ### 1. Get started
 
-**For:** Decide whether TesterKit fits, install it, and follow one board from a plain pytest test to a production run. **Go here when:** you are new to TesterKit.
+**For:** Learn what TesterKit is and why it is built on pytest, install it, and follow one board from a plain pytest test to a production run. **Go here when:** you are new to TesterKit.
 
 | Page | Kind | Question it answers |
 |---|---|---|
-| Get started `get-started/index` | Landing | Where do I begin? |
-| What TesterKit is `get-started/what-testerkit-is` | Concept | What does TesterKit do for me, and what does it leave to me? |
-| Install `get-started/install` | Guide | What do I need on this PC, and how do I check the install? |
-| Quickstart `get-started/quickstart` | Lesson | How do I see a test pass and find its result? |
-| pytest basics `get-started/pytest-basics` | Concept | How much pytest do I need, and where does TesterKit differ from it? |
-| First real measurement `get-started/first-real-measurement` | Guide | I have one board and one meter. How do I measure with it today? |
-| Simple to advanced `get-started/simple-to-advanced` | Progression | What does each kind of file add, and when is plain pytest enough? |
+| Overview `get-started/index` | Landing | What is TesterKit, what is it built on, and does it fit my work? |
+| Quickstart `get-started/quickstart` | Lesson | How do I install TesterKit, see a test pass and find its result? |
+| Tutorial `get-started/tutorial/index` | Progression | What does each lesson add, and when is plain pytest enough? |
 | ↳ 1. A plain pytest test `get-started/tutorial/plain-test` | Lesson | What does a hardware test look like before TesterKit adds anything? |
 | ↳ 2. Saved measurements `get-started/tutorial/saved-measurements` | Lesson | How do I record a reading against a limit, and what does a failure look like? |
 | ↳ 3. Limits and sweeps on the test `get-started/tutorial/limits-and-sweeps` | Lesson | How do I state the limit beside the test, and test several input voltages? |
@@ -85,9 +81,7 @@ Pages marked as held or waiting are listed in section 7.
 | ↳ 7. Profiles and phases `get-started/tutorial/profiles-and-phases` | Lesson | How does one sequence serve development, characterization and production? |
 | ↳ 8. Real instruments `get-started/tutorial/real-instruments` | Lesson | How do I take the same project to a bench? |
 | ↳ 9. Results `get-started/tutorial/results` | Lesson | Where are my results, and is the line healthy? |
-| Start a project `get-started/start-a-project` | Guide | Which `testerkit init` tier do I need, and what goes where? |
 | Existing pytest project `get-started/existing-pytest-project` | Guide | What changes when I add TesterKit to tests I already have? |
-| Examples `get-started/examples` | Reference | Which example project shows what? |
 | TesterKit vs TestStand `get-started/testerkit-vs-teststand` | Comparison | What are my TestStand words called here, and what do I move first? |
 | TesterKit vs OpenHTF `get-started/testerkit-vs-openhtf` | Comparison | What are my OpenHTF words called here, and what do I move first? |
 | TesterKit vs OpenTAP `get-started/testerkit-vs-opentap` | Comparison | What are my OpenTAP words called here, and what do I move first? |
@@ -465,7 +459,7 @@ Rules for every kind:
 Opens a topic. Read by somebody deciding where to go.
 
 1. One sentence: what the topic is for.
-2. **Before this topic** (topics 2 to 8 only): what the reader has without it, and what is missing, in two or three sentences taken from the matching section of Simple to advanced.
+2. **Before this topic** (topics 2 to 8 only): what the reader has without it, and what is missing, in two or three sentences taken from the matching section of the Tutorial page.
 3. **Pages**: every page of the topic, one line each, concepts first.
 
 Never: a definition that the concept page should hold, code, settings. Length: under 150 words plus the list. Links: only into its own topic, except "Before this topic".
@@ -502,7 +496,7 @@ Never: a definition longer than a clause, the history of a decision, a full fiel
 
 ### Lesson and Progression
 
-A page that builds on the one before. The tutorial's lessons and Simple to advanced.
+A page that builds on the one before. The Tutorial page and its lessons.
 
 1. **Starting point:** the code or files from the previous lesson, shown.
 2. **Missing piece:** what that code cannot do, shown with its real output.
@@ -510,7 +504,7 @@ A page that builds on the one before. The tutorial's lessons and Simple to advan
 4. **The run:** the command and its real output.
 5. **Missing piece** again, leading to the next lesson.
 
-A lesson teaches one example project and uses "we". It defines a new term in one sentence and links to its home; it does not explain the term in depth. Never: a choice between alternatives, a settings table, a term from a later lesson. Length: 500 to 800 words plus code for a lesson; Simple to advanced has one short section per stage. Every lesson can be played back from its own text in an empty folder.
+A lesson teaches one example project and uses "we". It defines a new term in one sentence and links to its home; it does not explain the term in depth. Never: a choice between alternatives, a settings table, a term from a later lesson. Length: 500 to 800 words plus code for a lesson; the Tutorial page has one short section per stage. Every lesson can be played back from its own text in an empty folder.
 
 ### Screen
 
@@ -554,7 +548,7 @@ One page. Each entry: the message or the symptom as the reader sees it, the caus
 | Screen | the concept behind its data; the equivalent command | Related pages |
 | Landing | every page of its topic | list |
 
-A reader moves from the first test to production along one line: Quickstart, the tutorial's lessons in order (or Simple to advanced, which is the same route on one page), then for each stage the concept page and its guide, then Go live.
+A reader moves from the first test to production along one line: Quickstart, the tutorial's lessons in order (the Tutorial page is the same route on one page), then for each stage the concept page and its guide, then Go live.
 
 ## 4. Page contracts
 
@@ -574,97 +568,46 @@ A contract inherits the review findings that docs-plan.md attaches to the plan p
 
 ### 1. Get started
 
-#### Get started
+#### Overview
 
 `get-started/index` · Landing
 
-- **Answers:** Where do I begin?
-- **Sections:** Paths · Pages
-- **Why:** n/a (navigation)
-- **Shows:** none
-- **Links:** What TesterKit is (`get-started/what-testerkit-is`); Quickstart (`get-started/quickstart`); Simple to advanced (`get-started/simple-to-advanced`)
-- **From:** `pub:overview`, `pub:tutorial/index`
-- **Note:** Two paths side by side: simulated instruments (Quickstart, then Tutorial) and your own instrument today (First real measurement).
-
-#### What TesterKit is
-
-`get-started/what-testerkit-is` · Concept
-
-- **Answers:** What does TesterKit do for me, and what does it leave to me?
-- **Owns:** the product in one page: pytest plugin, configuration files, saved results, operator screens, AI access; what it does not do (no drivers, never calls an LLM, no test executive of its own)
-- **Sections:** Product scope · pytest foundation · Saved results · Non-goals · Starting points
-- **Why:** CLAUDE.md philosophy 1 to 5 (platform over framework; integrate, do not reinvent; starts simple). Drivers: Y40, Y135.
+- **Answers:** What is TesterKit, what is it built on, and does it fit my work?
+- **Owns:** the product in one page; the design principles; why pytest; what TesterKit leaves to the user (drivers) and never does (call an AI model)
+- **Sections:** TesterKit · Design principles · Built on pytest · Saved results · Fit · Next steps
+- **Why:** The principles come first and pytest follows from two of them: use established libraries, and be AI-native (owner, 2026-12-25). Principles: README "Design principles" and CLAUDE.md philosophy. Reasons for pytest, in the owner's words: it is the most used testing library in Python, so AI knows it well; it has well-known ways to extend it and a large ecosystem of existing tools; VS Code and other editors support it directly. TesterKit extends it with the concerns of hardware testing.
 - **Shows:** examples/01-vanilla test and its saved run
-- **Links:** pytest basics (`get-started/pytest-basics`); Simple to advanced (`get-started/simple-to-advanced`); Drivers (`stations/drivers`); AI agents (`ai-agents/index`)
+- **Links:** Quickstart (`get-started/quickstart`); Tutorial (`get-started/tutorial/index`); Existing pytest project (`get-started/existing-pytest-project`); Drivers (`stations/drivers`); AI agents (`ai-agents/index`)
 - **From:** `pub:overview`, `pub:concepts/overview/platform-vs-framework`, `pub:concepts/overview/architecture`, `pub:concepts/overview/pytest`, `draft:what-testerkit-is.md`
-- **Note:** No comparison with other tools here (point 14); link the "TesterKit vs" pages. Licence, supported systems: owner question 5.
-
-#### Install
-
-`get-started/install` · Guide
-
-- **Answers:** What do I need on this PC, and how do I check the install?
-- **Owns:** installation, extras, VISA library prerequisite, check command
-- **Sections:** Requirements · Installation · Extras · Verification · Removal
-- **Why:** no recorded reason: ask the owner (for the choice of uv and the extras split)
-- **Shows:** a clean folder; `testerkit --version`, `pytest` in a new project
-- **Links:** Quickstart (`get-started/quickstart`); Addresses (`stations/addresses`)
-- **From:** `draft:install.md`
-- **Waits:** owner question 5 (which operating systems the docs may promise)
+- **Note:** Say that TesterKit builds on pytest; never set the two against each other. "Most used" links its source: the Python Developers Survey 2024 (https://lp.jetbrains.com/python-developers-survey-2024/), pytest about 53%, unittest about 23%, seen in a search summary; open the page and confirm before publishing. VS Code: https://code.visualstudio.com/docs/python/testing. No comparison with other tools here. Licence and supported systems: owner question 5.
 
 #### Quickstart
 
 `get-started/quickstart` · Lesson
 
-- **Answers:** How do I see a test pass and find its result?
-- **Owns:** nothing (uses: project, test, run, result)
-- **Sections:** New project · First run · Saved result · Next steps
+- **Answers:** How do I install TesterKit, see a test pass and find its result?
+- **Owns:** installation, extras, the check command, which `testerkit init` tier to choose
+- **Sections:** Requirements · Installation · New project · First run · Saved result · Next steps
 - **Why:** CLAUDE.md philosophy 5: after install, `pytest` passes on any machine, no server, account or hardware. Y140 (every init tier writes a local data folder so practice runs do not mix into the machine-wide store).
-- **Shows:** `testerkit init` bringup tier, `pytest`, `testerkit runs`, `testerkit show`
-- **Links:** pytest basics (`get-started/pytest-basics`); First real measurement (`get-started/first-real-measurement`); Simple to advanced (`get-started/simple-to-advanced`); Find a run (`analysis/find-a-run`)
-- **From:** `pub:tutorial/quickstart`, `pub:tutorial/01-first-test`, `draft:quickstart.md`
-- **Note:** Every name in the generated test is identified (fixture from conftest.py or from TesterKit), with the pytest link (point 8).
+- **Shows:** a clean folder; `testerkit init` bringup tier, `pytest`, `testerkit runs`, `testerkit show`
+- **Links:** Tutorial (`get-started/tutorial/index`); Real instruments (`get-started/tutorial/real-instruments`); Projects (`configuration/projects`); Addresses (`stations/addresses`); Find a run (`analysis/find-a-run`)
+- **From:** `pub:tutorial/quickstart`, `pub:tutorial/01-first-test`, `draft:quickstart.md`, `draft:install.md`, `draft:choose-your-starting-point.md`
+- **Waits:** owner question 5 (which operating systems the docs may promise)
+- **Note:** Every name in the generated test is identified (fixture from conftest.py or from TesterKit), with the pytest link (point 8). The files of a project are explained in Projects.
 
-#### pytest basics
+#### Tutorial
 
-`get-started/pytest-basics` · Concept
+`get-started/tutorial/index` · Progression
 
-- **Answers:** How much pytest do I need, and where does TesterKit differ from it?
-- **Owns:** the pytest ideas the docs rely on: test function, fixture, conftest.py, marker, parametrize, pytest.ini, test selection; the word clash "fixture"
-- **Sections:** Test functions · Fixtures · conftest.py · Markers · Parametrize · Configuration file · TesterKit differences · Fixture, two meanings
-- **Why:** Owner: the docs build "on top of pytest which you may or may not know"; link pytest for depth (point 11). Differences: Y130 (no pytest options in TesterKit files), Y137/Y219 (paths narrow a sequence), Y232 (xfail).
-- **Shows:** examples/01-vanilla/tests/test_rail.py and conftest.py
-- **Links:** Tests (`tests/tests`); Fixtures (`fixtures/fixtures`); Step selection (`sequences/step-selection`)
-- **From:** `pub:concepts/overview/pytest`, `draft:the-pytest-you-need.md`
-- **Note:** Every pytest idea: one sentence, then the exact pytest docs section, link opened and checked.
-
-#### First real measurement
-
-`get-started/first-real-measurement` · Guide
-
-- **Answers:** I have one board and one meter. How do I measure with it today?
-- **Owns:** nothing (shortest path to hardware from plain pytest)
-- **Sections:** Driver · Address · Fixture in conftest.py · Run · Next steps
-- **Why:** Y40, Y135 (users bring drivers). Starting in conftest.py before any station file follows the examples' order (examples/README, stage 1).
-- **Shows:** examples/01-vanilla conftest.py with the mock branch removed; `testerkit discover`
-- **Needs:** Quickstart (`get-started/quickstart`); pytest basics (`get-started/pytest-basics`)
-- **Links:** Drivers (`stations/drivers`); Addresses (`stations/addresses`); Stations (`stations/stations`); Mocks (`stations/mocks`)
-- **From:** `draft:learn/3-swap-in-your-driver.md`
-- **Note:** NEW. Found by walk (a): the tutorial keeps a reader on simulated instruments for seven lessons.
-
-#### Simple to advanced
-
-`get-started/simple-to-advanced` · Progression
-
-- **Answers:** What does each kind of file add, and when is plain pytest enough?
+- **Answers:** What does each lesson add, and when is plain pytest enough?
 - **Owns:** the order in which a project grows; nothing else (each stage links to its home)
-- **Sections:** Plain pytest · Saved measurements · Sequence · Part · Station · Profile · Phase · A different order
+- **Sections:** Plain pytest · Saved measurements · Sequence · Part · Station · Profile · Phase · A different order · Example projects
 - **Why:** Each stage states the gap the examples' READMEs name ("Gap it closes" column, examples/README.md). Y2 ("Simple first, scale progressively").
 - **Shows:** examples/01 to 07, one check followed through all of them
 - **Needs:** Quickstart (`get-started/quickstart`)
 - **Links:** Tests (`tests/index`); Limits (`limits/index`); Sequences (`sequences/sequences`); Parts (`parts/parts`); Stations (`stations/stations`); Fixtures (`fixtures/fixtures`); Profiles (`profiles/profiles`); Phases (`profiles/phases`)
 - **From:** `pub:concepts/overview/tiers`, `draft:simple-to-advanced.md`
-- **Note:** Drafted. The sidebar topics 2 to 8 follow the same order as its sections.
+- **Note:** The drafted Simple to advanced page. The sidebar topics 2 to 8 follow the same order as its sections. The other example projects are linked from the topic each one shows.
 
 #### 1. A plain pytest test
 
@@ -674,8 +617,10 @@ A contract inherits the review findings that docs-plan.md attaches to the plan p
 - **Sections:** Starting point · The test · The fixtures · The run · Missing piece
 - **Why:** examples/README stage 1 ("Baseline. Measurements aren't captured anywhere").
 - **Shows:** examples/01-vanilla
-- **Links:** pytest basics (`get-started/pytest-basics`); Tests (`tests/tests`); Mocks (`stations/mocks`)
+- **Links:** Tests (`tests/tests`); Mocks (`stations/mocks`)
 - **From:** `pub:tutorial/01-first-test`, `pub:tutorial/02-mock-instruments`, `pub:tutorial/03-fixtures`, `draft:learn/1-measure-a-rail.md`
+- **Owns:** the pytest ideas the docs rely on: test function, fixture, `conftest.py`, marker, parametrize, test selection; the two meanings of "fixture"
+- **Note:** Takes over pytest basics. Explain each idea where the code first uses it, in one sentence, then link the exact pytest docs section.
 
 #### 2. Saved measurements
 
@@ -762,6 +707,7 @@ A contract inherits the review findings that docs-plan.md attaches to the plan p
 - **Needs:** Profiles and phases (`get-started/tutorial/profiles-and-phases`)
 - **Links:** Drivers (`stations/drivers`); Addresses (`stations/addresses`); Set up a station (`stations/set-up-a-station`); Production setup (`profiles/production-setup`); Unit identity (`runs/unit-identity`)
 - **From:** `pub:tutorial/07-real-instruments`, `pub:tutorial/09-production`, `draft:learn/3-swap-in-your-driver.md`, `draft:learn/7-connect-real-instruments.md`, `draft:learn/8-run-it-in-production.md`
+- **Note:** Takes over First real measurement: begin with one driver, its address and the `conftest.py` fixture, so a reader with one board and one meter can come straight from the Quickstart. The station file follows.
 
 #### 9. Results
 
@@ -776,19 +722,6 @@ A contract inherits the review findings that docs-plan.md attaches to the plan p
 - **From:** `pub:tutorial/10-live-monitoring`, `draft:learn/9-read-the-results.md`
 - **Waits:** metrics rules (adopted 2026-12-22, not built)
 
-#### Start a project
-
-`get-started/start-a-project` · Guide
-
-- **Answers:** Which `testerkit init` tier do I need, and what goes where?
-- **Owns:** `testerkit init` tiers, `new-test`, what to commit
-- **Sections:** Tiers · Generated files · New test file · Version control · Editor setup
-- **Why:** Y140 (local data folder in every tier). Tier contents: no recorded reason: ask the owner
-- **Shows:** `testerkit init --tier bringup|bench|factory` output trees
-- **Needs:** Quickstart (`get-started/quickstart`)
-- **Links:** Projects (`configuration/projects`); Editor support (`configuration/editor-support`); Phases (`profiles/phases`)
-- **From:** `pub:concepts/overview/tiers`, `draft:choose-your-starting-point.md`
-
 #### Existing pytest project
 
 `get-started/existing-pytest-project` · Guide
@@ -798,22 +731,9 @@ A contract inherits the review findings that docs-plan.md attaches to the plan p
 - **Sections:** Installation · Unchanged behavior · First saved measurement · Opt-outs
 - **Why:** Y29, Y30 (a plain pytest run without a sequence is allowed and counts).
 - **Shows:** a three-test pytest suite before and after
-- **Needs:** pytest basics (`get-started/pytest-basics`)
+- **Needs:** A plain pytest test (`get-started/tutorial/plain-test`)
 - **Links:** Measurements (`tests/measurements`); Runs (`runs/runs`)
 - **From:** `pub:integration/runtime/pytest-existing`, `draft:existing-pytest-project.md`
-
-#### Examples
-
-`get-started/examples` · Reference
-
-- **Answers:** Which example project shows what?
-- **Owns:** the index of example projects
-- **Sections:** Core progression · Topic examples · Running an example
-- **Why:** n/a (index)
-- **Shows:** examples/README.md tables
-- **Links:** Simple to advanced (`get-started/simple-to-advanced`)
-- **From:** NEW
-- **Note:** NEW. Do not link examples/scripts/demo_queries.sql or demo_duckdb.py (they teach SQL; point 18).
 
 #### TesterKit vs TestStand
 
@@ -871,7 +791,7 @@ A contract inherits the review findings that docs-plan.md attaches to the plan p
 - **Sections:** Test function · Arguments · Provided fixtures · Recorded data · Test outcome · Tests and steps
 - **Why:** S1, S2 (a test is loose and reusable). CLAUDE.md philosophy 2 (pytest, not a new runner). Passing assert counts as passed: no recorded reason: ask the owner
 - **Shows:** examples/02-verify/tests/test_rail.py, each argument identified as a fixture from conftest.py or from TesterKit
-- **Needs:** pytest basics (`get-started/pytest-basics`)
+- **Needs:** A plain pytest test (`get-started/tutorial/plain-test`)
 - **Links:** Measurements (`tests/measurements`); Steps (`sequences/steps`); Outcomes (`runs/outcomes`); pytest fixtures (`reference/pytest-fixtures`); Instruments (`stations/instruments`)
 - **From:** `pub:how-to/execution/writing-tests`, `pub:concepts/overview/pytest`, `draft:write-a-test.md`, `draft:from-test-to-result.md`
 
@@ -1401,7 +1321,7 @@ A contract inherits the review findings that docs-plan.md attaches to the plan p
 - **Why:** Y218 (185) (cleanup runs after a failure, an error or a stop; the unit and the bench must be left safe), Y259 (`main:`; all three lists hold steps), Y238 (cleanup has no time limit; a limit would cut off a slow ramp-down).
 - **Shows:** the table of the Sequences draft, with `power_off` moved between lists
 - **Needs:** Sequences (`sequences/sequences`)
-- **Links:** Stop a run (`runs/stop-a-run`); Failures and errors (`sequences/failures-and-errors`); pytest basics (`get-started/pytest-basics`)
+- **Links:** Stop a run (`runs/stop-a-run`); Failures and errors (`sequences/failures-and-errors`); A plain pytest test (`get-started/tutorial/plain-test`)
 - **From:** `draft:concept-sequences.md`, `draft:stop-a-run-safely.md`
 - **Waits:** Y259 (#220)
 - **Note:** Say what cleanup does not cover (killed process, power loss) in product terms; it does not replace a hardware interlock.
@@ -1506,7 +1426,7 @@ A contract inherits the review findings that docs-plan.md attaches to the plan p
 - **Sections:** Marks · Allowed marks · File over code
 - **Why:** Y130 (no pytest options in TesterKit files, except `marks:`), Y131, Y146 (`marks:` in a file beat the decorator; `usefixtures` there is an error).
 - **Shows:** `marks: [{slow: []}]` on a step and `pytest -m "not slow"`
-- **Needs:** Steps (`sequences/steps`); pytest basics (`get-started/pytest-basics`)
+- **Needs:** Steps (`sequences/steps`); A plain pytest test (`get-started/tutorial/plain-test`)
 - **Links:** Step selection (`sequences/step-selection`); Sequence file (`reference/sequence-file`)
 - **From:** NEW
 
@@ -1680,7 +1600,7 @@ A contract inherits the review findings that docs-plan.md attaches to the plan p
 - **Why:** see Drivers
 - **Shows:** one PyMeasure driver and one PyVISA class for the same meter
 - **Needs:** Drivers (`stations/drivers`)
-- **Links:** Find instruments (`stations/find-instruments`); Mocks (`stations/mocks`); First real measurement (`get-started/first-real-measurement`)
+- **Links:** Find instruments (`stations/find-instruments`); Mocks (`stations/mocks`); Real instruments (`get-started/tutorial/real-instruments`)
 - **From:** `pub:how-to/configuration/custom-drivers`, `pub:integration/runtime/instruments`, `draft:instrument-drivers.md`
 
 #### Recorded driver calls
@@ -1718,7 +1638,7 @@ A contract inherits the review findings that docs-plan.md attaches to the plan p
 - **Why:** Y59 (full scans only in setup; a run verifies declared roles).
 - **Shows:** `testerkit discover` output on the tutorial bench
 - **Needs:** Addresses (`stations/addresses`)
-- **Links:** Set up a station (`stations/set-up-a-station`); Install (`get-started/install`)
+- **Links:** Set up a station (`stations/set-up-a-station`); Quickstart (`get-started/quickstart`)
 - **From:** `pub:how-to/configuration/configuring-stations`, `pub:tutorial/07-real-instruments`, `draft:find-and-address-instruments.md`
 
 #### Identity checks
@@ -1887,7 +1807,7 @@ A contract inherits the review findings that docs-plan.md attaches to the plan p
 - **Why:** Y67, Y139 (a step needs a fixture only when its test asks for wiring), Y69 (a fixture says which parts and stations it fits), Y70 (an instrument belongs to whatever physically carries it), Y45 (`serialized`).
 - **Shows:** examples/06-station-instruments/fixtures/buck_3v3_bench.yaml
 - **Needs:** Instruments (`stations/instruments`); Pins (`parts/pins`)
-- **Links:** Connections (`fixtures/connections`); Sites (`fixtures/sites`); Wire a fixture (`fixtures/wire-a-fixture`); Assets (`stations/assets`); pytest basics (`get-started/pytest-basics`)
+- **Links:** Connections (`fixtures/connections`); Sites (`fixtures/sites`); Wire a fixture (`fixtures/wire-a-fixture`); Assets (`stations/assets`); A plain pytest test (`get-started/tutorial/plain-test`)
 - **From:** `pub:concepts/configuration/fixtures`, `draft:fixtures-and-wiring.md`, `draft:parts-stations-and-fixtures.md`
 - **Note:** Define the fixture without comparing it to other tools.
 
@@ -2547,7 +2467,7 @@ A contract inherits the review findings that docs-plan.md attaches to the plan p
 - **Why:** Y62/Y189 (the station is found by hostname).
 - **Shows:** the tutorial project installed on a second PC
 - **Needs:** Set up a station (`stations/set-up-a-station`)
-- **Links:** Install (`get-started/install`); Tour (`operator-ui/tour`); Upgrades (`deployment/upgrades`)
+- **Links:** Install (`get-started/quickstart`); Tour (`operator-ui/tour`); Upgrades (`deployment/upgrades`)
 - **From:** `draft:set-up-a-station-pc.md`
 - **Waits:** owner question 5 (operating systems)
 
@@ -3383,7 +3303,7 @@ A contract inherits the review findings that docs-plan.md attaches to the plan p
 - **Sections:** Project · Project file · Folders · Defaults · Several products
 - **Why:** Y93 (rules for the whole project live once, in testerkit.yaml), Y64 (the file name is the id; duplicates are a load error), Y10 (behaviour-changing information lives in file content, not in file or folder names).
 - **Shows:** the tree and testerkit.yaml of examples/07-profiles
-- **Links:** Start a project (`get-started/start-a-project`); Run selection (`runs/run-selection`); Data directory (`data/data-directory`); Project file (`reference/project-file`)
+- **Links:** Quickstart (`get-started/quickstart`); Run selection (`runs/run-selection`); Data directory (`data/data-directory`); Project file (`reference/project-file`)
 - **From:** `pub:reference/configuration`, `draft:choose-your-starting-point.md`, `draft:several-products-on-one-bench.md`
 
 #### Settings on a test
@@ -3395,7 +3315,7 @@ A contract inherits the review findings that docs-plan.md attaches to the plan p
 - **Sections:** Marker form · File form · Same words · Migration
 - **Why:** examples/03 README ("markers can move from decorator to sequence to profile without touching the test function"). Owner rule: anything a marker can express can be written in configuration.
 - **Shows:** `testerkit_limits` in examples/03 and the same limit as a step field in 04
-- **Needs:** pytest basics (`get-started/pytest-basics`)
+- **Needs:** A plain pytest test (`get-started/tutorial/plain-test`)
 - **Links:** Setting precedence (`configuration/setting-precedence`); pytest markers (`reference/pytest-markers`); Steps (`sequences/steps`)
 - **From:** `pub:reference/pytest/markers`
 
@@ -4073,7 +3993,7 @@ Every item of the inventory and its home. "Home" is the page that explains it; "
 
 | Item | Home | Lookup |
 |---|---|---|
-| `init`, `new-test` | Start a project `get-started/start-a-project` | Command line `reference/cli` |
+| `init`, `new-test` | Quickstart `get-started/quickstart` | Command line `reference/cli` |
 | `validate` | Validation `configuration/validation` | Command line `reference/cli` |
 | `schema export`, `schema refresh` | Editor support `configuration/editor-support` | Command line `reference/cli` |
 | `discover` | Find instruments `stations/find-instruments` | Command line `reference/cli` |
@@ -4216,7 +4136,7 @@ Every item of the inventory and its home. "Home" is the page that explains it; "
 
 | Item | Home | Lookup |
 |---|---|---|
-| init tiers bringup, bench, factory | Start a project `get-started/start-a-project` | Command line `reference/cli` |
+| init tiers bringup, bench, factory | Quickstart `get-started/quickstart` | Command line `reference/cli` |
 | discovery backends visa, serial, ni, lxi; discovery plugins | Find instruments `stations/find-instruments` | Command line `reference/cli` |
 | recognised driver libraries | Recorded driver calls `stations/recorded-calls` | Driver libraries `reference/driver-libraries` |
 | extension points (discovery, driver libraries, stored objects, report templates, UI pages) | Extension points `integrations/extension-points` |  |
@@ -4224,7 +4144,7 @@ Every item of the inventory and its home. "Home" is the page that explains it; "
 | VS Code Test Explorer behaviour | VS Code `integrations/vs-code` |  |
 | multi-site launch, shared instrument serving | Sites `fixtures/sites` | pytest options `reference/pytest-options` |
 | instrument locks between programs on one PC | Reservation `stations/reservation` |  |
-| example projects 01 to 12, `interactive_station.py` | Examples `get-started/examples` |  |
+| example projects 01 to 12, `interactive_station.py` | Tutorial `get-started/tutorial/index` |  |
 
 ### Environment variables
 
@@ -4258,8 +4178,8 @@ Every item of the inventory and its home. "Home" is the page that explains it; "
 
 | Item | Home | Lookup |
 |---|---|---|
-| what the product does and leaves to the reader | What TesterKit is `get-started/what-testerkit-is` |  |
-| the pytest ideas TesterKit relies on (test function, fixture, `conftest.py`, marker, parametrize) | pytest basics `get-started/pytest-basics` |  |
+| what the product does and leaves to the reader | Overview `get-started/index` |  |
+| the pytest ideas TesterKit relies on (test function, fixture, `conftest.py`, marker, parametrize) | A plain pytest test `get-started/tutorial/plain-test` |  |
 | what a pass does and does not establish | Measurement confidence `limits/measurement-confidence` |  |
 | one instrument used by several sites | Shared instruments `fixtures/shared-instruments` |  |
 | when a run exists and what ends it | Runs `runs/runs` |  |
@@ -4287,13 +4207,13 @@ Found while building the matrix. None is dropped; each has a place or an owner q
 | The Pareto by part counts runs with no measurement; yield does not. | The two numbers disagree on the same data. | metrics rules; `analysis/pareto` |
 | `signal_groups` on a part: it is not clear that anything reads them. | The page may describe a key with no effect. | check before `parts/signal-groups` |
 | `callable` limits work and are in no published page. | New page. | `limits/limit-functions` |
-| The scripts in `examples/` teach SQL on the store. | The docs do not link those scripts (point 18); the examples need the Query API. | `get-started/examples` |
+| The scripts in `examples/` teach SQL on the store. | The docs do not link those scripts (point 18); the examples need the Query API. | `get-started/tutorial/index` |
 | `src/testerkit/ontology/` describes itself as the source of a generated glossary and a concept diagram. Neither generated page was found. | Not placed. Decide whether it is public; if so it feeds `reference/glossary`. | owner, with question 1 |
 
 **Features with no recorded reason.** The contract says "no recorded reason: ask the owner". Point 4 forbids inventing one, so these pages cannot open with a why until the owner gives it (owner question 4):
 
-- Install (`get-started/install`)
-- Start a project (`get-started/start-a-project`)
+Quickstart (`get-started/quickstart`)
+Quickstart (`get-started/quickstart`)
 - Tests (`tests/tests`)
 - Measurements (`tests/measurements`)
 - Waveforms (`tests/waveforms`)
@@ -4377,11 +4297,11 @@ Every page under `docs/` on `main`, and where its content goes. "Rewrite as" mea
 | `concepts/execution/step-manifest` | Merge into | `data/data-model`, `data/step-records` |
 | `concepts/index` | Delete | the topic landings replace it |
 | `concepts/overview/ai-integration` | Merge into | `ai-agents/index`, `ai-agents/mcp-server` |
-| `concepts/overview/architecture` | Merge into | `get-started/what-testerkit-is`, `runs/run-lifecycle` |
+| `concepts/overview/architecture` | Merge into | `get-started/index`, `runs/run-lifecycle` |
 | `concepts/overview/index` | Delete | the topic landings replace it |
-| `concepts/overview/platform-vs-framework` | Merge into | `get-started/what-testerkit-is` |
-| `concepts/overview/pytest` | Merge into | `get-started/what-testerkit-is`, `get-started/pytest-basics`, `tests/tests` |
-| `concepts/overview/tiers` | Merge into | `get-started/simple-to-advanced`, `get-started/start-a-project` |
+| `concepts/overview/platform-vs-framework` | Merge into | `get-started/index` |
+| `concepts/overview/pytest` | Merge into | `get-started/index`, `get-started/tutorial/plain-test`, `tests/tests` |
+| `concepts/overview/tiers` | Merge into | `get-started/tutorial/index`, `get-started/quickstart` |
 | `how-to/configuration/configuring-stations` | Merge into | `stations/stations`, `stations/set-up-a-station`, `stations/instruments`, `stations/find-instruments` |
 | `how-to/configuration/custom-drivers` | Merge into | `stations/drivers`, `stations/bring-a-driver` |
 | `how-to/configuration/index` | Replace with the landing | `stations/index` |
@@ -4429,7 +4349,7 @@ Every page under `docs/` on `main`, and where its content goes. "Rewrite as" mea
 | `integration/runtime/index` | Replace with the landing | `integrations/index` |
 | `integration/runtime/instruments` | Merge into | `stations/instruments`, `stations/drivers`, `stations/bring-a-driver`, `stations/recorded-calls`, `integrations/extension-points`, `reference/driver-libraries` |
 | `integration/runtime/pytest-existing` | Rewrite as | `get-started/existing-pytest-project` |
-| `overview` | Merge into | `get-started/index`, `get-started/what-testerkit-is` |
+| `overview` | Merge into | `get-started/index` |
 | `reference/cli` (changed on docs-new) | Regenerate, split | `configuration/validation`, `runs/run-a-test`, `reference/cli` |
 | `reference/configuration` (changed on docs-new) | Regenerate, split | `limits/condition-names`, `limits/units`, `configuration/projects`, `runs/run-selection`, `runs/required-inputs`, `reference/project-file`, `reference/sequence-file`, `reference/profile-file`, `reference/part-file`, `reference/station-file`, `reference/fixture-file`, `reference/asset-file`, `reference/limit-fields`, `reference/units` |
 | `reference/data/channels-schema` | Rewrite as | `reference/channels-schema` |
@@ -4490,7 +4410,7 @@ Every page under `docs/` on `main`, and where its content goes. "Rewrite as" mea
 | `tutorial/11-waveforms-and-evidence` | Merge into | `tests/waveforms`, `tests/capture-a-waveform` |
 | `tutorial/12-continuous-monitoring` | Merge into | `tests/stream-a-signal`, `runs/use-the-bench` |
 | `tutorial/13-parallel-testing` | Merge into | `fixtures/sites`, `fixtures/test-several-units` |
-| `tutorial/index` | Merge into | `get-started/index`, `get-started/simple-to-advanced` |
+| `tutorial/index` | Merge into | `get-started/index`, `get-started/tutorial/index` |
 | `tutorial/quickstart` | Merge into | `get-started/quickstart` |
 
 Pages that exist only on docs-new: `concepts/execution/phases` → `profiles/phases`; `concepts/execution/policies` → `profiles/policies`; `concepts/execution/profiles` → `profiles/profiles`; `how-to/execution/retries` → `tests/retries`, `tests/retry-a-step`; `how-to/execution/set-up-a-phase` → `profiles/set-up-a-phase`, `profiles/rehearsals`.
@@ -4504,7 +4424,7 @@ Files in `docs-redesign-drafts/`. A draft is source text, never the page: the co
 | `ai-agents.md` | `ai-agents/index`, `ai-agents/connect-an-agent`, `ai-agents/agent-runs` |  |
 | `ask-an-agent-about-results.md` | `ai-agents/ask-about-results` |  |
 | `build-your-own-operator-page.md` | `operator-ui/custom-pages` |  |
-| `choose-your-starting-point.md` | `get-started/start-a-project`, `configuration/projects` |  |
+| `choose-your-starting-point.md` | `get-started/quickstart`, `configuration/projects` |  |
 | `coming-from-teststand-openhtf-opentap.md` | `get-started/testerkit-vs-teststand`, `get-started/testerkit-vs-openhtf`, `get-started/testerkit-vs-opentap` |  |
 | `compare-runs.md` | `analysis/compare-runs` |  |
 | `concept-instruments.md` | `stations/instruments`, `stations/roles`, `stations/identity-checks`, `stations/reservation` | closest to the pattern for concept pages; the owner has not accepted it |
@@ -4523,7 +4443,7 @@ Files in `docs-redesign-drafts/`. A draft is source text, never the page: the co
 | `glossary.md` | `reference/glossary` |  |
 | `grafana.md` | `integrations/grafana` |  |
 | `how-far-to-trust-a-result.md` | `limits/guardbands`, `limits/measurement-confidence` |  |
-| `install.md` | `get-started/install` |  |
+| `install.md` | `get-started/quickstart` |  |
 | `instrument-definitions.md` | `stations/instrument-definitions`, `stations/write-a-definition` |  |
 | `instrument-drivers.md` | `stations/drivers`, `stations/bring-a-driver`, `stations/recorded-calls` |  |
 | `interactive-sessions.md` | `runs/bench-sessions`, `runs/use-the-bench` |  |
@@ -4531,7 +4451,7 @@ Files in `docs-redesign-drafts/`. A draft is source text, never the page: the co
 | `launch-a-test.md` | `operator-ui/operator-guide`, `operator-ui/launch` |  |
 | `learn/1-measure-a-rail.md` | `get-started/tutorial/plain-test`, `get-started/tutorial/saved-measurements` |  |
 | `learn/2-watch-it-fail.md` | `get-started/tutorial/saved-measurements` |  |
-| `learn/3-swap-in-your-driver.md` | `get-started/first-real-measurement`, `get-started/tutorial/real-instruments` |  |
+| `learn/3-swap-in-your-driver.md` | `get-started/tutorial/real-instruments` |  |
 | `learn/4-sweep-the-input.md` | `get-started/tutorial/limits-and-sweeps`, `tests/sweep-a-condition` |  |
 | `learn/5-move-settings-into-a-sequence.md` | `get-started/tutorial/sequence`, `sequences/write-a-sequence` |  |
 | `learn/6-describe-the-part.md` | `get-started/tutorial/part`, `limits/spec-limits`, `parts/describe-a-part` |  |
@@ -4569,19 +4489,19 @@ Files in `docs-redesign-drafts/`. A draft is source text, never the page: the co
 | `several-products-on-one-bench.md` | `parts/parts`, `parts/uut-drivers`, `configuration/projects`, `runs/run-selection`, `runs/several-products` |  |
 | `several-units.md` | `fixtures/sites`, `fixtures/test-several-units` |  |
 | `shared-instruments-and-switching.md` | `stations/reservation`, `fixtures/shared-instruments`, `fixtures/routes` |  |
-| `simple-to-advanced.md` | `get-started/simple-to-advanced` | reuse the text; the owner corrected it and has not accepted it |
+| `simple-to-advanced.md` | `get-started/tutorial/index` | reuse the text; the owner corrected it and has not accepted it |
 | `stations.md` | `stations/stations`, `stations/set-up-a-station` |  |
 | `stop-a-run-safely.md` | `sequences/setup-and-cleanup`, `runs/stop-a-run` |  |
 | `style-guide.md` | every page | Keep. Add the page kinds of section 3 to it and remove its own page-type list. |
 | `sweeps.md` | `tests/sweeps`, `tests/sweep-a-condition` |  |
 | `test-context.md` | `tests/inputs-and-outputs`, `tests/context` |  |
-| `the-pytest-you-need.md` | `get-started/pytest-basics` |  |
+| `the-pytest-you-need.md` | `get-started/tutorial/plain-test` |  |
 | `traceability.md` | `data/traceability`, `data/trace-a-unit` |  |
 | `upgrade.md` | `deployment/upgrades` |  |
 | `watch-a-run-live.md` | `operator-ui/operator-guide`, `operator-ui/live` |  |
 | `waveforms.md` | `tests/waveforms`, `tests/capture-a-waveform` |  |
 | `what-makes-results-comparable.md` | `limits/change-a-limit`, `analysis/comparable-results` |  |
-| `what-testerkit-is.md` | `get-started/what-testerkit-is` |  |
+| `what-testerkit-is.md` | `get-started/index` |  |
 | `when-a-unit-fails.md` | `analysis/failed-units` |  |
 | `when-something-goes-wrong.md` | `configuration/validation`, `deployment/troubleshooting` |  |
 | `where-a-limit-comes-from.md` | `limits/trace-a-limit` |  |
@@ -4602,22 +4522,22 @@ Each page that docs-plan.md lists, and the pages here that take its place. The f
 
 | Plan page | Pages here |
 |---|---|
-| What TesterKit is | `get-started/what-testerkit-is` |
-| Install | `get-started/install` |
+| What TesterKit is | `get-started/index` |
+| Install | `get-started/quickstart` |
 | Quickstart | `get-started/quickstart` |
-| Choose your starting point | `get-started/start-a-project`, `configuration/projects` |
+| Choose your starting point | `get-started/quickstart`, `configuration/projects` |
 | Add it to an existing pytest project | `get-started/existing-pytest-project` |
 | TesterKit vs TestStand, OpenHTF, OpenTAP | `get-started/testerkit-vs-teststand`, `get-started/testerkit-vs-openhtf`, `get-started/testerkit-vs-opentap` |
 | Learn 1. Measure a rail and judge it | `get-started/tutorial/plain-test`, `get-started/tutorial/saved-measurements` |
 | Learn 2. Watch it fail | `get-started/tutorial/saved-measurements` |
-| Learn 3. Swap in your driver | `get-started/tutorial/real-instruments`, `get-started/first-real-measurement` |
+| Learn 3. Swap in your driver | `get-started/tutorial/real-instruments` |
 | Learn 4. Sweep the input voltage | `get-started/tutorial/limits-and-sweeps` |
 | Learn 5. Move the settings into a sequence | `get-started/tutorial/sequence` |
 | Learn 6. Describe the part | `get-started/tutorial/part` |
 | Learn 7. Connect real instruments | `get-started/tutorial/station-and-fixture`, `get-started/tutorial/real-instruments` |
 | Learn 8. Run it in production | `get-started/tutorial/profiles-and-phases` |
 | Learn 9. Read the results | `get-started/tutorial/results` |
-| Simple to advanced | `get-started/simple-to-advanced` |
+| Simple to advanced | `get-started/tutorial/index` |
 | From test to result | `runs/run-lifecycle` |
 | Runs, steps, vectors, measurements | `data/data-model` |
 | Phases (two rows in the plan) | `profiles/phases` |
@@ -4711,7 +4631,7 @@ Each page that docs-plan.md lists, and the pages here that take its place. The f
 | Replication | `reference/replication` |
 | The 31 reference pages "keep, trim to lookup" | the Reference topic and the Screen pages of Operator UI, as the published-page table above says |
 
-Pages here that the plan has no page for: Examples (`get-started/examples`), Limits (`limits/index`), Limit functions (`limits/limit-functions`), Marks (`sequences/marks`), Signal groups (`parts/signal-groups`), Profiles and phases (`profiles/index`), Editor support (`configuration/editor-support`), Runs (`runs/index`), Run configuration (`data/run-configuration`), Time zones (`data/time-zones`), Refused runs (`data/refused-runs`), Background services (`data/background-services`), Analysis (`analysis/index`), Docs for agents (`ai-agents/docs-for-agents`), VS Code (`integrations/vs-code`), Deployment (`deployment/index`), Environment variables (`reference/environment-variables`), Run configuration file (`reference/run-config-file`).
+Pages here that the plan has no page for: Tutorial (`get-started/tutorial/index`), Limits (`limits/index`), Limit functions (`limits/limit-functions`), Marks (`sequences/marks`), Signal groups (`parts/signal-groups`), Profiles and phases (`profiles/index`), Editor support (`configuration/editor-support`), Runs (`runs/index`), Run configuration (`data/run-configuration`), Time zones (`data/time-zones`), Refused runs (`data/refused-runs`), Background services (`data/background-services`), Analysis (`analysis/index`), Docs for agents (`ai-agents/docs-for-agents`), VS Code (`integrations/vs-code`), Deployment (`deployment/index`), Environment variables (`reference/environment-variables`), Run configuration file (`reference/run-config-file`).
 
 ## 7. Writing order
 
@@ -4721,7 +4641,7 @@ Batches are sized for one review each. Inside a batch the order is: concept page
 |---|---|---|---|
 | 0. Mechanics | no pages | Owner questions 1 and 2 decide the folders and addresses. Then: the viewer's fixed section list, the packaging rules for the wheel, the reference generator's paths, the redirects, the `summary` line, and the page kinds added to the style guide. | owner questions 1, 2 |
 | 1. Pattern | Profiles and phases (8), plus Profile file and the Profiles screen | Four of its pages are written. Moving them into the contracts shows every page kind once: landing, concept, guide, reference, screen. The owner reviews the pattern before volume. | Phases (Y245 (any phase name runs undeclared; not on main)); Policies (Y260 wording in the product's messages (#219)) |
-| 2. First steps | Get started except the lessons and the comparison pages (10); Tests (20) | A newcomer's first hour. Simple to advanced sets the stage order. | Install (owner question 5 (which operating systems the docs may promise)); TesterKit vs OpenHTF (owner question 6 (CLAUDE.md names an OpenHTF adapter; the source has none)) |
+| 2. First steps | Get started except the lessons and the comparison pages (4); Tests (20) | A newcomer's first hour. The Tutorial page sets the stage order. | Quickstart (owner question 5 (which operating systems the docs may promise)); TesterKit vs OpenHTF (owner question 6 (CLAUDE.md names an OpenHTF adapter; the source has none)) |
 | 3. Limits and sequences | Limits (16); Sequences (15) | Stages two and three of the growth order. The Sequences concept has a draft. | Limits (limits rule Y230 (#85) for the error on a limit that cannot judge); Guardbands (owner question in docs-plan (a guardband on a one-sided limit; issue 3)); Spec limits (part shape); Derive limits from a part (part shape); Change a limit (part shape; limits rule); Sequences (Y259 `main:` (#220); until then the page uses `steps:`); Setup and cleanup (Y259 (#220)) |
 | 4. Bench | Stations and instruments (22); Fixtures (8) | The Instruments concept has a draft. | nothing; Shared instruments (Y241 (until built, the fixture lists a connection for a shared instrument)) |
 | 5. Parts and configuration | Parts (6); Configuration (7) | Parts waits as a whole; Configuration does not, and is written first. | Parts (part shape); Describe a part (part shape); Characteristics (part shape) |
@@ -4756,7 +4676,7 @@ Said plainly, as the brief asks.
 3. **So concepts have two homes.** Phases, Limits, Sweeps, Sequences, Profiles, Parts, Stations, Fixtures, Retries, Instrument definitions and "Where a setting comes from" each appear twice. The table in section 6 shows them as "two rows". Point 12 asks for one.
 4. **It has no rule for what a kind of page contains.** The style guide lists page types, but the plan's pages are not assigned to them, so a writer cannot tell whether "Limits" opens with a definition or with a task. That is why the same corrections kept being made page by page.
 5. **Reasons are not attached to pages.** The plan lists review findings per page. It does not list the decision that gives each feature's why, so a writer has to find it or invent it. Point 4.
-6. **The tutorial does not follow the examples.** "Learn" swaps in a driver at lesson 3 and reaches sequences at lesson 5, with stations after parts. The examples and Simple to advanced go: plain test, measurements, limits and sweeps, sequences, parts, station and fixture, profiles. Two progressions that disagree teach two orders. Point 5.
+6. **The tutorial does not follow the examples.** "Learn" swaps in a driver at lesson 3 and reaches sequences at lesson 5, with stations after parts. The examples and the Tutorial page go: plain test, measurements, limits and sweeps, sequences, parts, station and fixture, profiles. Two progressions that disagree teach two orders. Point 5.
 7. **Nobody with one board and one meter is served on the first day.** The way to a first real reading runs through lessons on simulated instruments, and instrument addresses come at lesson 7.
 8. **The operator has no page.** "Launch a test" and "Watch a run live" are written for the engineer who built the project.
 9. **Seven pages have no section** ("Section not settled"), among them stopping a run, upgrading and troubleshooting.
@@ -4783,7 +4703,7 @@ They are filed by Diátaxis folder, so one concept is spread over a concept page
 ## 9. Questions for the owner
 
 1. **Do the files move into topic folders?** This document proposes `docs/<topic>/<page>.md`, with the kind in the front matter, so the address, the sidebar and `testerkit docs show` all use the topic. It costs: the viewer's fixed list of five sections, the wheel's packaging rules, the generator's output paths, the paths inside the shipped skills and `testerkit init` templates, and a redirect for each of the 130 old addresses. The other choice keeps the five folders and builds the topic sidebar from a list. **Recommendation: move.** A sidebar that disagrees with the addresses has to be kept in step by hand, and agents read the addresses.
-2. **Keep both the Tutorial and Simple to advanced, with the tutorial re-cut to the stages of the examples?** **Recommendation: yes.** Simple to advanced is the map on one page; the tutorial is the same route done by hand. The nine drafted lessons are reused, in the new order (section 6).
+2. **Settled 2026-12-25:** Simple to advanced is the opening page of the Tutorial, and the lessons, re-cut to the stages of the examples, stand under it.
 3. **Two words.** (a) "Measurement" or "reading": the drafts use both for the same thing. **Recommendation:** "measurement" for what is recorded and judged, "reading" for the number an instrument returns. (b) One word for a step that never ran, the same on screens, in the data and in the docs. **Recommendation:** "not run"; it needs a look at what the screens print today.
 4. **Reasons that are not on record.** 53 pages have "no recorded reason" (listed in section 5): among them why sessions exist, why there are four stores and why these file formats, the environment and software-list capture, signal groups, reports and exports, the storage settings, the metric formulas' sources, and capability matching's design. **Recommendation:** the owner gives each in a sentence, recorded as a decision, before its page is written; a page is not held for it, but opens without a why until then.
 5. **Which operating systems may the docs promise?** Install and Station PC cannot be written without it. **Recommendation:** name only systems on which the examples are run before each release.
@@ -4798,7 +4718,7 @@ They are filed by Diátaxis folder, so one concept is spread over a concept page
 
 | Reader | Walk | What broke | Change made |
 |---|---|---|---|
-| A new test engineer with one board and one meter | Get started, Quickstart, then looking for "my meter" | Every early page used simulated instruments; the first address was deep in Stations | **First real measurement** added to Get started; the Get started landing shows two paths |
+| A new test engineer with one board and one meter | Get started, Quickstart, then looking for "my meter" | Every early page used simulated instruments; the first address was deep in Stations | The Quickstart links straight to lesson 8, Real instruments, which begins with one driver, its address and a fixture in `conftest.py` |
 | An engineer taking a working project to the line | Profiles and phases, then "what else?" | The steps were spread over Profiles, Runs, Stations, Data and Operator UI with no page that lists them | **Go live** added: a checklist whose every line links to a home |
 | An analyst asking why a unit failed and what it was tested with | Analysis, Failed units | Nothing told which files and limits the run used | **Run configuration** added to Data; Failed units and the Analysis landing link to it, to Traceability and to Trace a limit |
 | An operator | Operator UI | Every page assumed the reader built the project | **Operator guide** added, with no Python, YAML or pytest words |
@@ -4806,7 +4726,7 @@ They are filed by Diátaxis folder, so one concept is spread over a concept page
 
 Still weak after the walks:
 
-- The sidebar is long: 266 pages. It only works if topics are collapsed until opened and guides sit under their concept. If the site cannot nest three levels, Stations and instruments (22 pages) is the first topic to split.
+- The sidebar is long: 260 pages. It only works if topics are collapsed until opened and guides sit under their concept. If the site cannot nest three levels, Stations and instruments (22 pages) is the first topic to split.
 - Sites are in Fixtures because the file that declares them is a fixture. A reader who thinks "run two units" looks in Runs; Runs links there, and the landing of Runs lists it.
 - Prompts are in Tests, answering them is in Runs, the dialog is in Operator UI. Each is one home, but it is three places for one bench event.
 - Concept pages of 400 to 700 words multiply clicks. That is the cost of one home per concept and short scrolls.
@@ -4817,15 +4737,15 @@ Still weak after the walks:
 |---|---|---|
 | 1 | TofuPilot as the model; topic sidebar | 17 topics; each opens with a landing or its concept page; concept and child pages as on TofuPilot (principles 1, 6) |
 | 2 | Comprehensive, with the missing explanation | coverage matrix; 18 pages the plan has no page for; each concept on its own page |
-| 3 | Every configuration concept has a page, and so do running, data, analysis, operator and agent concepts | matrix sections for every file kind; 105 concept pages |
+| 3 | Every configuration concept has a page, and so do running, data, analysis, operator and agent concepts | matrix sections for every file kind; 103 concept pages |
 | 4 | A why for every feature, from the record | "Why" field in every contract; "no recorded reason" where there is none; question 4 |
-| 5 | Simple to advanced, following the examples | topic order 2 to 8; tutorial re-cut; "Before this topic" on landings |
+| 5 | Simple to advanced, following the examples (the Tutorial page) | topic order 2 to 8; tutorial re-cut; "Before this topic" on landings |
 | 6 | The kind of page decides the approach | section 3: Lesson and Progression start from the code without the thing; Concept starts with the thing |
 | 7 | Concepts grounded; no term before it is explained | Concept part 1; "Needs" field; principle 8 |
 | 8 | Each name in an example is identified | rule for every kind (section 3); principle 9 |
 | 9 | Everything TesterKit does with a file; instruments and stations apart | Concept part 4; `stations/stations` and `stations/instruments` are two pages |
 | 10 | The reader is a test engineer | principle 11; notes on Run lifecycle, Operator guide |
-| 11 | Link pytest | `get-started/pytest-basics`; principle 9 |
+| 11 | Link pytest | `get-started/tutorial/plain-test`; principle 9 |
 | 12 | One home | "Owns" field; matrix has one home per item; plan duplicates removed (section 8) |
 | 13 | Noun section names, clear alone | checked by script: every section name in the contracts has at most three words; names were read for nouns |
 | 14 | No comparisons outside "TesterKit vs" | Comparison kind; "never" lists |
