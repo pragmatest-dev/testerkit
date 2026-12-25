@@ -28,6 +28,24 @@ The reader is a test engineer with a unit on the bench and a deadline. They know
 9. **Define a thing by what it is,** not by an effect it has or a figure of speech. "The stage of testing the product is in", never "what the results count as". Then use that same definition on every page.
 10. **Read the page once as somebody who knows none of our words.** Mark each place where they would ask "what's that?".
 
+### What we take from other docs
+
+Read 2026-12-25 for how they explain, not how they look. Copy the technique, never the text.
+
+1. **Define in one sentence, then say how it relates.** TofuPilot: "A unit is one physical unit under test, identified by a serial number. Each unit belongs to one part, one revision…"
+2. **When things nest, draw them early, with an example in every box.** TofuPilot's data model page opens with a tree: "Phase (e.g. Measure Voltage)".
+3. **Show the result before the setting that makes it.** TofuPilot's measurements page opens with a finished results table.
+4. **Give items of one kind the same shape:** what it is, an example, what TesterKit does.
+5. **Or start from a problem the reader has met, then name the idea.** React describes a form that has to remember its input, and only then says "this is called state".
+6. **Show the obvious approach failing** before the one that works (React).
+7. **Answer the objection the reader is already making.** Tailwind heads a section "Why not just use inline styles?"
+8. **Compare with something they know, and say where the comparison ends.** Pydantic: models are like dataclasses, with differences that matter.
+9. **If a word means something else elsewhere, say so at once.** Pydantic explains its own use of "validation". In OpenHTF and TofuPilot a "phase" is one test step.
+10. **State the default first, then how to change it, then what the change costs** (Django).
+11. **Say when the reader doesn't need it** (Kubernetes, on namespaces).
+
+What we don't take: TofuPilot's pages often say what a setting does without saying why you'd want it, and list limits nobody asked about.
+
 ## Tone
 
 1. **Talk to the reader as "you".** Use "we" only in Learn.
