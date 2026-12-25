@@ -8,13 +8,13 @@ import pytest
 import yaml
 
 from testerkit.config_errors import ConfigError
-from testerkit.models.station import StationDefinition, StationInstrumentConfig
+from testerkit.models.station import StationInstrumentConfig
 from testerkit.store import (
     check_definition_ids,
     dump_yaml,
     find_station_config,
     load_station,
-    update_station_in_place,
+    save_station,
 )
 
 
@@ -132,7 +132,7 @@ def test_update_station_in_place_changes_only_the_changed_line(project: Path) ->
     roles = dict(station.instruments)
     roles["dmm"] = roles["dmm"].model_copy(update={"resource_name": "GPIB::9::INSTR"})
 
-    assert update_station_in_place(station.model_copy(update={"instruments": roles}))
+    save_station(station.model_copy(update={"instruments": roles}))
 
     after = path.read_text()
     assert after == text.replace("GPIB::1::INSTR", "GPIB::9::INSTR")
@@ -146,13 +146,9 @@ def test_update_station_in_place_adds_a_role_without_touching_the_rest(project: 
     roles = dict(station.instruments)
     roles["psu"] = StationInstrumentConfig(type="psu", resource_name="GPIB::2::INSTR")
 
-    update_station_in_place(station.model_copy(update={"instruments": roles}))
+    save_station(station.model_copy(update={"instruments": roles}))
 
     after = path.read_text()
     assert after.startswith(text)
     assert "\nname:" not in after and "mock_config" not in after
     assert load_station(path).instruments["psu"].resource_name == "GPIB::2::INSTR"
-
-
-def test_update_station_in_place_reports_a_missing_file(project: Path) -> None:
-    assert not update_station_in_place(StationDefinition(id="nobody"))

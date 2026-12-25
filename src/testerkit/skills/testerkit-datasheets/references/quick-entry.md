@@ -123,7 +123,7 @@ Show the draft to the user for approval before saving.
 <phase id="3" name="Save Definition">
 
 <step id="3.1">
-Save flat, with `testerkit_project(action="save", type="instrument", id="{manufacturer}_{model}", content={...}, project=project)`: it writes `instruments/{manufacturer}_{model}.yaml` (for example `instruments/keysight_34461a.yaml`). Use lowercase letters, digits and `_` in the id. The file name stem is the definition's id, which a station's `definition:` and another definition's `base:` refer to. Users can regroup definitions into subfolders later (a variant moves with its base).
+Save flat, with `testerkit_project(action="save", type="instrument", id="{manufacturer}_{model}", content={...}, project=project)`: it writes `instruments/{manufacturer}_{model}.yaml` (for example `instruments/keysight_34461a.yaml`). Use lowercase letters, digits and `_` in the id. The file name stem is the definition's id, which a station's `definition:` and another definition's `base:` refer to. Users can regroup definitions into subfolders later (a variant moves with its base). If the file already exists the save is refused: `get` it and pass its `version` to change it.
 </step>
 
 <step id="3.2">

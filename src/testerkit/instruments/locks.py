@@ -28,6 +28,9 @@ import platformdirs
 from filelock import BaseFileLock, FileLock, Timeout
 from pydantic import AliasChoices, BaseModel, Field
 
+from testerkit.execution.step_timeout import held_step_timeout
+from testerkit.signals import STOP_SIGNALS
+
 
 def _testerkit_home() -> Path:
     return Path(os.environ.get("TESTERKIT_HOME", platformdirs.user_data_dir("testerkit")))
@@ -95,9 +98,6 @@ def _turn_path(key: str) -> Path:
     return _lock_dir() / f"{_sanitize_resource(key)}.turn.lock"
 
 
-_STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM)
-
-
 def _deliver(stops: list[tuple[int, Any, FrameType | None]]) -> None:
     """Hand each held stop to the handler it was for, once; one that raises drops no other."""
     if not stops:
@@ -114,7 +114,7 @@ def _deliver(stops: list[tuple[int, Any, FrameType | None]]) -> None:
 
 @contextmanager
 def _stops_held() -> Iterator[dict[int, FrameType | None] | None]:
-    """Hold Ctrl-C and SIGTERM back for the block; yields the ones that came in so far.
+    """Hold the stop signals back for the block; yields the ones that came in so far.
 
     Their Python handlers are swapped, not the signal mask: with a second thread in the process
     a masked signal reaches that thread and its handler still runs on the main one. Off the main
@@ -135,7 +135,7 @@ def _stops_held() -> Iterator[dict[int, FrameType | None] | None]:
             _deliver([(signum, previous[signum], frame)])
 
     try:
-        for signum in _STOP_SIGNALS:
+        for signum in STOP_SIGNALS:
             handler = signal.getsignal(signum)
             if callable(handler) or handler == signal.SIG_DFL:
                 previous[signum] = handler
@@ -164,12 +164,12 @@ def _restore(handlers: list[tuple[int, Any]]) -> None:
 
 
 def _take(lock: BaseFileLock, timeout: float, record: Callable[[], None] | None = None) -> None:
-    """Acquire *lock* and *record* it as one step that a stop cannot split.
+    """Acquire *lock* and *record* it as one step that no interruption can split.
 
-    ``filelock`` strands a lock it is interrupted in, so a stop is held for the whole call. One
-    that comes while the lock is busy ends the call, with nothing taken, and is delivered at
-    once; if its handler does not raise (a sequence holding it for its cleanup steps), the wait
-    goes on.
+    ``filelock`` strands a lock it is interrupted in, so a stop and a step timeout are held for
+    the whole call. One that comes while the lock is busy ends the call, with nothing taken,
+    and is delivered at once; if a stop's handler does not raise (a sequence holding it for its
+    cleanup steps), the wait goes on.
 
     Raises:
         Timeout: The lock stayed busy for *timeout* seconds (``-1`` waits without limit).
@@ -177,14 +177,19 @@ def _take(lock: BaseFileLock, timeout: float, record: Callable[[], None] | None 
     deadline = time.monotonic() + timeout
     while True:
         left = timeout if timeout < 0 else max(deadline - time.monotonic(), 0)
-        with _stops_held() as stops:
+        # The stops are inside: one that interrupts ends the clock, which then raises nothing.
+        with held_step_timeout() as overdue, _stops_held() as stops:
+
+            def interrupted() -> bool:
+                return bool(stops) or (overdue is not None and overdue())
+
             try:
                 lock.acquire(
                     timeout=left,
-                    cancel_check=None if stops is None else lambda: bool(stops),
+                    cancel_check=None if stops is None and overdue is None else interrupted,
                 )
             except Timeout:
-                if not stops:
+                if not interrupted():
                     raise
             else:
                 if record is not None:

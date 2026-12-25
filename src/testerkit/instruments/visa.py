@@ -29,7 +29,7 @@ import pyvisa
 from pyvisa.resources import MessageBasedResource
 
 from testerkit.instruments.base import Instrument
-from testerkit.instruments.discovery import parse_idn
+from testerkit.instruments.discovery import is_standard_idn, parse_idn
 
 
 class VisaInstrument(Instrument):
@@ -103,13 +103,15 @@ class VisaInstrument(Instrument):
         self._connected = True
 
         # All VISA instruments support *IDN? (IEEE 488.2 mandatory)
-        # Parse and set identity fields automatically
+        # Set the identity fields from a standard reply; any other leaves them None
         try:
-            info = parse_idn(self.query("*IDN?"))
-            self.manufacturer = info.manufacturer
-            self.model = info.model
-            self.serial = info.serial
-            self.firmware = info.firmware
+            reply = self.query("*IDN?")
+            if is_standard_idn(reply):
+                info = parse_idn(reply)
+                self.manufacturer = info.manufacturer
+                self.model = info.model
+                self.serial = info.serial
+                self.firmware = info.firmware
         except (OSError, ValueError, pyvisa.errors.VisaIOError):
             pass  # Identity fields remain None if query fails
 

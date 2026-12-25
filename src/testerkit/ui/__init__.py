@@ -57,10 +57,12 @@ from testerkit.ui.shared.event_binding import (
 from testerkit.ui.shared.event_binding import (
     ui_subscribe as subscribe,
 )
+from testerkit.ui.shared.layout import create_layout
 
 __all__ = [
     "bind_channel_store",
     "channel_data",
+    "create_layout",
     "data_table",
     "format_datetime",
     "info_field",

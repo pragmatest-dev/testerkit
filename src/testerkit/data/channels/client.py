@@ -20,15 +20,22 @@ from testerkit.data._flight_query import call_options
 from testerkit.data._flight_subscribe import subscribe
 from testerkit.data.channels import flight_manager
 from testerkit.data.channels.models import (
+    CHANNEL_TYPE_ERROR,
     CHANNELS_FLIGHT_DB,
     CHANNELS_PUT_COMMAND,
     ChannelDescriptor,
+    ChannelKind,
     ChannelSample,
+    ChannelTypeError,
+    SessionStream,
     SubscribePolicy,
     WiringFilter,
     batch_row_to_sample,
+    channel_kind,
     encode_value,
+    parse_channel_kind,
     sample_schema,
+    stream_key,
 )
 
 
@@ -52,28 +59,32 @@ def _subscribe_ticket(
     return flight.Ticket(f"{CHANNELS_FLIGHT_DB}\0__SUBSCRIBE__\0{'&'.join(parts)}".encode())
 
 
-class _WiringGate:
-    """Keeps the live rows whose stream passes a :class:`WiringFilter`.
+class _StreamGate:
+    """Keeps the live rows whose stream passes a :class:`WiringFilter` and a kind.
 
-    A live row names its stream by tag; the filter's fields are read from the stream's
-    descriptor, fetched when a tag is first seen (a stream that appears later is picked up
-    the same way). The site is filtered by the daemon, so only role, channel and pin are
-    checked here.
+    A live row names its stream by tag and session; the stream's wiring and the kind that
+    session wrote are read from the daemon's registry, fetched when a row is first seen (a
+    stream that appears later is picked up the same way). The site is filtered by the
+    daemon.
     """
 
-    def __init__(self, client: ChannelClient, wiring: WiringFilter) -> None:
+    def __init__(
+        self, client: ChannelClient, wiring: WiringFilter, kind: ChannelKind | None
+    ) -> None:
         self._client = client
         self._wiring = wiring
-        self._verdicts: dict[tuple[str, str], bool] = {}
+        self._kind = kind
+        self._verdicts: dict[tuple[str, str, str], bool] = {}
         self._lock = threading.Lock()
 
     def __call__(self, batch: pa.RecordBatch) -> pa.RecordBatch | None:
         names = batch.schema.names
-        if "channel_id" not in names or "wiring" not in names:
+        if "channel_id" not in names or "wiring" not in names or "session_id" not in names:
             return batch
         keys = list(
             zip(
                 batch.column("channel_id").to_pylist(),
+                (s or "" for s in batch.column("session_id").to_pylist()),
                 (w or "" for w in batch.column("wiring").to_pylist()),
                 strict=True,
             )
@@ -89,8 +100,10 @@ class _WiringGate:
         return batch.filter(pa.array(mask))
 
     def _refresh(self) -> None:
-        for desc in self._client.channels():
-            self._verdicts[(desc.channel_id, desc.stream_key.tag)] = self._wiring.matches(desc)
+        for session_id, key, kind, _last in self._client.stream_kinds():
+            self._verdicts[(key.channel_id, session_id, key.tag)] = self._wiring.matches(key) and (
+                self._kind is None or kind is self._kind
+            )
 
 
 class ChannelClient:
@@ -153,16 +166,20 @@ class ChannelClient:
         writer.close()
 
     def _gated(
-        self, callback: Callable[[pa.RecordBatch], None], wiring: WiringFilter | None
+        self,
+        callback: Callable[[pa.RecordBatch], None],
+        wiring: WiringFilter | None,
+        kind: ChannelKind | None,
     ) -> Callable[[pa.RecordBatch], None]:
-        """*callback* behind the filter's role / channel / pin check (when it has one)."""
-        if wiring is None or (
+        """*callback* behind the role / channel / pin and kind check (when there is one)."""
+        wiring = wiring or WiringFilter()
+        if kind is None and (
             wiring.instrument_role is None
             and wiring.instrument_channel is None
             and wiring.uut_pin is None
         ):
             return callback
-        gate = _WiringGate(self, wiring)
+        gate = _StreamGate(self, wiring, kind)
 
         def gated(batch: pa.RecordBatch) -> None:
             kept = gate(batch)
@@ -178,13 +195,15 @@ class ChannelClient:
         *,
         policy: SubscribePolicy = SubscribePolicy.ALL,
         wiring: WiringFilter | None = None,
+        kind: str | None = None,
     ) -> Callable[[], None]:
         """Subscribe to live channel data via do_get (per-sample callback).
 
-        ``policy=LATEST`` conflates to the newest sample of each stream. *wiring* narrows
-        the streams as it does for :meth:`query`. Spawns a reader thread. Returns an
+        ``policy=LATEST`` conflates to the newest sample of each stream. *wiring* and *kind*
+        narrow the samples as they do for :meth:`query`. Spawns a reader thread. Returns an
         unsubscribe callable.
         """
+        chosen = parse_channel_kind(kind)
 
         def _on_batch(batch: pa.RecordBatch) -> None:
             for i in range(batch.num_rows):
@@ -193,7 +212,7 @@ class ChannelClient:
         unsub, thread = subscribe(
             self._client,
             _subscribe_ticket(channel_id, policy, wiring),
-            self._gated(_on_batch, wiring),
+            self._gated(_on_batch, wiring, chosen),
             name=f"channel-sub-{channel_id}",
             client_stop=self._stop,
         )
@@ -207,6 +226,7 @@ class ChannelClient:
         *,
         policy: SubscribePolicy = SubscribePolicy.ALL,
         wiring: WiringFilter | None = None,
+        kind: str | None = None,
     ) -> Callable[[], None]:
         """Subscribe to live channel data as whole (coalesced) batches.
 
@@ -217,7 +237,7 @@ class ChannelClient:
         unsub, thread = subscribe(
             self._client,
             _subscribe_ticket(channel_id, policy, wiring),
-            self._gated(callback, wiring),
+            self._gated(callback, wiring, parse_channel_kind(kind)),
             name=f"channel-sub-batch-{channel_id}",
             client_stop=self._stop,
         )
@@ -236,6 +256,7 @@ class ChannelClient:
         sample_offset: int | None = None,
         wiring: WiringFilter | None = None,
         keep_wiring: bool = False,
+        kind: str | None = None,
     ) -> pa.Table:
         """Historical query via do_get with query params in ticket.
 
@@ -253,8 +274,13 @@ class ChannelClient:
             keep_wiring: Keep each row's ``wiring`` tag column (the stream it
                 belongs to) — what a reader that stitches history to a live tail
                 keys its seam by. Off, the column is dropped.
+            kind: Read only the samples of the sessions that wrote this kind
+                (see :class:`ChannelKind`); ``None`` reads every kind.
         """
+        chosen = parse_channel_kind(kind)
         params: list[str] = []
+        if chosen is not None:
+            params.append(f"kind={chosen}")
         if session_id is not None:
             params.append(f"session_id={quote(session_id)}")
         if start is not None:
@@ -276,8 +302,13 @@ class ChannelClient:
         # ``channels\0<channel_id>?params`` routes to the query-hook verb.
         payload = channel_id + "?" + "&".join(params)
         ticket = flight.Ticket(f"{CHANNELS_FLIGHT_DB}\0{payload}".encode())
-        reader = self._client.do_get(ticket, options=call_options())
-        return reader.read_all()
+        try:
+            return self._client.do_get(ticket, options=call_options()).read_all()
+        except flight.FlightServerError as exc:
+            info = exc.extra_info or b""
+            if info.startswith(CHANNEL_TYPE_ERROR):
+                raise ChannelTypeError(info[len(CHANNEL_TYPE_ERROR) :].decode()) from exc
+            raise
 
     def channel_registry(self) -> pa.Table:
         """Fetch the daemon's registry rows: one version row per stream (a channel
@@ -290,9 +321,28 @@ class ChannelClient:
         reader = self._client.do_get(ticket, options=call_options())
         return reader.read_all()
 
+    def stream_kinds(self) -> list[SessionStream]:
+        """Every registry row as what a session wrote on a stream, and when last."""
+        return [
+            SessionStream(
+                row["session_id"] or "",
+                stream_key(
+                    row["channel_id"],
+                    row["instrument_role"],
+                    row["instrument_channel"],
+                    row["uut_pin"],
+                    row["site"],
+                ),
+                channel_kind(row["value_type"]),
+                row["last_updated"] or row["first_seen"],
+            )
+            for row in self.channel_registry().to_pylist()
+        ]
+
     def channels(self) -> list[ChannelDescriptor]:
-        """List available streams with their descriptors — one per stream, so a name
-        read through several wirings is listed once per wiring.
+        """List available streams with their descriptors — one per stream and kind, so
+        a name read through several wirings is listed once per wiring, and a stream that
+        sessions wrote with several kinds once per kind (the newest session's descriptor).
 
         The daemon serves the full ``ChannelDescriptor`` (unit, role, wiring, …) as a
         JSON row per stream over the ``__channels__`` enumeration verb.

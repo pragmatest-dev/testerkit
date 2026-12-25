@@ -256,7 +256,7 @@ class StationConnection:
         if self._pool:
             self._pool.disconnect_all()
 
-        # End the session via the primitive: emit SessionEnded (best-effort fast-path
+        # End the session via the primitive: emit SessionEnded (the close of the session
         # — connect is the sole producer of its session), then close stores. The
         # ChannelStore closes BEFORE the event log so its subscribers flush first.
         if self._scope is not None:

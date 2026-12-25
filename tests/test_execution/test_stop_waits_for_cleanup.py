@@ -32,7 +32,7 @@ from testerkit.data._ipc_writer import read_ipc_batches
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.event_store import EventStore
 from testerkit.data.models import UUT
-from testerkit.execution import site_runner
+from testerkit.execution import lifeline, site_runner
 from testerkit.execution.site_runner import SiteRunner
 from testerkit.execution.sites import ResolvedSite
 from testerkit.models.data_options import resolve_orphan_timeout
@@ -389,16 +389,13 @@ def _command_line(pid: str) -> str:
 
 
 class TestFirstStopWaits:
-    @pytest.mark.parametrize("how", ["sigterm", "ctrl_c_to_the_group"])
     def test_a_teardown_longer_than_the_old_grace_finishes_on_every_site(
-        self, project: Project, how: str
+        self, project: Project
     ) -> None:
         run = _slow(project)
         run.wait_for("ready_0.txt", "ready_1.txt")
-        if how == "sigterm":
-            run.stop(signal.SIGTERM)
-        else:  # one Ctrl-C: the orchestrator and both sites get it, once each
-            run.stop(signal.SIGINT, group=True)
+        # one Ctrl-C: the orchestrator and both sites get it, once each (SIGTERM: below)
+        run.stop(signal.SIGINT, group=True)
         code = run.finish()
         assert (project.path / "cleaned_0.txt").exists(), run.text
         assert (project.path / "cleaned_1.txt").exists(), run.text
@@ -407,10 +404,14 @@ class TestFirstStopWaits:
         assert set(run.outcomes().values()) == {"terminated"}, run.text
 
     def test_it_says_what_each_site_is_doing_and_how_to_end_the_run(self, project: Project) -> None:
-        run = _launch(project, _SLOW_TEARDOWN.format(seconds=6), verbose=False)
+        run = _launch(project, _SLOW_TEARDOWN.format(seconds=8), verbose=False)
         run.wait_for("ready_0.txt", "ready_1.txt")
-        run.stop(signal.SIGTERM)
-        run.finish()
+        run.stop(signal.SIGTERM)  # one SIGTERM, to the orchestrator alone
+        code = run.finish()
+        assert (project.path / "cleaned_0.txt").exists(), run.text
+        assert (project.path / "cleaned_1.txt").exists(), run.text
+        assert code == 2, run.text
+        assert set(run.outcomes().values()) == {"terminated"}, run.text
         text = run.text
         assert text.count("Waiting for cleanup") >= 1, text
         assert "Ctrl-\\" in text, text
@@ -678,7 +679,8 @@ class TestStopsThatMustNotBeLost:
 
         monkeypatch.setattr(site_runner.subprocess, "Popen", popen)
         with pytest.raises(KeyboardInterrupt):
-            runner.run([sys.executable, "-c", "import time; time.sleep(30)"])
+            # a site ends when the stop comes down its pipe
+            runner.run([sys.executable, "-c", "import sys; sys.stdin.readline()"])
         assert len(started) == 1
 
 
@@ -837,6 +839,12 @@ class TestStopDuringTeardown:
         assert not (project.path / "next_started.txt").exists(), run.text
         assert set(run.outcomes().values()) == {"terminated"}, run.text
         assert "teardown of" in run.text, run.text  # what the status line said was running
+        query = RunsQuery()
+        try:
+            [row] = query.list_for_session(run.session_id)
+        finally:
+            query.close()
+        assert row.message == "stopped with Ctrl-C", run.text
 
 
 class TestAStopTheTestSwallows:
@@ -864,12 +872,8 @@ class TestAStopTheTestSwallows:
         assert run.finish(timeout=30) == 2, run.text
         assert "Stopping: the test test_body.py::test_a is interrupted" in run.text, run.text
         assert "Ctrl-\\ ends the run now" in run.text, run.text
-
-    def test_a_test_that_swallows_the_only_stop_starts_no_next_test(self, project: Project) -> None:
-        run = _single(project, _SWALLOWS_STOP.replace(_SWALLOWED_ENDING, ""))
-        run.wait_for("ready.txt")
-        run.stop(signal.SIGINT)
-        assert run.finish(timeout=30) == 2, run.text
+        # it swallowed the only stop, and still no next test starts
+        assert (project.path / "swallowed.txt").exists(), run.text
         assert not (project.path / "next_started.txt").exists(), run.text
 
     def test_a_swallowed_stop_in_the_last_test_still_ends_the_run_terminated(
@@ -894,9 +898,18 @@ class TestForkedChildren:
     ) -> None:
         run = _single(project, _FORKS_A_HELPER)
         run.wait_for("ready.txt")
-        run.stop(signal.SIGINT)
+        run.stop(signal.SIGTERM)
         assert run.finish(timeout=30) == 2, run.text
         assert (project.path / "helper_joined.txt").exists(), run.text
+        # SIGTERM to a run of one process: recorded as stopped, ended, and it says why
+        assert set(run.outcomes().values()) == {"terminated"}, run.text
+        query = RunsQuery()
+        try:
+            [row] = query.list_for_session(run.session_id)
+        finally:
+            query.close()
+        assert row.ended_at is not None
+        assert row.message == "stopped by the system (SIGTERM)", run.text
 
 
 def test_the_site_runner_imports_on_its_own() -> None:
@@ -1545,17 +1558,13 @@ class TestOrchestratorCleanup:
 class TestEveryStopIsForwarded:
     def test_a_second_and_third_stop_reach_the_sites_too(self, tmp_path) -> None:
         seen = tmp_path / "terms.txt"
-        script = f"""import os, signal, time
+        script = f"""import os, sys
 seen = {str(seen)!r}
-n = [0]
-def h(*a):
-    n[0] += 1
-    open(seen, 'a').write('x')
-    if n[0] == 3:
-        os._exit(0)
-signal.signal(signal.SIGTERM, h)
 print('up', flush=True)
-time.sleep(60)
+for n in range(3):  # each stop is a line down the site's pipe
+    assert sys.stdin.readline() == 'stop stopped by the system (SIGTERM)\\n'
+    open(seen, 'a').write('x')
+os._exit(0)
 """
         for delay in (1.5, 2.0, 2.5):
             threading.Timer(delay, os.kill, args=(os.getpid(), signal.SIGTERM)).start()
@@ -1909,17 +1918,36 @@ from pathlib import Path
 import pytest
 
 PID = os.getpid()
+WORKER = os.environ["PYTEST_XDIST_WORKER"]
 
 
 @pytest.fixture
 def slow():
+    import testerkit.pytest_plugin as plugin
+
+    released = Path(f"released_{PID}.txt")
+    release = plugin.release_run_pool
+    plugin.release_run_pool = lambda session: (released.write_text("x"), release(session))
     yield
-    time.sleep(14)  # xdist ends the worker after 10 s
+    # Where a teardown switches off: the run has not disconnected its instruments yet.
+    Path(f"connected_{PID}.txt").write_text(str(not released.exists()))
+    if WORKER == "gw0":
+        time.sleep(14)  # xdist ends the worker after 10 s
 
 
-def test_a(slow):
+def test_a(slow, request):
     Path(f"up_{PID}.txt").write_text("x")
-    time.sleep(60)
+    if WORKER == "gw0":
+        time.sleep(60)
+    # The other ends by itself after the controller's stop, before xdist interrupts it.
+    from testerkit.pytest_plugin import xdist_workers
+
+    while not xdist_workers.noted_stop(request.config):
+        time.sleep(0.05)
+
+
+def test_next():
+    Path(f"next_{PID}.txt").write_text("x")
 """
 
 
@@ -1932,8 +1960,11 @@ class TestXdistWorkersEndedAfterTenSeconds:
         while len(list(project.path.glob("up_*.txt"))) < 2 and time.monotonic() < deadline:
             assert run.proc.poll() is None, run.text
             time.sleep(0.1)
-        run.stop(signal.SIGINT, group=True)
+        run.stop(signal.SIGTERM)  # the controller alone: it interrupts its workers
         run.finish(timeout=60)
+        connected = [path.read_text() for path in project.path.glob("connected_*.txt")]
+        assert connected == ["True"] * 2, run.text
+        assert not list(project.path.glob("next_*.txt")), "a test started after the stop"
         # A run the worker did not end is closed as an orphan after the runs daemon's own
         # timeout; a run still missing or unfinished after that is lost.
         query = RunsQuery()
@@ -1949,6 +1980,7 @@ class TestXdistWorkersEndedAfterTenSeconds:
             query.close()
         assert len(runs) == 2, f"a worker's run was lost: {len(runs)} of 2 recorded\n{run.text}"
         assert [str(r.outcome) for r in runs] == ["terminated"] * 2, run.text
+        assert [r.message for r in runs] == [lifeline.STOPPED_BY_SIGTERM] * 2, run.text
         # The workers attach to the launched session: the controller starts and ends it, once.
         store = EventStore()
         try:

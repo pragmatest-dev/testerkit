@@ -60,14 +60,30 @@ def channel_stream_label(
     return f"{label} @ {site}" if site else label
 
 
-def channel_href(channel_id: str, wiring: WiringFilter | None = None, session_id: str = "") -> str:
+def channel_href(
+    channel_id: str,
+    wiring: WiringFilter | None = None,
+    session_id: str = "",
+    kind: str = "",
+) -> str:
     """The channel detail page's link: the name, then the wiring filters it is
-    narrowed by (an empty value is kept: it means "has none") and the session."""
+    narrowed by (an empty value is kept: it means "has none"), the kind and the session."""
     params = dict(wiring.to_query_params()) if wiring is not None else {}
+    if kind:
+        params["kind"] = kind
     if session_id:
         params["session_id"] = session_id
     path = f"/channels/{quote(channel_id, safe='.')}"
     return f"{path}?{urlencode(params)}" if params else path
+
+
+def time_axis_unit(span: float) -> tuple[str, float]:
+    """The unit that reads best for a time axis ``span`` seconds long, and what to multiply
+    seconds by: 0.0002 s is ``("µs", 1e6)``."""
+    for unit, scale in (("s", 1.0), ("ms", 1e3), ("µs", 1e6)):
+        if span * scale >= 1:
+            return unit, scale
+    return "ns", 1e9
 
 
 def format_datetime(dt: datetime | str | None) -> str:
@@ -132,6 +148,11 @@ def format_number(value: Any, *, precision: int = 6) -> str:
     if isinstance(value, float):
         return f"{value:.{precision}g}"
     return str(value)
+
+
+def format_values(values: dict[str, Any] | None) -> str:
+    """A step's inputs or outputs on one line: ``iload=0.1, vin=3.3``."""
+    return ", ".join(f"{k}={format_number(v)}" for k, v in sorted((values or {}).items()))
 
 
 def format_session_label(session_event: dict) -> str:
@@ -1022,68 +1043,6 @@ def render_summary_banner(
                             info_field(label, value or "")
 
 
-def labeled_input(
-    label: str,
-    value: str = "",
-    *,
-    readonly: bool = False,
-    on_change: Callable[..., Any] | None = None,
-    placeholder: str = "",
-) -> ui.input:
-    """Render a labeled text input that grows to fill its parent column."""
-    with ui.column().classes("gap-1 flex-1"):
-        ui.label(label).classes("text-sm font-medium text-slate-700")
-        props = "outlined dense"
-        if readonly:
-            props += " readonly"
-        return (
-            ui.input(value=value, placeholder=placeholder, on_change=on_change)
-            .props(props)
-            .classes("w-full")
-        )
-
-
-def labeled_textarea(
-    label: str,
-    value: str = "",
-    *,
-    on_change: Callable[..., Any] | None = None,
-) -> ui.textarea:
-    """Render a labeled textarea."""
-    with ui.column().classes("gap-1 w-full"):
-        ui.label(label).classes("text-sm font-medium text-slate-700")
-        return (
-            ui.textarea(value=value, on_change=on_change).props("outlined dense").classes("w-full")
-        )
-
-
-_RESOURCE_ID_PATTERN = r"^[a-z0-9][a-z0-9-]*[a-z0-9]$|^[a-z0-9]$"
-
-
-def validate_resource_id(
-    value: str,
-    existing_ids: set[str],
-    entity_label: str,
-    *,
-    pattern: str = _RESOURCE_ID_PATTERN,
-    pattern_message: str = (
-        "Must start/end with letter or number, only contain letters, numbers, hyphens"
-    ),
-) -> str:
-    """Validate a resource ID against a regex pattern and uniqueness.
-
-    Returns the error message, or an empty string if valid. Callers pass the
-    message directly to a reactive error field.
-    """
-    if not value:
-        return f"{entity_label} is required"
-    if not re.match(pattern, value):
-        return pattern_message
-    if value in existing_ids:
-        return f"{entity_label} already exists"
-    return ""
-
-
 def render_empty_card(container: Any, title: str, message: str) -> None:
     """Render an empty-state card with title and message."""
     with container:
@@ -1124,6 +1083,7 @@ def subscribe_with_refresh(
     debounce_seconds: float = 0.25,
     replay: str = "none",
     run_id: UUID | None = None,
+    session_id: UUID | None = None,
     drawn_at: datetime | None = None,
 ) -> Callable[[], None]:
     """Subscribe to ``event_types`` and debounce-call ``refresh`` on each.
@@ -1151,6 +1111,7 @@ def subscribe_with_refresh(
             itself has no use for history); ``"matching"`` replays every
             past matching event, which is unbounded on a long-lived store.
         run_id: Scope the subscription to one run's events.
+        session_id: Scope the subscription to one session's events.
         drawn_at: When the page took its snapshot (capture ``datetime.now(UTC)``
             BEFORE the first draw). The subscription then replays only events
             received since that instant, so an event landing between the draw
@@ -1239,6 +1200,7 @@ def subscribe_with_refresh(
                 _on_event,
                 event_type=event_type,
                 run_id=run_id,
+                session_id=session_id,
                 since=drawn_at,
                 replay="matching" if drawn_at is not None else replay,
             )
@@ -1379,56 +1341,6 @@ def push_url_state(path: str, params: dict[str, Any], *, keep: Collection[str] =
     qs = "&".join(parts)
     new_url = f"{path}{'?' + qs if qs else ''}"
     ui.run_javascript(f"history.replaceState(null, '', {json.dumps(new_url)})")
-
-
-class AutoSaver:
-    """Debounced auto-save for forms.
-
-    Usage:
-        saver = AutoSaver(save_fn, delay=1.0)
-
-        # Bind to form fields
-        ui.input(...).on('update:model-value', saver.trigger)
-
-        # Or call directly
-        saver.trigger()
-    """
-
-    def __init__(
-        self,
-        save_fn: Callable[[], Any],
-        delay: float = 1.0,
-        on_error: Callable[[Exception], None] | None = None,
-    ):
-        self.save_fn = save_fn
-        self.delay = delay
-        self.on_error = on_error or (lambda e: ui.notify(f"Save failed: {e}", type="negative"))
-        self._timer: ui.timer | None = None
-        self._dirty = False
-
-    def trigger(self, *_args: Any) -> None:
-        """Mark as dirty and schedule save."""
-        self._dirty = True
-        if self._timer:
-            self._timer.cancel()
-        self._timer = ui.timer(self.delay, self._do_save, once=True)
-
-    def _do_save(self) -> None:
-        """Execute save if dirty."""
-        if not self._dirty:
-            return
-        try:
-            self.save_fn()
-            self._dirty = False
-        except (OSError, ValueError, RuntimeError) as e:
-            self.on_error(e)
-
-    def save_now(self) -> None:
-        """Save immediately without delay."""
-        if self._timer:
-            self._timer.cancel()
-        self._dirty = True
-        self._do_save()
 
 
 _LIVE_CLS = "px-2 py-0.5 rounded text-xs font-semibold bg-emerald-100 text-emerald-700"
@@ -1918,6 +1830,7 @@ def problems_toggle_url(path: str, *, problems_only: bool, filter: str = "All") 
 def problem_one_line(problem: ConfigProblem) -> str:
     """The first line of the problem, prefixed with its field."""
     first = problem.problem.splitlines()[0] if problem.problem else ""
+    first = first.replace("Extra inputs are not permitted", "unknown key")
     return f"{problem.field}: {first}" if problem.field else first
 
 
@@ -1957,7 +1870,7 @@ def problem_table_rows(
         row[id_field] = problem.id
         row[status_field] = "error"
         path = _project_relative(problem.file)
-        row["problem"] = f"{path}: {problem_one_line(problem)}"
+        row["problem"] = f"{_problem_location(problem)}: {problem_one_line(problem)}"
         row["row_key"] = path
         rows.append(row)
     return rows
@@ -1967,6 +1880,30 @@ def _project_relative(file: str) -> str:
     """*file* relative to the working directory (the project root), or as given outside it."""
     path = Path(file)
     return str(path.relative_to(Path.cwd())) if path.is_relative_to(Path.cwd()) else file
+
+
+def _problem_location(problem: ConfigProblem) -> str:
+    """The project-relative file, with the line when the problem has one."""
+    path = _project_relative(problem.file)
+    return f"{path}:{problem.line}" if problem.line else path
+
+
+def definition_problem_lines(problems: list[ConfigProblem], *, kind: str | None = None) -> None:
+    """One line per broken file, on a page that carries on with the files that loaded.
+
+    With *kind*, a definition left out because of another file is named too.
+    """
+    for problem in problems:
+        file = Path(problem.file)
+        other = kind is not None and (
+            file.stem != problem.id or detect_file_type(file) not in (kind, None)
+        )
+        left_out = f"{kind} {problem.id} is left out: " if other else ""
+        with ui.row().classes("items-center gap-2 no-wrap"):
+            ui.icon("warning").classes("text-red-700")
+            ui.label(
+                f"Error: {left_out}{_problem_location(problem)}: {problem_one_line(problem)}"
+            ).classes("text-sm text-red-700")
 
 
 def with_row_keys(rows: list[dict], id_field: str) -> list[dict]:

@@ -21,6 +21,7 @@ from testerkit.instruments.discovery._base import (
     discover_and_identify,
     get_info,
     get_protocol,
+    is_standard_idn,
     list_protocols,
     parse_idn,
 )
@@ -60,5 +61,6 @@ __all__ = [
     "get_info_visa",
     "get_protocol",
     "list_protocols",
+    "is_standard_idn",
     "parse_idn",
 ]

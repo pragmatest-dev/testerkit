@@ -65,7 +65,7 @@ All tools are prefixed `testerkit_`. Each tool's parameter shape and full docstr
 <!-- GENERATED:api-mcp-tools:start -->
 | Tool | Parameters | Summary |
 |---|---|---|
-| `testerkit_channels` | `channel_id`, `session_id`, `last_n`, `max_points`, `project`, `instrument_role`, `instrument_channel`, `uut_pin`, `site` | Query channel data from the streaming channel store. |
+| `testerkit_channels` | `channel_id`, `session_id`, `last_n`, `max_points`, `project`, `instrument_role`, `instrument_channel`, `uut_pin`, `site`, `kind` | Query channel data from the streaming channel store. |
 | `testerkit_diagnose` | `run_id`, `measurement_name`, `project` | The evidence for why a reading failed. Start here for a limit failure. It names no cause: look for the variable that goes with the bad readings yourself. |
 | `testerkit_dialogs` | `action`, `dialog_id`, `run_id`, `session_id`, `confirmed`, `choice`, `value`, `cancelled`, `answered_by`, `project` | The operator questions waiting in the project: read them, answer them. |
 | `testerkit_discover` | `protocols` | Scan for connected instruments across all protocols. |
@@ -78,8 +78,8 @@ All tools are prefixed `testerkit_`. Each tool's parameter shape and full docstr
 | `testerkit_match` | `part_definition`, `station_definition`, `fixture_definition`, `requirements`, `project` | Check compatibility between parts, stations, and fixtures. |
 | `testerkit_measurement_identities` | `uut_part_number`, `station_hostname`, `project` | The measurement identities (step, name, characteristic ID, pin) seen on each part and station, narrowed to ``uut_part_number`` and ``station_hostname`` when given. |
 | `testerkit_metrics` | `action`, `uut_part_number`, `station_hostname`, `test_phase`, `since`, `until`, `period`, `top_n`, `min_samples`, `project`, `uut_lot_number`, `profile_id` | Query manufacturing-test analytics (DuckDB SQL aggregated from parquet rows). |
-| `testerkit_open` | `type`, `id`, `base_url` | Get URL to view/edit an entity in the browser UI. |
-| `testerkit_project` | `action`, `type`, `id`, `path`, `content`, `create`, `scaffold`, `project`, `test_phase`, `sequence`, `template`, `include_incomplete` | Unified TesterKit operations: init, list, get, save, read, new, validate. |
+| `testerkit_open` | `type`, `id`, `base_url` | Get URL to view an entity in the browser UI. |
+| `testerkit_project` | `action`, `type`, `id`, `path`, `content`, `create`, `scaffold`, `project`, `test_phase`, `sequence`, `template`, `include_incomplete`, `version`, `preview` | Unified TesterKit operations: init, list, get, save, read, new, validate. |
 | `testerkit_run` | `project`, `mock_instruments`, `uut_part_number`, `uut_revision`, `uut_serial_number`, `uut_serial_numbers`, `uut_lot_number`, `station_definition`, `station_serial_number`, `fixture_definition`, `fixture_serial_number`, `site`, `test_path`, `keyword`, `sequence`, `no_sequence`, `test_profile`, `no_test_profile`, `test_phase`, `rehearse`, `operator_id`, `auto_confirm`, `inputs`, `inline_sequence`, `inline_profile` | Start a run and return at once with `{run_id, status}`. |
 | `testerkit_run_status` | `run_id`, `project` | Status of any run in the project, however it was started (this server, `testerkit serve`, a terminal, CI), read from the event log: `status` (pending, running or ended, derived from the rest), `outcome` (passed, failed, skipped, errored, terminated, aborted or done; empty while the run is going), `message` (why a run that could not finish ended), `started_at`, `ended_at`, `progress_pct`, `current_step`, `sequence_id` (the sequence the run follows, also when a profile or the project's `default_sequence` chose it; empty for a plain run). A run whose unit failed is ended with outcome `failed`; a run that could not finish is ended with outcome `errored`; a run whose process died is ended with outcome `aborted`. |
 | `testerkit_runs` | `action`, `run_id`, `limit`, `project`, `uut_serial_number`, `uut_part_number`, `uut_lot_number`, `station_definition`, `station_hostname`, `test_phase`, `outcome` | Query the runs table — denormalized run-level summaries. |
@@ -112,9 +112,15 @@ testerkit serve                 # API at http://localhost:8000/api/
 testerkit serve --reload        # Dev mode with auto-reload
 ```
 
+The server listens only on the machine it runs on. It has no login: with `--host 0.0.0.0`, anyone who can reach it can read and change the project and start runs, which run the project's Python code. Use that only on a network you trust.
+
+The server works on the one project it was started in. Requests that take `project` can leave it out; naming another folder is refused with a 422.
+
 > **Running `testerkit serve` locally?** The interactive OpenAPI explorer at <http://localhost:8000/api/docs> (Swagger UI) is richer than the table below — full request/response schemas, validation rules, and a "Try it out" button that executes calls from the browser. ReDoc at <http://localhost:8000/api/redoc> and raw spec at <http://localhost:8000/api/openapi.json> for codegen.
 
 Every route is mounted under the `/api/` prefix. Field shapes for request / response models live in [models.md](../data/models.md); query parameter detail is in the per-handler source.
+
+JSON has no `NaN` or infinity, so HTTP and MCP answers hold them as the words `"NaN"`, `"Infinity"` and `"-Infinity"`; `null` means an empty reading. In JavaScript check for `null` first, because `Number(null)` is 0: `const x = v === null ? null : Number(v);`
 
 <!-- GENERATED:api-http-routes:start -->
 ### Runs
@@ -216,7 +222,7 @@ Every route is mounted under the `/api/` prefix. Field shapes for request / resp
 | Method | Path | Response model | Summary |
 |---|---|---|---|
 | `GET` | `/api/discover` | `DiscoverResponse` | Scan for connected instruments across all protocols. |
-| `GET` | `/api/open` | `OpenEntityResponse` | Get URL to view/edit an entity in the browser UI. |
+| `GET` | `/api/open` | `OpenEntityResponse` | Get URL to view an entity in the browser UI. |
 | `GET` | `/api/schema/{yaml_type}` | `YamlSchemaResponse` | Get JSON Schema for a TesterKit YAML file type. |
 | `POST` | `/api/save/{entity_type}/{entity_id}` | `SaveResponse` | Create or update an entity (station, part, sequence, fixture, etc.). |
 | `GET` | `/api/read` | `ReadTemplateResponse` \| `ReadDirectoryResponse` \| `ReadFileResponse` | Read a project file or template. |

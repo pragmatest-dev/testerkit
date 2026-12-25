@@ -38,7 +38,8 @@ Things that make TesterKit *good* (not just shippable). Sorted by RICE.
 | Live updates on Events/Channels store pages | medium | 1.5 | 0.6 | 2.0 | medium |
 | Consumer-side ref: CLI `--waveform` + report embedding | small | 1 | 0.8 | 0.5 | small |
 | Operator-UI store browser (Sessions + Artifacts) | medium | 1.5 | 0.7 | 1.5 | medium |
-| Artifact viewer — inline previews + grid | medium | 2 | 0.6 | 2.0 | medium |
+| Artifact viewer — TDMS plot | medium | 1 | 0.6 | 1.0 | medium |
+| Artifact viewer — keep thumbnails | medium | 1 | 0.7 | 1.0 | medium |
 | Facet prompt fallback (TTY interactive) | medium | 2 | 0.7 | 1.0 | medium |
 | Parametric viewer follow-ups | medium | 1.5 | 0.8 | 1.0 | medium |
 | StationType → StationConfig inheritance | medium | 1 | 0.8 | 1.0 | medium |
@@ -144,6 +145,8 @@ to confirm direction.
 | Non-numeric measurements and limits (text, true/false) | — | — | — | — | Owner agreed 2026-12-21 to track it. Today `verify` and every recorded measurement are numbers only (`Measurement.value: float`, the index's `measurement_value DOUBLE`), and limits in `verify`, markers and limits files are numeric. The only text limit judges a `choice` / `text` prompt's answer (`nominal` as text, `EQ` / `NE`), and its expected value has no column on the measurement row. So a firmware version, a self-test true/false or a serial match can only be an output or a plain `assert`: no limit, no measurement row, nothing in the metrics. TofuPilot's framework (open source since October) measures numbers, text, true/false, JSON and multi-dimensional values with validators. The inputs/outputs struct already stores typed values (`value_type` + `value_int` / `value_double` / `value_bool` / `value_text` / `value_timestamp` / `value_json`), a pattern to reuse. Touches the at-rest format, the runs index, the cloud tables and the metrics (yield counts them; Cpk and charts are numeric only), so it needs a design pass before it gets a release. Direction already set (sequences-and-yaml Y75 (6), 2026-11-21): measurements take the IO typed-value pattern in a follow-on, and `verify(str)` belongs to the test-code pass (Y49). Comparators come from ATML / IEEE 1671 `Common.xsd`: `EQ` / `NE` judge text and true/false; ATML also has case-insensitive `CIEQ` / `CINE` for text, which our `Comparator` does not have yet. |
 | List sub-units of a unit (as instances and/or part types, TBD) | — | — | — | — | Owner 2026-12-21. A unit under test can be made of sub-units (boards, modules, components); let a part and/or a run list them. Open: whether the list names part types (the bill of materials: which part numbers a product contains), instances (the serial numbers actually built into this unit), or both. Not modelled today: no sub-unit or genealogy field in the part or run models. Related: the "Production yield metrics by sequence" row needs component → product genealogy for product first-pass yield. Prior art: TofuPilot models units, sub-units, assemblies, components, parts and revisions, with MCP tools `units_add_child` / `units_remove_child`; ATML (IEEE 1671) uses one identification shape for every item. |
 | Shared store by default, local data only when asked for | — | — | — | — | Owner adopted the direction 2026-12-22. `testerkit init` starter projects stop writing `data_dir: data`; the setting stays, and our examples and test suites keep it. The reason for local folders was keeping practice runs out of real results, and the phases design (`phases-design.md` on `docs/redesign`) does that: a run is `development` unless it asks for another phase, a mocked run cannot be anything else, and totals never mix phases. **First:** (1) phases is built; (2) runs, metrics and screens can be filtered by project (`project_name` is stored and shown, no filter found); (3) `testerkit_diagnose` leaves mocked readings out when the reading in question is real. Then: what `testerkit data promote` is still for, the `testerkit init` texts, tutorial 09, `tiers.md`, `data-stores.md`, and the agent skills, which should say where results are saved. |
+| `testerkit attach`: a terminal picks up a session that is open | — | — | — | — | Owner agreed 2026-12-23 (Y238). With no id it lists the open sessions with their runs and lets you choose; with a run's id it opens that run's session. It shows steps, readings and questions live from the events, answers questions, and stops the run. It is TesterKit's view, not pytest's own text. The list comes first, with `testerkit stop`. A session, not a run, because a launch with several sites is one session, a launch can wait before its run starts, and a `connect()` script has no run. |
+| Resume a run that has ended | — | — | — | — | Idea, not designed (2026-12-23, Y238). Carry on a long test, such as a burn-in after a power cut, from where it stopped. By then cleanup has switched the outputs off, the unit has cooled, and another unit may be in the fixture, so setup and every step the rest depends on would have to run again. |
 | Unit, fixture and instrument history from asset and maintenance systems | — | — | — | — | Future (owner 2026-12-22: "answers to units and fixtures will likely come from asset tracking systems like Odoo", "and others we could integrate with in the future"). What it is for: finding a cause. Test records never say that a fixture was repaired, a socket replaced or a unit reworked, and other systems often do. The match is by serial number, so a run must first record the fixture's and instruments' serial numbers; `assets/*.yaml` already holds serial, location and calibration per physical copy. Candidates, from their public docs, none tried: Odoo (equipment with serial number, corrective and preventive requests, lots and serials, JSON-2 API, which the hosted One App Free and Standard plans leave out), ERPNext (asset maintenance including calibration, asset repair, serial numbers), InvenTree (serialised stock with a history entry per change, API), Snipe-IT (look up by serial, maintenance records, API), and calibration systems such as Fluke MET/TEAM. **Works without us:** an agent that also has a tool for the other system can look up the dates itself and set them against the table from `testerkit_diagnose`. Open: read at diagnosis time or copied into the run; who owns calibration dates and location when both hold them; a run must keep what was true when it ran. A site with none of these systems still needs a way to note a repair or a reseat (issue 40). Related: the MES integrations row. |
 | Simulated unit and instruments (`--simulate-uut`) | — | — | — | — | Shelved by the owner 2026-12-22 ("Don't lose the shelved design"). Instruments that react to each other through one part and its fixture wiring, with the user's own drivers running. Open: a form for a part model that fits every kind of part. Design, trial, findings and where to restart: [`simulated-bench-design-record.md`](docs/_internal/explorations/simulated-bench-design-record.md); partial build on `build/simulate-uut`. |
 | Natural-language adaptive test logic | — | — | — | — | Owner 2026-12-06, from a friend's suggestion: "add in ability to set natural language test logic. Like 'if you hit x type of failure try these debugging steps and see if you can characterize it or recover' and then it does adaptive testing." To explore: what this means in TesterKit given "AI-ready, not AI-dependent" (the platform never calls an LLM — an external agent through MCP would watch the run, read the failure, and choose next steps); whether YAML sequences can express it (failure-triggered branches/steps, e.g. an `on_fail:` that names a characterization or recovery sequence, plus written guidance an agent reads) or whether it needs free-form code-driven sequences (Python control flow, as in OpenHTF). Builds on Y218 (82) (agents seeing and answering run prompts). Not designed. |
@@ -152,7 +155,7 @@ to confirm direction.
 | Wait for another site's stream | — | — | — | — | Y218 (106): a sequence step that blocks until a named stream from another site of the launch has a sample (or a value), so one site can wait on a site that produces the signal it needs. Not designed: how the step names the site and stream, and what the wait does on a timeout. |
 | Per-process writer id in the stream duplicate check | — | — | — | — | Y218 (106): only if site restarts are ever built. A restarted site worker would write the same stream (session, site, name, wiring) from offset 0 again; the duplicate check would then need a hidden per-process writer id to tell the restart from a replay. Not needed while a site cannot restart inside its launch. |
 | Content-addressed store in the files store | — | — | — | — | Y218 (111): a store that names a file by the hash of its content, kept once per project. First use: prompt images (Y218 (108)-(110)). Candidates: firmware images, golden waveforms, instrument setup files, work instructions, code snapshots, resolved config snapshots, calibration certificates. It touches the session-scoped files store (URI form, catalog and index, read routes, the Files page, cloud). Not designed beyond the prompt-image use. Unscored. |
-| Switch-matrix routing | low (specialized) | 2 | 0.5 | 4.0 | Needed by some shops, irrelevant to many |
+| Switching: any switch, any vendor, by route | low (specialized) | 2 | 0.5 | 4.0 | Owner 2026-12-23: "all switch types eventually", vendor-neutral and route-based, as automatic connections already are. Built: a connection's hand-written `route:` through one switch, with any driver that has three methods. Missing: a description of the switch and of the fixed wiring between switches, so TesterKit can find the path from pin to instrument, check it before a run and draw it. Prior art: NI Switch Executive, the IVI switch class, Pickering Switch Path Manager. The effort score predates this wider scope. Detail in Backlog. |
 | Sequences for fine-grained execution control | low | 1 | 0.4 | 4.0 | Was deleted in v1; revisit if pytest's primitives prove insufficient |
 | `include` / `fields` across the query surfaces | medium | 2 | 0.6 | 3.0 | One convention for every row-returning call (Query API, HTTP, MCP, cloud API): `include: [{role, name}]` adds related values inline as `inputs`/`outputs` maps (first used by D28's raw-values call); `fields` (and `omit`) narrows to chosen columns. Prior art: JSON:API, Stripe v2, Google AIP-157/161, OData (owner 2026-11-19) |
 | TesterKit Cloud: fleet layout for measurement summaries | medium | 2 | 0.5 | 4.0 | Owner 2026-12-12: deferred until a real fleet. Today's shared DAY-partitioned summary table meets $5 for one free station, but at fleet scale: the 90-day cells read is refused from ≈15 orgs per day partition (cap checked vs the unpruned estimate), the 200 GiB/day project quota binds from ≈13 active orgs, the 1 GiB fold cap parks folds from ≈1,227 orgs. Options on file: daily compaction (R), per-org tables/datasets, capacity pricing — plus a billed block-size check. Evidence: testerkit-server `.tmp/desk-study-fleet-layouts-2026-12-12.md` + verify |
@@ -190,6 +193,7 @@ to confirm direction.
 | Measurement uncertainty & signal path (opt-in) | medium | 2 | 0.4 | 6.0 | Future (owner 2026-11-16: "we'd LATER need a non-test-code way to define which uncertainty but that's so complicated right now"). A config way to state which uncertainty applies to a measurement: layers instrument model (catalog datasheet terms) → paired head (power sensor / probe / preamp as its own catalog model + asset, bound per station role) → asset calibration override → station wiring/switching → fixture connection per pin/site; corrections (e.g. path loss vs frequency) separate from residual uncertainty; GUM combination (bound/√3, RSS, U = k·u_c); ILAC-G8 guard band w = r·U and TUR = TL/U; optional per-measurement record of U, k and contributors (data-model call). **Where it lives (owner 2026-11-16: "It's specific to instrument and it's not clear that ANYTHING in sequence or test is that specific"):** derived from the measurement's recorded route — measurement rows already carry `uut_pin`, `fixture_connection`, `instrument_name/resource/channel`, and run rows carry each instrument's model/serial/cal — so uncertainty is looked up per element on that route (station role binding + head, fixture connection, catalog model, asset calibration); nothing in sequences or tests. A mux/switch route choice is environment state recorded with the run. Prerequisite: a reliable characteristic → pin → fixture-connection binding (also needed by the D9 driver-contention check). Not automatic: guardbands are a per-limit `guardband_pct` (the phase-level guardband was dropped, Y82) and range is treated like any other condition. Research (opened sources): main checkout `.tmp/yaml-sweep/signal-path-uncertainty-prior-art.md` (GUM, ILAC-G8, Z540.3 via NASA/Fluke/Keysight, ATML `Paths`/`Option`, IEEE 1641 `errlmt`, vendor correction tables). Design record: `docs/_internal/explorations/sequences-and-yaml.md` Y26/Y28. |
 | TesterKit Cloud: compliance & trust center for T&M | high | 3 | 0.4 | 6.0 | Future (owner 2026-10-03). Like cloud providers' compliance reports (AWS Artifact / Google Compliance Reports Manager) but extended into test & measurement, two layers: (1) **platform** — security certs (SOC 2, ISO/IEC 27001) and process certs for TesterKit itself, downloadable reports; (2) **customer evidence generated from their data** — calibration traceability (NCSL International ANSI/NCSL Z540.1/Z540.3, NIST-traceable calibration certificates per instrument, due dates, out-of-cal flags on the runs that used it), ISO/IEC 17025 lab requirements (traceability, measurement uncertainty, procedure/version control), process standards (ISO 9001; industry: AS9100, IATF 16949, ISO 13485), record integrity + audit trail (21 CFR Part 11-style where relevant), retention. Builds on: write-once run record (D24/I1), instrument catalog + station config (calibration metadata), git-versioned test config, the audit log (must move off container /tmp first). Scope/research not started. |
 | Top-level YAML list crashes the station/fixture/part/instrument loaders | — | — | — | — | They raise `AttributeError` on a file whose top level is a list. Route them through the same top-level-mapping check `_validate_with_filename_id` uses, so the user gets a file-named error. Target 0.7.1. |
+| LVKit + TesterKit: turn a VI into a TesterKit test with its interactive panel | — | — | — | — | Future (owner 2026-12-23: "eventually"). LVKit already generates Python from a VI, its VISA and several NI driver calls included, and a live NiceGUI front panel. Left: name each instrument on a station, connect the panel to TesterKit's live readings, and turn the VI's comparisons into `verify` with limits in the part file. That last one takes judgment: an agent proposes, the engineer confirms. Proof: run the VI and the test on the same unit and compare. |
 
 ---
 
@@ -1138,56 +1142,49 @@ rewrite to benefit from TesterKit's config system, instrument layer,
 and results store. Each wrapper is a week or two of work once the
 two-wheel split lands.
 
-### Switch-matrix routing — `FixtureConnection.route` + `connection.connect()` / `.routed()`
+### Switching: any switch, any vendor, by route
 
-Real benches with relay matrices need explicit switching: a single
-pin reaches different instruments through different relay paths, and
-the test author (or platform) needs to actuate the right path before
-measuring. Today's `FixtureConnection` is implicitly "always wired" —
-the `function:` field added in the multi-char relax lets the resolver
-pick *which* connection routes for a given char's measurement, but
-doesn't actuate any switching.
+**Goal (owner 2026-12-23):** "We'll need all switch types eventually", from different vendors, "in a
+route-based fashion (something we design towards in our auto-connections already)". You say what should
+be connected; TesterKit finds and closes the path.
 
-Add a `route:` field on `FixtureConnection` describing the relay /
-switch state needed to land the path:
+**What already points that way:**
 
-```yaml
-TP_VOUT_dc:
-  uut_pin: TP_VOUT
-  function: dc_voltage
-  instrument: dmm
-  instrument_channel: ch1
-  route:
-    - relay: rly_main
-      state: closed
-    - relay: rly_aux
-      state: open
-```
+- A test asks for a pin or a connection, never for a relay. The connection's `route:` is closed on first
+  use and opened afterwards, so changing the switch does not change the test.
+- Any vendor's switch works through a driver with three methods: `close_channels`, `open_channels` and
+  `open_all`. Channel names are the driver's own.
+- Channels are reserved while closed, conflicts are refused, and channels left closed by a crashed run
+  are opened.
 
-Add `connection.connect()` / `connection.disconnect()` (imperative)
-and `connection.routed()` (context-managed) methods:
+**Missing:**
 
-```python
-for connection in ctx.connections.for_characteristic("rail_3v3"):
-    with connection.routed():
-        verify("voltage",
-               float(dmm.measure_dc_voltage(connection.instrument_channel)))
-```
+- A route is written by hand, as one switch role and a list of channel names in free text (`["r0c0"]`).
+- No file says what a switch contains, so a wrong channel is found only when the switch is driven, a
+  route cannot be worked out or checked before a run, and System Designer can draw only a labelled box.
+- One route cannot go through two switches, such as a multiplexer into a matrix.
+- Nothing prevents two routes that would join two outputs (the check deferred in Y27 and Y86).
 
-Implementation seed: the existing `_route_manager` / `RoutedProxy`
-infrastructure (referenced by the `_route_cleanup` autouse at
-`autouse.py:81`) is the closest analog. The new design folds in
-conflict detection (two connections claiming the same relay),
-multi-stage routing (path through several relays), per-bench safety
-rules (don't actuate while another path is live), and session-level
-cleanup (release on test teardown).
+**To design:**
 
-**Why:** the multi-char + per-function design picks the right
-connection for each measurement, but doesn't actuate the bench. For
-benches without switching it doesn't matter — for any bench with
-relays it does. The forward-compatible design landed in the
-multi-char relax means this can be added cleanly without reshaping
-`FixtureConnection`.
+1. **What a switch is**, in its instrument definition: its terminals and which can be joined. One form for
+   single relays, changeover relays, multiplexers, matrices, RF switches and relays built into a fixture.
+2. **What is permanently wired** between switches, instruments and the fixture, so a path can cross
+   several switches from different vendors.
+3. **Routes by endpoints:** state the pin and the instrument terminal and let TesterKit find the path.
+   A route written by hand stays possible, and existing `route:` entries keep working.
+4. **Checks before power:** the path exists, is free, and joins no two outputs; forbidden combinations can
+   be declared. The same checks serve `testerkit validate`, the editors and the run.
+5. **What is recorded:** the path that was used, for traceability.
+
+**Prior art:** NI Switch Executive (a virtual device made of switch modules, channel aliases, hardwires,
+buses, exclusions, routes and route groups); the IVI switch class (`Connect` two channels and the driver
+finds the path; `CanConnect` tells "no such path" from "in use" and from "would join two sources");
+Pickering Switch Path Manager (list the modules, how they are interconnected and the endpoints, then
+route; it refuses a route that would short) and Test System Architect (how it draws them). Not confirmed:
+how well Switch Executive mixes vendors in practice.
+
+Related: the config editors, `docs/_internal/explorations/config-editors.md`.
 
 ### Sequences for fine-grained execution control
 
@@ -1494,35 +1491,18 @@ existing clients, or normalize? Is a generic `Response[T]` wrapper
 worth the type gymnastics? Coordinate with the MCP-tool / HTTP-API
 parity rule (CLAUDE.md) so both layers expose the same shapes.
 
-### Artifact viewer — inline previews + grid layout
+### Artifact viewer — TDMS plot
 
-Headline shipped in the artifact-viewing PR: a "View ..." button per
-ref opens a dialog with the right viewer (ECharts for waveform, image
-embed, video embed, PDF iframe, text). What's missing is **inline
-previews** so the operator can scan a run at a glance without opening
-each dialog.
+The preview grid is built (a card per file, grouped by step, read when
+scrolled to). Left: a `.tdms` file is a download only. It should open as a
+plot of its channels, picked from a list, with a small curve on its card.
 
-What needs to land:
+### Artifact viewer — thumbnails kept, not recalculated
 
-- **Card grid** instead of a row of buttons. One card per artifact,
-  grouped by step + measurement. Title = output key; subtitle = type +
-  size; click anywhere on the card opens the full dialog.
-- **Inline previews**:
-  - Image / SVG → small `<img>` thumbnail at fixed height.
-  - Video → `<video>` with `preload="metadata"` for the poster frame.
-  - Waveform — small ECharts sparkline (100×40), no axes.
-  - Text — first 3 lines in a `<pre>` with overflow-hidden.
-  - PDF → page-icon SVG plus "PDF" badge (no native browser preview API).
-  - Unknown / `.bin` without recognized magic — generic file icon.
-- **Type detection for `.bin`**: read the first 64 bytes from the
-  ``_ref/`` file directly (already on disk; no HTTP round-trip) and
-  pass through ``sniff_mime``. Cache per-page render so the same file
-  isn't re-read.
-
-Decision points: do we materialize previews lazily (intersection
-observer) for runs with many artifacts? Should the seed/write path
-gain a ``mime_type=`` hint so we don't have to sniff at all? Track
-the latter under the existing "Write-path MIME hint" follow-up.
+A card's preview is worked out each time a page shows it. A stored file
+never changes, so its thumbnail could be made once, the first time a card
+is seen, and kept beside the file; making it at save time would slow the
+test. Open: where the thumbnail of a channel capture is kept.
 
 ### Operator-UI store browser — Sessions + Artifacts pages
 

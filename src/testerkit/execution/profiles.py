@@ -12,9 +12,10 @@ its host's user-error type (e.g. ``ProfileError`` in
 from __future__ import annotations
 
 import getpass
+import math
 import os
 from collections.abc import Callable, Collection
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from testerkit.config_errors import ConfigError
 from testerkit.execution._state import (
@@ -26,9 +27,13 @@ from testerkit.execution._state import (
 from testerkit.execution.inline import INLINE_NAME, inline_profile_path, load_inline_bodies
 from testerkit.execution.phase_policy import requirement_in_force
 from testerkit.models.project import ProfileConfig, ProjectConfig
+from testerkit.models.test_config import PromptConfig
 from testerkit.prompts import UnansweredInCIError
 from testerkit.prompts import ask as ask_prompt
 from testerkit.store import load_profile, load_project_config
+
+if TYPE_CHECKING:
+    from testerkit.execution.run_scope import RunScope
 
 
 class ProfileError(Exception):
@@ -209,13 +214,13 @@ def resolve_required_inputs(
             # A key named like a run column is already answered by that column's flag.
             cli_value = config.getoption(f"--{RUN_COLUMN_OPTIONS[key].replace('_', '-')}", None)
         if cli_value:
-            resolved[key] = str(cli_value)
+            resolved[key] = _checked_input(key, prompt_config, str(cli_value), flag)
             continue
 
         env_var = required_input_key_to_env_var(key)
         env_value = os.environ.get(env_var)
         if env_value:
-            resolved[key] = env_value
+            resolved[key] = _checked_input(key, prompt_config, env_value, env_var)
             continue
 
         if requirement is None:
@@ -245,6 +250,39 @@ def resolve_required_inputs(
         resolved[key] = str(value)
 
     return resolved
+
+
+def _checked_input(key: str, prompt: PromptConfig, text: str, given_by: str) -> str:
+    """*text*, given by the flag or variable *given_by*; an error when *prompt* asks for a
+    number and it is not one, as a typed answer is refused."""
+    if prompt.prompt_type == "number":
+        try:
+            number = float(text)
+        except ValueError:
+            number = math.nan
+        if not math.isfinite(number):
+            raise ConfigError(
+                field=f"required_inputs.{key}",
+                problem=f"asks for a number, and {given_by} gives {text!r}",
+                fix=f"give a number, such as {given_by}=23.4",
+            )
+    return text
+
+
+def record_required_inputs(run_scope: RunScope, project: ProjectConfig) -> None:
+    """Save the session's ``required_inputs`` values as inputs of the run itself: a number
+    where one is asked for, with the prompt's unit. A key that fills a run column (Y180) is
+    already saved there."""
+    for key, text in get_session_inputs().items():
+        prompt = project.required_inputs.get(key)
+        if prompt is None or key in RUN_COLUMN_OPTIONS:
+            continue
+        run_scope.record_run_input(
+            key,
+            float(text) if prompt.prompt_type == "number" else text,
+            unit=prompt.unit,
+            source_method="operator",
+        )
 
 
 def install_session_inputs(

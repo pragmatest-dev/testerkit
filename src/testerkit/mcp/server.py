@@ -36,7 +36,7 @@ Tools shipped (22 + 1 prompt):
 - ``testerkit_run_status`` — Progress and status of any run in the project
 - ``testerkit_dialogs`` — The operator questions waiting in the project:
   list, get, respond
-- ``testerkit_open`` — Get URL to view/edit in browser
+- ``testerkit_open`` — Get URL to view in browser
 - ``testerkit_schema`` — Get JSON Schema for YAML validation
 - ``testerkit_events`` — Query events from the event store
 - ``testerkit_sessions`` — List known sessions
@@ -76,6 +76,7 @@ except ImportError:  # FastMCP 4 has it only here; FastMCP 2 has it only in the 
 from testerkit.api.models import DialogRespondRequest, InlineSequence
 from testerkit.api.params import IsoTime, Period, UuidText
 from testerkit.config_errors import ConfigError
+from testerkit.data._json_numbers import spell_non_finite
 from testerkit.data.models import Outcome
 from testerkit.data.run_ids import AmbiguousRunIdError
 from testerkit.mcp.tools import (
@@ -193,10 +194,12 @@ _R = TypeVar("_R")
 
 
 def _marked(result: _R) -> _R | ToolResult:
-    """Mark a problem object (RFC 9457 shape, Y144) as a tool error."""
+    """Every tool's answer goes through here: a problem object (RFC 9457 shape, Y144) is
+    marked as a tool error, and NaN and infinity, which JSON has not, become their words as
+    in the HTTP answers."""
     if is_problem(result):
         return _ToolError(structured_content=result)
-    return result
+    return spell_non_finite(result)
 
 
 def _load_example_snippet(relative_path: str, max_lines: int = 40) -> str:
@@ -368,6 +371,8 @@ def create_mcp_server() -> FastMCP:
         sequence: str | None = None,
         template: str | None = None,
         include_incomplete: bool = False,
+        version: str | None = None,
+        preview: bool = False,
     ) -> list[dict[str, Any]] | dict[str, Any] | ToolResult:
         """Unified TesterKit operations: init, list, get, save, read, new, validate.
 
@@ -384,6 +389,9 @@ def create_mcp_server() -> FastMCP:
         - save: Create/update entity
           testerkit_project(action="save", type="part", id="tps54302",
                  content={...}, project="/path/to/project")
+          content changes only what it states: a field left out stays, null removes
+          it, a list replaces the whole list. Over an existing file pass the version
+          that get returned. preview=True returns the diff and writes nothing.
 
         - read: Read project file or template
           testerkit_project(action="read", path="parts/x.yaml", project="/path/to/project")
@@ -413,6 +421,8 @@ def create_mcp_server() -> FastMCP:
             id: Entity ID for get/save
             path: Path for init/read/validate actions (read also takes docs:<page>)
             content: Content dict for save action
+            version: For save over an existing file - the version get returned
+            preview: For save - return the diff and write nothing
             create: For init - create directory if missing (default True)
             scaffold: For init - create folder structure (default True)
             project: Project root path (required for list/get/save/read
@@ -440,6 +450,8 @@ def create_mcp_server() -> FastMCP:
                 sequence,
                 template,
                 include_incomplete,
+                version,
+                preview,
             )
         )
 
@@ -745,7 +757,7 @@ def create_mcp_server() -> FastMCP:
     def open_ui(
         type: str, id: str, base_url: str = "http://localhost:8000"
     ) -> dict[str, Any] | ToolResult:
-        """Get URL to view/edit an entity in the browser UI.
+        """Get URL to view an entity in the browser UI.
 
         Use this when detailed viewing or visual editing is needed.
 
@@ -836,6 +848,7 @@ def create_mcp_server() -> FastMCP:
         instrument_channel: str | None = None,
         uut_pin: str | None = None,
         site: str | None = None,
+        kind: str | None = None,
     ) -> dict[str, Any] | ToolResult:
         """Query channel data from the streaming channel store.
 
@@ -850,6 +863,8 @@ def create_mcp_server() -> FastMCP:
             uut_pin: Only the stream wired to this UUT pin; "" for streams with no pin.
             site: Only the stream written by this site of a multi-site launch; "" for
                 streams outside one.
+            kind: Only the samples of one kind: "number", "bool", "text", "array" or
+                "record".
         """
         return _marked(
             channels_tool(
@@ -862,6 +877,7 @@ def create_mcp_server() -> FastMCP:
                 instrument_channel,
                 uut_pin,
                 site,
+                kind,
             )
         )
 

@@ -554,6 +554,12 @@ def _io_value_json_expr(alias: str) -> str:
                 WHEN {alias}.value_type IN ('list', 'dict') THEN {alias}.value_json
                 WHEN {alias}.value_type = 'scalar:bool' THEN to_json({alias}.value_bool)
                 WHEN {alias}.value_type = 'scalar:int' THEN to_json({alias}.value_int)
+                WHEN {alias}.value_type = 'scalar:float' AND NOT isfinite({alias}.value_double)
+                    THEN '{{"$numberDouble":"'
+                        || CASE WHEN isnan({alias}.value_double) THEN 'NaN'
+                                WHEN {alias}.value_double > 0 THEN 'Infinity'
+                                ELSE '-Infinity' END
+                        || '"}}'
                 WHEN {alias}.value_type = 'scalar:float' THEN to_json({alias}.value_double)
                 WHEN {alias}.value_type = 'scalar:datetime' THEN to_json({alias}.value_timestamp)
                 ELSE to_json({alias}.value_text)
@@ -588,6 +594,7 @@ def _io_unnest_select(source_sql: str, *, col: str, role: str) -> str:
             '{role}' AS role,
             u.name AS name,
             {_io_value_json_expr("u")} AS value_json,
+            CASE WHEN u.value_type = 'scalar:float' THEN u.value_double END AS number,
             u.unit
         FROM {source_sql} AS v, UNNEST(v.{col}) AS t(u)
         WHERE v.run_id IS NOT NULL AND v.record_type IN ('step', 'vector')"""
@@ -628,7 +635,7 @@ def io_projection_select(source_sql: str) -> str:
             step_index, step_path, step_retry,
             vector_index, vector_outer_index, vector_retry,
             role, name, value_json,
-            TRY_CAST(value_json AS DOUBLE) AS value,
+            COALESCE(number, TRY_CAST(value_json AS DOUBLE)) AS value,
             unit
         FROM io_rows"""
 

@@ -168,7 +168,7 @@ class TestMeasurementLessRun:
 class TestMeasurementFullRun:
     """A run with measurements — measurements attach to their steps."""
 
-    def test_nan_value_is_served_as_null(self, client_with_run_factory):
+    def test_nan_value_is_served_as_the_word(self, client_with_run_factory):
         nan = Measurement(name="vout", value=float("nan"), outcome=Outcome.FAILED)
         vector = TestVector(outcome=Outcome.FAILED, measurements=[nan])
         run = _make_run(run_id=uuid4(), steps=[("voltage_check", [vector])])
@@ -178,7 +178,7 @@ class TestMeasurementFullRun:
 
         assert resp.status_code == 200, resp.text
         [row] = resp.json()["steps"][0]["measurements"]
-        assert row["measurement_value"] is None
+        assert row["measurement_value"] == "NaN"
         stored = ParquetBackend(data_dir=resolve_data_dir()).get_measurements(run_id)
         assert math.isnan(stored[0]["measurement_value"])
 

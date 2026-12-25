@@ -695,12 +695,15 @@ class EventAccumulator:
         return context
 
     def _reported_fixture_serial(self, started: RunStarted) -> str | None:
-        """The serial the fixture's own driver reported, if it connected and reported one."""
+        """The serial the fixture's own driver reported, if it connected and reported one.
+
+        Only with a model: a ``serial`` on its own can be the port it is connected to.
+        """
         if not started.fixture_definition:
             return None
         for entry in self._build_instrument_records():
             if entry["role"] == started.fixture_definition:
-                return entry["serial_number"]
+                return entry["serial_number"] if entry["model"] else None
         return None
 
     def _build_instrument_records(self) -> list[dict[str, Any]]:

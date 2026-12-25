@@ -1529,9 +1529,9 @@ def _bulk_insert_measurements(
             COUNT(*) AS count,
             SUM(CASE WHEN m.outcome = 'passed' THEN 1 ELSE 0 END) AS pass_count,
             SUM(CASE WHEN m.outcome = 'failed' THEN 1 ELSE 0 END) AS fail_count,
-            MIN(m.value) AS min_value,
-            MAX(m.value) AS max_value,
-            AVG(m.value) AS mean_value
+            MIN(m.value) FILTER (WHERE isfinite(m.value)) AS min_value,
+            MAX(m.value) FILTER (WHERE isfinite(m.value)) AS max_value,
+            AVG(m.value) FILTER (WHERE isfinite(m.value)) AS mean_value
         FROM {source} AS v,
              UNNEST(v.measurements) AS t(m)
         WHERE v.record_type = 'vector'

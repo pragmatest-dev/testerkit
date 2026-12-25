@@ -153,15 +153,15 @@ Instrument identity and calibration traceability for the run, captured from the 
 | `protocol` | string | Protocol (`"visa"`, `"daqmx"`, …) |
 | `manufacturer` | string | From `*IDN?` or YAML config |
 | `model` | string | Model number |
-| `serial_number` | string | Serial number |
+| `serial_number` | string | Serial number the instrument reported; when it reported none, the role's `serial_number` from the station file (`identity_source` says which) |
 | `firmware` | string | Firmware version |
 | `cal_due` | string | Calibration due date (ISO 8601) |
 | `cal_last` | string | Last cal date (ISO 8601) |
 | `cal_certificate` | string | Cal certificate number |
 | `cal_lab` | string | Cal lab name |
 | `mocked` | bool | True if the instrument ran in mock mode; takes the latest event's value |
-| `identity_source` | string | How the identity was captured. Not filled yet; always NULL |
-| `cal_source` | string | Where the calibration data came from. Not filled yet; always NULL |
+| `identity_source` | string | Where the identity came from: `reported` (the driver), `config` (the role's `serial_number` in the station file) or `none` |
+| `cal_source` | string | Where the calibration date came from: `reported` (the driver), `config` (an asset record) or `none` |
 | `connected` | bool | `false` after the run-start event, `true` once the instrument has connected; takes the latest event's value |
 
 Each role has exactly one entry; for every text field the latest non-empty value wins.
@@ -221,7 +221,29 @@ The Query API projects these lane structs into the `inputs` EAV table (keyed by 
 | `value_json` | string | Set when `value_type` is `list` or `dict`; NULL otherwise |
 | `unit` | string | Engineering unit set via `context.configure(key, value, unit="V")` |
 | `uut_pin` | string | UUT pin driven by this input (NULL if not applicable) |
-| `source_method` | string | How the value was captured: `code` (the default), `operator` (a prompt answer), `agent` (a prompt an AI agent answered itself), or `stand_in` (a prompt answered by the auto-confirm switch). Every entry carries one. |
+| `source_method` | string | How the value was captured: `code` (the default), `operator` (a prompt answer, or any `required_inputs` value), `agent` (a prompt an AI agent answered itself), or `stand_in` (a prompt answered by the auto-confirm switch). Every entry carries one. |
+
+**`NaN` and infinity in `value_json`.** `value_json` is strict JSON, which has no number for them, so a list or dict holds each one as `{"$numberDouble": "NaN"}`, `{"$numberDouble": "Infinity"}` or `{"$numberDouble": "-Infinity"}` (MongoDB's extended form). A dict of your own whose only key is `$numberDouble` is written with one more `$`. Undo both when you read the file with your own tools:
+
+```python
+import json
+import re
+
+
+def unwrap(found):
+    if len(found) == 1:
+        [(key, inner)] = found.items()
+        if key == "$numberDouble":
+            return float(inner)
+        if re.fullmatch(r"\$\$+numberDouble", key):
+            return {key[1:]: inner}
+    return found
+
+
+value = json.loads(value_json, object_hook=unwrap)
+```
+
+`value_double` holds the number itself. The `.json` files in the files store use the same form, and the TesterKit Python API, pages, reports and CLI undo it for you.
 
 **Naming convention** (applies to `name` inside each entry):
 
@@ -378,7 +400,7 @@ The query projection is a **snowflake**: each derived table (`runs`, `steps`, `v
 
 A record keeps any reason that was explicitly stated, on any outcome: a skip reason (`pytest.skip` text, an unmet `requires:`, `not selected (narrowed by ...)`), the text passed to `fail("why")`, the text of an `AssertionError`, error text as `ExcType: message` (no traceback), and a cancelled prompt's text. A step that fails only because a limit was missed has a NULL message; nothing is made up for it.
 
-The run row's `run_message` is set only when the run ends abnormally: operator Stop, Ctrl-C (`KeyboardInterrupt`), a crash outside any step, or an `on_fail` stop. The events carry the same text as `message` on `StepEnded`, `VectorEnded`, and `RunEnded` ([event types](event-types.md)).
+The run row's `run_message` is set only when the run ends abnormally: operator Stop, a stop from outside (`stopped with Ctrl-C`, `stopped: the terminal was closed`), a crash outside any step, or an `on_fail` stop. The events carry the same text as `message` on `StepEnded`, `VectorEnded`, and `RunEnded` ([event types](event-types.md)).
 
 ## Records for work that did not run
 

@@ -97,12 +97,22 @@ def check_import(module: str, install_hint: str) -> None:
         raise ImportError(install_hint) from e
 
 
+def is_standard_idn(idn_response: str) -> bool:
+    """Whether a reply has the four fields IEEE 488.2 defines for ``*IDN?``.
+
+    Any other number (an error message, a manufacturer with a comma in its name) leaves open
+    which field is which.
+    """
+    return idn_response.count(",") == 3
+
+
 def parse_idn(idn_response: str) -> InstrumentInfo:
     """Parse IEEE 488.2 *IDN? response into InstrumentInfo.
 
     Standard format: "Manufacturer,Model,Serial,Firmware"
 
-    Handles common deviations (extra fields, missing fields, whitespace).
+    Handles common deviations (extra fields, missing fields, whitespace). A serial of ``0``
+    is none: the standard's word for "not available".
     """
     if not idn_response:
         return InstrumentInfo()
@@ -112,7 +122,7 @@ def parse_idn(idn_response: str) -> InstrumentInfo:
     return InstrumentInfo(
         manufacturer=parts[0] if len(parts) > 0 and parts[0] else None,
         model=parts[1] if len(parts) > 1 and parts[1] else None,
-        serial=parts[2] if len(parts) > 2 and parts[2] else None,
+        serial=parts[2] if len(parts) > 2 and parts[2] not in ("", "0") else None,
         firmware=parts[3] if len(parts) > 3 and parts[3] else None,
     )
 

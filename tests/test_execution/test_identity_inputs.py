@@ -11,9 +11,11 @@ import textwrap
 import uuid
 from types import SimpleNamespace
 
+import pyarrow.parquet as pq
 import pytest
 
 from testerkit.config_errors import ConfigError
+from testerkit.data.backends._row_helpers import decode_io_structs
 from testerkit.execution._state import set_session_inputs
 from testerkit.execution.identity import (
     ReportedIdentity,
@@ -284,12 +286,31 @@ def test_development_asks_a_required_input_its_requirement_names(
 ) -> None:
     lot = f"LOT-{uuid.uuid4().hex[:8]}"
     monkeypatch.setenv("UNIT_LOT", lot)
-    _project(pytester, conftest=_LOT_PROMPT_CONFTEST, yaml=_LOT_YAML)
+    others = (
+        "  room_temperature: {message: Room, prompt_type: number, unit: degC}\n"
+        "  wafer_id: {message: Wafer, prompt_type: text}\n"
+    )
+    # A folder change before the run opens must not change whose inputs are saved.
+    change_folder = "def pytest_collection_finish():\n    os.chdir('elsewhere')\n"
+    pytester.mkdir("elsewhere")
+    _project(pytester, conftest=_LOT_PROMPT_CONFTEST + change_folder, yaml=_LOT_YAML + others)
     serial = uuid.uuid4().hex
-    result, back = _run(pytester, f"--uut-serial={serial}", serial=serial)
+    result, back = _run(
+        pytester, f"--uut-serial={serial}", "--room-temperature=23.4", "--wafer-id=7", serial=serial
+    )
     result.assert_outcomes(passed=1)
     assert back is not None
-    assert back[0].uut_lot_number == lot
+    run, rows = back
+    assert run.uut_lot_number == lot
+    # The other answers were asked for, required, and then lost. They are the run's own inputs,
+    # and no step's: a reading is compared only with readings that have the same step inputs.
+    (file_path,) = {r.file_path for r in rows}
+    records = pq.read_table(file_path).to_pylist()
+    (run_row,) = [r for r in records if r["record_type"] == "run"]
+    assert decode_io_structs(run_row["inputs"]) == {"room_temperature": 23.4, "wafer_id": "7"}
+    kept = {e["name"]: (e["unit"], e["source_method"]) for e in run_row["inputs"]}
+    assert kept == {"room_temperature": ("degC", "operator"), "wafer_id": (None, "operator")}
+    assert not any(r["inputs"] for r in records if r["record_type"] != "run")
 
 
 def test_development_still_never_prompts_for_a_serial_with_the_requirement(
@@ -530,7 +551,7 @@ class TestFixtureReportedSerial:
     def test_the_driver_is_connected_read_and_left_connected(self) -> None:
         FixtureDriver.last_disconnected = False
         driver = connect_fixture_driver(self._FIXTURE, mocked=False)
-        assert read_fixture_reported_serial(self._FIXTURE, driver) == "FX-7"
+        assert read_fixture_reported_serial(driver) == "FX-7"
         assert not FixtureDriver.last_disconnected
 
     def test_a_mock_connects_nothing(self) -> None:

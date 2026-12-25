@@ -1,7 +1,8 @@
 """Pages that use definitions render the error card instead of failing (Y145).
 
-A broken station file still refuses to be used (Y64): the dashboard and the launch page
-show the card (file, problem, link to the list's problems filter) and never an exception.
+A broken station file still refuses to be used (Y64): the dashboard shows the card (file,
+problem, link to the list's problems filter) and never an exception. The launch page opens
+without the broken file (Y256; see ``test_config_view_pages.py``).
 """
 
 from __future__ import annotations
@@ -53,15 +54,6 @@ async def test_dashboard_with_a_broken_station_file_shows_the_card(broken_projec
         await user.should_see(str(broken_project / "stations" / "bad.yaml"), retries=50)
         await user.should_see("Show the files with problems")
         await user.should_see("bogus_key")
-
-
-async def test_launch_page_refuses_to_launch_and_shows_why(broken_project: Path) -> None:
-    main = Path(__file__).parent / "definition_error_pages_main.py"
-    async with user_simulation(main_file=main) as user:
-        await user.open("/launch")
-        await user.should_see(_CARD_TITLE, retries=50)
-        await user.should_see(str(broken_project / "stations" / "bad.yaml"))
-        await user.should_not_see("Start Test")
 
 
 async def test_part_requirements_page_shows_the_card(broken_project: Path) -> None:
@@ -135,14 +127,15 @@ async def test_parts_page_shows_duplicate_ids_as_problem_rows_with_paths(
         assert len(keys) == len(set(keys))
 
 
-async def test_launch_page_refuses_when_part_ids_are_duplicated(
+async def test_launch_page_leaves_out_and_names_duplicated_parts(
     duplicate_parts_project: Path,
 ) -> None:
     main = Path(__file__).parent / "definition_error_pages_main.py"
     async with user_simulation(main_file=main) as user:
         await user.open("/launch")
-        await user.should_see(_CARD_TITLE, retries=50)
-        await user.should_not_see("Start Test")
+        await user.should_see("Error: parts/dup.yaml", retries=50)
+        await user.should_see("Error: parts/lab/dup.yaml")
+        await user.should_see("Start Test")
 
 
 def test_match_tool_returns_the_422_problem_object(broken_project: Path) -> None:

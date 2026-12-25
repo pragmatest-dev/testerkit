@@ -10,6 +10,7 @@ from uuid import UUID, uuid4
 import pytest
 
 from testerkit.data.models import TestVector
+from testerkit.execution import lifeline
 from testerkit.execution._state import (
     get_active_limits,
     get_active_profile_name,
@@ -38,6 +39,7 @@ from testerkit.execution.connections import ConnectionIterator
 from testerkit.execution.harness import Context, _ScopedContext, attempt_broke
 from testerkit.execution.instrument_events import emit_instrument_events
 from testerkit.execution.metadata import build_run_metadata
+from testerkit.execution.profiles import record_required_inputs
 from testerkit.execution.run_config import write_run_config
 from testerkit.execution.run_scope import RunScope
 from testerkit.execution.step_timeout import restart_step_timeout
@@ -70,6 +72,7 @@ from testerkit.pytest_plugin.autouse import (
     _testerkit_resolve_connections,  # noqa: F401
 )
 from testerkit.pytest_plugin.helpers import (
+    PROJECT_KEY,
     RAN_KEY,
     RUN_POOL_KEY,
     RUN_RECORDS_KEY,
@@ -123,6 +126,7 @@ from testerkit.pytest_plugin.hooks import (
     pytest_collection_modifyitems,
     pytest_configure,
     pytest_configure_node,
+    pytest_enter_pdb,
     pytest_generate_tests,
     pytest_hide_replaced_parametrize,
     pytest_internalerror,
@@ -154,6 +158,10 @@ from testerkit.pytest_plugin.hooks import (
 from testerkit.pytest_plugin.run_config import build_run_config
 from testerkit.pytest_plugin.run_instruments import RunRoles, build_instrument_records
 
+# A run another process started over a pipe (``testerkit serve``, the MCP server, an
+# orchestrator) takes that pipe off its standard input here, before pytest's capture starts.
+lifeline.attach()
+
 # Pytest discovers hooks and fixtures by attribute lookup on this
 # module, not by ``__all__``. ``__all__`` lists only the pytest hook
 # names the plugin contributes — the public surface of "what this
@@ -169,6 +177,7 @@ __all__ = [
     "pytest_collection_modifyitems",
     "pytest_configure",
     "pytest_configure_node",
+    "pytest_enter_pdb",
     "pytest_generate_tests",
     "pytest_hide_replaced_parametrize",
     "pytest_internalerror",
@@ -416,6 +425,7 @@ def _open_run(session: pytest.Session, get: Callable[[str], Any]) -> RunScope:
     # The selected sequence's params are the run's own inputs.
     for name, value in session.config.stash.get(SEQUENCE_PARAMS_KEY, {}).items():
         run_scope.record_run_input(name, value)
+    record_required_inputs(run_scope, session.config.stash[PROJECT_KEY])
     # Store this session's run so pytest_sessionfinish finalizes THIS run on a
     # KeyboardInterrupt — not get_current_run_scope() (a nested pytester run
     # restores that to the outer run, which we must not seal mid-suite).

@@ -826,11 +826,14 @@ _MOVED_FINGERPRINTS: dict[str, str] = {
 # lambdas `lambda e: ...` instead of `e -> ...`, so their SQL text, and with it
 # `input_sets_catalog` (before: 338ce895..., which only the lambda spelling moved), changed.
 # 0.7.1's pins were b11a824b... / efaebd20... / 16f09102...; the summaries here carry both changes.
+# `input_sets_catalog` and `measurements_run_summary` moved again with Y243: the input-set text
+# writes NaN and infinity as words, so that it is strict JSON. The text of finite values, and so
+# their `input_set_code`, is unchanged.
 # D28 P1's new models, pinned in full.
 _D28_MODELS: dict[str, str] = {
-    "measurements_run_summary": "206ac1fcd22d34a066782292647bd40fecff450ed7daa9ab6573ddc3cdbca304",
+    "measurements_run_summary": "a7407c09053cd94eb2b7690c90bedc035117aaa1107405d06582f52091045e4b",
     "measurements_day_summary": "8062d40b29937b748f150dbb4f808aefc402977e938ae061b1bd02ed5b712e01",
-    "input_sets_catalog": "e8c9bd0932aa90de06b5bc0781d17cbca33ef6de74016bc2b35b190b77034979",
+    "input_sets_catalog": "de642649693d3484f96e119bf3d0eb44e0a2fa52a4eb048b985ed5d8d19620c7",
     "measurement_combinations_catalog": (
         "1008563710a239e1534e436a53d531bab6ca10c01ef5b8cd6e06d1c060e39e68"
     ),

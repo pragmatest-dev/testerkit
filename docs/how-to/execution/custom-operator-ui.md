@@ -20,7 +20,7 @@ def my_panel():
         )
 ```
 
-> **Prerequisites.** A working TesterKit project (`testerkit.yaml`, a station YAML if you're connecting to hardware) and NiceGUI installed (it ships with `testerkit`). A custom page is a plain Python script — `@ui.page` registers a route the moment the module runs, no `testerkit serve` plugin hook required.
+> **Prerequisites.** A working TesterKit project (`testerkit.yaml`, a station YAML if you're connecting to hardware) and NiceGUI installed (it ships with `testerkit`). Put the page in a `ui/` folder at the project root, as `ui/<name>.py`: `testerkit serve` loads every `.py` file there (except names starting with `_`) and serves its `@ui.page` routes beside the built-in pages. A page that does not load is named in the server's output with its error, and the others still work.
 
 ## Step 1: Lay out the page with the shared primitives
 
@@ -105,7 +105,7 @@ if station.channel_store:
     bind_channel_store(station.channel_store)   # once, at startup
 ```
 
-Call `bind_channel_store` once, at app startup (`app.on_startup` in NiceGUI), before any page subscribes with `channel_data`. From there:
+A page in `ui/` needs no `bind_channel_store`: `testerkit serve` already hears every process on this computer. In a script that runs its own server, call `bind_channel_store` once, at app startup (`app.on_startup` in NiceGUI), before any page subscribes with `channel_data`. From there:
 
 - `station.instrument(role)` returns the driver instance for that role — call its methods directly (`station.instrument("psu").set_voltage(5.0)`) to command an instrument from a button handler.
 - `station.channel_store` / `station.event_store` are the stores `channel_data` and `ui_subscribe` read from.

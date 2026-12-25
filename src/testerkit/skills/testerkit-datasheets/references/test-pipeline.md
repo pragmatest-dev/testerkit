@@ -41,6 +41,7 @@ This is a collaborative workflow — the user approves at every gate. After rung
 | testerkit_project(action="init", path="...") | Initialize project, returns project_root |
 | testerkit_project(action="save", type="part\|station\|sequence\|instrument\|test", id="...", content={...}, project=...) | Save a definition or test file |
 | testerkit_project(action="list", type="instrument\|part\|station", project=...) | See what the project already defines |
+| testerkit_project(action="get", type="...", id="...", project=...) | Read a definition and the `version` a save over it needs (`save` with `version=`; `content` holds only what changes, `preview=True` shows the diff) |
 | testerkit_project(action="read", path="...", project=...) | Read a project file or `template:` |
 | testerkit_project(action="read", path="docs:<page>") | Read a shipped docs page (e.g. `docs:how-to/execution/sequences`) |
 | testerkit_project(action="new", type="instrument", id="<name>", template="generic_dmm", project=...) | Copy a shipped generic instrument definition to `instruments/<name>.yaml` |
@@ -52,7 +53,7 @@ This is a collaborative workflow — the user approves at every gate. After rung
 | testerkit_match(part_definition="...", project=...) | Check part against the project's stations |
 | testerkit_run(project=..., test_path="..." or sequence="...", station_definition="...", uut_serial_number="...") | Start a run, returns `{run_id, status}` |
 | testerkit_run_status(run_id="...") | Status, outcome and progress of any run in the project |
-| testerkit_open(type="...", id="...") | Get browser URL for viewing/editing |
+| testerkit_open(type="...", id="...") | Get browser URL for viewing |
 </tools>
 
 ---

@@ -140,6 +140,7 @@ def test_save_result_carries_id_and_is_the_same_over_http_and_mcp(
     mcp = mcp_tools.testerkit_tool(
         action="save", type=kind, id="saved", content=content, project=str(project)
     )
+    Path(mcp["path"]).unlink()  # both surfaces create the same new file
     http = client.post(
         f"/api/save/{kind}/saved", json={"content": content, "project": str(project)}
     )

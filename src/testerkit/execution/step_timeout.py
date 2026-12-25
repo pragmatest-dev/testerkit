@@ -18,6 +18,14 @@ arrives, so a ``finally:`` that outlasts the limit while the Stop unwinds is nev
 timeout, on every platform. A stop that only notes itself (a cleanup step is running, so nothing is
 interrupted) leaves the limit in force.
 
+Taking an instrument lock holds the clock back (:func:`held_step_timeout`): time that runs out
+during the take still ends a wait for a busy lock, and interrupts the body only once the lock is
+taken and recorded.
+
+A debugger turns the limit off: a person looking around at a breakpoint is not a slow step, and an
+exception raised inside a paused debugger hangs the run. It is checked as the time runs out, so a
+debugger attached during the step counts too (Y254).
+
 Limits: a call stuck in code that never returns to Python (a vendor library) is stopped only
 when it returns; a step that sets its own SIGALRM timer replaces this one.
 """
@@ -26,6 +34,7 @@ from __future__ import annotations
 
 import ctypes
 import signal
+import sys
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -33,8 +42,13 @@ from contextlib import contextmanager
 from types import TracebackType
 from typing import Any
 
+from testerkit.execution.lifeline import takes_stops
+from testerkit.signals import STOP_SIGNALS
+
 __all__ = [
     "StepTimeout",
+    "drop_step_timeout",
+    "held_step_timeout",
     "paused_step_timeout",
     "restart_step_timeout",
     "step_timeout",
@@ -48,6 +62,18 @@ class StepTimeout(BaseException):  # noqa: N818  (not an Exception on purpose)
 
 def _message(name: str, limit: float) -> str:
     return f"step {name!r} ran past its limit of {limit:g} s (`timeout_seconds`)"
+
+
+_DEBUGGERS = {"pydevd", "_pydevd_bundle", "_pydevd_frame_eval", "bdb", "pdb"}
+
+
+def _being_debugged() -> bool:
+    """A debugger is attached: debugpy (VS Code), PyCharm or pdb, not a coverage tool."""
+    if sys.version_info >= (3, 12) and sys.monitoring.get_tool(sys.monitoring.DEBUGGER_ID):
+        return True
+    trace = sys.gettrace()
+    module = getattr(trace, "__module__", None) or type(trace).__module__
+    return trace is not None and module.partition(".")[0] in _DEBUGGERS
 
 
 class _Clock:
@@ -66,6 +92,10 @@ class _Clock:
         # The thread clock posted its exception (it may not have landed yet).
         self._posted = False
         self.active = False
+        # The body is in code that must not be split; a firing is noted in ``_due`` meanwhile.
+        self._holding = False
+        self._due = False
+        self._noted = False  # ``_on_fire`` has been told of the firing that is due
         self._deadline = 0.0
         self._thread = threading.current_thread()
         self._main = self._thread is threading.main_thread()
@@ -101,7 +131,7 @@ class _Clock:
 
     def _wrap_stop_signals(self) -> None:
         """A Stop or Ctrl-C goes to whoever handled it; the clock ends only if that interrupts."""
-        for signum in (signal.SIGINT, signal.SIGTERM):
+        for signum in STOP_SIGNALS:
             handler = signal.getsignal(signum)
             if not callable(handler):
                 continue
@@ -116,6 +146,8 @@ class _Clock:
                     self._end_for_stop()
                     raise
 
+            if getattr(handler, "_takes_stops", False):
+                takes_stops(stopping)
             signal.signal(signum, stopping)
             self._stop_handlers[signum] = (handler, stopping)
 
@@ -210,6 +242,34 @@ class _Clock:
                 left = max(remaining - (time.monotonic() - began), 1e-6)
                 signal.setitimer(signal.ITIMER_REAL, left, interval)
 
+    # --- holding ---
+
+    def hold(self) -> None:
+        """Note a firing from now on, not raise it."""
+        with self._lock:  # the timer thread posts under it: from here on it only notes
+            self._holding = True
+            self._noted = False
+            if self._posted and self._thread.ident is not None:  # posted, not landed: take back
+                ctypes.pythonapi.PyThreadState_SetAsyncExc(
+                    ctypes.c_ulong(self._thread.ident), ctypes.py_object()
+                )
+                self._posted = False
+                self._due = self._noted = True  # posting it told ``_on_fire``
+
+    def due(self) -> bool:
+        """It fired while held."""
+        return self._due
+
+    def release(self) -> None:
+        """Raise what fired while held, unless a stop has ended the clock since."""
+        with self._lock:
+            self._holding = False
+            due, self._due = self._due, False
+        if due and self.active:
+            if not self._noted:
+                self._note_fired()
+            raise StepTimeout(self.message)
+
     # --- firing ---
 
     def _on_signal(self, _signum: int, _frame: object) -> None:
@@ -217,10 +277,15 @@ class _Clock:
             # A clock whose step is over (a firing that raced its end): never raise from it.
             signal.setitimer(signal.ITIMER_REAL, 0)
             return
-        self.fired = True
-        self._spent = True
         # One shot: nothing a restart armed in the same instant may fire later.
         signal.setitimer(signal.ITIMER_REAL, 0)
+        if _being_debugged():
+            return
+        self.fired = True
+        self._spent = True
+        if self._holding:
+            self._due = True
+            return
         self._note_fired()
         raise StepTimeout(self.message)
 
@@ -233,8 +298,13 @@ class _Clock:
             # Under the lock that ``stop`` takes: nothing is raised once the clock is stopped.
             if not self.active or _current is not self or self._thread.ident is None:
                 return
+            if _being_debugged():
+                return
             self.fired = True
             self._spent = True
+            if self._holding:
+                self._due = True
+                return
             self._posted = True
             self._note_fired()
             ctypes.pythonapi.PyThreadState_SetAsyncExc(
@@ -321,6 +391,30 @@ def stop_step_timeout() -> None:
             return
         except StepTimeout:
             continue
+
+
+def drop_step_timeout() -> None:
+    """No limit for the value being run: its test stopped at a ``breakpoint()``."""
+    if _current is not None:
+        _current.pause()
+
+
+@contextmanager
+def held_step_timeout() -> Iterator[Callable[[], bool] | None]:
+    """Hold this thread's running clock for the block, for code an exception must not split.
+
+    Yields whether time has run out meanwhile (``None``: no clock here), so a wait inside the
+    block can end itself. :class:`StepTimeout` is raised as the block ends.
+    """
+    clock = _current
+    if clock is None or clock._thread is not threading.current_thread():
+        yield None
+        return
+    try:
+        clock.hold()
+        yield clock.due
+    finally:
+        clock.release()
 
 
 @contextmanager

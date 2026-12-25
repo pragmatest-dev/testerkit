@@ -176,7 +176,11 @@ def test_a_choice_question_carries_what_an_answerer_needs(relay: Any) -> None:
 @pytest.mark.usefixtures("prompts_may_wait")
 def test_a_number_question_says_so_and_ignores_an_offer_that_is_not_a_number(relay: Any) -> None:
     _offer_when_asked(
-        relay, (DialogAnswer(value="abc"), "operator"), (DialogAnswer(value="12.5"), "operator")
+        relay,
+        (DialogAnswer(value="abc"), "operator"),
+        (DialogAnswer(value="nan"), "operator"),
+        (DialogAnswer(value="inf"), "operator"),
+        (DialogAnswer(value="12.5"), "operator"),
     )
     assert ask(PromptConfig(message="Read lux", prompt_type="number")) == 12.5
     (opened,) = _emitted(relay.scope, DialogOpened)

@@ -303,3 +303,29 @@ async def test_after_the_stream_gives_up_the_header_follows_the_sites_table(
         launched[:] = _sites(ended=True)
         await user.should_see("PASSED / FAILED", retries=100)
         await user.should_not_see("RUNNING")
+
+
+async def test_a_run_started_elsewhere_shows_its_progress_and_keeps_listening(
+    launched: list[LaunchSite], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A run this server did not launch (a terminal, an editor) has no stream here. The header
+    follows the run's record, and the page listens to its events until the page is left."""
+    launched[:] = _sites()[:1]
+    closed: list[EventStore] = []
+    real_close = EventStore.close
+
+    def close(self: EventStore) -> None:
+        closed.append(self)
+        real_close(self)
+
+    async with user_simulation(main_file=_MAIN) as user:
+        monkeypatch.setattr(sys.modules["testerkit.ui.pages.live"].EventStore, "close", close)
+        await user.open(f"/live/{uuid4()}")
+        await user.should_see("RUNNING", retries=50)
+        await user.should_not_see("Starting...")
+        assert not closed
+        launched[:] = _sites(ended=True)[:1]
+        await user.should_see("PASSED", retries=100)
+        assert user.client is not None
+        user.client.delete()
+        assert len(closed) == 1

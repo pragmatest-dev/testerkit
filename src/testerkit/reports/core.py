@@ -10,6 +10,7 @@ imported inline where needed to avoid hard requirements.
 import csv
 import io
 import json
+import math
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -17,6 +18,7 @@ from typing import Any
 
 from testerkit.analysis.steps_query import StepsQuery
 from testerkit.api.schemas import instruments_from_records, load_run_view
+from testerkit.data._json_numbers import spell_non_finite
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.measurement_text import bound_value, observed_lines
 
@@ -104,6 +106,17 @@ def load_run_data(run_id: str, data_dir: str | None = None) -> ReportData:
     for step in run_view.steps:
         for meas in step.measurements:
             flat = meas.model_dump(mode="json")
+            # The report works with numbers. A JSON dump spells a NaN or infinite one as a word,
+            # and the printed and HTML / CSV reports format numbers.
+            flat.update(
+                meas.model_dump(
+                    include={"measurement_value", "limit_low", "limit_high", "limit_nominal"}
+                )
+            )
+            for side, values in (("inputs", meas.inputs), ("outputs", meas.outputs)):
+                for name, value in values.items():
+                    if isinstance(value, float) and not math.isfinite(value):
+                        flat[side][name] = value
             # The report files keep their short names; the API uses the stored ones (Y208).
             for name in ("value", "unit", "outcome"):
                 flat[name] = flat.pop(f"measurement_{name}")
@@ -403,7 +416,8 @@ def _write_json(data: ReportData, output: Path, *, utc: bool = False) -> None:
         "measurements": measurements,
         "instruments": data.instruments,
     }
-    output.write_text(json.dumps(obj, indent=2, default=str) + "\n")
+    # NaN and infinity are not JSON: written as their words, as HTTP and MCP send them.
+    output.write_text(json.dumps(spell_non_finite(obj), indent=2, default=str) + "\n")
 
 
 def _write_csv(data: ReportData, output: Path) -> None:

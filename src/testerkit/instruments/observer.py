@@ -11,13 +11,17 @@ and session plumbing so observers just call ``emit.read("voltage", 3.3)``.
 from __future__ import annotations
 
 import logging
+import re
+import reprlib
+import warnings
 from typing import Any, TypedDict
 from uuid import UUID
 
-from testerkit.data.channels.models import StreamKey, stream_key
+from testerkit.data.channels.models import StreamKey, stream_key, waveform_channel_fields
 from testerkit.data.event_log import EventLog
 from testerkit.data.events import ChannelStarted, InstrumentConfigure, InstrumentSet
 from testerkit.data.files import get_filestore
+from testerkit.data.models import Waveform
 from testerkit.data.ref import classify_value, make_channel_uri, parse_channel_uri
 from testerkit.execution._state import get_active_connection, get_current_context
 
@@ -78,6 +82,24 @@ class InstrumentEventBuilder:
         # the event still fires, once per stream, for observability of the bare
         # interaction.
         self._fallback_started_streams: set[StreamKey] = set()
+        # (channel, reason) pairs already warned about: one warning, not one per sample.
+        self._store_failures: set[tuple[str, str]] = set()
+
+    def _warn_not_stored(self, channel_id: str, value: Any, exc: Exception) -> None:
+        """Say that a value was not stored, without letting anything reach the test."""
+        # Digits stripped: a reason that quotes the value is still one reason.
+        reason = (channel_id, re.sub(r"\d+", "", f"{type(exc).__name__}: {exc}"))
+        if reason in self._store_failures:
+            return
+        self._store_failures.add(reason)
+        message = (
+            f"Channel '{channel_id}': value {reprlib.repr(value)} was not stored "
+            f"({type(exc).__name__}: {exc}). Further failures of this kind are not reported."
+        )
+        try:
+            warnings.warn(message, stacklevel=3)
+        except Warning:  # warnings turned into errors
+            logger.warning(message)
 
     def _store_value(self, channel_id: str, value: Any, source: str) -> Any:
         """Route a value to the right store; return URI or the raw value.
@@ -90,6 +112,8 @@ class InstrumentEventBuilder:
           leaf-types, build item 14) so the live channel timeline
           carries the claim-check. URI returned to the caller for
           ``out_*`` stamping.
+        - A ``Waveform`` goes to ChannelStore as its samples, with its spacing,
+          start time and unit, the same as ``observe`` stores it.
         - Channel-shaped numerics (scalar / list / numpy array / dict)
           go straight to ChannelStore as before; its ``write`` returns
           a ``channel://`` URI for downstream stamping.
@@ -106,37 +130,32 @@ class InstrumentEventBuilder:
         if self._channel_store is None or value is None:
             return value
 
-        wiring = self._wiring()
-        vtype = classify_value(value)
-        if vtype == "blob":
-            uri = get_filestore().write(channel_id, value, session_id=str(self._session_id))
-            try:
-                self._channel_store.write(
-                    channel_id,
-                    uri,
-                    source=source,
-                    instrument_role=self._role,
-                    instrument_resource_name=self._resource_name,
-                    run_id=self._run_id,
-                    **wiring,
-                )
-            except (OSError, ValueError, TypeError) as exc:
-                logger.debug("Channel store URI write failed for %s: %s", channel_id, exc)
-            return uri
-
+        stored = value
         try:
-            return self._channel_store.write(
+            wiring = self._wiring()
+            blob = False
+            if isinstance(value, Waveform):
+                fields = waveform_channel_fields(value)
+            else:
+                blob = classify_value(value) == "blob"
+                if blob:
+                    stored = get_filestore().write(
+                        channel_id, value, session_id=str(self._session_id)
+                    )
+                fields = {"value": stored}
+            uri = self._channel_store.write(
                 channel_id,
-                value,
                 source=source,
                 instrument_role=self._role,
                 instrument_resource_name=self._resource_name,
                 run_id=self._run_id,
+                **fields,
                 **wiring,
             )
-        except (OSError, ValueError, TypeError) as exc:
-            logger.debug("Channel store write failed for %s: %s", channel_id, exc)
-        return value
+            return stored if blob else uri
+        except Exception as exc:  # noqa: BLE001 — storing must never fail the driver call
+            self._warn_not_stored(channel_id, value, exc)
+        return stored
 
     def _wiring(self) -> _Wiring:
         """The signal path of the active fixture connection, when it is this instrument's.

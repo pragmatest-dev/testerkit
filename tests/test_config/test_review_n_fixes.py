@@ -83,7 +83,7 @@ class TestSaveTakesTheIdFromTheCall:
         assert not (tmp_path / directory / "a.yaml").exists()
         assert not (tmp_path / directory / "b.yaml").exists()
 
-    def test_an_asset_content_with_an_id_is_rejected(self, tmp_path):
+    def test_an_asset_content_with_another_id_is_rejected(self, tmp_path):
         content = {"instrument": "acme", "serial_number": "S1"}
         (tmp_path / "instruments").mkdir()
         (tmp_path / "instruments" / "acme.yaml").write_text(
@@ -94,7 +94,7 @@ class TestSaveTakesTheIdFromTheCall:
             action="save",
             type="asset",
             id="a",
-            content={"id": "a", **content},
+            content={"id": "b", **content},
             project=str(tmp_path),
         )
         right = mcp_tools.testerkit_tool(
@@ -105,7 +105,8 @@ class TestSaveTakesTheIdFromTheCall:
         assert right["success"] is True
         assert (tmp_path / "assets" / "a.yaml").exists()
 
-    def test_http_save_rejects_it_with_422(self, tmp_path):
+    def test_http_save_rejects_it_with_422(self, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)
         app = FastAPI()
         app.include_router(create_api_router())
 
