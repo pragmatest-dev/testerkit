@@ -7,6 +7,9 @@ categories your work touches before you propose, build or review, and cite the n
 label: `sequences`, `limits`, `profiles`, `phases`, `prompts`, `instruments`, `execution`, `data`,
 `reports`, `ui`, `cli`, `api`, `vscode`, `docs`. A category gets its file with its first decision.
 
+Not carried over from the old log yet: `data`, `reports`, `ui`, `cli`, `api`, `vscode` and `docs`. Until they
+are, search the old log for those.
+
 **Read them on `main`.** Every worktree on this PC sees it at once:
 `git show main:docs/_internal/decisions/limits.md`
 
