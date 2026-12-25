@@ -164,7 +164,8 @@ seen in run history but doesn't have YAML for — tagged with a
 
 ### Parts — `/parts`
 
-Browse parts; each part's page names the YAML file to edit. One part = one UUT type
+Browse parts and edit them: **New** on the list and **Edit** on a part's page open
+the part editor, and each part's page names its YAML file. One part = one UUT type
 (part number + revision) with its pin map and characteristics.
 Same `Configured` / `Observed` treatment as Stations — a part
 number that appears in run history with no YAML shows up tagged
