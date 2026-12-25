@@ -42,15 +42,16 @@ def migrate_parquet_file(store: SchemaStore, path: Path | str) -> bool:
     :class:`SchemaVersionRefused` for an unreadable version.
     """
     path = Path(path)
-    parquet_file = pq.ParquetFile(str(path))
-    stamp = stamp_from_arrow_metadata(parquet_file.schema_arrow.metadata)
-    current = CURRENT_SCHEMA_VERSION[store]
-    if stamp == current:
-        return False
-    adapter = dispatch(store, stamp)
-    migrated = adapter(parquet_file.read()).replace_schema_metadata(
-        {b"schema_version": current.encode()}
-    )
+    # Closed before the rewrite: Windows does not replace a file that is open.
+    with pq.ParquetFile(str(path)) as parquet_file:
+        stamp = stamp_from_arrow_metadata(parquet_file.schema_arrow.metadata)
+        current = CURRENT_SCHEMA_VERSION[store]
+        if stamp == current:
+            return False
+        adapter = dispatch(store, stamp)
+        migrated = adapter(parquet_file.read()).replace_schema_metadata(
+            {b"schema_version": current.encode()}
+        )
     atomic_write_table(migrated, path)
     return True
 
