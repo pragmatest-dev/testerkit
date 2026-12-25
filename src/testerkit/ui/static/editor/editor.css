@@ -1,0 +1,245 @@
+/* The config editors' look. Every rule is under body.tk-editor, so no other page changes. */
+
+@font-face{font-family:TkGeist;font-weight:100 900;font-display:swap;src:url(fonts/Geist-Variable.woff2) format("woff2")}
+@font-face{font-family:TkGeistMono;font-weight:100 900;font-display:swap;src:url(fonts/GeistMono-Variable.woff2) format("woff2")}
+@font-face{font-family:TkSelawik;font-weight:700;font-display:swap;src:url(fonts/selawkb.ttf) format("truetype")}
+
+body.tk-editor{
+  --page:#faf7f2;--raise:#fff;--sunk:#f2ede5;--line:#e4ddd2;--line2:#cfc6b8;--ink:#2b3038;--mute:#5c636d;
+  /* grey text uses --mute: a fainter grey does not reach 4.5 to 1 on these grounds */
+  --faint:#5c636d;
+  --band:#e9eef3;--rail:#2b3038;--act:#0067c8;--actbg:#e3effb;--actfg:#fff;--pass:#137a3a;--passbg:#d9f0e0;
+  --fail:#be123c;--failbg:#fbe1e7;--warn:#a04a04;--warnbg:#fbeacb;--dot:#5c6774;
+  --shadow:0 1px 2px #2b303814,0 8px 24px #2b30381a;
+  --ui:TkGeist,ui-sans-serif,"Segoe UI",system-ui,sans-serif;
+  --mono:TkGeistMono,ui-monospace,Menlo,monospace;
+  --disp:TkSelawik,TkGeist,"Segoe UI",sans-serif;
+  color-scheme:light;
+  background:var(--page)!important;overflow:hidden;
+}
+/* the editor's type, on its own parts only: the app's header and sidebar keep theirs */
+body.tk-editor .tk-frame,body.tk-editor .tk-card,body.tk-editor .tk-menu{
+  color:var(--ink);font:13px/1.45 var(--ui);font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased;
+}
+@media (prefers-color-scheme:dark){
+  body.tk-editor{
+    --page:#1a1e23;--raise:#22272e;--sunk:#15181c;--line:#343b44;--line2:#4b545f;--ink:#faf7f2;--mute:#b7bdc5;
+    --faint:#969ea8;--band:#2f3a46;--rail:#faf7f2;--act:#56a6ff;--actbg:#1c344f;--actfg:#0c1826;--pass:#5fd08a;
+    --passbg:#1b3d29;--fail:#ff7d95;--failbg:#4a1d29;--warn:#fbbf55;--warnbg:#46330f;--dot:#a7b1bd;
+    --shadow:0 1px 2px #0006,0 8px 28px #0007;color-scheme:dark;
+  }
+}
+/* The page is exactly the window: the frame fills what the app's header and sidebar leave. */
+body.tk-editor .q-page-container{box-sizing:border-box;height:100dvh}
+/* global.css pads .q-page for the sidebar; the page container already makes that room here */
+body.tk-editor .q-page{height:100%;min-height:0!important;padding-left:0!important;background:var(--page)}
+body.tk-editor .nicegui-content{height:100%;padding:0;gap:0}
+body.tk-editor :is(.tk-frame,.tk-card) svg{display:block;overflow:visible}
+body.tk-editor svg.tk-ic{flex:none}
+body.tk-editor :is(.tk-frame,.tk-card) :focus-visible{outline:2px solid var(--act);outline-offset:1px;border-radius:5px}
+
+/* text */
+body.tk-editor .tk-mute{color:var(--mute)}
+body.tk-editor .tk-faint{color:var(--faint)}
+body.tk-editor .tk-fail{color:var(--fail)}
+body.tk-editor .tk-warn{color:var(--warn)}
+body.tk-editor .tk-one{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+body.tk-editor .tk-mono{font-family:var(--mono);font-size:12px}
+
+/* page frame */
+body.tk-editor .tk-frame{
+  display:grid;width:100%;height:100%;
+  grid-template:52px 36px minmax(0,1fr) auto/minmax(0,1fr) 384px;
+  grid-template-areas:"top top" "tabs tabs" "list panel" "note panel";
+}
+body.tk-editor .tk-top{grid-area:top;display:flex;flex-wrap:nowrap;align-items:center;gap:12px;padding:0 16px;border-bottom:1px solid var(--line);min-width:0}
+body.tk-editor .tk-sp{flex:1}
+body.tk-editor .tk-top .tk-desc{flex:1 1 0}
+body.tk-editor .tk-title{font:700 16px var(--disp);margin:0;white-space:nowrap}
+body.tk-editor .tk-file{flex:0 1 230px;min-width:0}
+body.tk-editor .tk-file .q-field__control{background:var(--raise);border-radius:8px}
+body.tk-editor .tk-file .q-field__native{font:600 15px var(--ui)}
+body.tk-editor .tk-tabs{grid-area:tabs;display:flex;flex-wrap:nowrap;align-items:stretch;gap:2px;padding:0 12px;border-bottom:1px solid var(--line);background:var(--sunk);overflow-x:auto;scrollbar-width:none;min-width:0}
+body.tk-editor .tk-tabs::-webkit-scrollbar{display:none}
+body.tk-editor .tk-tab{flex:none;padding:0 11px;border:1px solid transparent;border-bottom:0;border-radius:7px 7px 0 0;margin-top:4px;background:none;color:var(--mute);font:500 13px var(--ui);white-space:nowrap;cursor:pointer}
+body.tk-editor .tk-tab:hover{color:var(--ink)}
+body.tk-editor .tk-tab>div,body.tk-editor .tk-tab i>div{display:inline}
+body.tk-editor .tk-tab[aria-selected=true]{background:var(--page);border-color:var(--line2);color:var(--ink);box-shadow:inset 0 2px 0 var(--act)}
+body.tk-editor .tk-tab i{font-style:normal;font-size:11.5px;background:var(--actbg);color:var(--act);border-radius:8px;padding:0 6px;margin-left:5px}
+body.tk-editor .tk-tabs-note{align-self:center;font-size:12px;padding:0 4px 0 12px}
+body.tk-editor .tk-list{grid-area:list;display:block;overflow:auto;min-width:0;min-height:0;position:relative;overscroll-behavior:contain}
+body.tk-editor .tk-note{grid-area:note;display:flex;flex-wrap:nowrap;gap:12px;align-items:center;min-height:40px;padding:5px 16px;border-top:1px solid var(--line);background:var(--raise);min-width:0;position:relative;z-index:16}
+body.tk-editor .tk-note.tk-no{background:var(--warnbg);border-top-color:var(--warn)}
+body.tk-editor .tk-note-text{min-width:0;flex:1}
+body.tk-editor .tk-note-text b{font-weight:600}
+body.tk-editor .tk-link{background:none;border:0;padding:0;color:var(--act);font:inherit;cursor:pointer}
+body.tk-editor .tk-phone-hint{display:none}
+
+/* side panel */
+body.tk-editor .tk-panel{grid-area:panel;display:flex;flex-direction:column;flex-wrap:nowrap;gap:0;border-left:1px solid var(--line);background:var(--raise);min-width:0;min-height:0;overflow:hidden}
+body.tk-editor .tk-panel-hd{flex:none;padding:13px 16px 0;border-bottom:1px solid var(--line);gap:0;width:100%}
+body.tk-editor .tk-panel-ttl{display:flex;flex-wrap:nowrap;gap:5px;align-items:center;width:100%}
+body.tk-editor .tk-panel-ttl>.tk-ic{color:var(--mute);margin-right:4px}
+body.tk-editor .tk-inp.tk-tn{flex:1;min-width:0}
+body.tk-editor .tk-inp.tk-tn .q-field__control{height:32px;border-color:transparent;background:none;padding:0 7px}
+body.tk-editor .tk-inp.tk-tn .q-field__control:hover{border-color:var(--line2)}
+body.tk-editor .tk-inp.tk-tn .q-field__native,body.tk-editor .tk-tn-text{font:700 16px var(--disp)}
+body.tk-editor .tk-tn-text{flex:1;min-width:0;padding:4px 7px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body.tk-editor .tk-panel-actions{display:flex;flex-wrap:nowrap;gap:5px;align-items:center}
+body.tk-editor .tk-panel-sub{padding-left:30px;margin:0;width:100%}
+body.tk-editor .tk-ptabs{display:flex;flex-wrap:nowrap;gap:18px;margin-top:10px}
+body.tk-editor .tk-ptab{background:none;border:0;border-bottom:2px solid transparent;padding:6px 0 8px;color:var(--mute);font:500 13px var(--ui);white-space:nowrap;cursor:pointer}
+body.tk-editor .tk-ptab[aria-selected=true]{color:var(--ink);border-bottom-color:var(--act)}
+/* every tab sits in the same cell, so the panel is as tall as its tallest tab and switching moves nothing */
+body.tk-editor .tk-bodies{display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);width:100%;flex:1 1 auto;min-height:0;overflow:hidden}
+body.tk-editor .tk-body{grid-area:1/1;display:flex;flex-direction:column;flex-wrap:nowrap;align-items:stretch;gap:16px;padding:14px 16px 28px;overflow:auto;min-height:0;overscroll-behavior:contain;visibility:hidden}
+body.tk-editor .tk-body.tk-on{visibility:visible}
+body.tk-editor .tk-body.tk-scroll{contain:size}
+body.tk-editor .tk-row2{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:10px;align-items:end;width:100%}
+body.tk-editor .tk-backdrop{display:none}
+
+/* fields */
+body.tk-editor .tk-f{display:flex;flex-direction:column;flex-wrap:nowrap;gap:4px;min-width:0;width:100%}
+body.tk-editor .tk-lb{font-size:12px;color:var(--mute);line-height:1.45}
+body.tk-editor .q-field.tk-inp{font:13px var(--ui);min-width:0;width:100%}
+body.tk-editor .tk-inp .q-field__control{height:32px;min-height:32px;border:1px solid var(--line2);border-radius:7px;background:var(--page);padding:0 9px;color:var(--ink)}
+body.tk-editor .tk-inp .q-field__control:before,body.tk-editor .tk-inp .q-field__control:after{display:none}
+body.tk-editor .tk-inp .q-field__native,body.tk-editor .tk-inp .q-field__input{color:var(--ink);padding:0;min-height:0;height:30px;line-height:30px}
+body.tk-editor .tk-inp .q-field__native>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body.tk-editor .tk-inp .q-field__marginal{height:30px;color:var(--mute);font-size:18px}
+body.tk-editor .tk-inp .q-field__input::placeholder,body.tk-editor .tk-inp .q-field__native::placeholder{color:var(--mute);opacity:1}
+body.tk-editor .tk-inp.q-field--focused .q-field__control{outline:2px solid var(--act);outline-offset:-1px}
+body.tk-editor .tk-inp input:focus-visible,body.tk-editor .tk-inp .q-field__focus-helper{outline:none}
+body.tk-editor .tk-inp.tk-need .q-field__control{background:var(--warnbg);border-color:var(--warn)}
+body.tk-editor .tk-inp.tk-need .q-field__native::placeholder{color:var(--warn)}
+body.tk-editor .tk-inp.tk-cell .q-field__control{height:28px;min-height:28px;border-color:transparent;background:transparent;padding:0 7px;border-radius:4px}
+body.tk-editor .tk-inp.tk-cell .q-field__control:hover{border-color:var(--line2)}
+body.tk-editor .tk-inp.tk-cell .q-field__native{height:26px;line-height:26px}
+body.tk-editor .tk-inp.tk-cell .q-field__marginal{height:26px}
+body.tk-editor .tk-inp.tk-cell.q-field--focused .q-field__control{background:var(--raise)}
+body.tk-editor .tk-inp.tk-cell.tk-need .q-field__control{background:var(--warnbg);border-color:var(--warn)}
+body.tk-editor .tk-inp.tk-right input{text-align:right}
+body.tk-editor .tk-menu{background:var(--raise);color:var(--ink);border:1px solid var(--line2);border-radius:8px;box-shadow:var(--shadow);font:13px var(--ui)}
+body.tk-editor .tk-menu .q-item{min-height:32px}
+body.tk-editor .tk-menu .q-item--active{color:var(--act);background:var(--actbg)}
+
+/* segmented choice */
+body.tk-editor .tk-seg{display:flex;flex-wrap:nowrap;align-self:flex-start;border:1px solid var(--line2);border-radius:7px;padding:2px;gap:2px;background:var(--sunk);max-width:100%;overflow:auto}
+body.tk-editor .tk-seg button{flex:1 0 auto;border:0;background:none;padding:3px 10px;border-radius:5px;color:var(--mute);font:500 13px var(--ui);white-space:nowrap;min-height:25px;cursor:pointer}
+body.tk-editor .tk-seg button[aria-pressed=true]{background:var(--raise);color:var(--ink);box-shadow:0 0 0 1px var(--line2)}
+body.tk-editor .tk-f>.tk-seg{align-self:stretch}
+body.tk-editor .tk-f>.tk-seg button{flex:0 0 auto}
+
+/* buttons */
+body.tk-editor .q-btn.tk-btn{flex:none;height:32px;min-height:32px;padding:0 12px;border-radius:7px;border:1px solid var(--line2);background:var(--raise);color:var(--ink);font:500 13px var(--ui);white-space:nowrap}
+body.tk-editor .q-btn.tk-btn:before{box-shadow:none}
+body.tk-editor .q-btn.tk-btn:hover{border-color:var(--mute)}
+body.tk-editor .q-btn.tk-btn .q-btn__content{gap:7px;flex-wrap:nowrap}
+body.tk-editor .q-btn.tk-pri{background:var(--act);border-color:var(--act);color:var(--actfg)}
+body.tk-editor .q-btn.tk-warnbtn{background:var(--warnbg);border-color:var(--warn);color:var(--warn)}
+body.tk-editor .q-btn.tk-ghost{border-color:transparent;background:none}
+body.tk-editor .q-btn.tk-sm{height:27px;min-height:27px;padding:0 9px;font-size:12px}
+body.tk-editor .q-btn.tk-ico{width:32px;min-width:32px;padding:0}
+body.tk-editor .q-btn.tk-ico.tk-sm{width:27px;min-width:27px}
+/* Quasar marks its own rules !important inside a cascade layer: only an earlier layer outranks them. */
+@layer theme{
+  body.tk-editor .q-btn.tk-btn.disabled{opacity:.4!important}
+  body.tk-editor .q-btn.tk-btn:focus-visible{outline:2px solid var(--act)!important;outline-offset:1px}
+}
+body.tk-editor .q-btn.tk-phone{display:none}
+
+/* chips */
+body.tk-editor .tk-chip{display:inline-flex;align-items:center;gap:4px;height:19px;padding:0 6px;border-radius:5px;background:var(--sunk);color:var(--mute);font-size:12px;white-space:nowrap}
+body.tk-editor .tk-chip.tk-act{background:var(--actbg);color:var(--act)}
+body.tk-editor .tk-chip.tk-fail{background:var(--failbg);color:var(--fail)}
+body.tk-editor .tk-chip.tk-warn{background:var(--warnbg);color:var(--warn)}
+body.tk-editor .tk-chip.tk-pass{background:var(--passbg);color:var(--pass)}
+
+/* limit strip */
+body.tk-editor .tk-strip{display:block;width:100%;min-width:0}
+
+/* range ruler */
+body.tk-editor .tk-ruler{display:block;position:relative;width:100%;height:18px;border-radius:4px;background:var(--sunk);box-shadow:inset 0 0 0 1px var(--line)}
+body.tk-editor .tk-ruler i{position:absolute;top:4px;bottom:4px;background:var(--band);border-left:2px solid var(--rail);border-right:2px solid var(--rail)}
+body.tk-editor .tk-ruler u{position:absolute;top:1px;bottom:1px;width:0;border-left:2px solid var(--act)}
+body.tk-editor .tk-ruler u.tk-bad{border-color:var(--fail)}
+
+/* calibration timeline */
+body.tk-editor .tk-axis,body.tk-editor .tk-line{display:block;position:relative;width:100%;height:100%;min-height:20px}
+body.tk-editor .tk-axis i{position:absolute;bottom:2px;font-style:normal;font-size:12px;color:var(--faint);transform:translateX(-50%);white-space:nowrap}
+body.tk-editor .tk-line u{position:absolute;top:-1px;bottom:-1px;width:0;border-left:1.5px dashed var(--act)}
+body.tk-editor .tk-line i{position:absolute;top:4px;height:13px;border-radius:3px;background:var(--passbg);border-right:3px solid var(--pass)}
+body.tk-editor .tk-line i.tk-warn{background:var(--warnbg);border-color:var(--warn)}
+body.tk-editor .tk-line i.tk-fail{background:var(--failbg);border-color:var(--fail)}
+
+/* dialogs */
+body.tk-editor .tk-dialog .q-dialog__backdrop{background:#0006}
+body.tk-editor .tk-dialog .q-card.tk-card{display:flex;flex-direction:column;flex-wrap:nowrap;gap:0;background:var(--raise);color:var(--ink);border:0;border-radius:12px;box-shadow:var(--shadow);width:720px;max-width:720px;max-height:88vh;overflow:auto;padding:20px 22px;font:13px/1.45 var(--ui)}
+body.tk-editor .tk-card>*{flex:none}
+body.tk-editor .tk-card h2{margin:0;font:700 15px/1.25 var(--disp);letter-spacing:0}
+body.tk-editor .tk-path{margin:12px 0 4px;font:600 12px var(--mono);overflow-wrap:anywhere;color:var(--mute)}
+body.tk-editor .tk-diff{display:block;width:100%;border:1px solid var(--line);border-radius:8px;background:var(--page);overflow:auto}
+body.tk-editor .tk-diff pre{margin:0;padding:6px 0;font:12px/1.6 var(--mono);white-space:pre}
+body.tk-editor .tk-diff pre span.tk-l{display:block;padding:0 14px 0 0;min-width:max-content}
+body.tk-editor .tk-diff pre i{display:inline-block;width:38px;margin-right:12px;text-align:right;font-style:normal;color:var(--mute);user-select:none}
+body.tk-editor .tk-diff .tk-add{background:var(--passbg)}
+body.tk-editor .tk-diff .tk-del{background:var(--failbg)}
+body.tk-editor .tk-diff .tk-gap{color:var(--mute)}
+body.tk-editor .tk-diff .tk-k{color:var(--act)}
+/* a changed line has a colored ground: its key stays in the plain ink, which is readable there */
+body.tk-editor .tk-diff .tk-add .tk-k,body.tk-editor .tk-diff .tk-del .tk-k{color:var(--ink);font-weight:600}
+body.tk-editor .tk-diff .tk-add i,body.tk-editor .tk-diff .tk-del i{color:var(--ink)}
+body.tk-editor .tk-diff .tk-c{color:var(--mute)}
+body.tk-editor .tk-actions{display:flex;flex-wrap:nowrap;gap:8px;justify-content:flex-end;margin-top:14px;width:100%}
+body.tk-editor .tk-problem{display:flex;flex-wrap:nowrap;gap:10px;align-items:center;width:100%;padding:9px 4px;border:0;border-top:1px solid var(--line);background:none;color:var(--ink);font:inherit;text-align:left;cursor:pointer}
+body.tk-editor .tk-problem:first-of-type{margin-top:8px}
+body.tk-editor .tk-problem:hover{color:var(--act)}
+body.tk-editor .tk-problem-text{flex:1;min-width:0;overflow-wrap:anywhere}
+
+/* 1180 px and narrower: a narrower panel */
+@media (min-width:821px) and (max-width:1180px){
+  body.tk-editor .tk-frame{grid-template-columns:minmax(0,1fr) 340px}
+}
+
+/* phone */
+@media (max-width:820px){
+  body.tk-editor .tk-frame,body.tk-editor .tk-card{font-size:14px}
+  /* the app's own navigation folds away: nothing keeps room for it */
+  body.tk-editor .q-header{left:0!important;width:100%!important}
+  body.tk-editor .q-page-container{padding-left:0!important}
+  body.tk-editor .q-btn.tk-phone{display:inline-flex}
+  body.tk-editor .q-btn.tk-desk,body.tk-editor .tk-desk{display:none!important}
+  body.tk-editor .tk-phone-hint{display:block}
+  body.tk-editor .tk-frame{grid-template:52px 38px minmax(0,1fr) auto/minmax(0,1fr);grid-template-areas:"top" "tabs" "list" "note"}
+  body.tk-editor .tk-top{padding:0 12px;gap:8px}
+  body.tk-editor .tk-top .tk-sp{display:none}
+  body.tk-editor .tk-file{flex:1 1 auto}
+  body.tk-editor .tk-title{flex:1;overflow:hidden;text-overflow:ellipsis;min-width:0}
+  body.tk-editor .tk-top .tk-undo{margin-left:auto}
+  body.tk-editor .tk-tabs{padding:0 8px}
+  body.tk-editor .tk-tab{padding:0 10px;font-size:14px}
+  body.tk-editor .q-btn.tk-btn{height:38px;min-height:38px}
+  body.tk-editor .q-btn.tk-ico{width:38px;min-width:38px}
+  body.tk-editor .q-btn.tk-sm{height:36px;min-height:36px}
+  body.tk-editor .q-btn.tk-ico.tk-sm{width:36px;min-width:36px}
+  body.tk-editor .tk-file .q-field__control{height:38px;min-height:38px;padding:0 6px}
+  body.tk-editor .tk-file .q-field__native{height:36px;line-height:36px;font-size:16px}
+  body.tk-editor .tk-inp .q-field__control{height:40px;min-height:40px}
+  body.tk-editor .tk-inp .q-field__native,body.tk-editor .tk-inp .q-field__input{height:38px;line-height:38px;font-size:16px}
+  body.tk-editor .tk-inp .q-field__marginal{height:38px}
+  body.tk-editor .tk-inp.tk-cell .q-field__control{height:34px;min-height:34px;padding:0 4px}
+  body.tk-editor .tk-inp.tk-cell .q-field__native{height:32px;line-height:32px}
+  body.tk-editor .tk-seg button{min-height:32px}
+  body.tk-editor .tk-note{flex-wrap:wrap;padding:6px 14px;gap:4px 12px}
+  body.tk-editor .tk-menu .q-item{min-height:44px;font-size:16px}
+  /* the panel lies over the list, just under the picked row */
+  body.tk-editor .tk-panel{display:none;grid-area:list;align-self:start;margin-top:var(--tk-peek,36px);max-height:calc(100% - var(--tk-peek,36px));z-index:15;border:0;border-radius:16px 16px 0 0;box-shadow:0 -8px 30px #0004}
+  body.tk-editor .tk-frame.tk-open .tk-panel{display:flex}
+  body.tk-editor .tk-frame.tk-open .tk-backdrop{display:block;grid-area:list;margin-top:var(--tk-peek,36px);z-index:14;border:0;background:transparent;padding:0}
+  body.tk-editor .tk-frame.tk-open .tk-list{padding-bottom:62vh}
+  body.tk-editor .tk-panel-hd{position:relative;padding-top:22px}
+  body.tk-editor .tk-panel-hd::before{content:"";position:absolute;left:50%;top:8px;width:38px;height:4px;margin-left:-19px;border-radius:3px;background:var(--line2)}
+  body.tk-editor .tk-bodies{grid-template-rows:auto}
+  body.tk-editor .tk-dialog .q-dialog__inner{padding:0;align-items:flex-end}
+  body.tk-editor .tk-dialog .q-card.tk-card{width:100%;max-width:100%!important;border-radius:16px 16px 0 0}
+}
