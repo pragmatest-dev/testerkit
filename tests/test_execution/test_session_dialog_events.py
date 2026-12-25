@@ -87,6 +87,7 @@ def test_nothing_is_emitted_without_a_session(monkeypatch: pytest.MonkeyPatch) -
     )  # no error, no event
 
 
+@pytest.mark.usefixtures("prompts_may_wait")
 def test_the_terminal_path_records_both_events(
     session_log: Any, monkeypatch: pytest.MonkeyPatch, terminal: Any
 ) -> None:
@@ -99,6 +100,7 @@ def test_the_terminal_path_records_both_events(
     assert opened.dialog_id == responded.dialog_id
 
 
+@pytest.mark.usefixtures("prompts_may_wait")
 def test_the_terminal_choice_records_the_index(
     session_log: Any, monkeypatch: pytest.MonkeyPatch, terminal: Any
 ) -> None:
@@ -126,7 +128,7 @@ _CONFTEST = textwrap.dedent(
 
     from dialog_answerer import answer_in_background
 
-    git.is_git_clean = lambda: True
+    git.commit_problems = lambda *a, **k: []
     answer_in_background(os.environ["_TESTERKIT_SESSION_ID"], [{"value": "LOT-77"}])
     """
 )
@@ -148,6 +150,7 @@ def _events(session_id: str, event_type: str, want: int) -> list[dict[str, Any]]
     return rows
 
 
+@pytest.mark.usefixtures("prompts_may_wait")
 @pytest.mark.parametrize("launched", [True, False])
 def test_a_session_start_prompt_is_in_the_event_store_with_its_ids(
     pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch, launched: bool
@@ -161,7 +164,7 @@ def test_a_session_start_prompt_is_in_the_event_store_with_its_ids(
     else:
         monkeypatch.delenv("_TESTERKIT_RUN_ID", raising=False)
     pytester.makeini(INI)
-    (pytester.path / "testerkit.yaml").write_text(_YAML)
+    (pytester.path / "testerkit.yaml").write_text(_YAML + "phases:\n  production:\n")
     (pytester.path / "conftest.py").write_text(_CONFTEST)
     shutil.copy(ANSWERER, pytester.path / "dialog_answerer.py")
     (pytester.path / "test_x.py").write_text('def test_x(measure):\n    measure("v", 1.0)\n')
@@ -189,7 +192,7 @@ _ORDER_CONFTEST = textwrap.dedent(
     import testerkit.execution._git as git
     from dialog_answerer import answer_in_background
 
-    git.is_git_clean = lambda: True
+    git.commit_problems = lambda *a, **k: []
     # Answers are consumed in the order the prompts are asked: operator, part number
     # (choices OTHER-2, WIDGET-1), revision (choices A, B), lot, serial.
     answer_in_background(
@@ -206,6 +209,7 @@ _ORDER_CONFTEST = textwrap.dedent(
 )
 
 
+@pytest.mark.usefixtures("prompts_may_wait")
 def test_session_start_prompts_are_asked_in_order_and_each_is_a_dialog_event(
     pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -219,7 +223,7 @@ def test_session_start_prompts_are_asked_in_order_and_each_is_a_dialog_event(
     (pytester.path / "testerkit.yaml").write_text(
         "name: demo\nrequired_inputs:\n  uut_lot_number:\n    message: Which lot?\n"
         "    prompt_type: text\n  operator_id:\n    message: Who is testing?\n"
-        "    prompt_type: text\n"
+        "    prompt_type: text\nphases:\n  production:\n"
     )
     (pytester.path / "conftest.py").write_text(_ORDER_CONFTEST)
     shutil.copy(ANSWERER, pytester.path / "dialog_answerer.py")

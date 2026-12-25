@@ -3,14 +3,17 @@
 NO direct YAML parsing or Path I/O here — all persistence goes through testerkit.store.
 """
 
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
+from uuid import UUID
 
+import yaml
 from pydantic import BaseModel, Field
 
 from testerkit.analysis.runs_query import RefusedRun, RefusedRunFiles, RunsQuery
-from testerkit.analysis.steps_query import StepsQuery
+from testerkit.analysis.steps_query import StepRow, StepsQuery
 from testerkit.config_errors import ConfigError
 from testerkit.copies import StationChoiceRule, choose_station
 from testerkit.data.backends.parquet import ParquetBackend, link_notice
@@ -19,9 +22,11 @@ from testerkit.data.channels.models import (
     ChannelDescriptor,
     ChannelQueryResult,
     ChannelWithRecent,
+    SessionStream,
     WiringFilter,
 )
 from testerkit.data.data_dir import resolve_data_dir
+from testerkit.data.event_store import EventStore
 from testerkit.data.models import RunSummary
 from testerkit.data.ref import LinkNotice
 from testerkit.data.refused_runs import TryAddingAgainResult, try_adding_refused_runs_again
@@ -34,15 +39,15 @@ from testerkit.execution.sites import site_label
 from testerkit.instruments.loader import resolve_station_instruments
 from testerkit.matching import service as matching_service
 from testerkit.matching.service import MatchBuckets
-from testerkit.models.asset import Asset, InstrumentAsset
-from testerkit.models.config_problem import DefinitionScan
-from testerkit.models.enums import InstrumentType
+from testerkit.models.asset import Asset, InstrumentAsset, asset_definition, kind_of_asset
+from testerkit.models.config_problem import ConfigProblem, DefinitionScan
 from testerkit.models.part import PartDefinition
 from testerkit.models.project import ProfileEntry
 from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import FixtureDefinition, PromptConfig
 from testerkit.store import (
     asset_file_stem,
+    declared_bases,
     definition_files,
     find_definition_file,
     get_station_paths,
@@ -53,19 +58,11 @@ from testerkit.store import (
     list_sequences,
     load_project_config,
     load_station,
+    scan_assets,
+    scan_catalog_entries,
+    scan_fixtures,
+    scan_stations,
     station_templates,
-)
-from testerkit.store import (
-    create_catalog_entry as store_create_catalog_entry,
-)
-from testerkit.store import (
-    create_fixture as store_create_fixture,
-)
-from testerkit.store import (
-    create_part as store_create_part,
-)
-from testerkit.store import (
-    create_station as store_create_station,
 )
 from testerkit.store import (
     get_asset as store_get_asset,
@@ -93,15 +90,6 @@ from testerkit.store import (
 )
 from testerkit.store import (
     resolve_catalog_ref as store_resolve_catalog_ref,
-)
-from testerkit.store import (
-    save_fixture as store_save_fixture,
-)
-from testerkit.store import (
-    save_part as store_save_part,
-)
-from testerkit.store import (
-    save_station as store_save_station,
 )
 
 # -----------------------------------------------------------------------------
@@ -223,25 +211,6 @@ def load_part_model(part_id: str):
     return store_get_part(part_id)
 
 
-def create_part(part_id: str, name: str, description: str = "") -> dict | None:
-    """Create a new part folder.
-
-    Returns dict with part info if successful, None if part already exists.
-    """
-    part = store_create_part(part_id, name, description)
-    if part is None:
-        return None
-
-    parts_dir = Path.cwd() / "parts"
-    folder_path = parts_dir / part_id
-    return {
-        "id": part.id,
-        "name": part.name,
-        "description": part.description or "",
-        "folder_path": str(folder_path),
-    }
-
-
 def get_required_capabilities(part) -> list[dict]:
     """Get required instrument capabilities for a part."""
     if not part:
@@ -260,13 +229,18 @@ def get_required_capabilities(part) -> list[dict]:
     return capabilities
 
 
-def get_compatible_stations_for_part(part_id: str) -> list[dict]:
-    """Get stations that have instruments satisfying part requirements."""
+def get_compatible_stations_for_part(
+    part_id: str, stations: list[StationDefinition] | None = None
+) -> list[dict]:
+    """Get stations that have instruments satisfying part requirements.
+
+    A page passes the *stations* that loaded; without them a broken station file raises.
+    """
     part = store_get_part(part_id)
     if not part:
         return []
 
-    matches = matching_service.find_compatible_stations(part)
+    matches = matching_service.find_compatible_stations(part, stations)
     return [
         {"id": m.station_id, "name": m.station_name, "location": m.station_name}
         for m in matches
@@ -302,33 +276,6 @@ def get_all_station_matches_for_part(part_id: str) -> MatchBuckets:
     return matching_service.find_all_station_matches(part)
 
 
-def save_part(part_id: str, part_data: dict) -> None:
-    """Save part specification to YAML file."""
-    existing = store_get_part(part_id)
-    part_dict = existing.model_dump(exclude_none=True) if existing else {}
-    part_dict.update(
-        id=part_data.get("id", part_id),
-        name=part_data.get("name", ""),
-        characteristics=part_data.get("characteristics", {}),
-        pins={
-            pin["name"]: {
-                key: pin[key]
-                for key in ("designator", "type", "net", "description")
-                if pin.get(key)
-            }
-            for pin in part_data.get("pins") or []
-        },
-    )
-    for key in ("description", "revision"):
-        if part_data.get(key):
-            part_dict[key] = part_data[key]
-        else:
-            part_dict.pop(key, None)
-
-    part = PartDefinition.model_validate(part_dict)
-    store_save_part(part)
-
-
 # -----------------------------------------------------------------------------
 # Station Services
 # -----------------------------------------------------------------------------
@@ -339,12 +286,44 @@ def discover_stations():
     return store_list_stations()
 
 
-def discover_launchable_stations():
-    """The stations a run can name: every station file except a template (Y167)."""
-    stations = store_list_stations()  # a station file that does not load raises here
+def discover_launchable_stations(
+    scan: DefinitionScan[StationDefinition],
+) -> list[StationDefinition]:
+    """The stations a run can name: every station file that loaded, except a template (Y167).
+
+    Other files that do not load are passed over, so a page can open beside them.
+    """
+    loaded = {station.id for station in scan.items}
     files = [path for kind_dir in get_station_paths() for path in kind_yaml_files(kind_dir)]
-    templates = {path.stem for path in station_templates(files)}
-    return [station for station in stations if station.id not in templates]
+    templates = station_templates(
+        [f for f in files if f.stem in loaded],
+        assets=scan_assets(skip_broken_definitions=True).items,
+        also_built_on={base for f in files if f.stem not in loaded for base in declared_bases(f)},
+    )
+    names = {path.stem for path in templates}
+    return [station for station in scan.items if station.id not in names]
+
+
+def asset_definition_problems(assets: Sequence[Asset]) -> dict[str, list[ConfigProblem]]:
+    """By kind, the problems of the definitions *assets* name that did not load."""
+    named: dict[str, set[str]] = {"station": set(), "fixture": set(), "instrument": set()}
+    for asset in assets:
+        named[kind_of_asset(asset)].add(asset_definition(asset))
+    scans = {
+        "station": scan_stations,
+        "fixture": scan_fixtures,
+        "instrument": scan_catalog_entries,
+    }
+    return {
+        kind: [p for p in scans[kind]().problems if p.id in ids] if ids else []
+        for kind, ids in named.items()
+    }
+
+
+def definition_file(folder: str, definition_id: str) -> str | None:
+    """The project's ``<folder>/**/<id>.yaml``, relative to the project, for a page to name."""
+    path = find_definition_file(Path.cwd() / folder, definition_id)
+    return str(path.relative_to(Path.cwd())) if path else None
 
 
 _STATION_CHOICE_WHY: dict[StationChoiceRule, str] = {
@@ -375,7 +354,7 @@ def launch_station_choice() -> tuple[str, str] | None:
         if choice is None:
             return None
         station_id = load_station(choice.path).id
-    except ConfigError:
+    except (OSError, ValueError, yaml.YAMLError):  # ConfigError is a ValueError
         return None
     why = _STATION_CHOICE_WHY.get(choice.rule)
     return (station_id, why) if why else None
@@ -487,50 +466,6 @@ def stations_with_provenance(
 def load_station_config(station_id: str):
     """Load station configuration by ID."""
     return store_get_station(station_id)
-
-
-def create_station(
-    station_id: str,
-    name: str,
-    location: str = "",
-    description: str = "",
-    instruments_data: dict | None = None,
-):
-    """Create a new station file; the roles are validated first, so a bad role leaves no file."""
-    station = None
-    if instruments_data:
-        station = StationDefinition.model_validate(
-            {
-                "id": station_id,
-                "name": name,
-                "location": location or None,
-                "description": description or None,
-                "instruments": instruments_data,
-            }
-        )
-    created = store_create_station(station_id, name, location, description)
-    if created and station:
-        store_save_station(station)
-    return created
-
-
-def save_station(_station_id: str, station_data: dict, instruments_data: dict) -> None:
-    """Save station configuration to YAML file."""
-    station_dict = {key: value for key, value in station_data.items() if value != ""} | {
-        "instruments": instruments_data
-    }
-    station = StationDefinition.model_validate(station_dict)
-    store_save_station(station)
-
-
-def instrument_type_options() -> list[str]:
-    """The ``type`` choices for a station role: every ``InstrumentType`` value."""
-    return [t.value for t in InstrumentType]
-
-
-def definition_options() -> list[str]:
-    """The ``definition`` choices for a station role: every instrument definition id."""
-    return sorted(entry.id for entry in list_catalog_entries())
 
 
 def get_station_capabilities(config):
@@ -749,10 +684,12 @@ class LinkedStation(BaseModel):
     role: str
 
 
-def stations_using_definition(definition_id: str) -> list[LinkedStation]:
-    """The stations with a role whose definition is *definition_id* or builds on it."""
+def stations_using_definition(
+    definition_id: str, stations: Sequence[StationDefinition]
+) -> list[LinkedStation]:
+    """The *stations* with a role whose definition is *definition_id* or builds on it."""
     linked: list[LinkedStation] = []
-    for station in store_list_stations():
+    for station in stations:
         for role, config in station.instruments.items():
             if config.definition and definition_id in _definition_chain(config.definition):
                 linked.append(
@@ -836,15 +773,6 @@ def resolve_station_instrument_records(station_id: str) -> dict:
         return {}
 
     return resolve_station_instruments(config)
-
-
-def create_catalog_entry(
-    instrument_type: str,
-    name: str,
-    description: str = "",
-):
-    """Create a new catalog entry in instruments/."""
-    return store_create_catalog_entry(instrument_type, name, description)
 
 
 # -----------------------------------------------------------------------------
@@ -1246,53 +1174,14 @@ def load_fixture_config(fixture_id: str):
     return store_get_fixture(fixture_id)
 
 
-def create_fixture(
-    fixture_id: str,
-    name: str,
-    parts: list[str] | None = None,
-    description: str = "",
-):
-    """Create a new fixture configuration file."""
-    return store_create_fixture(fixture_id, name, parts, description)
-
-
-def save_fixture(fixture_id: str, fixture_data: dict, connections_data: dict) -> None:
-    """Save a fixture (``fixture_id`` = the file name).
-
-    The form fields and connections overlay the file's loaded model, so every
-    field the form does not show (``stations``, ``uut_resource_name``, ``sites``…) is kept.
-    """
-    existing = store_get_fixture(fixture_id)
-    held = existing.model_dump(exclude_none=True) if existing else {}
-    form = dict(fixture_data)
-    fixture_dict = {
-        key: value for key, value in {**held, **form}.items() if value != "" and value != []
-    }
-    fixture_dict["id"] = fixture_id
-    if connections_data or "sites" not in held:
-        fixture_dict["connections"] = connections_data
-    fixture = FixtureDefinition.model_validate(fixture_dict)
-    store_save_fixture(fixture)
-
-
-def get_instrument_channels_from_library(instrument_type: str) -> list[str]:
-    """Get channel names from a catalog entry matching the given type."""
-    entry = store_get_catalog_entry(instrument_type)
-    if entry:
-        if entry.channels:
-            return list(entry.channels.keys())
-        return ["1"]
-    return ["1"]
-
-
 def get_fixtures_for_part(part_id: str):
     """Get all fixtures that list *part_id* in ``parts:``."""
     all_fixtures = discover_fixtures()
     return [f for f in all_fixtures if part_id in (f.parts or [])]
 
 
-def get_compatible_stations_for_fixture(fixture_id: str):
-    """Get stations that have all instruments referenced by a fixture."""
+def get_compatible_stations_for_fixture(fixture_id: str, stations: list[StationDefinition]):
+    """The *stations* that have all instruments referenced by a fixture."""
     fixture = load_fixture_config(fixture_id)
     if not fixture:
         return []
@@ -1302,7 +1191,7 @@ def get_compatible_stations_for_fixture(fixture_id: str):
     }
 
     compatible = []
-    for station in discover_stations():
+    for station in stations:
         if not station.instruments:
             continue
         station_instruments = set(station.instruments.keys())
@@ -1331,6 +1220,7 @@ def get_recent_runs(
     part: str | list[str] | None = None,
     station: str | list[str] | None = None,
     lot: str | list[str] | None = None,
+    profile: str | list[str] | None = None,
     outcome: str | list[str] | None = None,
     since: str | None = None,
     until: str | None = None,
@@ -1355,6 +1245,7 @@ def get_recent_runs(
         part=part,
         station=station,
         lot=lot,
+        profile=profile,
         outcome=outcome,
         since=since,
         until=until,
@@ -1368,6 +1259,7 @@ def count_recent_runs(
     part: str | list[str] | None = None,
     station: str | list[str] | None = None,
     lot: str | list[str] | None = None,
+    profile: str | list[str] | None = None,
     outcome: str | list[str] | None = None,
     since: str | None = None,
     until: str | None = None,
@@ -1387,6 +1279,7 @@ def count_recent_runs(
             part=part,
             station=station,
             lot=lot,
+            profile=profile,
             outcome=outcome,
             since=since,
             until=until,
@@ -1497,13 +1390,14 @@ def get_run_detail(run_id: str):
             return None, [], [], False
 
         run = _run_row_to_summary(run_row)
+        run_id = run_row.run_id or run_id
 
         is_multi_site = False
         if run.session_id:
             siblings = rq.list_for_session(str(run.session_id), include_incomplete=True)
             is_multi_site = len(siblings) > 1
 
-    measurements: list[dict] = backend.get_measurements(run_id) if run.file_path else []
+    measurements: list[dict] = backend.get_measurements(run_id)
 
     with StepsQuery(_data_dir=backend.data_dir) as q:
         steps = q.list_for_run(run_id, include_incomplete=True)
@@ -1511,30 +1405,67 @@ def get_run_detail(run_id: str):
     return run, steps, measurements, is_multi_site
 
 
+def get_run_vectors(run_id: str) -> list[StepRow]:
+    """The run's vector rows, each with the inputs and outputs of its own condition point; a
+    step's row holds only the last vector's."""
+    with StepsQuery(_data_dir=resolve_data_dir()) as q:
+        return q.list_vectors_for_run(run_id, include_incomplete=True)
+
+
+def get_launch_runs(run: RunSummary) -> list[RunSummary]:
+    """The runs of the launch *run* belongs to (its session), in site order; *run* alone when
+    it was launched alone."""
+    if not run.session_id:
+        return [run]
+    with RunsQuery(_data_dir=resolve_data_dir()) as rq:
+        rows = rq.list_for_session(str(run.session_id), include_incomplete=True)
+    runs = [_run_row_to_summary(row) for row in rows]
+    return sorted(runs, key=lambda r: (r.site_index or 0, str(r.started_at))) or [run]
+
+
+def get_run_channels(runs: list[RunSummary], *, multi_site: bool) -> list[ChannelWithRecent]:
+    """The channels the session of *runs* wrote, with recent samples. Sites of one launch share
+    a session, so in a multi-site launch only the channels of these runs' sites are listed."""
+    streams = list_channels_recent(session_id=str(runs[0].session_id))
+    if not multi_site:
+        return streams
+    own = {"", *(r.site_name for r in runs), *(str(r.site_index) for r in runs)}
+    return [s for s in streams if s.site in own]
+
+
+def get_run_events(run_ids: list[str], session_id: str, limit: int) -> list[dict[str, Any]]:
+    """The runs' events, oldest first, with the events of their session that belong to no single
+    run (the session's start, its instruments and channels); of the newest ``limit``."""
+    store = EventStore.get_shared(resolve_data_dir())
+    events = store.events(session_id=UUID(session_id), limit=limit)
+    return [e for e in events if e.get("run_id") in (None, "", *run_ids)]
+
+
 def load_artifact_ref(run_id: str, uri: str):
     """Resolve a measurement-output ref URI to its in-memory payload.
 
     UI-side counterpart of ``GET /api/runs/{run_id}/ref``: avoids an
     extra HTTP round-trip when the page is rendered in the same
-    Python process as the API.
+    Python process as the API. Works while the run is still going: only a
+    file kept beside an old run (``_ref/``) needs the run's own file.
     """
     from pathlib import Path
 
-    from testerkit.data.backends.parquet import load_ref
+    from testerkit.data.backends.parquet import REF_PATH_PREFIX, load_ref
 
     backend = _results_backend()
-    run = backend.get_run(run_id)
-    if run is None or not run.file_path:
-        raise FileNotFoundError(f"Run {run_id!r} has no parquet file")
-
-    parquet_path = Path(run.file_path)
     if uri.startswith("channel://"):
         # Resolve channel refs through the daemon's warm index, not an
         # ephemeral globbing store (req 2). ChannelClient.query matches
         # the channel_store.query() shape load_ref calls.
         with channel_query_client(backend.data_dir / "channels") as client:
-            return load_ref(uri, parquet_path=parquet_path, channel_store=client)
-    return load_ref(uri, parquet_path=parquet_path, channel_store=None)
+            return load_ref(uri, channel_store=client)
+    if not uri.removeprefix("file://").startswith(REF_PATH_PREFIX):
+        return load_ref(uri)
+    run = backend.get_run(run_id)
+    if run is None or not run.file_path:
+        raise FileNotFoundError(f"Run {run_id!r} has no parquet file")
+    return load_ref(uri, parquet_path=Path(run.file_path))
 
 
 def resolve_link_notice(uri: str) -> LinkNotice | None:
@@ -1635,6 +1566,7 @@ def list_all_runs(
     part: str | list[str] | None = None,
     station: str | list[str] | None = None,
     lot: str | list[str] | None = None,
+    profile: str | list[str] | None = None,
     outcome: str | list[str] | None = None,
     since: str | None = None,
     until: str | None = None,
@@ -1660,6 +1592,7 @@ def list_all_runs(
             part=part,
             station=station,
             lot=lot,
+            profile=profile,
             outcome=outcome,
             since=since,
             until=until,
@@ -1780,22 +1713,32 @@ def query_sessions() -> dict[str, Any]:
 
 
 def list_channels() -> list[ChannelDescriptor]:
-    """The channel registry's streams, one descriptor per stream."""
+    """The channel registry's streams, one descriptor per stream and kind."""
     from testerkit.mcp.tools import list_channel_streams
 
     return list_channel_streams(data_dir=resolve_data_dir())
 
 
-def list_channels_recent(*, last_n: int = 50) -> list[ChannelWithRecent]:
-    """The channel registry's streams plus recent samples per stream.
+def list_channels_recent(
+    *, last_n: int = 50, session_id: str | None = None
+) -> list[ChannelWithRecent]:
+    """The channel registry's streams plus recent samples, per stream and kind.
 
     Used by the operator UI to render sparkline cells and a live-
     updating "Latest" column. ``last_n`` caps the per-stream sample
-    count returned (default 50 — enough for a sparkline trace).
+    count returned (default 50 — enough for a sparkline trace). With
+    ``session_id``, only what that session wrote.
     """
     from testerkit.mcp.tools import recent_channel_streams
 
-    return recent_channel_streams(last_n=last_n, data_dir=resolve_data_dir())
+    return recent_channel_streams(last_n=last_n, session_id=session_id, data_dir=resolve_data_dir())
+
+
+def list_stream_kinds(channel_id: str) -> list[SessionStream]:
+    """What each session wrote on each stream of the name."""
+    from testerkit.mcp.tools import list_stream_kinds as tool
+
+    return tool(channel_id, data_dir=resolve_data_dir())
 
 
 def query_channel(
@@ -1807,6 +1750,7 @@ def query_channel(
     last_n: int | None = None,
     max_points: int | None = None,
     wiring: WiringFilter | None = None,
+    kind: str | None = None,
 ) -> ChannelQueryResult:
     """Query data for one channel name with optional filters / M4 display reduction.
 
@@ -1825,6 +1769,7 @@ def query_channel(
         last_n=last_n,
         max_points=max_points,
         wiring=wiring,
+        kind=kind,
         data_dir=resolve_data_dir(),
     )
 

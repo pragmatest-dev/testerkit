@@ -144,12 +144,15 @@ class _EventIPCWriter(BufferedIPCWriter):
         # Rotate when the current segment hits the row limit.
         self._segment_rows += batch.num_rows
         if self._max_rows_per_segment > 0 and self._segment_rows >= self._max_rows_per_segment:
-            self._segment_rows = 0
-            if self._writer is not None:
-                self._closed_paths.append(self.path)
-                self._writer.close()
-                self._writer = None
-                self._segment += 1
+            self._end_segment()
+
+    def _end_segment(self) -> None:
+        """Close the current segment file; the next flush opens the next one (lock held)."""
+        self._segment_rows = 0
+        path = self.path
+        if self._close_stream():
+            self._closed_paths.append(path)
+            self._segment += 1
 
 
 class EventSubscriber:
@@ -266,6 +269,17 @@ class EventLog:
         Returns the flushed batch if the buffer hit the threshold, or
         None if the event was just buffered.
         """
+        return self._emit(event, release_file=False)
+
+    def emit_and_release(self, event: EventBase) -> None:
+        """:meth:`emit`, with the event written and the file closed before returning.
+
+        This writer is kept: a later emit opens the next segment with the same
+        ``writer_key`` and the next ``event_offset``.
+        """
+        self._emit(event, release_file=True)
+
+    def _emit(self, event: EventBase, *, release_file: bool) -> pa.RecordBatch | None:
         event.received_at = datetime.now(UTC)
 
         row = {
@@ -281,7 +295,7 @@ class EventLog:
         row.update(event.typed_payload_values())
         with self._append_lock:
             row["event_offset"] = next(self._offset_counter)
-            batch = self._ipc.append(row)
+            batch = self._ipc.append(row, release_file=release_file)
 
         for sub in self._subscribers:
             if sub in self._failed:

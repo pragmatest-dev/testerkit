@@ -22,6 +22,7 @@ sent, so the run decides it as `pytest` does.
 |---|---|---|
 | Part | The UUT part / part the test targets. Dropdown is populated from the project's `parts/` directory. Selecting a part filters the Station dropdown to compatible stations, and the run starts with that part's `part_number:` and, when the part file states one, its `revision:` (`--uut-part-number`, `--uut-revision`). When the project has part files the field is required, and the only part file is pre-selected. A link whose `?part=` names no part file leaves Part empty and says so under the field. | required when the project has part files |
 | UUT Serial Number | The serial number stamped on the unit you're about to test (e.g. `DPB001-0001`). Free-text. Left empty, the run asks for it when it needs one. | optional |
+| Run as | `The profile's phase` (the start value), `Rehearsal` (the phase's rules, saved as development: `--rehearse`) or `Development` (the profile's settings without the rules: `--test-phase development`). A link sets it with `?rehearse=1` or `?test_phase=development`. | optional |
 | Sequence | Which sequence to run (`--sequence`). Dropdown lists the project's `sequences/<id>.yaml` files. A Profile that names a sequence fixes this field to that sequence and locks it; a profile with its own `steps:` and no sequence empties and locks it; clearing the profile unlocks it. | optional |
 | Test Path | Which test directory or file to run. Dropdown is populated from the test directories TesterKit discovered in the project. It narrows the run to the sequence's steps in that path: those of the chosen Sequence, or of the project's `default_sequence` when none is chosen. A path with no step of the default sequence stops the run with an error. In a project with neither, the run is a bare pytest run of that path. | optional |
 | Station | Which station to run on. Dropdown is filtered by the selected Part when one is selected; otherwise shows every station. The field starts as the station the run would choose (the one that matches this computer, the `default_station`, or the only station); change it to run on another. Its label says why, for example `Bench 7 (matches this computer)`, `(default_station)` or `(only station)`. A hint line below the dropdown tells you what's filtered ("3 compatible station(s)" / "Showing all stations. Select a part to filter." / "No compatible stations - consider mock mode"). | only when the run could not choose a station |
@@ -38,7 +39,7 @@ retry. With no Sequence, the run follows the project's
 
 ## What the run asks
 
-A UUT Serial Number entered in the form is passed to the run, so the serial is not asked a second time; left empty, the run asks for it when its phase requires one. The run's phase is the `test_phase` of the Profile, which is the project's `default_profile` when you pick none; a run with no phase is `development`, and mock hardware (or uncommitted changes in the project) makes it `development` as well. What else a run asks for follows that phase, as set out in [Phase requirements](../configuration.md#phase-requirements):
+A UUT Serial Number entered in the form is passed to the run, so the serial is not asked a second time; left empty, the run asks for it when its phase requires one. The run's phase is the `test_phase` of the Profile, which is the project's `default_profile` when you pick none; a run with no phase is `development`. A run in any other phase does not start with mock hardware or uncommitted test files. What else a run asks for follows that phase, as set out in [Phase requirements](../configuration.md#phase-requirements):
 
 - A value the project lists under `required_inputs:` (a lot number, an operator badge) and the part number or revision when a blank Part field leaves several parts matching are asked before the first step. Only a phase that requires `required_inputs_recorded` asks; `development` does not by default, so a missing input is left out of the run. These questions are asked before the run's first step, yet each question asked is still recorded as a dialog in the session's event log, with the run id of the run you launched.
 - A text or number question offers the last three values answered for it: pick one or type a new value (an empty answer takes none). A choice list shows those that are among its choices first. The values are kept per checkout and never for a serial.
@@ -56,6 +57,18 @@ parameter (`part=<id>`), and `mock` sets the Mock Hardware box. Once you set the
 | `station` | The Station dropdown |
 | `test_profile` | The Profile dropdown |
 | `mock` | `1` or `true` checks Mock Hardware, `0` or `false` clears it; absent, the box starts at the value the run would use |
+
+## A file that does not load
+
+A part or station file that fails to load is left out of its dropdown and named
+in one line under the field, with the problem. A station left out because of
+another file, such as its instrument definition, is named together with that
+file. A broken asset file, and a broken fixture or instrument file that an asset
+names, get a line under Station. The page still opens and lists the other files.
+A run reads these files strictly, so a launch made while one is broken ends
+before the run starts, and the live monitor says so. While a station, fixture or
+asset file is broken, the Station field may also not start pre-filled. Fix the
+named file and reload the page.
 
 ## After Start Test
 

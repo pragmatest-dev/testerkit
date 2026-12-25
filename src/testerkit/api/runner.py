@@ -377,6 +377,7 @@ class TestRunner:
             "--no-sequence": req.no_sequence,
             "--no-test-profile": req.no_test_profile,
             "--auto-confirm": req.auto_confirm,
+            "--rehearse": req.rehearse,
         }
         cmd.extend(flag for flag, on in switches.items() if on)
         # true/false send that flag; none sends neither and the run decides by the Y73 order.

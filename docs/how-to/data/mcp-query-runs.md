@@ -17,10 +17,10 @@ the three tools you'll use most.
 | Tool | Use it for |
 |---|---|
 | `testerkit_runs(action="list")` | "show me recent runs" — returns the most recent N run summaries (the MCP tool accepts only `limit`; for per-part / per-station filtering, follow up and the assistant filters the results for you) |
-| `testerkit_runs(action="get", run_id=...)` | "tell me about run X" — one run's full summary, accepts 8-char prefix |
+| `testerkit_runs(action="get", run_id=...)` | "tell me about run X" — one run's full summary, takes the run's id, or a start of it that only one run has |
 | `testerkit_runs(action="refused")` | "which runs didn't show up" — the runs the index could not list, with the reason each was refused |
 | `testerkit_runs(action="try_adding_again")` | "try those again" — re-reads each refused run file once and reports what happened to each; never deletes a file |
-| `testerkit_steps(run_id=...)` | "what did run X actually execute" — flat list (`action="list"`) or hierarchy (`action="tree"`) |
+| `testerkit_steps(run_id=...)` | "what did run X actually execute" — flat list (`action="list"`) or hierarchy (`action="tree"`). `include_incomplete=true` adds the steps that are running, waiting or never ran |
 | `testerkit_metrics(action=...)` | "is the line healthy" — aggregate analytics over a date range |
 
 These tools return the same numbers you see on the operator UI's
@@ -44,7 +44,7 @@ When the recent-runs list surfaces a suspect run id:
 > Show me the steps for run a4f8b201.
 
 The assistant calls `testerkit_steps(run_id="a4f8b201", action="tree")`
-(8-char prefix is fine — the tool resolves it) and gets the
+(a start of the id is fine, when only one run has it) and gets the
 step hierarchy with each step's outcome, vector index, and
 measurement count. `tree` gives you the nested step hierarchy;
 `list` gives a flat ordered list — the assistant picks whichever
@@ -70,8 +70,8 @@ Overview tab renders.
 
 See [Operator UI → Metrics](../../reference/operator-ui/metrics.md) for how these map to UI tabs.
 
-Filters available on every action: `part`, `station`, `phase`,
-`since`, `until`. Plus per-action tuning: `top_n` (Pareto cutoff),
+Filters available on every action: `uut_part_number`,
+`station_hostname`, `test_phase`, `since`, `until`. Plus per-action tuning: `top_n` (Pareto cutoff),
 `min_samples` (Ppk minimum-N filter).
 
 Common asks:

@@ -31,6 +31,7 @@ from testerkit.data._sql_helpers import (
 from testerkit.data.backends._row_helpers import _decode_io_maps
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.read_models import station_day_expr
+from testerkit.data.run_ids import in_run, resolve_run_id
 
 logger = logging.getLogger(__name__)
 
@@ -84,8 +85,9 @@ def _step_io_joins(where: str) -> str:
 # absent → live run) and a non-empty MAP when it hits (a GROUP BY over ≥1 input
 # row always yields ≥1 entry), so COALESCE picks finalized-when-present, else
 # the view's inflight map.
-# A finalized record has ended, or was recorded as skipped from the plan (a verdict, no times).
-_FINALIZED_CLAUSE = "AND (s.ended_at IS NOT NULL OR s.outcome = 'skipped')"
+# A finalized record has ended, or has a verdict and no end time: skipped from the plan, or
+# running when its run was aborted.
+_FINALIZED_CLAUSE = "AND (s.ended_at IS NOT NULL OR s.outcome IN ('skipped', 'aborted'))"
 
 
 def _section_clause(step_section: str | list[str] | None) -> str:
@@ -157,6 +159,11 @@ class StepRow(BaseModel):
     # (step, vector). Empty for steps with no inputs/outputs rows.
     inputs: dict[str, Any] = Field(default_factory=dict)
     outputs: dict[str, Any] = Field(default_factory=dict)
+
+    @property
+    def is_final(self) -> bool:
+        """Whether the record is final: the rows ``_FINALIZED_CLAUSE`` keeps."""
+        return self.ended_at is not None or self.outcome in ("skipped", "aborted")
 
 
 class StepNode(BaseModel):
@@ -247,26 +254,24 @@ class StepsQuery:
         Logical steps only (``vector_index IS NULL``) — a swept step is
         ONE row here; its condition points live in ``vectors`` (see
         :meth:`list_vectors_for_run`) and are nested onto the step by
-        :meth:`tree_for_run`. Matches the run by id-prefix (8-char) so
-        callers can pass either the full UUID or its short form. Each row
-        carries the step's own ``inputs``/``outputs``.
+        :meth:`tree_for_run`. Each row carries the step's own
+        ``inputs``/``outputs``.
 
         Args:
-            run_id: UUID or 8-char prefix.
+            run_id: The run's id, or a start of it that only one run has.
             include_incomplete: Default ``False`` — only finalized
-                steps (``ended_at IS NOT NULL``). UI live views pass
-                ``True`` to surface in-flight steps.
+                steps: ended, or skipped from the plan, or running when the run was
+                aborted. UI live views pass ``True`` to surface in-flight steps.
             step_section: Only steps of this section (``setup``, ``steps`` or
                 ``cleanup``), or of any of a list of them.
         """
-        prefix = run_id[:8] if len(run_id) >= 8 else run_id
-        in_run = f"run_id LIKE '{sql_escape(prefix)}%'"
+        this_run = in_run(run_id, self._query_dicts)
         ended_clause = "" if include_incomplete else _FINALIZED_CLAUSE
         return self._rows_from(f"""
             SELECT {_STEP_IO_SELECT}
             FROM steps AS s
-            {_step_io_joins(in_run)}
-            WHERE s.{in_run}
+            {_step_io_joins(this_run)}
+            WHERE s.{this_run}
             {ended_clause}
             {_section_clause(step_section)}
             -- Logical-step grain: no vector dimension to order on (a step's own
@@ -291,14 +296,13 @@ class StepsQuery:
         carries its step's ``step_section``; ``step_section`` keeps only those
         of steps in that section.
         """
-        prefix = run_id[:8] if len(run_id) >= 8 else run_id
-        in_run = f"run_id LIKE '{sql_escape(prefix)}%'"
+        this_run = in_run(run_id, self._query_dicts)
         ended_clause = "" if include_incomplete else _FINALIZED_CLAUSE
         return self._rows_from(f"""
             SELECT {_STEP_IO_SELECT}
             FROM vectors AS s
-            {_step_io_joins(in_run)}
-            WHERE s.{in_run}
+            {_step_io_joins(this_run)}
+            WHERE s.{this_run}
             {ended_clause}
             {_section_clause(step_section)}
             ORDER BY s.step_index, s.step_retry, s.vector_outer_index, s.vector_index
@@ -314,6 +318,7 @@ class StepsQuery:
         since: str | None = None,
         until: str | None = None,
         lot: str | list[str] | None = None,
+        profile: str | list[str] | None = None,
     ) -> list[dict[str, Any]]:
         """Failure pareto of failing steps grouped by ``step_path``.
 
@@ -347,6 +352,7 @@ class StepsQuery:
                     "runs.uut_part_number": part,
                     "runs.station_hostname": station,
                     "runs.uut_lot_number": lot,
+                    "runs.profile_id": profile,
                 }
             )
         )
@@ -360,7 +366,13 @@ class StepsQuery:
 
         def other_phase_exists() -> bool:
             return other_phase_in_view(
-                self._query_dicts, part=part, station=station, since=since, until=until, lot=lot
+                self._query_dicts,
+                part=part,
+                station=station,
+                since=since,
+                until=until,
+                lot=lot,
+                profile=profile,
             )
 
         run_filters.extend(
@@ -415,7 +427,7 @@ class StepsQuery:
             ORDER BY s.site_index, s.step_index, s.step_retry, s.vector_index
         """)
 
-    def tree_for_run(self, run_id: str) -> list[StepNode]:
+    def tree_for_run(self, run_id: str, *, include_incomplete: bool = False) -> list[StepNode]:
         """Return the step tree for a run, built from ``step_path``.
 
         Top-level paths (no ``/``) are roots. Children are appended
@@ -429,12 +441,16 @@ class StepsQuery:
         show a swept step as N+1 same-named nodes). A step record is keyed by
         ``(step_path, step_retry, vector_outer_index)`` so a method run under
         each outer sweep iteration keeps its own node and gets its own vectors.
+
+        ``include_incomplete`` also returns the steps and vectors that are running, waiting
+        or never ran.
         """
+        run_id = resolve_run_id(run_id, self._query_dicts) or run_id
         parent_anchor: dict[str, StepNode] = {}
         node_by_key: dict[tuple[str, int, int | None], StepNode] = {}
         roots: list[StepNode] = []
         nodes: list[tuple[str, StepNode]] = []
-        for row in self.list_for_run(run_id):
+        for row in self.list_for_run(run_id, include_incomplete=include_incomplete):
             path = row.step_path or row.step_name or ""
             key = (path, row.step_retry or 0, row.vector_outer_index)
             node = StepNode(step=row)
@@ -457,7 +473,7 @@ class StepsQuery:
         # Nest condition points under their step node, matched on the full
         # step-execution key (a vector's ``vector_outer_index`` routes it to
         # the right per-outer method record).
-        for vec_row in self.list_vectors_for_run(run_id):
+        for vec_row in self.list_vectors_for_run(run_id, include_incomplete=include_incomplete):
             path = vec_row.step_path or vec_row.step_name or ""
             node = node_by_key.get((path, vec_row.step_retry or 0, vec_row.vector_outer_index))
             if node is not None:

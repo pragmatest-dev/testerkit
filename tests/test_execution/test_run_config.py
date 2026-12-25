@@ -16,7 +16,6 @@ import pytest
 from testerkit.data.events import RunStarted
 from testerkit.data.schemas import ADDITIVE_RUN_COLUMNS, RUN_ROW_SCHEMA
 from testerkit.execution._git import file_source_kinds
-from testerkit.execution.profiles import decide_test_phase, resolve_test_phase
 from testerkit.execution.run_scope import RunScope
 from testerkit.models.run_config import (
     ConfigSection,
@@ -107,31 +106,6 @@ class TestSectionStore:
         assert one != two
 
 
-class TestPhaseDecision:
-    def test_reasons_come_from_the_decision(self) -> None:
-        with patch("testerkit.execution._git.is_git_clean", return_value=False):
-            decision = decide_test_phase("production", mocks_active=True, auto_confirm=True)
-        assert decision.phase == "development"
-        assert decision.requested == "production"
-        assert decision.reasons == [
-            "mock instruments are on",
-            "auto-confirm is on",
-            "the working tree is not committed",
-        ]
-
-    def test_clean_honours_the_request(self) -> None:
-        with patch("testerkit.execution._git.is_git_clean", return_value=True):
-            decision = decide_test_phase("production")
-            assert resolve_test_phase("production") == "production"
-        assert decision == PhaseDecision(requested="production", phase="production", reasons=[])
-
-    def test_no_request_has_no_demotion_reasons(self) -> None:
-        with patch("testerkit.execution._git.is_git_clean", return_value=False):
-            decision = decide_test_phase(None, mocks_active=True)
-        assert decision.phase == "development"
-        assert decision.reasons == []
-
-
 class TestConfigHashColumn:
     def test_additive_nullable_run_column(self) -> None:
         assert "config_hash" in ADDITIVE_RUN_COLUMNS
@@ -162,10 +136,10 @@ class TestRunWritesItsManifest:
         project = pytester.path
         (project / "stations").mkdir()
         (project / "pytest.ini").write_text(INI)
-        (project / "testerkit.yaml").write_text("name: demo\n")
+        (project / "testerkit.yaml").write_text("name: demo\nphases:\n  production:\n")
         (project / "stations" / "bench_a.yaml").write_text("name: Bench A\n")
         (project / "conftest.py").write_text(
-            "import testerkit.execution._git as git\ngit.is_git_clean = lambda: True\n"
+            "import testerkit.execution._git as git\ngit.commit_problems = lambda *a, **k: []\n"
         )
         (project / "test_x.py").write_text("def test_ok(context):\n    pass\n")
         run_id = str(uuid.uuid4())
@@ -175,7 +149,6 @@ class TestRunWritesItsManifest:
         proc = run_pytest(
             pytester,
             "--test-phase=production",
-            "--mock-instruments",
             f"--uut-serial=SN-{uuid.uuid4().hex[:10]}",
             "-p",
             "no:cacheprovider",
@@ -187,8 +160,7 @@ class TestRunWritesItsManifest:
         assert len(manifest_files) == 1
         manifest = RunConfigManifest.model_validate(json.loads(manifest_files[0].read_text()))
         assert manifest.phase is not None
-        assert manifest.phase.phase == "development"
-        assert "mock instruments are on" in manifest.phase.reasons
+        assert (manifest.phase.requested, manifest.phase.phase) == ("production", "production")
         assert any(s.kind == "station" and s.name == "bench_a" for s in manifest.sections)
         assert any(o.name == "--test-phase" and o.value == "production" for o in manifest.overrides)
 

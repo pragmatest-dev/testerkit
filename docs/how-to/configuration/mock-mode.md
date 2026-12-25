@@ -45,12 +45,13 @@ def my_setup(mock_instruments):
         yield {"mode": "hardware"}
 ```
 
-All four sources are checked in this priority order — first match wins:
+The sources are checked in this priority order — first match wins:
 
 1. `--mock-instruments` / `--no-mock-instruments` CLI flag (either explicit flag wins).
 2. `TESTERKIT_MOCK_INSTRUMENTS=1` env var.
-3. `testerkit.yaml: mock_instruments:` project default.
-4. `False` if nothing else set.
+3. The selected [profile](../execution/profiles.md)'s `mock_instruments:`.
+4. `testerkit.yaml: mock_instruments:` project default.
+5. `False` if nothing else set.
 
 ## Give a mock a value — station `mock_config:`
 
@@ -63,7 +64,7 @@ name: "Production Bench 1"
 instruments:
   dmm:
     type: dmm
-    driver: pymeasure.instruments.keysight.Keysight34461A
+    driver: drivers.dmm.DMM
     resource_name: "TCPIP::192.168.1.100::INSTR"
     mock_config:
       measure_dc_voltage: 3.31
@@ -72,7 +73,7 @@ instruments:
 
   psu:
     type: psu
-    driver: pymeasure.instruments.keysight.KeysightE36312A
+    driver: drivers.psu.PSU
     resource_name: "GPIB0::5::INSTR"
     mock_config:
       measure_voltage: 5.0
@@ -142,7 +143,7 @@ steps:
         return_value: 0.5
 ```
 
-A `mocks:` stated by the step, or by the sequence's top level, replaces the `testerkit_mocks` marker on the step's test; when neither states it, the marker stays in force. A step's `mocks:` list is not merged by `target`: list every target the step needs. Profile `mocks:` apply to bare `pytest` runs, not to sequence steps.
+A `mocks:` stated by the step, or by the sequence's top level, replaces the `testerkit_mocks` marker on the step's test; when neither states it, the marker stays in force. A step's `mocks:` list is not merged by `target`: list every target the step needs. A profile's `steps:` entry that states `mocks:` replaces the step's list whole in turn; `mocks: []` there turns the step's mocks off.
 
 #### `side_effect`: sequence of values
 
@@ -217,7 +218,7 @@ name: "Mixed Mode Bench"
 instruments:
   psu:
     type: psu
-    driver: pymeasure.instruments.keysight.KeysightE36312A
+    driver: drivers.psu.PSU
     resource_name: "GPIB0::5::INSTR"
     # Real hardware
 
@@ -275,7 +276,7 @@ Three signals to check before you trust a mock-mode result:
        assert mock_instruments
    ```
 
-2. **Under a session-wide mock setting, the run record's `test_phase` is `"development"`** — a session-wide mock setting (`--mock-instruments`, `TESTERKIT_MOCK_INSTRUMENTS=1` or `mock_instruments: true` in `testerkit.yaml`) auto-demotes the phase to `development`; a `mock: true` on one role does not. Read it from the parquet row, or via:
+2. **The run record's `test_phase` is `"development"`**. A run with any mock on (`--mock-instruments`, `TESTERKIT_MOCK_INSTRUMENTS=1`, `mock_instruments: true`, a `mock: true` role the run uses, or a test or sequence `mocks:`) starts only in `development`. Read it from the parquet row, or via:
    ```python
    from testerkit.queries import RunsQuery
    with RunsQuery() as q:
@@ -296,7 +297,11 @@ Three signals to check before you trust a mock-mode result:
 
 ## How it works
 
-When a station instrument is mocked, TesterKit substitutes a stand-in object without importing the driver class or calling `connect()`. The stand-in is not an instance of your driver class. What the platform skips for mocked instruments:
+When a station instrument is mocked, TesterKit substitutes a stand-in object without creating your driver or calling `connect()`. The stand-in is not an instance of your driver class.
+
+A stand-in answers to any name, so TesterKit checks each `mocks:` target against the driver class, which it imports for this. A name the class does not have, such as a misspelled method, raises a warning that names the closest name the class does have, and the mock is installed. A driver may also set a name when it starts; for such a name, ignore the warning. Nothing is checked when the driver cannot be imported or its class defines `__getattr__`.
+
+What the platform skips for mocked instruments:
 
 - **`*IDN?` identity verification** — only runs against real hardware.
 - **Resource locking** — mocks don't take the inter-process file lock on the resource string that real instruments take.
@@ -304,7 +309,7 @@ When a station instrument is mocked, TesterKit substitutes a stand-in object wit
 What still runs:
 
 - **Calibration check.** Runs on the calibration facts the run already holds. A mocked role never looks up an asset record, so its `cal_source` is `none` and no asset calibration date warns for it; a real role's asset (found by definition and serial) warns when its `cal_due` is expired or near.
-- **`test_phase` auto-demotion to `"development"`.** Only the session-wide mock setting demotes the run's `test_phase`, regardless of what `--test-phase=` requested; a run that mocks one role with `mock: true` and uses real hardware for the rest keeps the requested phase. Dashboards and queries can filter mock data out of production yield by `WHERE test_phase = 'production'`.
+- **The phase's rules.** A run in any phase other than `development` does not start while a mock is on, including one `mock: true` role among real ones. To try such a phase's rules you need the hardware (`--rehearse`); to run a profile of that phase with mocks, add `--test-phase development`.
 
 The station entry has no field that points at an asset file; a real role's asset is found by the instrument definition and serial number, never by role name. A mocked role looks up no asset.
 
@@ -367,6 +372,6 @@ A sequence supports sequence-level and per-step `mocks:` entries, but not per-ve
 - [Configuration reference → Station YAML](../../reference/configuration.md#station--stationsidyaml) — `mock_config:`, `mock:` field shapes
 - [Limits](../execution/limits.md) — limit resolution chain (what the nominal you matched feeds into)
 - [Sequences](../execution/sequences.md) — where a step's `mocks:` sit among the sequence defaults and the test's own marker
-- [Profiles](../execution/profiles.md) — profile cascade rules for bare `pytest` runs, including how `mocks:` lists merge
+- [Profiles](../execution/profiles.md) — what a profile's `steps:` entry overrides, `mocks:` included
 - [Configuring stations](configuring-stations.md) — full station YAML reference
 - [Writing tests](../execution/writing-tests.md) — pytest-test authoring patterns

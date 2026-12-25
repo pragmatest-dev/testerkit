@@ -15,6 +15,7 @@ from testerkit.api.dialogs.service import (
     respond_to_dialog,
 )
 from testerkit.api.models import DialogRespondRequest
+from testerkit.api.params import UuidText
 from testerkit.api.responses import DialogRespondAck, DialogsListResponse
 from testerkit.prompts.relay import OpenDialog
 
@@ -28,7 +29,7 @@ def dialog_router(route_class: type[APIRoute] = APIRoute) -> APIRouter:
     router = APIRouter(route_class=route_class)
 
     @router.get("/dialogs", response_model=DialogsListResponse)
-    def list_open(run_id: str | None = None, session_id: str | None = None):
+    def list_open(run_id: UuidText | None = None, session_id: UuidText | None = None):
         """List the open dialogs of the project (every run's), optionally of one run or session."""
         try:
             return list_dialogs(run_id, session_id).model_dump(mode="json")
@@ -36,7 +37,7 @@ def dialog_router(route_class: type[APIRoute] = APIRoute) -> APIRouter:
             _refuse(exc)
 
     @router.get("/dialogs/{dialog_id}", response_model=OpenDialog)
-    def get_one(dialog_id: str):
+    def get_one(dialog_id: UuidText):
         """Get one open dialog, with its choices and input type."""
         try:
             return get_dialog(dialog_id).model_dump(mode="json")
@@ -44,7 +45,7 @@ def dialog_router(route_class: type[APIRoute] = APIRoute) -> APIRouter:
             _refuse(exc)
 
     @router.post("/dialogs/{dialog_id}/respond", response_model=DialogRespondAck)
-    def respond(dialog_id: str, request: DialogRespondRequest):
+    def respond(dialog_id: UuidText, request: DialogRespondRequest):
         """Offer an answer to an open dialog; the asking run takes the first valid offer."""
         try:
             return respond_to_dialog(dialog_id, request).model_dump()

@@ -35,6 +35,7 @@ from testerkit.data.read_models import (
 from testerkit.data.run_store import RunStore
 from testerkit.mcp.server import create_mcp_server
 from testerkit.mcp.tools import input_set_cells_tool, input_set_values_tool
+from tests.mcp_tools import input_schema
 from tests.test_read_models import _Meas, _synthetic_run
 
 _DAY1 = datetime(2026, 9, 26, 10, 0, tzinfo=UTC)
@@ -660,7 +661,7 @@ def test_mcp_tools_take_every_cells_request_field() -> None:
         async with Client(create_mcp_server()) as mcp_client:
             tools = {t.name: t for t in await mcp_client.list_tools()}
             return {
-                name: set(tools[name].inputSchema["properties"])
+                name: set(input_schema(tools[name])["properties"])
                 for name in ("testerkit_input_set_cells", "testerkit_input_set_days")
             }
 

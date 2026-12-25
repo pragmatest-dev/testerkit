@@ -4,11 +4,13 @@ A session is the window from connect to disconnect — the time a process is act
 
 ## What is a Session?
 
-A session begins when a process calls `connect()` and ends when the connection is released. During a session, all events share the same `session_id`, making it easy to group and query related activity.
+A session begins when a process calls `connect()` or a pytest run starts, and ends when the connection is released or the run ends. During a session, all events share the same `session_id`, making it easy to group and query related activity.
 
 There's no sessions table. A session is simply every event that shares one `session_id` — TesterKit groups them when you query. It "begins" and "ends" because the first and last events (`SessionStarted` / `SessionEnded`) mark the boundaries.
 
-Sessions are broader than test runs. A single session might contain multiple test runs (e.g., retesting the same UUT), or no test runs at all (e.g., a calibration script or manual instrument exploration).
+The process that opened a session ends it. If that process dies without ending it, the session is closed for it once every process running it (the multi-site sites and `pytest-xdist` workers included) is dead and what they wrote has been read; its `SessionEnded` then carries `derived` and a reason. A running session is not closed however long it is quiet, so an operator prompt or a long soak can wait. A session run on another machine cannot be checked this way and is closed after `idle_lease_seconds` plus `abandon_grace_seconds` with no activity.
+
+A session is not the same as a test run. A pytest run is one session with one test run. A multi-site launch is one session with several test runs, one per site. A script or notebook that calls `connect()` is a session with no test run (e.g., a calibration script or manual instrument exploration). Testing the same UUT again is a new pytest run and so a new session: look up a unit's history by its serial number, not by `session_id`.
 
 ## Session Metadata
 
@@ -49,7 +51,7 @@ Each run writes a small file, `run_config.json`, beside the run (a run file in t
 - **Source**: `committed` when the file's content is the one at git `HEAD`, `modified` when it differs or is not in git, `inline` for content given by the run itself, and `unknown` when git is unavailable.
 - **Launch environment**: the value of each of these environment variables that is set: `TESTERKIT_AUTO_CONFIRM`, `TESTERKIT_FIXTURE_SERIAL`, `TESTERKIT_MOCK_INSTRUMENTS`, `TESTERKIT_TEST_PHASE`, `TESTERKIT_TEST_PROFILE`, `TESTERKIT_UUT_PART_NUMBER` and `TESTERKIT_UUT_REVISION`. No other environment variable is recorded, and never `TESTERKIT_TOKEN`.
 - **Overrides**: the config-choosing flags given at launch (`--station`, `--part`, `--test-profile`, `--test-phase` and so on).
-- **Phase decision**: the requested phase, the stamped phase, and the reasons a requested phase was demoted to `development`. The session header prints the same reasons.
+- **Phase decision**: the requested phase and the phase the run is recorded in. They differ for a rehearsal (`--rehearse`), which is recorded as `development`. The settings of every phase, defaults included, are in the `testerkit.yaml` section.
 - **Derived from**: the run this one was derived from, empty until a run can be started from another run's config.
 
 Secrets are redacted before anything is hashed or stored, in sections, launch environment and overrides alike. The full pass covers recorded environment values and the free-form values `params`, `mock_config`, `connections` and `auto_answers`: a key named `password`, `passwd`, `pwd`, `passphrase`, `token`, `secret`, `api_key`, `access_key`, `private_key`, `credential(s)` or `auth` keeps its key and its value becomes `[redacted]`; so does any string containing a bearer token, an `Authorization: Basic` header, a GitHub token (`ghp_`, `gho_`, `github_pat_`), a JWT or a PEM private key. The user and password of a URL anywhere in a section (an instrument's `resource_name`, a server URL) become `REDACTED:REDACTED`. Names you chose (steps, limits, test paths, sections) are never redacted, so a change to them changes the hash. Because the hash is taken after redaction, two runs that differ only in a secret have the same `config_hash`. The cost: a redacted section's hash differs from its committed file, and regenerating the file from the record gives `[redacted]` where the secret was.
@@ -75,7 +77,7 @@ Config files (station, fixture, part spec) are tracked via git — the `git_comm
 
 Sessions solve three problems:
 
-1. **Grouping events across runs** — Multiple test runs on the same UUT during one sitting share a session. You can query "everything that happened while bench-7 was connected" without knowing individual run IDs.
+1. **Grouping related events** — All sites of a multi-site launch share a session, and so does everything a script does with the bench between connect and disconnect. You can query "everything that happened while bench-7 was connected" without knowing individual run IDs.
 
 2. **Live monitoring** — The operator UI subscribes to events by `session_id` to show real-time progress. The session boundary tells the UI when to start and stop monitoring.
 

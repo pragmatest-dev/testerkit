@@ -132,7 +132,7 @@ for vector in harness.vectors:
         harness.measure("output_voltage", float(dmm.measure_dc_voltage()))
 ```
 
-`run_vector` is a context manager that opens / closes the vector boundary and stamps every measurement inside with vector params and indices. Retries come from `run_with_retry` / `run_all`, below.
+`run_vector` is a context manager that opens / closes the vector boundary and stamps every measurement inside with vector params and indices. Used without `harness.step()`, it puts the vectors in one step named by `step_name`, which closes with the run. Retries come from `run_with_retry` / `run_all`, below.
 
 ### Why a vector failed
 
@@ -244,7 +244,7 @@ with harness.step(name="measure"):
             harness.measure("output_voltage", float(dmm.measure_dc_voltage()))
 ```
 
-Values written inside `run_vector` land on that vector's record. `level="run"` writes the run record and raises `RuntimeError` unless the run is active (the pytest plugin makes it active; so `level="run"` and `context.measure` work under pytest, not in a standalone harness).
+Values written inside `run_vector` land on that vector's record. `level="run"` writes the run record and raises `RuntimeError` unless the run is active (under pytest it is; a standalone harness with a `logger` makes it active inside `step()` and `run_vector()`).
 
 Every recorded input and output carries a `source_method`: `code` (the default), `operator`, or `stand_in`. TesterKit sets `operator` and `stand_in` for a prompt's answer; a value your code passes to `configure()` / `observe()` is `code`. `harness.prompt()` returns the answer and does not record it; pass it to `observe()` yourself.
 

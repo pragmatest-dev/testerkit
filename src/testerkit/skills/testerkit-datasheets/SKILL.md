@@ -86,7 +86,8 @@ testerkit validate --type station <path>.yaml   # test pipeline station config
 
 or, for the test pipeline, the equivalent MCP save calls
 (`testerkit_project(action="save", type=..., ...)`), which validate server-side
-against the same Pydantic models. A pipeline is not complete until its YAML
+against the same Pydantic models (over an existing file, pass the `version` that
+`get` returns). A pipeline is not complete until its YAML
 validates clean — do not report success on an artifact you haven't checked.
 
 ## Deeper

@@ -1,12 +1,12 @@
 # Stations
 
-**URLs:** `/stations` (list), `/stations/new`, `/stations/{id}`, `/stations/{id}/edit`
+**URLs:** `/stations` (list), `/stations/{id}`
 
 A station is a bench — the set of instruments at a physical location
 that run tests against UUTs. The Stations entity pages are the
-browser surface for configuring them. Test engineers usually author
-station YAML directly in `stations/*.yaml`; the UI exists for quick
-edits, bench operators who don't want to touch YAML, and a usage
+browser view of them. The pages do not create or edit stations: author the
+YAML in `stations/*.yaml`, or run
+[`testerkit station setup`](../cli.md#testerkit-station-setup). The UI adds a usage
 overview that the YAML files don't give you on their own. The station id
 is the YAML file name.
 
@@ -49,19 +49,18 @@ Two files that give the same station ID (for example `stations/bench-a.yaml` and
 `station id 'bench-a' is also defined in <the other file>`. Neither appears as a
 station until one is renamed.
 
-A **New Station** button at the top right jumps to `/stations/new`.
 Clicking a Configured row jumps to the detail view at `/stations/{id}`.
 Observed rows are not clickable — no YAML exists to display.
 
 When no stations are configured or observed, the table is replaced with an
-empty-state card explaining the entity and offering a Create Station button.
+empty-state card: run `testerkit station setup`, or add `stations/<id>.yaml`.
 
 ## Detail — `/stations/{id}`
 
-A Station Information card with Back and Edit buttons (no Delete), a badge
+A Station Information card with a Back button, a badge
 with the station's last run time (or "No runs from this station yet"), and the
-fields Station ID, Name (the ID when the file has no `name:`), Location, Base
-and Description. Below it a tab strip
+fields Station ID, Name (the ID when the file has no `name:`), Location, Base,
+File to edit (the station's YAML file, relative to the project) and Description. Below it a tab strip
 with three tabs, and a **Start Test** button that opens
 [Launch Test](launch.md) with this station selected.
 
@@ -82,47 +81,11 @@ When the URL points at a station that doesn't exist, the page shows
 a "Station not found." card. When the file exists but fails to load, the page
 shows an error card with the file, the field and the fix.
 
-## Edit — `/stations/{id}/edit`
-
-A header bar with the station name and a "Changes auto-saved" hint
-(changes save as you type — there's no Save button). Below the
-header, a tab strip with two tabs:
-
-| Tab | Content |
-|---|---|
-| Info | Name, Location, Description. Station ID is read-only after creation. |
-| Instruments | One expandable row per role with Driver, Resource name, Type, Definition, Serial number and a Mocked checkbox. An "Add Instrument" button opens a dialog with Name, Type, Definition, Driver (Python import path), Resource name, Serial number and Mocked. |
-
-Type and Definition are dropdowns. Type lists the known instrument types;
-Definition lists the catalog entries in the project and can be cleared. A
-value already in the file that is not in either list is kept and shown.
-
-The page keeps a station's `base:` line and writes a `base:` file sparse: the
-file keeps what it already held plus what the form changed. A role the variant
-did not write and you did not change stays inherited. A role you change is
-written whole, replacing the inherited one. The Edit page has no control for deleting
-a role; to drop an inherited role from a variant, write `<role>: null` for it in the YAML. Empty Location
-and Description fields are not written. `hostname` and `timezone` are not
-editable here; the page keeps their values when it saves, so set them in the
-YAML.
-
-## New — `/stations/new`
-
-A single form with the same Info fields as Edit, plus an editable
-Station ID at the top (renaming after creation means delete +
-recreate). The ID takes lowercase letters, numbers and hyphens, and a
-duplicate is refused; Name is required. Its Add Instrument dialog has Name,
-Type, Definition, Resource name, Serial number and Mocked; it has no Driver
-field, so add the driver on the Edit page. A role needs a Resource name
-or Mocked ticked; a role with neither fails validation when you click Create
-Station, and a failed role creates no station file. After creation, the page redirects to `/stations/{id}`.
-
 ## Underlying data
 
 Stations are stored as YAML in `stations/*.yaml` under the project
-root. The Edit and New forms write to these files directly; the
-List + Detail views read them. Changes outside the UI (e.g. you edit
-the YAML in an IDE) are picked up on next page load.
+root. The List and Detail views read them. Changes you make to the YAML
+are picked up on next page load.
 
 `GET /api/stations` and the MCP station listing return the same object:
 each station with its `id`, plus a `problems` list for the files that did not
@@ -134,8 +97,8 @@ For the concept, see [Concepts → Stations](../../concepts/configuration/statio
 
 ## Common tasks
 
-- **Add a new instrument to a station** — open `/stations/{id}/edit`,
-  click Add Instrument, fill the dialog.
+- **Add a new instrument to a station** — add the role under `instruments:`
+  in the file the detail page names, or run `testerkit station setup`.
 - **See yield by station** — the List view's Passed and Failed
   columns give a quick read; the [Metrics → Yield](metrics.md#yield)
   tab grouped by station gives the full picture.

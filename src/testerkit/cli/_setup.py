@@ -3,25 +3,33 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date
+from pathlib import Path
 
 import click
 
-from testerkit.cli._common import _format_instrument
+from testerkit.cli._common import _format_instrument, load_or_exit
+from testerkit.config_errors import ConfigError
 from testerkit.instruments.discovery import (
     FixtureDiscovery,
     InstrumentDiscovery,
     discover_and_identify,
 )
-from testerkit.models.asset import AssetRole, InstrumentAsset, StationAsset
+from testerkit.models.asset import Asset, AssetRole, InstrumentAsset, StationAsset
 from testerkit.models.catalog import InstrumentDefinition
+from testerkit.models.definition_files import SaveResult
 from testerkit.models.instrument import InstrumentInfo
 from testerkit.models.station import StationInstrumentConfig
 from testerkit.store import (
+    NEW_FILE,
     asset_file_stem,
+    check_writable,
+    definition_snapshot,
     find_by_model,
     find_instrument_asset,
+    get_asset,
     resolve_catalog_ref,
     save_asset,
     save_catalog_entry,
@@ -53,14 +61,65 @@ class SetupPlan:
     station_asset: StationAsset | None = None
     # The first bench keeps its hostname in the station file (ruling 3, decisions 19a/19b).
     hostname: str | None = None
+    # By asset id, the version of each record that was loaded; a new one has none.
+    versions: dict[str, str | None] = field(default_factory=dict)
 
-    def write_definitions_and_assets(self) -> None:
+    def _planned_assets(self) -> list[InstrumentAsset | StationAsset]:
+        station = [] if self.station_asset is None else [self.station_asset]
+        return [*self.assets, *station]
+
+    def write_files(self, command: str, last: tuple[Path, Callable[[], SaveResult]] | None) -> None:
+        """Write the planned definitions and assets, then *last*, the station or fixture file
+        and its save.
+
+        Every id, version and permission is checked before the first write. If a later
+        write still fails, the message names the files already written.
+        """
+        saves: list[Callable[[], SaveResult]] = []
         for definition in self.definitions:
-            save_catalog_entry(definition)
-        for asset in self.assets:
-            save_asset(asset)
-        if self.station_asset is not None:
-            save_asset(self.station_asset)
+            preview = load_or_exit(lambda d=definition: save_catalog_entry(d, preview=True))
+            _check_target(preview, None, command)
+            saves.append(lambda d=definition: save_catalog_entry(d, version=NEW_FILE))
+        for asset in self._planned_assets():
+            preview = load_or_exit(lambda a=asset: save_asset(a, preview=True))
+            version = self.versions.get(asset.id)
+            _check_target(preview, version, command)
+            saves.append(lambda a=asset, v=version or NEW_FILE: save_asset(a, version=v))
+        if last is not None:
+            path, save = last
+            load_or_exit(lambda: check_writable(path))
+            saves.append(save)
+        written: list[Path] = []
+        for save in saves:
+            try:
+                written.append(save().path)
+            except (ConfigError, OSError) as exc:
+                message = str(exc)
+                if written:
+                    names = ", ".join(f"{path.parent.name}/{path.name}" for path in written)
+                    message = message.replace("; nothing was written", "")
+                    message += f"\nAlready written: {names}. Run '{command}' again."
+                click.echo(message, err=True)
+                raise SystemExit(1) from exc
+
+
+def _check_target(preview: SaveResult, version: str | None, command: str) -> None:
+    """Exit unless the file a save would change is still at *version* (``None``: not there)
+    and can be written."""
+    if preview.version != version:
+        click.echo(
+            f"{preview.path.parent.name}/{preview.path.name} changed while this ran; nothing "
+            f"was written. Run '{command}' again.",
+            err=True,
+        )
+        raise SystemExit(1)
+    load_or_exit(lambda: check_writable(preview.path))
+
+
+def load_asset_for_setup(asset_id: str) -> tuple[Asset | None, str | None]:
+    """An asset record and the version a save over it needs, from one read."""
+    with definition_snapshot("assets", asset_id) as version:
+        return load_or_exit(lambda: get_asset(asset_id)), version
 
 
 def scan(
@@ -295,6 +354,10 @@ def plan_instrument_setup(
         if a.cal_due is None or not a.info.serial:
             continue
         found = find_instrument_asset(a.definition, a.info.serial)
+        if found is not None:
+            loaded, version = load_asset_for_setup(found.id)
+            found = loaded if isinstance(loaded, InstrumentAsset) else found
+            plan.versions[found.id] = version
         if found is not None and found.cal_due == a.cal_due:
             continue
         asset = (

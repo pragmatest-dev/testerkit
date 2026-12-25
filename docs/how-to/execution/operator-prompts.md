@@ -29,7 +29,7 @@ specific wins). Routing of the prompt itself is automatic. The run records the q
 - `testerkit dialogs answer <id>` in another terminal, or the `/api/dialogs` HTTP routes;
 - the keyboard, when the run has a terminal on stdin. The keyboard is read only while a prompt is open, so a test's own `input()` or `pdb` keeps its lines, and the prompt takes typed answers under the default output capture, without `-s`. A text, number or choice prompt takes lines already typed when it appears, so a barcode scanner or a paste that sends several lines at once answers several prompts in turn. A confirm takes only a line typed after it appears, so a stray Enter cannot confirm a prompt nobody saw. When another answerer (the UI, MCP, HTTP or the CLI) answers a question first, the terminal says so and discards what you typed for it. On Windows the keyboard is read one line at a time, so the line being read when a prompt closes can be taken by a test's own `input()` or a debugger.
 
-The first valid answer wins. Every run records its question and waits, however it was started: a terminal, an IDE test runner, `pytest | tee`, an agent's own shell, CI, or a launch from the UI or MCP. A run with no keyboard prints one line naming the question and the command that answers it, `testerkit dialogs answer <id> ...`. A run with no terminal and no session to publish its question through cannot ask, and raises `PromptUnavailableError`; give it `--auto-confirm` or a terminal (see [Answer prompts in CI](#answer-prompts-in-ci)). Under `CI` (the standard environment variable, set to anything but empty, `0` or `false`) and the auto-confirm switch off, a prompt with no `timeout_seconds` stops the whole run, the way a prompt timeout does, wherever it is asked: at session start (an identity prompt or the fixture choice) the run ends before any test with an error naming `TESTERKIT_AUTO_CONFIRM`, and inside a test or a fixture's setup or teardown the step is `terminated`, no later test runs, nothing is retried, and the run's message names `TESTERKIT_AUTO_CONFIRM`, since nobody is there to answer it; this includes the built-in identity prompts (serial, part, revision, lot, operator) and the fixture choice, so pass those as flags in CI or give the prompt a `timeout_seconds`.
+The first valid answer wins. Every run records its question and waits, however it was started: a terminal, an IDE test runner, `pytest | tee`, an agent's own shell, or a launch from the UI or MCP. A run with the `CI` environment variable set is the exception: see the end of this paragraph. A run with no keyboard prints one line naming the question and the command that answers it, `testerkit dialogs answer <id> ...`. A run with no terminal and no session to publish its question through cannot ask, and raises `PromptUnavailableError`; give it `--auto-confirm` or a terminal (see [Answer prompts in CI](#answer-prompts-in-ci)). With `CI` set (to anything but empty, `0` or `false`) and the auto-confirm switch off, a prompt with no `timeout_seconds` stops the whole run, the way a prompt timeout does, wherever it is asked: at session start (an identity prompt or the fixture choice) the run ends before any test with an error naming `TESTERKIT_AUTO_CONFIRM`, and inside a test or a fixture's setup or teardown the step is `terminated`, no later test runs, nothing is retried, and the run's message names `TESTERKIT_AUTO_CONFIRM`, since nobody is there to answer it; this includes the built-in identity prompts (serial, part, revision, lot, operator) and the fixture choice, so pass those as flags in CI or give the prompt a `timeout_seconds`.
 
 With `--auto-confirm` (the same switch as `TESTERKIT_AUTO_CONFIRM=confirm`) nobody is asked on any of these routes; see [Answer prompts in CI](#answer-prompts-in-ci).
 
@@ -44,11 +44,11 @@ With `--auto-confirm` (the same switch as `TESTERKIT_AUTO_CONFIRM=confirm`) nobo
 
 A one-line string is a `confirm` prompt: `prompt: "Insert UUT, then click Confirm."`. The old type name `input` is a load error that says to use `text`.
 
-A `number` prompt that gets something that is not a number asks again, in the operator UI dialog and at the terminal. `testerkit dialogs answer`, the `testerkit_dialogs` tool and the HTTP route refuse an answer that does not fit the question (a text for a number, a choice index out of range, no answer at all) with the same error, and the question stays open.
+A `number` prompt that gets something that is not a number asks again, in the operator UI dialog and at the terminal. A `choice` prompt in the operator UI opens with nothing selected, and OK is refused until the operator picks an answer. `testerkit dialogs answer`, the `testerkit_dialogs` tool and the HTTP route refuse an answer that does not fit the question (a text for a number, a choice index out of range, no answer at all) with the same error, and the question stays open.
 
 A text or number prompt for a named input (a lot number, say) comes with the last three values answered for it, newest first: a hint at the terminal, an editable dropdown in the operator UI, and a `suggestions` list in `testerkit dialogs list` and the `testerkit_dialogs` tool that an agent can offer the user.
 
-A prompt has no timeout. It waits until it is answered. Set `timeout_seconds` (whole seconds) on a prompt to cap the wait, whoever is answering, at the keyboard included. On expiry, like an operator pressing Stop or Cancel, the run is **terminated**: the current step finishes, teardown runs, nothing else starts, and the run's outcome is `TERMINATED`. A step with [`retry:`](../../reference/pytest/markers.md#testerkit_retry) is not retried after a Stop, cancel or timeout, so the operator is never asked again.
+A prompt has no timeout by default. It waits until it is answered, or, with `CI` set, stops the run at once. Set `timeout_seconds` (whole seconds) on a prompt to cap the wait, whoever is answering, at the keyboard included. On expiry, like an operator pressing Stop or Cancel, the run is **terminated**: the current step finishes, teardown runs, nothing else starts, and the run's outcome is `TERMINATED`. A step with [`retry:`](../../reference/pytest/markers.md#testerkit_retry) is not retried after a Stop, cancel or timeout, so the operator is never asked again.
 
 ## Answer from another process
 
@@ -210,7 +210,7 @@ In a sequence, a key under `auto_answers:` that names no prompt is a load error;
 def test_bench(prompt): ...
 ```
 
-A run with the switch on is recorded with `test_phase` `development`, decided at run start whether or not the run has a prompt. `--test-phase=production --auto-confirm` is not an error: the run is recorded `development`. The answers are recorded as stand-in answers. Stand-ins are ignored when the switch is off: the operator is asked.
+The switch is allowed in `development` only: `--test-phase=production --auto-confirm` does not start, whether or not the run has a prompt. The answers are recorded as stand-in answers. Stand-ins are ignored when the switch is off: the operator is asked.
 
 With `TESTERKIT_AUTO_CONFIRM=cancel`, every prompt is cancelled and the run ends `TERMINATED`, with the cancel's text as the run's `run_message`.
 
@@ -266,7 +266,7 @@ A `text` answer is a plain string; the test should validate it and fail with a u
 
 ### 6. Set a timeout only when the line cannot wait
 
-A prompt waits until answered. `timeout_seconds` is a "don't hang the line forever" guard you opt into: when exceeded, the run ends `TERMINATED`. Set it long enough that an operator returning from a coffee break can still answer.
+A prompt waits until answered, except with `CI` set, where a prompt with no timeout stops the run at once. `timeout_seconds` is a "don't hang the line forever" guard you opt into: when exceeded, the run ends `TERMINATED`. Set it long enough that an operator returning from a coffee break can still answer.
 
 ### 7. Match the marker level to the prompt's scope
 
@@ -296,7 +296,7 @@ the production rollout.
 ## Tips
 
 - **For headless CI, pass `--auto-confirm`.** Give every non-confirm
-  prompt a stand-in, so CI exercises a known answer instead of hanging.
+  prompt a stand-in, so CI exercises a known answer instead of stopping at the first question.
   Pick a stand-in that passes the prompt's limit; the switch records the
   run `development` regardless.
 - **Don't use prompts as sleeps.** A 5-second `timeout_seconds=5`

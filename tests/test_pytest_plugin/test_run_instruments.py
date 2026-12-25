@@ -711,7 +711,7 @@ def test_a_failure_that_is_not_a_config_error_still_disconnects_what_connected(
                 def boom(*args, **kwargs):
                     raise OSError("disk full")
 
-                run_instruments._check_band_coverage = boom
+                run_instruments._judge_calibration = boom
                 """
             )
         },
@@ -735,7 +735,7 @@ def test_a_mocked_role_with_neither_is_not_an_error(pytester: pytest.Pytester) -
 
 
 _PAST = (datetime.now(UTC) - timedelta(days=10)).date().isoformat()
-_REQUIRED = "name: demo\nphases:\n  development:\n    require: [instruments_in_calibration]\n"
+_REQUIRED = "name: demo\nphases:\n  development:\n    instruments_in_calibration: true\n"
 
 
 def _asset(serial: str, model: str, due: str) -> str:

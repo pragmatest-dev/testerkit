@@ -65,7 +65,7 @@ run = client.start_run(
 )
 ```
 
-`test_phase` here is a label only. The client records the value you pass and enforces nothing for it: the phase requirement lists that a pytest run checks at session start do not apply, and the run is never demoted to `development`. The steps already happened in another tool, so there is no "before step 1" to check.
+`test_phase` here is a label only. The client records the value you pass, or `development` when you pass none, and enforces no rule of the phase: the steps already happened in another tool, so there is no "before step 1" to check. A name that `testerkit.yaml` does not declare under `phases:` is kept, with a warning.
 
 **Properties:**
 
@@ -79,7 +79,7 @@ run = client.start_run(
 |--------|-------------|
 | `run.step(name, description=None)` | Create a test step (context manager) |
 | `run.finish()` | Finalize and save the run |
-| `run.abort(message=None)` | Abort without saving |
+| `run.abort(message=None)` | Save the run as `ABORTED`, with `message` as its reason and what was recorded so far; a step or vector still open is `ABORTED` too |
 
 ### StepBuilder
 
@@ -263,7 +263,7 @@ client = TesterKitClient()
 
 # List recent runs — returns list[RunSummary] (Pydantic models, use attribute access)
 for run in client.list_runs(limit=10):
-    print(f"{str(run.test_run_id)[:8]}: {run.outcome}")
+    print(f"{str(run.test_run_id)[:13]}: {run.outcome}")
 
 # Get specific run — returns RunSummary | None
 run = client.get_run("abc12345")

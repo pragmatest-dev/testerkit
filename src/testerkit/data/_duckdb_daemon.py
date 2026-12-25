@@ -15,6 +15,7 @@ Usage: python -m testerkit.data._duckdb_daemon <events_dir>
 from __future__ import annotations
 
 import contextlib
+import functools
 import hashlib
 import json
 import logging
@@ -41,7 +42,8 @@ from testerkit.data._duckdb_flight_server import (
     shutdown_flight_server_in_daemon,
     start_flight_server_in_daemon,
 )
-from testerkit.data._events_prune import PRUNE_ACTION, run_prune_action
+from testerkit.data._events_prune import PRUNE_ACTION, event_file_order, run_prune_action
+from testerkit.data._flight_query import INGEST_FILES_ACTION
 from testerkit.data._ipc_writer import read_ipc_batches
 from testerkit.data._session_reaper import _GRACE_FLOOR, _LEASE_FLOOR, reap_abandoned_sessions
 from testerkit.data.duckdb_manager import DuckDBDaemonManager
@@ -697,7 +699,7 @@ def _ingest_ipc_files(
     scan = [*folders, replicated] if replicated.is_dir() else folders
     for folder in scan:
         entries: dict[str, os.stat_result] = {}
-        for fpath in sorted(folder.glob("*.arrow")):
+        for fpath in sorted(folder.glob("*.arrow"), key=event_file_order):
             try:
                 entries[str(fpath)] = fpath.stat()
             except OSError:
@@ -926,6 +928,57 @@ def _ingest_one_file(
         _mark_file(conn, fpath, stat, "quarantined", str(exc))
 
 
+def _ingest_named_files(
+    cur: duckdb.DuckDBPyConnection, paths: list[Path]
+) -> tuple[bool, pa.Table | None]:
+    """Read the event files at *paths* into the index, as the catch-up does.
+
+    Returns whether every one of them has now been read (rows the terminal fence drops count
+    as read), and the rows this added to the index, for the live subscribers.
+    """
+    files: list[tuple[Path, os.stat_result]] = []
+    ids: list[str] = []
+    for path in paths:
+        try:
+            files.append((path, path.stat()))
+        except FileNotFoundError:
+            continue
+        table = read_ipc_batches(path)
+        if table is not None and "id" in table.column_names:
+            ids.extend(table.column("id").to_pylist())
+    cur.register("_named_ids", pa.table({"id": pa.array(ids, pa.string())}))
+    missing = cur.sql(
+        "SELECT id FROM _named_ids WHERE id NOT IN (SELECT id FROM events)"
+    ).to_arrow_table()
+    cur.unregister("_named_ids")
+    _ingest_new_files(cur, files, threading.Lock())
+    cur.register("_named_ids", missing)
+    added = cur.sql(
+        "SELECT e.* FROM events e WHERE e.id IN (SELECT id FROM _named_ids) ORDER BY e.event_number"
+    ).to_arrow_table()
+    cur.unregister("_named_ids")
+    ledger = _index_epoch.ledger_rows(cur, "_ingested", [str(p) for p, _ in files], "mtime, size")
+    read = all(ledger.get(str(p)) == (stat.st_mtime, stat.st_size) for p, stat in files)
+    return read, added if added.num_rows else None
+
+
+def _read_event_files(
+    server: DuckDBFlightServer, cur: duckdb.DuckDBPyConnection, paths: list[Path]
+) -> bool:
+    """:func:`_ingest_named_files`, sending the rows it added to the live subscribers."""
+    read, added = _ingest_named_files(cur, paths)
+    if added is not None:
+        server._publish("events", added)
+    return read
+
+
+def _read_session_files(
+    server: DuckDBFlightServer, cur: duckdb.DuckDBPyConnection, events_dir: Path, session_id: str
+) -> bool:
+    """:func:`_read_event_files` for every event file of one session."""
+    return _read_event_files(server, cur, sorted(events_dir.glob(f"*/{session_id}-*.arrow")))
+
+
 # ── Daemon entry point ───────────────────────────────────────────────
 
 
@@ -1019,6 +1072,14 @@ def daemon_run(events_dir: Path) -> None:
         # ``testerkit data prune`` asks this daemon to drop the pruned sessions' rows.
         server.register_action(PRUNE_ACTION, lambda body: run_prune_action(_events_cursor(), body))
 
+        # The runs daemon's orphan sweep has a dead process's files read before it ends a run.
+        def _ingest_action(body: bytes) -> bytes:
+            paths = [Path(p) for p in json.loads(body)]
+            read = _read_event_files(server, _events_cursor(), paths)
+            return json.dumps({"read": read}).encode()
+
+        server.register_action(INGEST_FILES_ACTION, _ingest_action)
+
     server, port_file, _location = start_flight_server_in_daemon(
         mgr=mgr,
         daemon_dir=events_dir,
@@ -1043,10 +1104,18 @@ def daemon_run(events_dir: Path) -> None:
         name="duckdb-ingest",
     ).start()
 
-    # Session reaper — derive abandonment from the spine (recency vs the will)
-    # and emit synthetic SessionEnded. Stateless: re-derives from the durable
-    # table every iteration, so a daemon spin (incl. this startup) catches
-    # sessions abandoned while no daemon ran.
+    # Session reaper — ends a session whose processes died without ending it.
+    # Stateless: re-derives from the durable table and the member locks every
+    # iteration, so a daemon spin (incl. this startup) catches sessions abandoned
+    # while no daemon ran.
+    def _reap(cur: duckdb.DuckDBPyConnection) -> None:
+        reap_abandoned_sessions(
+            cur,
+            events_dir,
+            now=datetime.now(UTC),
+            read_session=functools.partial(_read_session_files, server, cur, events_dir),
+        )
+
     reaper_stop = threading.Event()
 
     def _reaper_loop() -> None:
@@ -1054,7 +1123,7 @@ def daemon_run(events_dir: Path) -> None:
         cur = conn.cursor()
         while not reaper_stop.is_set():
             try:
-                reap_abandoned_sessions(cur, events_dir, now=datetime.now(UTC))
+                _reap(cur)
             except Exception as exc:  # noqa: BLE001 — a bad reap must not kill the daemon
                 logger.warning("Session reaper iteration failed: %s", exc)
             reaper_stop.wait(_REAPER_INTERVAL)
@@ -1068,7 +1137,7 @@ def daemon_run(events_dir: Path) -> None:
     # quiet while other sessions kept the daemon busy (eager vs next-spin).
     reaper_stop.set()
     try:
-        reap_abandoned_sessions(conn.cursor(), events_dir, now=datetime.now(UTC))
+        _reap(conn.cursor())
     except Exception as exc:  # noqa: BLE001
         logger.warning("Shutdown session reap failed: %s", exc)
 

@@ -5,6 +5,43 @@ a CLI command, a button on the run page, new events or stored fields.
 
 Choices marked (c) were made by the coordinator where A8 is silent; the owner can change them.
 
+## Replaced 2026-12-22: evidence, not causes
+
+**Owner adopted ("Sure"): the tool gives the evidence table and the chance check, and leaves naming the cause to the
+agent.** The sections on control limits, causes and next checks below are history, kept for the reasons in them.
+The call, its arguments, the error cases and which readings are compared are unchanged.
+
+Why: the cause rules were tuned on made-up failures. On fault types they had not been tuned on they named a wrong
+cause in 1,742 of about 2,800 cases (62%). The owner: "it's a game of finding the important variable and agents are
+good at pattern recognition". In a sealed study (24 cases invented by a separate agent, scored by another by rules
+fixed in advance) agents reading plain tables were right on 24 and 23 of 24; a one-variable statistic on 8. On an
+earlier set with weak effects, fewer runs and blanks, agents were right on 10 and 11 of 20, so weak patterns stay
+"suspected" until a test confirms them. The setter, solvers and scorer were the same model, and the agents had tidy
+tables rather than this tool's output.
+
+What it returns for each reading: `table` (CSV, every variable that changed), `patterns` (one variable at a time, with
+`chance`), `always_together`, `never_changed`, `never_recorded`, `same_run`, `summary`. Details in
+`docs/how-to/overview/mcp-integration.md`. A column with blanks is never folded into another one. `chance` counts
+shuffles in which any variable does as well, so it already allows for how many variables were tried; on 200
+histories with no cause it was under 5% in 12.
+
+**Checked through the tool itself (2026-12-22).** Fresh Claude Code sessions with only TesterKit's tools, scored blind.
+The 24 sealed cases: 19 right, 5 partly (agents given the plain files: 24 and 23). The five leaned towards seeing too
+much, so the `testerkit-debug` skill now says to stop when nothing stands out. Old against new wording on 16 new cases,
+one session per case and wording:
+
+| | Old wording | New wording |
+|---|---|---|
+| No cause (7) | 0 right, 5 partly, 2 wrong | 5 right, 1 partly, 1 wrong |
+| Strong cause (6) | 6 right | 6 right |
+| Weak cause (3) | 2 partly, 1 wrong | 2 missed, 1 wrong |
+
+The price of fewer false leads is silence about weak causes. No high-confidence answer was wrong with either. Small
+numbers: treat the direction as the finding, not the figures. Cases and answers are outside the repo.
+
+Two numbers are choices, not findings: 150 readings (the result has to fit an agent's context; the rest are counted)
+and 200 shuffles.
+
 ## What it does
 
 One call answers "why did this reading fail?" (or looks at a reading that passed): the history, every cause
@@ -56,6 +93,21 @@ sentences that carry the numbers: `unit`, `contact` (contact or leads at this on
 | `batch` | the unit has a lot number, the latest other unit of that lot is outside the limits of the other lots on the same side, and this is so on two benches |
 | `design` and `limit_or_test` | never told apart: `summary` names both. Other units on at least two benches failed the same way, and the reading is inside the limits |
 
+Amended 2026-12-22 after scoring 25 made-up histories with a known cause (tuned on 200 seeds, accepted on 200
+others; wrong answers went from 999 to 1 of 5,000):
+
+- `bench` also holds when the bench's readings have moved to that side (two standard control-chart rules: two of
+  the last three past two thirds of the way to a limit, or six in a row each further) and this unit was inside on
+  another bench. The rehearsal's failure needed this: the unit before it was just inside.
+- A lot read on one bench only does not point to the bench. Before, a bad lot was blamed on the bench in 185 of 200.
+- `design` does not hold when only one lot fails and another passes.
+- A good unit just before is no longer evidence against the bench: a bench can go bad between two units.
+- `design` needs two different units failing on other benches. Before, one bad unit read on both benches made every later bench
+  fault "the design or the limit" (199 of 200).
+- A failed unit is left out of the control limits, unless units fail alike on two benches. A unit that is bad on
+  another bench too is left out of the evidence about this one.
+- With the unit read on two benches, the evidence gives the difference at every condition.
+
 If more than one row holds, none is likely and the summary says the evidence points to more than one.
 `less_likely` needs a direct observation against the cause (for example a second failure on the same bench,
 against `contact`; other units passing on this bench, against `design` and `limit_or_test`). Never call a
@@ -76,6 +128,12 @@ apart). Leave out checks already done.
 4. No other unit: test a second unit.
 5. Bench likely: take the bench out of use, check its leads and contacts, then retest a named unit that read
    inside on another bench.
+
+Added 2026-12-22, because following the checks could end with no cause and nothing left to do:
+
+- The unit reads normally on another bench and no other unit has run here since: test a unit that has read normally on this bench.
+- The unit is outside, and its lot has not been tried on both benches: test another unit of the lot. A unit is not named the cause while another unit of its lot is outside too.
+- The reading failed and there are too few units for a normal range: measure another unit on the other bench, with the number so far.
 
 ## Text and skill
 

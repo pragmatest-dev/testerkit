@@ -1,14 +1,8 @@
-"""Profile resolution + session phase demotion.
+"""Profile resolution.
 
-Two responsibilities live here:
-
-* **Profile resolution.** Load the project's ``profiles/``, resolve the active profile
-  from ``--test-profile`` or ``default_profile``, and install the
-  :class:`ProfileConfig` on the ``_active_profile`` ContextVar.
-* **Test-phase demotion** (:func:`decide_test_phase`). The data-stamp
-  phase demotes to ``"development"`` on dirty git or active mocks so
-  untrustworthy runs never stamp production. Profile selection reads
-  the raw CLI value — only the data stamp is rewritten.
+Load the project's ``profiles/``, resolve the active profile from ``--test-profile`` or
+``default_profile``, and install the :class:`ProfileConfig` on the ``_active_profile``
+ContextVar.
 
 Errors raise :class:`ProfileError` — the runner adapter wraps that to
 its host's user-error type (e.g. ``ProfileError`` in
@@ -18,9 +12,10 @@ its host's user-error type (e.g. ``ProfileError`` in
 from __future__ import annotations
 
 import getpass
+import math
 import os
 from collections.abc import Callable, Collection
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from testerkit.config_errors import ConfigError
 from testerkit.execution._state import (
@@ -32,9 +27,13 @@ from testerkit.execution._state import (
 from testerkit.execution.inline import INLINE_NAME, inline_profile_path, load_inline_bodies
 from testerkit.execution.phase_policy import requirement_in_force
 from testerkit.models.project import ProfileConfig, ProjectConfig
-from testerkit.models.run_config import PhaseDecision
+from testerkit.models.test_config import PromptConfig
+from testerkit.prompts import UnansweredInCIError
 from testerkit.prompts import ask as ask_prompt
 from testerkit.store import load_profile, load_project_config
+
+if TYPE_CHECKING:
+    from testerkit.execution.run_scope import RunScope
 
 
 class ProfileError(Exception):
@@ -215,13 +214,13 @@ def resolve_required_inputs(
             # A key named like a run column is already answered by that column's flag.
             cli_value = config.getoption(f"--{RUN_COLUMN_OPTIONS[key].replace('_', '-')}", None)
         if cli_value:
-            resolved[key] = str(cli_value)
+            resolved[key] = _checked_input(key, prompt_config, str(cli_value), flag)
             continue
 
         env_var = required_input_key_to_env_var(key)
         env_value = os.environ.get(env_var)
         if env_value:
-            resolved[key] = env_value
+            resolved[key] = _checked_input(key, prompt_config, env_value, env_var)
             continue
 
         if requirement is None:
@@ -230,11 +229,14 @@ def resolve_required_inputs(
         try:
             value = asker(prompt_config, field=key)
         except Exception as exc:
+            why = str(exc)
+            if isinstance(exc, UnansweredInCIError):
+                why = "CI is set, so nothing would answer its prompt"
             raise ConfigError(
                 file=requirement.file,
                 line=requirement.line,
                 field=requirement.describe(),
-                problem=f"required input {key!r} was not supplied ({exc})",
+                problem=f"required input {key!r} was not supplied ({why})",
                 fix=f"pass {flag}=<value>, set {env_var}, or run interactively",
             ) from exc
         if value is None or value == "":
@@ -248,6 +250,39 @@ def resolve_required_inputs(
         resolved[key] = str(value)
 
     return resolved
+
+
+def _checked_input(key: str, prompt: PromptConfig, text: str, given_by: str) -> str:
+    """*text*, given by the flag or variable *given_by*; an error when *prompt* asks for a
+    number and it is not one, as a typed answer is refused."""
+    if prompt.prompt_type == "number":
+        try:
+            number = float(text)
+        except ValueError:
+            number = math.nan
+        if not math.isfinite(number):
+            raise ConfigError(
+                field=f"required_inputs.{key}",
+                problem=f"asks for a number, and {given_by} gives {text!r}",
+                fix=f"give a number, such as {given_by}=23.4",
+            )
+    return text
+
+
+def record_required_inputs(run_scope: RunScope, project: ProjectConfig) -> None:
+    """Save the session's ``required_inputs`` values as inputs of the run itself: a number
+    where one is asked for, with the prompt's unit. A key that fills a run column (Y180) is
+    already saved there."""
+    for key, text in get_session_inputs().items():
+        prompt = project.required_inputs.get(key)
+        if prompt is None or key in RUN_COLUMN_OPTIONS:
+            continue
+        run_scope.record_run_input(
+            key,
+            float(text) if prompt.prompt_type == "number" else text,
+            unit=prompt.unit,
+            source_method="operator",
+        )
 
 
 def install_session_inputs(
@@ -319,58 +354,3 @@ def mock_instruments_default(profile: ProfileConfig | None, project: ProjectConf
     if profile is not None and profile.mock_instruments is not None:
         return profile.mock_instruments
     return project.mock_instruments
-
-
-def decide_test_phase(
-    requested_phase: str | None,
-    mocks_active: bool = False,
-    auto_confirm: bool = False,
-    inline_mocks: bool = False,
-) -> PhaseDecision:
-    """Decide the ``test_phase`` data stamp, and why.
-
-    Demotes to ``"development"`` when the run cannot produce trustworthy
-    data, regardless of what the operator requested:
-
-    * Dirty git (or git unavailable) — code under test isn't recorded.
-    * ``--mock-instruments`` active — measurements aren't real.
-    * An inline sequence or profile carries ``mocks:`` — unreviewed patches, so the data is
-      not trustworthy.
-    * The auto-confirm switch is on (``--auto-confirm``) — decided at run start from the
-      switch alone, whether or not a prompt is planned, reached or asked: no operator gives
-      the answers.
-
-    The demotions apply to the **data stamp only**: ``--test-phase=production
-    --mock-instruments`` on a dev checkout still runs the profile's settings (limits,
-    marks, fixtures) — it just stamps the run ``test_phase='development'`` so dashboards
-    ignore it.
-
-    The returned :class:`PhaseDecision` holds every reason that applies when a production-class
-    phase was requested (the session header prints them, the run's manifest records them);
-    nothing else re-checks git.
-    """
-    if not requested_phase or requested_phase == "development":
-        return PhaseDecision(requested=requested_phase or None, phase="development")
-    # Lazy import: tests in test_phase_and_mocks.py patch
-    # ``testerkit.execution._git.is_git_clean`` — top-level binding here
-    # would freeze the reference at import time and break the patch.
-    from testerkit.execution._git import is_git_clean
-
-    reasons: list[str] = []
-    if mocks_active:
-        reasons.append("mock instruments are on")
-    if inline_mocks:
-        reasons.append("inline mocks")
-    if auto_confirm:
-        reasons.append("auto-confirm is on")
-    if not is_git_clean():
-        reasons.append("the working tree is not committed")
-    phase = "development" if reasons else requested_phase
-    return PhaseDecision(requested=requested_phase, phase=phase, reasons=reasons)
-
-
-def resolve_test_phase(
-    requested_phase: str | None, mocks_active: bool = False, auto_confirm: bool = False
-) -> str:
-    """The ``test_phase`` data stamp: :func:`decide_test_phase` without the reasons."""
-    return decide_test_phase(requested_phase, mocks_active, auto_confirm).phase

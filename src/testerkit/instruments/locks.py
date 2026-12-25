@@ -13,15 +13,22 @@ from __future__ import annotations
 
 import os
 import re
+import signal
 import threading
 import time
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
+from types import FrameType
+from typing import Any
 from uuid import UUID
 
 import platformdirs
 from filelock import BaseFileLock, FileLock, Timeout
 from pydantic import AliasChoices, BaseModel, Field
+
+from testerkit.execution.step_timeout import held_step_timeout
 
 
 def _testerkit_home() -> Path:
@@ -90,6 +97,108 @@ def _turn_path(key: str) -> Path:
     return _lock_dir() / f"{_sanitize_resource(key)}.turn.lock"
 
 
+_STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM)
+
+
+def _deliver(stops: list[tuple[int, Any, FrameType | None]]) -> None:
+    """Hand each held stop to the handler it was for, once; one that raises drops no other."""
+    if not stops:
+        return
+    signum, handler, frame = stops[0]
+    try:
+        if handler == signal.SIG_DFL:
+            signal.raise_signal(signum)
+        else:
+            handler(signum, frame)
+    finally:
+        _deliver(stops[1:])
+
+
+@contextmanager
+def _stops_held() -> Iterator[dict[int, FrameType | None] | None]:
+    """Hold Ctrl-C and SIGTERM back for the block; yields the ones that came in so far.
+
+    Their Python handlers are swapped, not the signal mask: with a second thread in the process
+    a masked signal reaches that thread and its handler still runs on the main one. Off the main
+    thread no handler runs, so there is nothing to hold: yields ``None``. An ignored signal, or
+    one whose handler Python did not install, is left alone.
+    """
+    if threading.current_thread() is not threading.main_thread():
+        yield None
+        return
+    held: dict[int, FrameType | None] = {}
+    previous: dict[int, Any] = {}
+    holding = True
+
+    def hold(signum: int, frame: FrameType | None) -> None:
+        if holding:
+            held.setdefault(signum, frame)
+        else:  # an interrupted restore left this handler in place
+            _deliver([(signum, previous[signum], frame)])
+
+    try:
+        for signum in _STOP_SIGNALS:
+            handler = signal.getsignal(signum)
+            if callable(handler) or handler == signal.SIG_DFL:
+                previous[signum] = handler
+                signal.signal(signum, hold)
+        yield held
+    finally:
+        try:
+            holding = False
+            _restore(list(previous.items()))
+        finally:  # a stop that lands during the restore may raise: the held ones still go
+            _deliver([(signum, previous[signum], frame) for signum, frame in held.items()])
+
+
+def _restore(handlers: list[tuple[int, Any]]) -> None:
+    """Put each signal's handler back; a stop that raises meanwhile leaves none behind."""
+    if not handlers:
+        return
+    signum, handler = handlers[0]
+    try:
+        signal.signal(signum, handler)
+    except BaseException:  # ``signal.signal`` ran a pending handler before it swapped
+        signal.signal(signum, handler)
+        raise
+    finally:
+        _restore(handlers[1:])
+
+
+def _take(lock: BaseFileLock, timeout: float, record: Callable[[], None] | None = None) -> None:
+    """Acquire *lock* and *record* it as one step that no interruption can split.
+
+    ``filelock`` strands a lock it is interrupted in, so a stop and a step timeout are held for
+    the whole call. One that comes while the lock is busy ends the call, with nothing taken,
+    and is delivered at once; if a stop's handler does not raise (a sequence holding it for its
+    cleanup steps), the wait goes on.
+
+    Raises:
+        Timeout: The lock stayed busy for *timeout* seconds (``-1`` waits without limit).
+    """
+    deadline = time.monotonic() + timeout
+    while True:
+        left = timeout if timeout < 0 else max(deadline - time.monotonic(), 0)
+        # The stops are inside: one that interrupts ends the clock, which then raises nothing.
+        with held_step_timeout() as overdue, _stops_held() as stops:
+
+            def interrupted() -> bool:
+                return bool(stops) or (overdue is not None and overdue())
+
+            try:
+                lock.acquire(
+                    timeout=left,
+                    cancel_check=None if stops is None and overdue is None else interrupted,
+                )
+            except Timeout:
+                if not interrupted():
+                    raise
+            else:
+                if record is not None:
+                    record()
+                return
+
+
 _registry: dict[tuple[str, int, UUID], tuple[int, BaseFileLock]] = {}
 _lock_to_key: dict[int, tuple[str, int, UUID]] = {}
 _registry_lock = threading.Lock()
@@ -152,16 +261,19 @@ def acquire_resource(key: str, meta: ResourceMeta, timeout: float = 0) -> BaseFi
     lock = FileLock(lock_path, thread_local=False)  # a server may take it over
     turn = FileLock(_turn_path(key))
     deadline = time.monotonic() + timeout
+
+    def record() -> None:
+        _write_holder(key, meta)
+        with _registry_lock:
+            _lock_to_key[id(lock)] = holder_key
+            _registry[holder_key] = (1, lock)
+
     try:
         try:
-            turn.acquire(timeout=timeout)
+            _take(turn, timeout)
             left = timeout if timeout < 0 else max(deadline - time.monotonic(), 0)
-            lock.acquire(timeout=left)
+            _take(lock, left, record)
             turn.release()
-            _write_holder(key, meta)
-            with _registry_lock:
-                _lock_to_key[id(lock)] = holder_key
-                _registry[holder_key] = (1, lock)
         except BaseException:  # a Ctrl-C may land between any two of these
             _abandon(holder_key, lock, turn)
             raise
@@ -230,13 +342,16 @@ class ServedKeys:
             if key in self._held:
                 return
         lock = FileLock(_lock_dir() / f"{_sanitize_resource(key)}.lock", thread_local=False)
+
+        def record() -> None:
+            _write_holder(key, meta)
+            with self._mutex:
+                self._held[key] = lock
+
         try:
-            lock.acquire(timeout=timeout)
+            _take(lock, timeout, record)
         except Timeout:
             raise ResourceInUse(key, lock_holder(key)) from None
-        _write_holder(key, meta)
-        with self._mutex:
-            self._held[key] = lock
 
     def adopt(self, key: str, lock: BaseFileLock) -> None:
         """Go on holding *key* with the lock this process already has, so it is never free."""
@@ -254,10 +369,9 @@ class ServedKeys:
         if key not in self._turns:
             turn = FileLock(_turn_path(key), thread_local=False)
             try:
-                turn.acquire(timeout=0)
+                _take(turn, 0, lambda: self._turns.update({key: turn}))
             except Timeout:
                 raise ResourceInUse(key, lock_holder(key)) from None
-            self._turns[key] = turn
         self.take(key, meta, timeout=0)
         self.give_up_turn(key)
 

@@ -12,7 +12,10 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Added
 
-- Failure history: MCP `testerkit_diagnose` and `GET /api/runs/{run_id}/diagnosis` answer why a reading failed. For each failed reading of a run (or one measurement at every condition) they give its history across units and benches, every cause still possible with evidence for and against, a likely cause only when the data supports one, and the next check. `text` says it in short lines. It reads stored runs only and calls no model. The `testerkit-debug` skill starts a limit failure here.
+- `include_incomplete` on `GET /api/runs/{run_id}`, `/steps` and `/steps/tree`, on MCP `testerkit_steps` and `testerkit_project(action="get", type="run")`, and on `StepsQuery.tree_for_run`: also returns the steps that are running, waiting or never ran. During a run, a step with no start time and no outcome is waiting, and one that has started and not ended is running. The steps of `GET /api/runs/{run_id}` carry `message`, which says why a step never ran.
+- `/api/docs` and the OpenAPI document describe the answer of the files catalog, events, sessions, channels, discovery, schema, save, read, new, validate, open and enum routes. The answers themselves are unchanged.
+- A run's status (`GET /api/runs/{run_id}/status`, `GET /api/active`, MCP `testerkit_run_status`) carries `sequence_id`, the sequence the run follows. A caller that named no sequence can now see that a profile or `default_sequence` chose one.
+- Failure history: MCP `testerkit_diagnose` and `GET /api/runs/{run_id}/diagnosis` give the evidence for why a reading failed. For each failed reading of a run (or one measurement at every condition) they return a table of every reading like it with what was recorded about each run, each variable's averages with how often chance looks as strong, the variables that always changed together, and what was never recorded, with one table of every check of every run. They name no cause: an agent or a person finds it in the evidence and confirms it with a test. It reads stored runs only and calls no model. The `testerkit-debug` skill starts a limit failure here.
 - On CPython 3.13 the run header warns once that an interruption (Ctrl-C, a step timeout) can skip a `finally` / `with` in the same function as a `while` loop ([CPython #130279](https://github.com/python/cpython/issues/130279)). Put safe states in fixture teardown or `cleanup:` steps; Python 3.12 or 3.14 avoid it.
 - `on_error: continue | stop` on a sequence step, at the top of a sequence or profile, and in a profile's `steps:` entry (see Changed). It shows in `profile show`, the profile pages and the MCP and HTTP profile views with the layer it comes from. A step that both failed and errored (a missed limit, then a teardown that breaks) stops the run if either `on_fail` or `on_error` says `stop`; what is recorded for it stays as it was. A call step counts as failed if the final attempts of its steps (cleanup included) hold a failure, and as errored if they hold an error, and stops its caller if either key says `stop`. A missed limit the test caught stops nothing, and an expected failure (`xfail`) stops nothing.
 - `timeout_seconds` (a positive number of seconds) on a sequence's `test:` and `action:` steps, at the top of a sequence or profile, and in a profile's `steps:` entry, with the same order as `on_fail`. A step that runs past it is ERRORED with a message naming the step and the limit, and `on_error` decides what next; a cleanup step can time out and the next one still runs. The clock covers one attempt at one sweep value of the test body: not instrument reservation, fixture setup or teardown, and it stops while a prompt waits for a person. A test is interrupted once: its own `finally:` blocks and `with` exits run to their end with no second limit, and a test that catches the timeout and carries on still ends ERRORED with the timeout message; cleanup that must have a limit belongs in a `cleanup:` step with its own `timeout_seconds`. A Ctrl-C after the timeout does not interrupt that test again (the run stops once it has ended). A Stop or Ctrl-C that interrupts the step ends the clock on every platform, and one that only notes itself (a cleanup step is running) leaves the limit in force. A step in a sequence called from `setup:` ends its call by its own `on_error`. TesterKit enforces it itself (a signal timer on Linux and macOS in the main thread, a thread exception elsewhere), with no plugin to install. A call step and a prompt step refuse it, and `marks: [{timeout: N}]` and `timeout:` are load errors that name `timeout_seconds`. A call stuck in vendor code that never returns to Python stops only when it returns.
@@ -26,10 +29,62 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 - `testerkit_run`, `POST /api/runs` and `LaunchRequest` take `inline_sequence` and `inline_profile`: a whole sequence and/or profile (the file schemas) given in the launch, validated in memory and run without saving anything to the project. Each rides to the pytest process, and its per-site children, as a run-scoped file under `<data_dir>/files/_inline/<run_id>/`, and is recorded as an `inline` section of the run's config manifest (the run's `sequence_id` and `profile_id` are `inline`). Only the launching user can read those files, and they are deleted when the run ends; `testerkit data prune` removes any a stopped launcher left behind. Each excludes its named field (`sequence` / `no_sequence`, `test_profile` / `no_test_profile`). An inline sequence with a call step is refused (422). An inline profile's `auto_confirm` and `mock_instruments` count in the agent-launch check, and the MCP approval shows the bodies. They run in a project with no station, part, fixture or instrument files.
 - An inline sequence or profile body with `marks:` (sequence top level, a step, or a profile step) is refused with a 422 (the plugin refuses it too if the run's environment variable is set by hand): pytest evaluates string `skipif`/`xfail` conditions, so marks are not accepted in inline bodies for now. Committed files are unchanged.
 - In an inline sequence or profile body, a `callable:` limit must be the dotted name of a function (`my_limits.vout`); Python text (`"Limit(high=...)"`) is refused with a 422, and by the plugin too. A launch can name code that is already on the machine, but cannot contain code. Committed files keep both forms.
-- An inline body that carries `mocks:` stamps a production-class run `development`, with the reason `inline mocks` in the manifest's phase reasons; the agent auto-confirm refusal on real instruments is unchanged.
 
 ### Changed
 
+- A run's results show everything the run collected, in tabs, in place of the links to the Events, Channels and Files screens:
+  - **Files**: every file the run saved, once, as a grid of previews (a small curve, picture, video frame or the first lines of text, with type and size) under the step that saved it, instead of a row of buttons under the measurements. A step's files appear when it ends, during the run. A file from a step without a measurement was missing, and others were repeated for every measurement of their step.
+  - **Channels**: the channels the run recorded, and the waveforms its steps captured.
+  - **Events**: the run's event log.
+  - A measurement's **Saved** column opens the files and captures its step saved under the same conditions.
+- A run's Measurements tab fills in while the run is going. It stayed empty until the run ended, and so did the measurement counts on Overview.
+- The results page of a multi-site launch has a **Sites** filter: show one site, several or all of them in the same tabs, with a Site column and the same step's rows, files and captures next to each other. `?site=` keeps the choice in the address.
+- **Breaking (HTTP and MCP):** `POST /api/save/{entity_type}/{entity_id}` and `testerkit_project(action="save")` no longer replace a definition with what is sent. A field left out stays, `null` removes it (where the file gives `null` a meaning, as in a profile's `limits` or `mock_config`, it is written), and a list that is sent is the whole new list. An `id` that is not a plain file name is refused. Saving over an existing file needs the `version` that `get` returns: without it the save is refused (422), and with an old one, or for a file that is gone, with 409. `preview: true` returns the diff and writes nothing; a save returns `diff` and the new `version`. `get` and list rows of stations, parts, sequences, fixtures, instruments, assets and profiles carry `version`.
+- Saving a definition, asset or profile changes only the lines that differ: comments, key order, quoting and list indentation stay, and a list of steps, sites or bands is changed item by item. A save that would not load, or fails part way, leaves the original file; before, it could leave a cut-off file that still validated. A file that does not load, a read-only file, and a change that would lose a comment are refused. `testerkit station setup` and `fixture setup` write nothing if the file changed while they asked their questions.
+- **Breaking (operator UI):** the New and Edit buttons for stations, parts, fixtures and instruments are gone, and so are their pages (`/stations/new`, `/stations/<id>/edit` and the like), until new editors replace them. Each detail page names the YAML file to edit, and empty lists name a command or a file.
+- **Breaking (operator UI):** System Designer writes no file. It still draws wiring and shows the fixture YAML to copy, and says on the page that nothing is saved.
+- A definition or asset file that does not load no longer stops the fixture page, the part page, the instrument pages or Launch from opening. Each works with the other files and names the broken one, in one line or in its error card; a run still refuses to start until the file is fixed.
+- Every `required_inputs` answer is saved with its run, as an input of the run itself, and failure diagnosis compares it between units. A `number` is saved as a number with the prompt's `unit`, and a flag or variable that is not a number stops the run before step 1. Before, only `operator_id` and `uut_lot_number` were saved; any other answer, such as a room temperature, was lost when the run ended.
+- `testerkit runs`, the operator UI, HTML reports and the failure history show the first 12 characters of a run id (`3f9a1c2b-4d5e`) instead of 8, so two runs rarely look the same. Paste it back wherever a run id is taken. File names keep 8.
+- **Breaking:** FastAPI 0.130 or newer is required. The API routes no longer use `ORJSONResponse`,
+  which newer FastAPI deprecates; a NaN value is still served as `null`.
+- **Breaking (HTTP and MCP):** a reading has one set of names everywhere, the stored ones. `GET /api/runs/{run_id}`, its `/diagnosis`, and the MCP tools that answer the same return `measurement_value`, `measurement_unit` and `measurement_outcome` instead of `value`, `unit` and `outcome`, as `/measurements` and `/metrics/input-set-*` already did. `GET /api/events` filters by `event_type`, as MCP does, instead of `type`. Report files keep their names.
+- **Breaking (HTTP and MCP):** `GET /api/runs/{run_id}/steps`, `/steps/tree`, `/measurements` and MCP `testerkit_steps` no longer return `file_path`, the location of the run file on disk.
+- **Breaking:** `retry` and `testerkit_retry` take `when: failed` (a missed limit or `assert`) or `when: errored` (no verdict was possible) in place of `on`. Left out, both are retried. A file that still uses `on` stops at load with an error naming `when`. An empty reading counts as errored and is now retried.
+- **Breaking:** a run is no longer relabelled `development`. Outside `development`, a run with mocks
+  (mock instruments, one mocked role, or a test's or sequence's `mocks:`) or auto-confirm on does
+  not start, nor does one that misses a requirement knowable at launch; every problem is listed at
+  once. `--test-phase` naming `development` over a profile of another phase runs its settings
+  without the rules.
+- **Breaking:** pytest-xdist workers (`-n 2`, also from `addopts`) with a fixture of several sites
+  are refused in every phase, before any site starts: every site ran once per worker, past the
+  launch check. Run with `-n 0`, or one site with `--site`.
+- **Breaking:** `--uut-serial` no longer defaults to `UUT001`; a serial nobody gave is saved empty. Yield,
+  retest, diagnosis and the run page treat each run with no serial as a unit of its own.
+- Metrics filter by test profile: a Profile filter on `/metrics`, `--profile-id` on `testerkit metrics`,
+  `profile_id` on `/api/metrics/*` and `testerkit_metrics`, and `profile=` on the query methods.
+- STDF export writes `MODE_COD` `D` for a `development` run (was always `P`).
+- `--rehearse` (and `rehearse` on the launch request, MCP `testerkit_run` and the launch page) holds
+  a run to its phase's rules and records it as `development`.
+- The results client records `development` when no phase is passed, and warns on a phase name that
+  `testerkit.yaml` does not declare.
+- `testerkit runs` and `testerkit show` print each run's phase. `required_inputs:` are asked after the
+  launch check, so a run that does not start asks for nothing. The check for committed files covers
+  drivers named in instrument definitions and the calibration records. A question nobody can answer
+  under `CI` names the flag, the variable and the requirement, and does not suggest auto-confirm
+  where it cannot answer. The warning for a `verify` with no limit names a similar name that has one.
+- A file git was told to ignore changes in (`skip-worktree`, `assume-unchanged`) and a loaded file that
+  is a link to outside the repository are not committed. A launch that goes on past a collection error
+  is checked too, and every site's serial is checked before any site starts. A unit serial of only
+  spaces is none. Auto-confirm is read at launch and holds for the run.
+- **Breaking:** `phases.<phase>.require: [...]` in `testerkit.yaml` is replaced by one yes/no setting per
+  requirement (`phases.production.instruments_in_calibration: true`). A setting left out keeps its
+  default, so a line left out no longer switches a requirement off; loading a `require:` list fails and
+  says what to write instead. `development` now requires nothing by default, `verify_limit_configured`
+  included. New settings `files_committed` and `all_steps_selected`, on in every other phase. The
+  complete settings of each phase are saved in the run's `run_config.json`.
+- The `-dirty` mark on `git_commit` means a file git tracks differs or is marked for git to ignore its
+  changes, or the run loaded a file git does not track or a link to outside the repository. Other untracked files (exports, notes) no longer count.
 - `testerkit show` prints each measurement's limit and the input values it was taken at
   (`dropout_voltage: 0.203 V [failed]  limit <= 0.198  at load_current=0.15`), and rounds
   floating-point tails.
@@ -105,6 +160,77 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 - Security: a file address with `..` in it (`GET /api/files`, `GET /api/runs/{run_id}/ref`), or a path in an older `_ref/` reference, could read a file outside TesterKit's data folder, and `GET /api/read` could read from a folder beside the project whose name starts with the project's. Such an address now reads as not found (`/api/read`: refused).
 - Security: `GET /api/read`, `GET /api/validate`, `POST /api/save` and `POST /api/new` work only on the project the server was started in. `project` can be left out, and naming another folder is refused (422); before, any folder on the machine could be named. MCP still takes `project`. A definition saved with a path in its id (`../x`) is refused too. `testerkit serve` listens only on this machine unless you give `--host`, whose help now says what that opens up.
+- A step's `timeout_seconds` does not count while a debugger is attached (VS Code, PyCharm, `breakpoint()`). Pausing longer than the limit used to hang the run on Continue, and its cleanup never ran. A step that really hangs under a debugger needs a Stop.
+- "View Waveform" on a run's results opens the plot. It failed for every stored `Waveform` and `XYData`. A waveform kept in a channel is plotted too; it had only a download link.
+- A `Waveform` returned by an instrument driver is saved to a channel, with its sample spacing, start time and unit, as `observe` does. It was saved as a file, and twice when the test also observed it.
+- A channel gives back what was saved, or says why it cannot:
+  - numpy scalars (`np.float64`, `np.float32`, `np.int64`, `np.bool_`) are stored as ordinary numbers and booleans. `np.float64` (what `np.mean` returns) raised `KeyError` into the test; the others were stored as structs.
+  - A list takes its type from all its elements: `[1, 2.5]` was stored as `[1, 2]`. A list, or a `write_many`, mixing text, booleans and numbers raises `ValueError`.
+  - An int written to a float channel is stored as a float (it was refused) when that is exact. An int outside the 64-bit range raises `ValueError` naming the channel, not `OverflowError`. A dict field that was first an int refuses a float instead of cutting it down.
+  - A value read from an instrument that cannot be stored now warns, once per channel and reason, instead of being dropped silently.
+  - Text reads back as text: `"12"`, `"true"`, `"null"` came back changed or broke the query. The channel index is rebuilt once. In raw SQL (`testerkit data`, Grafana) a text value is now JSON-quoted, and numeric-looking text is no longer read as a number.
+  - Reading sessions of a channel whose types differ raises an error naming each type and a session, saying to pass `session_id` (HTTP 409, MCP tool error). When the sessions wrote different kinds it also says to pass `kind`, naming the kinds present. Booleans and numbers were merged silently.
+  - Channels are listed and chosen by kind: `number`, `bool`, `text`, `array`, `record`. `GET /api/channels`, `ChannelClient.channels()` and the Channels page list a stream once per kind, each with its `kind`; `channels.query`, `latest`, `live`, `window`, `GET /api/channels/{channel_id}`, `testerkit_channels` and the channel page take `kind` (a wrong name is an error listing the five). The page of a name holding several kinds opens on the kind written last, with a switch beside the name. A channel with nothing to draw, such as text, shows its table and no empty chart. The Type column and filter show kinds, not value types, and the list's URL parameter `value_type` is now `kind`.
+  - The channel list (`GET /api/channels`, `testerkit_channels`, the Channels page) still names every channel after the channels service restarts. It came back with only the channels written since; their data was never affected.
+  - A second session writing a stream that is already known is read by wiring and kind as soon as it writes, not only once its first file has closed.
+- A station, part, fixture or instrument file holding only plain text or a list is reported like any other invalid file; before, it stopped `get` and the whole list with an internal error.
+- An installed TesterKit could record a step that only takes readings (`measure`, or a `verify` with no limit in `development`) as **passed** instead of **done**, and so a run of only such steps. This happened in projects that set `enable_assertion_pass_hook = true`, which `testerkit init` writes: pytest rewrites the `assert` statements of installed plugins and packages, and TesterKit counted them, its own included, as verdicts. Only a passing `assert` in the project's own code counts now, not one in TesterKit or in an installed package. Runs recorded before keep the outcome they were saved with.
+- A run saved while the runs service was starting could be dropped from the run list until the
+  service restarted (issue 141).
+- A run file announced to the runs service by a relative path, or through a linked data folder,
+  is indexed once; its measurements were counted twice after a restart of the service.
+- A session that is still running is no longer closed for being quiet (a long soak step, an unanswered prompt, a sleeping laptop, Ctrl-Z), which dropped everything it wrote afterwards. A session whose opening process died without ending it is closed once no process running it is alive. The quiet-time rule now applies only to sessions run on another machine.
+- An event file cut off mid-write (a killed process) keeps its complete events; most cuts made
+  the whole file unreadable.
+- A run that had just ended (stopped, failed or passed) could be reported as ABORTED (live view,
+  run status, event log): the runs service saw its process gone before the run's own end had
+  reached it. It now marks a run ABORTED only once that process's event file is read to its end
+  and holds no end for the run, and a run's own end stands.
+- On pytest 9.2 a run with a station no longer warns that each instrument role fixture is
+  wrapped by `@staticmethod` (a project with `filterwarnings = error` could not start at all).
+- A run that starts a data daemon no longer raises `ResourceWarning: subprocess N is still
+  running`, which failed a test under `filterwarnings = error`.
+- A Ctrl-C, SIGTERM or step timeout that arrives while TesterKit is taking an instrument lock can no longer strand the lock, which made the cleanup steps that power equipment off fail with a `Deadlock` error. It is held for the take and acted on as soon as it ends; one that arrives while waiting for a busy lock still acts at once. TesterKit now requires `filelock` 3.24 or newer.
+- Making a new project where another one was moved away from a few seconds earlier could end its first run with a lock timeout, and store nothing. The moved project's daemons, on quitting, deleted the new project's daemon files.
+- A project folder copied while its background daemons run no longer uses the original's daemons, which stored the copy's new runs in the original project with no message. The copy starts its own and leaves the original's running. A daemon started by an earlier version does not record its folder: once after upgrading, close TesterKit in the original and wait five minutes before copying it, so its daemons have stopped (`testerkit daemon stop --all` leaves the files daemon running).
+- A date or `period` the API cannot use is a `422` that names the parameter, on HTTP and MCP. On the metrics routes a bad date gave a `500` or no data, and an unknown `period` read as daily. A date is `2026-01-31` or `2026-01-31T14:00:00Z`; the metrics routes no longer take other forms, such as `2026/01/31` or `2026-1-31`. A bad id is the same `422` for events and sessions, which gave a `500`, and for dialogs, which gave a `400`; so is a `uri` that is not `file://` on `GET /api/files`.
+- Recording a run's git commit no longer takes a lock in your repository. A run killed at that moment left `.git/index.lock` behind, and `git commit` then refused to work until it was deleted.
+- Runs that start together on a busy computer no longer crash with `The file lock ... could not be acquired`. Each run that got no answer from a data service restarted it, even one another run had just restarted, and a run waited 10 seconds for a start that may take 30.
+- `testerkit station check` and `fixture check` find the project's own drivers, as a run and `testerkit validate` do. They reported `No module named 'drivers'` unless `PYTHONPATH` was set.
+- MCP answers an argument that does not exist, or that it cannot use, with a problem object as HTTP does, not plain text.
+- MCP `testerkit_steps` answers `404` for a run it has no steps for, as HTTP does; it gave an empty list.
+- `GET /api/discover` takes `protocols`, as MCP does; it was refused as an unknown parameter.
+- MCP reads an instrument definition from the `project` it is given, not from the folder it runs in.
+- MCP `testerkit_project(action="new")` and `POST /api/new` return the new definition's `id`.
+- A step or vector that was running when its run was aborted (a later vector of a swept test too) was listed as never run or as its earlier vectors read, and its readings were not shown. It reads `aborted` and keeps its readings.
+- `run.abort(reason)` in the Python client saved no run. It saves the run as aborted, with the reason and what was recorded so far.
+- `context.changed` returned False after the setup it guarded had failed, so a retry or the next vector skipped the setup and could pass at the wrong condition. A value is now remembered only when the test asked about it, and forgotten when the vector breaks (an error, an empty reading or a failed `assert`; a missed limit does not count) right after it changed.
+- A `choice` prompt in the operator UI opened with the first choice selected, so OK without looking recorded it. Nothing is selected now, and OK is refused until the operator picks an answer.
+- A crash inside pytest (a broken `conftest.py` hook or plugin, or output closed early, with `-n` too) saved the unfinished run as passed. It is now errored, with the message `pytest crashed: ...`; a sequence whose `cleanup:` steps did not run stays aborted.
+- A `conftest.py` fixture with the name of a station instrument is refused: the run stops when it lists the tests, before anything connects, `testerkit validate` reports it, and saving the station warns. A test read from the `conftest.py` fixture while the run recorded the station's instrument. Give a wrapper its own name that takes the role.
+- The committed-files check and the recorded commit read the project's own repository: `GIT_*` variables of a git hook or CI step are ignored. A fixture serial number is stripped of spaces, as a UUT serial number is, and `testerkit show` lists a reading's conditions by name.
+- `testerkit show` and its reports: a retried step lists only its own readings (the counts were multiplied); readings are in the order taken; the terminal and HTML report state why a step ended as it did and the values it observed; the instruments are listed in JSON and HTML; the CSV report has `vector_index`, `retry` and an `input_<name>` column per sweep input.
+- `testerkit export` names only the files it wrote, and says when it wrote none (a run with no readings). In its CSV, `retry` now counts the attempts of a test that is not swept, and limits read without floating-point tails (3.4485) in CSV and JSON.
+- A retry that recovers is no longer saved as errored when the first attempt broke in a fixture's setup.
+- A test that passes, or runs without judging anything, and then fails in a fixture's teardown is saved as errored, with the reason. The run was errored but the test was not. A test that had failed stays failed.
+- A failed `verify` no longer prints TesterKit's own source. `verify` of text says to use `assert` or `observe`.
+- An unquoted serial number is no longer suggested back as the number YAML read (`0123` is read as 83).
+- Uneven sweep lists stop collection with one line. A sweep on a class runs its passes in the order written: the first layer changes slowest and lists keep their order. A value listed twice in one list still runs both its passes together (`[25, 85, 25]` runs 25, 25, 85).
+- `testerkit` commands import what pytest's `pythonpath` setting adds, so `station check` loads the project's `drivers/`; `testerkit init` writes the setting.
+- `testerkit init <name>` names the project `<name>`, and a bare project's next steps write a first test. `testerkit station check` also takes `--station`.
+- The `--mock-instruments` help names the profile's `mock_instruments`, and `testerkit forward` gives the `connect --url` form.
+- A shared instrument whose `driver:` is only in its definition file connects with that driver on a multi-site run, as on a single site. The run used to stop with a failed connect.
+- `@pytest.mark.testerkit_retry(1)` is refused with the named form to write. The positional number used to be ignored, so nothing was retried.
+- Recording one measurement name twice in a step errors the step and run instead of failing them: the mistake is in the test, not the unit. `DuplicateMeasurementError` is no longer an `AssertionError`.
+- A run finished with `TesterKitClient` shows in `testerkit runs` at once when the runs service is already up. It used to stay out until the service restarted. `finish()` does not start, stop or replace a service, and waits at most 2 seconds for one that does not answer.
+- `TestHarness.run_vector` used without `harness.step()`, or outside pytest, records its vector rows, inputs and observed values. The vectors go in one step named by `step_name`, which closes with the run.
+- `--site` with `--uut-serials` is refused. Both serials used to be dropped and the run saved as `UUT001`. Serials from a project's `addopts` still give way to `--site` with `--uut-serial`.
+- Under mock instruments, a step's `mocks:` target that the role's driver class does not have now warns, naming the closest name the class has. A misspelled method used to be accepted without a word, so the faked fault never happened and the step passed. The mock is installed either way: a driver may set a name when it starts, and then the warning can be ignored. Nothing is checked when the driver cannot be imported or makes up attributes (`__getattr__`).
+- A retry of the last test of a run whose fixture failed in teardown stays in that run. The run used to split in two: one stayed running and the other passed without the failed teardown.
+- `GET /api/runs/{id}` and the MCP `get` action list the instruments each step used. The lists were always empty.
+- `context.connections.for_characteristic(...)` visits a connection that several characteristics share, for each of them. Only the first one listed had it, so a loop over another ran zero times and its check was skipped while the test passed. A loop over connections with none to visit now raises a `ConfigError`. Tests that passed because checks were skipped can now fail.
+- A check is no longer stored as a reading of another characteristic's pin. Limits on several characteristics make `context.connections` visit all their pins, and one `verify` in that loop was recorded at each of them. It now raises a `ConfigError` naming the check, its pin and the active connection's pin, and pytest's warnings summary names the steps set up this way.
+- Leaving nested loops over connections with `break` no longer keeps a connection active for the tests that follow, which stored their readings at that connection's pin.
 - A run without a controlling terminal (CI, Windows) that is stopped as its last test ends no longer exits 1 with `ValueError: I/O operation on closed file`; printing the stop message no longer turns pytest's output capture off and on.
 - VS Code's test view shows the final attempt of a retried test or step. Before, one that failed once and then passed on a retry showed as an error, because VS Code's Python extension keeps the first result it sees. The run's own record was right and is unchanged.
 - A step that ended ERRORED with no exception (an empty reading, `verify("vout", None, limit=...)`) never stopped a run, whatever its `on_fail`. It now follows `on_error`.
@@ -157,6 +283,11 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 - The runs service no longer crashes when one run records an input or output while another run
   is being read ("Attempting to dereference an optional pointer that is not set"). The cause is
   a DuckDB 2.0.1 fault in reading stored maps; TesterKit no longer stores any.
+- Asking for the steps of a run that has started and finished none answers an empty list. It answered "not found" (`GET /api/runs/{run_id}/steps`, `/steps/tree`, MCP `testerkit_steps`).
+- A run looked up by its full id is that run. Only the first 8 characters were compared, so a mistyped id could show another run without saying so. A shorter start of the id, of any length, still finds the run when only one run has it. When several do it is an error that names two of them (HTTP and MCP: 422), where one of them was shown before. An empty id finds nothing. The status of a run (`GET /api/runs/{run_id}/status`, MCP `testerkit_run_status`) takes a short id too.
+- `testerkit show` on a run that does not exist prints the message to stderr and exits 1, as it already did with `-f`.
+- The instructions the MCP server gives an agent show their part and station examples again, also in an installed copy. They said "example file not found".
+- Recording a measurement name twice in one vector no longer advises `allow_repeat=True`, which `measure` and `verify` do not take. It names the `vectors` fixture, separate names and `stream`.
 
 ## [0.7.2] - 2026-12-19
 

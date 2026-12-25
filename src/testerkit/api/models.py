@@ -51,6 +51,7 @@ class LaunchRequest(BaseModel):
     test_profile: str | None = None  # --test-profile
     no_test_profile: bool = False  # --no-test-profile
     test_phase: str | None = None  # --test-phase
+    rehearse: bool = False  # --rehearse
     operator_id: str | None = None  # --operator
     mock_instruments: bool | None = None  # true/false: --mock-instruments / --no-...; none: neither
     auto_confirm: bool = False  # --auto-confirm
@@ -84,7 +85,8 @@ class RunStatus(BaseModel):
     """Where a run stands, for any run in the project however it was started.
 
     The run's own record, as the runs table keeps it: ``outcome`` (empty while it runs),
-    ``message``, ``started_at`` and ``ended_at``. ``status`` is only a convenience derived
+    ``message``, ``started_at``, ``ended_at`` and ``sequence_id`` (the sequence the run
+    follows, however it was chosen; empty on a plain run). ``status`` is only a convenience derived
     from them: ``pending`` (launched, nothing recorded yet), ``running`` or ``ended``. A
     failing unit under test is an ended run with outcome ``failed``; a run that could not
     finish is ended with outcome ``errored`` and a message.
@@ -98,6 +100,7 @@ class RunStatus(BaseModel):
     ended_at: datetime | None = None
     progress_pct: int = 0
     current_step: str | None = None
+    sequence_id: str | None = None
 
 
 class ActiveRun(RunStatus):
@@ -143,3 +146,5 @@ class SaveRequest(BaseModel):
 
     content: dict[str, Any]
     project: str | None = None
+    version: str | None = None
+    preview: bool = False

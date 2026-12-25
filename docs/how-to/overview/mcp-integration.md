@@ -83,7 +83,7 @@ Then hand the agent the datasheet. See [Datasheet → tests](../instruments/data
 | `testerkit_input_set_values` | Return the raw readings behind one cell | Takes a cell row from `testerkit_input_set_cells` as `cell`; optional `include` adds the vector's input or output values to each row |
 | `testerkit_runs` | Query the runs view (filtered, paginated) | Same data the operator-UI runs list reads |
 | `testerkit_steps` | Query the steps view (one row per step execution) | Step-level rollup with outcome and timing |
-| `testerkit_diagnose` | Why did a reading fail? | History, causes still possible and the next check; [details below](#testerkit_diagnose) |
+| `testerkit_diagnose` | Why did a reading fail? | Every reading like it with what was recorded, and which variables go with it; [details below](#testerkit_diagnose) |
 
 For each tool's full parameter list and return shape, see [`api.md`](../../reference/runtime/api.md#tools).
 
@@ -130,6 +130,38 @@ testerkit_project(action="validate", path="instruments/bench_dmm.yaml", project=
 
 `test` is save-only; `run` is read-only. A saved `profile`'s `content` has no `id`: the id is its file name under `profiles/`. `list` of `profile` takes optional `test_phase` and `sequence` filters. `project` is not a type — it's the path argument every other call passes.
 
+#### Changing a file that exists
+
+`content` changes only what it states:
+
+- A field left out stays as it is. This applies at every depth, so sending one instrument role leaves the others alone.
+- `null` removes a field, and a field with a default goes back to it. On a definition with `base:`, `null` also removes an inherited role or value.
+- Where the file itself gives `null` a meaning, `null` is written instead: an entry of a map whose values may be empty, such as a profile's or step's `limits` and `prompts`, a `params` entry, or a role's `mock_config`. To remove such an entry, save twice: first the whole map as `null` (`limits: null`), then the entries you want to keep.
+- A list that you send is the whole new list. Its items are compared with the file's to keep their comments: an item that is equal, or has the same `name`, is the same item wherever it moved. Where one item is left over on each side between the same two recognised neighbours, it is that item, changed. An item renamed and moved in one save counts as one removed and one added, so its comments go with it. Where several changed between the same neighbours and one of them holds comments, the save is refused: make the changes in separate saves.
+
+The file keeps its comments, key order and layout; only the changed lines are rewritten. A comment above a list item or a field belongs to it and moves or goes with it.
+
+What `get` returns can be sent back as `content`, with changed values. Removing a field from it changes nothing: send `null` to remove it. An `id` in `content` must be the `id` you save to. The `id` is a plain file name: no `/`, `\` or `..`, and no leading `_` or `.`.
+
+`get` returns the file's `version`. Pass it back when you save over that file: if the file changed in between, the save is refused. `preview=True` returns the diff and writes nothing, and needs no version.
+
+```python
+station = testerkit_project(action="get", type="station", id="bench_01", project=project)
+testerkit_project(action="save", type="station", id="bench_01",
+               content={"location": "Lab 2"}, version=station["version"], project=project)
+```
+
+A save returns `path`, `diff` (empty when nothing changes) and the new `version`. It is refused, and nothing is written, when:
+
+- the file exists and no `version` is sent (422),
+- the `version` is old or the file is gone, or a file appeared where the save would have created one (409): read the file again and repeat the change,
+- the file, or the result of the change, does not load (422),
+- several list items changed at once and comments cannot be matched to them (422),
+- the change cannot be written without rewriting other lines or losing a comment, for example adding to a multi-line `[...]` that does not have one value per line (422): the message names the file, so make that change by hand,
+- the file is read-only, or the `id` is not a plain file name (422).
+
+`POST /api/save/{entity_type}/{entity_id}` takes the same `content`, `version` and `preview` and answers the same way. `version` and `preview` do not apply to `type="test"`.
+
 #### Saving test code with `action="save", type="test"`
 
 When `type="test"`, the tool writes a **Python file** under `<project_root>/tests/` (an `id` that starts with `tests/` or `parts/` is taken relative to the project root instead). The `content` must hold the file's source as `code`. The `id` is treated as the path, and if it doesn't end in `.py` the tool appends `.py`. Test configuration (limits, sweeps, mocks) goes in a [sequence](../execution/sequences.md) saved with `type="sequence"`; the `id` is the file name under `sequences/`, and the content is validated against the sequence schema on save.
@@ -148,7 +180,7 @@ The run uses the same Python installation as the TesterKit server that starts it
 
 `mock_instruments` is optional, as on the HTTP `POST /api/runs` body: true passes `--mock-instruments`, false passes `--no-mock-instruments`, and left out sends neither, so the run decides as `pytest` does (the environment variable, then the profile, then `testerkit.yaml`, else off). The approval prompt still appears on every agent call, and the auto-confirm check uses the resolved mock state.
 
-**Inline sequence and profile.** An agent that generated its test definition can run it without saving it. `inline_sequence` takes a whole sequence (the [sequence file](../execution/sequences.md) schema, without an id: the order, steps and `requires:`) and `inline_profile` takes a whole profile (the [profile file](../execution/profiles.md) schema). Both are validated against those schemas before the run starts; a body that does not validate is refused. `inline_sequence` cannot be combined with `sequence` or `no_sequence`, and `inline_profile` cannot be combined with `test_profile` or `no_test_profile`. Nothing is written to the project folder, so the git tree stays clean. While the run is going, the bodies sit in files under the data folder that only the launching user can read (on Linux and macOS); they are deleted when the run ends. If the launcher stops mid-run the files stay, and `testerkit data prune` removes them by age. The run keeps each body as an `inline` section of its [config manifest](../../concepts/data/sessions.md), so it can be regenerated as a file. A run of an inline sequence has `sequence_id` `inline`; an inline profile runs as `profile_id` `inline`. Inline bodies need no station, part, fixture or instrument files. An inline sequence cannot have a call step (a step that runs another sequence): the launch is refused with a 422 naming the step. The auto-confirm rule above reads an inline profile's `auto_confirm` and `mock_instruments` the way it reads a named profile's. An inline body with `marks:` (at the sequence's top level, on a step, or on a profile step) is refused with a 422 naming the key: marks are not accepted in inline bodies for now, so use a sequence or profile file. A `callable:` limit may name a function (`my_limits.vout`); Python text in it is refused with a 422, because a launch can name code that is already on the machine but cannot contain code. An inline body with `mocks:` runs, but the run is stamped `development` when a production-class phase was requested, with the reason `inline mocks` in the manifest's phase reasons; the auto-confirm rule above is unchanged by mocks.
+**Inline sequence and profile.** An agent that generated its test definition can run it without saving it. `inline_sequence` takes a whole sequence (the [sequence file](../execution/sequences.md) schema, without an id: the order, steps and `requires:`) and `inline_profile` takes a whole profile (the [profile file](../execution/profiles.md) schema). Both are validated against those schemas before the run starts; a body that does not validate is refused. `inline_sequence` cannot be combined with `sequence` or `no_sequence`, and `inline_profile` cannot be combined with `test_profile` or `no_test_profile`. Nothing is written to the project folder, so the git tree stays clean. While the run is going, the bodies sit in files under the data folder that only the launching user can read (on Linux and macOS); they are deleted when the run ends. If the launcher stops mid-run the files stay, and `testerkit data prune` removes them by age. The run keeps each body as an `inline` section of its [config manifest](../../concepts/data/sessions.md), so it can be regenerated as a file. A run of an inline sequence has `sequence_id` `inline`; an inline profile runs as `profile_id` `inline`. Inline bodies need no station, part, fixture or instrument files. An inline sequence cannot have a call step (a step that runs another sequence): the launch is refused with a 422 naming the step. The auto-confirm rule above reads an inline profile's `auto_confirm` and `mock_instruments` the way it reads a named profile's. An inline body with `marks:` (at the sequence's top level, on a step, or on a profile step) is refused with a 422 naming the key: marks are not accepted in inline bodies for now, so use a sequence or profile file. A `callable:` limit may name a function (`my_limits.vout`); Python text in it is refused with a 422, because a launch can name code that is already on the machine but cannot contain code. An inline body with `mocks:` runs in `development` only; in any other phase the run does not start.
 
 **Approval.** The tool is marked `anthropic/requiresUserInteraction`, so a client that honors it (Claude Code does) asks you to approve every call, including mock runs, even when an allow rule covers the tool. The approval shows the run's content: the test path, the sequence and profile names (which carry their step overrides but are not expanded), any inline sequence and profile in full, and the `mock_instruments` value you gave (left out, the run decides by the cascade above). The tool also carries the hints `destructiveHint=true` and `openWorldHint=false`; `testerkit_run_status` is `readOnlyHint=true`.
 
@@ -185,6 +217,7 @@ Returns where any run in the project stands, however it was started (the operato
 | `status` | A convenience derived from the rest: `pending` (launched, nothing recorded yet), `running` or `ended` |
 | `progress_pct` | The share of the run's planned steps that have ended (100 once it has ended) |
 | `current_step` | The step in flight, else the last one that ended |
+| `sequence_id` | The sequence the run follows; empty for a plain run. If your launch named no sequence and this has one, something else chose it, such as a profile or the project's `default_sequence` |
 
 A run whose unit failed its limits is `ended` with outcome `failed`; a run that could not finish is `ended` with outcome `errored` (and a `message`). A run whose process died without recording its end does not read `running` forever: it reads `ended` with outcome `aborted`, the outcome the runs database records for it. The runs daemon notices a dead process within about half a minute and records the `aborted` end in the run's event log. A process's exit code never decides a run's outcome: the answer is always what the run recorded. A launch that ended before any run started (a usage error, no tests collected) reads `ended` with no outcome and a `message` such as `launch ended before a run started: pytest exit 4 (usage error)`. A multi-site launch id is no single run's id: it reads its site runs rolled up (`running` while any site's run runs, `ended` once all have, the most severe site outcome, and a `message` such as `3 sites: 2 passed, 1 failed`), read from the stored site runs, so it still answers after a server restart. An id that no run in the project has answers a 404 problem. Pass `project` to read a project other than the one this server was started in.
 
@@ -194,7 +227,7 @@ testerkit_run_status(run_id=result["run_id"])
 #  "current_step": "test_vout", "started_at": "2026-12-07T10:00:00Z", ...}
 ```
 
-`testerkit_runs(action="get", run_id=...)` returns the run's summary row as `{"run": {...}}` (`run_id` is the full UUID or its first 8 characters; `run` is `null` when no run matches). The row carries the run's outcome and times; it does not include the measurements. For those, use the measurement calls under [reading a measurement by test condition](#reading-a-measurement-by-test-condition).
+`testerkit_runs(action="get", run_id=...)` returns the run's summary row as `{"run": {...}}` (`run_id` is the run's id, or a start of it that only one run has; `run` is `null` when no run matches). The row carries the run's outcome and times; it does not include the measurements. For those, use the measurement calls under [reading a measurement by test condition](#reading-a-measurement-by-test-condition).
 
 See [outcomes](../../concepts/execution/outcomes.md) for what each value means.
 
@@ -324,7 +357,7 @@ The HTTP route is `GET /api/metrics/station-day-label`, and the Python call is [
 
 ### `testerkit_diagnose`
 
-Answers "why did this reading fail?" from the stored history. It reads only; it runs nothing and calls no model.
+Gives the evidence for why a reading failed, from the stored history. It names no cause: the agent, or you, finds the variable that matters in the evidence, and a test confirms it. It reads only; it runs nothing and calls no model.
 
 ```python
 testerkit_diagnose(run_id="a4f8b201", project=project)
@@ -337,34 +370,26 @@ For each reading in `readings`:
 
 | Field | What it holds |
 |---|---|
-| `summary` | The likely cause, or "Not enough data to know the cause yet." and why. A reading that passed and is in the usual range says so, with no causes or checks |
-| `unit_history` | This serial number's other readings at the same conditions, oldest first |
-| `benches` | Per bench, the other units' readings, oldest first; `outside` says which are above or below `control_limits` |
-| `population` | How many other units were measured, and how many of them failed |
+| `summary` | How many other units were measured at these conditions, what they read and how many failed |
+| `table` | CSV, oldest first: one line per reading, with every recorded variable that changed. Times are station time |
+| `patterns` | Every variable with the average reading for each of its values, the strongest first, and `chance` |
+| `always_together` | Variables that changed exactly when a column of the table did. They are left out of the table, because the data cannot tell them apart from it |
+| `never_changed` | Variables with the same value in every run. The ones every reading shares are given once, at the top level |
+| `never_recorded` | Lot, revision, fixture serial number, operator and git commit, when no run has them. Worth asking about |
 | `same_run` | This measurement at the run's other conditions, with limit and nominal |
-| `control_limits` | The limits described below, or `null` |
-| `causes` | `unit`, `contact`, `bench`, `batch`, `design` and `limit_or_test`, each `likely`, `possible` or `less_likely`, with `evidence_for` and `evidence_against` |
-| `next_checks` | What to do next, in order, each with `check` and `why` |
+| `readings_left_out` | The table holds at most the 150 readings nearest in time; how many more there are |
 
-`text` at the top level says the summary, causes and checks as short lines, for clients that show only text.
+Beside `readings`, the result has an `overview`: CSV with one line per run of the part in this test phase and one column per check the run made, a check being a measurement at one set of conditions. It shows whether a unit is off in one check or in many. A value that failed ends in `F`, and after a retry the last value counts. It holds at most 2,400 values from the 150 runs nearest in time. When a run made more checks than fit, it keeps the failed ones and those where the run differs most from the other units, and `overview_checks_left_out` counts the rest.
 
-**Which readings are compared.** Finished runs with the same part number and test phase, and the same measurement name, characteristic, pin and conditions (input values). A measurement with a characteristic is compared across steps; one without is compared only within its step. A bench is the run's station (`station_definition`), not the computer's hostname.
+`text` at the top level says the summary, the three strongest patterns and what changed together as short lines, without the table.
 
-**Control limits.** They come from the first reading of each other unit on benches other than the one the reading was taken on: the mean plus or minus a multiple of the standard deviation, the usual 3-sigma limits widened for the number of units. With few units they are very wide, so little is flagged. With one bench, fewer than two units or no spread there are none.
+**Which readings are compared.** Finished runs with the same part number and test phase, and the same measurement name, characteristic, pin and conditions (input values). A measurement with a characteristic is compared across steps; one without is compared only within its step.
 
-**When a cause is `likely`.** "Outside" means outside those control limits.
+**Which variables.** The run's station, fixture, operator, lot, revisions, code version and limits; each instrument's serial number, firmware and calibration due date, as `<role>.serial_number` and so on; which instruments were mocked; values recorded for the [whole run](../execution/test-context.md#record-run-level-values), such as room temperature; and values observed with the reading. Waveforms and files are left out.
 
-| Cause | Only when |
-|---|---|
-| `bench` | The reading is outside, the unit measured just before or just after it on this bench is outside on the same side, and this unit was inside wherever else it was read |
-| `contact` | The reading is outside, the same unit on the same bench also read inside, and no other unit on this bench is outside. A repair in between would look the same |
-| `unit` | The unit was outside on this bench at least twice and on another bench too, and the units measured just before and after it there were inside |
-| `batch` | The unit has a lot number, and on two benches the latest other unit of that lot is outside what the other lots read, on the same side as this reading |
-| `design` and `limit_or_test` | Other units on at least two benches failed the same way and this failed reading is inside the control limits. The readings cannot tell these two apart, so both are named |
+**`chance`.** The readings are shuffled 200 times. `chance` is how often at least one variable in the table goes with the shuffled readings as strongly as this one goes with the real ones. Near 0 is unlikely to be chance; near 1 is what chance gives. Numbers with more than three values are compared as thirds, low to high. It looks at one variable at a time, so drift, a combination of two variables or a fault that comes and goes may show only in the table. A low `chance` says a variable goes with the readings, not that it causes them.
 
-When more than one row holds, none is `likely` and the summary names them.
-
-Repairs are not recorded, and a stored reading does not say whether its instruments were simulated. Mock runs are stamped `development`, so they are not compared with `production` readings, but they are compared with other `development` readings.
+Repairs and reseating are not recorded unless your test records them. Mocks run only in `development`, so mock runs are not compared with `production` readings, but they are compared with other `development` readings; the table shows which instruments were mocked.
 
 ## See also
 

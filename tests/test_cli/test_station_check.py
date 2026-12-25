@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import socket
+import sys
 from pathlib import Path
 
 import pytest
@@ -98,6 +99,29 @@ def test_an_unreachable_role_is_reported_and_the_rest_still_run(project, connect
     assert result.exit_code == 1
     assert "psu: not reachable: no answer" in result.output
     assert "dmm: reachable" in result.output
+
+
+def test_the_projects_own_driver_is_found_as_a_run_finds_it(project):
+    """It said ``No module named`` for a driver that both pytest and ``validate`` found."""
+    (project / "testerkit.yaml").write_text("name: demo\n")
+    (project / "bench_drivers_x").mkdir()
+    (project / "bench_drivers_x" / "acme.py").write_text(
+        "class Psu:\n"
+        "    manufacturer, model, serial = 'Acme', 'PSU-1', 'S1'\n"
+        "    def __init__(self, resource): pass\n"
+        "    def disconnect(self): pass\n"
+    )
+    (project / "stations" / "bench.yaml").write_text(
+        "instruments:\n"
+        "  psu: {type: psu, definition: acme_psu_1, resource_name: R1, serial_number: S1,"
+        " driver: bench_drivers_x.acme.Psu}\n"
+    )
+
+    result = _check()
+
+    assert result.exit_code == 0, result.output
+    assert "psu: reachable" in result.output
+    assert "bench_drivers_x.acme" not in sys.modules
 
 
 def test_a_station_copy_by_serial_lays_its_resource_names_over_the_roles(project, connected):
@@ -221,3 +245,24 @@ def test_two_roles_of_one_definition_with_nothing_to_tell_them_apart_is_an_error
 
     assert result.exit_code == 1
     assert "are the same model 'PSU-1'" in result.output
+
+
+def test_station_names_the_station_as_pytest_does(project, connected):
+    assert _check("--station", "bench").output == _check("bench").output
+    assert "two stations named" in _check("bench", "--station", "other").output
+
+
+def test_an_unquoted_serial_is_not_suggested_back_as_the_number_read(project, connected):
+    (project / "assets" / "acme_psu_1_S1.yaml").write_text(
+        "instrument: acme_psu_1\nserial_number: 0123\n"
+    )
+    output = _check("bench").output
+    assert "as you wrote it" in output
+    assert '"83"' not in output
+
+
+def test_a_command_imports_what_pytest_imports(project, connected, monkeypatch):
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    (project / "pyproject.toml").write_text('[tool.pytest.ini_options]\npythonpath = ["."]\n')
+    _check("bench")
+    assert str(project.resolve()) in sys.path

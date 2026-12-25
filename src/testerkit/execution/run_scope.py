@@ -16,6 +16,7 @@ from zoneinfo import ZoneInfo
 
 from tzlocal import get_localzone_name
 
+from testerkit.config_errors import ConfigError
 from testerkit.data._json_safe import coerce_dict
 from testerkit.data.backends._row_helpers import build_input_columns, build_output_columns
 from testerkit.data.data_dir import get_or_create_machine_id
@@ -59,6 +60,7 @@ from testerkit.models.test_config import Limit, coerce_limit, numeric_nominal
 if TYPE_CHECKING:
     from testerkit.data.event_log import EventLog
     from testerkit.environment import EnvironmentSnapshot
+    from testerkit.execution.phase_policy import PhaseRules
     from testerkit.models.instrument import InstrumentRecord
 
 
@@ -260,6 +262,42 @@ def _resolve_measurement_limit(
     return resolve_characteristic_limit(get_active_part_context(), name, get_active_vector_params())
 
 
+def _refuse_another_pin(name: str, characteristic: str | None) -> None:
+    """Stop a reading whose characteristic is not on the connection the test's loop is at.
+
+    One loop over the pins of several characteristics runs a check on each of them, so without
+    this a ground current is also stored as a reading of the output pin. A characteristic the
+    test names itself (``verify(..., characteristic=)``, ``for_characteristic``) is taken as given
+    when it is the limit's own.
+    """
+    if characteristic == get_active_characteristic():
+        return
+    connection, spec = get_active_connection(), get_active_part_context()
+    if connection is None or spec is None or characteristic is None:
+        return
+    owner, pins = spec.part.characteristics.get(characteristic), spec.part.pins
+    place = connection.uut_pin or connection.net
+    if owner is None or place is None:
+        return
+    group = spec.part.signal_groups.get(owner.signal_group) if owner.signal_group else None
+    own = owner.resolved_pins or ([signal.pin for signal in group.signals] if group else [])
+    if place in own:
+        return
+    # Pins on one net are one place, and a connection may name only its net.
+    here = {connection.net, pins[place].net if place in pins else None} - {None}
+    if owner.net in here or any(pin in pins and pins[pin].net in here for pin in own):
+        return
+    where = f"pin {', '.join(own)}" if own else f"net {owner.net}"
+    raise ConfigError(
+        field=name,
+        problem=f"characteristic {characteristic!r} is on {where}, "
+        f"but connection {connection.name!r}, on {place}, is the active one",
+        fix=f"loop over `context.connections.for_characteristic({characteristic!r})`, or keep "
+        "the limits of other characteristics off this step. A loop left by `break` keeps its "
+        "connection active: take the check inside its own loop",
+    )
+
+
 def instrument_cal_fields(rec: InstrumentRecord) -> dict[str, Any]:
     """Return the calibration fields and the two source words from a record.
 
@@ -277,12 +315,11 @@ def instrument_cal_fields(rec: InstrumentRecord) -> dict[str, Any]:
     }
 
 
-class DuplicateMeasurementError(AssertionError):
+class DuplicateMeasurementError(Exception):
     """Raised when a measurement name is recorded twice in one step.
 
-    Subclasses :class:`AssertionError` so pytest surfaces it as a test
-    failure (and the typical streaming-loop users still see a helpful
-    message). The dedup rule is enforced in
+    Not an ``AssertionError``: it is a mistake in the test, so the step is
+    errored, not failed. The dedup rule is enforced in
     :meth:`RunScope.measure`; bypass explicitly via
     ``allow_repeat=True``.
     """
@@ -502,12 +539,16 @@ class RunScope:
         self._step_seen_names: set[tuple[str, str | None, int | None, int | None]] = set()
         # Measurement names a ``verify`` recorded unjudged (and warned about) in this run.
         self.unlimited_names: set[str] = set()
+        # The phase decision made at launch (a pytest run sets it); not persisted.
+        self.phase_rules: PhaseRules | None = None
         self._step_seen_repeatable: set[tuple[str, str | None, int | None, int | None]] = set()
         # Stacks of contextvar tokens — one entry per nested step / vector.
         # Single-token tracking would collapse parent state once a child
         # ended (resetting via the child's token leaves the parent's
         # contextvar pointing at the wrong step), so we keep a full stack.
         self._step_tokens: list[Token[TestStep | None]] = []
+        self._step_closers: dict[UUID, Callable[[], None]] = {}
+        self._ended_steps: dict[UUID, StepEnded] = {}
         self._vector_tokens: list[Token[TestVector | None]] = []
         self._outer_vector_tokens: list[Token[TestVector | None]] = []
         self._owning_contexts: list[Any] = []
@@ -935,6 +976,7 @@ class RunScope:
                 step_section=step.step_section,
                 step_target=step.step_target,
             )
+            self._ended_steps[step.id] = event
         self._event_log.emit(event)
 
     def log_measurement(self, measurement: Measurement):
@@ -1057,11 +1099,35 @@ class RunScope:
             )
             self._event_log.emit(event)
 
+    def amend_ended_step(self, step: TestStep) -> None:
+        """Record a passed or done *step*'s end again when a teardown has since changed it.
+
+        A fixture that fails in teardown does so after its test's step has ended. A step
+        recorded as anything else, a failed one among them, keeps that record.
+        """
+        ended = self._ended_steps.get(step.id)
+        clean = (Outcome.PASSED.value, Outcome.DONE.value)
+        if ended is None or self._event_log is None or ended.outcome not in clean:
+            return
+        if step.outcome is None or step.outcome.value == ended.outcome:
+            return
+        changes = {"outcome": step.outcome.value, "message": step.message}
+        amended = ended.model_copy(update={**changes, "id": uuid4(), "received_at": None})
+        self._ended_steps[step.id] = amended
+        self._event_log.emit(amended)
+
+    def before_step_ends(self, step: TestStep, action: Callable[[], None]) -> None:
+        """Run *action* when ``end_step`` closes *step*, before its end is recorded."""
+        self._step_closers[step.id] = action
+
     def end_step(self):
         """Finalize current step."""
         step = get_current_step()
         if step is not None:
             step.ended_at = _utcnow()
+            closer = self._step_closers.pop(step.id, None)
+            if closer is not None:
+                closer()
         vector = get_current_vector()
         if vector is not None:
             vector.ended_at = _utcnow()
@@ -1320,6 +1386,8 @@ class RunScope:
             nom = numeric_nominal(resolved_limit)
             meas_unit = resolved_limit.unit
             meas_char_id = resolved_limit.characteristic
+            if limit is None:  # an explicit limit's characteristic only labels the row
+                _refuse_another_pin(name, meas_char_id)
             meas_spec_ref = resolved_limit.spec_ref
             cmp_str = _stringify_comparator(resolved_limit.comparator)
 
@@ -1416,8 +1484,9 @@ class RunScope:
                 step_label = step.name if step else "<no-step>"
                 raise DuplicateMeasurementError(
                     f"Measurement {name!r} already recorded in step {step_label!r}. "
-                    "Each measurement name must be unique within a vector; pass "
-                    "allow_repeat=True on every call when streaming samples."
+                    "A name is recorded once per vector: loop over the `vectors` fixture to "
+                    "record it at each condition, give each reading its own name, or use "
+                    "`stream` for many samples of one signal."
                 )
         else:
             self._step_seen_names.add(key)

@@ -10,13 +10,17 @@ other tests' data.
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from typing import Any
 from uuid import uuid4
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from testerkit.analysis.runs_query import RunRow
+from testerkit.analysis.steps_query import StepRow
 from testerkit.api.app import create_api_router
+from testerkit.api.schemas import build_run_view
 from testerkit.data.backends.parquet import ParquetBackend
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.models import (
@@ -28,6 +32,8 @@ from testerkit.data.models import (
     TestVector,
 )
 from testerkit.data.run_store import RunStore
+from testerkit.mcp.tools import steps_tool
+from tests.test_runs_query.test_runs_query import _wait_for_ingest, _write_in_flight_run
 
 
 def _make_run(*, run_id, step_specs):
@@ -88,6 +94,55 @@ def client_with_nested_run():
     return TestClient(app), str(run_id)
 
 
+def test_a_run_with_no_finished_step_has_an_empty_list() -> None:
+    """The run is there: "not found" is for a run that is not (Y235)."""
+    run_id, session = str(uuid4()), str(uuid4())
+    runs_dir = resolve_data_dir() / "runs"
+    _write_in_flight_run(runs_dir, run_id=run_id, session_id=session, started=datetime.now(UTC))
+    path = runs_dir / f"{run_id}.parquet"
+    try:
+        with RunStore() as store:
+            store.notify_new_run(path)
+        assert _wait_for_ingest(session, 1)
+        app = FastAPI()
+        app.include_router(create_api_router())
+        client = TestClient(app)
+        for route, key in (("steps", "steps"), ("steps/tree", "tree")):
+            answer = client.get(f"/api/runs/{run_id}/{route}")
+            assert (answer.status_code, answer.json()) == (200, {key: []})
+            assert steps_tool(run_id, "tree" if key == "tree" else "list") == {key: []}
+            asked = client.get(f"/api/runs/{run_id}/{route}?include_incomplete=true").json()
+            assert len(asked[key]) == 1
+    finally:
+        path.unlink(missing_ok=True)
+
+
+def test_a_running_attempts_reading_never_shows_on_the_finished_one() -> None:
+    """A retry shares its step's index: while it runs its reading is left out with it."""
+    began = datetime.now(UTC)
+
+    def attempt(retry: int, ended_at: datetime | None) -> StepRow:
+        return StepRow(
+            step_index=0, step_path="v", step_retry=retry, started_at=began, ended_at=ended_at
+        )
+
+    def reading(retry: int, value: float) -> dict[str, Any]:
+        row = {"step_index": 0, "step_path": "v", "step_retry": retry, "vector_outer_index": None}
+        return {**row, "measurement_name": "vout", "measurement_value": value}
+
+    def values(include_incomplete: bool) -> list[list[Any]]:
+        view = build_run_view(
+            RunRow(run_id="r"),
+            [attempt(0, began), attempt(1, None)],
+            [reading(0, 1.0), reading(1, 2.0)],
+            include_incomplete=include_incomplete,
+        )
+        return [[m.measurement_value for m in s.measurements] for s in view.steps]
+
+    assert values(False) == [[1.0]]
+    assert values(True) == [[1.0], [2.0]]
+
+
 class TestGetSteps:
     def test_returns_typed_step_rows(self, client_with_nested_run):
         client, run_id = client_with_nested_run
@@ -98,7 +153,7 @@ class TestGetSteps:
         names = [s["step_name"] for s in steps]
         assert names == ["power", "voltage", "current"]
         # Pydantic-shaped fields, not raw dict from DuckDB
-        assert all("file_path" in s and "step_index" in s for s in steps)
+        assert all("step_index" in s and "file_path" not in s for s in steps)
 
     def test_unknown_run_404(self, client_with_nested_run):
         client, _ = client_with_nested_run

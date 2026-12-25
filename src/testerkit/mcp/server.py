@@ -36,7 +36,7 @@ Tools shipped (22 + 1 prompt):
 - ``testerkit_run_status`` — Progress and status of any run in the project
 - ``testerkit_dialogs`` — The operator questions waiting in the project:
   list, get, respond
-- ``testerkit_open`` — Get URL to view/edit in browser
+- ``testerkit_open`` — Get URL to view in browser
 - ``testerkit_schema`` — Get JSON Schema for YAML validation
 - ``testerkit_events`` — Query events from the event store
 - ``testerkit_sessions`` — List known sessions
@@ -64,9 +64,9 @@ from pathlib import Path
 from typing import Any, Literal, TypeVar
 
 from fastmcp import FastMCP
-from fastmcp.exceptions import ToolError
 from fastmcp.server.middleware import Middleware, MiddlewareContext
 from mcp.types import CallToolResult, ToolAnnotations
+from pydantic import ValidationError
 
 try:
     from fastmcp.tools.tool import ToolResult
@@ -74,7 +74,9 @@ except ImportError:  # FastMCP 4 has it only here; FastMCP 2 has it only in the 
     from fastmcp.tools import ToolResult  # type: ignore[attr-defined, no-redef]
 
 from testerkit.api.models import DialogRespondRequest, InlineSequence
+from testerkit.api.params import IsoTime, Period, UuidText
 from testerkit.config_errors import ConfigError
+from testerkit.data.run_ids import AmbiguousRunIdError
 from testerkit.mcp.tools import (
     channels_tool,
     definition_problem,
@@ -100,7 +102,7 @@ from testerkit.mcp.tools import (
     steps_tool,
     testerkit_tool,
 )
-from testerkit.models.config_problem import is_problem, problem
+from testerkit.models.config_problem import RequestNotValidResponse, is_problem, problem
 from testerkit.models.project import ProfileConfig
 from testerkit.schema_export import SCHEMA_MAP
 
@@ -114,17 +116,75 @@ class _ToolError(ToolResult):  # type: ignore[misc]
         )
 
 
+# Tools whose HTTP route takes these arguments as a JSON body, so an error points into the body.
+_BODY_TOOLS = frozenset(
+    {
+        "testerkit_run",
+        "testerkit_input_set_cells",
+        "testerkit_input_set_days",
+        "testerkit_input_sets",
+        "testerkit_input_set_values",
+    }
+)
+
+
+def _argument_error(error: BaseException) -> ValidationError | None:
+    """What pydantic said about a call's arguments, or None for a fault inside the tool.
+
+    FastMCP titles the arguments' own errors ``call[<function>]``. Version 2 raises pydantic's
+    error as it is; version 4 raises its own with pydantic's as the cause."""
+    for candidate in (error, error.__cause__):
+        if isinstance(candidate, ValidationError) and candidate.title.startswith("call["):
+            return candidate
+    return None
+
+
+def _arguments_problem(tool: str, error: ValidationError) -> dict[str, Any]:
+    """The HTTP routes' answer to the same mistake: 400 for a parameter that does not exist
+    (Y144), 422 ``request-not-valid`` for a value it cannot use (Y213)."""
+    body = tool in _BODY_TOOLS
+    unknown = [
+        str(entry["loc"][0])
+        for entry in error.errors()
+        if entry["type"] == "unexpected_keyword_argument"
+    ]
+    if unknown and not body:
+        return problem(400, f"Unknown argument {', '.join(sorted(unknown))} for {tool}")
+    fields: list[tuple[tuple[str, ...], str]] = []
+    arguments: list[tuple[str, str]] = []
+    for entry in error.errors():
+        path = tuple(str(part) for part in entry["loc"])
+        if body or len(path) != 1:
+            fields.append((path, entry["msg"]))
+        else:
+            arguments.append((path[0], entry["msg"]))
+    return RequestNotValidResponse.from_errors(fields, parameter_errors=arguments).model_dump(
+        mode="json"
+    )
+
+
 class _DefinitionProblems(Middleware):
     """A definition file a tool needs that does not load (a ``testerkit.yaml`` that names the
-    data folder, say) is the HTTP routes' 422 problem object, whichever tool reads it."""
+    data folder, say), or an argument it cannot take, is the HTTP routes' 422 problem object,
+    whichever tool it is."""
 
     async def on_call_tool(self, context: MiddlewareContext, call_next: Any) -> Any:
         try:
             return await call_next(context)
-        except ToolError as error:
+        except Exception as error:
             # FastMCP wraps what a tool raised; the definition error is its cause.
             if isinstance(error.__cause__, ConfigError):
                 return _ToolError(structured_content=definition_problem(error.__cause__))
+            if isinstance(error.__cause__, AmbiguousRunIdError):
+                refused = RequestNotValidResponse.from_errors(
+                    [], parameter_errors=[("run_id", str(error.__cause__))]
+                )
+                return _ToolError(structured_content=refused.model_dump(mode="json"))
+            arguments = _argument_error(error)
+            if arguments is not None:
+                return _ToolError(
+                    structured_content=_arguments_problem(context.message.name, arguments)
+                )
             raise
 
 
@@ -141,13 +201,13 @@ def _marked(result: _R) -> _R | ToolResult:
 def _load_example_snippet(relative_path: str, max_lines: int = 40) -> str:
     """Load an example file as a documentation snippet.
 
-    Reads from the installed package's examples/ directory so examples
-    always match the current code version.
+    The wheel ships the files under ``testerkit/_examples``; a source checkout reads them
+    from the repository, so an example always matches the installed version.
     """
-    examples_dir = Path(__file__).parent.parent.parent / "examples"
-    path = examples_dir / relative_path
+    package = Path(__file__).parent.parent
+    path = package / "_examples" / relative_path
     if not path.exists():
-        return f"(example file {relative_path} not found)"
+        path = package.parent.parent / "examples" / relative_path
     lines = path.read_text().splitlines()
     content_lines = []
     for line in lines:
@@ -184,8 +244,10 @@ def _build_instructions() -> str:
     role_values = pin_role.get("enum", [])
 
     # Load examples from examples/ files (single source of truth)
-    part_example = _load_example_snippet("parts/power_board.yaml", max_lines=50)
-    station_example = _load_example_snippet("stations/demo_station_001.yaml", max_lines=30)
+    part_example = _load_example_snippet("06-station-instruments/parts/buck_3v3.yaml", max_lines=50)
+    station_example = _load_example_snippet(
+        "06-station-instruments/stations/bench_01.yaml", max_lines=30
+    )
 
     return f"""\
 TesterKit: Hardware test platform. Creates tests from datasheets.
@@ -304,6 +366,9 @@ def create_mcp_server() -> FastMCP:
         test_phase: str | None = None,
         sequence: str | None = None,
         template: str | None = None,
+        include_incomplete: bool = False,
+        version: str | None = None,
+        preview: bool = False,
     ) -> list[dict[str, Any]] | dict[str, Any] | ToolResult:
         """Unified TesterKit operations: init, list, get, save, read, new, validate.
 
@@ -320,6 +385,9 @@ def create_mcp_server() -> FastMCP:
         - save: Create/update entity
           testerkit_project(action="save", type="part", id="tps54302",
                  content={...}, project="/path/to/project")
+          content changes only what it states: a field left out stays, null removes
+          it, a list replaces the whole list. Over an existing file pass the version
+          that get returned. preview=True returns the diff and writes nothing.
 
         - read: Read project file or template
           testerkit_project(action="read", path="parts/x.yaml", project="/path/to/project")
@@ -349,6 +417,8 @@ def create_mcp_server() -> FastMCP:
             id: Entity ID for get/save
             path: Path for init/read/validate actions (read also takes docs:<page>)
             content: Content dict for save action
+            version: For save over an existing file - the version get returned
+            preview: For save - return the diff and write nothing
             create: For init - create directory if missing (default True)
             scaffold: For init - create folder structure (default True)
             project: Project root path (required for list/get/save/read
@@ -356,6 +426,8 @@ def create_mcp_server() -> FastMCP:
             test_phase: For list of profile: only profiles of this test phase
             sequence: For list of profile: only profiles of this sequence
             template: For new - the shipped generic definition to copy (e.g. generic_dmm)
+            include_incomplete: For get of run - also the steps that are running, waiting or
+                never ran
 
         Returns:
             Action-specific results.
@@ -373,6 +445,9 @@ def create_mcp_server() -> FastMCP:
                 test_phase,
                 sequence,
                 template,
+                include_incomplete,
+                version,
+                preview,
             )
         )
 
@@ -484,6 +559,7 @@ def create_mcp_server() -> FastMCP:
         test_profile: str | None = None,
         no_test_profile: bool = False,
         test_phase: str | None = None,
+        rehearse: bool = False,
         operator_id: str | None = None,
         auto_confirm: bool = False,
         inputs: dict[str, str] | None = None,
@@ -529,7 +605,10 @@ def create_mcp_server() -> FastMCP:
                 test the default sequence does not list
             test_profile: Profile name (`--test-profile`)
             no_test_profile: Run without a profile (`--no-test-profile`)
-            test_phase: Test phase (`--test-phase`)
+            test_phase: Test phase (`--test-phase`). `development` runs a profile that names
+                another phase without that phase's rules (scripts and debugging)
+            rehearse: Hold the run to the rules of the phase it names and save it in
+                development (`--rehearse`)
             operator_id: Operator (`--operator`)
             mock_instruments: true passes `--mock-instruments` (simulated instruments);
                 false passes `--no-mock-instruments` (real hardware); left out sends
@@ -569,6 +648,7 @@ def create_mcp_server() -> FastMCP:
             "test_profile": test_profile,
             "no_test_profile": no_test_profile,
             "test_phase": test_phase,
+            "rehearse": rehearse,
             "operator_id": operator_id,
             "mock_instruments": mock_instruments,
             "auto_confirm": auto_confirm,
@@ -588,7 +668,9 @@ def create_mcp_server() -> FastMCP:
         serve`, a terminal, CI), read from the event log: `status` (pending, running or ended,
         derived from the rest), `outcome` (passed, failed, skipped, errored, terminated,
         aborted or done; empty while the run is going), `message` (why a run that could not
-        finish ended), `started_at`, `ended_at`, `progress_pct`, `current_step`. A run whose
+        finish ended), `started_at`, `ended_at`, `progress_pct`, `current_step`,
+        `sequence_id` (the sequence the run follows, also when a profile or the project's
+        `default_sequence` chose it; empty for a plain run). A run whose
         unit failed is ended with outcome `failed`; a run that could not finish is ended
         with outcome `errored`; a run whose process died is ended with outcome `aborted`.
 
@@ -605,9 +687,9 @@ def create_mcp_server() -> FastMCP:
     @mcp.tool(name="testerkit_dialogs")
     def dialogs(
         action: Literal["list", "get", "respond"],
-        dialog_id: str | None = None,
-        run_id: str | None = None,
-        session_id: str | None = None,
+        dialog_id: UuidText | None = None,
+        run_id: UuidText | None = None,
+        session_id: UuidText | None = None,
         confirmed: bool = False,
         choice: int | None = None,
         value: str | None = None,
@@ -671,7 +753,7 @@ def create_mcp_server() -> FastMCP:
     def open_ui(
         type: str, id: str, base_url: str = "http://localhost:8000"
     ) -> dict[str, Any] | ToolResult:
-        """Get URL to view/edit an entity in the browser UI.
+        """Get URL to view an entity in the browser UI.
 
         Use this when detailed viewing or visual editing is needed.
 
@@ -711,10 +793,10 @@ def create_mcp_server() -> FastMCP:
 
     @mcp.tool(name="testerkit_events")
     def query_events(
-        session_id: str | None = None,
+        session_id: UuidText | None = None,
         event_type: str | None = None,
         role: str | None = None,
-        since: str | None = None,
+        since: IsoTime | None = None,
         limit: int = 100,
         project: str | None = None,
     ) -> dict[str, Any] | ToolResult:
@@ -762,6 +844,7 @@ def create_mcp_server() -> FastMCP:
         instrument_channel: str | None = None,
         uut_pin: str | None = None,
         site: str | None = None,
+        kind: str | None = None,
     ) -> dict[str, Any] | ToolResult:
         """Query channel data from the streaming channel store.
 
@@ -776,6 +859,8 @@ def create_mcp_server() -> FastMCP:
             uut_pin: Only the stream wired to this UUT pin; "" for streams with no pin.
             site: Only the stream written by this site of a multi-site launch; "" for
                 streams outside one.
+            kind: Only the samples of one kind: "number", "bool", "text", "array" or
+                "record".
         """
         return _marked(
             channels_tool(
@@ -788,6 +873,7 @@ def create_mcp_server() -> FastMCP:
                 instrument_channel,
                 uut_pin,
                 site,
+                kind,
             )
         )
 
@@ -828,13 +914,14 @@ def create_mcp_server() -> FastMCP:
         uut_part_number: str | None = None,
         station_hostname: str | None = None,
         test_phase: str | None = None,
-        since: str | None = None,
-        until: str | None = None,
-        period: str = "day",
+        since: IsoTime | None = None,
+        until: IsoTime | None = None,
+        period: Period = "day",
         top_n: int = 10,
         min_samples: int = 10,
         project: str | None = None,
         uut_lot_number: str | None = None,
+        profile_id: str | None = None,
     ) -> dict[str, Any] | ToolResult:
         """Query manufacturing-test analytics (DuckDB SQL aggregated from parquet rows).
 
@@ -851,6 +938,7 @@ def create_mcp_server() -> FastMCP:
             uut_part_number: Filter by part number.
             station_hostname: Filter by station hostname.
             uut_lot_number: Filter by lot number.
+            profile_id: Filter by the test profile the run used.
             test_phase: Test phase. With none, development is hidden only when the other filters
                 leave data from another phase; 'all' = no filter.
             since: Start date (ISO 8601 date or UTC timestamp, inclusive). The server
@@ -876,6 +964,7 @@ def create_mcp_server() -> FastMCP:
                 min_samples=min_samples,
                 project=project,
                 uut_lot_number=uut_lot_number,
+                profile_id=profile_id,
             )
         )
 
@@ -1053,8 +1142,8 @@ def create_mcp_server() -> FastMCP:
     def query_station_day_label(
         uut_part_number: str | list[str] | None = None,
         station_hostname: str | list[str] | None = None,
-        since: str | None = None,
-        until: str | None = None,
+        since: IsoTime | None = None,
+        until: IsoTime | None = None,
         project: str | None = None,
     ) -> dict[str, Any] | ToolResult:
         """The label for the station days of the runs of ``uut_part_number`` and
@@ -1195,7 +1284,8 @@ def create_mcp_server() -> FastMCP:
                 runs the index could not show, with the reason each was refused) or
                 ``try_adding_again`` (re-read every refused run file once and report what
                 happened to each; never deletes a file).
-            run_id: Required when ``action='get'``; full UUID or 8-char prefix.
+            run_id: Required when ``action='get'``: the run's id, or a start of it that
+                only one run has.
             limit: Max rows when ``action='list'`` (default 50).
             project: Project root path.
         """
@@ -1218,18 +1308,23 @@ def create_mcp_server() -> FastMCP:
         run_id: str,
         action: str = "list",
         project: str | None = None,
+        include_incomplete: bool = False,
     ) -> dict[str, Any] | ToolResult:
         """Query the steps table for one run.
 
         Args:
-            run_id: Full UUID or 8-char prefix of the run.
+            run_id: The run's id, or a start of it that only one run has.
             action: ``list`` for flat ordered rows; ``tree`` for the
                 ``step_path``-derived hierarchy.
             project: Project root path.
+            include_incomplete: Also return the steps that are running, waiting or never ran.
+                One with no ``started_at`` and no outcome is waiting, or never ran once the
+                run has ended. One that has started and not ended is running, until the run
+                has ended.
         """
         if action not in ("list", "tree"):
             return _marked(problem(400, f"Unknown action '{action}'. Valid: ['list', 'tree']"))
-        return _marked(steps_tool(run_id=run_id, action=action, project=project))  # type: ignore[arg-type]
+        return _marked(steps_tool(run_id, action, project, include_incomplete))  # type: ignore[arg-type]
 
     # -------------------------------------------------------------------------
     # Tool: testerkit_diagnose
@@ -1241,13 +1336,21 @@ def create_mcp_server() -> FastMCP:
         measurement_name: str | None = None,
         project: str | None = None,
     ) -> dict[str, Any] | ToolResult:
-        """Why did a reading fail? Its history across units and benches, every cause still
-        possible with the evidence for and against, a likely cause only when the data supports
-        one, and the next check. Start here for a limit failure. ``text`` in the result says it
-        in short lines. Offer the next check; run it only with the user's approval.
+        """The evidence for why a reading failed. Start here for a limit failure. It names no
+        cause: look for the variable that goes with the bad readings yourself.
+
+        ``table`` is CSV, one line per reading of this measurement at these conditions, with
+        every recorded variable that changed. Read it for drift, one bad unit, combinations and
+        faults that come and go, which ``patterns`` (one variable at a time, with how often
+        chance looks as strong) does not find. ``overview`` is every check of every run side by
+        side, to see whether the unit is odd in one check or many, so you need no query of your
+        own. ``always_together`` lists variables the data
+        cannot tell apart; ``never_recorded`` what to ask the user, along with repairs,
+        reseating and room temperature. Say "suspected" until a test confirms it. Offer the one
+        test that would, and run it only with the user's approval.
 
         Args:
-            run_id: Full UUID or 8-char prefix of the run.
+            run_id: The run's id, or a start of it that only one run has.
             measurement_name: Look at this measurement at every condition, passed or failed.
                 Left out, every failed reading of the run.
             project: Project root path.

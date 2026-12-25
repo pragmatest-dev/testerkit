@@ -130,14 +130,9 @@ def _render_station_compatibility(part_id: str, part: dict):
         with ui.card().classes("w-full mt-4 p-6 text-center"):
             ui.icon("search_off").classes("text-4xl text-slate-300")
             ui.label("No stations found").classes("text-lg text-slate-500 mt-2")
-            ui.label("Create a station configuration to enable testing.").classes(
+            ui.label("Run `testerkit station setup`, or add stations/<id>.yaml.").classes(
                 "text-sm text-slate-400"
             )
-            ui.button(
-                "Create Station",
-                icon="add",
-                on_click=lambda: ui.navigate.to("/stations/new"),
-            ).classes("mt-4")
 
     # Action buttons
     with ui.row().classes("mt-4 gap-3"):

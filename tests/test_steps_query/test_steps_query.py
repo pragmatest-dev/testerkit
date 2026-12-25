@@ -227,8 +227,8 @@ class TestTreeForRun:
             for vi in range(3)
         ]
         with StepsQuery() as q:
-            monkeypatch.setattr(q, "list_for_run", lambda run_id: step_rows)
-            monkeypatch.setattr(q, "list_vectors_for_run", lambda run_id: vector_rows)
+            monkeypatch.setattr(q, "list_for_run", lambda run_id, **_: step_rows)
+            monkeypatch.setattr(q, "list_vectors_for_run", lambda run_id, **_: vector_rows)
             tree = q.tree_for_run(fixture_data["run_flat"])
         assert len(tree) == 1
         node = tree[0]
@@ -241,7 +241,8 @@ class TestListForSession:
     """Multi-site session: two sibling runs sharing one ``session_id``."""
 
     @pytest.fixture(scope="class")
-    def multi_site_data(self) -> dict[str, str]:
+    @classmethod
+    def multi_site_data(cls) -> dict[str, str]:
         """Two runs (different sites) sharing one unique session."""
         session_id = str(uuid4())
         run_a = str(uuid4())

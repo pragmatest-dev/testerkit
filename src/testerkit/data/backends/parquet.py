@@ -438,6 +438,18 @@ class ParquetBackend:
         with self._run_store_ctx() as store:
             return store.find_run_file(run_id)
 
+    def get_step_instruments(self, run_id: str) -> list[dict[str, Any]]:
+        """The run file's step rows with the instruments each step used.
+
+        None while the file is not written.
+        """
+        run_file = self.find_run_file(run_id)
+        if run_file is None:
+            return []
+        columns = ["step_index", "step_path", "step_retry", "vector_outer_index", "instruments"]
+        steps = [("record_type", "=", "step")]
+        return pq.read_table(run_file, columns=columns, filters=steps).to_pylist()
+
     def get_run(self, run_id: str) -> RunSummary | None:
         """Get a specific test run by ID. Delegates to RunStore."""
         with self._run_store_ctx() as store:
@@ -894,15 +906,20 @@ def _deserialize_ref(
 def _streams_of_name(channel_store: Any, channel_id: str, session_id: str) -> int:
     """How many streams of *channel_id* the store holds in the session (the whole project's
     when *session_id* is empty). Reads a daemon client or an in-process store alike."""
-    if hasattr(channel_store, "channels"):
-        descriptors = channel_store.channels()
-    else:
-        descriptors = [desc for desc, _schema in channel_store.list_channel_info()]
-    return sum(
-        1
-        for desc in descriptors
-        if desc.channel_id == channel_id and desc.session_id.startswith(session_id)
-    )
+    # The registry has a row per stream and session; the stream listing only the newest.
+    registry = getattr(channel_store, "channel_registry", None) or channel_store.query_registry
+    rows = registry().to_pylist()
+    if not rows:  # an unindexed store has no registry: its own streams are what it lists
+        rows = [desc.model_dump() for desc, _schema in channel_store.list_channel_info()]
+    streams = {
+        tuple(
+            row.get(name) or ""
+            for name in ("instrument_role", "instrument_channel", "uut_pin", "site")
+        )
+        for row in rows
+        if row["channel_id"] == channel_id and str(row["session_id"]).startswith(session_id)
+    }
+    return len(streams)
 
 
 def link_notice(value: str, channel_store: Any) -> LinkNotice | None:

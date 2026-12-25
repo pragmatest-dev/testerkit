@@ -22,6 +22,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
 import warnings
 import zlib
@@ -29,7 +30,7 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
-from filelock import FileLock, Timeout
+from filelock import BaseFileLock, FileLock, Timeout
 
 logger = logging.getLogger(__name__)
 
@@ -200,6 +201,10 @@ def _version_tuple(v: str) -> tuple[int, ...]:
 
 # How long ``acquire`` waits for the daemon lock before it looks for a maintenance marker.
 _LOCK_TIMEOUT = 10.0
+# With no marker, whoever holds the lock may be starting the daemon: wait as long as a start may
+# take, plus stopping the old one and reading the new one's PID. Giving up sooner ends a run
+# before it has tested anything.
+_STARTING_WAIT = _SPAWN_TIMEOUT + _LOCK_TIMEOUT
 # The lock is held for about a millisecond unless a daemon is being started.
 _LOCK_POLL = 0.01
 
@@ -277,6 +282,20 @@ def _pid_alive(pid: int) -> bool:
         return False
 
 
+# The daemons this process started, which are meant to outlive it. A ``Popen`` collected while
+# its process runs warns "subprocess is still running", which fails a run under
+# ``filterwarnings = error``; holding the handle prevents that.
+_started: list[subprocess.Popen] = []
+_started_lock = threading.Lock()  # daemons of different dirs start from different threads
+
+
+def _keep(proc: subprocess.Popen) -> None:
+    """Hold *proc*'s handle, and let go of (and reap) the daemons that have since ended."""
+    with _started_lock:
+        _started[:] = [kept for kept in _started if kept.poll() is None]
+        _started.append(proc)
+
+
 class DaemonManager:
     """Base class for ref-counted daemon lifecycle management.
 
@@ -309,7 +328,7 @@ class DaemonManager:
     def _hold_lock(self) -> Iterator[None]:
         """Hold the daemon lock. After ``_LOCK_TIMEOUT`` without it, a lock held beside a live
         maintenance marker is waited for (said once) up to ``_MAINTENANCE_WAIT``; with no
-        live marker the timeout surfaces as it always did."""
+        live marker, up to ``_STARTING_WAIT`` in all."""
         path = self._dir / self._lock_name
         lock = FileLock(path, timeout=_LOCK_TIMEOUT, poll_interval=_LOCK_POLL)
         try:
@@ -317,29 +336,34 @@ class DaemonManager:
         except Timeout:
             marker = read_maintenance(self._dir)
             if marker is None:
-                raise
-            what, pid = str(marker.get("what", "maintenance")), int(marker["pid"])
-            warnings.warn(
-                f"Waiting for {what} (process {pid}, started "
-                f"{time.strftime('%H:%M:%S', time.localtime(float(marker.get('started', 0))))}) "
-                f"to finish before starting the daemon in {self._dir}.",
-                stacklevel=3,
-            )
-            began = time.monotonic()
-            while True:
-                try:
-                    lock.acquire(timeout=min(_LOCK_TIMEOUT, 5.0))
-                    break
-                except Timeout:
-                    waited = time.monotonic() - began
-                    if read_maintenance(self._dir) is None:
-                        raise
-                    if waited >= _MAINTENANCE_WAIT:
-                        raise MaintenanceTimeout(str(path), what, pid, waited) from None
+                lock.acquire(timeout=max(0.0, _STARTING_WAIT - _LOCK_TIMEOUT))
+            else:
+                self._wait_for_maintenance(lock, marker)
         try:
             yield
         finally:
             lock.release()
+
+    def _wait_for_maintenance(self, lock: BaseFileLock, marker: dict[str, Any]) -> None:
+        """Take *lock* once the job that left *marker* is done."""
+        what, pid = str(marker.get("what", "maintenance")), int(marker["pid"])
+        warnings.warn(
+            f"Waiting for {what} (process {pid}, started "
+            f"{time.strftime('%H:%M:%S', time.localtime(float(marker.get('started', 0))))}) "
+            f"to finish before starting the daemon in {self._dir}.",
+            stacklevel=4,
+        )
+        began = time.monotonic()
+        while True:
+            try:
+                lock.acquire(timeout=min(_LOCK_TIMEOUT, 5.0))
+                return
+            except Timeout:
+                waited = time.monotonic() - began
+                if read_maintenance(self._dir) is None:
+                    raise
+                if waited >= _MAINTENANCE_WAIT:
+                    raise MaintenanceTimeout(lock.lock_file, what, pid, waited) from None
 
     def acquire(self) -> None:
         """Acquire a reference to the daemon, starting it if needed."""
@@ -350,6 +374,7 @@ class DaemonManager:
         self._daemon_identity()
 
         with self._hold_lock():
+            self._drop_copied_state()
             if state.exists():
                 try:
                     data = json.loads(state.read_text())
@@ -381,7 +406,13 @@ class DaemonManager:
             self._spawn()
             pid = self._read_pid()
 
-            data = {"pid": pid, "refs": [os.getpid()], **self._daemon_identity()}
+            data = {
+                "pid": pid,
+                "refs": [os.getpid()],
+                "daemon_dir": str(self._dir),
+                "daemon_dir_id": self._dir_id(),
+                **self._daemon_identity(),
+            }
             data.update(self._post_spawn_state())
             write_state_atomic(state, data)
 
@@ -394,14 +425,41 @@ class DaemonManager:
         return
 
     def read_state(self) -> dict:
-        """Read the current state file. Returns empty dict if missing."""
+        """Read the current state file. Returns empty dict if missing, or if it came with a
+        copy of another folder."""
         state = self._dir / self._state_name
         if not state.exists():
             return {}
         try:
-            return json.loads(state.read_text())
+            data = json.loads(state.read_text())
         except (json.JSONDecodeError, OSError):
             return {}
+        return {} if self._is_copied(data) else data
+
+    def _is_copied(self, data: dict[str, Any]) -> bool:
+        """Whether this state describes the daemon of another folder: the project this one was
+        copied from. A copy is a new folder on the disk; one that was moved, renamed or is
+        reached by a second path is still the same, whatever is at its old path now."""
+        served = data.get("daemon_dir_id")
+        if served is None or served == self._dir_id():
+            return False
+        try:  # the id of one folder can change when its disk is mounted again
+            return not os.path.samefile(data["daemon_dir"], self._dir)
+        except (KeyError, TypeError, OSError):
+            return True
+
+    def _dir_id(self) -> list[int]:
+        """What the file system knows the folder by."""
+        found = self._dir.stat()
+        return [found.st_dev, found.st_ino]
+
+    def _drop_copied_state(self) -> None:
+        """Forget a daemon that belongs to the folder this one was copied from. It is still
+        serving that folder, so it is left running. Called with the lock held."""
+        state = self._dir / self._state_name
+        if state.exists() and not self.read_state():
+            for name in (self._state_name, self._ready_name, self._pid_name):
+                (self._dir / name).unlink(missing_ok=True)
 
     @staticmethod
     def _kill_daemon(pid: int) -> None:
@@ -416,28 +474,50 @@ class DaemonManager:
         except (OSError, PermissionError):
             pass
 
+    def acquire_answering(self, label: str, probe: Callable[[str], bool]) -> str:
+        """Acquire the daemon and return its Flight location, replacing one that is alive but
+        does not answer *probe* (a crashed or stuck Flight thread).
+
+        Several clients find a stuck daemon at once. Only the first replaces it; the others
+        wait for the lock and use the new one, which is a different process by then."""
+        self.acquire()
+        location = wait_for_location(self, self._dir, label)
+        pid = self.read_state().get("pid")
+        if probe(location):
+            return location
+        # A log line, not a warning, so a project with ``filterwarnings = error`` keeps its run.
+        logger.warning("%s daemon at %s is not responding; replacing it", label, location)
+        with self._hold_lock():
+            if self.read_state().get("pid") == pid:
+                self._stop_and_forget()
+        self.acquire()
+        return wait_for_location(self, self._dir, label)
+
     def force_restart(self, *, while_stopped: Callable[[], None] | None = None) -> None:
         """Kill a running daemon unconditionally so it rebuilds on next access.
 
         ``while_stopped`` runs after the daemon is gone and before the lock is released,
         so no new daemon can start (or open the index) while it works."""
-        lock = FileLock(self._dir / self._lock_name, timeout=10)
-        state = self._dir / self._state_name
-
-        with lock:
-            if state.exists():
-                try:
-                    data = json.loads(state.read_text())
-                    pid = data.get("pid")
-                    if pid and _pid_alive(pid):
-                        self._kill_daemon(pid)
-                except (json.JSONDecodeError, OSError, KeyError, TypeError):
-                    pass
-                state.unlink(missing_ok=True)
-            (self._dir / self._ready_name).unlink(missing_ok=True)
-            (self._dir / self._pid_name).unlink(missing_ok=True)
+        with FileLock(self._dir / self._lock_name, timeout=10):
+            self._stop_and_forget()
             if while_stopped is not None:
                 while_stopped()
+
+    def _stop_and_forget(self) -> None:
+        """Kill this folder's daemon, if one runs, and drop its files. Called with the lock held."""
+        self._drop_copied_state()
+        state = self._dir / self._state_name
+        if state.exists():
+            try:
+                data = json.loads(state.read_text())
+                pid = data.get("pid")
+                if pid and _pid_alive(pid):
+                    self._kill_daemon(pid)
+            except (json.JSONDecodeError, OSError, KeyError, TypeError):
+                pass
+            state.unlink(missing_ok=True)
+        (self._dir / self._ready_name).unlink(missing_ok=True)
+        (self._dir / self._pid_name).unlink(missing_ok=True)
 
     # -- Subclass hooks ------------------------------------------------------
 
@@ -458,8 +538,8 @@ class DaemonManager:
         Default reproduces the version ratchet exactly: reuse iff the
         running daemon's version is >= ours (an older-or-equal client rides
         a newer daemon; a newer client does not reuse an older one — it
-        respawns/upgrades). A subclass keying on a fingerprint overrides
-        this to require an exact match instead.
+        respawns/upgrades). A subclass keying on a fingerprint also requires
+        an exact match of it.
         """
         daemon_version = running_state.get("testerkit_version", "0.0.0")
         return _version_tuple(daemon_version) >= _version_tuple(_installed_version())
@@ -559,6 +639,8 @@ class DaemonManager:
                     break
                 try:
                     data = json.loads(state.read_text())
+                    if data.get("pid") != os.getpid():
+                        break  # another daemon's: this one's folder was moved
                     refs: list[int] = data.get("refs", [])
                     # The daemon is never its own client: work it does through its own
                     # client code (the events daemon sealing abandoned sessions) registers
@@ -579,9 +661,26 @@ class DaemonManager:
             else:
                 idle_since = None
 
-    def cleanup_state_files(self) -> None:
-        """Remove state, ready, and PID files. Called from daemon on shutdown."""
+    def replaced(self, pid: int | None = None) -> bool:
+        """Whether a live daemon other than *pid* (default: this process) serves this path. A
+        project was moved and a new one made at its old path: the files here are the new
+        project's, which would lose its daemon if this one removed them."""
+        try:
+            owner = int((self._dir / self._pid_name).read_text().strip())
+        except (OSError, ValueError):
+            return False
+        return owner != (pid or os.getpid()) and _pid_alive(owner)
+
+    def cleanup_state_files(self, pid: int | None = None) -> None:
+        """Remove the state, ready and PID files of daemon *pid*: by default this process, on
+        its way out. ``daemon stop`` names the one it killed, which may still count as alive.
+
+        Another live daemon's files stay: see :meth:`replaced`."""
+        if not self._dir.is_dir():
+            return
         with FileLock(self._dir / self._lock_name, timeout=5):
+            if self.replaced(pid):
+                return
             (self._dir / self._state_name).unlink(missing_ok=True)
             (self._dir / self._ready_name).unlink(missing_ok=True)
             (self._dir / self._pid_name).unlink(missing_ok=True)
@@ -627,6 +726,7 @@ class DaemonManager:
             # Daemon inherits the file descriptor; we close ours so
             # the parent process doesn't keep the log file open.
             log_handle.close()
+        _keep(proc)
 
         deadline = time.monotonic() + _SPAWN_TIMEOUT
         while time.monotonic() < deadline:

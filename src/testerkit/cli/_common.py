@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
-from typing import Protocol, TypeVar
+import configparser
+import sys
+import tomllib
+from collections.abc import Callable, Iterable, Mapping
+from pathlib import Path
+from typing import Any, Protocol, TypeVar
 
 import click
 
 from testerkit.config_errors import ConfigError
+from testerkit.store import definition_snapshot
 
 _T = TypeVar("_T")
 
@@ -30,6 +35,19 @@ def load_or_exit(load: Callable[[], _T]) -> _T:
     except ConfigError as exc:
         click.echo(str(exc), err=True)
         raise SystemExit(1) from exc
+
+
+def stop_if_changed(folder: str, entity_id: str, version: str | None, command: str) -> None:
+    """Exit, writing nothing, when the file is no longer the one that was loaded."""
+    with definition_snapshot(folder, entity_id) as now:
+        pass
+    if now != version:
+        click.echo(
+            f"{folder}/{entity_id}.yaml changed while this ran; nothing was written. "
+            f"Run '{command}' again.",
+            err=True,
+        )
+        raise SystemExit(1)
 
 
 def _format_instrument(resource: str, info: object | None) -> str:
@@ -138,3 +156,52 @@ def _get_data_dir(data_dir):
     from testerkit.data.data_dir import resolve_data_dir
 
     return str(resolve_data_dir(data_dir))
+
+
+def add_pytest_pythonpath(start: Path | None = None) -> None:
+    """Import what ``pytest`` imports: add its ``pythonpath`` setting to ``sys.path``.
+
+    A project's drivers and helper modules are then importable by every command, not only
+    in a test run. The configuration file is found as pytest finds it, from the current
+    folder upwards.
+    """
+    here = (start or Path.cwd()).resolve()
+    for folder in (here, *here.parents):
+        options = _pytest_options(folder)
+        if options is None:
+            continue
+        entries = options.get("pythonpath", [])
+        if isinstance(entries, str):
+            entries = entries.split()
+        for entry in reversed(entries):
+            path = str((folder / entry).resolve())
+            if path not in sys.path:
+                sys.path.insert(0, path)
+        return
+
+
+def _pytest_options(folder: Path) -> Mapping[str, Any] | None:
+    """The pytest settings a configuration file in *folder* holds, else ``None``."""
+    for name, section in (
+        ("pytest.ini", "pytest"),
+        (".pytest.ini", "pytest"),
+        ("pyproject.toml", ""),
+        ("tox.ini", "pytest"),
+        ("setup.cfg", "tool:pytest"),
+    ):
+        path = folder / name
+        if not path.is_file():
+            continue
+        try:
+            if name == "pyproject.toml":
+                pytest_table = tomllib.loads(path.read_text()).get("tool", {}).get("pytest")
+                if pytest_table is not None:
+                    return pytest_table.get("ini_options", pytest_table)
+                continue
+            parser = configparser.ConfigParser(interpolation=None)
+            parser.read(path)
+        except (OSError, ValueError, configparser.Error):
+            continue  # pytest reports a broken configuration file itself
+        if parser.has_section(section):
+            return parser[section]
+    return None

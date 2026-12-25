@@ -13,7 +13,7 @@ from nicegui.testing.user_simulation import user_simulation
 from testerkit.api.app import _serialize_ref
 from testerkit.data.ref import LinkNotice
 from testerkit.ui.components import artifact_viewer
-from testerkit.ui.components.artifact_viewer import _viewer_for_uri
+from testerkit.ui.components.artifact_viewer import viewer_for
 
 _MAIN = Path(__file__).parent / "artifact_viewer_main.py"
 _NOTICE = LinkNotice(
@@ -22,7 +22,7 @@ _NOTICE = LinkNotice(
 
 
 def test_a_channel_link_opens_the_channel_viewer() -> None:
-    assert _viewer_for_uri("channel://dmm.vout?session=S&sample_offset=1")[1] == "channel"
+    assert viewer_for("channel://dmm.vout?session=S&sample_offset=1") == "channel"
 
 
 def test_the_ref_endpoint_marks_a_notice_so_it_is_not_read_as_data() -> None:

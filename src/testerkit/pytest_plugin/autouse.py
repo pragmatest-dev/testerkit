@@ -17,13 +17,18 @@ not user-facing." Test authors interact through the public surface
 from __future__ import annotations
 
 from collections.abc import Iterator
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from pydantic import ValidationError
 
+from testerkit.config_errors import ConfigError, show_config_warning
+from testerkit.data.models import Outcome
 from testerkit.execution._state import (
     get_active_part_context,
     get_current_context,
+    get_current_site_index,
     push_active_characteristic,
     reset_active_characteristic,
     set_active_limits,
@@ -37,15 +42,17 @@ from testerkit.execution.connections import (
     ConnectionResolutionError,
     resolve_test_connections,
 )
-from testerkit.execution.harness import Context
+from testerkit.execution.harness import ChangeMemory, Context, attempt_broke
 from testerkit.execution.mocks import install_mocks
 from testerkit.execution.run_scope import RunScope
 from testerkit.models.test_config import MeasurementLimitConfig, MockEntry
 from testerkit.pytest_plugin.helpers import (
     STEP_PARAMS,
     item_vector_params,
+    load_chosen_fixture,
     resolve_answers,
     safe_get_session_fixture,
+    select_part,
     state_node,
 )
 from testerkit.pytest_plugin.markers import (
@@ -55,12 +62,37 @@ from testerkit.pytest_plugin.markers import (
     mock_entries,
 )
 from testerkit.pytest_plugin.reservation import RESERVATION_FAILURE, requests_unguarded
+from testerkit.store import load_part
 
 # Stash key for chaining ``Context._prev`` across parametrize cases of
 # the same ``(parent_node, method)``. Lives at module level so the
 # fixture can read/write it on the parent node's stash without
 # re-creating the key per test.
 _PREV_STASH_KEY: pytest.StashKey[dict[str, Context]] = pytest.StashKey()
+# What ``context.changed`` remembers: per test function on its parent node, the one in use
+# on the item, and whether this attempt of the item broke.
+_MEMORIES_KEY: pytest.StashKey[dict[str, ChangeMemory]] = pytest.StashKey()
+_MEMORY_KEY: pytest.StashKey[ChangeMemory] = pytest.StashKey()
+_BROKE_KEY: pytest.StashKey[bool] = pytest.StashKey()
+
+
+def note_break(
+    item: pytest.Item, exc_type: type[BaseException] | None, outcome: Outcome | None = None
+) -> None:
+    """Keep that the item's attempt broke (see ``attempt_broke``); a skip does not break it."""
+    if exc_type is not None and issubclass(exc_type, pytest.skip.Exception):
+        exc_type = None
+    if attempt_broke(outcome, exc_type):
+        item.stash[_BROKE_KEY] = True
+
+
+def end_item_vector(item: pytest.Item) -> None:
+    """Settle what the item's vector asked ``context.changed`` about, once it has ended."""
+    broke = item.stash.get(_BROKE_KEY, False)
+    item.stash[_BROKE_KEY] = False  # a rerun is a new attempt
+    memory = item.stash.get(_MEMORY_KEY, None)
+    if memory is not None:
+        memory.end_vector(broke=broke)
 
 
 def _extract_characteristic_marker_ids(node: pytest.Item) -> list[str]:
@@ -117,6 +149,77 @@ def _scope_characteristics(
             )
         return list(marker_ids)
     return limit_chars
+
+
+def _limits_of(item: pytest.Item) -> tuple[dict[str, MeasurementLimitConfig], set[str]]:
+    """The limits a test runs with, every layer merged, and the names a layer removed."""
+    # Walk listchain root-to-leaf so later (more-specific) markers win
+    # via ``update``. Within a node, ``own_markers`` preserves insertion
+    # order — class-level markers are added before per-test ones,
+    # so per-test correctly overrides.
+    merged: dict[str, MeasurementLimitConfig] = {}
+    removed: set[str] = set()
+    for node in item.listchain():
+        for marker in node.own_markers:
+            if marker.name != "testerkit_limits":
+                continue
+            for name, spec in marker.kwargs.items():
+                if spec is None:
+                    # A layer removed this limit (``name: null``): recorded, not judged.
+                    merged.pop(name, None)
+                    removed.add(name)
+                elif isinstance(spec, MeasurementLimitConfig):
+                    merged[name] = spec
+                    removed.discard(name)
+                else:
+                    # Inline decorator passed a raw dict — Pydantic validates.
+                    merged[name] = MeasurementLimitConfig.model_validate(spec)
+                    removed.discard(name)
+    return merged, removed
+
+
+def warn_of_shared_loops(session: pytest.Session) -> None:
+    """Before anything is powered: name the steps whose loop would visit pins of several
+    characteristics only because their limits do, as limits at the top of a sequence make every
+    step's. A check in such a loop stops the step (:func:`run_scope._refuse_another_pin`). A
+    test may handle it, so this is a warning, and stating ``characteristics:`` or
+    ``connections:`` on the step answers it.
+    """
+    config = session.config
+    fixture, chosen = load_chosen_fixture(config), select_part(config)
+    if fixture is None or chosen is None:
+        return
+    site = get_current_site_index()
+    if site < len(fixture.sites):
+        fixture = fixture.model_copy(update={"connections": fixture.site_connections(site)})
+    spec = SimpleNamespace(part=load_part(chosen[0]))
+    steps: dict[str, None] = {}
+    named: dict[str, None] = {}
+    for item in session.items:
+        if any(
+            next(iter(field_markers(item, f"testerkit_{key}")), None) is not None
+            for key in ("characteristics", "connections")
+        ):
+            continue
+        try:
+            characteristics = _scope_characteristics(item, _limits_of(item)[0])
+            connections, owners = resolve_test_connections(characteristics, None, spec, fixture)
+        except (ConfigError, ConnectionResolutionError, ValidationError):
+            continue  # the step itself reports it
+        found = dict.fromkeys(char for chars in owners.values() for char in chars)
+        # A characteristic that is not at every connection has a pin that is not its own.
+        partial = any(char not in chars for chars in owners.values() for char in found)
+        if len({c.uut_pin or c.net for c in connections}) > 1 and partial:
+            steps[item.nodeid.split("[")[0].rsplit("::", 1)[-1]] = None
+            named.update(found)
+    if steps:
+        show_config_warning(
+            f"{', '.join(steps)}: a loop over `context.connections` visits the pins of "
+            f"{', '.join(named)}, because the step has limits on all of them. A check in that "
+            "loop stops the step at a pin that is not its own. Fix: put each limit on the step "
+            "that uses it. If the test loops over `context.connections.for_characteristic(...)`, "
+            "list them in the step's `characteristics:` and this warning goes away.",
+        )
 
 
 @pytest.fixture(autouse=True)
@@ -197,6 +300,9 @@ def _testerkit_push_params(request: pytest.FixtureRequest) -> Iterator[None]:
         prev = prev_map.get(key)
         if prev is not None:
             ctx._prev = prev
+        memories = parent.stash.setdefault(_MEMORIES_KEY, {})
+        memory = memories.setdefault(key, ChangeMemory())
+        ctx._changes = request.node.stash[_MEMORY_KEY] = memory
         try:
             yield
         finally:
@@ -249,28 +355,7 @@ def _testerkit_push_limits(
     must use ``ctx.connections.for_characteristic(...)`` or
     ``verify(..., characteristic=...)`` to bind a char per measurement.
     """
-    # Walk listchain root-to-leaf so later (more-specific) markers win
-    # via ``update``. Within a node, ``own_markers`` preserves insertion
-    # order — class-level markers are added before per-test ones,
-    # so per-test correctly overrides.
-    merged: dict[str, MeasurementLimitConfig] = {}
-    removed: set[str] = set()
-    for node in request.node.listchain():
-        for marker in node.own_markers:
-            if marker.name != "testerkit_limits":
-                continue
-            for name, spec in marker.kwargs.items():
-                if spec is None:
-                    # A layer removed this limit (``name: null``): recorded, not judged.
-                    merged.pop(name, None)
-                    removed.add(name)
-                elif isinstance(spec, MeasurementLimitConfig):
-                    merged[name] = spec
-                    removed.discard(name)
-                else:
-                    # Inline decorator passed a raw dict — Pydantic validates.
-                    merged[name] = MeasurementLimitConfig.model_validate(spec)
-                    removed.discard(name)
+    merged, removed = _limits_of(request.node)
     set_active_limits(merged)
     set_removed_limits(frozenset(removed))
     chars = _scope_characteristics(request.node, merged)
@@ -317,7 +402,7 @@ def _testerkit_resolve_connections(
     spec_ctx = get_active_part_context()
     fixture_cfg = safe_get_session_fixture(request, "fixture_config")
     try:
-        connections, conn_to_char = resolve_test_connections(
+        connections, conn_to_chars = resolve_test_connections(
             test_chars, conn_marker, spec_ctx, fixture_cfg
         )
     except ConnectionResolutionError as exc:
@@ -326,8 +411,9 @@ def _testerkit_resolve_connections(
     ctx: Context = request.getfixturevalue("context")
     iterator = ConnectionIterator(
         connections,
-        conn_to_char,
+        conn_to_chars,
         no_fixture_for=test_chars if fixture_cfg is None and conn_marker is None else (),
+        characteristics=test_chars,
     )
     ctx.connections = iterator
 

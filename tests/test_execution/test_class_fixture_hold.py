@@ -31,6 +31,23 @@ import time
 def pytest_runtest_logfinish(nodeid, location):
     time.sleep(0.4)
 """
+# After the first test of a class, wait for the other site's turn at that test instead of a fixed
+# time: it comes at once when nothing is kept, and never while the class keeps the instrument.
+TURNS_CONFTEST = """
+import os, time
+
+def pytest_runtest_logfinish(nodeid, location):
+    if not nodeid.endswith("::test_a"):
+        return
+    other = "1" if os.environ["_TESTERKIT_SITE_INDEX"] == "0" else "0"
+    kind = "plain" if "TestNoFixture" in nodeid else "label"
+    until = time.monotonic() + 15
+    while time.monotonic() < until:
+        with open("trace.log") as handle:
+            if f"{other} {kind}:a\\n" in handle.read():
+                return
+        time.sleep(0.02)
+"""
 _PREAMBLE = """
 import os, time
 import pytest
@@ -134,7 +151,7 @@ class TestHold:
 _NO_INSTRUMENT_KEPT = """
 class TestNoFixture:
     def test_a(self, dmm):
-        mark("plain:a"); time.sleep(0.7)
+        mark("plain:a")
     def test_b(self, dmm):
         mark("plain:b")
 
@@ -144,7 +161,7 @@ def label():
 
 class TestLabelled:
     def test_a(self, dmm, label):
-        mark("label:a"); time.sleep(0.7)
+        mark("label:a")
     def test_b(self, dmm, label):
         mark("label:b")
 """
@@ -170,11 +187,13 @@ def _blocks(lines: list[str]) -> list[str]:
     return sides
 
 
-def _run_sites(project: Project, body: str, fixture: str = _ONE_DMM) -> list[str]:
+def _run_sites(
+    project: Project, body: str, fixture: str = _ONE_DMM, conftest: str = GAP_CONFTEST
+) -> list[str]:
     project.station({"dmm": project.resource("AAA")})
     project.write("fixture.yaml", fixture + _SITES)
     project.write("test_body.py", _PREAMBLE + body)
-    project.write("conftest.py", GAP_CONFTEST)
+    project.write("conftest.py", conftest)
     code, text = project.launch("test_body.py", "fixture.yaml", _serials(project, 2)).finish()
     assert code == 0, text
     return _trace(project)
@@ -226,7 +245,7 @@ class TestAClassWithoutOneKeepsPerTestReservations:
 @pytest.fixture(scope="module")
 def _no_instrument_kept(tmp_path_factory: pytest.TempPathFactory) -> list[str]:
     project = Project(tmp_path_factory.mktemp("kept"), uuid4().hex[:8])
-    return _run_sites(project, _NO_INSTRUMENT_KEPT)
+    return _run_sites(project, _NO_INSTRUMENT_KEPT, conftest=TURNS_CONFTEST)
 
 
 _LONG_LIVED = """

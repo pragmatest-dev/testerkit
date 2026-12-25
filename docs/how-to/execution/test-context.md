@@ -14,7 +14,7 @@ UUT identity is at `context.run.uut` — the bare `uut` fixture is a different t
 
 ## Skip expensive setup across a sweep
 
-`context.changed("name")` returns `True` only when that parameter rolled over from the previous iteration. Gate slow hardware reconfig on it so a 30-minute thermal soak runs twice, not twelve times.
+Do slow hardware setup only when it is needed, so that a 30-minute thermal soak runs twice, not twelve times. Ask the instrument whenever it can answer. For a setting that cannot be read back, use `context.changed("name")`: it returns `True` when the value differs from the last one your test asked about.
 
 ```python
 @pytest.mark.testerkit_sweeps([
@@ -23,18 +23,20 @@ UUT identity is at `context.run.uut` — the bare `uut` fixture is a different t
     {"load": [0.1, 0.4]},              # inner (fast)
 ])
 def test_rails(temperature, vin, load, context, psu, chamber, uut_load, dmm, verify):
-    if context.changed("temperature"):
+    if abs(chamber.read_temperature() - temperature) > 1.0:   # the chamber can say
         chamber.set_temperature(temperature)
-        chamber.wait_for_stable()      # 20 min — skipped when temperature unchanged
-    if context.changed("vin"):
+        chamber.wait_for_stable()      # 20 min — skipped when already there
+    if context.changed("vin"):         # a supply that cannot report its setting
         psu.set_voltage(vin)
     uut_load.set(load)
     verify("output_voltage", dmm.measure_dc_voltage())
 ```
 
-The 2 × 3 × 2 sweep above runs 12 cases. Without `changed("temperature")`, the chamber resoaks 12 times. With it, twice.
+The 2 × 3 × 2 sweep above runs 12 cases. Without the two checks, the chamber resoaks 12 times. With them, twice.
 
-`changed("name")` is `True` on the first iteration — there is no previous value to compare against. For "second iteration onward" on a swept or parametrized param, check `context.last("name") is not None`: `last` returns the previous iteration's param values as well as what you `configure`d or `observe`d.
+A vector that breaks (an error or a failed `assert`) right after a value changed makes `changed` forget that value, so a retry or the next vector runs the setup again. A missed limit does not count.
+
+`changed("name")` is `True` on the first call — there is no remembered value to compare against. For "second iteration onward" on a swept or parametrized param, check `context.last("name") is not None`: `last` returns the previous iteration's param values as well as what you `configure`d or `observe`d.
 
 See [Test vectors](vector-expansion.md) for sweep shapes, axis ordering, and how `testerkit_sweeps` cross-products into iterations.
 
@@ -215,6 +217,10 @@ def test_all_rails(self, context, dmm, verify):
             verify(f"{char_id}.voltage", dmm.measure_dc_voltage())
 ```
 
+Characteristics can share a pin and a connection: output voltage and dropout, for example. `for_characteristic` visits that connection for each of them. When it finds no connection, the loop raises a `ConfigError` instead of skipping its checks. `context.connections` can be looped over once per test: a second loop over it visits only what the first left, which is nothing unless the first ended early. Call `for_characteristic` again for each loop you need.
+
+A check whose limit names a `characteristic:` is only taken at that characteristic's own pins. When the active connection is at a pin of another one, `verify` and `measure` raise a `ConfigError` and store nothing for that check, so the step ends as errored.
+
 If the test declares connections but never iterates them, the run fails — silent skips are worse than errors. The `connections` fixture is also available as a direct argument when you'd rather not reach through `context`.
 
 See [Spec-driven testing](spec-driven-testing.md) for the characteristic / connection / spec workflow.
@@ -244,7 +250,7 @@ class TestPowerBoard:
 
 - **`level="step"` (or any `level` other than `"run"`) is a usage error.** Leave `level` off to write the record you are in.
 - **`context.uut` is an `AttributeError`.** UUT identity is at `context.run.uut`. The bare `uut` fixture is the live driver — a different concept.
-- **`context.changed("foo")` is `True` on the first iteration.** For a swept or parametrized param, `context.last("foo") is not None` means "from the second iteration onward."
+- **`context.changed("foo")` is `True` on the first call.** For a swept or parametrized param, `context.last("foo") is not None` means "from the second iteration onward."
 - **`context.last("output_voltage")` returns `None` when you `verify`d but didn't `configure`/`observe`.** It reads the prior context's `configure` / `observe` stash, not the measurement log.
 - **`context.limits["x"]` is the config, not the resolved limit.** Use `context.get_limit("x")` for `low` / `high` / `nominal`.
 - **Reading the station inside a helper? Take the `station_config` fixture argument** instead of reaching through `context.run` — it's cleaner. The fixture returns `None` when no station is loaded; it never skips the test.

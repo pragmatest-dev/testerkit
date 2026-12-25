@@ -55,7 +55,6 @@ def fixtures_page(filter: str = "All", status: str = ""):
             icon="hub",
             badge=f"{len(rows_data)} fixtures",
             problems=HeaderProblems(len(scan.problems), problems_only, lambda: _toggle_problems()),
-            actions=[("New Fixture", "add", lambda: ui.navigate.to("/fixtures/new"))],
         )
 
         if not rows_data and not scan.problems:
@@ -69,11 +68,10 @@ def fixtures_page(filter: str = "All", status: str = ""):
                     "Each fixture is tied to a part family and maps pin names to "
                     "instrument names."
                 ).classes("text-slate-500 mt-2")
-                ui.button(
-                    "Create Fixture",
-                    icon="add",
-                    on_click=lambda: ui.navigate.to("/fixtures/new"),
-                ).props("color=primary").classes("mt-4")
+                ui.label(
+                    "Add fixtures/<id>.yaml. For a fixture with a controller or built-in "
+                    "instruments, run `testerkit fixture setup <id>`."
+                ).classes("text-sm text-slate-500 mt-4")
             return
 
         columns = [

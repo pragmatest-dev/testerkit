@@ -19,6 +19,7 @@ from testerkit.analysis.runs_query import RunsQuery
 from testerkit.api.models import RunStatus
 from testerkit.data.event_store import EventStore
 from testerkit.data.models import Outcome, escalate_outcome, summarize_site_outcomes
+from testerkit.execution.run_config import read_rehearsal
 
 # A planned step has one entry; a step run again (under a swept class, or retried) writes a
 # StepStarted/StepEnded pair per execution, told apart by the sweep vector and the retry.
@@ -106,10 +107,12 @@ def run_status(run_id: str, *, data_dir: Path | None = None) -> RunStatus | None
         current = finished[-1].step_name if finished else ""
 
     # By the events' own clocks, not the order they reached the log: the first start and the
-    # last end (an orphan sweep's end and the run's own can arrive in either order).
+    # last end. The run's own end stands over one the orphan sweep wrote (``derived``).
     started_at = min(_occurred(e) for e in started)
+    sequence_id = started[0].get("sequence_id")
     if ended:
-        end = max(ended, key=_occurred)
+        own = [e for e in ended if not e.get("derived")]
+        end = max(own or ended, key=_occurred)
         return RunStatus(
             run_id=run_id,
             status="ended",
@@ -119,6 +122,7 @@ def run_status(run_id: str, *, data_dir: Path | None = None) -> RunStatus | None
             ended_at=_occurred(end),
             progress_pct=100,
             current_step=current or None,
+            sequence_id=sequence_id,
         )
     done = len({e.step for e in finished})
     progress = min(99, round(100 * done / planned)) if planned else 0
@@ -131,6 +135,7 @@ def run_status(run_id: str, *, data_dir: Path | None = None) -> RunStatus | None
             ended_at=_occurred(session_end),
             progress_pct=progress,
             current_step=current or None,
+            sequence_id=sequence_id,
         )
     return RunStatus(
         run_id=run_id,
@@ -138,6 +143,7 @@ def run_status(run_id: str, *, data_dir: Path | None = None) -> RunStatus | None
         started_at=started_at,
         progress_pct=progress,
         current_step=current or None,
+        sequence_id=sequence_id,
     )
 
 
@@ -164,6 +170,7 @@ def launch_status(launch_id: str, *, data_dir: Path | None = None) -> RunStatus 
             status="running",
             started_at=min(started) if started else None,
             progress_pct=min(99, progress),
+            sequence_id=runs[0].sequence_id,
         )
     outcome: Outcome | None = None
     site_outcomes = [_recorded_outcome(run.outcome) for run in runs]
@@ -177,6 +184,7 @@ def launch_status(launch_id: str, *, data_dir: Path | None = None) -> RunStatus 
         started_at=min(started) if started else None,
         ended_at=max(r.ended_at for r in ended if r.ended_at),
         progress_pct=100,
+        sequence_id=runs[0].sequence_id,
     )
 
 
@@ -193,6 +201,15 @@ def status_of_run(
     reports its site runs rolled up (:func:`launch_status`, Y218 (131)). A launch that ended
     before any run started has no outcome (no run exists) and a message giving the reason.
     """
+    try:
+        run_id = str(UUID(run_id))
+    except ValueError:
+        # A start of an id. The events are read by whole id, so the runs index names the run.
+        with RunsQuery(_data_dir=data_dir) as runs_query:
+            run = runs_query.get(run_id)
+        if run is None or not run.run_id:
+            return launched
+        run_id = run.run_id
     logged = run_status(run_id, data_dir=data_dir)
     if logged is None:
         logged = launch_status(run_id, data_dir=data_dir)
@@ -206,5 +223,12 @@ def status_of_run(
                     started_at=logged.started_at,
                     progress_pct=99,
                     current_step=logged.current_step,
+                    sequence_id=logged.sequence_id,
                 )
-    return logged if logged is not None else launched
+    if logged is None:
+        return launched
+    rehearsal = read_rehearsal(run_id, data_dir=data_dir)
+    if rehearsal is None:
+        return logged
+    message = f"{rehearsal}. {logged.message}" if logged.message else rehearsal
+    return logged.model_copy(update={"message": message})

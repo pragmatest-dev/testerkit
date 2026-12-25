@@ -52,6 +52,7 @@ def test_list_returns_sequences_and_problems(client: TestClient, project: Path) 
 
     assert response.status_code == 200
     body = response.json()
+    assert all(row.pop("version") for row in body["sequences"])
     assert body["sequences"] == [
         {
             "id": "buck",

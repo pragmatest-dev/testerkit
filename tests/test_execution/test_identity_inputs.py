@@ -9,10 +9,13 @@ from __future__ import annotations
 
 import textwrap
 import uuid
+from types import SimpleNamespace
 
+import pyarrow.parquet as pq
 import pytest
 
 from testerkit.config_errors import ConfigError
+from testerkit.data.backends._row_helpers import decode_io_structs
 from testerkit.execution._state import set_session_inputs
 from testerkit.execution.identity import (
     ReportedIdentity,
@@ -26,6 +29,7 @@ from testerkit.execution.identity import (
 from testerkit.execution.phase_policy import RequirementInForce
 from testerkit.execution.site_runner import _resolved_flags
 from testerkit.models.test_config import FixtureDefinition
+from testerkit.pytest_plugin.helpers import given_fixture_serial
 from tests.test_execution.inner_run import run_pytest
 from tests.test_execution.test_sequence_run import INI, read_back
 
@@ -78,7 +82,7 @@ class TestResolveSerial:
         )
         assert (choice.serial, choice.source) == ("S2", "entered")
 
-    @pytest.mark.parametrize("answer", [None, "", "  ", "UUT001"])
+    @pytest.mark.parametrize("answer", [None, "", "  "])
     def test_required_and_still_unknown_stops_naming_requirement_flag_and_env(
         self, answer: str | None
     ) -> None:
@@ -200,7 +204,7 @@ _PROMPT_CONFTEST = textwrap.dedent(
     import testerkit.execution._git as git
     from testerkit.prompts import set_prompt_handler
 
-    git.is_git_clean = lambda: True
+    git.commit_problems = lambda *a, **k: []
 
     def _answer(config):
         if "Serial number" in config.message:
@@ -217,7 +221,7 @@ _LOT_PROMPT_CONFTEST = textwrap.dedent(
     import testerkit.execution._git as git
     from testerkit.prompts import set_prompt_handler
 
-    git.is_git_clean = lambda: True
+    git.commit_problems = lambda *a, **k: []
 
     def _answer(config):
         if "Lot" in config.message:
@@ -229,7 +233,7 @@ _LOT_PROMPT_CONFTEST = textwrap.dedent(
 )
 
 _LOT_YAML = (
-    "name: demo\nphases:\n  development:\n    require: [required_inputs_recorded]\n"
+    "name: demo\nphases:\n  development:\n    required_inputs_recorded: true\n"
     "required_inputs:\n  uut_lot_number:\n    message: Lot?\n    prompt_type: text\n"
 )
 
@@ -239,7 +243,7 @@ _NO_PROMPT_CONFTEST = textwrap.dedent(
     import testerkit.execution._git as git
     from testerkit.prompts import set_prompt_handler
 
-    git.is_git_clean = lambda: True
+    git.commit_problems = lambda *a, **k: []
 
     def _fail(config):
         raise AssertionError(f"must not prompt: {config.message!r}")
@@ -259,6 +263,8 @@ def _project(
     part_extra: str = "",
 ) -> None:
     pytester.makeini(INI)
+    if "phases:" not in yaml:
+        yaml += "phases:\n  production:\n"
     (pytester.path / "testerkit.yaml").write_text(yaml)
     (pytester.path / "conftest.py").write_text(conftest)
     (pytester.path / "unit_driver.py").write_text(_DRIVER)
@@ -280,12 +286,31 @@ def test_development_asks_a_required_input_its_requirement_names(
 ) -> None:
     lot = f"LOT-{uuid.uuid4().hex[:8]}"
     monkeypatch.setenv("UNIT_LOT", lot)
-    _project(pytester, conftest=_LOT_PROMPT_CONFTEST, yaml=_LOT_YAML)
+    others = (
+        "  room_temperature: {message: Room, prompt_type: number, unit: degC}\n"
+        "  wafer_id: {message: Wafer, prompt_type: text}\n"
+    )
+    # A folder change before the run opens must not change whose inputs are saved.
+    change_folder = "def pytest_collection_finish():\n    os.chdir('elsewhere')\n"
+    pytester.mkdir("elsewhere")
+    _project(pytester, conftest=_LOT_PROMPT_CONFTEST + change_folder, yaml=_LOT_YAML + others)
     serial = uuid.uuid4().hex
-    result, back = _run(pytester, f"--uut-serial={serial}", serial=serial)
+    result, back = _run(
+        pytester, f"--uut-serial={serial}", "--room-temperature=23.4", "--wafer-id=7", serial=serial
+    )
     result.assert_outcomes(passed=1)
     assert back is not None
-    assert back[0].uut_lot_number == lot
+    run, rows = back
+    assert run.uut_lot_number == lot
+    # The other answers were asked for, required, and then lost. They are the run's own inputs,
+    # and no step's: a reading is compared only with readings that have the same step inputs.
+    (file_path,) = {r.file_path for r in rows}
+    records = pq.read_table(file_path).to_pylist()
+    (run_row,) = [r for r in records if r["record_type"] == "run"]
+    assert decode_io_structs(run_row["inputs"]) == {"room_temperature": 23.4, "wafer_id": "7"}
+    kept = {e["name"]: (e["unit"], e["source_method"]) for e in run_row["inputs"]}
+    assert kept == {"room_temperature": ("degC", "operator"), "wafer_id": (None, "operator")}
+    assert not any(r["inputs"] for r in records if r["record_type"] != "run")
 
 
 def test_development_still_never_prompts_for_a_serial_with_the_requirement(
@@ -300,9 +325,7 @@ def test_development_still_never_prompts_for_a_serial_with_the_requirement(
 def test_development_with_a_written_requirement_and_no_serial_stops(
     pytester: pytest.Pytester,
 ) -> None:
-    _project(
-        pytester, yaml="name: demo\nphases:\n  development:\n    require: [unit_serial_recorded]\n"
-    )
+    _project(pytester, yaml="name: demo\nphases:\n  development:\n    unit_serial_recorded: true\n")
     result = run_pytest(pytester)
     assert result.ret != 0
     text = "\n".join(result.outlines + result.errlines)
@@ -313,9 +336,7 @@ def test_development_with_a_written_requirement_and_no_serial_stops(
 def test_environment_serial_satisfies_the_requirement(
     pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _project(
-        pytester, yaml="name: demo\nphases:\n  development:\n    require: [unit_serial_recorded]\n"
-    )
+    _project(pytester, yaml="name: demo\nphases:\n  development:\n    unit_serial_recorded: true\n")
     serial = uuid.uuid4().hex
     monkeypatch.setenv("TESTERKIT_UUT_SERIAL", serial)
     result, back = _run(pytester, serial=serial)
@@ -442,7 +463,9 @@ def test_development_neither_asks_nor_warns_about_a_missing_required_input(
     assert "required input 'wafer_id'" not in "\n".join(result.errlines)
 
 
-_GIT_CLEAN_CONFTEST = "import testerkit.execution._git as git\n\ngit.is_git_clean = lambda: True\n"
+_GIT_CLEAN_CONFTEST = (
+    "import testerkit.execution._git as git\n\ngit.commit_problems = lambda *a, **k: []\n"
+)
 
 
 def test_a_missing_required_input_is_a_usage_error_not_a_traceback(
@@ -470,7 +493,8 @@ def test_a_required_input_missing_headless_stops_naming_flag_env_and_requirement
         pytester,
         conftest=_GIT_CLEAN_CONFTEST,
         yaml=(
-            "name: demo\nphases:\n  production:\n    require: [required_inputs_recorded]\n"
+            "name: demo\nphases:\n  production:\n    unit_serial_recorded: false\n"
+            "    required_inputs_recorded: true\n"
             "required_inputs:\n  wafer_id:\n    message: Wafer?\n    prompt_type: text\n"
             "    timeout_seconds: 2\n"
         ),
@@ -491,6 +515,19 @@ def test_a_typed_serial_beats_a_reported_part_number_as_the_identity_source(
     result, back = _run(pytester, f"--uut-serial={typed}", serial=typed)
     result.assert_outcomes(passed=1)
     assert back is not None and back[0].uut_identity_source == "entered"
+
+
+@pytest.mark.parametrize(
+    ("flag", "env", "given"),
+    [(" F1 ", "F2", "F1"), ("  ", " F2 ", "F2"), (None, "  ", None), ("", None, None)],
+)
+def test_a_given_fixture_serial_is_stripped_and_a_blank_one_is_none(
+    flag: str | None, env: str | None, given: str | None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("TESTERKIT_FIXTURE_SERIAL", raising=False)
+    if env is not None:
+        monkeypatch.setenv("TESTERKIT_FIXTURE_SERIAL", env)
+    assert given_fixture_serial(SimpleNamespace(getoption=lambda name: flag)) == given
 
 
 class FixtureDriver:
@@ -607,7 +644,10 @@ _JIG_DRIVER = textwrap.dedent(
     """
 )
 
-_JIG_YAML = "name: demo\nphases:\n  production:\n    require: [fixture_serial_recorded]\n"
+_JIG_YAML = (
+    "name: demo\nphases:\n  production:\n    fixture_serial_recorded: true\n"
+    "    unit_serial_recorded: false\n"
+)
 
 
 def _jig_project(pytester: pytest.Pytester, test_src: str, *, serialized: bool = True) -> None:
@@ -751,7 +791,7 @@ _SITE_CONFTEST = textwrap.dedent(
     import testerkit.execution._git as git
     from testerkit.prompts import set_prompt_handler
 
-    git.is_git_clean = lambda: True
+    git.commit_problems = lambda *a, **k: []
     asked = []
 
     def _answer(config):

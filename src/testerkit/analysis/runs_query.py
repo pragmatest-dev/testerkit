@@ -26,6 +26,7 @@ from testerkit.data._run_refusals import LIST_REFUSED_COMMAND, TRY_AGAIN_COMMAND
 from testerkit.data._sql_helpers import multi_filter_clauses, phase_clauses, sql_escape
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.read_models import station_day_expr
+from testerkit.data.run_ids import in_run
 
 # Operator-facing group-by dimensions only — internal IDs like
 # ``station_definition`` / ``part_definition`` are not exposed.
@@ -310,6 +311,7 @@ class RunsQuery:
         part: str | list[str] | None = None,
         station: str | list[str] | None = None,
         lot: str | list[str] | None = None,
+        profile: str | list[str] | None = None,
         outcome: str | list[str] | None = None,
         serial: str | list[str] | None = None,
         since: str | None = None,
@@ -325,7 +327,7 @@ class RunsQuery:
             include_incomplete: Default ``False`` — only finalized
                 runs (``ended_at IS NOT NULL``). UI list pages that
                 surface in-flight runs pass ``True``.
-            phase / part / station / lot / outcome / serial: Multi-value
+            phase / part / station / lot / profile / outcome / serial: Multi-value
                 filters (``serial`` is the UUT serial number). ``str``
                 collapses to ``=``, ``list`` to ``IN (…)``. ``None`` / empty contributes nothing.
                 ``part`` filters by ``uut_part_number`` (operator-
@@ -345,6 +347,7 @@ class RunsQuery:
                     "uut_part_number": part,
                     "station_hostname": station,
                     "uut_lot_number": lot,
+                    "profile_id": profile,
                     "outcome": outcome,
                     "uut_serial_number": serial,
                 }
@@ -365,7 +368,10 @@ class RunsQuery:
         return [RunRow(**r) for r in rows]
 
     def get(self, run_id: str) -> RunRow | None:
-        """Return one run by id-prefix (8-char) or ``None`` if not found.
+        """Return the run ``run_id`` names; ``None`` if there is none.
+
+        A whole id finds that run only. A shorter start of an id, of any length, finds the one
+        run that starts with it, and is an error when several do.
 
         Returns whatever's in the table — including in-flight rows.
         Single-id lookup; the caller asked for this specific run.
@@ -380,11 +386,10 @@ class RunsQuery:
         return row
 
     def _row_of(self, run_id: str) -> RunRow | None:
-        prefix = run_id[:8] if len(run_id) >= 8 else run_id
         rows = self._query_dicts(f"""
             SELECT *
             FROM runs
-            WHERE run_id LIKE '{sql_escape(prefix)}%'
+            WHERE {in_run(run_id, self._query_dicts)}
             LIMIT 1
         """)
         return RunRow(**rows[0]) if rows else None
@@ -421,6 +426,7 @@ class RunsQuery:
         since: str | None = None,
         until: str | None = None,
         lot: str | list[str] | None = None,
+        profile: str | list[str] | None = None,
     ) -> list[dict[str, Any]]:
         """Pareto of failing runs grouped by ``group_by`` column.
 
@@ -444,7 +450,7 @@ class RunsQuery:
                 ``test_phase``, ``fixture_definition``. Validated against an
                 allowlist; bad values raise ``ValueError``.
             top_n: Max rows.
-            phase / part / station / lot / since / until: Filter the
+            phase / part / station / lot / profile / since / until: Filter the
                 run set before grouping. Same semantics as the
                 ``MeasurementsQuery`` filters, including the
                 development rule: with no ``phase``, ``development``
@@ -466,6 +472,7 @@ class RunsQuery:
                     "uut_part_number": part,
                     "station_hostname": station,
                     "uut_lot_number": lot,
+                    "profile_id": profile,
                 }
             )
         )
@@ -479,7 +486,13 @@ class RunsQuery:
 
         def other_phase_exists() -> bool:
             return other_phase_in_view(
-                self._query_dicts, part=part, station=station, since=since, until=until, lot=lot
+                self._query_dicts,
+                part=part,
+                station=station,
+                since=since,
+                until=until,
+                lot=lot,
+                profile=profile,
             )
 
         clauses.extend(phase_clauses("test_phase", phase, other_phase_exists=other_phase_exists))
@@ -510,6 +523,7 @@ class RunsQuery:
         part: str | list[str] | None = None,
         station: str | list[str] | None = None,
         lot: str | list[str] | None = None,
+        profile: str | list[str] | None = None,
         outcome: str | list[str] | None = None,
         since: str | None = None,
         until: str | None = None,
@@ -531,6 +545,7 @@ class RunsQuery:
                     "uut_part_number": part,
                     "station_hostname": station,
                     "uut_lot_number": lot,
+                    "profile_id": profile,
                     "outcome": outcome,
                 }
             )
@@ -561,7 +576,7 @@ class RunsQuery:
         from testerkit.data._flight_errors import FlightPermanentError
 
         out: dict[str, list[str]] = {}
-        for column in ("test_phase", "uut_part_number", "station_hostname"):
+        for column in ("test_phase", "uut_part_number", "station_hostname", "profile_id"):
             try:
                 rows = self._query_dicts(
                     f"SELECT DISTINCT {column} AS v FROM runs "

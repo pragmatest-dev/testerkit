@@ -38,6 +38,7 @@ The client automatically:
 - Saves to Parquet via the configured backend
 """
 
+import warnings
 from collections.abc import Generator
 from contextlib import contextmanager
 from datetime import UTC, datetime
@@ -45,6 +46,7 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
+from testerkit.config_errors import ConfigError
 from testerkit.data.backends.parquet import ParquetBackend
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.models import (
@@ -57,6 +59,9 @@ from testerkit.data.models import (
     TestVector,
     escalate_outcome,
 )
+from testerkit.data.run_store import announce_run_file
+from testerkit.execution.phase_policy import DEVELOPMENT, check_phase_name
+from testerkit.store import load_project_config
 from testerkit.utils.renamed_keywords import renamed_keywords
 
 
@@ -189,6 +194,7 @@ class StepBuilder:
         self._run = run
         self._test_step = TestStep(name=name, description=description)
         self._vector_index = 0
+        self._open_vectors: list[VectorBuilder] = []
 
     @contextmanager
     def vector(self, **params: Any) -> Generator[VectorBuilder, None, None]:
@@ -203,13 +209,18 @@ class StepBuilder:
         """
         builder = VectorBuilder(self, params, self._vector_index)
         self._vector_index += 1
+        self._open_vectors.append(builder)
         try:
             yield builder
         finally:
-            self._test_step.vectors.append(builder._finish())
-            self._test_step.outcome = escalate_outcome(
-                self._test_step.outcome, builder._vector.outcome
-            )
+            if builder in self._open_vectors:  # else abort() already recorded it
+                self._close_vector(builder)
+
+    def _close_vector(self, builder: VectorBuilder) -> None:
+        """Record an open vector on the step."""
+        self._open_vectors.remove(builder)
+        self._test_step.vectors.append(builder._finish())
+        self._test_step.outcome = escalate_outcome(self._test_step.outcome, builder._vector.outcome)
 
     def measure(
         self,
@@ -275,6 +286,15 @@ class StepBuilder:
         return self._test_step
 
 
+def _warn_on_unknown_phase(test_phase: str) -> None:
+    """Results arriving from elsewhere are never refused: a phase name the project does not
+    declare under ``phases:`` is kept as sent, with a warning."""
+    try:
+        check_phase_name(test_phase, load_project_config())
+    except ConfigError as exc:
+        warnings.warn(str(exc), stacklevel=3)
+
+
 class RunBuilder:
     """Builder for a test run.
 
@@ -294,9 +314,11 @@ class RunBuilder:
         test_phase: str | None = None,
     ):
         self._client = client
+        test_phase = test_phase or DEVELOPMENT
+        _warn_on_unknown_phase(test_phase)
         self._test_run = TestRun(
             uut=UUT(
-                serial=uut_serial,
+                serial=uut_serial.strip(),  # only spaces is no serial
                 part_number=uut_part_number,
                 revision=uut_revision,
                 lot_number=uut_lot_number,
@@ -305,6 +327,7 @@ class RunBuilder:
             operator_id=operator,
             test_phase=test_phase,
         )
+        self._open_steps: list[StepBuilder] = []
 
     @property
     def id(self) -> UUID:
@@ -320,19 +343,26 @@ class RunBuilder:
                 step.measure("5v_rail", 5.02, unit="V", low=4.75, high=5.25)
         """
         builder = StepBuilder(self, name, description)
+        self._open_steps.append(builder)
         try:
             yield builder
         finally:
-            self._test_run.steps.append(builder._finish())
-            # External-client API: run outcome stamps eagerly via the
-            # canonical severity ladder. The pytest plugin path uses
-            # retry-aware computation at ``logger.finalize()`` (see
-            # ``retry_aware_rollup``); this client has no equivalent
-            # finalize hook and no notion of retry, so monotonic
-            # escalation is the right shape here.
-            self._test_run.outcome = escalate_outcome(
-                self._test_run.outcome, builder._test_step.outcome
-            )
+            if builder in self._open_steps:  # else abort() already recorded it
+                self._close_step(builder)
+
+    def _close_step(self, builder: StepBuilder) -> None:
+        """Record an open step on the run."""
+        self._open_steps.remove(builder)
+        self._test_run.steps.append(builder._finish())
+        # External-client API: run outcome stamps eagerly via the
+        # canonical severity ladder. The pytest plugin path uses
+        # retry-aware computation at ``logger.finalize()`` (see
+        # ``retry_aware_rollup``); this client has no equivalent
+        # finalize hook and no notion of retry, so monotonic
+        # escalation is the right shape here.
+        self._test_run.outcome = escalate_outcome(
+            self._test_run.outcome, builder._test_step.outcome
+        )
 
     def finish(self) -> TestRun:
         """Finalize and save the test run.
@@ -341,21 +371,30 @@ class RunBuilder:
             The completed TestRun object.
         """
         self._test_run.ended_at = datetime.now(UTC)
-        self._client._backend.save_test_run(self._test_run)
+        backend = self._client._backend
+        announce_run_file(backend.data_dir, backend.save_test_run(self._test_run))
         return self._test_run
 
     def abort(self, message: str | None = None) -> TestRun:
-        """Abort the test run without saving.
+        """Save the test run as aborted, with what it recorded so far.
+
+        A step or vector still open is recorded as aborted too.
 
         Args:
-            message: Optional abort reason.
+            message: Why the run was aborted; recorded as the run's message.
 
         Returns:
-            The aborted TestRun object (not saved).
+            The saved TestRun object.
         """
-        self._test_run.ended_at = datetime.now(UTC)
+        for step in reversed(self._open_steps.copy()):
+            for vector in step._open_vectors.copy():
+                vector._vector.outcome = Outcome.ABORTED
+                step._close_vector(vector)
+            step._test_step.outcome = Outcome.ABORTED
+            self._close_step(step)
         self._test_run.outcome = Outcome.ABORTED
-        return self._test_run
+        self._test_run.message = message
+        return self.finish()
 
 
 class TesterKitClient:
@@ -445,7 +484,7 @@ class TesterKitClient:
         """Get a test run by ID.
 
         Args:
-            run_id: Test run ID (can be partial, at least 8 chars).
+            run_id: Test run ID, or a start of it that only one run has.
 
         Returns:
             Test run record or None if not found.
@@ -456,7 +495,7 @@ class TesterKitClient:
         """Get measurements for a test run.
 
         Args:
-            run_id: Test run ID (can be partial).
+            run_id: Test run ID, or a start of it that only one run has.
 
         Returns:
             List of measurement records.

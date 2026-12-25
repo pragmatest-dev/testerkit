@@ -15,7 +15,7 @@ workflow — "the run failed, why?"
 
 | Tool | What it surfaces |
 |---|---|
-| `testerkit_diagnose(run_id=...)` | For a limit failure, start here: the reading's history across units and benches, the causes still possible and the next check ([details](../overview/mcp-integration.md#testerkit_diagnose)) |
+| `testerkit_diagnose(run_id=...)` | For a limit failure, start here: every reading like it with what was recorded, and which variables go with it ([details](../overview/mcp-integration.md#testerkit_diagnose)) |
 | `testerkit_runs(action="get", run_id=...)` | Run-level summary — outcome, station, part, started / ended timestamps, and the `session_id` the run ran in |
 | `testerkit_steps(run_id=..., action="list")` | Every step the run executed, in order, with outcome, measurement count and `started_at` |
 | `testerkit_steps(run_id=..., action="tree")` | Same data as a step_path hierarchy (better for cluster / parametrize layouts) |
@@ -127,8 +127,8 @@ opens it.
 ## Tips that compound
 
 - **Prefix run IDs.** `testerkit_runs`, `testerkit_steps` and
-  `testerkit_open` accept the 8-char prefix TesterKit uses in
-  human-readable contexts, so you need not copy the full UUID.
+  `testerkit_open` take the start of a run id, such as the 12
+  characters `testerkit runs` shows, when only one run has it.
   `testerkit_channels` matches a session by its first 8 characters, so a
   prefix works there too. `testerkit_events(session_id=...)` and
   `testerkit_files(run_id=...)` need the full value.

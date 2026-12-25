@@ -8,9 +8,15 @@ from testerkit.api.models import LaunchRequest
 from testerkit.api.runner import get_runner, served_project_root
 from testerkit.config_errors import ConfigError
 from testerkit.models.test_config import PromptConfig
-from testerkit.ui.shared.components import push_url_state, render_definition_error
+from testerkit.store import scan_assets, scan_parts, scan_stations
+from testerkit.ui.shared.components import (
+    definition_problem_lines,
+    push_url_state,
+    render_definition_error,
+)
 from testerkit.ui.shared.layout import create_layout
 from testerkit.ui.shared.services import (
+    asset_definition_problems,
     discover_launchable_stations,
     discover_parts,
     discover_profiles,
@@ -26,7 +32,14 @@ logger = logging.getLogger(__name__)
 
 
 @ui.page("/launch")
-def launch_page(part: str = "", station: str = "", test_profile: str = "", mock: str = ""):
+def launch_page(
+    part: str = "",
+    station: str = "",
+    test_profile: str = "",
+    mock: str = "",
+    rehearse: str = "",
+    test_phase: str = "",
+):
     """Test launch page.
 
     Args:
@@ -37,12 +50,26 @@ def launch_page(part: str = "", station: str = "", test_profile: str = "", mock:
             opens with the right profile already chosen.
         mock: Set the mock checkbox: ``1``/``true`` on, ``0``/``false`` off; absent →
             the value the run would use.
+        rehearse: ``1`` pre-selects a rehearsal.
+        test_phase: ``development`` pre-selects a development run.
     """
     create_layout("Launch Test")
 
     try:
-        parts = discover_parts()
-        all_stations = discover_launchable_stations()
+        # A broken part or station file is left out and named on the form.
+        part_scan = scan_parts()
+        station_scan = scan_stations()
+        asset_scan = scan_assets(skip_broken_definitions=True)
+        # Files the assets name that did not load, unless a station line already names them.
+        shown = {p.file for p in station_scan.problems}
+        asset_problems = asset_scan.problems + [
+            p
+            for problems in asset_definition_problems(asset_scan.items).values()
+            for p in problems
+            if p.file not in shown
+        ]
+        parts = discover_parts(part_scan)
+        all_stations = discover_launchable_stations(station_scan)
         tests = discover_tests()
         profiles = discover_profiles()
         sequences = discover_sequences()
@@ -67,8 +94,10 @@ def launch_page(part: str = "", station: str = "", test_profile: str = "", mock:
     unknown_part = part if part and part not in {p["id"] for p in parts} else ""
     if unknown_part:
         part = ""
+        if unknown_part in {p.id for p in part_scan.problems}:
+            unknown_part = ""  # its problem line says why
     # The only part file is pre-selected; with several the operator must choose.
-    if not unknown_part and not part and len(parts) == 1:
+    elif not part and len(parts) == 1 and not part_scan.problems:
         part = parts[0]["id"]
     form = {
         "part_id": part,
@@ -77,6 +106,8 @@ def launch_page(part: str = "", station: str = "", test_profile: str = "", mock:
         "sequence": "",
         "station_id": station or (station_choice[0] if station_choice else ""),
         "test_profile": test_profile,
+        # "" (the profile's own phase), "rehearse" or "development"
+        "run_as": "rehearse" if rehearse else "development" if test_phase == "development" else "",
         "operator": "",
         "mock": mock_default,
     }
@@ -112,7 +143,7 @@ def launch_page(part: str = "", station: str = "", test_profile: str = "", mock:
             launchable = {s.id for s in all_stations}
             compatible = [
                 s
-                for s in get_compatible_stations_for_part(form["part_id"])
+                for s in get_compatible_stations_for_part(form["part_id"], station_scan.items)
                 if _id_name(s)[0] in launchable
             ]
             if compatible:
@@ -175,6 +206,8 @@ def launch_page(part: str = "", station: str = "", test_profile: str = "", mock:
             "part": form["part_id"],
             "station": form["station_id"],
             "test_profile": form["test_profile"],
+            "rehearse": "1" if form["run_as"] == "rehearse" else "",
+            "test_phase": "development" if form["run_as"] == "development" else "",
         }
         if mock_state["explicit"]:
             params["mock"] = "1" if form["mock"] else "0"
@@ -232,6 +265,8 @@ def launch_page(part: str = "", station: str = "", test_profile: str = "", mock:
             sequence=form["sequence"] or None,
             test_profile=form["test_profile"] or None,
             operator_id=form["operator"] or None,
+            rehearse=form["run_as"] == "rehearse",
+            test_phase="development" if form["run_as"] == "development" else None,
             mock_instruments=form["mock"],
             inputs={k: v for k, v in input_values.items() if v} or None,
         )
@@ -267,11 +302,24 @@ def launch_page(part: str = "", station: str = "", test_profile: str = "", mock:
                         ui.markdown(
                             f"part `{unknown_part}` from the link has no part file"
                         ).classes("text-xs text-amber-600")
+                    definition_problem_lines(part_scan.problems)
 
                 # 2. UUT Serial
                 _labeled_input(
                     form, "uut_serial", "UUT Serial Number (optional)", "e.g., DPB001-0001"
                 )
+
+                with ui.column().classes("gap-1"):
+                    ui.label("Run as").classes("text-sm font-medium text-slate-700")
+                    ui.select(
+                        options={
+                            "": "The profile's phase",
+                            "rehearse": "Rehearsal (the phase's rules, saved as development)",
+                            "development": "Development",
+                        },
+                    ).bind_value(form, "run_as").on_value_change(
+                        lambda _: _mirror_to_url()
+                    ).classes("w-full").props("outlined dense")
 
                 # 3. Sequence and test path (both optional: with no sequence, the
                 # project's default_sequence runs, as `pytest` does; a path narrows it)
@@ -309,6 +357,9 @@ def launch_page(part: str = "", station: str = "", test_profile: str = "", mock:
                     station_hint = ui.label(
                         "Showing all stations. Select a part to filter."
                     ).classes("text-xs text-slate-500")
+                    definition_problem_lines(station_scan.problems, kind="station")
+                    definition_problem_lines(asset_problems)
+                    update_station_options()  # the hint now exists: say what is shown
 
                 # 5. Profile (optional) — selects a testerkit.yaml profile
                 # for limit / fixture / sweep overrides. Empty = no

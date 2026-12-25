@@ -65,8 +65,8 @@ All tools are prefixed `testerkit_`. Each tool's parameter shape and full docstr
 <!-- GENERATED:api-mcp-tools:start -->
 | Tool | Parameters | Summary |
 |---|---|---|
-| `testerkit_channels` | `channel_id`, `session_id`, `last_n`, `max_points`, `project`, `instrument_role`, `instrument_channel`, `uut_pin`, `site` | Query channel data from the streaming channel store. |
-| `testerkit_diagnose` | `run_id`, `measurement_name`, `project` | Why did a reading fail? Its history across units and benches, every cause still possible with the evidence for and against, a likely cause only when the data supports one, and the next check. Start here for a limit failure. ``text`` in the result says it in short lines. Offer the next check; run it only with the user's approval. |
+| `testerkit_channels` | `channel_id`, `session_id`, `last_n`, `max_points`, `project`, `instrument_role`, `instrument_channel`, `uut_pin`, `site`, `kind` | Query channel data from the streaming channel store. |
+| `testerkit_diagnose` | `run_id`, `measurement_name`, `project` | The evidence for why a reading failed. Start here for a limit failure. It names no cause: look for the variable that goes with the bad readings yourself. |
 | `testerkit_dialogs` | `action`, `dialog_id`, `run_id`, `session_id`, `confirmed`, `choice`, `value`, `cancelled`, `answered_by`, `project` | The operator questions waiting in the project: read them, answer them. |
 | `testerkit_discover` | `protocols` | Scan for connected instruments across all protocols. |
 | `testerkit_events` | `session_id`, `event_type`, `role`, `since`, `limit`, `project` | Query events from the event store. |
@@ -77,16 +77,16 @@ All tools are prefixed `testerkit_`. Each tool's parameter shape and full docstr
 | `testerkit_input_sets` | `step_path`, `measurement_name`, `characteristic`, `uut_pin`, `project` | The input sets seen on one measurement. |
 | `testerkit_match` | `part_definition`, `station_definition`, `fixture_definition`, `requirements`, `project` | Check compatibility between parts, stations, and fixtures. |
 | `testerkit_measurement_identities` | `uut_part_number`, `station_hostname`, `project` | The measurement identities (step, name, characteristic ID, pin) seen on each part and station, narrowed to ``uut_part_number`` and ``station_hostname`` when given. |
-| `testerkit_metrics` | `action`, `uut_part_number`, `station_hostname`, `test_phase`, `since`, `until`, `period`, `top_n`, `min_samples`, `project`, `uut_lot_number` | Query manufacturing-test analytics (DuckDB SQL aggregated from parquet rows). |
-| `testerkit_open` | `type`, `id`, `base_url` | Get URL to view/edit an entity in the browser UI. |
-| `testerkit_project` | `action`, `type`, `id`, `path`, `content`, `create`, `scaffold`, `project`, `test_phase`, `sequence`, `template` | Unified TesterKit operations: init, list, get, save, read, new, validate. |
-| `testerkit_run` | `project`, `mock_instruments`, `uut_part_number`, `uut_revision`, `uut_serial_number`, `uut_serial_numbers`, `uut_lot_number`, `station_definition`, `station_serial_number`, `fixture_definition`, `fixture_serial_number`, `site`, `test_path`, `keyword`, `sequence`, `no_sequence`, `test_profile`, `no_test_profile`, `test_phase`, `operator_id`, `auto_confirm`, `inputs`, `inline_sequence`, `inline_profile` | Start a run and return at once with `{run_id, status}`. |
-| `testerkit_run_status` | `run_id`, `project` | Status of any run in the project, however it was started (this server, `testerkit serve`, a terminal, CI), read from the event log: `status` (pending, running or ended, derived from the rest), `outcome` (passed, failed, skipped, errored, terminated, aborted or done; empty while the run is going), `message` (why a run that could not finish ended), `started_at`, `ended_at`, `progress_pct`, `current_step`. A run whose unit failed is ended with outcome `failed`; a run that could not finish is ended with outcome `errored`; a run whose process died is ended with outcome `aborted`. |
+| `testerkit_metrics` | `action`, `uut_part_number`, `station_hostname`, `test_phase`, `since`, `until`, `period`, `top_n`, `min_samples`, `project`, `uut_lot_number`, `profile_id` | Query manufacturing-test analytics (DuckDB SQL aggregated from parquet rows). |
+| `testerkit_open` | `type`, `id`, `base_url` | Get URL to view an entity in the browser UI. |
+| `testerkit_project` | `action`, `type`, `id`, `path`, `content`, `create`, `scaffold`, `project`, `test_phase`, `sequence`, `template`, `include_incomplete`, `version`, `preview` | Unified TesterKit operations: init, list, get, save, read, new, validate. |
+| `testerkit_run` | `project`, `mock_instruments`, `uut_part_number`, `uut_revision`, `uut_serial_number`, `uut_serial_numbers`, `uut_lot_number`, `station_definition`, `station_serial_number`, `fixture_definition`, `fixture_serial_number`, `site`, `test_path`, `keyword`, `sequence`, `no_sequence`, `test_profile`, `no_test_profile`, `test_phase`, `rehearse`, `operator_id`, `auto_confirm`, `inputs`, `inline_sequence`, `inline_profile` | Start a run and return at once with `{run_id, status}`. |
+| `testerkit_run_status` | `run_id`, `project` | Status of any run in the project, however it was started (this server, `testerkit serve`, a terminal, CI), read from the event log: `status` (pending, running or ended, derived from the rest), `outcome` (passed, failed, skipped, errored, terminated, aborted or done; empty while the run is going), `message` (why a run that could not finish ended), `started_at`, `ended_at`, `progress_pct`, `current_step`, `sequence_id` (the sequence the run follows, also when a profile or the project's `default_sequence` chose it; empty for a plain run). A run whose unit failed is ended with outcome `failed`; a run that could not finish is ended with outcome `errored`; a run whose process died is ended with outcome `aborted`. |
 | `testerkit_runs` | `action`, `run_id`, `limit`, `project` | Query the runs table — denormalized run-level summaries. |
 | `testerkit_schema` | `yaml_type` | Get JSON Schema for a TesterKit YAML file type. |
 | `testerkit_sessions` | `project` | List known sessions with metadata. |
 | `testerkit_station_day_label` | `uut_part_number`, `station_hostname`, `since`, `until`, `project` | The label for the station days of the runs of ``uut_part_number`` and ``station_hostname``. |
-| `testerkit_steps` | `run_id`, `action`, `project` | Query the steps table for one run. |
+| `testerkit_steps` | `run_id`, `action`, `project`, `include_incomplete` | Query the steps table for one run. |
 <!-- GENERATED:api-mcp-tools:end -->
 
 For per-tool parameter detail and worked examples, see [how-to/mcp-integration.md](../../how-to/overview/mcp-integration.md).
@@ -129,7 +129,7 @@ Every route is mounted under the `/api/` prefix. Field shapes for request / resp
 | `GET` | `/api/runs/refused` | `RefusedRunsReport` | List the runs the index could not show, with the reason each was refused. |
 | `POST` | `/api/runs/refused/try-adding-again` | `TryAddingAgainResult` | Re-read every refused run file once and report what happened to each run. |
 | `GET` | `/api/runs/{run_id}` | `RunView` | Get a specific test run with steps, instruments, and measurements. |
-| `GET` | `/api/runs/{run_id}/diagnosis` | `Diagnosis` | Why a reading failed: its history, the causes still possible and the next check. |
+| `GET` | `/api/runs/{run_id}/diagnosis` | `Diagnosis` | The evidence for why a reading failed: every reading like it, side by side. |
 | `GET` | `/api/runs/{run_id}/measurements` | `MeasurementsListResponse` | Get measurements for a test run. |
 | `GET` | `/api/runs/{run_id}/steps` | `StepsListResponse` | List steps for a run, ordered by step_index. |
 | `GET` | `/api/runs/{run_id}/steps/tree` | `StepsTreeResponse` | Hierarchical step tree built from ``step_path``. |
@@ -155,17 +155,17 @@ Every route is mounted under the `/api/` prefix. Field shapes for request / resp
 
 | Method | Path | Response model | Summary |
 |---|---|---|---|
-| `GET` | `/api/events` | `GenericObjectResponse` | Query events from the event store. |
-| `GET` | `/api/sessions` | `GenericObjectResponse` | List known sessions. |
-| `GET` | `/api/sessions/{session_id}` | `GenericObjectResponse` | Get events for a specific session. |
+| `GET` | `/api/events` | `EventsResponse` | Query events from the event store. |
+| `GET` | `/api/sessions` | `SessionsResponse` | List known sessions. |
+| `GET` | `/api/sessions/{session_id}` | `SessionDetailResponse` | Get events for a specific session. |
 
 ### Channels
 
 | Method | Path | Response model | Summary |
 |---|---|---|---|
-| `GET` | `/api/channels` | `GenericObjectResponse` | List known channels from the channel registry. |
-| `GET` | `/api/channels/_recent` | `GenericObjectResponse` | Channel registry + recent samples per channel. |
-| `GET` | `/api/channels/{channel_id}` | `GenericObjectResponse` | Query channel data. |
+| `GET` | `/api/channels` | `ChannelsListResponse` | List known channels from the channel registry. |
+| `GET` | `/api/channels/_recent` | `ChannelsRecentResponse` | Channel registry + recent samples per channel. |
+| `GET` | `/api/channels/{channel_id}` | `ChannelDataResponse` \| `ChannelStreamsResponse` | Query channel data. |
 
 ### Parts
 
@@ -219,13 +219,13 @@ Every route is mounted under the `/api/` prefix. Field shapes for request / resp
 
 | Method | Path | Response model | Summary |
 |---|---|---|---|
-| `GET` | `/api/discover` | `GenericObjectResponse` | Scan for connected instruments across all protocols. |
-| `GET` | `/api/open` | `GenericObjectResponse` | Get URL to view/edit an entity in the browser UI. |
-| `GET` | `/api/schema/{yaml_type}` | `GenericObjectResponse` | Get JSON Schema for a TesterKit YAML file type. |
-| `POST` | `/api/save/{entity_type}/{entity_id}` | `GenericObjectResponse` | Create or update an entity (station, part, sequence, fixture, etc.). |
-| `GET` | `/api/read` | `GenericObjectResponse` | Read a project file or template. |
-| `GET` | `/api/enum/{abbrev}` | `GenericObjectResponse` | Resolve a datasheet abbreviation to its MeasurementFunction enum value(s). |
-| `GET` | `/api/enum-reference` | `GenericObjectResponse` | Get the full abbreviation-to-enum reference table as markdown. |
+| `GET` | `/api/discover` | `DiscoverResponse` | Scan for connected instruments across all protocols. |
+| `GET` | `/api/open` | `OpenEntityResponse` | Get URL to view an entity in the browser UI. |
+| `GET` | `/api/schema/{yaml_type}` | `YamlSchemaResponse` | Get JSON Schema for a TesterKit YAML file type. |
+| `POST` | `/api/save/{entity_type}/{entity_id}` | `SaveResponse` | Create or update an entity (station, part, sequence, fixture, etc.). |
+| `GET` | `/api/read` | `ReadTemplateResponse` \| `ReadDirectoryResponse` \| `ReadFileResponse` | Read a project file or template. |
+| `GET` | `/api/enum/{abbrev}` | `EnumLookupResponse` | Resolve a datasheet abbreviation to its MeasurementFunction enum value(s). |
+| `GET` | `/api/enum-reference` | `EnumReferenceResponse` | Get the full abbreviation-to-enum reference table as markdown. |
 
 ### API discovery
 
@@ -239,7 +239,7 @@ Every route is mounted under the `/api/` prefix. Field shapes for request / resp
 
 | Method | Path | Response model | Summary |
 |---|---|---|---|
-| `GET` | `/api/files/catalog` | `GenericObjectResponse` | List FileStore artifacts from the catalog (MCP-parity with ``testerkit_files``). |
+| `GET` | `/api/files/catalog` | `FilesCatalogResponse` | List FileStore artifacts from the catalog (MCP-parity with ``testerkit_files``). |
 | `GET` | `/api/files` | — | Serve a FileStore artifact directly by ``file://`` URI. |
 | `GET` | `/api/sequences` | `SequencesListResponse` | List every sequence file: the sequences that loaded and the files that did not. |
 | `GET` | `/api/sequences/{name}` | `SequenceResponse` | Get a sequence by id. |
@@ -249,8 +249,8 @@ Every route is mounted under the `/api/` prefix. Field shapes for request / resp
 | `GET` | `/api/profiles/{profile_id}` | `ProfileDetail` | Get a profile by id, with its sequence's steps resolved. |
 | `GET` | `/api/assets` | `AssetsResponse` | List asset records (physical copies of instruments, fixtures, stations) and those that did not load. |
 | `GET` | `/api/assets/{asset_id}` | `AssetRow` | Get an asset by file name, or by serial number when only one asset has it. |
-| `POST` | `/api/new/{entity_type}` | `GenericObjectResponse` | Create an entity from a shipped template (an instrument definition). |
-| `GET` | `/api/validate` | `GenericObjectResponse` | Validate a project file or folder, as ``testerkit validate --json`` does. |
+| `POST` | `/api/new/{entity_type}` | `NewEntityResponse` | Create an entity from a shipped template (an instrument definition). |
+| `GET` | `/api/validate` | `ValidateResponse` | Validate a project file or folder, as ``testerkit validate --json`` does. |
 <!-- GENERATED:api-http-routes:end -->
 
 ### Response format

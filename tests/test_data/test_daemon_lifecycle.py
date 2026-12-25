@@ -8,8 +8,10 @@ no daemon is spawned. Constructing a ``DaemonManager`` subclass against a
 
 from __future__ import annotations
 
+import importlib
 import json
 import os
+import shutil
 import subprocess
 import threading
 import time
@@ -100,47 +102,29 @@ def test_fingerprint_seam_mismatched_fingerprint_respawns(tmp_path: Path) -> Non
     assert mgr._can_reuse({}) is False
 
 
-def test_runs_manager_keys_reuse_on_projection_fingerprint(tmp_path: Path) -> None:
-    """RunsDuckDBManager (the first real store activated on the seam) keys reuse
-    on the projection fingerprint, not the testerkit version. Pure — constructs the
-    manager and calls the hooks; no daemon spawned."""
-    from testerkit.data._runs_duckdb_daemon import _projection_fingerprint
-    from testerkit.data.runs_duckdb_manager import RunsDuckDBManager
-
-    mgr = RunsDuckDBManager(tmp_path)
-    fp = _projection_fingerprint()
-
+@pytest.mark.parametrize(
+    ("module", "name"),
+    [
+        ("runs_duckdb_manager", "RunsDuckDBManager"),
+        ("duckdb_manager", "DuckDBDaemonManager"),
+    ],
+)
+def test_store_manager_reuses_on_fingerprint_and_same_or_newer_version(
+    tmp_path: Path, module: str, name: str
+) -> None:
+    """Runs and events reuse a daemon only with a matching projection fingerprint
+    AND a same-or-newer version. Pure — no daemon spawned."""
+    mgr = getattr(importlib.import_module(f"testerkit.data.{module}"), name)(tmp_path)
     identity = mgr._daemon_identity()
-    assert identity["fingerprint"] == fp
-    assert "testerkit_version" in identity  # kept for provenance
+    assert identity["testerkit_version"] == _installed_version()
 
-    assert mgr._can_reuse({"fingerprint": fp}) is True  # same projection → reuse
-    assert mgr._can_reuse({"fingerprint": "deadbeef0000"}) is False  # different → respawn
-    assert (
-        mgr._can_reuse({"testerkit_version": "0.3.0"}) is False
-    )  # pre-fingerprint daemon → respawn
-    assert mgr._can_reuse({}) is False
-
-
-def test_events_manager_keys_reuse_on_projection_fingerprint(tmp_path: Path) -> None:
-    """DuckDBDaemonManager (events, #64 parity with runs) keys reuse on the
-    projection fingerprint, not the testerkit version. Pure — constructs the
-    manager and calls the hooks; no daemon spawned."""
-    from testerkit.data._duckdb_daemon import _projection_fingerprint
-    from testerkit.data.duckdb_manager import DuckDBDaemonManager
-
-    mgr = DuckDBDaemonManager(tmp_path)
-    fp = _projection_fingerprint()
-
-    identity = mgr._daemon_identity()
-    assert identity["fingerprint"] == fp
-    assert "testerkit_version" in identity  # kept for provenance
-
-    assert mgr._can_reuse({"fingerprint": fp}) is True  # same projection → reuse
-    assert mgr._can_reuse({"fingerprint": "deadbeef0000"}) is False  # different → respawn
-    assert (
-        mgr._can_reuse({"testerkit_version": "0.3.0"}) is False
-    )  # pre-fingerprint daemon → respawn
+    assert mgr._can_reuse(identity) is True
+    assert mgr._can_reuse({**identity, "testerkit_version": "999.0.0"}) is True
+    assert mgr._can_reuse({**identity, "testerkit_version": "0.0.1"}) is False
+    assert mgr._can_reuse({**identity, "fingerprint": "deadbeef0000"}) is False
+    newer_other = {"testerkit_version": "999.0.0", "fingerprint": "deadbeef0000"}
+    assert mgr._can_reuse(newer_other) is False
+    assert mgr._can_reuse({"testerkit_version": "999.0.0"}) is False  # pre-fingerprint daemon
     assert mgr._can_reuse({}) is False
 
 
@@ -295,6 +279,7 @@ def test_a_marker_from_a_dead_process_is_ignored_and_removed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(_daemon_lifecycle, "_LOCK_TIMEOUT", 0.2)
+    monkeypatch.setattr(_daemon_lifecycle, "_STARTING_WAIT", 0.2)
     mgr = _AcquirableManager(tmp_path)
     dead = subprocess.Popen(["true"])
     dead.wait()
@@ -308,10 +293,11 @@ def test_a_marker_from_a_dead_process_is_ignored_and_removed(
     assert not marker.exists()
 
 
-def test_with_no_marker_the_lock_timeout_is_unchanged(
+def test_with_no_marker_the_wait_ends_after_a_start_could_have(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(_daemon_lifecycle, "_LOCK_TIMEOUT", 0.2)
+    monkeypatch.setattr(_daemon_lifecycle, "_STARTING_WAIT", 0.2)
     mgr = _AcquirableManager(tmp_path)
     thread = _hold_lock(mgr, 1.0, marker=False)
     began = time.monotonic()
@@ -319,6 +305,43 @@ def test_with_no_marker_the_lock_timeout_is_unchanged(
         mgr.acquire()
     assert time.monotonic() - began < 0.9
     thread.join()
+
+
+def test_a_client_waits_while_another_starts_the_daemon(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A start may take longer than the plain lock timeout; giving up ended the run."""
+    monkeypatch.setattr(_daemon_lifecycle, "_LOCK_TIMEOUT", 0.05)
+    mgr = _AcquirableManager(tmp_path)
+    thread = _hold_lock(mgr, 0.3, marker=False)
+    mgr.acquire()
+    thread.join()
+
+
+@pytest.mark.parametrize("replaced_by_another", [True, False])
+def test_a_stuck_daemon_is_replaced_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, replaced_by_another: bool
+) -> None:
+    """Every client that found it stuck used to kill the daemon the one before had started."""
+    stuck, fresh = os.getppid(), os.getpid()  # two live processes
+    mgr = _AcquirableManager(tmp_path)
+    killed: list[int] = []
+    monkeypatch.setattr(DaemonManager, "_kill_daemon", staticmethod(killed.append))
+    monkeypatch.setattr(mgr, "_read_pid", lambda: fresh)
+    monkeypatch.setattr(mgr, "_post_spawn_state", lambda: {"location": "fresh"})
+
+    def serve(pid: int, location: str) -> None:
+        state = _running(mgr, pid)
+        write_state_atomic(state, {**json.loads(state.read_text()), "location": location})
+
+    def probe(location: str) -> bool:
+        if replaced_by_another:
+            serve(fresh, "fresh")
+        return location == "fresh"
+
+    serve(stuck, "stuck")
+    assert mgr.acquire_answering("toy", probe) == "fresh"
+    assert killed == ([] if replaced_by_another else [stuck])
 
 
 def test_a_daemon_registered_as_its_own_client_still_idles_out(tmp_path: Path) -> None:
@@ -343,3 +366,68 @@ def test_a_daemon_registered_as_its_own_client_still_idles_out(tmp_path: Path) -
 
     assert not thread.is_alive()
     assert json.loads(state.read_text())["refs"] == []
+
+
+def _running(mgr: DaemonManager, pid: int) -> Path:
+    """The files a live daemon leaves in its folder."""
+    state = mgr._dir / mgr._state_name
+    served = {"daemon_dir": str(mgr._dir), "daemon_dir_id": mgr._dir_id()}
+    write_state_atomic(state, {"pid": pid, "refs": [], **served, **mgr._daemon_identity()})
+    (mgr._dir / mgr._ready_name).write_text("ok")
+    return state
+
+
+@pytest.mark.parametrize("call", ["acquire", "force_restart"])
+def test_a_copied_folder_leaves_the_original_daemon_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, call: str
+) -> None:
+    """Copying a project while its daemon runs copies the daemon's state. Reusing it would
+    store the copy's runs in the original; killing it would stop the original's."""
+    original, copy = tmp_path / "original", tmp_path / "copy"
+    original.mkdir()
+    _running(_AcquirableManager(original), os.getpid())
+    shutil.copytree(original, copy)
+    killed: list[int] = []
+    monkeypatch.setattr(DaemonManager, "_kill_daemon", staticmethod(killed.append))
+
+    mgr = _AcquirableManager(copy)
+    assert mgr.read_state() == {}
+    getattr(mgr, call)()
+
+    assert killed == []
+    assert _AcquirableManager(original).read_state()["pid"] == os.getpid()
+    if call == "acquire":
+        assert mgr.read_state()["daemon_dir"] == str(copy)
+
+
+def test_a_moved_or_linked_folder_is_not_a_copy(tmp_path: Path) -> None:
+    folder = tmp_path / "project"
+    folder.mkdir()
+    _running(_ToyManager(folder), os.getpid())
+    (tmp_path / "link").symlink_to(folder)
+    assert _ToyManager(tmp_path / "link").read_state()
+    moved = folder.rename(tmp_path / "renamed")
+    assert _ToyManager(moved).read_state()
+    # A new project at the old path does not make the moved one a copy of it.
+    folder.mkdir()
+    assert _ToyManager(moved).read_state()
+    assert not _ToyManager(folder).read_state()
+
+
+def test_a_moved_projects_daemon_leaves_the_new_project_at_its_old_path_alone(
+    tmp_path: Path,
+) -> None:
+    """It quits, because the state names another daemon, and takes none of its files along."""
+    new = os.getppid()  # a live process that is not this one
+    state = _running(_ToyManager(tmp_path), new)
+    (tmp_path / "_toy_pid").write_text(str(new))
+    old = _ToyManager(tmp_path)
+    old.monitor_refs(idle_timeout=60, poll_interval=0.01)
+    old.cleanup_state_files()
+    assert (
+        state.exists() and (tmp_path / "_toy_ready").exists() and (tmp_path / "_toy_pid").exists()
+    )
+
+    # `daemon stop` names the daemon it killed, which stays a live pid until its parent reaps it.
+    old.cleanup_state_files(new)
+    assert not state.exists()

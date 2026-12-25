@@ -16,6 +16,7 @@ Retest, Time loss, Assets.
 | Part | UUT part number | Multi-select. Populated from runs in the index. |
 | Station | Station hostname | Multi-select. Populated from runs in the index. |
 | Lot (optional) | Lot number (the run's `uut_lot_number`) | Free-text, matched exactly: case-sensitive, no wildcards. Leave blank for all. The lot number comes from the run's `--uut-lot-number` option (see [command-line flags](../overview/pytest-native.md#command-line-flags)). Narrows every tab except Assets, and the Phase rule above counts only the runs of that lot. Changes re-fetch after a short pause in typing. |
+| Profile | The [test profile](../../how-to/execution/profiles.md) the run used (`profile_id`) | Multi-select. Populated from runs in the index. Narrows every tab except Assets. In `development`, the profile is what tells runs apart. The Phase rule above does not count it: pick `all` under Phase if a profile's runs are all in `development` while other data in view is not. |
 | Since (optional) | Earliest [station day](#station-days) a run started on, `YYYY-MM-DD` | Date picker, or type the date directly. The page fills in 30 days ago only when it opens without `since` in the URL; clearing the field afterwards removes the lower bound. Typed text that is not a whole, valid date (for example `2026-02-30`) is ignored: the last accepted date stays and nothing re-fetches. |
 | Until (optional) | Latest [station day](#station-days) a run started on, `YYYY-MM-DD`, inclusive | Date picker, or type directly. Blank means no upper bound. Bad typed dates are ignored as for Since. |
 | Refresh | Force a re-fetch of the active tab | Filter changes already re-fetch automatically; use Refresh only to pick up new runs that arrived while the page was open. |
@@ -67,7 +68,7 @@ The default landing tab. Three blocks stacked vertically.
 | Card | Meaning |
 |---|---|
 | First Pass Yield | Percentage of UUT serials that passed on their first run |
-| Final Yield | Percentage of UUT serials that ultimately passed (first run or any retest) |
+| Final Yield | Percentage of units that ultimately passed (first run or any retest). A unit is a serial; a run with no serial is a unit of its own, here and in first-pass yield and Retest |
 | RTY | Rolled throughput yield — the chance a unit clears every step with no rework |
 | Total Runs | Run count in the filtered window |
 | Total Failures | Run count with outcome `Failed` only. Errored runs are tracked separately under [Time loss](#time-loss); they don't roll into this count. |
@@ -215,7 +216,7 @@ picks up the new data automatically (it watches for `run.ended`) —
 no Refresh needed.
 
 CLI equivalents per tab, all accepting the flags `--test-phase`, `--uut-part-number`,
-`--station-hostname`, `--uut-lot-number`, `--since`, `--until` and `--json` for
+`--station-hostname`, `--uut-lot-number`, `--profile-id`, `--since`, `--until` and `--json` for
 machine-readable output. The flags differ from the page's filters:
 `--since` and `--until` take a local datetime (UTC with `--utc`) or a
 duration such as `7d`, not station days; `--test-phase`, `--uut-part-number` and

@@ -28,6 +28,7 @@ from testerkit.data._sql_helpers import sql_escape as _sql_escape
 from testerkit.data.backends._row_helpers import _decode_io_maps
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.models import RunSummary
+from testerkit.data.run_ids import in_run
 
 logger = logging.getLogger(__name__)
 
@@ -79,11 +80,6 @@ class RunStore:
 
     # --- Query API ---
 
-    @staticmethod
-    def _id_prefix(run_id: str, length: int = 8) -> str:
-        """Return an 8-char (or shorter) prefix for LIKE matching against the index."""
-        return run_id[:length] if len(run_id) >= length else run_id
-
     def list_runs(self, limit: int = 50) -> list[RunSummary]:
         """List recent test runs, most recent first."""
         rows = self._flight_query(f"""
@@ -115,16 +111,15 @@ class RunStore:
         ]
 
     def find_run_file(self, run_id: str) -> Path | None:
-        """Find the measurements parquet for a run_id (prefix match).
+        """Find the measurements parquet for a run id, or a start of it that only one run has.
 
         Returns ``None`` when the runs row has no measurements
         parquet (measurement-less run — only setup / action /
         skipped steps) or when the file is missing from disk.
         """
-        prefix = self._id_prefix(run_id)
         rows = self._flight_query(f"""
             SELECT file_path FROM runs
-            WHERE run_id LIKE '{_sql_escape(prefix)}%'
+            WHERE {in_run(run_id, self._flight_query)}
             LIMIT 1
         """)
 
@@ -133,8 +128,16 @@ class RunStore:
         p = Path(rows[0]["file_path"])
         return p if p.exists() else None
 
+    def get_instruments(self, run_id: str) -> list[dict[str, Any]]:
+        """The instruments a run recorded (the run id, or a start only it has), one row each."""
+        return self._flight_query(f"""
+            SELECT * FROM instruments
+            WHERE {in_run(run_id, self._flight_query)}
+            ORDER BY role
+        """)
+
     def get_run(self, run_id: str) -> RunSummary | None:
-        """Get a run summary by ID (prefix match), runs-table-first.
+        """Get a run summary by id, or a start of it that only one run has, runs-table-first.
 
         The runs TABLE (or, for a not-yet-materialized run, the
         in-flight overlay row — see ``runs`` view) carries every
@@ -142,10 +145,9 @@ class RunStore:
         ``site_index`` / ``site_name`` (denormalized onto every row at
         ingest, per ``_RUNS_PERSISTED_COLUMNS``).
         """
-        prefix = self._id_prefix(run_id)
         rows = self._flight_query(f"""
             SELECT * FROM runs
-            WHERE run_id LIKE '{_sql_escape(prefix)}%'
+            WHERE {in_run(run_id, self._flight_query)}
             LIMIT 1
         """)
         if not rows:
@@ -196,7 +198,7 @@ class RunStore:
         FK, matching historical behavior exactly). ``None`` when a run has no
         materialized rows for that (role, coordinate) — decodes to ``{}``.
         """
-        in_run = f"run_id LIKE '{_sql_escape(self._id_prefix(run_id))}%'"
+        this_run = in_run(run_id, self._flight_query)
         io_join = """
             LEFT JOIN ({io_select}) AS {alias} ON {alias}.run_id = m.run_id
                 AND {alias}.step_index = m.step_index
@@ -212,7 +214,7 @@ class RunStore:
         )
 
         def io_select(table: str, map_col: str) -> str:
-            return io_map_select(table, keys, map_col, in_run)
+            return io_map_select(table, keys, map_col, this_run)
 
         try:
             rows = self._flight_query(f"""
@@ -220,8 +222,8 @@ class RunStore:
                 FROM measurements m
                 {io_join.format(alias="inputs_agg", io_select=io_select("inputs", "inputs_map"))}
                 {io_join.format(alias="outputs_agg", io_select=io_select("outputs", "outputs_map"))}
-                WHERE m.{in_run}
-                ORDER BY m.step_index, m.measurement_name
+                WHERE m.{this_run}
+                ORDER BY m.step_index, m.measurement_timestamp, m.measurement_name
             """)
         except Exception as exc:
             logger.debug("Failed to query measurements for %s: %s", run_id, exc)
@@ -238,7 +240,6 @@ class RunStore:
 
     def get_steps(self, run_id: str) -> list[dict[str, Any]]:
         """Get steps for a run from the daemon's ``steps`` view."""
-        prefix = self._id_prefix(run_id)
         return self._flight_query(f"""
             SELECT step_index, step_name, step_path, outcome, message,
                    CAST(started_at AT TIME ZONE 'UTC' AS VARCHAR) AS started_at,
@@ -246,7 +247,7 @@ class RunStore:
                    duration_s, measurement_count, step_retry, markers,
                    step_type, step_section, step_target
             FROM steps
-            WHERE run_id LIKE '{_sql_escape(prefix)}%'
+            WHERE {in_run(run_id, self._flight_query)}
             ORDER BY step_index, step_retry, vector_index
         """)
 
@@ -309,21 +310,13 @@ class RunStore:
         ``single_attempt`` gives a briefly unreadable file one try and an answer at once,
         instead of the daemon's retries over about a minute; used to try a refused run again.
         """
-        paths = [str(parquet_path)]
         try:
-            client = self._flight.get_client()
-            descriptor = flight.FlightDescriptor.for_command(b"runs\0runs")
-            table = pa.table({"file_path": paths, "single_attempt": [single_attempt] * len(paths)})
-            batches = table.to_batches()
-            writer, reader = client.do_put(descriptor, table.schema, options=call_options())
-            for batch in batches:
-                writer.write_batch(batch)
-            # Drain ACKs — each ACK confirms the server committed one batch,
-            # so by the time the last ACK arrives the daemon has fully ingested
-            # the file into all index tables including measurements_materialized.
-            for _ in batches:
-                reader.read()
-            writer.close()
+            _put_run_file(
+                self._flight.get_client(),
+                parquet_path,
+                call_options(),
+                single_attempt=single_attempt,
+            )
         except Exception:
             logger.debug("Failed to notify runs daemon of new run %s", parquet_path, exc_info=True)
             self._flight.reset()
@@ -344,3 +337,59 @@ class RunStore:
 
     def __exit__(self, *_: object) -> None:
         self.close()
+
+
+# How long ``finish()`` waits for a running runs service to index its file.
+_ANNOUNCE_TIMEOUT_S = 2.0
+
+
+def _run_file_path(path: Path) -> str:
+    """The one form a run file's path is sent in: what the runs daemon's scan of the data folder
+    lists, so the same file is never indexed under two names. The data folder is made absolute
+    and free of links; the date folder and file name stay as they are."""
+    return str(path.parent.parent.resolve() / path.parent.name / path.name)
+
+
+def _put_run_file(
+    client: flight.FlightClient,
+    parquet_path: Path,
+    options: flight.FlightCallOptions,
+    *,
+    single_attempt: bool = False,
+) -> None:
+    """Send one run file's path to the runs daemon and wait until it has indexed it."""
+    descriptor = flight.FlightDescriptor.for_command(b"runs\0runs")
+    table = pa.table(
+        {"file_path": [_run_file_path(parquet_path)], "single_attempt": [single_attempt]}
+    )
+    batches = table.to_batches()
+    writer, reader = client.do_put(descriptor, table.schema, options=options)
+    for batch in batches:
+        writer.write_batch(batch)
+    # Drain ACKs — each ACK confirms the server committed one batch,
+    # so by the time the last ACK arrives the daemon has fully ingested
+    # the file into all index tables including measurements_materialized.
+    for _ in batches:
+        reader.read()
+    writer.close()
+
+
+def announce_run_file(data_dir: Path, parquet_path: Path) -> None:
+    """Index a run file written without events, if a runs daemon is already up.
+
+    A daemon that starts later reads the file itself, so none is started for it, and one that
+    does not answer is left as it is, after a short wait. The run is saved by now, so a failure
+    here is a warning.
+    """
+    location = runs_duckdb_manager.running_location(data_dir / "runs")
+    if location is None:
+        return
+    try:
+        with flight.connect(location) as client:
+            _put_run_file(client, parquet_path, call_options(_ANNOUNCE_TIMEOUT_S))
+    except Exception as exc:
+        warnings.warn(
+            f"The run is saved at {parquet_path}, but the running runs service was not told "
+            f"of it ({exc}); it lists the run after it restarts.",
+            stacklevel=2,
+        )

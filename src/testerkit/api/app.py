@@ -16,7 +16,6 @@ from fastapi.openapi.utils import get_openapi
 from fastapi.responses import (
     HTMLResponse,
     JSONResponse,
-    ORJSONResponse,
     Response,
     StreamingResponse,
 )
@@ -46,13 +45,22 @@ from testerkit.api.models import (
     RunStatus,
     SaveRequest,
 )
+from testerkit.api.params import FileUri, IsoTime, Period, UuidText
 from testerkit.api.responses import (
     ActiveRunsResponse,
     AssetRow,
     AssetsResponse,
+    ChannelDataResponse,
+    ChannelsListResponse,
+    ChannelsRecentResponse,
+    ChannelStreamsResponse,
+    DiscoverResponse,
+    EnumLookupResponse,
+    EnumReferenceResponse,
+    EventsResponse,
+    FilesCatalogResponse,
     FixtureResponse,
     FixturesListResponse,
-    GenericObjectResponse,
     InputSetCellsBatchResponse,
     InputSetCellsResponse,
     InputSetDaysResponse,
@@ -64,27 +72,43 @@ from testerkit.api.responses import (
     MeasurementIdentitiesResponse,
     MeasurementsListResponse,
     MetricsResponse,
+    NewEntityResponse,
+    OpenEntityResponse,
     PartRequirementsResponse,
     PartResponse,
     PartsListResponse,
     ProfileDetail,
     ProfilesListResponse,
+    ReadDirectoryResponse,
+    ReadFileResponse,
+    ReadTemplateResponse,
     RunLaunchResponse,
     RunsListResponse,
+    SaveResponse,
     SequenceResponse,
     SequencesListResponse,
+    SessionDetailResponse,
+    SessionsResponse,
     StationCapabilitiesResponse,
     StationDayLabelResponse,
     StationResponse,
     StationsListResponse,
     StepsListResponse,
     StepsTreeResponse,
+    ValidateResponse,
+    YamlSchemaResponse,
     definition_response,
     with_id,
 )
 from testerkit.api.run_status import status_of_run
 from testerkit.api.runner import get_runner, served_project_root
-from testerkit.api.schemas import CapabilitySummary, RequirementSummary, RunView, load_run_view
+from testerkit.api.schemas import (
+    CapabilitySummary,
+    RequirementSummary,
+    RunView,
+    load_run_steps,
+    load_run_view,
+)
 from testerkit.config_errors import ConfigError
 from testerkit.data.backends.parquet import ParquetBackend, is_file_reference, load_ref
 from testerkit.data.data_dir import project_data_dir, resolve_data_dir
@@ -109,6 +133,7 @@ from testerkit.data.refused_runs import (
     refused_runs_report,
     try_adding_refused_runs_again,
 )
+from testerkit.data.run_ids import AmbiguousRunIdError
 from testerkit.matching.service import MatchAllResponse, MatchSingleResponse
 from testerkit.models.config_problem import (
     DefinitionProblemResponse,
@@ -116,6 +141,7 @@ from testerkit.models.config_problem import (
     is_problem,
     problem,
 )
+from testerkit.store import definition_snapshot
 from testerkit.store import get_asset as store_get_asset
 
 # Chunk size for streaming a file artifact body out of the blob backend —
@@ -258,6 +284,10 @@ class _DefinitionAwareRoute(APIRoute):
                     body.body(),
                     status_code=body.status,
                     media_type="application/problem+json",
+                )
+            except AmbiguousRunIdError as exc:
+                return _request_not_valid_response(
+                    RequestNotValidResponse.from_errors([], parameter_errors=[("run_id", str(exc))])
                 )
             except HTTPException as exc:
                 return JSONResponse(
@@ -486,16 +516,11 @@ def create_api_router() -> APIRouter:
 
         return MeasurementsQuery(_data_dir=data_dir)
 
-    def _steps_query():
-        from testerkit.analysis.steps_query import StepsQuery
-
-        return StepsQuery(_data_dir=data_dir)
-
     # -------------------------------------------------------------------------
     # Runs
     # -------------------------------------------------------------------------
 
-    @router.get("/runs", response_model=RunsListResponse, response_class=ORJSONResponse)
+    @router.get("/runs", response_model=RunsListResponse)
     def list_runs(limit: int = 50):
         """List recent test runs."""
         from testerkit.analysis.runs_query import RunsQuery
@@ -507,7 +532,7 @@ def create_api_router() -> APIRouter:
             q.close()
         return {"runs": [r.model_dump(exclude={"file_path"}) for r in rows]}
 
-    @router.get("/runs/refused", response_model=RefusedRunsReport, response_class=ORJSONResponse)
+    @router.get("/runs/refused", response_model=RefusedRunsReport)
     def list_refused_runs():
         """List the runs the index could not show, with the reason each was refused."""
         return refused_runs_report(data_dir=data_dir)
@@ -515,7 +540,6 @@ def create_api_router() -> APIRouter:
     @router.post(
         "/runs/refused/try-adding-again",
         response_model=TryAddingAgainResult,
-        response_class=ORJSONResponse,
     )
     def try_adding_refused_runs_again_route():
         """Re-read every refused run file once and report what happened to each run.
@@ -524,23 +548,23 @@ def create_api_router() -> APIRouter:
         """
         return try_adding_refused_runs_again(data_dir=data_dir)
 
-    @router.get("/runs/{run_id}", response_model=RunView, response_class=ORJSONResponse)
-    def get_run(run_id: str):
-        """Get a specific test run with steps, instruments, and measurements."""
-        view = load_run_view(run_id, data_dir=data_dir)
+    @router.get("/runs/{run_id}", response_model=RunView)
+    def get_run(run_id: str, include_incomplete: bool = False):
+        """Get a specific test run with steps, instruments, and measurements.
+
+        ``include_incomplete`` also returns the steps that are running, waiting or never ran."""
+        view = load_run_view(run_id, include_incomplete=include_incomplete, data_dir=data_dir)
         if view is None:
             raise HTTPException(status_code=404, detail=f"Run '{run_id}' not found")
         return view
 
-    @router.get("/runs/{run_id}/diagnosis", response_model=Diagnosis, response_class=ORJSONResponse)
+    @router.get("/runs/{run_id}/diagnosis", response_model=Diagnosis)
     def get_diagnosis(run_id: str, measurement_name: str | None = None):
-        """Why a reading failed: its history, the causes still possible and the next check.
+        """The evidence for why a reading failed: every reading like it, side by side.
 
         Every failed reading of the run, or with ``measurement_name`` that measurement at every
         condition, passed or failed."""
-        diagnosis = load_diagnosis(
-            run_id, measurement_name, data_dir=data_dir, project_root=served_project_root()
-        )
+        diagnosis = load_diagnosis(run_id, measurement_name, data_dir=data_dir)
         if diagnosis is None:
             raise HTTPException(status_code=404, detail=f"Run '{run_id}' not found")
         return diagnosis
@@ -548,44 +572,46 @@ def create_api_router() -> APIRouter:
     @router.get(
         "/runs/{run_id}/measurements",
         response_model=MeasurementsListResponse,
-        response_class=ORJSONResponse,
     )
     def get_measurements(run_id: str):
         """Get measurements for a test run."""
-        if backend.get_run(run_id) is None:
+        run = backend.get_run(run_id)
+        if run is None:
             raise HTTPException(status_code=404, detail=f"Run '{run_id}' not found")
-        measurements = backend.get_measurements(run_id)
-        return {"measurements": measurements}
+        measurements = backend.get_measurements(str(run.test_run_id))
+        # ``file_path`` is a storage path, not part of the answer.
+        return {
+            "measurements": [
+                {k: v for k, v in row.items() if k != "file_path"} for row in measurements
+            ]
+        }
 
     @router.get(
         "/runs/{run_id}/steps",
         response_model=StepsListResponse,
-        response_class=ORJSONResponse,
     )
-    def get_steps(run_id: str):
-        """List steps for a run, ordered by step_index."""
-        q = _steps_query()
-        try:
-            rows = q.list_for_run(run_id)
-        finally:
-            q.close()
-        if not rows:
+    def get_steps(run_id: str, include_incomplete: bool = False):
+        """List steps for a run, ordered by step_index.
+
+        ``include_incomplete`` also returns the steps that are running, waiting or never ran."""
+        rows = load_run_steps(run_id, include_incomplete=include_incomplete, data_dir=data_dir)
+        if rows is None:
             raise HTTPException(status_code=404, detail=f"Run '{run_id}' not found")
         return {"steps": [r.model_dump(mode="json") for r in rows]}
 
     @router.get(
         "/runs/{run_id}/steps/tree",
         response_model=StepsTreeResponse,
-        response_class=ORJSONResponse,
     )
-    def get_steps_tree(run_id: str):
-        """Hierarchical step tree built from ``step_path``."""
-        q = _steps_query()
-        try:
-            tree = q.tree_for_run(run_id)
-        finally:
-            q.close()
-        if not tree:
+    def get_steps_tree(run_id: str, include_incomplete: bool = False):
+        """Hierarchical step tree built from ``step_path``.
+
+        ``include_incomplete`` also returns the steps and vectors that are running, waiting or
+        never ran."""
+        tree = load_run_steps(
+            run_id, tree=True, include_incomplete=include_incomplete, data_dir=data_dir
+        )
+        if tree is None:
             raise HTTPException(status_code=404, detail=f"Run '{run_id}' not found")
         return {"tree": [n.model_dump(mode="json") for n in tree]}
 
@@ -642,8 +668,7 @@ def create_api_router() -> APIRouter:
 
     @router.get(
         "/files/catalog",
-        response_model=GenericObjectResponse,
-        response_class=ORJSONResponse,
+        response_model=FilesCatalogResponse,
     )
     def list_files(
         uri: str | None = None,
@@ -663,7 +688,7 @@ def create_api_router() -> APIRouter:
         )
 
     @router.get("/files")
-    def get_file(uri: str, request: Request) -> Response:
+    def get_file(uri: FileUri, request: Request) -> Response:
         """Serve a FileStore artifact directly by ``file://`` URI.
 
         Companion to :func:`get_ref` for the case where there's no
@@ -681,8 +706,6 @@ def create_api_router() -> APIRouter:
         """
         from testerkit.data.files import get_filestore
 
-        if not uri.startswith("file://"):
-            raise HTTPException(status_code=400, detail=f"Not a file:// URI: {uri!r}")
         store = get_filestore()
         file_size = store.size(uri)
         if file_size is None:
@@ -774,12 +797,12 @@ def create_api_router() -> APIRouter:
     # Events & Sessions
     # -------------------------------------------------------------------------
 
-    @router.get("/events", response_model=GenericObjectResponse, response_class=ORJSONResponse)
+    @router.get("/events", response_model=EventsResponse)
     def list_events(
-        session_id: str | None = None,
-        type: str | None = None,
+        session_id: UuidText | None = None,
+        event_type: str | None = None,
         role: str | None = None,
-        since: str | None = None,
+        since: IsoTime | None = None,
         limit: int = 100,
     ):
         """Query events from the event store."""
@@ -787,14 +810,14 @@ def create_api_router() -> APIRouter:
 
         return events_query(
             session_id,
-            type,
+            event_type,
             role,
             since,
             limit,
             data_dir=data_dir,
         )
 
-    @router.get("/sessions", response_model=GenericObjectResponse, response_class=ORJSONResponse)
+    @router.get("/sessions", response_model=SessionsResponse)
     def list_sessions():
         """List known sessions."""
         from testerkit.mcp.tools import sessions_query
@@ -803,10 +826,9 @@ def create_api_router() -> APIRouter:
 
     @router.get(
         "/sessions/{session_id}",
-        response_model=GenericObjectResponse,
-        response_class=ORJSONResponse,
+        response_model=SessionDetailResponse,
     )
-    def get_session(session_id: str):
+    def get_session(session_id: UuidText):
         """Get events for a specific session."""
         from testerkit.mcp.tools import session_detail_query
 
@@ -819,7 +841,7 @@ def create_api_router() -> APIRouter:
     # Channels
     # -------------------------------------------------------------------------
 
-    @router.get("/channels", response_model=GenericObjectResponse, response_class=ORJSONResponse)
+    @router.get("/channels", response_model=ChannelsListResponse)
     def list_channels():
         """List known channels from the channel registry."""
         from testerkit.mcp.tools import channels_list_query
@@ -828,8 +850,7 @@ def create_api_router() -> APIRouter:
 
     @router.get(
         "/channels/_recent",
-        response_model=GenericObjectResponse,
-        response_class=ORJSONResponse,
+        response_model=ChannelsRecentResponse,
     )
     def list_channels_recent(last_n: int = 50):
         """Channel registry + recent samples per channel.
@@ -844,20 +865,21 @@ def create_api_router() -> APIRouter:
 
     @router.get(
         "/channels/{channel_id}",
-        response_model=GenericObjectResponse,
-        response_class=ORJSONResponse,
+        response_model=ChannelDataResponse | ChannelStreamsResponse,
+        response_model_exclude_unset=True,
     )
     def get_channel_data(
         channel_id: str,
         session_id: str | None = None,
-        since: str | None = None,
-        until: str | None = None,
+        since: IsoTime | None = None,
+        until: IsoTime | None = None,
         last_n: int | None = None,
         max_points: int | None = None,
         instrument_role: str | None = None,
         instrument_channel: str | None = None,
         uut_pin: str | None = None,
         site: str | None = None,
+        kind: str | None = None,
     ):
         """Query channel data.
 
@@ -865,21 +887,25 @@ def create_api_router() -> APIRouter:
         every one. ``instrument_role``, ``instrument_channel``, ``uut_pin`` and ``site``
         (the producing site of a multi-site launch) narrow it (``uut_pin=`` empty selects
         the stream with no pin, ``site=`` empty the streams outside a multi-site launch).
+        ``kind`` reads one kind: ``number``, ``bool``, ``text``, ``array`` or ``record``.
         """
         from testerkit.mcp.tools import channels_query
 
-        return channels_query(
-            channel_id,
-            session_id=session_id,
-            since=since,
-            until=until,
-            last_n=last_n,
-            max_points=max_points,
-            instrument_role=instrument_role,
-            instrument_channel=instrument_channel,
-            uut_pin=uut_pin,
-            site=site,
-            data_dir=data_dir,
+        return _tool_reply(
+            channels_query(
+                channel_id,
+                session_id=session_id,
+                since=since,
+                until=until,
+                last_n=last_n,
+                max_points=max_points,
+                instrument_role=instrument_role,
+                instrument_channel=instrument_channel,
+                uut_pin=uut_pin,
+                site=site,
+                kind=kind,
+                data_dir=data_dir,
+            )
         )
 
     # -------------------------------------------------------------------------
@@ -896,10 +922,11 @@ def create_api_router() -> APIRouter:
         """Get a part specification by ID."""
         from testerkit.store import get_part as store_get_part
 
-        part = store_get_part(part_id)
-        if not part:
-            raise HTTPException(status_code=404, detail=f"Part '{part_id}' not found")
-        return definition_response(PartResponse, "part", part)
+        with definition_snapshot("parts", part_id) as version:
+            part = store_get_part(part_id)
+            if not part:
+                raise HTTPException(status_code=404, detail=f"Part '{part_id}' not found")
+            return definition_response(PartResponse, "part", part, version=version)
 
     @router.get(
         "/parts/{part_id}/requirements",
@@ -936,10 +963,11 @@ def create_api_router() -> APIRouter:
         """Get a sequence by id."""
         from testerkit.store import get_sequence as store_get_sequence
 
-        sequence = store_get_sequence(name)
+        with definition_snapshot("sequences", name) as version:
+            sequence = store_get_sequence(name)
         if not sequence:
             raise HTTPException(status_code=404, detail=f"Sequence '{name}' not found")
-        return with_id(SequenceResponse, sequence)
+        return with_id(SequenceResponse, sequence, version=version)
 
     @router.get("/fixtures", response_model=FixturesListResponse)
     def list_all_fixtures():
@@ -951,10 +979,11 @@ def create_api_router() -> APIRouter:
         """Get a fixture by id."""
         from testerkit.store import get_fixture as store_get_fixture
 
-        fixture = store_get_fixture(fixture_id)
-        if not fixture:
-            raise HTTPException(status_code=404, detail=f"Fixture '{fixture_id}' not found")
-        return definition_response(FixtureResponse, "fixture", fixture)
+        with definition_snapshot("fixtures", fixture_id) as version:
+            fixture = store_get_fixture(fixture_id)
+            if not fixture:
+                raise HTTPException(status_code=404, detail=f"Fixture '{fixture_id}' not found")
+            return definition_response(FixtureResponse, "fixture", fixture, version=version)
 
     @router.get("/profiles", response_model=ProfilesListResponse)
     def list_all_profiles(test_phase: str | None = None, sequence: str | None = None):
@@ -982,10 +1011,11 @@ def create_api_router() -> APIRouter:
         """Get a station configuration by ID."""
         from testerkit.store import get_station as store_get_station
 
-        config = store_get_station(station_id)
-        if not config:
-            raise HTTPException(status_code=404, detail=f"Station '{station_id}' not found")
-        return definition_response(StationResponse, "station", config)
+        with definition_snapshot("stations", station_id) as version:
+            config = store_get_station(station_id)
+            if not config:
+                raise HTTPException(status_code=404, detail=f"Station '{station_id}' not found")
+            return definition_response(StationResponse, "station", config, version=version)
 
     @router.get(
         "/stations/{station_id}/capabilities",
@@ -1057,7 +1087,10 @@ def create_api_router() -> APIRouter:
         result = store_get_catalog_entry(id)
         if not result:
             raise HTTPException(status_code=404, detail=f"Instrument definition '{id}' not found")
-        return definition_response(InstrumentResponse, "instrument", result)
+        # *id* may be a type: the version is of the file of the entry found.
+        with definition_snapshot("instruments", result.id) as version:
+            result = store_get_catalog_entry(result.id) or result
+            return definition_response(InstrumentResponse, "instrument", result, version=version)
 
     @router.get("/assets", response_model=AssetsResponse)
     def list_assets():
@@ -1073,7 +1106,9 @@ def create_api_router() -> APIRouter:
         result = store_get_asset(asset_id)
         if not result:
             raise HTTPException(status_code=404, detail=f"Asset '{asset_id}' not found")
-        return asset_row(result)
+        with definition_snapshot("assets", result.id) as version:
+            result = store_get_asset(result.id) or result
+        return asset_row(result, version)
 
     # -------------------------------------------------------------------------
     # Manufacturing-test analytics
@@ -1082,16 +1117,16 @@ def create_api_router() -> APIRouter:
     @router.get(
         "/metrics/summary",
         response_model=MetricsResponse,
-        response_class=ORJSONResponse,
     )
     def metrics_summary(
         uut_part_number: str | None = None,
         station_hostname: str | None = None,
         uut_lot_number: str | None = None,
+        profile_id: str | None = None,
         test_phase: str | None = None,
-        since: str | None = None,
-        until: str | None = None,
-        period: str = "day",
+        since: IsoTime | None = None,
+        until: IsoTime | None = None,
+        period: Period = "day",
     ):
         """Yield summary — FPY, final yield, RTY, DPMO, DPPM per (part, station, phase, period)."""
         with _measurements_query() as q:
@@ -1102,6 +1137,7 @@ def create_api_router() -> APIRouter:
                         part=uut_part_number,
                         station=station_hostname,
                         lot=uut_lot_number,
+                        profile=profile_id,
                         phase=test_phase,
                         since=since,
                         until=until,
@@ -1113,15 +1149,15 @@ def create_api_router() -> APIRouter:
     @router.get(
         "/metrics/pareto",
         response_model=MetricsResponse,
-        response_class=ORJSONResponse,
     )
     def metrics_pareto(
         uut_part_number: str | None = None,
         station_hostname: str | None = None,
         uut_lot_number: str | None = None,
+        profile_id: str | None = None,
         test_phase: str | None = None,
-        since: str | None = None,
-        until: str | None = None,
+        since: IsoTime | None = None,
+        until: IsoTime | None = None,
         top_n: int = 10,
     ):
         """Top failure modes (DuckDB SQL)."""
@@ -1133,6 +1169,7 @@ def create_api_router() -> APIRouter:
                         part=uut_part_number,
                         station=station_hostname,
                         lot=uut_lot_number,
+                        profile=profile_id,
                         phase=test_phase,
                         since=since,
                         until=until,
@@ -1144,15 +1181,15 @@ def create_api_router() -> APIRouter:
     @router.get(
         "/metrics/ppk",
         response_model=MetricsResponse,
-        response_class=ORJSONResponse,
     )
     def metrics_ppk(
         uut_part_number: str | None = None,
         station_hostname: str | None = None,
         uut_lot_number: str | None = None,
+        profile_id: str | None = None,
         test_phase: str | None = None,
-        since: str | None = None,
-        until: str | None = None,
+        since: IsoTime | None = None,
+        until: IsoTime | None = None,
         min_samples: int = 10,
     ):
         """Process performance (DuckDB SQL)."""
@@ -1164,6 +1201,7 @@ def create_api_router() -> APIRouter:
                         part=uut_part_number,
                         station=station_hostname,
                         lot=uut_lot_number,
+                        profile=profile_id,
                         phase=test_phase,
                         since=since,
                         until=until,
@@ -1175,16 +1213,16 @@ def create_api_router() -> APIRouter:
     @router.get(
         "/metrics/trend",
         response_model=MetricsResponse,
-        response_class=ORJSONResponse,
     )
     def metrics_trend(
         uut_part_number: str | None = None,
         station_hostname: str | None = None,
         uut_lot_number: str | None = None,
+        profile_id: str | None = None,
         test_phase: str | None = None,
-        since: str | None = None,
-        until: str | None = None,
-        period: str = "day",
+        since: IsoTime | None = None,
+        until: IsoTime | None = None,
+        period: Period = "day",
     ):
         """Yield trend (DuckDB SQL)."""
         with _measurements_query() as q:
@@ -1195,6 +1233,7 @@ def create_api_router() -> APIRouter:
                         part=uut_part_number,
                         station=station_hostname,
                         lot=uut_lot_number,
+                        profile=profile_id,
                         phase=test_phase,
                         since=since,
                         until=until,
@@ -1206,16 +1245,16 @@ def create_api_router() -> APIRouter:
     @router.get(
         "/metrics/retest",
         response_model=MetricsResponse,
-        response_class=ORJSONResponse,
     )
     def metrics_retest(
         uut_part_number: str | None = None,
         station_hostname: str | None = None,
         uut_lot_number: str | None = None,
+        profile_id: str | None = None,
         test_phase: str | None = None,
-        since: str | None = None,
-        until: str | None = None,
-        period: str = "day",
+        since: IsoTime | None = None,
+        until: IsoTime | None = None,
+        period: Period = "day",
     ):
         """Retest rates (DuckDB SQL)."""
         with _measurements_query() as q:
@@ -1226,6 +1265,7 @@ def create_api_router() -> APIRouter:
                         part=uut_part_number,
                         station=station_hostname,
                         lot=uut_lot_number,
+                        profile=profile_id,
                         phase=test_phase,
                         since=since,
                         until=until,
@@ -1237,7 +1277,6 @@ def create_api_router() -> APIRouter:
     @router.post(
         "/metrics/input-set-cells",
         response_model=InputSetCellsResponse,
-        response_class=ORJSONResponse,
     )
     def metrics_input_set_cells(request: InputSetCellsRequest):
         """Cells of one measurement identity over a window of station days (final attempts only
@@ -1257,7 +1296,6 @@ def create_api_router() -> APIRouter:
     @router.post(
         "/metrics/input-set-cells/batch",
         response_model=InputSetCellsBatchResponse,
-        response_class=ORJSONResponse,
     )
     def metrics_input_set_cells_batch(batch: InputSetCellsBatchRequest):
         """Several ``/metrics/input-set-cells`` requests in one call: ``{"requests": [...]}``,
@@ -1284,7 +1322,6 @@ def create_api_router() -> APIRouter:
     @router.post(
         "/metrics/input-set-days",
         response_model=InputSetDaysResponse,
-        response_class=ORJSONResponse,
     )
     def metrics_input_set_days(request: InputSetCellsRequest):
         """The cells of ``/metrics/input-set-cells`` one station day at a time (same request and
@@ -1307,7 +1344,6 @@ def create_api_router() -> APIRouter:
     @router.post(
         "/metrics/input-sets",
         response_model=InputSetsResponse,
-        response_class=ORJSONResponse,
     )
     def metrics_input_sets(identity: MeasurementIdentity):
         """The input sets seen on one measurement identity: each one's ``input_set_code`` (as a
@@ -1318,7 +1354,6 @@ def create_api_router() -> APIRouter:
     @router.get(
         "/metrics/measurement-identities",
         response_model=MeasurementIdentitiesResponse,
-        response_class=ORJSONResponse,
     )
     def metrics_measurement_identities(
         uut_part_number: str | None = None, station_hostname: str | None = None
@@ -1332,13 +1367,12 @@ def create_api_router() -> APIRouter:
     @router.get(
         "/metrics/station-day-label",
         response_model=StationDayLabelResponse,
-        response_class=ORJSONResponse,
     )
     def metrics_station_day_label(
         uut_part_number: Annotated[list[str] | None, Query()] = None,
         station_hostname: Annotated[list[str] | None, Query()] = None,
-        since: str | None = None,
-        until: str | None = None,
+        since: IsoTime | None = None,
+        until: IsoTime | None = None,
     ):
         """The label for the station days of the runs of ``uut_part_number`` and
         ``station_hostname`` (each repeatable, as ``?station_hostname=a&station_hostname=b``;
@@ -1353,7 +1387,10 @@ def create_api_router() -> APIRouter:
         America/Los_Angeles; older runs in UTC)``)."""
         with _measurements_query() as q:
             label = q.station_day_label(
-                part=uut_part_number, station=station_hostname, since=since, until=until
+                part=uut_part_number,
+                station=station_hostname,
+                since=since,
+                until=until,
             )
             return {"data": label.model_dump()}
 
@@ -1361,7 +1398,6 @@ def create_api_router() -> APIRouter:
         "/metrics/input-set-values",
         response_model=InputSetValuesResponse,
         response_model_exclude={"data": {"__all__": {"file_path"}}},
-        response_class=ORJSONResponse,
     )
     def metrics_input_set_values(request: InputSetValuesRequest):
         """Raw measurement rows of one cell: its ``input_set_code``, ``outcome`` and limit set
@@ -1384,16 +1420,16 @@ def create_api_router() -> APIRouter:
     @router.get(
         "/metrics/time-loss",
         response_model=MetricsResponse,
-        response_class=ORJSONResponse,
     )
     def metrics_time_loss(
         uut_part_number: str | None = None,
         station_hostname: str | None = None,
         uut_lot_number: str | None = None,
+        profile_id: str | None = None,
         test_phase: str | None = None,
-        since: str | None = None,
-        until: str | None = None,
-        period: str = "day",
+        since: IsoTime | None = None,
+        until: IsoTime | None = None,
+        period: Period = "day",
     ):
         """Time lost to failures/errors (DuckDB SQL)."""
         with _measurements_query() as q:
@@ -1404,6 +1440,7 @@ def create_api_router() -> APIRouter:
                         part=uut_part_number,
                         station=station_hostname,
                         lot=uut_lot_number,
+                        profile=profile_id,
                         phase=test_phase,
                         since=since,
                         until=until,
@@ -1416,8 +1453,8 @@ def create_api_router() -> APIRouter:
     # MCP parity endpoints (testerkit_discover, testerkit_open, testerkit_schema, save)
     # -------------------------------------------------------------------------
 
-    @router.get("/discover", response_model=GenericObjectResponse)
-    def discover_instruments(protocols: list[str] | None = None):
+    @router.get("/discover", response_model=DiscoverResponse)
+    def discover_instruments(protocols: Annotated[list[str] | None, Query()] = None):
         """Scan for connected instruments across all protocols.
 
         HTTP equivalent of the testerkit_discover MCP tool.
@@ -1426,9 +1463,9 @@ def create_api_router() -> APIRouter:
 
         return _tool_reply(discover_tool(protocols))
 
-    @router.get("/open", response_model=GenericObjectResponse)
+    @router.get("/open", response_model=OpenEntityResponse)
     def open_entity(type: str, id: str, base_url: str = "http://localhost:8000"):
-        """Get URL to view/edit an entity in the browser UI.
+        """Get URL to view an entity in the browser UI.
 
         HTTP equivalent of the testerkit_open MCP tool.
         """
@@ -1436,7 +1473,7 @@ def create_api_router() -> APIRouter:
 
         return _tool_reply(open_tool(type, id, base_url))
 
-    @router.get("/schema/{yaml_type}", response_model=GenericObjectResponse)
+    @router.get("/schema/{yaml_type}", response_model=YamlSchemaResponse)
     def get_yaml_schema(yaml_type: str):
         """Get JSON Schema for a TesterKit YAML file type.
 
@@ -1446,12 +1483,20 @@ def create_api_router() -> APIRouter:
 
         return _tool_reply(schema_tool(yaml_type))
 
-    @router.post("/save/{entity_type}/{entity_id}", response_model=GenericObjectResponse)
+    @router.post(
+        "/save/{entity_type}/{entity_id}",
+        response_model=SaveResponse,
+        response_model_exclude_unset=True,
+    )
     def save_entity(entity_type: str, entity_id: str, request: SaveRequest):
         """Create or update an entity (station, part, sequence, fixture, etc.).
 
         HTTP equivalent of testerkit_project(action='save', ...) MCP tool action.
-        Returns validation errors if content does not match the schema.
+        ``content`` changes only what it states: a field left out is unchanged, ``null``
+        removes it and a list replaces the whole list. Saving over an existing file needs
+        the ``version`` its get returned (409 when the file changed since). ``preview``
+        returns the diff and writes nothing. Returns validation errors if the result
+        does not match the schema.
         """
         from testerkit.mcp.tools import testerkit_tool
 
@@ -1461,6 +1506,8 @@ def create_api_router() -> APIRouter:
             id=entity_id,
             content=request.content,
             project=_served_project(request.project),
+            version=request.version,
+            preview=request.preview,
         )
         result = _tool_reply(result)
         if isinstance(result, dict) and result.get("success") is False:
@@ -1470,7 +1517,11 @@ def create_api_router() -> APIRouter:
             )
         return result
 
-    @router.get("/read", response_model=GenericObjectResponse)
+    @router.get(
+        "/read",
+        response_model=ReadTemplateResponse | ReadDirectoryResponse | ReadFileResponse,
+        response_model_exclude_unset=True,
+    )
     def read_file(path: str, project: str | None = None):
         """Read a project file or template.
 
@@ -1482,7 +1533,7 @@ def create_api_router() -> APIRouter:
         result = testerkit_tool(action="read", path=path, project=_served_project(project))
         return _tool_reply(result)
 
-    @router.post("/new/{entity_type}", response_model=GenericObjectResponse)
+    @router.post("/new/{entity_type}", response_model=NewEntityResponse)
     def new_entity(entity_type: str, request: NewRequest):
         """Create an entity from a shipped template (an instrument definition).
 
@@ -1500,7 +1551,7 @@ def create_api_router() -> APIRouter:
             )
         )
 
-    @router.get("/validate", response_model=GenericObjectResponse)
+    @router.get("/validate", response_model=ValidateResponse, response_model_exclude_unset=True)
     def validate_file(path: str, project: str | None = None):
         """Validate a project file or folder, as ``testerkit validate --json`` does.
 
@@ -1512,7 +1563,9 @@ def create_api_router() -> APIRouter:
             testerkit_tool(action="validate", path=path, project=_served_project(project))
         )
 
-    @router.get("/enum/{abbrev}", response_model=GenericObjectResponse)
+    @router.get(
+        "/enum/{abbrev}", response_model=EnumLookupResponse, response_model_exclude_unset=True
+    )
     def lookup_enum(abbrev: str):
         """Resolve a datasheet abbreviation to its MeasurementFunction enum value(s).
 
@@ -1523,7 +1576,7 @@ def create_api_router() -> APIRouter:
 
         return _tool_reply(testerkit_tool(action="lookup_enum", id=abbrev))
 
-    @router.get("/enum-reference", response_model=GenericObjectResponse)
+    @router.get("/enum-reference", response_model=EnumReferenceResponse)
     def enum_reference():
         """Get the full abbreviation-to-enum reference table as markdown.
 

@@ -26,9 +26,10 @@ from collections.abc import Mapping
 from types import TracebackType
 from typing import Any, Protocol
 
-from testerkit.config_errors import ConfigError, ConfigWarning, ConnectFailure
+from testerkit.config_errors import ConfigError, ConfigWarning, ConnectFailure, did_you_mean
 from testerkit.data.models import Measurement, Outcome
-from testerkit.execution.phase_policy import active_project, requirement_in_force
+from testerkit.execution._state import get_active_limits
+from testerkit.execution.phase_policy import run_requirement
 from testerkit.execution.step_timeout import StepTimeout
 from testerkit.instruments.lifecycle import IdentityMismatch
 from testerkit.models.bounds import describe_bound
@@ -158,15 +159,16 @@ def exception_message(exc: BaseException) -> str | None:
 
 
 def _record_unjudged(run_scope: Any, name: str, value: Any, unit: str | None) -> Measurement:
-    """Handle a ``verify`` with nothing set: the stamped phase decides.
+    """Handle a ``verify`` with nothing set: the run's rules decide.
 
     A phase that requires ``verify_limit_configured`` stops the step (ERRORED, a
     configuration mistake); any other phase records the value unjudged (DONE) and warns
     once per measurement name for the run.
     """
     if name not in run_scope.unlimited_names:
-        phase = run_scope.test_run.test_phase or "development"
-        requirement = requirement_in_force("verify_limit_configured", phase, active_project())
+        requirement = run_requirement(run_scope, "verify_limit_configured")
+        rules = run_scope.phase_rules
+        phase = rules.rules_phase if rules else run_scope.test_run.test_phase or "development"
         fix = (
             "give it a limit (pass limit=, or set one in the sequence, a profile or a part "
             f"characteristic), or write `{name}: null` under limits to record it without judging"
@@ -181,8 +183,11 @@ def _record_unjudged(run_scope: Any, name: str, value: Any, unit: str | None) ->
                 fix=fix,
             )
         run_scope.unlimited_names.add(name)
+        limited = [key for key, limit in get_active_limits().items() if limit is not None]
+        near = did_you_mean(name, limited)
+        hint = f"Did you mean {near!r}, which has a limit under limits:? " if near else ""
         warnings.warn(
-            f"verify({name!r}, ...) has no limit, so it was recorded without judging. {fix}",
+            f"verify({name!r}, ...) has no limit, so it was recorded without judging. {hint}{fix}",
             ConfigWarning,
             stacklevel=3,
         )
@@ -301,6 +306,8 @@ def _perform_verify(
     in ``parametric`` / ``histogram`` (EAV join on role + name) — by data
     presence, not a flat ``out_scope_ch1_capture`` column.
     """
+    # A failed limit is the test's result: leave this function out of pytest's traceback.
+    __tracebackhide__ = True
     # Item 16: namespace= prefix sugar. The effective name (used for
     # limit lookup, measurement_name on the row, and the outputs IO entry
     # key) is "{namespace}.{name}". Pure opt-in.
@@ -329,6 +336,11 @@ def _perform_verify(
     # raise a clear error pointing the caller at the right verb rather
     # than silently routing the value to a store. Keeps the verbs
     # clean: observe = "stash this"; verify = "judge this number."
+    if isinstance(value, str):
+        raise TypeError(
+            f"verify({name!r}, ...): verify takes a number, not text ({value!r}). "
+            f"Check it with `assert`, or record it with `observe({name!r}, value)`."
+        )
     if value is not None and not isinstance(value, (int, float)):
         raise TypeError(
             f"verify({name!r}, ...): expected a numeric scalar (int / "

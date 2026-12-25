@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import sys
 from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
@@ -127,6 +126,7 @@ def _validate_project(
     root: Path, paths: Sequence[Path], file_type: FileType | None
 ) -> ValidationReport:
     from testerkit.execution.profile_steps import check_discovered_steps, check_profile
+    from testerkit.execution.role_clashes import conftest_clashes
     from testerkit.execution.sequence import check_sequence
     from testerkit.pytest_plugin.step_code import code_layers, import_step_test
     from testerkit.store import (
@@ -134,6 +134,7 @@ def _validate_project(
         detect_file_type,
         load_profile,
         load_sequence,
+        load_station,
         scan_assets,
         scan_catalog_entries,
         scan_fixtures,
@@ -270,6 +271,9 @@ def _validate_project(
                 _check_station_roles(f, root)
             except ConfigError as exc:
                 errors = [str(exc)]
+            else:
+                roles = load_station(f).instruments
+                errors = [str(clash) for clash in conftest_clashes(root, f, roles)]
         if not errors:
             errors = [
                 err for err in project_errors.get(f.resolve(), []) if not _belongs_elsewhere(err, f)
@@ -375,13 +379,15 @@ def _station_template_files(root: Path) -> set[Path]:
 def _check_station_roles(path: Path, root: Path) -> None:
     """Every station role names a driver that loads or a resource to open, unless it says
     ``mock: true`` (Y218 (5), (23)); the error names the file that declares the role."""
-    from testerkit.instruments.lifecycle import no_driver_error, require_driver_class
+    from testerkit.instruments.lifecycle import (
+        no_driver_error,
+        project_drivers,
+        require_driver_class,
+    )
     from testerkit.store import declaring_file, load_station, resolve_catalog_ref
 
     station = load_station(path)
-    sys.path.insert(0, str(root))  # a run finds the project's own drivers from its root
-    imported_before = set(sys.modules)
-    try:
+    with project_drivers(root):
         for role, entry in station.instruments.items():
             if entry.mock is True:
                 continue
@@ -396,20 +402,6 @@ def _check_station_roles(path: Path, root: Path) -> None:
                     raise no_driver_error(role)
             except ConfigError as exc:
                 raise with_file(exc, declaring_file(path, role, kind="station")) from exc
-    finally:
-        sys.path.remove(str(root))
-        _forget_project_modules(imported_before, root)
-
-
-def _forget_project_modules(imported_before: set[str], root: Path) -> None:
-    """Drop the project's own modules a check imported, so they do not outlive it."""
-    for name in set(sys.modules) - imported_before:
-        file = getattr(sys.modules[name], "__file__", None)
-        if not file:
-            continue
-        path = Path(file).resolve()
-        if path.is_relative_to(root.resolve()) and "site-packages" not in path.parts:
-            del sys.modules[name]
 
 
 def _selectable_stations(root: Path) -> list[tuple[Path, StationDefinition, list[str]]]:

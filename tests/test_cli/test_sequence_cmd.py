@@ -51,6 +51,7 @@ def test_list_json_has_sequences_and_problems(project: Path) -> None:
 
     assert result.exit_code == 0
     body = json.loads(result.output)
+    assert all(row.pop("version") for row in body["sequences"])
     assert body["sequences"] == [
         {
             "id": "buck",

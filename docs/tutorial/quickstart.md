@@ -67,18 +67,18 @@ testerkit runs
 ```
 
 ```text
-Run ID     Started                    UUT Serial      Project              Station              Outcome
-----------------------------------------------------------------------------------------------------------
-77770c7d   2026-11-26T22:54:32-0700   UUT001          my_project                                passed
+Run ID         Started                    UUT Serial      Project              Station              Outcome    Phase
+-------------------------------------------------------------------------------------------------------------------------------
+77770c7d-59e1  2026-11-26T22:54:32-0700                   my_project                                passed     development
 ```
 
 ```bash
-testerkit show 77770c7d
+testerkit show 77770c7d-59e1
 ```
 
 ```text
 Test Run: 77770c7d-59e1-44b3-a8e5-035b9b7bddc0
-  UUT Serial: UUT001
+  UUT Serial:
   Station:
   Outcome: passed
   Started: 2026-11-26T22:54:32-0700

@@ -267,7 +267,9 @@ def test_rails(context, dmm, verify):
         verify("output_voltage", float(dmm.measure_dc_voltage()))
 ```
 
-The `characteristic:` limit puts that characteristic in scope, so a fixture connection on its pin makes the test iterate `context.connections`. A test that never iterates it ends with an ERROR at teardown (`declared connections but did not iterate ctx.connections`). Without a fixture connection on the pin, the loop runs zero times; with no fixture selected, iterating `context.connections` errors the step.
+The `characteristic:` limit puts that characteristic in scope, so a fixture connection on its pin makes the test iterate `context.connections`. A test that never iterates it ends with an ERROR at teardown (`declared connections but did not iterate ctx.connections`). A loop that has no connection to visit, or that starts with no fixture selected, raises a `ConfigError`: its checks would be skipped.
+
+Every limit a step has puts its characteristic in scope, including limits at the top of a sequence, which every step gets. With limits on several characteristics, `context.connections` visits the pins of all of them, and a check at a pin that is not its own raises a `ConfigError`. Put each limit on the step that uses it, or loop over `context.connections.for_characteristic("output_voltage")`, which visits the connection for each of that characteristic's pins, also when another characteristic shares it. Pytest's warnings summary names such steps, unless the step states its `characteristics:` or `connections:`.
 
 Use this when the part YAML is the source of truth and tests are thin wrappers.
 
@@ -393,10 +395,10 @@ Values show up in the parquet output for post-hoc analysis.
 
 For "nothing is set", the phase's `verify_limit_configured` requirement (see [phase requirements](../../reference/configuration.md#phase-requirements)) decides:
 
-- **The phase requires it.** The run's stamped phase decides. Every built-in list includes it. The step ends `ERRORED`, a configuration mistake rather than a failed unit. The message names the measurement, the phase, the requirement with the `testerkit.yaml` line that turned it on (or `built in`), and the fix.
-- **The phase does not require it.** A phase whose written `require:` list leaves it out does not. The value is recorded and the step ends `DONE`, with one warning per measurement name for the run.
+- **The phase requires it.** It is on by default in every phase except `development`. The step ends `ERRORED`, a configuration mistake rather than a failed unit. The message names the measurement, the phase, the requirement with the `testerkit.yaml` line that turned it on (or `built in`), and the fix.
+- **The phase does not require it.** `development`, and a phase that sets `verify_limit_configured: false`. The value is recorded and the step ends `DONE`, with one warning per measurement name for the run.
 
-An `ERRORED` step is not a failure of the unit, but an `ERRORED` run is not a pass, so the yield views count it against yield. To run a phase without the check, write that phase's `require:` list without `verify_limit_configured`; to record one measurement without judging it, remove its limit with `name: null` or use `measure(name, value)`, which always records the value with `outcome = DONE`. The two methods divide cleanly: `verify` if a pass/fail decision belongs on the row, `measure` if not.
+An `ERRORED` step is not a failure of the unit, but an `ERRORED` run is not a pass, so the yield views count it against yield. To run a phase without the check, set `verify_limit_configured: false` under it; to record one measurement without judging it, remove its limit with `name: null` or use `measure(name, value)`, which always records the value with `outcome = DONE`. The two methods divide cleanly: `verify` if a pass/fail decision belongs on the row, `measure` if not.
 
 ## Best practices
 

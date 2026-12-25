@@ -20,6 +20,7 @@ pytest = no per-test daemon spawning.
 """
 
 import contextlib
+import faulthandler
 import fcntl
 import io
 import os
@@ -31,19 +32,24 @@ import time
 from collections.abc import Callable, Iterator
 from contextvars import Token
 from pathlib import Path
+from typing import TextIO
 
 import pytest
 
 from testerkit.models.names_and_units import reset_project_root, set_project_root
+from testerkit.prompts import core as prompts_core
 from testerkit.prompts.core import set_terminal_scope
 
-pytest_plugins = ["tests.event_loop_guard"]
+pytest_plugins = ["pytester", "tests.event_loop_guard"]
 
 # Auto-confirm any interactive dialogs so tests don't block.
 os.environ.setdefault("TESTERKIT_AUTO_CONFIRM", "confirm")
 # Off AWS, the S3 client probes the EC2 instance-metadata endpoint for credentials and waits
 # for its timeouts (~14 s per S3 backend construction, measured). Tests never use it.
 os.environ.setdefault("AWS_EC2_METADATA_DISABLED", "true")
+# Every test runs as CI does, so a prompt nobody answers fails at once instead of waiting
+# (Y218 (120)). Set here, not only per test: module fixtures and collection start runs too.
+os.environ["CI"] = "true"
 
 # One test session per machine. Several worktrees / agents / commit hooks running the suite at
 # once (each spawning daemons and xdist workers) overloaded WSL until it hung. The controlling
@@ -68,7 +74,21 @@ def _this_session() -> str:
     return f"pid={os.getpid()} cwd={os.getcwd()} args={args[:200]}"
 
 
+def _end_the_run_when_a_worker_dies(config: pytest.Config) -> None:
+    """No replacement for a dead xdist worker. When one dies on the last remaining test,
+    xdist (3.8.0, ``--dist loadgroup``) starts a replacement, gives it nothing and waits for
+    ever. Without one the run fails, naming the test; tests still queued may not run.
+
+    Set here, not in ``addopts``, which ``-p no:xdist`` would reject as an unknown option."""
+    if getattr(config.option, "numprocesses", None) and config.option.maxworkerrestart is None:
+        config.option.maxworkerrestart = "0"
+
+
 def pytest_configure(config: pytest.Config) -> None:
+    global _real_stderr
+    # pytest points fd 2 at a capture file while a test runs; keep the real one for the guards.
+    _real_stderr = open(os.dup(2), "w", errors="replace", closefd=False)  # noqa: SIM115
+    _end_the_run_when_a_worker_dies(config)
     if hasattr(config, "workerinput"):
         return
     fd = os.open(_SESSION_LOCK_PATH, os.O_CREAT | os.O_RDWR, 0o666)
@@ -104,6 +124,41 @@ _RSS_LIMIT_GB = float(os.environ.get("TESTERKIT_TEST_RSS_LIMIT_GB", "3"))
 _MEMORY_GUARD_LOG = Path(tempfile.gettempdir()) / "testerkit-memory-guard.log"
 _current_test = {"nodeid": "(collection / session setup)"}
 
+# Time limit. A test that waits for ever holds the machine-wide lock and blocks every other
+# session, so one over the limit (setup, call and teardown together) has every thread's stack
+# printed under its name and its process ended; collection and the end of the session have
+# the same limit. Under xdist a worker that ends this way fails the run (it is not replaced,
+# so tests still queued may not run). Not covered: a worker waiting between tests, and the
+# xdist controller waiting on its workers.
+_TIME_LIMIT_S = float(os.environ.get("TESTERKIT_TEST_TIME_LIMIT_S", "120"))
+_deadline: float | None = None
+_real_stderr: TextIO = sys.stderr
+
+
+def _start_clock(what: str) -> None:
+    global _deadline
+    _current_test["nodeid"] = what
+    _deadline = time.monotonic() + _TIME_LIMIT_S
+    # The guard thread cannot run while C code holds the interpreter lock; faulthandler's
+    # own thread can, so it ends the process a little later, without the name.
+    faulthandler.dump_traceback_later(_TIME_LIMIT_S + 10, file=_real_stderr, exit=True)
+
+
+def _stop_clock() -> None:
+    global _deadline
+    faulthandler.cancel_dump_traceback_later()
+    _deadline = None
+
+
+def _end_overdue_process() -> None:
+    message = (
+        f"\ntime limit: test process {os.getpid()} ran {_current_test['nodeid']} for over "
+        f"{_TIME_LIMIT_S:g} s — every thread's stack follows"
+    )
+    print(message, file=_real_stderr, flush=True)
+    faulthandler.dump_traceback(file=_real_stderr, all_threads=True)
+    os._exit(3)
+
 
 def _rss_gb() -> float:
     with open("/proc/self/status") as status:
@@ -113,8 +168,10 @@ def _rss_gb() -> float:
     return 0.0
 
 
-def _memory_watch() -> None:
+def _guard_watch() -> None:
     while True:
+        if _deadline is not None and time.monotonic() > _deadline:
+            _end_overdue_process()
         rss = _rss_gb()
         if rss > _RSS_LIMIT_GB:
             message = (
@@ -130,12 +187,38 @@ def _memory_watch() -> None:
 
 
 def pytest_sessionstart(session: pytest.Session) -> None:
-    threading.Thread(target=_memory_watch, name="testerkit-memory-guard", daemon=True).start()
+    threading.Thread(target=_guard_watch, name="testerkit-guard", daemon=True).start()
+    # The xdist controller collects nothing: its clock would run through the whole session.
+    if not _is_xdist_controller(session.config):
+        _start_clock("collection")
+
+
+def _is_xdist_controller(config: pytest.Config) -> bool:
+    return bool(getattr(config.option, "numprocesses", None)) and not hasattr(config, "workerinput")
+
+
+def pytest_collection_finish(session: pytest.Session) -> None:
+    _stop_clock()
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_protocol(item: pytest.Item) -> Iterator[None]:
+    _start_clock(item.nodeid)
+    try:
+        return (yield)
+    finally:
+        _stop_clock()
 
 
 @pytest.hookimpl(tryfirst=True)
-def pytest_runtest_setup(item: pytest.Item) -> None:
-    _current_test["nodeid"] = item.nodeid
+def pytest_sessionfinish(session: pytest.Session) -> None:
+    # Never stopped: a process that cannot exit (a thread that is never joined) ends too.
+    _start_clock("the end of the session")
+
+
+def pytest_enter_pdb() -> None:
+    """Someone at the debugger is not a hung test."""
+    _stop_clock()
 
 
 def _project_data_dir() -> Path:
@@ -279,6 +362,21 @@ def _keep_main_module() -> Iterator[None]:
 
 
 @pytest.fixture(autouse=True)
+def _keep_testerkit_packages() -> Iterator[None]:
+    """NiceGUI 4's user simulation drops a page's module from ``sys.modules`` when it ends, and
+    every parent package with it, ``testerkit`` included. The next import then builds a new,
+    empty ``testerkit`` beside its still-imported submodules, and
+    ``monkeypatch.setattr("testerkit.api.app...")`` fails in a later test. Put them back."""
+    packages = {
+        name: module
+        for name, module in sys.modules.items()
+        if name.partition(".")[0] == "testerkit" and hasattr(module, "__path__")
+    }
+    yield
+    sys.modules.update(packages)
+
+
+@pytest.fixture(autouse=True)
 def _reset_filestore_singleton():
     """Clear the process-wide ``get_filestore()`` singleton after each test.
 
@@ -296,10 +394,26 @@ def _reset_filestore_singleton():
 
 
 @pytest.fixture(autouse=True)
-def _not_in_ci(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A prompt with no timeout fails at once under ``CI`` (Y218 (120)); the suite may itself
-    run with ``CI`` set, and the tests that ask prompts must not depend on that."""
+def _in_ci(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A prompt with no timeout fails at once under ``CI`` (Y218 (120)), so no test waits."""
+    monkeypatch.setenv("CI", "true")
+
+
+@pytest.fixture
+def prompts_may_wait(monkeypatch: pytest.MonkeyPatch) -> None:
+    """For a test about waiting for an answer, and nothing else: ``CI`` is unset, so a prompt
+    waits. The test must answer it or give it a timeout (``tests/test_conventions.py``)."""
     monkeypatch.delenv("CI", raising=False)
+
+
+@pytest.fixture(autouse=True)
+def _auto_confirm_not_held() -> Iterator[None]:
+    """A run holds the auto-confirm switch it was launched with. A test that sets the switch
+    and asks in this process stands for a launch of its own."""
+    held = prompts_core._held_auto_confirm[:]
+    prompts_core._held_auto_confirm.clear()
+    yield
+    prompts_core._held_auto_confirm[:] = held
 
 
 class _TerminalStdin(io.TextIOWrapper):
@@ -315,6 +429,28 @@ class Terminal:
 
     def type(self, text: str) -> None:
         os.write(self._fd, text.encode())
+
+
+_XDIST_FLAGS = ("-n", "--numprocesses", "--dist", "--maxprocesses", "--tx")
+
+
+@pytest.fixture
+def pytester(pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch) -> pytest.Pytester:
+    """``pytester`` whose in-process runs do not load xdist, unless the run asks for it.
+
+    With xdist loaded, an in-process run counts as an xdist controller, and
+    pytest-rerunfailures then opens a listening socket and a thread that nothing closes.
+    Every in-process run (``runpytest``, ``runpytest_inprocess``) goes through ``inline_run``.
+    """
+    inline_run = pytester.inline_run
+
+    def without_xdist(*args, **kwargs):
+        if not any(str(arg).startswith(_XDIST_FLAGS) for arg in args):
+            args = ("-p", "no:xdist", *args)
+        return inline_run(*args, **kwargs)
+
+    monkeypatch.setattr(pytester, "inline_run", without_xdist)
+    return pytester
 
 
 @pytest.fixture()

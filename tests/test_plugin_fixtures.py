@@ -126,7 +126,12 @@ class TestAutoRegistration:
         pytester.makeini("[pytest]\nasyncio_default_fixture_loop_scope = function")
 
     def test_auto_registered_fixtures_available(self, pytester):
-        """Station config roles become available as pytest fixtures."""
+        """Station config roles become available as pytest fixtures, without a warning."""
+        # pytest 9.2 warns about a fixture wrapped in ``staticmethod``; this project fails on it.
+        pytester.makeini(
+            "[pytest]\nasyncio_default_fixture_loop_scope = function\n"
+            "filterwarnings =\n    error::pytest.PytestWarning"
+        )
         # Create station config
         pytester.mkdir("stations")
         pytester.makefile(
@@ -205,8 +210,8 @@ class TestAutoRegistration:
         result = run_pytest(pytester, "-v")
         result.assert_outcomes(passed=1)
 
-    def test_conftest_override(self, pytester):
-        """User fixture in conftest takes precedence over auto-registered."""
+    def test_conftest_override_is_refused(self, pytester):
+        """A conftest fixture named after a station role stops the run (docs issue 57)."""
         pytester.mkdir("stations")
         pytester.makefile(
             ".yaml",
@@ -245,7 +250,8 @@ class TestAutoRegistration:
         )
 
         result = pytester.runpytest("--mock-instruments", "-v")
-        result.assert_outcomes(passed=1)
+        assert result.ret == pytest.ExitCode.USAGE_ERROR
+        result.stderr.fnmatch_lines(["*`psu` is a fixture in*"])
 
     def test_instrument_accessor_fixture(self, pytester):
         """The instrument() accessor fixture works for role lookup."""

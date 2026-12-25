@@ -1125,6 +1125,11 @@ def _expected_identity(
     return InstrumentInfo(model=model, serial=record.serial_number)
 
 
+def role_driver_class(record: InstrumentRecord) -> type | None:
+    """The driver class a connect of *record* uses: the role's, else its definition's."""
+    return _resolve_driver_class(record, _resolve_definition(record))
+
+
 def _resolve_driver_class(
     record: InstrumentRecord, definition: InstrumentDefinition | None
 ) -> type | None:

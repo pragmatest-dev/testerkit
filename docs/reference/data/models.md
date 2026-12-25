@@ -296,6 +296,7 @@ A profile with its name, as listed by the browsing scan.
 |---|---|---|
 | `id` | `str` | *required* |
 | `config` | `ProfileConfig` | *required* |
+| `version` | `str \| None` | `None` |
 
 #### `MultiSiteConfig`
 
@@ -307,11 +308,19 @@ Multi-site orchestration knobs.
 
 #### `PhasePolicy`
 
-What a run of one phase requires: ``phases.<phase>.require`` in ``testerkit.yaml``.
+The settings of one phase: ``phases.<phase>`` in ``testerkit.yaml``.
 
 | Field | Type | Default |
 |---|---|---|
-| `require` | `list[Literal['unit_serial_recorded', 'fixture_serial_recorded', 'instruments_in_calibration', 'measurements_linked_to_spec', 'verify_limit_configured', 'required_inputs_recorded', 'bands_covered']]` | `[]` |
+| `verify_limit_configured` | `bool \| None` | `None` |
+| `unit_serial_recorded` | `bool \| None` | `None` |
+| `required_inputs_recorded` | `bool \| None` | `None` |
+| `files_committed` | `bool \| None` | `None` |
+| `all_steps_selected` | `bool \| None` | `None` |
+| `fixture_serial_recorded` | `bool \| None` | `None` |
+| `instruments_in_calibration` | `bool \| None` | `None` |
+| `measurements_linked_to_spec` | `bool \| None` | `None` |
+| `bands_covered` | `bool \| None` | `None` |
 
 #### `ServerConfig`
 
@@ -516,7 +525,7 @@ Runner-neutral retry config — translates to ``flaky`` under pytest.
 |---|---|---|
 | `max_retries` | `int` | `0` |
 | `delay` | `float` | `0.0` |
-| `on` | `list[str] \| None` | `None` |
+| `when` | `Literal['failed', 'errored'] \| None` | `None` |
 
 #### `TestEntry`
 
@@ -1320,6 +1329,18 @@ A single channel data point delivered to subscribers.
 | `wiring` | `str` | `''` |
 | `site` | `str` | `''` |
 
+#### `ChannelKind`
+
+What a channel's values are, as readers list and choose channels.
+
+| Value | Description |
+|---|---|
+| `'number'` |  |
+| `'bool'` |  |
+| `'text'` |  |
+| `'array'` |  |
+| `'record'` |  |
+
 #### `SubscribePolicy`
 
 How a live subscriber's ring handles samples it hasn't drained yet.
@@ -1379,6 +1400,7 @@ Request to launch a test run.
 | `test_profile` | `str \| None` | `None` |
 | `no_test_profile` | `bool` | `False` |
 | `test_phase` | `str \| None` | `None` |
+| `rehearse` | `bool` | `False` |
 | `operator_id` | `str \| None` | `None` |
 | `mock_instruments` | `bool \| None` | `None` |
 | `auto_confirm` | `bool` | `False` |
@@ -1401,6 +1423,7 @@ Where a run stands, for any run in the project however it was started.
 | `ended_at` | `datetime \| None` | `None` |
 | `progress_pct` | `int` | `0` |
 | `current_step` | `str \| None` | `None` |
+| `sequence_id` | `str \| None` | `None` |
 
 #### `ActiveRun`
 
@@ -1416,6 +1439,7 @@ Public summary of one tracked run: its ``RunStatus`` (one vocabulary for a run e
 | `ended_at` | `datetime \| None` | `None` |
 | `progress_pct` | `int` | `0` |
 | `current_step` | `str \| None` | `None` |
+| `sequence_id` | `str \| None` | `None` |
 | `uut_serial_number` | `str \| None` | `None` |
 | `station_definition` | `str \| None` | `None` |
 
@@ -1449,6 +1473,8 @@ Request body for saving an entity via the unified save endpoint.
 |---|---|---|
 | `content` | `dict[str, Any]` | *required* |
 | `project` | `str \| None` | `None` |
+| `version` | `str \| None` | `None` |
+| `preview` | `bool` | `False` |
 
 ### HTTP API response shapes — `testerkit.api.responses`
 
@@ -1459,6 +1485,49 @@ Request body for saving an entity via the unified save endpoint.
 | Field | Type | Default |
 |---|---|---|
 | `runs` | `list[RunRow]` | *required* |
+
+#### `StepResponse`
+
+One step or vector row as the API answers it: ``file_path``, a storage path, is left out.
+
+| Field | Type | Default |
+|---|---|---|
+| `run_id` | `str \| None` | `None` |
+| `session_id` | `str \| None` | `None` |
+| `site_index` | `int \| None` | `None` |
+| `site_name` | `str \| None` | `None` |
+| `step_index` | `int \| None` | `None` |
+| `step_name` | `str \| None` | `None` |
+| `step_path` | `str \| None` | `None` |
+| `parent_path` | `str \| None` | `None` |
+| `vector_index` | `int \| None` | `None` |
+| `vector_outer_index` | `int \| None` | `None` |
+| `vector_retry` | `int \| None` | `None` |
+| `outcome` | `str \| None` | `None` |
+| `message` | `str \| None` | `None` |
+| `started_at` | `datetime \| None` | `None` |
+| `ended_at` | `datetime \| None` | `None` |
+| `duration_s` | `float \| None` | `None` |
+| `measurement_count` | `int \| None` | `None` |
+| `step_retry` | `int \| None` | `None` |
+| `markers` | `str \| None` | `None` |
+| `step_type` | `str \| None` | `None` |
+| `step_section` | `str \| None` | `None` |
+| `step_target` | `str \| None` | `None` |
+| `uut_serial_number` | `str \| None` | `None` |
+| `station_definition` | `str \| None` | `None` |
+| `inputs` | `dict[str, Any]` | `{}` |
+| `outputs` | `dict[str, Any]` | `{}` |
+
+#### `StepNodeResponse`
+
+One node of the step tree: the step, its vector rows and its child steps.
+
+| Field | Type | Default |
+|---|---|---|
+| `step` | `StepResponse` | *required* |
+| `vectors` | `list[StepResponse]` | `[]` |
+| `children` | `list[StepNodeResponse]` | `[]` |
 
 #### `MeasurementsListResponse`
 
@@ -1474,7 +1543,7 @@ Request body for saving an entity via the unified save endpoint.
 
 | Field | Type | Default |
 |---|---|---|
-| `steps` | `list[StepRow]` | *required* |
+| `steps` | `list[StepResponse]` | *required* |
 
 #### `StepsTreeResponse`
 
@@ -1482,7 +1551,7 @@ Request body for saving an entity via the unified save endpoint.
 
 | Field | Type | Default |
 |---|---|---|
-| `tree` | `list[StepNode]` | *required* |
+| `tree` | `list[StepNodeResponse]` | *required* |
 
 #### `RunLaunchResponse`
 
@@ -1537,6 +1606,7 @@ Request body for saving an entity via the unified save endpoint.
 | `description` | `str \| None` | `None` |
 | `instruments` | `dict[str, StationInstrumentConfig]` | `{}` |
 | `files` | `DefinitionFiles` | *required* |
+| `version` | `str \| None` | `None` |
 
 #### `PartResponse`
 
@@ -1557,6 +1627,7 @@ Request body for saving an entity via the unified save endpoint.
 | `signal_groups` | `dict[str, SignalGroup]` | `{}` |
 | `characteristics` | `dict[str, PartCharacteristic]` | `{}` |
 | `files` | `DefinitionFiles` | *required* |
+| `version` | `str \| None` | `None` |
 
 #### `SequenceResponse`
 
@@ -1582,6 +1653,7 @@ Request body for saving an entity via the unified save endpoint.
 | `setup` | `list[SequenceStep \| ActionStep \| CallStep \| PromptStep]` | `[]` |
 | `steps` | `list[SequenceStep \| ActionStep \| CallStep \| PromptStep]` | `[]` |
 | `cleanup` | `list[SequenceStep \| ActionStep \| CallStep \| PromptStep]` | `[]` |
+| `version` | `str \| None` | `None` |
 
 #### `FixtureResponse`
 
@@ -1606,6 +1678,7 @@ Request body for saving an entity via the unified save endpoint.
 | `sites` | `list[FixtureSite]` | `[]` |
 | `description` | `str \| None` | `None` |
 | `files` | `DefinitionFiles` | *required* |
+| `version` | `str \| None` | `None` |
 
 #### `InstrumentResponse`
 
@@ -1629,6 +1702,7 @@ Request body for saving an entity via the unified save endpoint.
 | `attributes` | `dict[str, Attribute]` | `{}` |
 | `capabilities` | `list[InstrumentCapability]` | `[]` |
 | `files` | `DefinitionFiles` | *required* |
+| `version` | `str \| None` | `None` |
 
 #### `PartsListResponse`
 
@@ -1667,6 +1741,7 @@ One sequence in ``GET /sequences``: its id and interface, e.g. ``buck(temp=25, v
 | `interface` | `str` | *required* |
 | `description` | `str \| None` | `None` |
 | `step_count` | `int` | *required* |
+| `version` | `str \| None` | `None` |
 
 #### `SequencesListResponse`
 
@@ -1750,6 +1825,7 @@ One ``steps:`` key of a profile and what it names.
 | `config` | `ProfileConfig` | *required* |
 | `steps` | `list[ProfileStepView]` | *required* |
 | `keys` | `list[ProfileKeyMatch]` | *required* |
+| `version` | `str \| None` | `None` |
 
 #### `StationCapabilitiesResponse`
 
@@ -1800,6 +1876,7 @@ One asset record: a physical copy of an instrument, a fixture or a station.
 | `cal_last` | `date \| None` | `None` |
 | `cal_certificate` | `str \| None` | `None` |
 | `cal_lab` | `str \| None` | `None` |
+| `version` | `str \| None` | `None` |
 
 #### `AssetsResponse`
 
@@ -1874,11 +1951,254 @@ Shared shape for ``GET /metrics/*`` endpoints.
 |---|---|---|
 | `data` | `list[InputSetValueRow]` | *required* |
 
-#### `GenericObjectResponse`
+#### `FileCatalogRow`
 
-Permissive passthrough for endpoints that return ad-hoc objects.
+One artifact of the file catalog. ``uri`` is the address of its bytes.
 
-*(no fields)*
+| Field | Type | Default |
+|---|---|---|
+| `uri` | `str` | *required* |
+| `session_id` | `str \| None` | *required* |
+| `run_id` | `str \| None` | *required* |
+| `name` | `str \| None` | *required* |
+| `path` | `str \| None` | *required* |
+| `mime` | `str \| None` | *required* |
+| `extension` | `str \| None` | *required* |
+| `size_bytes` | `int \| None` | *required* |
+| `instrument_role` | `str \| None` | *required* |
+| `instrument_resource_name` | `str \| None` | *required* |
+| `created_at` | `datetime \| None` | *required* |
+| `attributes` | `str \| None` | *required* |
+
+#### `FilesCatalogResponse`
+
+``GET /files/catalog`` — catalog rows, newest first.
+
+| Field | Type | Default |
+|---|---|---|
+| `files` | `list[FileCatalogRow]` | *required* |
+
+#### `EventsResponse`
+
+``GET /events`` — matching events, oldest first.
+
+| Field | Type | Default |
+|---|---|---|
+| `events` | `list[dict[str, Any]]` | *required* |
+| `count` | `int` | *required* |
+
+#### `SessionsResponse`
+
+``GET /sessions`` — the ``session.started`` event of each listed session.
+
+| Field | Type | Default |
+|---|---|---|
+| `sessions` | `list[dict[str, Any]]` | *required* |
+| `count` | `int` | *required* |
+
+#### `SessionDetailResponse`
+
+``GET /sessions/{session_id}`` — every event of one session.
+
+| Field | Type | Default |
+|---|---|---|
+| `session_id` | `str` | *required* |
+| `events` | `list[dict[str, Any]]` | *required* |
+
+#### `ChannelsListResponse`
+
+``GET /channels`` — one descriptor per stream and kind.
+
+| Field | Type | Default |
+|---|---|---|
+| `channels` | `list[ChannelDescriptor]` | *required* |
+
+#### `ChannelsRecentResponse`
+
+``GET /channels/_recent`` — each stream and kind's descriptor with its recent samples.
+
+| Field | Type | Default |
+|---|---|---|
+| `channels` | `list[ChannelWithRecent]` | *required* |
+
+#### `ChannelDataResponse`
+
+``GET /channels/{channel_id}`` when one stream (or none) matches.
+
+| Field | Type | Default |
+|---|---|---|
+| `channel_id` | `str` | *required* |
+| `data` | `list[dict[str, Any]]` | *required* |
+
+#### `ChannelStreamsResponse`
+
+``GET /channels/{channel_id}`` when the name matches several streams.
+
+| Field | Type | Default |
+|---|---|---|
+| `channel_id` | `str` | *required* |
+| `streams` | `list[ChannelStreamData]` | *required* |
+
+#### `DiscoveredResource`
+
+One instrument a scan found; identity fields are null when it reported none.
+
+| Field | Type | Default |
+|---|---|---|
+| `resource_name` | `str` | *required* |
+| `protocol` | `str` | *required* |
+| `manufacturer` | `str \| None` | *required* |
+| `model` | `str \| None` | *required* |
+| `serial` | `str \| None` | *required* |
+| `type` | `str \| None` | *required* |
+| `definition` | `str \| None` | *required* |
+
+#### `DiscoverResponse`
+
+``GET /discover`` — the instruments found.
+
+| Field | Type | Default |
+|---|---|---|
+| `success` | `bool` | *required* |
+| `count` | `int` | *required* |
+| `protocols_scanned` | `list[str]` | *required* |
+| `available_protocols` | `list[str]` | *required* |
+| `resources` | `list[DiscoveredResource]` | *required* |
+
+#### `OpenEntityResponse`
+
+``GET /open`` — the UI address of an entity.
+
+| Field | Type | Default |
+|---|---|---|
+| `success` | `bool` | *required* |
+| `url` | `str` | *required* |
+| `message` | `str` | *required* |
+
+#### `YamlSchemaResponse`
+
+``GET /schema/{yaml_type}`` — the JSON Schema of one YAML file type.
+
+| Field | Type | Default |
+|---|---|---|
+| `success` | `bool` | *required* |
+| `type` | `str` | *required* |
+| `schema` | `dict[str, Any]` | *required* |
+
+#### `SaveResponse`
+
+``POST /save/{entity_type}/{entity_id}`` — what was written, or would be.
+
+| Field | Type | Default |
+|---|---|---|
+| `success` | `bool` | *required* |
+| `id` | `str \| None` | `None` |
+| `path` | `str` | *required* |
+| `diff` | `str \| None` | `None` |
+| `version` | `str \| None` | `None` |
+| `warnings` | `list[str] \| None` | `None` |
+
+#### `NewEntityResponse`
+
+``POST /new/{entity_type}`` — the definition copied from a template.
+
+| Field | Type | Default |
+|---|---|---|
+| `success` | `bool` | *required* |
+| `id` | `str` | *required* |
+| `path` | `str` | *required* |
+| `template` | `str` | *required* |
+
+#### `ReadTemplateResponse`
+
+``GET /read`` of a ``template:`` path.
+
+| Field | Type | Default |
+|---|---|---|
+| `type` | `Literal['template', 'reference']` | *required* |
+| `name` | `str` | *required* |
+| `content` | `str` | *required* |
+| `notes` | `list[str] \| None` | `None` |
+
+#### `DirectoryEntry`
+
+One entry of a directory.
+
+| Field | Type | Default |
+|---|---|---|
+| `name` | `str` | *required* |
+| `type` | `Literal['dir', 'file']` | *required* |
+
+#### `ReadDirectoryResponse`
+
+``GET /read`` of a directory.
+
+| Field | Type | Default |
+|---|---|---|
+| `type` | `Literal['directory']` | *required* |
+| `path` | `str` | *required* |
+| `contents` | `list[DirectoryEntry]` | *required* |
+
+#### `ReadFileResponse`
+
+``GET /read`` of a project file or a ``docs:`` page.
+
+| Field | Type | Default |
+|---|---|---|
+| `type` | `Literal['file', 'docs']` | *required* |
+| `path` | `str` | *required* |
+| `content` | `str` | *required* |
+
+#### `ValidatedFile`
+
+One validated file.
+
+| Field | Type | Default |
+|---|---|---|
+| `file` | `str` | *required* |
+| `status` | `Literal['OK', 'FAIL']` | *required* |
+| `errors` | `list[str]` | *required* |
+
+#### `ValidateResponse`
+
+``GET /validate`` — one result per file; ``not_checked`` says why the rest was skipped.
+
+| Field | Type | Default |
+|---|---|---|
+| `files` | `list[ValidatedFile]` | *required* |
+| `passed` | `int` | *required* |
+| `failed` | `int` | *required* |
+| `not_checked` | `str \| None` | `None` |
+
+#### `EnumCandidate`
+
+One enum value an abbreviation can mean.
+
+| Field | Type | Default |
+|---|---|---|
+| `enum_value` | `str` | *required* |
+| `enum_type` | `str` | *required* |
+| `name` | `str` | *required* |
+| `instrument_classes` | `list[str]` | *required* |
+| `matched_on` | `str` | *required* |
+
+#### `EnumLookupResponse`
+
+``GET /enum/{abbrev}`` — candidates; ``message`` is present when there is none.
+
+| Field | Type | Default |
+|---|---|---|
+| `term` | `str` | *required* |
+| `candidates` | `list[EnumCandidate]` | *required* |
+| `message` | `str \| None` | `None` |
+
+#### `EnumReferenceResponse`
+
+``GET /enum-reference`` — the reference table as markdown.
+
+| Field | Type | Default |
+|---|---|---|
+| `markdown` | `str` | *required* |
 
 ### Definition files (in a definition's response) — `testerkit.models.definition_files`
 
@@ -1899,6 +2219,16 @@ The files a definition was merged from — itself first, then each base — and 
 |---|---|---|
 | `relative_to` | `str` | *required* |
 | `chain` | `list[DefinitionFile]` | *required* |
+
+#### `SaveResult`
+
+What saving a definition file did, or with ``preview`` would do.
+
+| Field | Type | Default |
+|---|---|---|
+| `path` | `Path` | *required* |
+| `diff` | `str` | *required* |
+| `version` | `str \| None` | *required* |
 
 ### Capability matching (the `match` response) — `testerkit.matching.service`
 
