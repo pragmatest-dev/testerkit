@@ -65,10 +65,78 @@ model-and-decisions, prior-art. Known issues: 150 to 163 in docs-redesign.md on 
 
 New editors, validating unsaved text over HTTP, creating or deleting files from the UI, issue 162.
 
-## Later phases (not adopted)
 
-Mockups of the fixture, sequence and sweep editors exist as a private page. Open: whether local and
-cloud share editor code, and how the cloud saves an edit (testerkit-server docs/24 hosts no editor).
+## Build plan (design accepted 2026-12-25)
+
+The owner accepted the mockup and asked for it to be built. The mockup on the branch
+`docs/config-editor-mockup` (`docs/_internal/explorations/config-editors-mockup/`) is the contract for
+layout, wording and behaviour. Its data is invented; the build shows real data only. This section
+covers the local UI. How the cloud saves an edit is still open.
+
+### Rules for every phase
+
+- **One set of rules.** The editor has no schema rules of its own. Unsaved text goes through the same
+  loaders and the same `validate_project` as the command line. A control may be narrower (a dropdown
+  of known pins), never the only guard.
+- **One save.** `store.py` writes, in place, with version checks (Y256). Nothing is saved while
+  typing: Save shows the changed files and their diff first.
+- **Editors, not viewers.** Every value shown from a file can be changed where it is shown. Results
+  appear only as a guide (past readings between the limits).
+- **Missing information is asked for** where it belongs, and Save says what is missing in plain words.
+- **No jumping, no long scroll.** One line per item; details in a panel with tabs that does not move
+  the list. Works from 360 px to 1440 px wide, light and dark.
+- **Real data or a real empty state.** Never a made-up reading.
+- **No design changes on the way.** Where the mockup and the code disagree, stop and report.
+
+### Phase 1a: unsaved changes (`src/testerkit/editing.py`, no UI import)
+
+- `store.pending_texts({path: text | None})`: a context in which every loader and folder walk sees the
+  given texts in place of the files. A path not on disk is there; `None` means gone. It replaces the
+  single-file `_PENDING`. Caches keyed by file times or sizes (assets, names and units, project) must
+  not serve or keep a result across it.
+- `Workspace(project_root)`, several open files:
+  - `open(kind, id)`, `new(kind, id, content)`, `delete(kind, id)`; kinds: part, fixture, station,
+    instrument, asset, sequence, profile, project.
+  - `content(kind, id)`: what the file itself states, as a working copy, sweep generators as written.
+    `effective(kind, id)`: with `base:` merged by the store's own merge.
+  - `change(label, edits)`: one undo step, which may touch several files; an edit is (kind, id, path,
+    value) or a removal. Refuses with the loader's reason when the text cannot hold it, and then changes
+    nothing. `undo()`, `redo()`, `changed()`, `discard()`.
+  - `problems()`: `validate_project` over the pending texts, as (file, field, problem, fix). Marks which
+    were there before the edits: those are shown but do not block Save.
+  - `preview()`: one diff per changed file. `save()`: checks every version, then writes. If a write
+    fails part way, the error names what was written and what was not.
+- Tests: no daemon, small batch cases. Unchanged files stay byte-identical; comments survive; a stale file
+  blocks the whole save; a pin renamed in a part and its fixture saves together, while renaming only the
+  part reports the fixture.
+
+### Phase 1b: the shared editor parts (`src/testerkit/ui/editor/`)
+
+- The mockup's look as a stylesheet scoped to editor pages, its fonts shipped with the package with
+  their licences (a test bench may have no internet).
+- NiceGUI building blocks: page frame (top bar with file picker, Settings, New, undo, redo, Save; tabs;
+  list; side panel, an overlay on a phone), field, choice, limit strip with past readings, range ruler,
+  timeline, change note with Undo, save dialog with diffs, problem list.
+- The page keeps the app's own navigation. On a phone the navigation folds away on editor pages.
+- Built from NiceGUI elements and events. JavaScript only where a gesture needs it.
+
+### Phase 1c: Parts, the first whole editor
+
+`/parts/{id}/edit`, opened by Edit on the part page. Specs, conditions, pins, buses, settings, used by,
+YAML, paste from a datasheet, New. Past readings come through the public query API.
+
+### Next phases, one at a time
+
+2. Assets, instruments, stations. 3. Fixtures and wiring, with switches. 4. Sequences and sweeps
+(needs #92 and a way to list what a test measures). 5. Profiles (needs #189 and #213). 6. Project settings.
+System Designer stays until the fixture editor replaces it.
+
+Each phase ends with: the checks the mockup had (sizes, taps, typing, random edits accepted by
+`validate`), a review against this plan, docs and CHANGELOG, then a look by the owner.
+
+### Build log
+
+- 2026-12-25: design accepted. Branch `feat/config-editors` from `main` a1398a27. Phases 1a and 1b started.
 
 ## Log
 
