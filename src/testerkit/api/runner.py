@@ -35,6 +35,7 @@ from testerkit.execution.inline import (
     remove_inline_files,
     write_inline_files,
 )
+from testerkit.execution.lifeline import Lifeline
 from testerkit.execution.profiles import (
     required_input_key_to_cli_flag,
 )
@@ -254,7 +255,7 @@ class RunInfo:
     message: str | None = None  # why the launch ended without a run
     inline_env: dict[str, str] = field(default_factory=dict)  # E1: paths of the inline files
     record: RunStatus | None = None  # the ended record, kept: an ended run never changes
-    lifeline: lifeline.Lifeline | None = None  # the pipe that stops the run's process
+    lifeline: Lifeline | None = None  # the pipe that stops the run's process
 
 
 class TestRunner:
@@ -435,7 +436,7 @@ class TestRunner:
 
         # The run's standard input is a pipe from this process, never its own stdin (under the
         # MCP server that is the protocol): the run stops when this process is gone.
-        pipe = lifeline.Lifeline()
+        pipe = Lifeline()
         env[lifeline.LIFELINE_ENV] = self.starter
         try:
             proc = await asyncio.create_subprocess_exec(
