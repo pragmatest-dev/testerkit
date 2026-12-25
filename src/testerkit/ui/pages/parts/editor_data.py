@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import copy
 import re
+from collections import Counter
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
@@ -17,7 +18,10 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from testerkit import store
 from testerkit.config_errors import ConfigError
 from testerkit.editing import Edit, RemoveValue, RenameKey, SetValue, Workspace
-from testerkit.models.capability import AccuracySpec
+from testerkit.execution.limits import tolerance_window
+from testerkit.models.capability import AccuracySpec, SpecBand, check_band_list, select_band
+from testerkit.ui.pages.parts.readings import Reading
+from testerkit.utils.ranges import expand_range
 
 MAPS = ("pins", "signal_groups", "characteristics")
 
@@ -90,8 +94,8 @@ def number_of(value: Any) -> float | None:
     return float(value) if isinstance(value, (int, float)) and value is not True else None
 
 
-def window(band: dict[str, Any], unit: str) -> tuple[float | None, float | None]:
-    """Low and high as the part gives them: the value plus and minus its tolerance."""
+def window(band: dict[str, Any]) -> tuple[float | None, float | None]:
+    """Low and high as a run judges them, in the spec's unit; none without a tolerance."""
     value = number_of(band.get("value"))
     accuracy = band.get("accuracy")
     if value is None or not accuracy:
@@ -100,10 +104,40 @@ def window(band: dict[str, Any], unit: str) -> tuple[float | None, float | None]
         spec = AccuracySpec.model_validate(accuracy)
     except (ValidationError, ConfigError):
         return None, None
-    if spec.unit and spec.unit != (band.get("unit") or unit):
-        return None, None  # a tolerance in another unit (dB): not a plain distance
-    distance = spec.total_uncertainty(value, value)
-    return _round(value - distance), _round(value + distance)
+    low, high = tolerance_window(value, spec)
+    return _round(low), _round(high)
+
+
+def readings_by_row(spec: dict[str, Any], readings: list[Reading]) -> dict[int, list[float]]:
+    """Each reading on the condition row a run at its conditions would take it from.
+
+    A reading is on no row when it does not say every condition the rows name, when no row
+    holds its conditions, or when the rows cannot tell which one does.
+    """
+    rows = bands(spec)
+    names = condition_names(spec)
+    try:
+        listed = [SpecBand(when=row.get("when") or {}) for row in rows]
+        check_band_list(listed, label="bands")
+    except (ValidationError, ConfigError, ValueError, TypeError):
+        return {}
+    found: dict[int, list[float]] = {}
+    for reading in readings:
+        if not names <= reading.conditions.keys():
+            continue
+        try:
+            band = select_band(listed, reading.conditions)
+        except ConfigError:
+            continue
+        if band is not None:
+            index = next(i for i, row in enumerate(listed) if row is band)
+            found.setdefault(index, []).append(reading.value)
+    return found
+
+
+def condition_names(spec: dict[str, Any]) -> set[str]:
+    """Every name the spec's condition rows use."""
+    return {str(name) for row in bands(spec) for name in as_map(row.get("when"))}
 
 
 def tolerance_text(accuracy: Any) -> str:
@@ -198,12 +232,12 @@ class Part:
         for name, spec in self.entries("characteristics").items():
             found = bands(spec)
             unit = str(spec.get("unit") or "")
-            first_low, first_high = window(found[0], unit)
+            first_low, first_high = window(found[0])
             pin = spec.get("pin") or spec.get("net") or spec.get("signal_group") or ""
             if not pin and spec.get("pins"):
                 pin = plain(spec["pins"]) if isinstance(spec["pins"], str) else "pins"
             for index, band in enumerate(found):
-                low, high = window(band, unit)
+                low, high = window(band)
                 value = band.get("value")
                 rows.append(
                     SpecRow(
@@ -216,7 +250,7 @@ class Part:
                         middle=value if isinstance(value, str) else number_of(value),
                         high=high,
                         tolerance=tolerance_text(band.get("accuracy")),
-                        unit=str(band.get("unit") or unit),
+                        unit=unit,
                         inherited=self.inherited("characteristics", name),
                         first_low=first_low,
                         first_high=first_high,
@@ -228,9 +262,7 @@ class Part:
         net = self.entries("pins").get(pin, {}).get("net")
         found = []
         for name, spec in self.entries("characteristics").items():
-            listed = spec.get("pins")
-            listed = listed if isinstance(listed, list) else [listed]
-            if spec.get("pin") == pin or pin in listed or (net and spec.get("net") == net):
+            if pin in _pins_of(spec) or (net and spec.get("net") == net):
                 found.append(name)
         return found
 
@@ -372,15 +404,35 @@ class Project:
             while isinstance(base, str) and base not in seen:
                 if base == part_id:
                     stated = name in as_map(content.get(mapping))
+                    specs = as_map(content.get("characteristics")).values()
                     if mapping == "pins":
-                        specs = as_map(content.get("characteristics")).values()
-                        stated = stated or any(as_map(s).get("pin") == name for s in specs)
+                        groups = as_map(content.get("signal_groups")).values()
+                        signals = [s for g in groups for s in as_list(as_map(g).get("signals"))]
+                        stated = stated or any(name in _pins_of(as_map(s)) for s in specs)
+                        stated = stated or any(as_map(s).get("pin") == name for s in signals)
+                    elif mapping == "signal_groups":
+                        stated = stated or any(as_map(s).get("signal_group") == name for s in specs)
                     if stated:
                         found.append(other)
                     break
                 seen.add(base)
                 base = self.parts.get(base, {}).get("base")
         return found
+
+
+def _pins_of(spec: dict[str, Any]) -> set[str]:
+    """The pins a spec names, a range such as ``G[0:1]`` written out."""
+    listed = spec.get("pins")
+    items = listed if isinstance(listed, list) else [listed]
+    found = {str(spec["pin"])} if spec.get("pin") else set()
+    for item in items:
+        if not isinstance(item, str) or not item:
+            continue
+        try:
+            found.update(expand_range(item))
+        except ValueError:
+            found.add(item)
+    return found
 
 
 def _content(workspace: Workspace, unsaved: dict[Path, Any], path: Path) -> dict[str, Any] | None:
@@ -402,12 +454,15 @@ def entry_lines(text: str, mapping: str, name: str) -> range:
     """The lines (from 0) a file's text spends on one entry of one of its maps."""
     lines = text.splitlines()
     inside = False
+    entries = 0  # how far the map's own entries are indented
     for number_, line in enumerate(lines):
         if re.match(rf"{mapping}\s*:", line):
-            inside = True
+            inside, entries = True, 0
             continue
+        if inside and line.strip() and not line.lstrip().startswith("#") and not entries:
+            entries = len(line) - len(line.lstrip())
         found = re.match(rf"(\s+)[\"']?{re.escape(name)}[\"']?\s*:", line) if inside else None
-        if found:
+        if found and len(found[1]) == entries:
             depth = len(found[1])
             end = number_ + 1
             while end < len(lines):
@@ -441,20 +496,22 @@ def parse_tolerance(text: str) -> dict[str, float] | None:
     """ "0.06", "2%", "1% + 0.01" as an accuracy; empty is none."""
     if not text.strip():
         return None
+    if "," in text:
+        number(text)  # says why a comma is not read
     found: dict[str, float] = {}
     for term in text.replace("±", "").split("+"):
         match = re.fullmatch(r"\s*([\d.eE-]+)\s*(% of range|%)?\s*", term)
         try:
-            number = float(match[1]) if match else 0.0
+            size = float(match[1]) if match else 0.0
         except ValueError:
-            number = 0.0
-        if not match or not number > 0:
+            size = 0.0
+        if not match or not size > 0:
             raise Refused(
                 "A tolerance is a number above 0 like 0.06, a percentage like 2%, "
                 "or both: 1% + 0.01."
             )
         key = {"%": "pct_reading", "% of range": "pct_range", None: "absolute"}[match[2]]
-        found[key] = number
+        found[key] = size
     return found
 
 
@@ -462,13 +519,58 @@ def number(text: str) -> float | None:
     """A typed number; empty is ``None``."""
     if not text.strip():
         return None
+    if "," in text:
+        raise Refused(
+            f"“{text.strip()}” has a comma. Write a decimal point as a point, and a large "
+            "number without a separator."
+        )
     try:
-        value = float(text.strip().replace(",", "."))
+        value = float(text.strip())
     except ValueError:
         value = float("nan")
     if value - value != 0:
         raise Refused(f"“{text}” is not a number.")
     return int(value) if re.fullmatch(r"\s*-?\d+\s*", text) else value
+
+
+_NUMBER_LIKE = re.compile(r"[+\-−]?\.?\d[\d.,]*([eE][+\-]?\d+)?")
+_HEADER_WORDS = re.compile(
+    r"\b(min|typ|max|nom|low|mid|middle|high|unit|parameter|symbol|value)", re.IGNORECASE
+)
+_EMPTY_CELLS = ("", "-", "–", "—")
+
+
+def _take(band: dict[str, Any], cells: list[str]) -> None:
+    """Put one pasted line into a condition row; refuse what a row cannot hold whole."""
+    if len(cells) < 2:
+        raise Refused("needs low, middle, high in columns")
+    values: list[float | None] = []
+    for cell in cells:
+        try:
+            values.append(None if cell in _EMPTY_CELLS else number(cell))
+        except Refused:
+            why = "has a comma" if "," in cell else "is not a number"
+            raise Refused(f"“{cell}” {why}") from None
+    low, middle, high = values[:3] if len(values) > 2 else (values[0], None, values[1])
+    if low is not None and high is not None:
+        if low >= high:
+            raise Refused("low is not below high")
+        mid = (low + high) / 2
+        if middle is not None and abs(middle - mid) > 1e-6 * abs(high - low):
+            raise Refused(
+                f"not even around its middle ({plain(low)}, {plain(middle)}, {plain(high)}), "
+                "and a part stores one tolerance"
+            )
+        band["value"] = _round(mid if middle is None else middle)
+        band["accuracy"] = {"absolute": _round((high - low) / 2)}
+    elif low is not None or high is not None:
+        end = "minimum" if low is not None else "maximum"
+        raise Refused(f"only a {end}; a part stores a middle and one tolerance")
+    elif middle is not None:
+        band["value"] = middle
+        band.pop("accuracy", None)
+    else:
+        raise Refused("no numbers")
 
 
 class Editor:
@@ -485,8 +587,13 @@ class Editor:
         return RemoveValue(kind="part", id=self.part.id, path=path)
 
     def commit(self, label: str, edits: list[Edit]) -> None:
-        self.part.ws.change(label, edits)
-        self.said = label
+        """Make one change; what it did is said only when it changed something."""
+        ws, part = self.part.ws, self.part.id
+        before = ws.text("part", part)
+        if ws.change(label, edits):
+            lost = Counter(store.definition_comments(before))
+            lost -= Counter(store.definition_comments(ws.text("part", part)))
+            self.said = label + _lost(list(lost.elements()))
 
     def entry(self, mapping: str, name: str) -> dict[str, Any]:
         """A copy of the entry, to change: an inherited one is copied up whole."""
@@ -516,6 +623,15 @@ class Editor:
         for key, value in now.items():
             old = was.get(key)
             if key in was and old == value:
+                continue
+            if key == "accuracy" and isinstance(old, dict) and isinstance(value, dict):
+                # the new terms first: a tolerance that is never empty keeps its comments
+                edits += [
+                    self._set((*path, key, term), size)
+                    for term, size in value.items()
+                    if old.get(term) != size
+                ]
+                edits += [self._remove((*path, key, term)) for term in old if term not in value]
                 continue
             if key != "bands" or not isinstance(old, list) or len(value) < len(old):
                 edits.append(self._set((*path, key), value))
@@ -556,10 +672,21 @@ class Editor:
             self.commit(label, [self._remove((key,))])
 
     def build_on(self, base: str) -> None:
+        was = str(self.part.own.get("base") or "")
+        had = {m: set(self.part.entries(m)) for m in ("characteristics", "pins")}
         if base:
             self.commit(f"Builds on {base} now", [self._set(("base",), base)])
-        elif "base" in self.part.own:
+        elif was:
             self.commit("Stands alone now", [self._remove(("base",))])
+        now = Part(self.part.ws, self.part.id)
+        gone = [
+            _count(len(had[m] - set(now.entries(m))), word)
+            for m, word in (("characteristics", "spec"), ("pins", "pin"))
+            if had[m] - set(now.entries(m))
+        ]
+        if gone and self.said:
+            verb = "is" if len(gone) == 1 and gone[0].startswith("1 ") else "are"
+            self.said += f". {' and '.join(gone)} from {was} {verb} gone"
 
     # -- specs
 
@@ -614,59 +741,59 @@ class Editor:
             side = "Low must be below" if column == "low" else "High must be above"
             raise Refused(f"{side} the middle ({plain(middle)}).")
         band["accuracy"] = {"absolute": _round(distance)}
-        low, high = window(band, str(spec.get("unit") or ""))
+        low, high = window(band)
         return (
             f"{name} is {plain(low)} to {plain(high)}. "
             "A part stores a middle and one tolerance, so both ends moved"
         )
 
     def paste(self, name: str, index: int, text: str) -> str:
-        """Rows of a datasheet (low, middle, high), from the given row down."""
-        rows = [(r.name, r.index) for r in self.part.spec_rows()]
-        start = rows.index((name, index))
+        """Rows of a datasheet (low, middle, high in columns), from the given row down.
+
+        A blank line and a header line take no row. Every line that is not used is named.
+        """
+        shown = [(r.name, r.index) for r in self.part.spec_rows()]
+        at = shown.index((name, index))
         changed: dict[str, Any] = {}
-        done, left = 0, ""
-        for offset, line in enumerate(text.strip().splitlines()):
-            if start + offset >= len(rows):
-                break
-            spec_name, band_index = rows[start + offset]
-            try:
-                cells = [number(cell) for cell in line.split("\t")]
-            except Refused:
-                cells = []
-            if len(cells) < 2:
-                left = f"{spec_name} is not numbers"
+        done, left, bare, numbered = 0, [], [], False
+        for line_number, line in enumerate(text.replace("\r", "").split("\n"), 1):
+            if not line.strip():
                 continue
-            low, middle, high = cells[:3] if len(cells) > 2 else (cells[0], None, cells[1])
+            cells = [cell.strip() for cell in line.split("\t")]
+            numbered_line = any(_NUMBER_LIKE.fullmatch(cell) for cell in cells)
+            if not numbered and not numbered_line and _HEADER_WORDS.search(line):
+                left.append(f"line {line_number}: a header")
+                continue
+            numbered = numbered or numbered_line
+            if at >= len(shown):
+                left.append(f"line {line_number}: no row is left for it")
+                continue
+            spec_name, band_index = shown[at]
+            at += 1
+            where = f"{spec_name} row {band_index + 1}" if band_index else spec_name
             spec = changed.get(spec_name) or self.entry("characteristics", spec_name)
             band = self._band(spec, band_index)
-            if low is not None and high is not None:
-                if low >= high:
-                    left = f"{spec_name}: low is not below high"
-                    continue
-                mid = (low + high) / 2
-                if middle is not None and abs(middle - mid) > 1e-6 * abs(high - low):
-                    left = (
-                        f"{spec_name} is not even around its middle ({plain(low)}, "
-                        f"{plain(middle)}, {plain(high)}), and a part stores one tolerance"
-                    )
-                    continue
-                band["value"] = _round(mid if middle is None else middle)
-                band["accuracy"] = {"absolute": _round((high - low) / 2)}
-            else:
-                only = next((v for v in (middle, low, high) if v is not None), None)
-                if only is None:
-                    continue
-                band["value"] = only
-                band.pop("accuracy", None)
+            had_tolerance = bool(band.get("accuracy"))
+            try:
+                _take(band, cells)
+            except Refused as refused:
+                left.append(f"{where} (line {line_number}): {refused}")
+                continue
+            if had_tolerance and not band.get("accuracy"):
+                bare.append(where)
             changed[spec_name] = spec
             done += 1
+        skipped = f"Left out {'; '.join(left)}" if left else ""
         if not done:
-            raise Refused(f"Nothing pasted. {left or 'Copy columns low, middle, high'}.")
-        said = f"Pasted {done} row{'' if done == 1 else 's'}"
-        said += f". Left out {left}" if left else ""
+            raise Refused(f"Nothing pasted. {skipped or 'Copy columns low, middle, high'}.")
+        said = f"Pasted {_count(done, 'row')}"
+        if bare:
+            said += f". No tolerance now: {', '.join(bare)}"
+        said += f". {skipped}" if skipped else ""
         self.commit(said, self.put("characteristics", changed))
-        return said
+        if not self.said:
+            self.said = f"{said}. Nothing differs from what was there"
+        return self.said
 
     def add_spec(self) -> str:
         name = fresh(self.part.entries("characteristics"), "new_spec")
@@ -886,6 +1013,21 @@ class Editor:
         self.commit(f"{name} is no longer left out", [self._remove(path)])
 
 
+def _lost(comments: list[str]) -> str:
+    """What the note adds when a change takes comments with it."""
+    if not comments:
+        return ""
+    shown = ", ".join(f"“{c}”" for c in comments[:2])
+    more = f" and {len(comments) - 2} more" if len(comments) > 2 else ""
+    if len(comments) == 1:
+        return f". The comment {shown} is lost with it"
+    return f". The comments {shown}{more} are lost with it"
+
+
+def _count(number_: int, word: str) -> str:
+    return f"{number_} {word}{'' if number_ == 1 else 's'}"
+
+
 def _some(used: list[str]) -> str:
     more = f" and {len(used) - 2} more" if len(used) > 2 else ""
     return " and ".join(used[:2]) + more
@@ -916,9 +1058,22 @@ def _range(band: Any) -> tuple[str, dict[str, Any]] | None:
     return (name, spec) if isinstance(spec, dict) and "value" not in spec else None
 
 
-def _touching(rows: list[Any]) -> set[tuple[int, str]]:
-    """Rows whose upper end is another row's lower end."""
-    found = set()
+_WITHOUT_TOP = {"GELE": "GELT", "GTLE": "GTLT"}
+_WITH_TOP = {"GELT": "GELE", "GTLT": "GTLE"}
+
+
+def _has_top(condition: dict[str, Any]) -> bool:
+    return str(condition.get("comparator") or "GELE") in ("GELE", "GTLE", "LE")
+
+
+def _has_bottom(condition: dict[str, Any]) -> bool:
+    return str(condition.get("comparator") or "GELE") in ("GELE", "GELT", "GE")
+
+
+def _touching(rows: list[Any]) -> dict[tuple[int, str], bool | None]:
+    """The rows whose upper end is another row's lower end, and what happens there: true when
+    both rows include that value, false when only the upper one does, else none."""
+    found: dict[tuple[int, str], bool | None] = {}
     for row in rows:
         one = _range(row)
         if one is None or one[1].get("high") is None or one[1].get("low") is None:
@@ -926,19 +1081,30 @@ def _touching(rows: list[Any]) -> set[tuple[int, str]]:
         name, spec = one
         for other in rows:
             two = _range(other)
-            if other is not row and two is not None and two[0] == name:
-                if two[1].get("low") == spec["high"] and spec["low"] < spec["high"]:
-                    found.add((id(row), name))
+            if other is row or two is None or two[0] != name:
+                continue
+            if two[1].get("low") != spec["high"] or not spec["low"] < spec["high"]:
+                continue
+            if _has_bottom(two[1]):
+                found[id(row), name] = _has_top(spec)
+            else:
+                found.setdefault((id(row), name), None)
     return found
 
 
-def _keep_apart(rows: list[Any], before: set[tuple[int, str]]) -> None:
-    """Two rows that came to touch: the lower one gives up its edge; one that no longer
-    touches takes it back."""
+def _keep_apart(rows: list[Any], before: dict[tuple[int, str], bool | None]) -> None:
+    """Two rows that came to share a value: the lower one gives up its upper end. Where they
+    stop touching, a lower row that had given it up takes it back. Nothing else changes."""
     after = _touching(rows)
     for row in rows:
         for key, spec in as_map(as_map(row).get("when")).items():
-            if (id(row), key) in after - before:
-                spec["comparator"] = "GELT"
-            elif (id(row), key) in before - after and spec.get("comparator") == "GELT":
-                del spec["comparator"]
+            was, now = before.get((id(row), key)), after.get((id(row), key))
+            if now is True:
+                comparator = str(spec.get("comparator") or "GELE")
+                spec["comparator"] = _WITHOUT_TOP.get(comparator, comparator)
+            elif was is False and (id(row), key) not in after:
+                comparator = _WITH_TOP.get(str(spec.get("comparator")), "")
+                if comparator == "GELE":
+                    del spec["comparator"]
+                elif comparator:
+                    spec["comparator"] = comparator

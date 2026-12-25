@@ -356,7 +356,7 @@ async def test_panel_opens_for_the_picked_row_and_closes(user: User) -> None:
 async def test_top_bar_and_tabs(user: User) -> None:
     frame = state.parts["frame"]
     save = next(e for e in user.find("Save").elements if isinstance(e, ui.button))
-    assert not save.enabled and save.props["title"] == "Nothing changed"
+    assert "tk-off" in save.classes and save.props["title"] == "Nothing changed"
     assert not _labelled(user, "Undo").enabled  # type: ignore[attr-defined]
     user.find("Example problems").click()
     assert _labelled(user, "1 left").visible

@@ -26,6 +26,7 @@ from testerkit.editing import (
 )
 from testerkit.models.enums import MeasurementFunction
 from testerkit.models.names_and_units import project_condition_names, project_names_and_units
+from testerkit.schema_export import FileType
 from testerkit.store import scan_parts
 from testerkit.ui import editor
 from testerkit.ui.editor import session
@@ -36,6 +37,7 @@ from testerkit.ui.pages.parts import editor_data as data
 from testerkit.ui.pages.parts import readings
 from testerkit.ui.shared.components import config_error_card, push_url_state
 
+_WAIT = "Saving. Nothing can be changed until it is done."
 _UNITS = "V mV uV kV A mA uA ohm kohm Mohm W mW dBm Hz kHz MHz s ms us degC % F uF nF H".split()
 _ROLES = ("data", "clock", "chip_select", "strobe", "tx", "rx")
 _PROTOCOLS = ("i2c", "spi", "uart", "parallel", "custom")
@@ -60,14 +62,13 @@ document.addEventListener("keydown", (event) => {
   const cell = event.target.closest?.(".tk-list .tk-kr [data-col]");
   if (!cell) return;
   let row = cell.closest(".tk-kr").nextElementSibling;
-  const next = row?.querySelector('[data-col="' + cell.dataset.col + '"] input');
-  if (next) next.focus(); else event.target.blur();
+  row?.querySelector('[data-col="' + cell.dataset.col + '"] input')?.focus();
 });
 </script>"""
 _NAME_IT = "requestAnimationFrame(() => document.querySelector('.tk-tn input')?.select())"
 _ROW_CLICK = "(e) => { if (!e.target.closest('button, input, .q-field')) emit(); }"
 _PASTE = (
-    "(e) => { const t = e.clipboardData.getData('text').trim();"
+    "(e) => { const t = e.clipboardData.getData('text').replace(/[\\r\\n]+$/, '');"
     " if (/[\\t\\n]/.test(t)) { e.preventDefault(); emit(t); } }"
 )
 
@@ -112,7 +113,9 @@ class PartEditorPage:
         self.opened = False
         self.part: data.Part
         self.project: data.Project
-        self.recorded: dict[str, tuple[str, list[float]]] = {}
+        self.recorded: dict[str, tuple[str, list[readings.Reading]]] = {}
+        self._asked_for: tuple[str, frozenset[str]] | None = None
+        self._placed: dict[str, dict[int, list[float]]] = {}
         self.problems: list[EditorProblem] = []
         self.rows: dict[str, ui.element] = {}
         self._list_key: Any = None
@@ -175,14 +178,13 @@ class PartEditorPage:
             self.selected = self._first(self.tab)
         self.render()
         if created:
-            self.frame.note.changed("New part. The amber boxes are what it still needs")
+            self.frame.note.changed("New part. Name the file, then add specs and pins")
             self.frame.panel.open()
             ui.run_javascript(_NAME_IT)  # the cursor in the file's name
         if self.ws.changed():
             self.checks.check()
             if self._moved():
                 self._conflict()
-        background_tasks.create(self._load_readings(), name="part-readings")
 
     def files(self) -> list[str]:
         """The parts to pick from, with the unsaved new names and without the old ones."""
@@ -199,8 +201,20 @@ class PartEditorPage:
         self.part = data.Part(self.ws, self.id)
         self.project = data.Project(self.ws)
 
-    async def _load_readings(self) -> None:
+    def _want_readings(self) -> None:
+        """Read the past readings, again when the part number or a condition name changed."""
         number = str(self.part.all.get("part_number") or self.id)
+        names = frozenset().union(
+            *(data.condition_names(s) for s in self.part.entries("characteristics").values())
+        )
+        if (number, names) == self._asked_for:
+            return
+        if self._asked_for is not None and number != self._asked_for[0]:
+            self.recorded = {}
+        self._asked_for = (number, names)
+        background_tasks.create(self._load_readings(number, names), name="part-readings")
+
+    async def _load_readings(self, number: str, names: frozenset[str]) -> None:
         claims = [
             p.id
             for p in scan_parts(project_root=self.root).items
@@ -209,24 +223,33 @@ class PartEditorPage:
         if claims:  # two parts share the number: their readings cannot be told apart
             return
         try:
-            found = await run.io_bound(readings.past_readings, number)
+            found = await run.io_bound(readings.past_readings, number, names)
         except Exception:  # no history is a strip without readings, not a broken editor
             session.logger.exception("reading past measurements failed")
             return
-        if found and not self.frame.element.is_deleted:
-            self.recorded = found
+        if self._asked_for == (number, names) and not self.frame.element.is_deleted:
+            self.recorded = found or {}
             with self.frame.element:
                 self.render()
 
-    def _readings(self, spec: str, unit: str) -> list[float]:
-        recorded, values = self.recorded.get(spec, ("", []))
-        return readings.converted(values, recorded, unit)
+    def _readings(self, row: data.SpecRow) -> list[float]:
+        """The newest readings a run would have taken from this row, in its unit."""
+        recorded, found = self.recorded.get(row.name, ("", []))
+        if row.name not in self._placed:
+            spec = self.part.entries("characteristics")[row.name]
+            self._placed[row.name] = data.readings_by_row(spec, found)
+        values = self._placed[row.name].get(row.index, [])[-readings.SHOWN :]
+        return readings.converted(values, recorded, row.unit)
 
     # -- changing -------------------------------------------------------------
 
     def apply(self, change: Callable[[data.Editor], Any]) -> Any:
         """Make one change; say what it did, or why not."""
         with self.frame.element:  # what was clicked may be rebuilt on the way
+            if self._saving:
+                self.frame.note.refused(_WAIT)
+                self.render()
+                return None
             editing = data.Editor(self.part)
             try:
                 result = change(editing)
@@ -250,19 +273,27 @@ class PartEditorPage:
         self.checks.check()
 
     def undo(self) -> None:
-        if self.opened:
-            self._step(self.ws.undo())
+        if self.opened and not self._saving:
+            files = self.ws.step_files()
+            self._step(self.ws.undo(), files, "Took back a change to")
 
     def redo(self) -> None:
-        if self.opened:
-            self._step(self.ws.redo())
+        if self.opened and not self._saving:
+            files = self.ws.step_files(redo=True)
+            self._step(self.ws.redo(), files, "Made again a change to")
 
-    def _step(self, label: str | None) -> None:
+    def _step(self, label: str | None, files: list[tuple[FileType, str]], said: str) -> None:
         with self.frame.element:  # what was clicked may be rebuilt on the way
             if label is None:
                 return
             if self._exists():
-                self.frame.note.clear()
+                others = [f for f in files if f != ("part", self.id)]
+                if others:
+                    paths = [store.definition_path(k, i, self.root)[0] for k, i in others]
+                    names = ", ".join(self._short(str(p.resolve())) for p in paths)
+                    self.frame.note.changed(f"{said} {names}", undo=False)
+                else:
+                    self.frame.note.clear()
                 self._changed()
                 return
             session.mark_unsaved(bool(self.ws.changed()))
@@ -279,6 +310,8 @@ class PartEditorPage:
     # -- drawing --------------------------------------------------------------
 
     def render(self) -> None:
+        self._placed = {}
+        self._want_readings()
         self._spec_rows = {(r.name, r.index): r for r in self.part.spec_rows()}
         self._pin_rows = {r.name: r for r in self.part.pin_rows(self.project)}
         specs = len(self.part.entries("characteristics"))
@@ -300,8 +333,8 @@ class PartEditorPage:
         changed = bool(self.ws.changed())
         new = [p for p in self.problems if not p.existed_before]
         self.frame.set_state(
-            can_undo=self.ws.can_undo,
-            can_redo=self.ws.can_redo,
+            can_undo=self.ws.can_undo and not self._saving,
+            can_redo=self.ws.can_redo and not self._saving,
             can_save=changed and not new and not self._saving,
             save_hint="Finish what is left first" if new else "Nothing changed",
             left=len(new),
@@ -414,7 +447,7 @@ class PartEditorPage:
         self._list_sync.append(sync)
 
     def _strip(self, row: data.SpecRow) -> str:
-        values = [] if row.index else self._readings(row.name, row.unit)
+        values = self._readings(row)
         middle = data.number_of(row.middle)
         base = (row.first_low, row.first_high)
         if row.low is not None:
@@ -575,7 +608,7 @@ class PartEditorPage:
             ui.navigate.to(f"/parts/{quote(part_id)}/edit")
 
     def _new(self) -> None:
-        if self.opened:
+        if not self._saving:
             new_part(self.ws, self.root)
 
     def _add_spec(self) -> None:
@@ -683,6 +716,8 @@ class PartEditorPage:
     def _rename_file(self, text: str) -> None:
         with self.frame.element:  # what was clicked may be rebuilt on the way
             try:
+                if self._saving:
+                    raise data.Refused(_WAIT)
                 new = data.Editor(self.part).rename_file(self.project, text)
             except data.Refused as refused:
                 self.frame.note.refused(str(refused))
@@ -775,11 +810,20 @@ class PartEditorPage:
                 field.set_value(data.plain(value))
             fields["middle"].set_needed(found.middle is None)
             hint.set_visibility(found.low is None and found.middle is not None)
-            hint.text = (
-                f"No tolerance here. A step can still use it as “at most "
-                f"{data.plain(found.middle)} {data.unit_text(found.unit)}”, or bring its own "
-                "tolerance."
-            )
+            band = data.bands(spec())[index]
+            if not band.get("accuracy"):
+                hint.text = (
+                    f"No tolerance here. A step can still use it as “at most "
+                    f"{data.plain(found.middle)} {data.unit_text(found.unit)}”, or bring its own "
+                    "tolerance."
+                )
+            elif isinstance(found.middle, str):
+                hint.text = (
+                    f"“{found.middle}” is text to a run, so it judges nothing. "
+                    "Write the middle as a plain number."
+                )
+            else:
+                hint.text = "This tolerance cannot be read, so no range is drawn."
             _set_choice(function, text("function"))
             _set_choice(unit, text("unit"))
             direction.set_value(text("direction"))
@@ -821,7 +865,7 @@ class PartEditorPage:
                     said = ui.label().classes("tk-mute")
                 for key, value in when.items():
                     self._condition(name, number, str(key), value, names, change)
-                if number:
+                if number or when or len(rows) == 1:  # not the "Everywhere else" row
                     more = [n for n in names if n not in when]
                     with _el("div", "tk-add2"):
                         editor.choice(
@@ -898,7 +942,7 @@ class PartEditorPage:
             return ""
         windows, axis_unit = [], ""
         for row in rows:
-            low, high = data.window(row, str(spec.get("unit") or ""))
+            low, high = data.window(row)
             if low is None or high is None:
                 continue
             when = data.as_map(data.as_map(row.get("when")).get(axis))
@@ -1196,18 +1240,46 @@ class PartEditorPage:
         session.mark_unsaved(False)
         ui.navigate.to(f"/parts/{quote(self.id)}/edit")
 
-    def save(self) -> None:
+    def _diffs(self) -> list[editor.FileDiff]:
+        """What a save would write, as the dialog shows it."""
         files = []
         for change in self.ws.preview():
             name = self._short(str(change.path))
             if isinstance(change, FileSave) and change.renamed_from:
                 name = f"{self._short(str(change.renamed_from))} → {name}"
             files.append(editor.FileDiff(path=name, diff=change.diff))
-        editor.save_dialog(files, self._write)
+        return files
 
-    async def _write(self) -> None:
+    def save(self) -> None:
+        if not self.opened or self._saving:
+            return
+        with self.frame.element:
+            files = self._diffs()
+            if not files:
+                self.frame.note.refused("Nothing changed, so there is nothing to save.")
+            elif any(not p.existed_before for p in self.problems):
+                self._list_problems()
+            else:
+                editor.save_dialog(files, lambda: self._write(files))
+
+    def _block(self, saving: bool) -> None:
+        """No field takes anything while a save runs."""
+        self._saving = saving
+        element = self.frame.element
+        element.props(add="inert") if saving else element.props(remove="inert")
+
+    async def _write(self, shown: list[editor.FileDiff]) -> None:
         with self.frame.element:  # what was clicked may be rebuilt on the way
-            self._saving = True
+            if self._saving:
+                return
+            files = self._diffs()
+            if files != shown:  # changed since the dialog opened: show it and ask again
+                if files:
+                    editor.save_dialog(files, lambda: self._write(files), changed=True)
+                else:
+                    self.frame.note.refused("Nothing changed, so there is nothing to save.")
+                return
+            self._block(True)
             self._render_state()
             try:
                 written = await run.io_bound(self.ws.save)
@@ -1233,7 +1305,7 @@ class PartEditorPage:
                 self._read()
                 self.frame.set_files(self.files(), self.id)
             finally:
-                self._saving = False
+                self._block(False)
             self.render()
 
 
@@ -1305,7 +1377,8 @@ async def part_editor_page(part_id: str, tab: str = "", select: str = "", new: s
     )  # before connecting: the page's scripts only run when they come with it
     await ui.context.client.connected()
     page.ws = workspace = session.workspace(root)
-    if not workspace.changed():
+    fresh = not workspace.changed()
+    if fresh:
         workspace.discard()  # nothing to keep: read the files as they are now
     if workspace.changed():
         found = workspace.current_id("part", part_id)
@@ -1317,9 +1390,11 @@ async def part_editor_page(part_id: str, tab: str = "", select: str = "", new: s
     broken = [p for p in scan.problems if p.id == part_id]
     if part_id not in unsaved and (broken or part_id not in ids):
         page.cannot_open(broken)
-        return
-    try:
-        page.start(created=bool(new))
-    except ConfigError as exc:
-        said = f"{exc.problem}. Correct the file, then reload this page."
-        page.frame.note.refused(page._short(said))
+    else:
+        try:
+            page.start(created=bool(new))
+        except ConfigError as exc:
+            said = f"{exc.problem}. Correct the file, then reload this page."
+            page.frame.note.refused(page._short(said))
+    if fresh and await session.lost_changes():
+        page.frame.note.refused(session.LOST)

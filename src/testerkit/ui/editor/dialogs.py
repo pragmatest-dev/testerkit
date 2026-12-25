@@ -108,8 +108,11 @@ def _heading(text: str) -> None:
         ui.label(text)
 
 
-def save_dialog(files: Sequence[FileDiff], on_save: Callable[[], Any]) -> ui.dialog:
-    """Show what a save would change, and save only when told to."""
+def save_dialog(
+    files: Sequence[FileDiff], on_save: Callable[[], Any], *, changed: bool = False
+) -> ui.dialog:
+    """Show what a save would change, and save only when told to. With ``changed``, say that
+    it is not what was shown before."""
     dialog, card = _dialog()
 
     def save() -> Any:
@@ -118,6 +121,8 @@ def save_dialog(files: Sequence[FileDiff], on_save: Callable[[], Any]) -> ui.dia
 
     with card:
         _heading(f"{len(files)} file{'' if len(files) == 1 else 's'} changed")
+        if changed:
+            ui.label("The changes are different now. Look again before saving.").classes("tk-nd")
         for file in files:
             ui.label(file.path).classes("tk-path")
             ui.html(diff_html(file.diff), sanitize=False).classes("tk-diff")

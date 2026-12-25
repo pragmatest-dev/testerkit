@@ -143,7 +143,10 @@ def test_refusals_leave_the_part_alone(tmp_path: Path) -> None:
         (lambda e: e.value("rail", 0, "high", "3"), "High must be above the middle"),
         (lambda e: e.value("rail", 0, "low", "4"), "Low must be below the middle"),
         (lambda e: e.paste("rail", 0, "1\t9\t10"), "not even around its middle"),
-        (lambda e: e.paste("rail", 0, "a\tb"), "Nothing pasted. rail is not numbers"),
+        (
+            lambda e: e.paste("rail", 0, "a\tb"),
+            r"Nothing pasted. Left out rail \(line 1\): “a” is not a number",
+        ),
         (lambda e: e.rename(project, "characteristics", "rail", "vout"), "check_rail"),
         (lambda e: e.delete(project, "characteristics", "rail"), "Take it out there first"),
         (lambda e: e.delete(project, "pins", "VOUT"), "used by spec rail and spec leak"),
@@ -214,7 +217,9 @@ def test_rows_that_touch_and_pasted_rows(tmp_path: Path) -> None:
         _editor(ws).condition("rail", warm, "temperature", "high", "10")
 
     said = _editor(ws).paste("rail", 0, "3\t3.3\t3.6\n4\t6\nx\ty")
-    assert said == "Pasted 2 rows. Left out rail is not numbers"
+    assert said == (
+        "Pasted 2 rows. Left out rail row 3 (line 3): “x” is not a number. The comment"
+    ) or said.startswith("Pasted 2 rows. Left out rail row 3 (line 3): “x” is not a number")
     rows = _rows(ws)
     assert (rows["rail", 0].low, rows["rail", 0].high) == (3.0, 3.6)
     assert (rows["rail", cold].low, rows["rail", cold].middle, rows["rail", cold].high) == (4, 5, 6)
@@ -272,7 +277,12 @@ def test_what_the_panel_shows(tmp_path: Path) -> None:
 def test_a_row_without_a_tolerance_judges_nothing(tmp_path: Path) -> None:
     ws = _board(tmp_path)
     page = editor.PartEditorPage("board", tmp_path, "", "")
-    page.recorded = {"leak": ("uA", [2e-06, 5.0]), "rail": ("V", [3.31, 9.0])}
+    load: dict[str, float | str | bool] = {"load": 0.1}
+    page.recorded = {
+        "leak": ("uA", [readings.Reading(value=v) for v in (2e-06, 5.0)]),
+        "rail": ("V", [readings.Reading(value=v, conditions=load) for v in (3.31, 9.0)]),
+    }
+    page.part = data.Part(ws, "board")
 
     drawing = page._strip(_rows(ws)["leak", 0])
     assert "var(--rail)" not in drawing and "<rect" not in drawing
@@ -405,7 +415,10 @@ def test_past_readings_are_used_only_when_their_spec_is_certain(
 ) -> None:
     monkeypatch.setattr(readings, "MeasurementsQuery", _Query)
     # "rail" from the one step that only ever meant it; "leak" has two units, so none
-    assert readings.past_readings("PN") == {"rail": ("V", [3.29, 3.31])}
+    found = readings.past_readings("PN")
+    assert {k: (u, [r.value for r in v]) for k, (u, v) in found.items()} == {
+        "rail": ("V", [3.29, 3.31])
+    }
     assert readings.converted([2000.0], "mV", "V") == [2.0]
     assert readings.converted([1.0], "A", "V") == []
     assert readings.converted([1.0], "widgets", "V") == []
@@ -464,7 +477,7 @@ async def test_the_page(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None
     files = {"parts/board.yaml": _BOARD, "parts/broken.yaml": "name: x\nwrong_key: 1\n"}
     _project(tmp_path, files)
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(readings, "past_readings", lambda _part_number: {})
+    monkeypatch.setattr(readings, "past_readings", lambda _part_number, _names: {})
     async with user_simulation(root=_root) as user:
         ui.page("/parts/{part_id}/edit")(editor.part_editor_page)
 

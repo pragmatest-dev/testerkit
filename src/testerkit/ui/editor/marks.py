@@ -57,7 +57,8 @@ def limit_strip_svg(
 ) -> str:
     """The strip's drawing: a tick for each reading, red outside the limits, between two rails.
 
-    ``base`` is another pair of limits to take the scale from, so rows of one spec share it.
+    ``base`` is another pair of limits to take the scale from, so rows of one spec share it; a
+    row whose limits do not fit on that scale has its own.
     Without limits nothing is judged: ``middle`` is a thin mark and every reading is grey.
     """
     unjudged = low is None and high is None
@@ -66,6 +67,9 @@ def limit_strip_svg(
         left, right = middle - reach, middle + reach
     else:
         left, right = _strip_scale(*(base or (low, high)), readings)
+        off = (low is not None and low < left) or (high is not None and high > right)
+        if base and off:  # a rail, and the readings by it, would be drawn over at the edge
+            left, right = _strip_scale(low, high, readings)
 
     def x(value: float) -> float:
         return min(max((value - left) / ((right - left) or 1.0) * _WIDTH, 0), _WIDTH)

@@ -7,20 +7,40 @@ import logging
 from collections.abc import Callable
 from pathlib import Path
 
-from nicegui import app, background_tasks, run, ui
+from nicegui import app, background_tasks, context, run, ui
 
 from testerkit.editing import EditorProblem, Workspace
 
 logger = logging.getLogger(__name__)
 
 
+LOST = "The unsaved changes of this tab are gone: the server no longer has them."
+
+
 def workspace(root: Path) -> Workspace:
-    """The unsaved changes of this browser tab, kept in memory. Call it once connected."""
+    """The unsaved changes of this browser tab, kept in the server's memory. Call it once
+    connected. A duplicated tab starts from a copy of them."""
     key = f"tk_workspace:{root.resolve()}"
-    found = app.storage.tab.get(key)
+    tab = context.client.tab_id
+    owner, found = app.storage.tab.get(key) or (tab, None)
     if found is None:
-        found = app.storage.tab[key] = Workspace(root)
+        found = Workspace(root)
+    elif owner != tab:  # the browser copied the tab, and NiceGUI its storage
+        found = found.copy()
+    app.storage.tab[key] = (tab, found)
     return found
+
+
+async def lost_changes() -> bool:
+    """Whether the browser still counts unsaved changes that the server does not have. Asked
+    once: it is forgotten with the answer."""
+    try:
+        had = await ui.run_javascript("return sessionStorage.getItem('tkUnsaved')", timeout=5)
+    except TimeoutError:
+        return False
+    if had:
+        mark_unsaved(False)
+    return bool(had)
 
 
 def mark_unsaved(unsaved: bool) -> None:

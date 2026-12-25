@@ -25,11 +25,13 @@ _FOLD = 1180
 _STYLESHEET = Path(__file__).parent.parent / "static" / "editor" / "editor.css"
 
 # Ctrl+Z and Ctrl+Shift+Z undo and redo the editor's changes, in a field too: the field
-# is left first, so what was typed is one of those changes.
+# is left first, so what was typed is one of those changes. Behind an open dialog they do
+# nothing.
 _UNDO_KEYS = """<script>
 document.addEventListener("keydown", (event) => {
   if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "z") return;
   event.preventDefault();
+  if (document.querySelector(".q-dialog")) return;
   document.activeElement?.blur?.();
   emitEvent("tk_undo_key", event.shiftKey);
 });
@@ -353,11 +355,14 @@ class EditorFrame:
         save_hint: str = "",
         left: int = 0,
     ) -> None:
-        """Enable the buttons. ``left`` is the number of things still needed, and
+        """Enable the buttons. Save only looks off when it cannot save: it still calls
+        ``on_save``, which says why. ``left`` is the number of things still needed, and
         ``save_hint`` says why Save is off."""
         self._undo.set_enabled(can_undo)
         self._redo.set_enabled(can_redo)
-        self._save.set_enabled(can_save)
+        # Not disabled: a click while a typed value is still on its way must not be lost.
+        self._save.classes(remove="tk-off") if can_save else self._save.classes(add="tk-off")
+        self._save.props["aria-disabled"] = "false" if can_save else "true"
         self._save.props["title"] = "" if can_save else save_hint
         self._save.update()
         self._left_count.text = str(left)
