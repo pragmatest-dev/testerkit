@@ -74,7 +74,7 @@ def check_roles(
                 except IdentityMismatch as exc:
                     results.append(RoleCheck(role, False, f"identity mismatch: {exc}"))
                     continue
-                except (ConfigError, ValueError, OSError, ImportError, RuntimeError) as exc:
+                except Exception as exc:  # a driver raises its library's own errors (VISA)
                     results.append(RoleCheck(role, False, f"not reachable: {exc}"))
                     continue
                 if record.mocked:

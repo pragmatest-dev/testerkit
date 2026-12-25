@@ -1282,7 +1282,8 @@ def _disconnect_driver(config: pytest.Config, key: pytest.StashKey[Any]) -> None
             del config.stash[key]
         except KeyError:  # another thread (Ctrl-\\) took it first
             return
-        disconnect_unit_driver(driver)
+        subject = "fixture driver" if key == FIXTURE_DRIVER_KEY else "UUT driver"
+        disconnect_unit_driver(driver, subject)
 
 
 def _hold_if_ending(config: pytest.Config, key: pytest.StashKey[Any]) -> None:
@@ -1319,7 +1320,7 @@ def _resolve_fixture_serial(config: pytest.Config, required: RequirementInForce 
         if driver is not None:
             config.stash[FIXTURE_DRIVER_KEY] = driver
             _hold_if_ending(config, FIXTURE_DRIVER_KEY)
-            reported = read_fixture_reported_serial(fixture, driver)
+            reported = read_fixture_reported_serial(driver)
     serial = resolve_fixture_serial(
         given=given,
         reported=reported,

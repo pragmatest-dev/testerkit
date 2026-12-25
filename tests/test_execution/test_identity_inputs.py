@@ -551,7 +551,7 @@ class TestFixtureReportedSerial:
     def test_the_driver_is_connected_read_and_left_connected(self) -> None:
         FixtureDriver.last_disconnected = False
         driver = connect_fixture_driver(self._FIXTURE, mocked=False)
-        assert read_fixture_reported_serial(self._FIXTURE, driver) == "FX-7"
+        assert read_fixture_reported_serial(driver) == "FX-7"
         assert not FixtureDriver.last_disconnected
 
     def test_a_mock_connects_nothing(self) -> None:
