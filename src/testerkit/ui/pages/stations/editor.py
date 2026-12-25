@@ -237,7 +237,7 @@ class StationEditorPage(EditorPage):
                                     with el("span", "tk-mute"):
                                         ui.label(serial).classes("inline")
                                         if late:
-                                            el("i", f"tk-{tone} ml-1", late)
+                                            el("span", f"tk-{tone} ml-1", late)
 
     def _go(self, station: str, role: str) -> None:
         if station == self.id:

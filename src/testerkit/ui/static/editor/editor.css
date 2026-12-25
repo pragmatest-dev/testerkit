@@ -377,7 +377,7 @@ body.tk-editor .tk-empty h3{margin:0;font:700 16px var(--disp);letter-spacing:0}
   body.tk-editor .tk-note{flex-wrap:wrap;padding:6px 14px;gap:4px 12px}
   body.tk-editor .tk-menu .q-item{min-height:44px;font-size:16px}
   /* the panel lies over the list, just under the picked row */
-  body.tk-editor .tk-panel{display:none;grid-area:list;align-self:start;margin-top:var(--tk-peek,36px);max-height:calc(100% - var(--tk-peek,36px));z-index:15;border:0;border-radius:16px 16px 0 0;box-shadow:0 -8px 30px #0004}
+  body.tk-editor .tk-panel{display:none;grid-area:list;align-self:start;margin-top:var(--tk-peek,36px);height:calc(100% - var(--tk-peek,36px));z-index:15;border:0;border-radius:16px 16px 0 0;box-shadow:0 -8px 30px #0004}
   body.tk-editor .tk-frame.tk-open .tk-panel{display:flex}
   body.tk-editor .tk-frame.tk-open .tk-backdrop{display:block;grid-area:list;margin-top:var(--tk-peek,36px);z-index:14;border:0;background:transparent;padding:0}
   body.tk-editor .tk-frame.tk-open .tk-list{padding-bottom:62vh}
