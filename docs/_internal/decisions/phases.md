@@ -56,6 +56,10 @@ is still saved.
 **Y205 – The results client only labels a run with its phase;** nothing is enforced. *Why:* the
 steps already happened somewhere else.
 
+**Y260 – Each thing a phase asks of a run is called a policy;** a phase has policies, and the set has no
+name of its own. Not "requirement" or "rule". *Why:* each one is a named setting that is turned on or off by
+itself. *Not built in the messages yet: #219.*
+
 See also: limits left out per phase (Y124) in [limits](limits.md), what a run counts in (Y229) in
 [execution](execution.md), and `on_fail` (Y193), which no phase changes, in
 [sequences](sequences.md).
