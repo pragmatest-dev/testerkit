@@ -29,7 +29,14 @@ from pydantic import BaseModel, Field, ValidationError
 
 from testerkit.config_errors import ConfigError
 from testerkit.data.models import Outcome
-from testerkit.models.capability import describe_values, describe_when, select_band
+from testerkit.execution.sidecar import limit_characteristics
+from testerkit.models.capability import (
+    describe_values,
+    describe_when,
+    select_band,
+    unsupplied_when_name,
+)
+from testerkit.models.part import PartDefinition
 from testerkit.models.sequence import (
     CLEANUP_REQUIRES_FIX,
     CODE_STEPS,
@@ -77,6 +84,7 @@ __all__ = [
     "check_sequence",
     "check_when_names",
     "effective_step",
+    "fixture_arguments",
     "NameLevel",
     "Names",
     "resolve_names",
@@ -119,12 +127,13 @@ def cascade(key: str, step: Any, profile: Any, sequence: Any, default: Any = Non
 
     The one place that says the order: the step's own value (a profile's entry for the step is
     already laid over it), else the profile's top level, else the sequence's own default, else
-    *default*. A place that does not set it (``None``) falls through to the next.
+    *default*. A place that does not write the key falls through to the next; a place that
+    writes ``null`` clears what it would inherit, so *default* applies (Y218 (96)).
     """
     for source in (step, profile, sequence):
-        value = getattr(source, key, None)
-        if value is not None:
-            return value
+        if source is not None and key in source.model_fields_set:
+            value = getattr(source, key)
+            return default if value is None else value
     return default
 
 
@@ -603,35 +612,76 @@ def check_when_names(
     vectors: Sequence[Mapping[str, Any]],
     file: Path,
     params: Mapping[str, Any] | None = None,
-) -> None:
+    *,
+    parts: Sequence[PartDefinition] = (),
+    own: Collection[str] = (),
+    maybe: Collection[str] = (),
+) -> list[str]:
     """Every ``when:`` name of a limit's bands has a value source; no planned vector is in a gap.
 
     The planned *vectors* (the sequence loop's keys and the step's sweeps) and the step's
     *params* supply the names (Y22). A planned vector that no band holds, with no fallback
     on the limit, is a load error (Y23).
+
+    The names of a part characteristic's bands are checked the same way for each limit in
+    *own* (the entries of this step, not the sequence's defaults, which also reach steps that
+    never measure them) that reads one. *parts* are the parts the run can be of: an error when
+    none of those that have the characteristic fits, else a returned note. *maybe* are names
+    only the run can tell are supplied (the test's fixtures).
     """
     params = params or {}
     supplied = set(params)
     supplied |= {key for row in vectors for key in row}
+    notes: list[str] = []
+    no_source = (
+        f"has no value source: no param or sweep of step `{step}` and no loop of the "
+        "sequence supplies it"
+    )
     for limit_name, cfg in limits.items():
-        if cfg is None or not cfg.bands:
+        if cfg is None:
+            continue
+        for char_id in sorted(limit_characteristics(limit_name, cfg)) if limit_name in own else ():
+            declaring = [part for part in parts if char_id in part.characteristics]
+            missing = [
+                (part.id, key)
+                for part in declaring
+                if (
+                    key := unsupplied_when_name(
+                        part.characteristics[char_id].bands, supplied | set(maybe)
+                    )
+                )
+                is not None
+            ]
+            if not missing:
+                continue
+            part_id, key = missing[0]
+            problem = f"`when:` name `{key}` of characteristic `{char_id}` in part `{part_id}`"
+            if len(missing) < len(declaring):
+                notes.append(
+                    f"not judged: step {step}: {problem} has no value source here; another "
+                    "part's bands fit, so it is checked when a run of that part measures"
+                )
+                continue
+            raise ConfigError(
+                file=file,
+                field=f"steps.{step}.limits.{limit_name}",
+                problem=f"{problem} {no_source}",
+                fix=f"give `{key}` as a param or sweep of the step, or fix the part's name",
+            )
+        if not cfg.bands:
             continue
         field = f"steps.{step}.limits.{limit_name}.bands"
-        for band in cfg.bands:
-            for key in band.when:
-                if key not in supplied:
-                    raise ConfigError(
-                        file=file,
-                        field=field,
-                        problem=(
-                            f"`when:` name `{key}` has no value source: no param or sweep of "
-                            f"step `{step}` and no loop of the sequence supplies it"
-                        ),
-                        fix=(
-                            f"give `{key}` as a param or sweep of the step, loop it in the "
-                            "sequence, or remove it from `when:`"
-                        ),
-                    )
+        key = unsupplied_when_name(cfg.bands, supplied)
+        if key is not None:
+            raise ConfigError(
+                file=file,
+                field=field,
+                problem=f"`when:` name `{key}` {no_source}",
+                fix=(
+                    f"give `{key}` as a param or sweep of the step, loop it in the "
+                    "sequence, or remove it from `when:`"
+                ),
+            )
         if cfg.has_direct_policy():
             continue
         for row in vectors:
@@ -646,6 +696,7 @@ def check_when_names(
                     ),
                     fix="add a band whose `when:` covers it, or give the limit its own low/high",
                 )
+    return notes
 
 
 def plan_step(
@@ -656,6 +707,8 @@ def plan_step(
     file: Path,
     role_maps: Sequence[Mapping[str, str]] = (),
     replaced_by_profile: Collection[str] = (),
+    parts: Sequence[PartDefinition] = (),
+    maybe: Collection[str] = (),
 ) -> tuple[EffectiveStep, list[dict[str, Any]]]:
     """One step in one pass: its effective configuration and the rows of its own sweeps.
 
@@ -673,10 +726,19 @@ def plan_step(
             [{**values, **row} for row in rows],
             file,
             params,
+            parts=parts,
+            own=_own_limits(sequence, step, code),
+            maybe=maybe,
         )
     except ConfigError as exc:
         raise _with_file(exc, file) from exc
     return effective, rows
+
+
+def _own_limits(sequence: SequenceConfig, step: CodeStep, code: CodeLayers) -> set[str]:
+    """The limit names that are this step's own: its entries, and its test's markers where the
+    sequence's defaults do not replace them."""
+    return set(step.limits) | (set(code.limits) - set(sequence.limits))
 
 
 def plan_prompt_step(
@@ -684,6 +746,8 @@ def plan_prompt_step(
     step: PromptStep,
     values: Mapping[str, Any],
     file: Path,
+    parts: Sequence[PartDefinition] = (),
+    maybe: Collection[str] = (),
 ) -> tuple[dict[str, Any], list[SweepEntry]]:
     """One prompt step in one pass: its resolved params and its own sweep layers.
 
@@ -701,6 +765,9 @@ def plan_prompt_step(
                 [{**values, **row} for row in rows],
                 file,
                 params,
+                parts=parts,
+                own={step.name},
+                maybe=maybe,
             )
     except ConfigError as exc:
         raise _with_file(exc, file) from exc
@@ -729,6 +796,16 @@ def _code_key(step: CodeStep) -> str:
     return "action" if isinstance(step, ActionStep) else "test"
 
 
+def fixture_arguments(func: Callable[..., Any]) -> set[str]:
+    """The arguments of a step's function with no default: fixtures, which may be parametrized
+    where the file cannot show it."""
+    try:
+        parameters = inspect.signature(func).parameters
+    except (TypeError, ValueError):
+        return set()
+    return {name for name, p in parameters.items() if p.default is inspect.Parameter.empty}
+
+
 def takes_verify(func: Callable[..., Any]) -> bool:
     """Whether a step's function asks for the ``verify`` fixture."""
     try:
@@ -754,6 +831,7 @@ def check_sequence(
     station: str = "",
     profile_roles: Mapping[str, str] | None = None,
     profile: str = "",
+    parts: Sequence[PartDefinition] = (),
 ) -> list[str]:
     """Resolve and check a sequence; one preview line per swept step.
 
@@ -766,7 +844,7 @@ def check_sequence(
     *station_roles* are the roles of the station *station*; a step's ``roles:`` and the
     sequence's own ``roles:`` are checked against them, and without them those are not checked.
     *profile_roles* is the profile's ``roles:`` adapter (named *profile*), applied as the run
-    applies it.
+    applies it. *parts* are the project's parts, for the condition names of their bands.
     """
     check_declared_roles(sequence, station_roles, station, file, profile, profile_roles)
     check_declared_params(sequence, file)
@@ -778,7 +856,8 @@ def check_sequence(
     prompt_names: set[str] = set()
     for step in sequence.all_steps:
         if isinstance(step, PromptStep):
-            plan_prompt_step(sequence, step, {}, file)
+            looped = {name for row in sweep_rows(loop) for name in row}
+            plan_prompt_step(sequence, step, {}, file, parts, looped)
             previews.extend(
                 _preview(
                     step.name,
@@ -827,7 +906,18 @@ def check_sequence(
         prompt_names.update(effective.entry.prompts)
         layers = [*loop, *effective.entry.sweeps]
         params = _resolved_params(effective.params, sequence, {})
-        check_when_names(step.name, effective.entry.limits, sweep_rows(layers), file, params)
+        previews.extend(
+            check_when_names(
+                step.name,
+                effective.entry.limits,
+                sweep_rows(layers),
+                file,
+                params,
+                parts=parts,
+                own=_own_limits(sequence, step, code),
+                maybe=fixture_arguments(func) if func is not None else (),
+            )
+        )
         previews.extend(
             _preview(step.name, layers, [*loop_written, *effective.written_sweep_layers])
         )

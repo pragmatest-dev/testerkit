@@ -274,11 +274,10 @@ def test_stored_runs_give_the_same_object_over_mcp_and_http(dry_run: str) -> Non
     (reading,) = failed[1]["readings"]
     assert reading["conditions"] == "load_current=0.15"
     rows = list(csv.DictReader(io.StringIO(reading["table"])))
-    assert len(rows) == 18
-    # Any step, as the measurement has a characteristic: the sweep's retest counts.
-    retest = rows[-1]
-    assert (retest["uut_serial_number"], retest["value (mV)"]) == ("LP-030", "179.2")
-    assert (retest["station_definition"], retest["step_path"]) == (_B, "sweep/step")
+    # A measurement is its step, name, characteristic and pin: the retest that another step
+    # recorded is a different one, whatever its characteristic.
+    assert len(rows) == 17
+    assert "step_path" not in rows[0]  # it never changes, so it is not a column
     # Values observed with the reading, and the run's instruments, are variables too.
     assert rows[0]["vin_actual"] == "3.2"
     # Every check of every run of the part, each run once.
@@ -287,7 +286,7 @@ def test_stored_runs_give_the_same_object_over_mcp_and_http(dry_run: str) -> Non
     assert len(overview) == 18
     assert [(r[heavy], r[light]) for r in overview if r["uut_serial_number"] == "LP-030"] == [
         ("203.2 F", "60"),
-        ("179.2", "60"),
+        ("", ""),  # the retest under the other step holds neither of this run's checks
     ]
     assert failed[1]["overview_checks_left_out"] == 0
     # So is what the run recorded for itself; what never changed is said once, not per reading.

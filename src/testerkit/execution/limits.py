@@ -6,10 +6,16 @@ evaluates ``callable:`` limits.
 """
 
 import importlib
+from collections.abc import Mapping
 from typing import Any
 
 from testerkit.config_errors import ConfigError
-from testerkit.models.capability import SpecBand, describe_values, describe_when
+from testerkit.models.capability import (
+    SpecBand,
+    describe_values,
+    describe_when,
+    unsupplied_when_name,
+)
 from testerkit.models.enums import Comparator
 from testerkit.models.part import PartCharacteristic
 from testerkit.models.test_config import Limit
@@ -36,6 +42,41 @@ def band_gap_error(
         fix="add a band whose `when:` covers these values to the part, or make the "
         "test supply them as params",
     )
+
+
+def unsupplied_name_error(
+    name: str, *, field: str, of: str, params: Mapping[str, Any], fix: str
+) -> ConfigError:
+    """The error for a `when:` name that nothing in *params* supplies, so a misspelled one
+    cannot leave a wider band to judge the value."""
+    supplied = ", ".join(sorted(k for k in params if not k.startswith("_"))) or "none"
+    return ConfigError(
+        field=field,
+        problem=(
+            f"`when:` name `{name}` of {of} has no value source: no param, sweep or "
+            f"parametrize of this test supplies it (supplied: {supplied})"
+        ),
+        fix=fix,
+    )
+
+
+def check_condition_names(
+    char: PartCharacteristic, params: Mapping[str, Any], *, char_id: str, part_id: str | None
+) -> None:
+    """Every `when:` name of the characteristic's bands is among *params*.
+
+    Raises:
+        ConfigError: one is not.
+    """
+    name = unsupplied_when_name(char.bands, params)
+    if name is not None:
+        raise unsupplied_name_error(
+            name,
+            field=f"characteristics.{char_id}.bands",
+            of=f"characteristic `{char_id}` in part `{part_id}`",
+            params=params,
+            fix=f"give `{name}` as a param or sweep of the test, or correct the name in the part",
+        )
 
 
 def derive_limit(

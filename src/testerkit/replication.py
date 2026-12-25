@@ -77,7 +77,7 @@ from testerkit.data import duckdb_manager
 from testerkit.data._duckdb_flight_server import BatchDisposition, FlightPutStream
 from testerkit.data._ipc_writer import read_ipc_batches
 from testerkit.data.channels.models import SEGMENT_STEM_RE, segment_stream_stem
-from testerkit.data.event_log import _IPC_SCHEMA, EVENT_LOG_SCHEMA_VERSION
+from testerkit.data.event_log import _IPC_SCHEMA, EVENT_LOG_SCHEMA_VERSION, read_event_file
 from testerkit.data.events import EVENT_CATALOG_VERSION
 from testerkit.data.files.models import FileArtifactMetadata
 
@@ -104,6 +104,12 @@ class WalScanner:
 
     def __init__(self) -> None:
         self._files: dict[Path, tuple[int, int, dict[str, int]]] = {}
+        #: What the last read could not read to its end, as paths under the events dir
+        #: (a folder that cannot be listed ends in ``/``), each with the highest offset read.
+        self.incomplete: dict[str, int] = {}
+        #: For a caller that sends such files again: each one's state on disk when it was
+        #: last sent, so that an unchanged file is not sent on every pass.
+        self.sent_again: dict[str, tuple[int, int, int]] = {}
 
     def read(
         self, events_dir: Path, cursor: dict[str, int], folders: Sequence[Path] | None = None
@@ -111,13 +117,20 @@ class WalScanner:
         """Same contract as :func:`read_segments`."""
         tables: list[pa.Table] = []
         seen: set[Path] = set()
+        self.incomplete = {}
         # Segments live one directory deep: ``events_dir/<date-or-_replicated>/*.arrow``.
         # ``folders`` narrows the pass to those folders (the forwarder's catch-up window).
-        for seg in sorted(_arrow_files(events_dir, folders)):
+        segments, unlisted = _wal_files(events_dir, folders)
+        for folder in unlisted:
+            self.incomplete[f"{folder.name}/"] = -1
+        for seg in sorted(segments):
             seen.add(seg)
             try:
                 st = seg.stat()
+            except FileNotFoundError:
+                continue
             except OSError:
+                self.incomplete[seg.relative_to(events_dir).as_posix()] = -1
                 continue
             cached = self._files.get(seg)
             if (
@@ -127,9 +140,10 @@ class WalScanner:
                 and all(off <= cursor.get(wk, -1) for wk, off in cached[2].items())
             ):
                 continue
-            table = read_ipc_batches(seg)
+            table, complete = read_event_file(seg)
             maxes: dict[str, int] = {}
-            if table is not None and table.num_rows:
+            # A file from before events were ordered has nothing that can be sent.
+            if table is not None and table.num_rows and "event_offset" in table.column_names:
                 tables.append(table)
                 agg = table.group_by("writer_key").aggregate([("event_offset", "max")])
                 for wk, off in zip(
@@ -139,13 +153,20 @@ class WalScanner:
                 ):
                     if off is not None:
                         maxes[str(wk)] = off
-            self._files[seg] = (st.st_size, st.st_mtime_ns, maxes)
+            if complete:
+                self._files[seg] = (st.st_size, st.st_mtime_ns, maxes)
+            else:
+                # Never skipped as unchanged: a permission can return without a new mtime.
+                self._files.pop(seg, None)
+                self.incomplete[seg.relative_to(events_dir).as_posix()] = max(
+                    maxes.values(), default=-1
+                )
         for gone in set(self._files) - seen:
             del self._files[gone]
         if not tables:
             return None
 
-        combined = pa.concat_tables(tables)
+        combined = pa.concat_tables(tables, promote_options="default")  # older files too
         writer_keys = combined.column("writer_key").to_pylist()
         offsets = combined.column("event_offset").to_pylist()
         keep = [
@@ -165,6 +186,31 @@ def _arrow_files(root: Path, folders: Sequence[Path] | None) -> list[Path]:
     if folders is None:
         return list(root.glob("*/*.arrow"))
     return [seg for folder in folders for seg in folder.glob("*.arrow")]
+
+
+def _wal_files(root: Path, folders: Sequence[Path] | None) -> tuple[list[Path], list[Path]]:
+    """As :func:`_arrow_files`, and the folders that cannot be listed, which a glob would
+    call empty."""
+    if folders is None:
+        folders = [p for p in root.iterdir() if p.is_dir()] if root.is_dir() else []
+    files: list[Path] = []
+    unlisted: list[Path] = []
+    for folder in folders:
+        try:
+            files.extend(p for p in folder.iterdir() if p.suffix == ".arrow")
+        except FileNotFoundError:
+            continue
+        except OSError:
+            unlisted.append(folder)
+    return files, unlisted
+
+
+def event_file_names(folder: Path) -> list[str] | None:
+    """The names of ``folder``'s event files; ``None`` when it is missing or cannot be listed."""
+    if not folder.is_dir():
+        return None
+    files, unlisted = _wal_files(folder.parent, [folder])
+    return None if unlisted else [seg.name for seg in files]
 
 
 def read_segments(

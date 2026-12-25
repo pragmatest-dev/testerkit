@@ -1,0 +1,48 @@
+# Starting, stopping and retrying
+
+**Y229 – Once the first step or fixture starts there is always a run,** however it ends. TesterKit's
+own checks and questions come before it. A start stopped there is not a run; it is shown with the
+reason. *Why:* the worst fault is to capture no data.
+
+**Y204, Y216 – One launch request for HTTP, the screens and MCP,** with the same field names and every
+choice the command line has. A field is named after the column it fills.
+
+**Y238 – A run ends when whatever started it is gone,** and its cleanup runs. It never goes on in the
+background. Closing a browser tab changes nothing, because `testerkit serve` started the run.
+*Why:* nobody would be there to see an output left on.
+
+**Y252 – A run started with `nohup` goes on when its terminal closes.** Whoever types it asks for
+exactly that. *Amends Y238.*
+
+**Y238 – Cleanup has no time limit; a person ends a stuck one.** *Why:* a limit would cut off a slow
+ramp-down. A cleanup step may have its own `timeout_seconds`.
+
+**Y238 – Four words for how a run ended early:** failed (measured, outside the limit), errored (no
+verdict was possible), terminated (stopped, cleanup attempted), aborted (ended without cleanup).
+
+**Y218 (197) – A timeout or Ctrl-C interrupts a test once.** The test's own cleanup then runs to its
+end. *Why:* repeating it cut off a long safe-off and left an output on.
+
+**Y254 – A step's time limit does not count while a debugger is attached.**
+
+**Y225 – A run in which pytest itself crashes is saved as errored.** *Why:* what ran so far may all
+have passed.
+
+**Y218 (123) – A run's outcome comes from its own record,** never from the exit code of a process.
+
+**Y218 (75) – A session whose steps were all skipped is still recorded as a run.**
+
+**Y218 (131) – A launch of several sites reports the most severe outcome of its sites.**
+
+## Retries
+
+**Y224 – `retry: when: failed` or `errored`;** both when left out. No exception names. *Why (owner):*
+"simplify to on failure and on error. Not the magic names".
+
+**Y221 – VS Code is told a test's final attempt,** not its first.
+
+**Y232 – `xfail` is recorded as pytest records it:** an expected failure is a passed step whose
+message says so. The missed reading stays failed. The docs advise against it.
+
+See also: `on_fail`, `on_error` and `timeout_seconds` in [sequences](sequences.md); mocks and rehearsals
+in [phases](phases.md).

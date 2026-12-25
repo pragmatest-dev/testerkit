@@ -8,11 +8,16 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import threading
+from collections.abc import Callable, Iterable, Iterator
 from datetime import UTC, date, datetime, timedelta
+from functools import partial
 from pathlib import Path
+from uuid import uuid4
 
 import duckdb
+import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 from click.testing import CliRunner
@@ -22,6 +27,8 @@ from testerkit.data import _index_epoch, retention
 from testerkit.data import _runs_duckdb_daemon as daemon
 from testerkit.data._runs_prune import prune_runs_index, stale_run_paths
 from testerkit.data.backends.parquet import RunFileUnreadable, extract_refs
+from testerkit.data.event_log import EventLog, event_file_may_be_written
+from testerkit.data.events import SessionEnded
 from testerkit.data.retention import (
     KEPT_CLIENT,
     KEPT_DAMAGED,
@@ -263,6 +270,458 @@ def test_cli_prints_what_it_kept_and_names_unreadable_runs(data: Path) -> None:
     assert "Files and channels were not pruned: 1 run file(s) cannot be read" in result.output
     assert str(damaged) in result.output
     assert waiting.exists() and client.exists() and orphan.exists()
+
+
+def test_cli_says_which_event_folders_it_kept_and_why(data: Path) -> None:
+    """A date folder holding events not yet uploaded is kept; the command says so."""
+    day = data / "events" / (date.today() - timedelta(days=_OLD_DAYS)).isoformat()
+    day.mkdir(parents=True)
+    table = pa.table({"id": ["e1"], "writer_key": ["w0"], "event_offset": [1]})
+    with pa.OSFile(str(day / "w0.arrow"), "wb") as sink, pa.ipc.new_stream(sink, table.schema) as w:
+        w.write_table(table)
+
+    result = CliRunner().invoke(
+        main,
+        ["data", "prune", "--older-than", "30d", "--store", "events", "--dry-run"]
+        + ["--data-dir", str(data)],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "Nothing to prune." in result.output
+    assert (
+        "Kept 1 event folder(s) older than 30d: they hold events that `testerkit forward` "
+        "has not sent." in result.output
+    )
+    assert day.exists()
+
+
+def _event_file(data: Path, ids: list[str]) -> Path:
+    """An event file in an old date folder: one writer, one batch for each event."""
+    day = data / "events" / (date.today() - timedelta(days=_OLD_DAYS)).isoformat()
+    day.mkdir(parents=True)
+    batches = [
+        pa.record_batch(
+            {"writer_key": ["w0"], "event_offset": [n], "id": [i], "occurred_at": [_old()]}
+        )
+        for n, i in enumerate(ids)
+    ]
+    with pa.OSFile(str(day / "w0.arrow"), "wb") as sink:
+        with pa.ipc.new_stream(sink, batches[0].schema) as writer:
+            for batch in batches:
+                writer.write_batch(batch)
+    return day / "w0.arrow"
+
+
+def _events_prune(data: Path, *flags: str) -> str:
+    result = CliRunner().invoke(
+        main,
+        ["data", "prune", "--older-than", "30d", "--store", "events", *flags]
+        + ["--data-dir", str(data)],
+    )
+    assert result.exit_code == 0, result.output
+    return result.output
+
+
+def _overwrite(path: Path, at: float, filler: bytes) -> None:
+    body = path.read_bytes()
+    start = int(len(body) * at)
+    path.write_bytes(body[:start] + filler + body[start + len(filler) :])
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [
+        lambda f: f.chmod(0),
+        lambda f: _overwrite(f, 0, bytes(8)),
+        lambda f: _overwrite(f, 0.5, b"\xff" * 64),
+        lambda f: _overwrite(f, 0.5, bytes(64)),
+        lambda f: f.write_bytes(f.read_bytes()[: f.stat().st_size // 2]),
+    ],
+    ids=["no-permission", "start-damaged", "middle-ff", "middle-zero", "cut-short"],
+)
+def test_an_event_file_that_cannot_be_read_to_its_end_keeps_its_folder(
+    data: Path, damage: Callable[[Path], object]
+) -> None:
+    events = _event_file(data, [str(n) for n in range(20)])
+    (data / "events" / "_forward_cursor.json").write_text(json.dumps({"w0": 19}))  # all sent
+    damage(events)
+
+    try:
+        for flags in (["--dry-run"], []):
+            output = _events_prune(data, *flags)
+            assert "Nothing to prune." in output
+            assert (
+                "Kept 1 event folder(s) older than 30d: they hold a file that cannot be read "
+                "to its end; waiting does not help." in output
+            )
+            assert events.exists()
+    finally:
+        events.chmod(0o644)
+
+
+def test_a_rejected_event_keeps_its_folder_after_the_cursor_passes_it(
+    data: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    events = _event_file(data, ["a", "b", "c"])
+    monkeypatch.setattr(forward_cmd, "_post_ingest", lambda *a, **k: {"rejected_ids": ["b"]})
+    cursor = data / "events" / "_forward_cursor.json"
+    forward = partial(
+        forward_cmd._forward_once,
+        data / "events",
+        cursor,
+        "http://server.invalid",
+        "token",
+        timeout=1,
+        flush_all=True,
+    )
+    forward()
+    assert json.loads(cursor.read_text()) == {"w0": 2}  # past the rejected event
+    cursor.write_text(json.dumps({"w0": 0}))  # sent again, rejected again
+    forward()
+    log = (data / "runs" / "_forward_conflicts.jsonl").read_text().splitlines()
+    assert [json.loads(line)["event_id"] for line in log] == ["b"]
+
+    for flags in (["--dry-run"], []):
+        output = _events_prune(data, *flags)
+        assert (
+            "Kept 1 event folder(s) older than 30d: they hold events the server rejected" in output
+        )
+        assert events.exists()
+
+
+def _wal(day: Path, name: str, offsets: Iterable[int]) -> Path:
+    """An event file of one writer, one batch for each event."""
+    day.mkdir(parents=True, exist_ok=True)
+    batches = [
+        pa.record_batch(
+            {"writer_key": ["w0"], "event_offset": [n], "id": [str(n)], "occurred_at": [_old()]}
+        )
+        for n in offsets
+    ]
+    with pa.OSFile(str(day / name), "wb") as sink:
+        with pa.ipc.new_stream(sink, batches[0].schema) as writer:
+            for batch in batches:
+                writer.write_batch(batch)
+    return day / name
+
+
+class _Server:
+    """A stand-in for ``/ingest/events``. It drops repeats by event id; with *late_rows*
+    false it also drops, as the hosted server does, any row at or below the writer's
+    highest offset, and calls that a repeat too."""
+
+    def __init__(self, *, late_rows: bool) -> None:
+        self.late_rows = late_rows
+        self.stored: set[str] = set()
+        self.highest: dict[str, int] = {}
+        self.posted = 0
+
+    def __call__(self, url: str, token: str, body: bytes, *, timeout: float) -> dict:
+        rows = pa.ipc.open_stream(body).read_all().to_pylist()
+        highest = dict(self.highest)
+        inserted = 0
+        for row in rows:
+            writer, offset = row["writer_key"], row["event_offset"]
+            late = offset <= highest.get(writer, -1)
+            if row["id"] not in self.stored and (self.late_rows or not late):
+                self.stored.add(row["id"])
+                inserted += 1
+            self.highest[writer] = max(self.highest.get(writer, -1), offset)
+        self.posted += len(rows)
+        return {"inserted": inserted, "deduped": len(rows) - inserted, "rejected_ids": []}
+
+
+class _Bench:
+    """Two event date folders of one writer: rows 0-9 in ``bad``, rows 10-12 in a later one."""
+
+    def __init__(self, data: Path, monkeypatch: pytest.MonkeyPatch, *, late_rows: bool) -> None:
+        self.data = data
+        self.events = data / "events"
+        self.day = self.events / (date.today() - timedelta(days=_OLD_DAYS)).isoformat()
+        self.bad = _wal(self.day, "a.arrow", range(10))
+        later = self.events / (date.today() - timedelta(days=_OLD_DAYS - 1)).isoformat()
+        _wal(later, "b.arrow", range(10, 13))
+        self.whole = self.bad.read_bytes()
+        self.server = _Server(late_rows=late_rows)
+        monkeypatch.setattr(forward_cmd, "_post_ingest", self.server)
+        self.forward = partial(
+            forward_cmd._forward_once,
+            self.events,
+            self.events / "_forward_cursor.json",
+            "http://server.invalid",
+            "token",
+            timeout=1,
+            flush_all=True,
+            scanner=forward_cmd.WalScanner(),
+        )
+
+    def missing(self) -> list[int]:
+        # The test run itself may log its own session into this data dir; those ids are not numbers.
+        return sorted(set(range(13)) - {int(i) for i in self.server.stored if i.isdigit()})
+
+    def assert_kept(self, reason: str) -> None:
+        output = _events_prune(self.data)
+        assert f"Kept 1 event folder(s) older than 30d: they {reason}" in output
+        assert f"  {self.day.name}/" in output  # the folder, and the file if it can be listed
+        assert "waiting does not help" in output
+        assert self.day.exists()
+
+    def assert_removed(self) -> None:
+        assert "Kept" not in _events_prune(self.data)
+        assert not self.day.exists()
+
+
+_UNCONFIRMED = "had a file `testerkit forward` could not read"
+
+
+@pytest.mark.parametrize("locked", ["file", "folder"])
+def test_what_the_forwarder_could_not_read_is_sent_once_it_can_be(
+    data: Path, monkeypatch: pytest.MonkeyPatch, locked: str
+) -> None:
+    """One bad file does not stop the files after it; the offsets move past it, and it is
+    still sent, and its folder kept until then."""
+    bench = _Bench(data, monkeypatch, late_rows=True)
+    target = bench.bad if locked == "file" else bench.day
+    mode = target.stat().st_mode
+    target.chmod(0)
+    try:
+        bench.forward()
+        assert bench.missing() == list(range(10))  # the later file is not blocked
+    finally:
+        target.chmod(mode)
+    bench.assert_kept(_UNCONFIRMED)
+
+    bench.forward()
+
+    assert bench.missing() == []
+    bench.assert_removed()
+
+
+@pytest.mark.parametrize("damage", ["no-permission", "middle"])
+def test_a_folder_is_kept_when_the_server_does_not_take_late_events(
+    data: Path, monkeypatch: pytest.MonkeyPatch, damage: str
+) -> None:
+    bench = _Bench(data, monkeypatch, late_rows=False)
+    if damage == "middle":
+        _overwrite(bench.bad, 0.5, b"\xff" * 64)
+    else:
+        bench.bad.chmod(0)
+    bench.forward()
+    bench.bad.chmod(0o644)
+    bench.bad.write_bytes(bench.whole)
+
+    bench.forward()
+    bench.forward()
+
+    assert bench.missing()  # the server dropped them and called them repeats
+    bench.assert_kept(_UNCONFIRMED)
+
+
+@pytest.mark.parametrize("gone", ["file", "folder"])
+def test_a_file_moved_away_and_back_is_still_sent(
+    data: Path, monkeypatch: pytest.MonkeyPatch, gone: str
+) -> None:
+    bench = _Bench(data, monkeypatch, late_rows=True)
+    bench.bad.chmod(0)
+    bench.forward()
+    source = bench.bad if gone == "file" else bench.day
+    away = data.parent / "away"
+    source.rename(away)
+    bench.forward()
+    away.rename(source)
+    bench.bad.chmod(0o644)
+
+    bench.forward()
+
+    assert bench.missing() == []
+    bench.assert_removed()
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [range(6, 10), [*range(6, 10), *range(6)]],
+    ids=["recovered-tail", "other-order"],
+)
+def test_a_replaced_file_is_sent_whole(
+    data: Path, monkeypatch: pytest.MonkeyPatch, rows: Iterable[int]
+) -> None:
+    bench = _Bench(data, monkeypatch, late_rows=True)
+    _overwrite(bench.bad, 0.5, b"\xff" * 64)
+    bench.forward()
+    posted = bench.server.posted
+    bench.forward()
+    assert bench.server.posted == posted  # an unchanged file is not sent again and again
+    wanted = set(rows) & set(bench.missing())
+
+    _wal(bench.day, "a.arrow", rows)
+    bench.forward()
+
+    assert wanted and not wanted & set(bench.missing())
+
+
+@pytest.mark.parametrize(
+    "old, new",
+    [(b"occurred_at", b"Xccurred_at"), (b"UTC", b"U\xffC")],
+    ids=["column-name", "not-text"],
+)
+def test_a_file_with_a_damaged_header_does_not_block_the_others(
+    data: Path, monkeypatch: pytest.MonkeyPatch, old: bytes, new: bytes
+) -> None:
+    bench = _Bench(data, monkeypatch, late_rows=True)
+    assert old in bench.whole
+    bench.bad.write_bytes(bench.whole.replace(old, new, 1))
+
+    bench.forward()
+
+    assert bench.missing() == list(range(10))
+    bench.assert_kept("hold a file that cannot be read to its end")
+
+
+def test_a_file_read_while_it_was_being_written_is_not_kept_for_good(
+    data: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bench = _Bench(data, monkeypatch, late_rows=False)
+    (bench.events / (date.today() - timedelta(days=_OLD_DAYS - 1)).isoformat() / "b.arrow").unlink()
+    bench.server.stored.update({"10", "11", "12"})  # there is no later file here
+    bench.bad.write_bytes(bench.whole[: int(len(bench.whole) * 0.55)])
+    bench.forward()
+
+    bench.bad.write_bytes(bench.whole)
+    bench.forward()
+
+    assert bench.missing() == []
+    bench.assert_removed()
+
+
+def _writing(events: Path, flushes: int) -> Iterator[None]:
+    """A real event log that stops twice in each flush: with half of it on disk, then all."""
+    session = uuid4()
+    log = EventLog(events, session, flush_threshold=1)
+    size = 0
+    for _ in range(flushes):
+        log.emit(SessionEnded(session_id=session))
+        whole = log.path.read_bytes()
+        with log.path.open("r+b") as half:
+            half.truncate(size + (len(whole) - size) // 2)
+        yield
+        with log.path.open("r+b") as rest:
+            rest.write(whole)
+        size = len(whole)
+        yield
+    log.close()
+
+
+def test_a_file_being_written_is_read_again_and_then_pruned(
+    data: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    events = data / "events"
+    server = _Server(late_rows=False)
+    monkeypatch.setattr(forward_cmd, "_post_ingest", server)
+    forward = partial(
+        forward_cmd._forward_once,
+        events,
+        events / "_forward_cursor.json",
+        "http://server.invalid",
+        "token",
+        timeout=1,
+        flush_all=True,
+        scanner=forward_cmd.WalScanner(),
+    )
+    for _ in _writing(events, 5):
+        forward()
+    forward()
+
+    assert server.posted == len(server.stored) == 5
+    (day,) = [p for p in events.iterdir() if p.is_dir()]
+    day.rename(events / (date.today() - timedelta(days=_OLD_DAYS)).isoformat())
+    assert "Kept" not in _events_prune(data)
+    assert not list(events.glob("*/*.arrow"))
+
+
+def test_a_file_is_being_written_only_while_its_process_runs(tmp_path: Path) -> None:
+    running = tmp_path / f"session-{os.getpid()}.arrow"
+    assert event_file_may_be_written(running)
+    assert not event_file_may_be_written(tmp_path / "session-999999999.arrow")
+    assert not event_file_may_be_written(tmp_path / "notes.arrow")
+    running.with_name(f"{running.stem}_0001.arrow").touch()
+    assert not event_file_may_be_written(running)  # its writer has moved on
+
+
+def test_a_repaired_file_needs_confirming_only_for_what_was_passed_over(
+    data: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bench = _Bench(data, monkeypatch, late_rows=True)
+    _overwrite(bench.bad, 0.5, b"\xff" * 64)
+    bench.forward()
+    bench.bad.write_bytes(bench.whole)
+
+    bench.forward(scanner=forward_cmd.WalScanner())  # as after a restart
+
+    assert bench.missing() == []
+    bench.assert_removed()
+
+
+def test_an_older_versions_event_file_is_sent_and_pruned(
+    data: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bench = _Bench(data, monkeypatch, late_rows=False)
+    table = pa.ipc.open_stream(bench.whole).read_all()
+    for column in ["slot_id", "uut_serial", "instrument_id", "node_id", "fixture_id", "station_id"]:
+        table = table.append_column(column, pa.array(["x"] * table.num_rows, pa.string()))
+    with pa.OSFile(str(bench.bad), "wb") as sink:
+        with pa.ipc.new_stream(sink, table.schema) as writer:
+            writer.write_table(table)
+
+    bench.forward()
+
+    assert bench.missing() == []
+    bench.assert_removed()
+
+
+def test_a_flipped_bit_that_asks_for_too_much_memory_blocks_nothing(
+    data: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bench = _Bench(data, monkeypatch, late_rows=True)
+    _flip_until_out_of_memory(bench.bad)
+
+    bench.forward()
+
+    assert {"10", "11", "12"} <= bench.server.stored
+    bench.assert_kept("hold a file that cannot be read to its end")
+
+
+def _flip_until_out_of_memory(path: Path) -> None:
+    """Flip the one bit of *path* that makes pyarrow ask for more memory than there is."""
+    whole = path.read_bytes()
+    for at in range(len(whole)):
+        path.write_bytes(whole[:at] + bytes([whole[at] ^ 0x80]) + whole[at + 1 :])
+        try:
+            with pa.OSFile(str(path), "rb") as source:
+                pa.ipc.open_stream(source).read_all()
+        except pa.ArrowMemoryError:
+            return
+        except (OSError, ValueError, KeyError, pa.ArrowException):
+            pass  # some other damage
+    pytest.fail("no flipped bit makes pyarrow run out of memory")
+
+
+def test_a_half_written_file_sends_its_complete_events_and_keeps_its_folder(
+    data: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bench = _Bench(data, monkeypatch, late_rows=False)
+    bench.bad.write_bytes(bench.whole[: int(len(bench.whole) * 0.55)])
+    readable: list[int] = []
+    try:
+        for batch in pa.ipc.open_stream(bench.bad.read_bytes()):
+            readable.extend(int(i) for i in batch.column("id").to_pylist())
+    except (pa.ArrowInvalid, OSError):
+        pass
+
+    bench.forward()
+
+    assert 0 < len(readable) < 10
+    assert bench.missing() == sorted(set(range(10)) - set(readable))
+    bench.assert_kept("hold a file that cannot be read to its end")
 
 
 def test_a_runs_dry_run_deletes_nothing(data: Path) -> None:

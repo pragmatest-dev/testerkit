@@ -583,74 +583,51 @@ def _input_set_values(input_set: str) -> dict[str, object]:
     return values
 
 
-class _Measurement(BaseModel, frozen=True):
-    """Which readings are "the same measurement": any step when it has a characteristic."""
-
-    name: str
-    characteristic: str | None
-    uut_pin: str | None
-    step_path: str | None
-
-    @classmethod
-    def of(
-        cls, name: str, characteristic: str | None, uut_pin: str | None, step_path: str | None
-    ) -> _Measurement:
-        return cls(
-            name=name,
-            characteristic=characteristic,
-            uut_pin=uut_pin,
-            step_path=None if characteristic else step_path,
-        )
+def _identity(
+    name: str, characteristic: str | None, uut_pin: str | None, step_path: str | None
+) -> MeasurementIdentity:
+    """Which readings are "the same measurement": step, name, characteristic ID and pin, the
+    identity the measurement queries take."""
+    return MeasurementIdentity(
+        step_path=step_path or "",
+        measurement_name=name,
+        characteristic=characteristic,
+        uut_pin=uut_pin,
+    )
 
 
 def _readings_of(
-    query: MeasurementsQuery, measurement: _Measurement, run: RunRow
+    query: MeasurementsQuery, identity: MeasurementIdentity, run: RunRow
 ) -> list[ConditionedReading]:
-    """Every finalized final-attempt reading of ``measurement`` on the run's part and test
+    """Every finalized final-attempt reading of ``identity`` on the run's part and test
     phase, at every condition. The input-set values call is per input set, so the set a row
     came back for is the set it was taken at."""
-    steps = {
-        row.step_path
-        for row in query.measurement_identities(part=run.uut_part_number)
-        if row.step_path is not None
-        and row.measurement_name == measurement.name
-        and row.characteristic == measurement.characteristic
-        and row.uut_pin == measurement.uut_pin
-        and measurement.step_path in (None, row.step_path)
-    }
     readings: list[ConditionedReading] = []
-    for step_path in sorted(steps):
-        identity = MeasurementIdentity(
-            step_path=step_path,
-            measurement_name=measurement.name,
-            characteristic=measurement.characteristic,
-            uut_pin=measurement.uut_pin,
+    for input_set in query.input_sets(identity):
+        rows = query.input_set_values(
+            InputSetValuesRequest(
+                **identity.model_dump(),
+                input_set_code=input_set.input_set_code,
+                since=_EVERY_DAY,
+                uut_part_number=run.uut_part_number,
+                test_phase=[run.test_phase] if run.test_phase else None,
+            )
         )
-        for input_set in query.input_sets(identity):
-            rows = query.input_set_values(
-                InputSetValuesRequest(
-                    **identity.model_dump(),
-                    input_set_code=input_set.input_set_code,
-                    since=_EVERY_DAY,
-                    uut_part_number=run.uut_part_number,
-                    test_phase=[run.test_phase] if run.test_phase else None,
-                )
+        conditions = conditions_text(_input_set_values(input_set.input_set))
+        readings.extend(
+            ConditionedReading(
+                input_set_code=input_set.input_set_code, conditions=conditions, row=row
             )
-            conditions = conditions_text(_input_set_values(input_set.input_set))
-            readings.extend(
-                ConditionedReading(
-                    input_set_code=input_set.input_set_code, conditions=conditions, row=row
-                )
-                for row in rows
-                if row.uut_part_number == run.uut_part_number and row.test_phase == run.test_phase
-            )
+            for row in rows
+            if row.uut_part_number == run.uut_part_number and row.test_phase == run.test_phase
+        )
     return readings
 
 
 class _Check(BaseModel, frozen=True):
     """One column of the overview: a measurement at one set of conditions."""
 
-    measurement: _Measurement
+    measurement: MeasurementIdentity
     input_set_code: str | None
 
 
@@ -667,7 +644,7 @@ def _differs(value: float, others: Sequence[float]) -> float:
 def _check_names(checks: dict[_Check, dict[str, Any]]) -> dict[_Check, str]:
     """A short name for each check: its measurement and the conditions that tell it apart from
     the measurement's other checks, then its pin and step if two would still read the same."""
-    alike: dict[_Measurement, list[dict[str, object]]] = {}
+    alike: dict[MeasurementIdentity, list[dict[str, object]]] = {}
     for check, row in checks.items():
         alike.setdefault(check.measurement, []).append(_input_set_values(row["input_set"] or "[]"))
     names: dict[_Check, str] = {}
@@ -679,7 +656,7 @@ def _check_names(checks: dict[_Check, dict[str, Any]]) -> dict[_Check, str]:
                 if any(other.get(name) != value for other in alike[check.measurement])
             }
         )
-        names[check] = " ".join(filter(None, (check.measurement.name, conditions)))
+        names[check] = " ".join(filter(None, (check.measurement.measurement_name, conditions)))
     for part in ("uut_pin", "step_path"):
         taken = list(names.values())
         names = {
@@ -724,7 +701,7 @@ def _overview(query: RunsQuery, run: RunRow) -> tuple[str, int]:
         "ORDER BY measurement_timestamp, step_retry, vector_retry, ordinal"
     ):
         check = _Check(
-            measurement=_Measurement.of(
+            measurement=_identity(
                 row["measurement_name"], row["characteristic"], row["uut_pin"], row["step_path"]
             ),
             input_set_code=row["input_set_code"],
@@ -908,7 +885,7 @@ def load_diagnosis(
     steps = view.steps if view else []
     recorded = [(step.step_path, m) for step in steps for m in step.measurements]
     wanted = dict.fromkeys(
-        _Measurement.of(m.measurement_name, m.characteristic, m.uut_pin, step_path)
+        _identity(m.measurement_name, m.characteristic, m.uut_pin, step_path)
         for step_path, m in recorded
         if (
             m.measurement_name == measurement_name
