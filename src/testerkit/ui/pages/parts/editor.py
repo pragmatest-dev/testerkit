@@ -7,6 +7,7 @@ anew only when what it holds changes, so a field being typed in is left alone.
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -16,7 +17,13 @@ from nicegui import background_tasks, run, ui
 
 from testerkit import store
 from testerkit.config_errors import ConfigError
-from testerkit.editing import EditorProblem, PartialSaveError, SaveBlockedError, Workspace
+from testerkit.editing import (
+    EditorProblem,
+    FileSave,
+    PartialSaveError,
+    SaveBlockedError,
+    Workspace,
+)
 from testerkit.models.enums import MeasurementFunction
 from testerkit.models.names_and_units import project_condition_names, project_names_and_units
 from testerkit.store import scan_parts
@@ -57,6 +64,7 @@ document.addEventListener("keydown", (event) => {
   if (next) next.focus(); else event.target.blur();
 });
 </script>"""
+_NAME_IT = "requestAnimationFrame(() => document.querySelector('.tk-tn input')?.select())"
 _ROW_CLICK = "(e) => { if (!e.target.closest('button, input, .q-field')) emit(); }"
 _PASTE = (
     "(e) => { const t = e.clipboardData.getData('text').trim();"
@@ -114,6 +122,8 @@ class PartEditorPage:
         self._spec_rows: dict[tuple[str, int], data.SpecRow] = {}
         self._pin_rows: dict[str, data.PinRow] = {}
         self._saving = False
+        self.on_disk: set[str] = set()
+        """The ids of the part files there are."""
 
     # -- the page -------------------------------------------------------------
 
@@ -140,7 +150,14 @@ class PartEditorPage:
         """Say why this part is not shown, and what to do."""
         with self.frame.list, _el("div", "tk-empty"):
             if broken:
-                config_error_card(broken)
+                config_error_card(
+                    [
+                        p.model_copy(
+                            update={"file": self._short(p.file), "problem": self._short(p.problem)}
+                        )
+                        for p in broken
+                    ]
+                )
                 ui.label("Correct the file in a text editor, then reload this page.")
             else:
                 with _el("h3"):
@@ -159,11 +176,24 @@ class PartEditorPage:
         self.render()
         if created:
             self.frame.note.changed("New part. The amber boxes are what it still needs")
+            self.frame.panel.open()
+            ui.run_javascript(_NAME_IT)  # the cursor in the file's name
         if self.ws.changed():
             self.checks.check()
             if self._moved():
                 self._conflict()
         background_tasks.create(self._load_readings(), name="part-readings")
+
+    def files(self) -> list[str]:
+        """The parts to pick from, with the unsaved new names and without the old ones."""
+        changes = [f for f in self.ws.changed() if f.kind == "part"]
+        gone = {f.id for f in changes if f.change == "deleted"}
+        made = {f.id for f in changes if f.change != "deleted"}
+        return sorted((self.on_disk - gone) | made | {self.id})
+
+    def _short(self, text: str) -> str:
+        """A message with its paths as seen from the project."""
+        return text.replace(f"{self.root.resolve()}{os.sep}", "")
 
     def _read(self) -> None:
         self.part = data.Part(self.ws, self.id)
@@ -204,7 +234,7 @@ class PartEditorPage:
                 self.frame.note.refused(str(refused))
                 result = None
             except ConfigError as exc:
-                self.frame.note.refused(f"{exc.problem}. {exc.fix or ''}".strip())
+                self.frame.note.refused(self._short(f"{exc.problem}. {exc.fix or ''}".strip()))
                 result = None
             else:
                 if editing.said:
@@ -214,6 +244,7 @@ class PartEditorPage:
 
     def _changed(self) -> None:
         self._read()
+        self.frame.set_files(self.files(), self.id)
         self.render()
         session.mark_unsaved(bool(self.ws.changed()))
         self.checks.check()
@@ -230,18 +261,13 @@ class PartEditorPage:
         with self.frame.element:  # what was clicked may be rebuilt on the way
             if label is None:
                 return
-            if (
-                not any(
-                    f.kind == "part" and f.id == self.id and f.change == "deleted"
-                    for f in self.ws.changed()
-                )
-                and self._exists()
-            ):
+            if self._exists():
                 self.frame.note.clear()
                 self._changed()
-            else:  # the step made or unmade this very file
-                session.mark_unsaved(bool(self.ws.changed()))
-                ui.navigate.to("/parts")
+                return
+            session.mark_unsaved(bool(self.ws.changed()))
+            found = self.ws.current_id("part", self.id)  # the step renamed this very file
+            ui.navigate.to(f"/parts/{quote(found)}/edit?select=settings" if found else "/parts")
 
     def _exists(self) -> bool:
         try:
@@ -395,8 +421,8 @@ class PartEditorPage:
             return limit_strip_svg(
                 row.low, row.high, values, base=base if base[0] is not None else None
             )
-        if values and middle is not None:
-            return limit_strip_svg(None, middle, values)
+        if middle is not None:  # no tolerance: the part does not say how it is judged
+            return limit_strip_svg(None, None, values, middle=middle)
         return ""
 
     def _range_text(self, row: data.SpecRow) -> str:
@@ -549,7 +575,8 @@ class PartEditorPage:
             ui.navigate.to(f"/parts/{quote(part_id)}/edit")
 
     def _new(self) -> None:
-        new_part(self.ws, self.root)
+        if self.opened:
+            new_part(self.ws, self.root)
 
     def _add_spec(self) -> None:
         name = self.apply(lambda ed: ed.add_spec())
@@ -650,6 +677,20 @@ class PartEditorPage:
         if new and new != old:
             self.select(f"{prefix}|{new}{suffix}")
         else:
+            self._panel_key = None  # put the old name back in the title
+            self._render_panel()
+
+    def _rename_file(self, text: str) -> None:
+        with self.frame.element:  # what was clicked may be rebuilt on the way
+            try:
+                new = data.Editor(self.part).rename_file(self.project, text)
+            except data.Refused as refused:
+                self.frame.note.refused(str(refused))
+                new = self.id
+            if new != self.id:
+                session.mark_unsaved(bool(self.ws.changed()))
+                ui.navigate.to(f"/parts/{quote(new)}/edit?select=settings")
+                return
             self._panel_key = None  # put the old name back in the title
             self._render_panel()
 
@@ -1028,7 +1069,7 @@ class PartEditorPage:
         return {"": "nothing"} | {p: p for p in sorted(parts) if not leads_back(p)}
 
     def _settings_panel(self, _name: str, _index: int) -> None:
-        bodies = self._show(self.id, [("set", "Settings")], "part", None)
+        bodies = self._show(self.id, [("set", "Settings")], "part", self._rename_file)
         base = str(self.part.own.get("base") or "")
         fields = {}
         with bodies["set"]:
@@ -1128,15 +1169,16 @@ class PartEditorPage:
         """The files changed on disk since their unsaved changes were started."""
         moved = []
         for change in self.ws.preview():
-            found = store.read_definition_bytes(change.path)
+            source = change.renamed_from if isinstance(change, FileSave) else None
+            found = store.read_definition_bytes(source or change.path)
             now = None if found is None else store.version_of(found)
-            if now != change.version:
-                moved.append(change.path)
+            if now != change.version or (source and change.path.exists()):
+                moved.append(source or change.path)
         return moved
 
     def _conflict(self, reason: str = "") -> None:
         names = ", ".join(str(p.relative_to(self.root)) for p in self._moved())
-        said = reason or f"{names} changed on disk after you started editing."
+        said = self._short(reason or f"{names} changed on disk after you started editing.")
         with ui.dialog().classes("tk-dialog") as dialog, ui.card().classes("tk-card"):
             with _el("h2"):
                 ui.label("Saving is refused")
@@ -1155,10 +1197,12 @@ class PartEditorPage:
         ui.navigate.to(f"/parts/{quote(self.id)}/edit")
 
     def save(self) -> None:
-        files = [
-            editor.FileDiff(path=str(c.path.relative_to(self.root)), diff=c.diff)
-            for c in self.ws.preview()
-        ]
+        files = []
+        for change in self.ws.preview():
+            name = self._short(str(change.path))
+            if isinstance(change, FileSave) and change.renamed_from:
+                name = f"{self._short(str(change.renamed_from))} → {name}"
+            files.append(editor.FileDiff(path=name, diff=change.diff))
         editor.save_dialog(files, self._write)
 
     async def _write(self) -> None:
@@ -1173,10 +1217,11 @@ class PartEditorPage:
                 self.problems = exc.problems
                 self._list_problems()
             except PartialSaveError as exc:
-                self.frame.note.refused(exc.problem)
+                self.frame.note.refused(self._short(exc.problem))
             except ConfigError as exc:
                 file = Path(str(exc.file)).name if exc.file else ""
-                self.frame.note.refused(f"{file}: {exc.problem}. {exc.fix or ''}".strip(": "))
+                said = f"{file}: {exc.problem}. {exc.fix or ''}".strip(": ")
+                self.frame.note.refused(self._short(said))
             else:
                 count = len(written or [])
                 self.problems = [p for p in self.problems if p.existed_before]
@@ -1184,7 +1229,9 @@ class PartEditorPage:
                 self.frame.note.changed(
                     f"Saved {count} file{'' if count == 1 else 's'}", undo=False
                 )
+                self.on_disk = _part_ids(self.root)
                 self._read()
+                self.frame.set_files(self.files(), self.id)
             finally:
                 self._saving = False
             self.render()
@@ -1222,6 +1269,11 @@ def _set_content(element: ui.html, content: str) -> None:
     element.content = content
 
 
+def _part_ids(root: Path) -> set[str]:
+    scan = scan_parts(project_root=root)
+    return {p.id for p in scan.items} | {p.id for p in scan.problems if p.id}
+
+
 def new_part(workspace: Workspace, root: Path) -> None:
     """A new, unsaved part, opened in the editor."""
     taken = {p.id for p in scan_parts(project_root=root).items}
@@ -1247,6 +1299,7 @@ async def part_editor_page(part_id: str, tab: str = "", select: str = "", new: s
     scan = scan_parts(project_root=root)
     ids = sorted({p.id for p in scan.items} | {p.id for p in scan.problems if p.id})
     page = PartEditorPage(part_id, root, tab, select)
+    page.on_disk = set(ids)
     page.build(
         sorted({*ids, part_id})
     )  # before connecting: the page's scripts only run when they come with it
@@ -1254,8 +1307,13 @@ async def part_editor_page(part_id: str, tab: str = "", select: str = "", new: s
     page.ws = workspace = session.workspace(root)
     if not workspace.changed():
         workspace.discard()  # nothing to keep: read the files as they are now
+    if workspace.changed():
+        found = workspace.current_id("part", part_id)
+        if found and found != part_id:  # renamed, not saved yet: go where it is now
+            ui.navigate.to(f"/parts/{quote(found)}/edit")
+            return
     unsaved = {f.id for f in workspace.changed() if f.kind == "part" and f.change != "deleted"}
-    page.frame.set_files(sorted(set(ids) | unsaved | {part_id}), part_id)
+    page.frame.set_files(page.files(), part_id)
     broken = [p for p in scan.problems if p.id == part_id]
     if part_id not in unsaved and (broken or part_id not in ids):
         page.cannot_open(broken)
@@ -1263,4 +1321,5 @@ async def part_editor_page(part_id: str, tab: str = "", select: str = "", new: s
     try:
         page.start(created=bool(new))
     except ConfigError as exc:
-        page.frame.note.refused(f"{exc.problem}. Correct the file, then reload this page.")
+        said = f"{exc.problem}. Correct the file, then reload this page."
+        page.frame.note.refused(page._short(said))

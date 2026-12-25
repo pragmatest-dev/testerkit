@@ -16,7 +16,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 
 from testerkit import store
 from testerkit.config_errors import ConfigError
-from testerkit.editing import Edit, RemoveValue, SetValue, Workspace
+from testerkit.editing import Edit, RemoveValue, RenameKey, SetValue, Workspace
 from testerkit.models.capability import AccuracySpec
 
 MAPS = ("pins", "signal_groups", "characteristics")
@@ -340,6 +340,30 @@ class Project:
             walk(file, content, "")
         return list(dict.fromkeys(found))
 
+    def spec_elsewhere(self, part_id: str, name: str) -> bool:
+        """Whether a part has a spec of this name that does not come from ``part_id``."""
+        for other in self.parts:
+            current, seen = other, set()
+            while current and current != part_id and current not in seen:
+                seen.add(current)
+                content = self.parts.get(current, {})
+                specs = as_map(content.get("characteristics"))
+                if name in specs:
+                    if specs[name] is not None:
+                        return True
+                    break
+                current = str(content.get("base") or "")
+        return False
+
+    def names_part(self, part_id: str) -> list[str]:
+        """The files that name the part file: parts built on it and fixtures listing it."""
+        found = [f"part {p}" for p, c in self.parts.items() if c.get("base") == part_id]
+        return found + [
+            f"fixture {name}"
+            for name, content in self.fixtures.items()
+            if part_id in as_list(content.get("parts"))
+        ]
+
     def builders(self, part_id: str, mapping: str, name: str) -> list[str]:
         """Parts built on this one that state the entry themselves."""
         found = []
@@ -470,9 +494,41 @@ class Editor:
         return copy.deepcopy(own or self.part.entries(mapping).get(name, {}))
 
     def put(self, mapping: str, entries: dict[str, Any]) -> list[Edit]:
-        if isinstance(self.part.own.get(mapping), dict):
-            return [self._set((mapping, name), entry) for name, entry in entries.items()]
-        return [self._set((mapping,), entries)]
+        """The edits that give these entries: of one the file states, only what differs, so
+        the comments beside everything else stay."""
+        own = self.part.own.get(mapping)
+        if not isinstance(own, dict):
+            return [self._set((mapping,), entries)]
+        edits: list[Edit] = []
+        for name, entry in entries.items():
+            was = own.get(name)
+            if isinstance(was, dict) and isinstance(entry, dict):
+                edits += self._differences((mapping, name), was, entry)
+            else:
+                edits.append(self._set((mapping, name), entry))
+        return edits
+
+    def _differences(
+        self, path: tuple[str | int, ...], was: dict[str, Any], now: dict[str, Any]
+    ) -> list[Edit]:
+        """One edit for each thing that differs; condition rows are changed one by one."""
+        edits: list[Edit] = [self._remove((*path, key)) for key in was if key not in now]
+        for key, value in now.items():
+            old = was.get(key)
+            if key in was and old == value:
+                continue
+            if key != "bands" or not isinstance(old, list) or len(value) < len(old):
+                edits.append(self._set((*path, key), value))
+                continue
+            for index, row in enumerate(value):
+                before = old[index] if index < len(old) else None
+                if before == row:
+                    continue
+                if isinstance(before, dict) and row:
+                    edits += self._differences((*path, key, index), before, row)
+                else:
+                    edits.append(self._set((*path, key, index), row))
+        return edits
 
     def change_entry(
         self, label: str, mapping: str, name: str, change: Callable[[dict[str, Any]], None]
@@ -638,13 +694,20 @@ class Editor:
         return len(spec["bands"]) - 1
 
     def delete_row(self, name: str, index: int) -> None:
-        def change(spec: dict[str, Any]) -> None:
-            rows = as_list(spec.get("bands"))
-            before = _touching(rows)
-            del rows[index]
-            _keep_apart(rows, before)
-
-        self.change_entry(f"Deleted a row of {name}", "characteristics", name, change)
+        spec = self.entry("characteristics", name)
+        rows = as_list(spec.get("bands"))
+        before = _touching(rows)
+        del rows[index]
+        kept = copy.deepcopy(rows)  # as the file has them, the row gone
+        _keep_apart(rows, before)
+        label = f"Deleted a row of {name}"
+        if name not in as_map(self.part.own.get("characteristics")):
+            self.commit(label, self.put("characteristics", {name: spec}))
+            return
+        path = ("characteristics", name)
+        edits: list[Edit] = [self._remove((*path, "bands", index))]
+        edits += self._differences(path, {**spec, "bands": kept}, spec)
+        self.commit(label, edits)
 
     def condition(self, name: str, index: int, key: str, column: str, value: str) -> None:
         """A field of one condition: its ``name`` (empty removes it), ``low`` or ``high``;
@@ -737,7 +800,9 @@ class Editor:
             found += [f"bus {bus}" for bus in part.buses_of(name)]
             found += [str(use) for use in project.wires(part.id, name, net)]
         elif mapping == "characteristics":
-            found += [str(use) for use in project.spec_steps(name)]
+            # A step finds a spec by name in the part it runs on, so another part's will do.
+            if not project.spec_elsewhere(part.id, name):
+                found += [str(use) for use in project.spec_steps(name)]
         else:
             specs = part.entries("characteristics").items()
             found += [f"spec {n}" for n, s in specs if s.get("signal_group") == name]
@@ -764,23 +829,55 @@ class Editor:
             raise Refused(f"{old} comes from {base}. Rename it there.")
         if base and old in as_map(self.part.base_has.get(mapping)):
             raise Refused(f"{old} also exists in {base}. Rename it there.")
-        entry = self.entry(mapping, old)
-        self.commit(
-            f"Renamed to {new}", [self._remove((mapping, old)), self._set((mapping, new), entry)]
-        )
+        if new in as_map(self.part.own.get(mapping)):
+            raise Refused(f"{new} is taken.")
+        edit = RenameKey(kind="part", id=self.part.id, path=(mapping, old), name=new)
+        self.commit(f"Renamed to {new}", [edit])
+        self._say_steps(project, mapping, old)
+        return new
+
+    def _say_steps(self, project: Project, mapping: str, name: str) -> None:
+        steps = project.spec_steps(name) if mapping == "characteristics" else []
+        if steps:
+            self.said += f". Steps that name it: {', '.join(str(use) for use in steps)}"
+
+    def rename_file(self, project: Project, text: str) -> str:
+        """Give the part file another name; returns it. Other files are not changed."""
+        old = self.part.id
+        new = re.sub(r"[^A-Za-z0-9_-]+", "_", text.strip()).strip("_-")
+        if not new:
+            raise Refused("A file needs a name.")
+        if new == old:
+            return old
+        used = project.names_part(old)
+        if used:
+            them = "them" if len(used) > 1 else "that"
+            raise Refused(f"{old} is named by {_some(used)}. Renaming it here would break {them}.")
+        try:
+            self.part.ws.rename("part", old, new)
+        except ConfigError as exc:
+            raise Refused(f"{new} is taken.") from exc
+        self.said = f"Renamed to {new}"
         return new
 
     def delete(self, project: Project, mapping: str, name: str) -> None:
-        used = self.users(project, mapping, name)
+        leaving = bool(self.part.own.get("base")) and name in as_map(
+            self.part.base_has.get(mapping)
+        )
+        # An inherited spec left out here is still in the part it comes from.
+        used = (
+            [] if leaving and mapping == "characteristics" else self.users(project, mapping, name)
+        )
         if used:
             raise Refused(f"{name} is used by {_some(used)}. Take it out there first.")
-        if self.part.own.get("base") and name in as_map(self.part.base_has.get(mapping)):
+        if leaving:
             edits: list[Edit] = self.put(mapping, {name: None})
         elif list(as_map(self.part.own.get(mapping))) == [name]:
             edits = [self._remove((mapping,))]
         else:
             edits = [self._remove((mapping, name))]
         self.commit(f"Deleted {name}", edits)
+        self._say_steps(project, mapping, name)
 
     def restore(self, mapping: str, name: str) -> None:
         """Take back a ``name: null``: the base's entry is inherited again."""

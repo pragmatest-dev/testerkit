@@ -17,8 +17,9 @@ from nicegui.testing.user_simulation import user_simulation
 from testerkit.analysis.measurement_facets import ParametricRow
 from testerkit.data.read_models import MeasurementCombinationsCatalogRow
 from testerkit.editing import Workspace
+from testerkit.ui.editor import session
 from testerkit.ui.editor.dialogs import yaml_html
-from testerkit.ui.editor.marks import Window, condition_chart_svg
+from testerkit.ui.editor.marks import Window, condition_chart_svg, limit_strip_svg
 from testerkit.ui.pages.parts import editor, readings
 from testerkit.ui.pages.parts import editor_data as data
 
@@ -228,7 +229,7 @@ def test_a_part_that_builds_on_another(tmp_path: Path) -> None:
     assert _rows(ws)["rail", 0].tolerance == "2%"  # the base is left as it is
 
     project = data.Project(ws)
-    for name, reason in (("rail", "check_rail"), ("leak", "comes from board")):
+    for name, reason in (("rail", "also exists in board"), ("leak", "comes from board")):
         with pytest.raises(data.Refused, match=reason):
             _editor(ws, "small").rename(project, "characteristics", name, "other")
     with pytest.raises(data.Refused, match="part small"):
@@ -241,6 +242,14 @@ def test_a_part_that_builds_on_another(tmp_path: Path) -> None:
     assert _rows(ws, "small")["leak", 0].inherited
     _editor(ws, "small").build_on("")
     assert [name for name, _ in _rows(ws, "small")] == ["rail"]
+
+
+def test_leaving_out_an_entry_this_part_states_itself(tmp_path: Path) -> None:
+    ws = _board(tmp_path)
+    ws.new("part", "small", {"name": "Small", "base": "board"})
+    _editor(ws, "small").value("leak", 0, "tolerance", "1%")  # now its own lines
+    _editor(ws, "small").delete(data.Project(ws), "characteristics", "leak")
+    assert data.Part(ws, "small").left_out() == [("characteristics", "leak")]
 
 
 def test_what_the_panel_shows(tmp_path: Path) -> None:
@@ -258,6 +267,96 @@ def test_what_the_panel_shows(tmp_path: Path) -> None:
     )
     assert chart.count("<rect") == 3 and ">10 °C<" in chart
     assert condition_chart_svg([Window(low=0, high=1)], unit="V", axis_unit="", label="") == ""
+
+
+def test_a_row_without_a_tolerance_judges_nothing(tmp_path: Path) -> None:
+    ws = _board(tmp_path)
+    page = editor.PartEditorPage("board", tmp_path, "", "")
+    page.recorded = {"leak": ("uA", [2e-06, 5.0]), "rail": ("V", [3.31, 9.0])}
+
+    drawing = page._strip(_rows(ws)["leak", 0])
+    assert "var(--rail)" not in drawing and "<rect" not in drawing
+    assert 'stroke="var(--faint)"' in drawing
+    assert 'd="" stroke="var(--fail)"' in drawing and "2 readings, no limits" in drawing
+    assert "var(--faint)" in limit_strip_svg(None, None, middle=3.3)  # also without readings
+
+    drawing = page._strip(_rows(ws)["rail", 0])
+    assert "var(--rail)" in drawing and 'd="" stroke="var(--fail)"' not in drawing
+    assert "var(--faint)" not in drawing
+
+
+def test_rows_with_comments_change_together(tmp_path: Path) -> None:
+    text = (
+        "name: B\npins:\n  P: {designator: J1}\n  S: {designator: J2}  # spare\n"
+        "characteristics:\n  # the rail\n  rail:\n    function: dc_voltage\n    direction: output\n"
+        "    unit: V\n    pin: P  # out\n    bands:\n"
+        "      # cold\n      - value: 3.3  # c\n        when:\n"
+        "          temperature: {low: -40, high: 0, unit: degC}\n"
+        "      # warm\n      - value: 3.3  # w\n        when:\n"
+        "          temperature: {low: 25, high: 85, unit: degC}\n"
+        "  other:\n    function: dc_voltage\n    direction: output\n    unit: V\n"
+        "    pin: P\n    bands:\n      - value: 1\n"
+    )
+    ws = Workspace(_project(tmp_path, {"parts/board.yaml": text}))
+    comments = ("# spare", "# the rail", "# out", "# cold", "# c\n", "# warm", "# w\n")
+
+    assert _editor(ws).paste("rail", 0, "3\t3.3\t3.6\n3.2\t3.4") == "Pasted 2 rows"
+    _editor(ws).condition("rail", 1, "temperature", "low", "0")  # both rows change
+    _editor(ws).add_row("rail")
+    _editor(ws).delete_row("rail", 2)
+    assert all(comment in ws.text("part", "board") for comment in comments)
+
+    project = data.Project(ws)
+    assert _editor(ws).rename(project, "characteristics", "rail", "rail 5") == "rail_5"
+    assert _editor(ws).rename(project, "pins", "S", "S2") == "S2"
+    now = ws.text("part", "board")
+    assert all(comment in now for comment in comments)
+    assert list(data.Part(ws, "board").entries("characteristics")) == ["rail_5", "other"]
+    while ws.undo():
+        pass
+    assert ws.text("part", "board") == text
+
+
+def test_steps_hold_a_spec_only_when_no_other_part_has_its_name(tmp_path: Path) -> None:
+    ws = _board(tmp_path)
+    ws.new("part", "small", {"name": "Small", "base": "board"})
+    editing = _editor(ws, "small")
+    editing.delete(data.Project(ws), "characteristics", "rail")  # board keeps it
+    assert editing.said == "Deleted rail. Steps that name it: rail › check_rail"
+    assert data.Part(ws, "small").left_out() == [("characteristics", "rail")]
+    with pytest.raises(data.Refused, match="Take it out there first"):
+        _editor(ws).delete(data.Project(ws), "characteristics", "rail")
+
+    ws.discard()  # without "small", whose own lines would hold the rename
+    ws.new("part", "apart", {"name": "Apart", "characteristics": {"rail": {}}})
+    editing = _editor(ws)
+    assert editing.rename(data.Project(ws), "characteristics", "rail", "r2") == "r2"
+    assert editing.said == "Renamed to r2. Steps that name it: rail › check_rail"
+
+
+def test_what_the_user_reads(tmp_path: Path) -> None:
+    files = {
+        "parts/a.yaml": "name: A\npart_number: N1\n",
+        "parts/b.yaml": "name: B\npart_number: N1\n",
+    }
+    ws = Workspace(_project(tmp_path, files))
+    ws.new("part", "c", {"name": "C", "characteristics": {"x": {"function": "dc_voltage"}}})
+    said = [f"{p.problem} {p.fix or ''}" for p in ws.problems()]
+    assert len(said) >= 2
+    assert not [s for s in said if s.startswith("Value error") or str(tmp_path) in s]
+    assert any("parts/b.yaml" in s for s in said)
+
+
+def test_who_names_a_part(tmp_path: Path) -> None:
+    ws = _board(tmp_path)
+    ws.new("part", "small", {"name": "Small", "base": "board"})
+    with pytest.raises(data.Refused, match="board is named by part small and fixture jig"):
+        _editor(ws).rename_file(data.Project(ws), "other")
+    for text, reason in (("", "needs a name"), ("jig", None)):
+        if reason:
+            with pytest.raises(data.Refused, match=reason):
+                _editor(ws, "small").rename_file(data.Project(ws), text)
+    assert _editor(ws, "small").rename_file(data.Project(ws), "tiny board-2") == "tiny_board-2"
 
 
 class _Query:
@@ -348,10 +447,17 @@ def _press(user: User, text: str) -> None:
     raise AssertionError(f"no button says {text!r}")
 
 
-def _save(user: User) -> None:
-    """Click the newest Save: the top bar's, or the one of the dialog it opened."""
-    buttons = [b for b in user.find(kind=ui.button).elements if b.text == "Save"]
+def _save(user: User, text: str = "Save") -> None:
+    """Click the newest Save (or ``text``): the top bar's, or the one of the dialog it opened."""
+    buttons = [b for b in user.find(kind=ui.button).elements if b.text == text]
     _fire(user, max(buttons, key=lambda b: b.id), "click")
+
+
+def _top(user: User, label: str) -> None:
+    """Click a button of the top bar, which shows an icon."""
+    buttons = user.find(kind=ui.button).elements
+    [button] = [b for b in buttons if b.props.get("aria-label") == label]
+    _fire(user, button, "click")
 
 
 async def test_the_page(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -399,3 +505,20 @@ async def test_the_page(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None
         _save(user)
         await user.should_see("Saved 1 file", retries=100)
         assert "value: 3.4" in _file(Workspace(tmp_path))
+
+        # A simulated user has a new tab at every page, so hand it one workspace.
+        one = Workspace(tmp_path)
+        monkeypatch.setattr(session, "workspace", lambda _root: one)
+        await user.open("/parts/board/edit")
+        await user.should_see("+ Add a spec", retries=50)
+        _save(user, "New")
+        await user.should_see("New part.", retries=50)
+        inputs = user.find(kind=ui.input).elements
+        [title] = [e for e in inputs if "tk-tn" in e.classes]  # the file's name
+        title.value = "first one"
+        _fire(user, title, "keydown.enter")
+        await user.should_see("first_one", retries=100)
+        _top(user, "Undo")
+        await user.should_not_see("first_one", retries=100)
+        _top(user, "Redo")
+        await user.should_see("first_one", retries=100)

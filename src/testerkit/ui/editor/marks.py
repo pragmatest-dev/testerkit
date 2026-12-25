@@ -52,13 +52,20 @@ def limit_strip_svg(
     readings: Sequence[float] = (),
     *,
     base: tuple[float | None, float | None] | None = None,
+    middle: float | None = None,
     height: int = 18,
 ) -> str:
     """The strip's drawing: a tick for each reading, red outside the limits, between two rails.
 
     ``base`` is another pair of limits to take the scale from, so rows of one spec share it.
+    Without limits nothing is judged: ``middle`` is a thin mark and every reading is grey.
     """
-    left, right = _strip_scale(*(base or (low, high)), readings)
+    unjudged = low is None and high is None
+    if unjudged and middle is not None:
+        reach = max([abs(v - middle) * 1.25 for v in readings] + [abs(middle) * 0.02]) or 1.0
+        left, right = middle - reach, middle + reach
+    else:
+        left, right = _strip_scale(*(base or (low, high)), readings)
 
     def x(value: float) -> float:
         return min(max((value - left) / ((right - left) or 1.0) * _WIDTH, 0), _WIDTH)
@@ -73,11 +80,16 @@ def limit_strip_svg(
     start = x(low) if low is not None else 0.0
     end = x(high) if high is not None else float(_WIDTH)
     fixed = 'vector-effect="non-scaling-stroke"'
-    if low is None and high is None:
+    if unjudged:
         ground = (
             f'<path d="M0 {height / 2:g}H{_WIDTH}" stroke="var(--line2)" '
             f'stroke-dasharray="2 3" {fixed}/>'
         )
+        if middle is not None:
+            ground += (
+                f'<path d="M{x(middle):.2f} 2V{height - 2}" stroke="var(--faint)" '
+                f'stroke-width="1" {fixed}/>'
+            )
     else:
         ground = (
             f'<rect x="{start:.2f}" y="2" width="{max(0, end - start):.2f}" '
@@ -90,6 +102,8 @@ def limit_strip_svg(
     )
     missed = sum(_outside(v, low, high) for v in readings)
     name = f"Limits and past readings: {len(readings)} readings, {missed} outside"
+    if unjudged and middle is not None:
+        name = f"Past readings: {len(readings)} readings, no limits"
     return (
         f'<svg width="100%" height="{height}" viewBox="0 0 {_WIDTH} {height}" '
         f'preserveAspectRatio="none" role="img" aria-label="{name}">{ground}'
