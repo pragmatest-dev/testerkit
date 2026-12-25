@@ -15,8 +15,8 @@ the main checkout's `.tmp/yaml-sweep/`): `sequences.md` +
 
 ## Owner decisions
 
-**Frozen on 2026-12-24.** New decisions are GitHub issues with the label `decision`. These rows
-hold until a newer issue changes them, and explain the Y numbers in the code.
+**History since 2026-12-24.** The decisions that hold are in [`decisions/`](../decisions/README.md),
+by category, and new ones go there. This table keeps the original wording up to Y258.
 
 | # | Date | Decision |
 |---|---|---|
