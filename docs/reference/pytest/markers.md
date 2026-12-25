@@ -207,6 +207,8 @@ The pytest plugin's `connections` fixture exposes the resolved `FixtureConnectio
 
 ## `testerkit_retry`
 
+When to use one, and what is recorded: [Retries](../../how-to/execution/retries.md).
+
 Per-test retry policy. Applied as `pytest-rerunfailures`' `flaky` marker (`max_retries` becomes `reruns`, `delay` becomes `reruns_delay`, `when` chooses which outcome is rerun); `pytest-rerunfailures` is a runtime dependency, installed with TesterKit.
 
 **Signature:** `@pytest.mark.testerkit_retry(max_retries=, delay=, when=)`

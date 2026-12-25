@@ -56,7 +56,7 @@ A project with no profile files prints nothing about profiles.
 | Key                | Meaning |
 |--------------------|---------|
 | `description`      | Free text; `profile show` and the JSON views carry it. |
-| `test_phase`       | The run's phase; the conventional values are `development`, `validation`, `characterization` and `production`. Any other text is accepted and given the same built-in requirements as every phase except `development`. |
+| `test_phase`       | The run's phase: `development`, or a name listed under `phases:` in `testerkit.yaml`, such as `production`. See [Phases](../../concepts/execution/phases.md). |
 | `sequence`         | The sequence this profile runs. `--sequence` naming a different one is an error. |
 | `params`           | The sequence's parameters, set for this profile (needs `sequence`). |
 | `roles`            | The sequence's role names mapped to the station's (needs `sequence`). |
@@ -125,6 +125,8 @@ profile `bench_quick` sets steps for the plain pytest run; sequence `rail` was s
 ```
 
 ## Phase, mocks and auto-confirm
+
+What a phase is, and why a run may not start: [Phases](../../concepts/execution/phases.md).
 
 The run's phase is, in order: the profile's `test_phase`, then `--test-phase` or
 `TESTERKIT_TEST_PHASE`, then `development`. A profile with a `test_phase` and a

@@ -29,6 +29,7 @@ Author and run tests.
 - [Test vectors & sweeps](execution/vector-expansion.md) — step `sweeps:`, `@parametrize`, the `vectors` fixture
 - [Spec-driven testing](execution/spec-driven-testing.md) — derive limits from the part YAML
 - [Read and write the test context](execution/test-context.md) — what the `context` fixture knows and how to use it from inside a test
+- [Retries](execution/retries.md) — run a test again after a missed reply, and see every attempt
 - [Profiles — named config sets](execution/profiles.md) — select which tests run and how
 - [Managing sessions](execution/managing-sessions.md) — connect/disconnect lifecycle for instrument usage
 - [Multi-UUT testing](execution/multi-uut-testing.md) — run multiple UUTs in parallel, with shared instruments

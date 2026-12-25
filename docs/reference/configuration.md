@@ -66,6 +66,8 @@ units:                            # optional — extra unit symbols
 
 ### Phase requirements
 
+For the explanation and worked examples, see [Phases](../concepts/execution/phases.md).
+
 A phase is a stage in a product's testing, plus the rules a run must meet to count as that stage. `development` is the default and requires nothing. Every other phase (`production`, `validation`, `characterization` are example names) is declared under `phases:`, and an unknown name stops the run with the closest declared one. A run is saved in the phase it asked for, or it does not start.
 
 Each requirement is a yes/no setting under the phase. Write only what you want to change:

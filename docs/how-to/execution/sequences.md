@@ -354,7 +354,7 @@ With `roles:` at the top, every declared role must be a role of the active stati
 
 ## Mocks and retries
 
-`mocks:` and `retry:` take the same shapes as the markers; see [Mock mode](../configuration/mock-mode.md) and [`testerkit_retry`](../../reference/pytest/markers.md#testerkit_retry).
+When a retry helps and what it records: [Retries](retries.md). `mocks:` and `retry:` take the same shapes as the markers; see [Mock mode](../configuration/mock-mode.md) and [`testerkit_retry`](../../reference/pytest/markers.md#testerkit_retry).
 
 ```yaml
 # sequences/buck.yaml (under steps:)
