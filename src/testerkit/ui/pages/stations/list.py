@@ -5,6 +5,7 @@ from typing import Any
 from nicegui import ui
 
 from testerkit.store import scan_stations
+from testerkit.ui.pages.stations.editor import open_new_station
 from testerkit.ui.shared.components import (
     HeaderProblems,
     data_table,
@@ -55,6 +56,7 @@ def stations_page(filter: str = "All", status: str = ""):
         page_header(
             "Test Stations",
             icon="settings_input_hdmi",
+            actions=[("New", "add", open_new_station)],
             problems=HeaderProblems(len(scan.problems), problems_only, lambda: _toggle_problems()),
             testid="stations-header",
         )
