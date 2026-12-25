@@ -3,6 +3,10 @@
 What the owner decided and why, by category. Only decisions that hold today are here. Read the
 categories your work touches before you propose, build or review, and cite the numbers.
 
+**The categories are the issue labels too,** as `area: <name>`, and a file has the same name as its
+label: `sequences`, `limits`, `profiles`, `phases`, `prompts`, `instruments`, `execution`, `data`,
+`reports`, `ui`, `cli`, `api`, `vscode`, `docs`. A category gets its file with its first decision.
+
 **Read them on `main`.** Every worktree on this PC sees it at once:
 `git show main:docs/_internal/decisions/limits.md`
 
