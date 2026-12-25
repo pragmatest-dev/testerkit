@@ -72,6 +72,9 @@ class MeasurementView(BaseModel):
     measurement_value: Number | None = None
     measurement_unit: str | None = None
     measurement_outcome: str | None = None
+    # Which sweep vector of the attempt, and which retry of that vector.
+    vector_index: int | None = None
+    vector_retry: int | None = None
     limit_low: Number | None = None
     limit_high: Number | None = None
     limit_nominal: Number | None = None
@@ -102,8 +105,13 @@ class StepView(BaseModel):
     step_path: str = ""
     # "setup", "steps" or "cleanup" for a sequence run; None for plain pytest and older runs.
     step_section: str | None = None
+    # 0 for the first attempt; each attempt is its own entry.
+    step_retry: int = 0
+    # The enclosing class sweep's vector, for a step inside a swept class.
+    vector_outer_index: int | None = None
     started_at: datetime | None = None
     ended_at: datetime | None = None
+    duration_s: float | None = None
     outcome: str | None = None
     message: str | None = None
     instruments: list[InstrumentView] = []
@@ -141,10 +149,15 @@ class RunView(BaseModel):
     uut_serial_number: str | None = None
     uut_part_number: str | None = None
     part_definition: str | None = None
+    fixture_definition: str | None = None
+    sequence_id: str | None = None
+    profile_id: str | None = None
     test_phase: str | None = None
     started_at: datetime | None = None
     ended_at: datetime | None = None
     outcome: str | None = None
+    # Why the run ended early, when it did.
+    message: str | None = None
     steps: list[StepView] = []
 
 
@@ -208,6 +221,8 @@ def _measurement_view(row: dict[str, Any]) -> MeasurementView:
         measurement_value=row.get("measurement_value"),
         measurement_unit=row.get("measurement_unit"),
         measurement_outcome=row.get("measurement_outcome"),
+        vector_index=row.get("vector_index"),
+        vector_retry=row.get("vector_retry"),
         limit_low=row.get("limit_low"),
         limit_high=row.get("limit_high"),
         limit_nominal=row.get("limit_nominal"),
@@ -313,8 +328,11 @@ def build_run_view(
                 step_index=step_idx,
                 step_path=step.step_path or "",
                 step_section=step.step_section,
+                step_retry=step.step_retry or 0,
+                vector_outer_index=step.vector_outer_index,
                 started_at=step.started_at,
                 ended_at=step.ended_at,
+                duration_s=step.duration_s,
                 outcome=step.outcome,
                 message=step.message,
                 instruments=_instruments_from_step_rows([used.get(key, {})]),
@@ -329,10 +347,14 @@ def build_run_view(
         uut_serial_number=run.uut_serial_number,
         uut_part_number=run.uut_part_number,
         part_definition=run.part_definition,
+        fixture_definition=run.fixture_definition,
+        sequence_id=run.sequence_id,
+        profile_id=run.profile_id,
         test_phase=run.test_phase,
         started_at=run.started_at,
         ended_at=run.ended_at,
         outcome=run.outcome,
+        message=run.message,
         steps=step_views,
     )
 

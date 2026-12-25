@@ -1,0 +1,156 @@
+'use strict';
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { afterEach, beforeEach, test } = require('node:test');
+const { state, reset, window } = require('./vscode');
+const { Project, failedSteps, stepLines } = require('../extension');
+
+let project;
+let root;
+let details;
+let runs;
+
+const step = (step_path, outcome, more) => ({
+  step_path, step_name: step_path, step_section: 'steps', outcome, measurements: [], instruments: [], started_at: 't', ended_at: 't', ...more,
+});
+const left = (name) => step(name, 'skipped', { message: 'not selected (narrowed by sequences/rail.yaml::a)' });
+/** The next run, newest first as TesterKit lists them. */
+function ran(unit, outcome, steps, more) {
+  const run = { run_id: String(runs.length), uut_serial_number: unit, sequence_id: 'rail', outcome, started_at: 't', ended_at: 't', ...more };
+  runs.unshift(run);
+  details[run.run_id] = { steps };
+}
+const attention = async () => (await project.findFailing()).map((r) => r.uut_serial_number);
+
+afterEach(() => fs.rmSync(root, { recursive: true }));
+beforeEach(() => {
+  reset();
+  runs = [];
+  details = {};
+  root = fs.mkdtempSync(path.join(os.tmpdir(), 'testerkit-vscode-'));
+  fs.writeFileSync(path.join(root, 'testerkit.yaml'), 'name: board\ndefault_profile: dev  # daily\ndefault_station: "bench"\nmock_instruments: true\n');
+  project = new Project(root, { asAbsolutePath: (p) => p, workspaceState: { get: (_, d) => d, update() {} } });
+  project.readDefaults();
+  project.lists = { profile: [{ id: 'dev', config: { sequence: 'rail' } }] };
+  project.python = async () => '/env/bin/python';
+  project.detail = async (run) => { project.details.set(run.run_id, details[run.run_id]); return details[run.run_id]; };
+  project.call = async () => ({ runs: [...runs] });
+});
+
+test('a failed unit needs attention until the whole sequence passes', async () => {
+  ran('A', 'failed', [step('a', 'failed'), step('b', 'passed')]);
+  await project.poll();
+  assert.deepEqual(await attention(), ['A']);
+  ran('A', 'passed', [step('a', 'passed'), left('b')]);
+  await project.poll();
+  assert.deepEqual(await attention(), ['A'], 'a pass of some steps does not clear it');
+  ran('A', 'passed', [step('x', 'passed')], { sequence_id: 'burn_in' });
+  await project.poll();
+  assert.deepEqual(await attention(), ['A'], 'nor does another sequence');
+  ran('A', 'passed', [step('a', 'passed'), step('b', 'passed')]);
+  await project.poll();
+  assert.deepEqual(await attention(), []);
+});
+
+test('a run in progress does not clear its unit', async () => {
+  ran('A', 'failed', [step('a', 'failed')]);
+  ran('A', null, [], { ended_at: null });
+  await project.poll();
+  assert.deepEqual(await attention(), ['A']);
+});
+
+test('the lists are called empty only after they are filled', async () => {
+  ran('A', 'failed', [step('a', 'failed')]);
+  const detail = project.detail;
+  project.detail = async (run) => { assert.notEqual(state.contexts['testerkit.ready'], true); return detail(run); };
+  await project.poll();
+  assert.equal(state.contexts['testerkit.ready'], true);
+});
+
+test('failed steps: the last attempt counts, setup and cleanup never', () => {
+  assert.deepEqual(failedSteps([
+    step('retried', 'failed'), step('retried', 'passed'), step('bad', 'failed'),
+    step('power_on', 'errored', { step_section: 'setup' }), step('power_off', 'errored', { step_section: 'cleanup' }),
+  ]), ['bad']);
+});
+
+test('failed steps: a call gives way to its own failed steps', () => {
+  assert.deepEqual(failedSteps([step('call/one', 'failed'), step('call/two', 'passed'), step('call', 'failed')]), ['call/one']);
+});
+
+test('Rerun Failed uses the failed run\'s unit, profile and station', async () => {
+  ran('A', 'failed', [step('a', 'failed'), step('b', 'passed'), step('c', 'errored')], { profile_id: 'dev', station_definition: 'bench_02' });
+  state.answers = ['A'];
+  await project.rerunFailed(runs[0]);
+  assert.equal(state.shown[0].options.value, 'A');
+  assert.deepEqual(state.tasks[0].execution.args, ['-m', 'pytest', '--mock-instruments', '--uut-serial', 'A', '--test-profile', 'dev',
+    '--station', 'bench_02', 'sequences/rail.yaml::a', 'sequences/rail.yaml::c']);
+});
+
+test('without a serial number nothing runs', async () => {
+  await project.start();
+  assert.equal(state.tasks.length, 0);
+});
+
+test('a refused run of some steps offers the whole sequence', async () => {
+  state.answers = ['A'];
+  await project.start({ sequence: 'rail', step: 'a' });
+  state.answers = ['Run Whole Sequence', 'A'];
+  await project.refused(state.tasks[0].name);
+  const [, message, input] = state.shown;
+  assert.match(message.text, /did not start/);
+  assert.equal(input.options.value, 'A');
+  assert.ok(!state.tasks[1].execution.args.some((a) => a.includes('::')));
+  await project.refused(state.tasks[1].name);
+  assert.deepEqual(state.shown.at(-1).buttons, [], 'a whole sequence has nothing more to offer');
+});
+
+test('Stop interrupts the chosen run only, and is offered only while one is going', async () => {
+  const watching = project.watchTasks();
+  const typed = [];
+  window.terminals = [1, 2].map((pid) => ({ processId: Promise.resolve(pid), sendText: (text) => typed.push([pid, text]) }));
+  for (const [i, unit] of ['A', 'B'].entries()) {
+    state.answers = [unit];
+    await project.start();
+    state.started.fire({ execution: { task: state.tasks[i] }, processId: i + 1 });
+  }
+  assert.equal(state.contexts['testerkit.live'], true);
+  state.answers = [state.tasks[1].name];
+  await project.stop();
+  assert.deepEqual(typed, [[2, '\x03']]);
+  state.ended.fire({ execution: { task: state.tasks[1] }, exitCode: 2 });
+  await project.stop();
+  assert.deepEqual(typed[1], [1, '\x03'], 'one left: no question');
+  state.ended.fire({ execution: { task: state.tasks[0] }, exitCode: 2 });
+  assert.equal(state.contexts['testerkit.live'], false);
+  watching.forEach((w) => w.dispose());
+});
+
+test('another sequence runs without the default profile', async () => {
+  state.answers = ['A'];
+  await project.start({ sequence: 'burn_in' });
+  const { args } = state.tasks[0].execution;
+  assert.ok(args.includes('--no-test-profile'));
+  assert.equal(args[args.indexOf('--sequence') + 1], 'burn_in');
+});
+
+test('each step is found on the line it starts, wherever its name is', () => {
+  const lines = [
+    'description: a', 'setup:', '- name: on', 'steps:', '  - name: "first"  # why', '    mocks:', '      - name: no', '  - test: t.py::b',
+    '    limits:', '      name: {low: 1}', '    name: second', '  - {test: t.py::c, name: third}', '  - {name: fourth, test: t.py::d}', 'other:', '  - name: no',
+  ];
+  const found = stepLines(lines).flatMap((name, line) => (name ? [[line, name]] : []));
+  assert.deepEqual(found, [[2, 'on'], [4, 'first'], [7, 'second'], [11, 'third'], [12, 'fourth']]);
+});
+
+test('every command in the manifest exists, and every command the code runs is in it', () => {
+  const manifest = JSON.stringify(require('../package.json'));
+  const code = fs.readFileSync(path.join(__dirname, '../extension.js'), 'utf8');
+  for (const { command } of JSON.parse(manifest).contributes.commands) {
+    assert.match(code, new RegExp(`\\b${command.split('.')[1]}\\b`), command);
+  }
+  const known = new Set([...manifest.matchAll(/"command":"(testerkit\.\w+)"/g)].map((m) => m[1]));
+  for (const [, used] of manifest.matchAll(/command:(testerkit\.\w+)/g)) assert.ok(known.has(used), used);
+});

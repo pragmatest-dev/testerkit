@@ -1,0 +1,369 @@
+{
+  "name": "testerkit",
+  "displayName": "TesterKit",
+  "description": "Hardware test runs, units and project files beside your code.",
+  "version": "0.0.1",
+  "publisher": "pragmatest",
+  "private": true,
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/pragmatest-dev/testerkit",
+    "directory": "editors/vscode"
+  },
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Testing",
+    "Visualization"
+  ],
+  "main": "./extension.js",
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "activationEvents": [
+    "workspaceContains:testerkit.yaml"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "TesterKit runs your project's Python environment."
+    },
+    "virtualWorkspaces": false
+  },
+  "contributes": {
+    "configuration": {
+      "title": "TesterKit",
+      "properties": {
+        "testerkit.python": {
+          "type": "string",
+          "default": "",
+          "scope": "machine-overridable",
+          "markdownDescription": "The Python that has TesterKit installed. Empty: the project's `.venv`, then the interpreter chosen in the Python extension."
+        }
+      }
+    },
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "testerkit",
+          "title": "TesterKit",
+          "icon": "media/testerkit.svg"
+        }
+      ]
+    },
+    "views": {
+      "testerkit": [
+        {
+          "id": "testerkit.next",
+          "name": "Run",
+          "when": "testerkit.project",
+          "initialSize": 2
+        },
+        {
+          "id": "testerkit.attention",
+          "name": "Needs Attention",
+          "when": "testerkit.project",
+          "initialSize": 2
+        },
+        {
+          "id": "testerkit.project",
+          "name": "Project",
+          "when": "testerkit.project",
+          "initialSize": 4
+        },
+        {
+          "id": "testerkit.runs",
+          "name": "Runs",
+          "when": "testerkit.project",
+          "initialSize": 5
+        },
+        {
+          "id": "testerkit.empty",
+          "name": "TesterKit",
+          "when": "!testerkit.project"
+        }
+      ],
+      "debug": [
+        {
+          "id": "testerkit.step",
+          "name": "Step",
+          "when": "testerkit.paused",
+          "visibility": "visible",
+          "initialSize": 3
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "testerkit.empty",
+        "contents": "Open a folder to use TesterKit.\n[Open Folder](command:vscode.openFolder)",
+        "when": "testerkit.setup == closed"
+      },
+      {
+        "view": "testerkit.empty",
+        "contents": "This folder isn't a TesterKit project.\n[Create Project](command:testerkit.createProject)\nIt has no testerkit.yaml. If your project is somewhere else, [open its folder](command:vscode.openFolder).",
+        "when": "testerkit.setup == none"
+      },
+      {
+        "view": "testerkit.empty",
+        "contents": "TesterKit isn't detected in this project's Python.\n[Install TesterKit](command:testerkit.install)\nIf it is installed in another environment, choose that one.\n[Choose Python](command:testerkit.choosePython)",
+        "when": "testerkit.setup == missing"
+      },
+      {
+        "view": "testerkit.empty",
+        "contents": "This project's TesterKit is too old for this extension, which needs 0.8.0 or newer.\n[Update TesterKit](command:testerkit.install)\nUpdating changes the environment your tests run in.\n[Choose Python](command:testerkit.choosePython)",
+        "when": "testerkit.setup == old"
+      },
+      {
+        "view": "testerkit.attention",
+        "contents": "Every file loads, and no unit's latest run failed.",
+        "when": "testerkit.ready"
+      },
+      {
+        "view": "testerkit.runs",
+        "contents": "No runs yet.\n[Run](command:testerkit.run)",
+        "when": "testerkit.ready"
+      }
+    ],
+    "commands": [
+      {
+        "command": "testerkit.createProject",
+        "title": "Create Project",
+        "category": "TesterKit"
+      },
+      {
+        "command": "testerkit.install",
+        "title": "Install or Update TesterKit",
+        "category": "TesterKit"
+      },
+      {
+        "command": "testerkit.choosePython",
+        "title": "Choose Python",
+        "category": "TesterKit"
+      },
+      {
+        "command": "testerkit.run",
+        "title": "Run",
+        "category": "TesterKit",
+        "icon": "$(play)"
+      },
+      {
+        "command": "testerkit.runStep",
+        "title": "Run Step",
+        "category": "TesterKit",
+        "icon": "$(play)"
+      },
+      {
+        "command": "testerkit.stop",
+        "title": "Stop",
+        "category": "TesterKit",
+        "icon": "$(debug-stop)"
+      },
+      {
+        "command": "testerkit.debug",
+        "title": "Debug",
+        "category": "TesterKit",
+        "icon": "$(debug-alt)"
+      },
+      {
+        "command": "testerkit.debugStep",
+        "title": "Debug Step",
+        "category": "TesterKit",
+        "icon": "$(debug-alt)"
+      },
+      {
+        "command": "testerkit.chooseProfile",
+        "title": "Choose Profile",
+        "category": "TesterKit"
+      },
+      {
+        "command": "testerkit.chooseSequence",
+        "title": "Choose Sequence",
+        "category": "TesterKit"
+      },
+      {
+        "command": "testerkit.chooseStation",
+        "title": "Choose Station",
+        "category": "TesterKit"
+      },
+      {
+        "command": "testerkit.chooseInstruments",
+        "title": "Choose Real or Mock Instruments",
+        "category": "TesterKit"
+      },
+      {
+        "command": "testerkit.openRun",
+        "title": "Open Run",
+        "category": "TesterKit",
+        "icon": "$(open-preview)"
+      },
+      {
+        "command": "testerkit.rerunFailed",
+        "title": "Rerun Failed Steps",
+        "category": "TesterKit",
+        "icon": "$(debug-rerun)"
+      },
+      {
+        "command": "testerkit.openLastRun",
+        "title": "Open Last Run",
+        "category": "TesterKit"
+      },
+      {
+        "command": "testerkit.openLastFailure",
+        "title": "Open Last Failure",
+        "category": "TesterKit"
+      },
+      {
+        "command": "testerkit.copyRunId",
+        "title": "Copy Run ID",
+        "category": "TesterKit"
+      },
+      {
+        "command": "testerkit.refresh",
+        "title": "Refresh",
+        "category": "TesterKit",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "testerkit.showLog",
+        "title": "Show Log",
+        "category": "TesterKit"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "testerkit.run",
+          "when": "view == testerkit.next",
+          "group": "navigation@1"
+        },
+        {
+          "command": "testerkit.debug",
+          "when": "view == testerkit.next",
+          "group": "navigation@2"
+        },
+        {
+          "command": "testerkit.stop",
+          "when": "view == testerkit.next && testerkit.live",
+          "group": "navigation@3"
+        },
+        {
+          "command": "testerkit.refresh",
+          "when": "view == testerkit.project",
+          "group": "navigation"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "testerkit.openRun",
+          "when": "viewItem =~ /^(run|badRun)$/",
+          "group": "inline"
+        },
+        {
+          "command": "testerkit.openRun",
+          "when": "viewItem =~ /^(run|badRun)$/",
+          "group": "1@1"
+        },
+        {
+          "command": "testerkit.rerunFailed",
+          "when": "viewItem == badRun",
+          "group": "inline@1"
+        },
+        {
+          "command": "testerkit.rerunFailed",
+          "when": "viewItem == badRun",
+          "group": "1@3"
+        },
+        {
+          "command": "testerkit.copyRunId",
+          "when": "viewItem =~ /^(run|badRun)$/",
+          "group": "1@2"
+        },
+        {
+          "command": "testerkit.run",
+          "when": "viewItem == sequence",
+          "group": "inline@1"
+        },
+        {
+          "command": "testerkit.debug",
+          "when": "viewItem == sequence",
+          "group": "inline@2"
+        }
+      ],
+      "editor/title/run": [
+        {
+          "command": "testerkit.run",
+          "when": "testerkit.project && resourcePath =~ /[\\\\/]sequences[\\\\/].*\\.ya?ml$/"
+        },
+        {
+          "command": "testerkit.debug",
+          "when": "testerkit.project && resourcePath =~ /[\\\\/]sequences[\\\\/].*\\.ya?ml$/"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "testerkit.createProject",
+          "when": "testerkit.setup == none"
+        },
+        {
+          "command": "testerkit.install",
+          "when": "testerkit.setup == missing || testerkit.setup == old"
+        },
+        {
+          "command": "testerkit.runStep",
+          "when": "false"
+        },
+        {
+          "command": "testerkit.openRun",
+          "when": "false"
+        },
+        {
+          "command": "testerkit.copyRunId",
+          "when": "false"
+        },
+        {
+          "command": "testerkit.run",
+          "when": "testerkit.project"
+        },
+        {
+          "command": "testerkit.chooseProfile",
+          "when": "testerkit.project"
+        },
+        {
+          "command": "testerkit.chooseSequence",
+          "when": "testerkit.project"
+        },
+        {
+          "command": "testerkit.chooseStation",
+          "when": "testerkit.project"
+        },
+        {
+          "command": "testerkit.chooseInstruments",
+          "when": "testerkit.project"
+        },
+        {
+          "command": "testerkit.openLastRun",
+          "when": "testerkit.project"
+        },
+        {
+          "command": "testerkit.openLastFailure",
+          "when": "testerkit.project"
+        },
+        {
+          "command": "testerkit.refresh",
+          "when": "testerkit.project"
+        },
+        {
+          "command": "testerkit.debugStep",
+          "when": "false"
+        },
+        {
+          "command": "testerkit.debug",
+          "when": "testerkit.project"
+        }
+      ]
+    }
+  }
+}

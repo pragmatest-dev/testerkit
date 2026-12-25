@@ -55,10 +55,18 @@ from testerkit.store import merged_definition_files
 # ---------------------------------------------------------------------------
 
 
+class RunResponse(RunRow):
+    """One run as the API lists it: ``file_path``, a storage path, is left out."""
+
+    file_path: SkipJsonSchema[str | None] = Field(
+        default=None, exclude=True, json_schema_extra={"reference": "hidden"}
+    )
+
+
 class RunsListResponse(BaseModel):
     """``GET /runs`` — list of recent runs (denormalized run-level summaries)."""
 
-    runs: list[RunRow]
+    runs: list[RunResponse]
 
 
 class StepResponse(StepRow):

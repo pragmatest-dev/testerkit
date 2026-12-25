@@ -314,6 +314,7 @@ class RunsQuery:
         profile: str | list[str] | None = None,
         outcome: str | list[str] | None = None,
         serial: str | list[str] | None = None,
+        station_definition: str | list[str] | None = None,
         since: str | None = None,
         until: str | None = None,
     ) -> list[RunRow]:
@@ -333,6 +334,7 @@ class RunsQuery:
                 ``part`` filters by ``uut_part_number`` (operator-
                 facing); ``station`` by ``station_hostname``; ``lot``
                 by ``uut_lot_number``.
+            station_definition: The station file's id, filtered the same way.
             since / until: ISO date or datetime strings. Filter
                 ``started_at`` to ``[since, until]`` (inclusive).
                 ``None`` / empty contributes nothing.
@@ -350,6 +352,7 @@ class RunsQuery:
                     "profile_id": profile,
                     "outcome": outcome,
                     "uut_serial_number": serial,
+                    "station_definition": station_definition,
                 }
             )
         )

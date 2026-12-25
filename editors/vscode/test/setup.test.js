@@ -1,0 +1,70 @@
+'use strict';
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { afterEach, beforeEach, test } = require('node:test');
+const { state, reset } = require('./vscode');
+const { NEEDS, inside, installSteps, older, stateOf } = require('../setup');
+
+const PACKAGE = 'testerkit>=' + NEEDS;
+const SYSTEM = { python: '/usr/bin/python3', own: false };
+const CONDA = { python: '/opt/conda/envs/bench/bin/python', own: true };
+let root;
+let own;
+
+afterEach(() => fs.rmSync(root, { recursive: true }));
+beforeEach(() => {
+  reset();
+  root = fs.mkdtempSync(path.join(os.tmpdir(), 'testerkit-vscode-'));
+  own = inside(path.join(root, '.venv'), 'python');
+});
+const makeEnv = () => { fs.mkdirSync(path.dirname(own), { recursive: true }); fs.writeFileSync(own, ''); };
+
+test('versions compare as numbers', () => {
+  assert.ok(older('0.9.0', '0.10.0'));
+  assert.ok(!older('0.10.0', '0.9.9'));
+  assert.ok(!older('1', '1.0.0'));
+});
+
+test('missing, old, ready, and a source checkout as it is', () => {
+  assert.equal(stateOf(null), 'missing');
+  assert.equal(stateOf({ python: 'p' }), 'missing');
+  assert.equal(stateOf({ version: '0.7.2' }), 'old');
+  assert.equal(stateOf({ version: '0.7.2', source: true }), 'ready');
+  assert.equal(stateOf({ version: NEEDS }), 'ready');
+});
+
+test('the system\'s Python is never installed into', () => {
+  assert.deepEqual(installSteps(root, SYSTEM, undefined), [
+    ['/usr/bin/python3', '-m', 'venv', path.join(root, '.venv')],
+    [own, '-m', 'pip', 'install', '--upgrade', PACKAGE],
+  ]);
+  assert.deepEqual(installSteps(root, SYSTEM, 'uv'), [
+    ['uv', 'venv', path.join(root, '.venv')], ['uv', 'pip', 'install', '--python', own, PACKAGE],
+  ]);
+});
+
+test('an environment that is there is used', () => {
+  makeEnv();
+  assert.deepEqual(installSteps(root, { python: own, own: true }, undefined), [[own, '-m', 'pip', 'install', '--upgrade', PACKAGE]]);
+  assert.deepEqual(installSteps(root, CONDA, undefined), [[CONDA.python, '-m', 'pip', 'install', '--upgrade', PACKAGE]]);
+});
+
+test('a uv project gets a dependency, but not when its Python is another environment\'s', () => {
+  fs.writeFileSync(path.join(root, 'uv.lock'), '');
+  assert.deepEqual(installSteps(root, SYSTEM, 'uv'), [['uv', 'add', PACKAGE]]);
+  assert.deepEqual(installSteps(root, CONDA, 'uv'), [['uv', 'pip', 'install', '--python', CONDA.python, PACKAGE]]);
+});
+
+test('a Python chosen in the settings is the one installed into', () => {
+  fs.writeFileSync(path.join(root, 'uv.lock'), '');
+  state.settings.python = '/chosen/python';
+  const found = { python: '/chosen/python', own: false };
+  assert.deepEqual(installSteps(root, found, 'uv'), [['uv', 'pip', 'install', '--python', '/chosen/python', PACKAGE]]);
+});
+
+test('no Python: uv brings one, else there is nothing to run', () => {
+  assert.equal(installSteps(root, null, undefined), null);
+  assert.equal(installSteps(root, null, 'uv')[0][1], 'venv');
+});

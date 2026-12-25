@@ -360,9 +360,9 @@ def generate_report(
 def _write_json(data: ReportData, output: Path, *, utc: bool = False) -> None:
     """Write JSON report. Timestamps render in the report's timezone (stated once
     via the top-level ``timezone`` field) as ``YYYY-MM-DD HH:MM:SS``."""
-    # vector_index and retry are the CSV report's columns.
+    # vector_index and retry are the CSV report's columns; vector_retry is in retry.
     kept = [
-        {k: v for k, v in m.items() if k not in ("vector_index", "retry")}
+        {k: v for k, v in m.items() if k not in ("vector_index", "vector_retry", "retry")}
         for m in data.measurements
     ]
     # Localize each measurement's timestamp to the report's zone (the only
