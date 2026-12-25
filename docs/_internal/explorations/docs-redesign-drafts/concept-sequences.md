@@ -1,3 +1,5 @@
+<!-- WAITS for Y259: `main:` beside setup and cleanup. Do not merge before it is built. -->
+
 # Sequences
 
 A sequence is an ordered list of steps for one test run, written in a YAML file. Each step says what to run and with which settings: limits, input values, retries.
@@ -18,16 +20,16 @@ A sequence adds what a collection of test functions doesn't have:
 
 Order and settings can be reviewed and changed in the sequence file, without reading or editing the test code.
 
-## Setup, steps, cleanup
+## Setup, main, cleanup
 
-A sequence has a `steps` list for testing the unit. `setup` and `cleanup` are optional lists that run before and after it.
+A sequence can have three lists of steps. `setup` runs first, then `main`, then `cleanup`:
 
 ```yaml
 # sequences/power_board.yaml
 setup:
   - name: power_on
     action: tests/test_power_board.py::test_power_on
-steps:
+main:
   - name: rail
     test: tests/test_power_board.py::test_rail
     limits:
@@ -49,15 +51,17 @@ They are separate lists because a failure has a different effect in each:
 
 | List | Used for | If a step in it fails or errors |
 |---|---|---|
-| `setup` | What the tests rely on, such as power | The rest of `setup` and all of `steps` are skipped. `cleanup` runs. |
-| `steps` | Testing the unit | See [Failures and errors](#failures-and-errors). `cleanup` runs. |
+| `setup` | What the tests rely on, such as power | The rest of `setup` and all of `main` are skipped. `cleanup` runs. |
+| `main` | Testing the unit | See [Failures and errors](#failures-and-errors). `cleanup` runs. |
 | `cleanup` | Returning the bench to a safe state | The remaining cleanup steps still run. |
 
-Cleanup also runs when the run is stopped. If `power_off` were the last entry in `steps`, an error in `rail` would end the run before it, and the supply would stay on.
+Cleanup also runs when the run is stopped. If `power_off` were the last entry in `main`, an error in `rail` would end the run before it, and the supply would stay on.
 
 A [pytest fixture](https://docs.pytest.org/en/stable/how-to/fixtures.html#yield-fixtures-recommended) can also set up and clean up. Use a fixture for what one test needs, and these lists for what the whole sequence needs. Setup and cleanup steps are visible in the sequence file and have their own results; a fixture's code is not, and does not.
 
 Cleanup does not run if the program is killed or the PC loses power. It doesn't replace a hardware interlock.
+
+`steps` is another word for `main`. The examples in these docs use `steps` for a sequence that has no setup or cleanup.
 
 ## Step types
 
@@ -68,7 +72,7 @@ Cleanup does not run if the program is killed or the PC loses power. It doesn't 
 | `prompt` | Asks the operator and records the answer | `led` |
 | `sequence` | Runs another sequence, with its own setup and cleanup | a power-up check used by several products |
 
-All of them can be used in `setup`, `steps` and `cleanup`.
+All of them can be used in every list.
 
 ## Failures and errors
 
