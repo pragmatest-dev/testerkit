@@ -1021,7 +1021,9 @@ async def explore_page(request: Request):  # noqa: PLR0915
                     reason="Pick another day, or clear the Outcome filter.",
                 )
                 return
-            values = [r.measurement_value for r in rows_ if r.measurement_value is not None]
+            values = [
+                v for r in rows_ if (v := r.measurement_value) is not None and math.isfinite(v)
+            ]
             if values:
                 ui.echart(
                     raw_box_option(

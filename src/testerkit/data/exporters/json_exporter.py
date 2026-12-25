@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
+from testerkit.data._json_numbers import word_for
 from testerkit.data.event_log import EventSubscriber
 from testerkit.data.events import (
     MeasurementRecorded,
@@ -29,14 +30,14 @@ from testerkit.data.subscribers._output_file import OutputFile
 def _jsonable(obj: Any) -> Any:
     """Coerce a value tree to valid-JSON-safe form before ``json.dumps``.
 
-    Non-finite floats (``NaN``/``Inf`` are not valid JSON) become ``null``;
+    Non-finite floats (``NaN``/``Inf`` are not valid JSON) become their words (Y243);
     ``datetime`` / ``UUID`` / ``bytes`` / ``set`` — which can appear in the
     free-form ``inputs`` / ``outputs`` dicts — become
     strings/lists. Without this a NaN measurement emits invalid JSON and a
     datetime in an input raises ``TypeError`` mid-export.
     """
     if isinstance(obj, float):
-        return obj if math.isfinite(obj) else None
+        return obj if math.isfinite(obj) else word_for(obj)
     if isinstance(obj, dict):
         return {k: _jsonable(v) for k, v in obj.items()}
     if isinstance(obj, (list, tuple, set, frozenset)):

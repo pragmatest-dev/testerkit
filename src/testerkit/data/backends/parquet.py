@@ -43,6 +43,7 @@ import pyarrow.ipc as ipc
 import pyarrow.parquet as pq
 
 from testerkit.data._atomic import atomic_write_table
+from testerkit.data._json_numbers import loads_numbers
 from testerkit.data.backends._event_accumulator import EventAccumulator
 from testerkit.data.backends._row_helpers import (
     HAS_NUMPY,
@@ -875,7 +876,7 @@ def _deserialize_ref(
                 return np.load(f)
         elif ext == ".json":
             with open_stream() as f:
-                return json.loads(f.read())
+                return loads_numbers(f.read().decode())
         elif ext == ".bin":
             with open_stream() as f:
                 return f.read()

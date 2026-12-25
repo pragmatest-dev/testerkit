@@ -66,6 +66,8 @@ What each line does:
 4. `compute_rise_time_us` / `compute_overshoot_v` — pure functions that work on `wf.Y` (sample values) and `wf.dt` (sample interval in seconds).
 5. `verify(...)` — records a parquet measurement row with value, limit, and the `scope_step` output. Both rows carry the same URI.
 
+`compute_rise_time_us` returns `math.nan` when the rail never gets to the 90 % level. `NaN` fails every limit, so that unit fails `rise_time_us`.
+
 `observe` and `verify` are pytest fixtures provided by TesterKit's bundled plugin — they appear as parameters in the test signature with no import needed.
 
 ## The mock scope

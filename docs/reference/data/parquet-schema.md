@@ -223,6 +223,28 @@ The Query API projects these lane structs into the `inputs` EAV table (keyed by 
 | `uut_pin` | string | UUT pin driven by this input (NULL if not applicable) |
 | `source_method` | string | How the value was captured: `code` (the default), `operator` (a prompt answer, or any `required_inputs` value), `agent` (a prompt an AI agent answered itself), or `stand_in` (a prompt answered by the auto-confirm switch). Every entry carries one. |
 
+**`NaN` and infinity in `value_json`.** `value_json` is strict JSON, which has no number for them, so a list or dict holds each one as `{"$numberDouble": "NaN"}`, `{"$numberDouble": "Infinity"}` or `{"$numberDouble": "-Infinity"}` (MongoDB's extended form). A dict of your own whose only key is `$numberDouble` is written with one more `$`. Undo both when you read the file with your own tools:
+
+```python
+import json
+import re
+
+
+def unwrap(found):
+    if len(found) == 1:
+        [(key, inner)] = found.items()
+        if key == "$numberDouble":
+            return float(inner)
+        if re.fullmatch(r"\$\$+numberDouble", key):
+            return {key[1:]: inner}
+    return found
+
+
+value = json.loads(value_json, object_hook=unwrap)
+```
+
+`value_double` holds the number itself. The `.json` files in the files store use the same form, and the TesterKit Python API, pages, reports and CLI undo it for you.
+
 **Naming convention** (applies to `name` inside each entry):
 
 | Type | Pattern | Examples |

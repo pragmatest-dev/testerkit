@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from datetime import UTC, datetime
 from typing import Any
 
@@ -505,7 +506,7 @@ def _sparkline_svg(samples: list[Any]) -> str:
             v = entry[1]
         else:
             v = entry
-        if isinstance(v, (int, float)):
+        if isinstance(v, (int, float)) and math.isfinite(v):
             numeric.append(float(v))
 
     if len(numeric) < 2:

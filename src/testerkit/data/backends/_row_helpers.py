@@ -7,7 +7,6 @@ added in one place.
 
 from __future__ import annotations
 
-import json
 import logging
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -16,6 +15,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 
+from testerkit.data._json_numbers import dumps_numbers, loads_numbers
 from testerkit.data.models import Measurement, TestRun, TestVector
 from testerkit.data.ref import classify_value, is_ref
 from testerkit.environment import EnvironmentSnapshot
@@ -211,7 +211,7 @@ def _io_entry(
     elif value_type in ("scalar:str", "uri"):
         entry["value_text"] = str(value)
     elif value_type in ("list", "dict"):
-        entry["value_json"] = json.dumps(value, default=str)
+        entry["value_json"] = dumps_numbers(value, default=str)
     else:  # other:*
         entry["value_text"] = repr(value)
     return entry
@@ -251,7 +251,7 @@ def _io_value(entry: dict[str, Any]) -> Any:
         return entry.get("value_timestamp")
     if value_type in ("list", "dict"):
         raw = entry.get("value_json")
-        return json.loads(raw) if raw is not None else None
+        return loads_numbers(raw) if raw is not None else None
     return entry.get("value_text")  # scalar:str, uri, other:*
 
 
