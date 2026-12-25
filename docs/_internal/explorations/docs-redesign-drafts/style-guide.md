@@ -40,7 +40,7 @@ Read 2026-12-25 for how they explain, not how they look. Copy the technique, nev
 6. **Show the obvious approach failing** before the one that works (React).
 7. **Answer the objection the reader is already making.** Tailwind heads a section "Why not just use inline styles?"
 8. **Compare with something they know, and say where the comparison ends.** Pydantic: models are like dataclasses, with differences that matter.
-9. **If a word means something else elsewhere, say so at once.** Pydantic explains its own use of "validation". In OpenHTF and TofuPilot a "phase" is one test step.
+9. **If a word means something else elsewhere, say so at once.** Pydantic explains its own use of "validation". Do it without naming the other tool: "a phase is a stage of testing, not a step of a test".
 10. **State the default first, then how to change it, then what the change costs** (Django).
 11. **Say when the reader doesn't need it** (Kubernetes, on namespaces).
 
@@ -51,7 +51,7 @@ What we don't take: TofuPilot's pages often say what a setting does without sayi
 1. **Talk to the reader as "you".** Use "we" only in Learn.
 2. **State facts flatly.** Drop "typically", "should be able to", "simple" and "powerful".
 3. **Give the reason when a rule looks odd.** "`measure` never triggers a retry on its value, because it records a reading without judging it."
-4. **Don't sell, and don't compare** with other tools, except on the page for people moving from one.
+4. **Don't sell, and don't compare** with other tools. The only exception is a page titled "TesterKit vs <tool>". (Owner, 2026-12-25)
 5. **Don't teach the reader's own job.** They know what a limit is. Still say what you mean by a word people use differently, such as "stage" or "phase".
 
 ## Words
