@@ -8,11 +8,13 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import threading
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from datetime import UTC, date, datetime, timedelta
 from functools import partial
 from pathlib import Path
+from uuid import uuid4
 
 import duckdb
 import pyarrow as pa
@@ -25,6 +27,8 @@ from testerkit.data import _index_epoch, retention
 from testerkit.data import _runs_duckdb_daemon as daemon
 from testerkit.data._runs_prune import prune_runs_index, stale_run_paths
 from testerkit.data.backends.parquet import RunFileUnreadable, extract_refs
+from testerkit.data.event_log import EventLog, event_file_may_be_written
+from testerkit.data.events import SessionEnded
 from testerkit.data.retention import (
     KEPT_CLIENT,
     KEPT_DAMAGED,
@@ -348,7 +352,7 @@ def test_an_event_file_that_cannot_be_read_to_its_end_keeps_its_folder(
             assert "Nothing to prune." in output
             assert (
                 "Kept 1 event folder(s) older than 30d: they hold a file that cannot be read "
-                "to its end." in output
+                "to its end; waiting does not help." in output
             )
             assert events.exists()
     finally:
@@ -380,7 +384,7 @@ def test_a_rejected_event_keeps_its_folder_after_the_cursor_passes_it(
     for flags in (["--dry-run"], []):
         output = _events_prune(data, *flags)
         assert (
-            "Kept 1 event folder(s) older than 30d: they hold events the server rejected." in output
+            "Kept 1 event folder(s) older than 30d: they hold events the server rejected" in output
         )
         assert events.exists()
 
@@ -458,6 +462,8 @@ class _Bench:
     def assert_kept(self, reason: str) -> None:
         output = _events_prune(self.data)
         assert f"Kept 1 event folder(s) older than 30d: they {reason}" in output
+        assert f"  {self.day.name}/" in output  # the folder, and the file if it can be listed
+        assert "waiting does not help" in output
         assert self.day.exists()
 
     def assert_removed(self) -> None:
@@ -585,6 +591,118 @@ def test_a_file_read_while_it_was_being_written_is_not_kept_for_good(
 
     assert bench.missing() == []
     bench.assert_removed()
+
+
+def _writing(events: Path, flushes: int) -> Iterator[None]:
+    """A real event log that stops twice in each flush: with half of it on disk, then all."""
+    session = uuid4()
+    log = EventLog(events, session, flush_threshold=1)
+    size = 0
+    for _ in range(flushes):
+        log.emit(SessionEnded(session_id=session))
+        whole = log.path.read_bytes()
+        with log.path.open("r+b") as half:
+            half.truncate(size + (len(whole) - size) // 2)
+        yield
+        with log.path.open("r+b") as rest:
+            rest.write(whole)
+        size = len(whole)
+        yield
+    log.close()
+
+
+def test_a_file_being_written_is_read_again_and_then_pruned(
+    data: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    events = data / "events"
+    server = _Server(late_rows=False)
+    monkeypatch.setattr(forward_cmd, "_post_ingest", server)
+    forward = partial(
+        forward_cmd._forward_once,
+        events,
+        events / "_forward_cursor.json",
+        "http://server.invalid",
+        "token",
+        timeout=1,
+        flush_all=True,
+        scanner=forward_cmd.WalScanner(),
+    )
+    for _ in _writing(events, 5):
+        forward()
+    forward()
+
+    assert server.posted == len(server.stored) == 5
+    (day,) = [p for p in events.iterdir() if p.is_dir()]
+    day.rename(events / (date.today() - timedelta(days=_OLD_DAYS)).isoformat())
+    assert "Kept" not in _events_prune(data)
+    assert not list(events.glob("*/*.arrow"))
+
+
+def test_a_file_is_being_written_only_while_its_process_runs(tmp_path: Path) -> None:
+    running = tmp_path / f"session-{os.getpid()}.arrow"
+    assert event_file_may_be_written(running)
+    assert not event_file_may_be_written(tmp_path / "session-999999999.arrow")
+    assert not event_file_may_be_written(tmp_path / "notes.arrow")
+    running.with_name(f"{running.stem}_0001.arrow").touch()
+    assert not event_file_may_be_written(running)  # its writer has moved on
+
+
+def test_a_repaired_file_needs_confirming_only_for_what_was_passed_over(
+    data: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bench = _Bench(data, monkeypatch, late_rows=True)
+    _overwrite(bench.bad, 0.5, b"\xff" * 64)
+    bench.forward()
+    bench.bad.write_bytes(bench.whole)
+
+    bench.forward(scanner=forward_cmd.WalScanner())  # as after a restart
+
+    assert bench.missing() == []
+    bench.assert_removed()
+
+
+def test_an_older_versions_event_file_is_sent_and_pruned(
+    data: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bench = _Bench(data, monkeypatch, late_rows=False)
+    table = pa.ipc.open_stream(bench.whole).read_all()
+    for column in ["slot_id", "uut_serial", "instrument_id", "node_id", "fixture_id", "station_id"]:
+        table = table.append_column(column, pa.array(["x"] * table.num_rows, pa.string()))
+    with pa.OSFile(str(bench.bad), "wb") as sink:
+        with pa.ipc.new_stream(sink, table.schema) as writer:
+            writer.write_table(table)
+
+    bench.forward()
+
+    assert bench.missing() == []
+    bench.assert_removed()
+
+
+def test_a_flipped_bit_that_asks_for_too_much_memory_blocks_nothing(
+    data: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bench = _Bench(data, monkeypatch, late_rows=True)
+    _flip_until_out_of_memory(bench.bad)
+
+    bench.forward()
+
+    assert {"10", "11", "12"} <= bench.server.stored
+    bench.assert_kept("hold a file that cannot be read to its end")
+
+
+def _flip_until_out_of_memory(path: Path) -> None:
+    """Flip the one bit of *path* that makes pyarrow ask for more memory than there is."""
+    whole = path.read_bytes()
+    for at in range(len(whole)):
+        path.write_bytes(whole[:at] + bytes([whole[at] ^ 0x80]) + whole[at + 1 :])
+        try:
+            with pa.OSFile(str(path), "rb") as source:
+                pa.ipc.open_stream(source).read_all()
+        except pa.ArrowMemoryError:
+            return
+        except (OSError, ValueError, KeyError, pa.ArrowException):
+            pass  # some other damage
+    pytest.fail("no flipped bit makes pyarrow run out of memory")
 
 
 def test_a_half_written_file_sends_its_complete_events_and_keeps_its_folder(

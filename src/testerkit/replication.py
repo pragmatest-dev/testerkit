@@ -105,13 +105,11 @@ class WalScanner:
     def __init__(self) -> None:
         self._files: dict[Path, tuple[int, int, dict[str, int]]] = {}
         #: What the last read could not read to its end, as paths under the events dir
-        #: (a folder that cannot be listed ends in ``/``).
-        self.incomplete: list[str] = []
+        #: (a folder that cannot be listed ends in ``/``), each with the highest offset read.
+        self.incomplete: dict[str, int] = {}
         #: For a caller that sends such files again: each one's state on disk when it was
         #: last sent, so that an unchanged file is not sent on every pass.
         self.sent_again: dict[str, tuple[int, int, int]] = {}
-        #: Events of such files that the server has reported as inserted.
-        self.confirmed: set[str] = set()
 
     def read(
         self, events_dir: Path, cursor: dict[str, int], folders: Sequence[Path] | None = None
@@ -119,12 +117,12 @@ class WalScanner:
         """Same contract as :func:`read_segments`."""
         tables: list[pa.Table] = []
         seen: set[Path] = set()
-        self.incomplete = []
+        self.incomplete = {}
         # Segments live one directory deep: ``events_dir/<date-or-_replicated>/*.arrow``.
         # ``folders`` narrows the pass to those folders (the forwarder's catch-up window).
         segments, unlisted = _wal_files(events_dir, folders)
         for folder in unlisted:
-            self.incomplete.append(f"{folder.name}/")
+            self.incomplete[f"{folder.name}/"] = -1
         for seg in sorted(segments):
             seen.add(seg)
             try:
@@ -132,7 +130,7 @@ class WalScanner:
             except FileNotFoundError:
                 continue
             except OSError:
-                self.incomplete.append(seg.relative_to(events_dir).as_posix())
+                self.incomplete[seg.relative_to(events_dir).as_posix()] = -1
                 continue
             cached = self._files.get(seg)
             if (
@@ -144,7 +142,8 @@ class WalScanner:
                 continue
             table, complete = read_event_file(seg)
             maxes: dict[str, int] = {}
-            if table is not None and table.num_rows:
+            # A file from before events were ordered has nothing that can be sent.
+            if table is not None and table.num_rows and "event_offset" in table.column_names:
                 tables.append(table)
                 agg = table.group_by("writer_key").aggregate([("event_offset", "max")])
                 for wk, off in zip(
@@ -159,7 +158,9 @@ class WalScanner:
             else:
                 # Never skipped as unchanged: a permission can return without a new mtime.
                 self._files.pop(seg, None)
-                self.incomplete.append(seg.relative_to(events_dir).as_posix())
+                self.incomplete[seg.relative_to(events_dir).as_posix()] = max(
+                    maxes.values(), default=-1
+                )
         for gone in set(self._files) - seen:
             del self._files[gone]
         if not tables:

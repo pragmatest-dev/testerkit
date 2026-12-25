@@ -78,7 +78,7 @@ from testerkit.data._index_epoch import folders_to_scan, watermark_after
 from testerkit.data._json_numbers import spell_non_finite
 from testerkit.data.channels import flight_manager
 from testerkit.data.channels.client import ChannelClient
-from testerkit.data.event_log import read_event_file
+from testerkit.data.event_log import event_file_may_be_written, read_event_file
 from testerkit.data.event_store import EventStore
 from testerkit.data.files.catalog_manager import subscribe_catalog, subscribe_frames
 from testerkit.data.live_channels import (
@@ -469,14 +469,20 @@ def _advance_cursor(cursor: dict[str, int], table, rejected_ids: set[str]) -> di
     return out
 
 
-def _note_unread(events_dir: Path, cursor: dict[str, int], incomplete: list[str]) -> bool:
+def _note_unread(events_dir: Path, cursor: dict[str, int], incomplete: dict[str, int]) -> bool:
     """Note in *cursor* each WAL file that could not be read to its end; whether the cursor
-    changed, which must be saved before any offset moves past such a file."""
+    changed, which must be saved before any offset moves past such a file.
+
+    A file its writer may still add to is not noted: it is read again on the next pass, and
+    no offset can move past what it has left until the writer starts another file.
+    """
     changed = False
-    for rel in incomplete:
-        if FORWARD_UNREAD_PREFIX + rel not in cursor:
+    for rel, highest in incomplete.items():
+        if FORWARD_UNREAD_PREFIX + rel in cursor:
+            continue
+        if rel.endswith("/") or not event_file_may_be_written(events_dir / rel):
             log.warning("events file %s cannot be read to its end; what can be read is sent", rel)
-            cursor[FORWARD_UNREAD_PREFIX + rel] = 0
+            cursor[FORWARD_UNREAD_PREFIX + rel] = highest + 1
             changed = True
     # A folder that can be listed again stands for each of its files.
     for key in [k for k in cursor if k.startswith(FORWARD_UNREAD_PREFIX) and k.endswith("/")]:
@@ -517,6 +523,8 @@ def _read_noted(events_dir: Path, cursor: dict[str, int], scanner: WalScanner) -
         if scanner.sent_again.get(key) == state:
             continue
         table, complete = read_event_file(seg)
+        if table is not None and "event_offset" not in table.column_names:
+            table = None
         if table is not None:
             placed = [off is not None for off in table.column("event_offset").to_pylist()]
             table = table.filter(placed)
@@ -549,13 +557,56 @@ def _runs_of(table: pa.Table, ids: set[str]) -> Iterator[tuple[pa.Table, bool]]:
             start = end
 
 
-def _settle_noted(cursor: dict[str, int], noted: dict[str, _Noted], scanner: WalScanner) -> bool:
-    """Drop the note of each file read to its end whose every event the server has reported as
-    inserted; remember the others as sent. Whether the cursor changed."""
+def _placed(table: pa.Table) -> Iterator[tuple[str, str, int]]:
+    """Each row of *table* as (event id, writer, offset)."""
+    return zip(
+        table.column("id").to_pylist(),
+        table.column("writer_key").to_pylist(),
+        table.column("event_offset").to_pylist(),
+        strict=True,
+    )
+
+
+def _passed_over(cursor: dict[str, int], noted: dict[str, _Noted]) -> set[str]:
+    """The events of noted files that the cursor moved past without sending: at or below the
+    writer's offset, and not below the note's (the server has all under that)."""
+    return {
+        event_id
+        for key, read in noted.items()
+        if read.rows is not None
+        for event_id, writer, offset in _placed(read.rows)
+        if cursor[key] <= offset <= cursor.get(writer, -1)
+    }
+
+
+def _record_sent(
+    cursor: dict[str, int],
+    noted: dict[str, _Noted],
+    chunk: pa.Table,
+    stored: bool,
+    unstored: set[str],
+) -> None:
+    """Raise each note over what *chunk* put on the server. A file with an event the server
+    did not take (*stored* false) goes in *unstored* and its note rises no further."""
+    ids = set(chunk.column("id").to_pylist())
+    for key, read in noted.items():
+        if read.rows is None or key in unstored:
+            continue
+        sent = [offset for event_id, _, offset in _placed(read.rows) if event_id in ids]
+        if sent and stored:
+            cursor[key] = max(cursor[key], max(sent) + 1)
+        elif sent:
+            unstored.add(key)
+
+
+def _settle_noted(
+    cursor: dict[str, int], noted: dict[str, _Noted], unstored: set[str], scanner: WalScanner
+) -> bool:
+    """Drop the note of each file read to its end that the server has all of; remember the
+    others as sent. Whether the cursor changed."""
     changed = False
     for key, read in noted.items():
-        ids = set() if read.rows is None else set(read.rows.column("id").to_pylist())
-        if read.complete and ids <= scanner.confirmed:
+        if read.complete and key not in unstored:
             del cursor[key]
             changed = True
         else:
@@ -586,11 +637,12 @@ def _forward_once(
     that is not due sends nothing and its cursor stays put, so offsets are never skipped.
     ``scanner`` carries the WAL file-skip cache across passes.
 
-    A file that cannot be read to its end is noted in the cursor file (:func:`_note_unread`)
-    and the other files go on being sent. A noted file is sent whole, again, whenever it
-    changes, and the server drops what it holds. Its note, and so its date folder, stays
-    until the file is read to its end and the server reports each of its events as inserted:
-    a server may drop an event that arrives behind the writer's offsets and call it a repeat.
+    A file that cannot be read to its end, and that its writer will not add to, is noted in the
+    cursor file (:func:`_note_unread`) and the other files go on being sent. A noted file is
+    sent whole, again, whenever it changes, and the server drops what it holds. Its note, and
+    so its date folder, stays until the file is read to its end and the server reports as
+    inserted each event the cursor had moved past without sending: a server may drop an event
+    that arrives behind the writer's offsets and call it a repeat.
 
     Instead of one POST of everything-past-cursor (which 413s a large backlog
     forever), the new rows are sliced into chunks each ≤ ``max_bytes`` and the
@@ -628,7 +680,7 @@ def _forward_once(
         # Sent in one order with every pending row, or the cursor would pass a held one.
         table = _with_rows(table, noted_rows)
         flush_all = True
-    elif _settle_noted(cursor, noted, scanner):  # nothing in them to send
+    elif _settle_noted(cursor, noted, set(), scanner):  # nothing in them to send
         _save_cursor(cursor_path, cursor)
     if table is None or table.num_rows == 0:
         return None
@@ -647,13 +699,14 @@ def _forward_once(
     # local event type is forwarded, ``run.materialized`` included.
     agg: dict = {"inserted": 0, "deduped": 0, "rejected_ids": []}
     # What the server has not yet reported as inserted goes in requests of its own.
-    unconfirmed = noted_ids - scanner.confirmed
+    passed = _passed_over(cursor, noted)
+    unstored: set[str] = set()
     chunks = (
-        (chunk, from_noted)
-        for run, from_noted in _runs_of(table, unconfirmed)
+        (chunk, late)
+        for run, late in _runs_of(table, passed)
         for chunk in chunk_table_by_bytes(run, max_bytes=max_bytes)
     )
-    for chunk, from_noted in chunks:
+    for chunk, late in chunks:
         body = _to_ipc_bytes(chunk)
         if len(body) > max_bytes:
             # One row-batch alone exceeds the budget: send it as its own request
@@ -672,14 +725,15 @@ def _forward_once(
             events_dir.parent / "runs" / "_forward_conflicts.jsonl", rejected, url
         )
         cursor = _advance_cursor(cursor, chunk, rejected)
+        _record_sent(
+            cursor, noted, chunk, not late or disp.get("inserted") == chunk.num_rows, unstored
+        )
         if use_cursor:
             _save_cursor(cursor_path, cursor)
         agg["inserted"] += disp.get("inserted") or 0
         agg["deduped"] += disp.get("deduped") or 0
         agg["rejected_ids"].extend(disp.get("rejected_ids", []))
-        if from_noted and disp.get("inserted") == chunk.num_rows:
-            scanner.confirmed.update(chunk.column("id").to_pylist())
-    if noted_ids and _settle_noted(cursor, noted, scanner):
+    if noted_ids and _settle_noted(cursor, noted, unstored, scanner):
         _save_cursor(cursor_path, cursor)
     return agg
 

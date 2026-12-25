@@ -65,7 +65,7 @@ Each finished run file is uploaded once to `/ingest/runs`. The list of uploaded 
 
 An event the server rejects is listed in `runs/_forward_conflicts.jsonl`, and `testerkit data prune` keeps its date folder.
 
-An event file that cannot be read to its end, or whose header is damaged, does not stop the others. What can be read is sent, and the forwarder notes the file. It sends the whole file again whenever the file changes, and the receiver drops the events it already holds. `testerkit data prune` keeps the date folder until the file is read to its end and the receiver has reported each of its events as `inserted`: a receiver may drop an event that arrives behind the writer's offsets and count it as `deduped`.
+An event file that cannot be read to its end, or whose header is damaged, does not stop the others. What can be read is sent. A file that its writer may still add to (the writing process runs and has not started a later file) is read again on the next pass. The forwarder notes any other. It sends a noted file whole again whenever the file changes, and the receiver drops the events it already holds. `testerkit data prune` keeps the date folder until the file is read to its end and the receiver has reported as `inserted` each event the forwarder had passed over: a receiver may drop an event that arrives behind the writer's offsets and count it as `deduped`.
 
 The upload records do not know which server they belong to. After you point `testerkit forward` at a different server, run `testerkit forward --once --no-cursor` and let it finish before you run `testerkit data prune`: it sends every enabled store's full set to the new server without reading or writing the records.
 

@@ -212,6 +212,9 @@ def data_prune(
         click.echo(f"Kept {len(kept)} run(s) older than {older_than}: {reason}.")
     for reason, folders in notes.kept_event_folders.items():
         click.echo(f"Kept {len(folders)} event folder(s) older than {older_than}: {reason}.")
+        for path in folders:
+            name = f"{path.parent.name}/{path.name}" if path.suffix else f"{path.name}/"
+            click.echo(f"  {name}")
     if notes.unreadable_runs:
         click.echo(
             f"Files and channels were not pruned: {len(notes.unreadable_runs)} run file(s) "

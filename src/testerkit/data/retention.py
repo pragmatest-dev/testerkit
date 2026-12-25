@@ -38,8 +38,9 @@ _DURATION_RE = re.compile(r"^(\d+)d$")
 _FORWARD_CURSOR_NAME = "_forward_cursor.json"
 
 # In the events cursor, ``unread:<folder>/<file>`` names a WAL file the forwarder could not read
-# to its end, and ``unread:<folder>/`` a folder it could not list (the value is unused). The entry
-# goes once the file was read to its end and the server reported each of its events as inserted.
+# to its end, with the offset under which the server has all of it (``0``: none known), and
+# ``unread:<folder>/`` a folder it could not list. The entry goes once the file was read to its end
+# and the server has all of it.
 FORWARD_UNREAD_PREFIX = "unread:"
 
 # The uploader's files, read the same way (the on-disk format is the coupling): the sent list
@@ -106,12 +107,16 @@ KEPT_CLIENT = "saved through the Python client, which never uploads"
 KEPT_DAMAGED = "damaged, cannot be read"
 
 # Why `data prune` keeps an event date folder older than the cutoff.
-KEPT_EVENTS_UNREADABLE = "they hold a file that cannot be read to its end"
-KEPT_EVENTS_REJECTED = "they hold events the server rejected"
+KEPT_EVENTS_UNREADABLE = "they hold a file that cannot be read to its end; waiting does not help"
+KEPT_EVENTS_TOO_OLD = (
+    "they hold a file written by a TesterKit too old to upload; waiting does not help"
+)
+KEPT_EVENTS_REJECTED = "they hold events the server rejected; waiting does not help"
 KEPT_EVENTS_UNCONFIRMED = (
     "they had a file `testerkit forward` could not read, and the server has not confirmed "
-    "it stored all of its events"
+    "it stored all of its events; if `testerkit forward` has run since, waiting does not help"
 )
+KEPT_EVENTS_BEING_WRITTEN = "they hold a file that is still being written"
 KEPT_EVENTS_WAITING = "they hold events that `testerkit forward` has not sent"
 
 
@@ -181,25 +186,34 @@ def _load_forward_cursor(events_dir: Path) -> dict[str, int]:
         return {}
 
 
-def _why_events_kept(date_dir: Path, cursor: dict[str, int], rejected: set[str]) -> str | None:
-    """Why the events date folder *date_dir* must be kept, or ``None`` when every event in it
-    is known to have reached the server.
+def _why_events_kept(
+    date_dir: Path, cursor: dict[str, int], rejected: set[str]
+) -> tuple[str, Path] | None:
+    """Why the events date folder *date_dir* must be kept, with the file that says so (the
+    folder when no file can be named), or ``None`` when every event in it is known to have
+    reached the server.
 
     A file that cannot be read to its end holds events nobody can show were sent. An event
     the server rejected is not on it, although the cursor moves past it once a later event of
     the same writer is accepted. An event past the cursor was not sent. A folder with no rows
     has nothing to lose.
     """
-    from testerkit.data.event_log import read_event_file
+    from testerkit.data.event_log import event_file_may_be_written, read_event_file
 
-    refused = waiting = False
+    found: dict[str, Path] = {}  # the first file for each reason
     try:
         # Listing raises on a folder that cannot be read; a glob would call it empty.
         for seg in sorted(p for p in date_dir.iterdir() if p.suffix == ".arrow"):
             table, complete = read_event_file(seg)
             if not complete:
-                return KEPT_EVENTS_UNREADABLE
+                being_written = event_file_may_be_written(seg)
+                found.setdefault(
+                    KEPT_EVENTS_BEING_WRITTEN if being_written else KEPT_EVENTS_UNREADABLE, seg
+                )
             if table is None or table.num_rows == 0:
+                continue
+            if "event_offset" not in table.column_names:
+                found.setdefault(KEPT_EVENTS_TOO_OLD, seg)
                 continue
             ids = table.column("id").to_pylist() if rejected else [None] * table.num_rows
             for writer_key, offset, event_id in zip(
@@ -208,17 +222,27 @@ def _why_events_kept(date_dir: Path, cursor: dict[str, int], rejected: set[str])
                 ids,
                 strict=True,
             ):
-                refused = refused or str(event_id) in rejected
+                if str(event_id) in rejected:
+                    found.setdefault(KEPT_EVENTS_REJECTED, seg)
                 if offset is not None and offset > cursor.get(str(writer_key), -1):
-                    waiting = True
+                    found.setdefault(KEPT_EVENTS_WAITING, seg)
     except (OSError, ValueError, KeyError):
-        return KEPT_EVENTS_UNREADABLE
-    if refused:
-        return KEPT_EVENTS_REJECTED
+        return KEPT_EVENTS_UNREADABLE, date_dir
     unread = f"{FORWARD_UNREAD_PREFIX}{date_dir.name}/"
-    if any(key.startswith(unread) for key in cursor):
-        return KEPT_EVENTS_UNCONFIRMED
-    return KEPT_EVENTS_WAITING if waiting else None
+    for key in sorted(k for k in cursor if k.startswith(unread)):
+        found.setdefault(KEPT_EVENTS_UNCONFIRMED, date_dir / key.removeprefix(unread))
+    # What no wait or later run changes is said first.
+    for reason in (
+        KEPT_EVENTS_UNREADABLE,
+        KEPT_EVENTS_TOO_OLD,
+        KEPT_EVENTS_REJECTED,
+        KEPT_EVENTS_UNCONFIRMED,
+        KEPT_EVENTS_BEING_WRITTEN,
+        KEPT_EVENTS_WAITING,
+    ):
+        if reason in found:
+            return reason, found[reason]
+    return None
 
 
 def prune_date_dirs(
@@ -248,7 +272,8 @@ def prune_date_dirs(
 
     ``removed_files``, when given, is filled with the ``*.arrow`` files inside the
     directories that were (or would be) deleted, so the caller can tidy what indexes them.
-    ``kept``, when given, is filled with the pinned directories older than *cutoff*, by reason.
+    ``kept``, when given, is filled by reason with one entry for each pinned directory older than
+    *cutoff*: the file that keeps it, or the directory when no file can be named.
 
     Raises:
         PermissionError: If *base_dir* is not owned by the current project.
@@ -280,10 +305,10 @@ def prune_date_dirs(
             continue
         if dir_date >= cutoff:
             continue
-        reason = _why_events_kept(child, cursor, rejected) if skip_unforwarded else None
-        if reason is not None:
+        why = _why_events_kept(child, cursor, rejected) if skip_unforwarded else None
+        if why is not None:
             if kept is not None:
-                kept.setdefault(reason, []).append(child)
+                kept.setdefault(why[0], []).append(why[1])
             continue  # pinned — not known to be on the server, F10's guard
         removed.append(child)
         if removed_files is not None:
@@ -304,7 +329,8 @@ class PruneNotes:
     kept_runs: dict[str, list[Path]] = field(default_factory=dict)
     # Run files that cannot be read. While any exist, files and channels pruning delete nothing.
     unreadable_runs: list[Path] = field(default_factory=list)
-    # Event date folders older than the cutoff that were kept, by reason.
+    # Event date folders older than the cutoff that were kept, by reason: one path for each, the
+    # file that keeps it or the folder itself.
     kept_event_folders: dict[str, list[Path]] = field(default_factory=dict)
 
 

@@ -14,6 +14,7 @@ from __future__ import annotations
 import itertools
 import json
 import os
+import re
 import threading
 import warnings
 from collections.abc import Callable
@@ -24,6 +25,7 @@ from uuid import UUID, uuid4
 
 import pyarrow as pa
 
+from testerkit.data._daemon_lifecycle import _pid_alive
 from testerkit.data._event_filters import event_matches_role
 from testerkit.data._event_json import read_event_json, write_event_json
 from testerkit.data._ipc_writer import (
@@ -94,34 +96,57 @@ _IPC_SCHEMA = pa.schema(
 
 _DEFAULT_FLUSH_THRESHOLD = 50
 
-# The columns without which an event cannot be placed in a writer's order.
-_ORDER_COLUMNS = {"id", "writer_key", "event_offset"}
+# Columns older versions wrote and the schema no longer has; all strings.
+_RETIRED_COLUMNS = frozenset(
+    {"slot_id", "uut_serial", "instrument_id", "node_id", "fixture_id", "station_id"}
+)
+# The columns that place an event in its writer's order; files from 0.1 have neither.
+_ORDER_COLUMNS = frozenset({"writer_key", "event_offset"})
+
+# ``{session_id}-{pid}.arrow``, and ``..._0001.arrow`` for each later segment.
+_EVENT_FILE_STEM = re.compile(r"(?P<stem>.+-(?P<pid>\d+?))(?:_(?P<segment>\d{4,}))?")
 
 
 def read_event_file(path: Path) -> tuple[pa.Table | None, bool]:
     """:func:`read_ipc_salvaging` for an event file: one whose header is damaged, naming a
-    column no event file has or giving one another type, reads as no rows, not complete.
+    column no version writes or giving one another type, reads as no rows, not complete.
 
-    A file may hold fewer columns than are written now (an older writer's).
+    A file may hold fewer columns than are written now, or retired ones (an older writer's).
     """
     table, complete = read_ipc_salvaging(path)
     if table is None:
         return None, complete
     try:
-        names = table.schema.names
+        names = set(table.schema.names)
         sound = (
-            _ORDER_COLUMNS <= set(names)
-            and len(names) == len(set(names))
-            and all(
-                _IPC_SCHEMA.get_field_index(f.name) >= 0
-                and f.nullable
-                and f.type == _IPC_SCHEMA.field(f.name).type
-                for f in table.schema
-            )
+            "id" in names
+            and len(names) == len(table.schema.names)
+            and len(_ORDER_COLUMNS & names) != 1
+            and all(_is_event_column(f) for f in table.schema)
         )
     except ValueError:  # a header that is not text
         sound = False
     return (table, complete) if sound else (None, False)
+
+
+def _is_event_column(column: pa.Field) -> bool:
+    if column.name in _RETIRED_COLUMNS:
+        return column.type == pa.string()
+    return (
+        _IPC_SCHEMA.get_field_index(column.name) >= 0
+        and column.nullable
+        and column.type == _IPC_SCHEMA.field(column.name).type
+    )
+
+
+def event_file_may_be_written(path: Path) -> bool:
+    """Whether the writer of the event file ``path`` may still add to it: the process its
+    name carries is running and it has not started a later segment."""
+    match = _EVENT_FILE_STEM.fullmatch(path.stem)
+    if match is None or not _pid_alive(int(match["pid"])):
+        return False
+    later = int(match["segment"] or 0) + 1
+    return not path.with_name(f"{match['stem']}_{later:04d}.arrow").exists()
 
 
 _DEFAULT_MAX_ROWS_PER_SEGMENT = 10_000

@@ -230,7 +230,7 @@ def read_ipc_salvaging(path: Path) -> tuple[pa.Table | None, bool]:
                 batches.append(batch)
             # Damage can look like the end-of-stream marker: the reader then stops early.
             complete = source.tell() == source.size()
-    except (OSError, ValueError, KeyError):
+    except (OSError, ValueError, KeyError, pa.ArrowException):  # ArrowException: e.g. memory
         complete = False
     return (pa.Table.from_batches(batches) if batches else None), complete
 
