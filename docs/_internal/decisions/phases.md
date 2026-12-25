@@ -9,11 +9,12 @@ stage.** A run is saved in the phase it asked for, or it does not start. It is n
 Relabelling switched off production's checks on a real unit, and the run could still pass.
 *Replaces the demotion rules of Y18, Y44, Y124 and Y152.*
 
-**Y223, Y185 – `development` is the only phase name the framework knows.** It is the default, it
+**Y223, Y185, Y245 – `development` is the only phase name the framework knows.** It is the default, it
 requires nothing, and nothing in it counts. Every other name is the user's choice, treated the same,
-and is named under `phases:` in `testerkit.yaml`; an unknown name stops the run.
+and needs no entry in `testerkit.yaml` to run.
 *Why:* `characterization` or `production` are examples, not special cases; people use phases and
-sequences as they wish.
+sequences as they wish. *Y245 replaces "an unknown name stops the run" in Y223. Not in `main` yet:
+it is on `build/yield-by-sequence`.*
 
 **Y223 – Requirements are yes/no settings under a phase;** a line left out keeps its default. On by
 default outside `development`: `verify_limit_configured`, `unit_serial_recorded`,
