@@ -101,8 +101,10 @@ from testerkit.yaml_save import (
     check_definition_id,
     check_version,
     check_writable,
+    comment_texts,
     dump_facts,
     file_version,
+    move_link_and_write,
     patch_yaml,
     rename_key,
     save_text,
@@ -2982,6 +2984,11 @@ def new_definition_text(content: dict[str, Any]) -> str:
     return dump_yaml(content) if content else ""
 
 
+def definition_comments(text: str) -> list[str]:
+    """The comments of a definition's *text*, in order."""
+    return comment_texts(text)
+
+
 def patched_definition_text(text: str, content: dict[str, Any], path: Path) -> str:
     """*text* changed only where it must be to state *content*; see :func:`patch_yaml`."""
     return patch_yaml(text, content, path, _YAML_TEXT)
@@ -3005,12 +3012,19 @@ def check_definition_loads(kind: str, path: Path) -> None:
         load_strict(FILE_LOADERS[kind], path)
 
 
-def write_renamed_definition(path: Path, text: str, source: bytes) -> bytes:
-    """Write a renamed file, which must not exist, with the line ends of *source*, the bytes it
-    was read as; text that did not change is those bytes."""
+def write_renamed_definition(
+    path: Path, text: str, source_path: Path, source: bytes, *, moved: bool
+) -> bytes:
+    """Write a renamed file, which must not exist, as the file it was: with the line ends of
+    *source*, the bytes it was read as (text that did not change is those bytes), with the
+    permissions of *source_path*. When that one is a link and is *moved* (not staying as
+    another file), the link itself takes the new name and *source_path* is gone."""
     same = definition_text(source, path) == text
     data = source if same else with_line_endings(source.decode("utf-8"), text).encode("utf-8")
-    write_atomic(path, data, create=True)
+    if moved and source_path.is_symlink():
+        move_link_and_write(path, data, source_path, source)
+    else:
+        write_atomic(path, data, create=True, like=source_path)
     return data
 
 

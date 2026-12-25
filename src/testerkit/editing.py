@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Literal
 
@@ -278,8 +278,10 @@ class Workspace:
 
     # -- changes ----------------------------------------------------------
 
-    def change(self, label: str, edits: Sequence[Edit]) -> None:
+    def change(self, label: str, edits: Sequence[Edit]) -> bool:
         """Make *edits*, to one file or several, one after another, as one undo step.
+
+        Returns whether they changed any text; when they did not, there is no new step.
 
         Whether the result is a valid definition is for :meth:`problems`, not for this call.
 
@@ -298,7 +300,7 @@ class Workspace:
                 data = store.parse_definition_text(text, doc.path)
                 _apply(data, edit, doc.path)
                 texts[key] = store.patched_definition_text(text, data, doc.path)
-        self._commit(label, texts)
+        return self._commit(label, texts)
 
     @property
     def can_undo(self) -> bool:
@@ -325,6 +327,19 @@ class Workspace:
         self._set(step.after)
         self._undo.append(step)
         return step.label
+
+    def step_files(self, *, redo: bool = False) -> list[tuple[FileType, str]]:
+        """The files that the next :meth:`undo` (or :meth:`redo`) would change."""
+        steps = self._redo if redo else self._undo
+        return list(steps[-1].before) if steps else []
+
+    def copy(self) -> Workspace:
+        """The same unsaved changes and history, to change apart from these."""
+        other = Workspace(self.root)
+        other._docs = {key: replace(doc) for key, doc in list(self._docs.items())}
+        other._undo, other._redo = list(self._undo), list(self._redo)
+        other._links = {key: set(found) for key, found in list(self._links.items())}
+        return other
 
     def changed(self) -> list[OpenFile]:
         """The files a save would write or delete."""
@@ -375,7 +390,7 @@ class Workspace:
         gone = {old.path for _, old in renames.values()}
         results: list[SaveResult] = []
         for key, doc in self._docs.items():
-            if doc.change == "unchanged" or doc.path in gone:
+            if doc.change == "unchanged" or (doc.path in gone and doc.text is None):
                 continue
             source = renames[key][1] if key in renames else doc
             diff = store.definition_diff(doc.path, source.original or "", doc.text or "")
@@ -392,9 +407,10 @@ class Workspace:
     def save(self) -> list[SaveResult]:
         """Write the changed files and delete the deleted ones.
 
-        Everything is checked before the first write: :meth:`problems` finds none that is new,
-        each file to be written loads, also one that did not load before, and each version
-        still holds.
+        What is checked and written is what there is when the call starts: a change made while
+        it runs stays unsaved. Everything is checked before the first write: :meth:`problems`
+        finds none that is new, each file to be written loads, also one that did not load
+        before, and each version still holds.
         Returns what :meth:`preview` showed, with each file's new version.
 
         Raises:
@@ -404,9 +420,22 @@ class Workspace:
             UnwritableChangeError: a file or its folder is read-only.
             PartialSaveError: a write failed after the checks.
         """
+        taken = self.copy()
+        read = {key: doc.disk for key, doc in taken._docs.items()}
+        try:
+            return taken._save()
+        finally:  # what was written is what the files hold now, also after a failure
+            for key, doc in taken._docs.items():
+                if doc.disk is not read[key] and key in self._docs:
+                    self._docs[key].disk = doc.disk
+
+    def _save(self) -> list[SaveResult]:
+        """:meth:`save`, of a copy that nothing else changes."""
         keys = [key for key, doc in self._docs.items() if doc.change != "unchanged"]
-        # Writes before deletions: a failure then leaves a file too many, not one too few.
-        keys.sort(key=lambda key: self._docs[key].text is None)
+        renames = self._renames()
+        # A renamed file first, while the file it was is as read, and deletions last: a
+        # failure then leaves a file too many, not one too few.
+        keys.sort(key=lambda key: (self._docs[key].text is None, key not in renames))
         if not keys:
             return []
         problems = self.problems()
@@ -416,8 +445,8 @@ class Workspace:
         for key in keys:
             self._check_unmoved(key)
         results = {result.path: result for result in self.preview()}
-        # A renamed file keeps the bytes and line ends of the file it was.
-        sources = {key: old.disk for key, (_, old) in self._renames().items()}
+        # A renamed file keeps the bytes, line ends and permissions of the file it was.
+        sources = {key: old for key, (_, old) in renames.items()}
         saved: list[SaveResult] = []
         for index, key in enumerate(keys):
             doc = self._docs[key]
@@ -441,7 +470,10 @@ class Workspace:
         return found[1:]
 
     def _renames(self) -> dict[_Key, tuple[_Doc, _Doc]]:
-        """By new name, each renamed file a save has to make: what it becomes and what it was."""
+        """By new name, each renamed file a save has to make: what it becomes and what it was.
+
+        The file it was is deleted, or holds a new file made under the old name since.
+        """
         found: dict[_Key, tuple[_Doc, _Doc]] = {}
         taken: set[_Key] = set()
         for key, doc in self._docs.items():
@@ -449,7 +481,7 @@ class Workspace:
                 continue
             for other in self._linked(key):
                 old = self._docs[other]
-                if old.disk is not None and old.text is None and other not in taken:
+                if old.disk is not None and other not in taken:
                     found[key] = (doc, old)
                     taken.add(other)
                     break
@@ -474,13 +506,14 @@ class Workspace:
         for key, text in texts.items():
             self._docs[key].text = text
 
-    def _commit(self, label: str, texts: dict[_Key, str | None]) -> None:
+    def _commit(self, label: str, texts: dict[_Key, str | None]) -> bool:
         texts = {key: text for key, text in texts.items() if text != self._docs[key].text}
         if not texts:
-            return
+            return False
         self._undo.append(_Step(label, {key: self._docs[key].text for key in texts}, texts))
         self._redo.clear()
         self._set(texts)
+        return True
 
     def _check_loads(self, keys: list[_Key]) -> None:
         with store.pending_texts(self._pending()):
@@ -509,13 +542,20 @@ class Workspace:
             store.check_version(doc.path, store.version_of(doc.disk))
         store.check_writable(doc.path)
 
-    def _write(self, doc: _Doc, source: bytes | None = None) -> None:
+    def _write(self, doc: _Doc, source: _Doc | None = None) -> None:
+        if doc.text is None and doc.disk is None:
+            return  # a link that was moved to its new name
         if doc.text is None:
             assert doc.disk is not None  # a deletion is of a file that was read
             store.delete_definition_file(doc.path, version=store.version_of(doc.disk))
             doc.disk = None
-        elif source is not None:
-            doc.disk = store.write_renamed_definition(doc.path, doc.text, source)
+        elif source is not None and source.disk is not None:
+            moved = source.text is None
+            doc.disk = store.write_renamed_definition(
+                doc.path, doc.text, source.path, source.disk, moved=moved
+            )
+            if moved and not os.path.lexists(source.path):
+                source.disk = None
         else:
             doc.disk = store.write_definition_text(doc.path, doc.text, original=doc.disk)
 

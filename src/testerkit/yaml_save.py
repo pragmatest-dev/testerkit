@@ -620,6 +620,11 @@ class _YamlPatch:
         if not rest:  # fits on the key's line, however long it is
             self.edits.append((after, end or after, " " + self.flow(value) + note))
             return
+        # A comment after the key stays on the key's line, above the block written below it.
+        rest_of_line = self.text[end or after : self.line_end(end or after)].rstrip()
+        if not note and rest_of_line.lstrip().startswith("#"):
+            note = rest_of_line
+            end = (end or after) + len(rest_of_line)
         lines = "\n".join(" " * column + x for x in rest.split("\n"))
         if end and self.line_start(start) > self.line_start(after):
             # Already a block below the key: what follows the colon on its line stays.
@@ -863,6 +868,18 @@ class _YamlPatch:
         self.edits.append((spans[0][0], spans[-1][1], region))
 
 
+def comment_texts(text: str) -> list[str]:
+    """The comments of a YAML *text*, in order; a `#` inside a value is not one."""
+    chars = list(text)
+    for token in yaml.scan(text, Loader=yaml.SafeLoader):
+        if isinstance(token, yaml.ScalarToken):
+            start, end = token.start_mark.index, token.end_mark.index
+            if token.style in ("|", ">"):  # a comment on the line that opens the block stays
+                start = max(start, text.find("\n", start))
+            chars[start:end] = [" " if c != "\n" else c for c in chars[start:end]]
+    return re.findall(r"(?<!\S)#[^\n]*", "".join(chars))
+
+
 def patch_yaml(text: str, data: dict[str, Any], path: Path, codec: YamlText) -> str:
     """*text* changed, where it differs, to hold *data*; unchanged when it already does.
 
@@ -1032,13 +1049,19 @@ def check_writable(path: Path) -> None:
 
 
 def write_atomic(
-    path: Path, data: bytes, *, version: str | None = None, create: bool = False
+    path: Path,
+    data: bytes,
+    *,
+    version: str | None = None,
+    create: bool = False,
+    like: Path | None = None,
 ) -> None:
     """Replace *path* with *data* in one step, so a failure leaves the original.
 
     A symlink is followed to its target, and an existing file keeps its permissions; a
     read-only one is not replaced. *version* is checked again directly before the replace.
-    With *create* the file must not exist: one that appears meanwhile is left alone.
+    With *create* the file must not exist: one that appears meanwhile is left alone, and the new
+    file gets the permissions of *like* when given.
 
     Raises:
         StaleVersionError: the file is not at *version*, or, with *create*, exists.
@@ -1054,6 +1077,8 @@ def write_atomic(
             os.fsync(handle.fileno())
         if not create and target.exists():
             shutil.copymode(target, temporary)
+        elif create and like is not None and like.exists():
+            shutil.copymode(like, temporary)
         check_version(path, version)
         if not create:
             os.replace(temporary, target)
@@ -1064,6 +1089,17 @@ def write_atomic(
             raise _stale(path) from exc
     finally:
         temporary.unlink(missing_ok=True)
+
+
+def move_link_and_write(path: Path, data: bytes, link: Path, source: bytes) -> None:
+    """Give the link *link* the name *path*, which must not exist, and write *data* into the
+    file it points to, which still holds *source*."""
+    write_atomic(link, data, version=version_of(source))
+    try:
+        path.symlink_to(os.readlink(link))
+    except FileExistsError as exc:
+        raise _stale(path) from exc
+    link.unlink()
 
 
 def _create(temporary: Path, target: Path) -> None:
