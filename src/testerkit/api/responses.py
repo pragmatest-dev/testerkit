@@ -275,7 +275,14 @@ class ProfilesListResponse(BaseModel):
 
 
 LimitLayer = Literal["profile", "step", "sequence default", "removed by profile", "removed by step"]
-SettingLayer = Literal["profile", "step", "sequence default", "profile default"]
+SettingLayer = Literal[
+    "profile",
+    "step",
+    "sequence default",
+    "profile default",
+    "removed by profile",
+    "removed by step",
+]
 
 
 class LimitOrigin(BaseModel):
@@ -292,7 +299,8 @@ class SettingView(BaseModel):
     and its layer."""
 
     name: str
-    value: str
+    # ``None`` when a layer's ``null`` removed an inherited stop or timeout setting.
+    value: str | None = None
     origin: SettingLayer
 
 

@@ -146,6 +146,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Fixed
 
+- `on_fail: null`, `on_error: null` and `timeout_seconds: null` cancel an inherited setting, at a profile's top, in its `steps:` entry and on a sequence step. They were read as left out, so the sequence's time limit still stopped a step whose profile cancelled it. The calculated profile views show such a setting as removed, and a saved or inline sequence or profile keeps the `null`.
 - An installed TesterKit could record a step that only takes readings (`measure`, or a `verify` with no limit in `development`) as **passed** instead of **done**, and so a run of only such steps. This happened in projects that set `enable_assertion_pass_hook = true`, which `testerkit init` writes: pytest rewrites the `assert` statements of installed plugins and packages, and TesterKit counted them, its own included, as verdicts. Only a passing `assert` in the project's own code counts now, not one in TesterKit or in an installed package. Runs recorded before keep the outcome they were saved with.
 - A run saved while the runs service was starting could be dropped from the run list until the
   service restarted (issue 141).

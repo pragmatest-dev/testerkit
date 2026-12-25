@@ -1766,8 +1766,8 @@ One resolved setting of a step (params, sweeps, retry, marks, the stop and timeo
 | Field | Type | Default |
 |---|---|---|
 | `name` | `str` | *required* |
-| `value` | `str` | *required* |
-| `origin` | `Literal['profile', 'step', 'sequence default', 'profile default']` | *required* |
+| `value` | `str \| None` | `None` |
+| `origin` | `Literal['profile', 'step', 'sequence default', 'profile default', 'removed by profile', 'removed by step']` | *required* |
 
 #### `ProfileStepView`
 

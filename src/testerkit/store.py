@@ -430,6 +430,34 @@ def _write_model(path: Path, model_data: dict[str, Any]) -> None:
     path.write_text(dump_yaml(model_data))
 
 
+#: The keys a ``null`` clears an inherited setting through (Y218 (96)).
+_CLEARABLE_KEYS = ("on_fail", "on_error", "timeout_seconds")
+
+
+def sparse_dump(model: SequenceConfig | ProfileConfig) -> dict[str, Any]:
+    """*model* as it is written: the fields that differ from defaults, and every clear.
+
+    A ``null`` that clears an inherited setting equals the field's default, and leaving it
+    out would bring the inherited value back, so it is kept.
+    """
+    data = model.model_dump(exclude_defaults=True)
+    _keep_clears(model, data)
+    if isinstance(model, ProfileConfig):
+        for key, entry in model.steps.items():
+            _keep_clears(entry, data["steps"][key])
+    else:
+        for section in ("setup", "steps", "cleanup"):
+            for step, written in zip(getattr(model, section), data.get(section, []), strict=True):
+                _keep_clears(step, written)
+    return data
+
+
+def _keep_clears(model: BaseModel, written: dict[str, Any]) -> None:
+    for key in _CLEARABLE_KEYS:
+        if key in model.model_fields_set and getattr(model, key) is None:
+            written[key] = None
+
+
 _DUPLICATE_FIX = "rename one of the files, the file name is the id"
 
 
@@ -567,7 +595,7 @@ def save_profile(name: str, profile: ProfileConfig, *, project_root: Path | None
     folder = root / "profiles"
     folder.mkdir(exist_ok=True)
     target = folder / f"{name}.yaml"
-    _write_model(target, profile.model_dump(exclude_defaults=True))
+    _write_model(target, sparse_dump(profile))
     return target
 
 
@@ -1319,7 +1347,7 @@ def save_sequence(
         "sequences",
         project_root,
     )
-    _write_model(target_file, sequence.model_dump(exclude_defaults=True))
+    _write_model(target_file, sparse_dump(sequence))
 
 
 # =============================================================================

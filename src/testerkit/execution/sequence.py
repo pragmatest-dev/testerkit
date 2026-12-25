@@ -119,12 +119,13 @@ def cascade(key: str, step: Any, profile: Any, sequence: Any, default: Any = Non
 
     The one place that says the order: the step's own value (a profile's entry for the step is
     already laid over it), else the profile's top level, else the sequence's own default, else
-    *default*. A place that does not set it (``None``) falls through to the next.
+    *default*. A place that does not write the key falls through to the next; a place that
+    writes ``null`` clears what it would inherit, so *default* applies (Y218 (96)).
     """
     for source in (step, profile, sequence):
-        value = getattr(source, key, None)
-        if value is not None:
-            return value
+        if source is not None and key in source.model_fields_set:
+            value = getattr(source, key)
+            return default if value is None else value
     return default
 
 

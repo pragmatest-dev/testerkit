@@ -92,7 +92,10 @@ lists the steps it could have meant. A key that names a real step the run
 narrowed away with `-k`, `-m` or a test path is silent.
 
 A profile's `on_fail:` replaces the sequence's default for the run, and a step
-that sets its own `on_fail` keeps it.
+that sets its own `on_fail` keeps it. `on_fail: null`, `on_error: null` or
+`timeout_seconds: null` cancels what would be inherited: at the profile's top, the
+sequence's default; in a `steps:` entry, whatever that step would have had. See
+[Sequence keys](../../reference/configuration.md#sequence--sequencesidyaml).
 
 ### A profile without a sequence
 
@@ -161,7 +164,7 @@ testerkit profile show production                # the profile as written
 ```
 
 `profile show` prints the profile as written; `--json` gives the resolved view: each
-step of its sequence with the layer every limit comes from (`profile`, `step`, `sequence default`, or `removed by profile` / `removed by step` for a `null` limit) and the marks the step carries, and what each `steps:` key
+step of its sequence with the layer every limit comes from (`profile`, `step`, `sequence default`, or `removed by profile` / `removed by step` for a `null` limit) and the marks the step carries, the step's `on_fail`, `on_error` and `timeout_seconds` with their layer (`removed by ...` and no value where a `null` cancels an inherited one), and what each `steps:` key
 names. The resolved view is the same as `GET /api/profiles/{name}` and the MCP
 `profile` kind. A profile with no sequence also lists its `steps:` keys with the
 tests they name.
