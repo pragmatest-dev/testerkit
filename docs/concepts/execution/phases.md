@@ -1,6 +1,6 @@
 # Phases
 
-A phase is a stage in a product's life where you test it for a particular reason. Take a new power board:
+A phase is the stage of testing a product is in. A new power board, for example, goes through:
 
 - **Development:** the first boards are on your desk and you're still writing the test. Half the readings are wrong because a probe slipped.
 - **Characterization:** the test works. You measure 20 boards, hot and cold, to learn what the 3.3 V rail really does. There are no limits yet, because you're finding out what they should be.
