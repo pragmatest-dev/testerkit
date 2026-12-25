@@ -79,6 +79,11 @@ def _render_instrument_detail(instrument_type: str, entry):
                         )
                 with ui.row().classes("gap-2"):
                     ui.button(
+                        "Edit",
+                        icon="edit",
+                        on_click=lambda: ui.navigate.to(f"/instruments/{quote(entry.id)}/edit"),
+                    ).props("color=primary dense")
+                    ui.button(
                         "Back",
                         icon="arrow_back",
                         on_click=lambda: ui.navigate.to("/instruments"),

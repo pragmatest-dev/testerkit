@@ -183,6 +183,7 @@ __all__ = [
     "save_catalog_entry",
     # Fixture
     "check_fixture_fit",
+    "fixture_fits_station",
     "fixture_parts_to_check",
     "get_fixture",
     "list_fixtures",
@@ -1535,6 +1536,12 @@ def load_fixture(path: Path) -> FixtureDefinition:
         return fixture
     except ConfigError as exc:
         raise _blame_base_file(path, exc, "fixtures", _FIXTURE_KEYED_MAPS) from exc
+
+
+def fixture_fits_station(fixture: FixtureDefinition, station_chain: Sequence[str]) -> bool:
+    """Whether *fixture* is for the station with this ``base:`` chain: it lists no stations,
+    or one of the chain."""
+    return fixture.stations is None or any(name in fixture.stations for name in station_chain)
 
 
 def check_fixture_fit(

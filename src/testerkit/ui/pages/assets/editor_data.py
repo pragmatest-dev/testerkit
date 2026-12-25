@@ -12,12 +12,11 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict
 
 from testerkit import store
-from testerkit.config_errors import ConfigError
 from testerkit.editing import Edit, RenameKey, Workspace
 from testerkit.execution.phase_policy import requirements_for
-from testerkit.models.asset import FixtureAsset, InstrumentAsset, StationAsset, kind_of_asset
-from testerkit.models.project import ProjectConfig
+from testerkit.models.asset import FixtureAsset, InstrumentAsset, StationAsset
 from testerkit.ui.editor.changes import FileEditor
+from testerkit.ui.editor.references import References
 from testerkit.ui.editor.values import as_map
 
 KINDS = {"instrument": "Instrument", "fixture": "Fixture", "station": "Station"}
@@ -90,32 +89,15 @@ class AssetRow(BaseModel):
         return tab == "all" or tab == self.kind
 
 
-class Project:
-    """The files an asset refers to and the ones that refer to it, read once."""
+class Project(References):
+    """The files an asset refers to and the ones that refer to it."""
 
     def __init__(self, workspace: Workspace) -> None:
-        root = workspace.root
-        with workspace.reading():
-            instruments = store.scan_catalog_entries(project_root=root).items
-            self.stations = {s.id: s for s in store.scan_stations(project_root=root).items}
-            self.fixtures = {f.id: f for f in store.scan_fixtures(project_root=root).items}
-            self.assets = store.scan_assets(project_root=root, skip_broken_definitions=True).items
-            self.chains: dict[str, list[str]] = {}
-            for definition in {i.id for i in instruments if i.id}:
-                try:
-                    self.chains[definition] = store.instrument_definition_chain(
-                        definition, project_root=root
-                    )
-                except ConfigError:
-                    self.chains[definition] = [definition]
-            try:
-                project = store.load_project_config(root)
-            except ConfigError:
-                project = ProjectConfig(name="testerkit")
-            in_force = requirements_for("production", project, root / "testerkit.yaml")
+        super().__init__(workspace)
+        in_force = requirements_for("production", self.project, self.root / "testerkit.yaml")
         self.stops_production = any(r.name == "instruments_in_calibration" for r in in_force)
         self.definitions: dict[str, dict[str, str]] = {
-            "instrument": {i.id: i.model or i.name or i.id for i in instruments if i.id},
+            "instrument": {i: d.model or d.name or i for i, d in self.instruments.items()},
             "fixture": {i: f.name or i for i, f in self.fixtures.items()},
             "station": {i: s.name or i for i, s in self.stations.items()},
         }
@@ -142,11 +124,9 @@ class Project:
         found = []
 
         def is_this(role_serial: str | None, role_definition: str | None) -> bool:
-            chain = self.chains.get(role_definition or "", [])
-            return (
-                bool(role_serial)
-                and store.same_serial(role_serial or "", serial)
-                and (definition in chain)
+            return bool(role_serial) and (
+                store.same_serial(role_serial or "", serial)
+                and self.is_a(role_definition, definition)
             )
 
         for places in (self.stations, self.fixtures):
@@ -157,7 +137,7 @@ class Project:
         for asset in self.assets:
             if isinstance(asset, InstrumentAsset):
                 continue
-            of = self.stations if kind_of_asset(asset) == "station" else self.fixtures
+            of = self.stations if isinstance(asset, StationAsset) else self.fixtures
             owner = asset.station if isinstance(asset, StationAsset) else asset.fixture
             roles = of[owner].instruments if owner in of else {}
             for role, config in asset.instruments.items():

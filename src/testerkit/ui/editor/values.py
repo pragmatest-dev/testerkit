@@ -5,6 +5,18 @@ from __future__ import annotations
 import re
 from typing import Any
 
+UNITS = "V mV uV kV A mA uA ohm kohm Mohm W mW dBm Hz kHz MHz s ms us degC % F uF nF H".split()
+"""The units a unit dropdown offers; a file's other unit is kept and listed."""
+
+
+_SHOWN = {"degC": "°C", "ohm": "Ω", "uA": "µA", "uV": "µV", "us": "µs", "kohm": "kΩ"}
+_SHOWN |= {"Mohm": "MΩ", "uF": "µF"}
+
+
+def unit_text(unit: Any) -> str:
+    """A unit as it is read."""
+    return _SHOWN.get(str(unit or ""), str(unit or ""))
+
 
 class Refused(Exception):
     """An edit that was not made; the message says why."""

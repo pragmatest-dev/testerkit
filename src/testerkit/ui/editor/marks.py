@@ -129,13 +129,13 @@ def limit_strip(
     return ui.html(drawing, sanitize=False).classes("tk-strip")
 
 
-def range_ruler(
+def range_ruler_html(
     low: float | None,
     high: float | None,
     *,
     scale: tuple[float, float],
     marks: Sequence[Mark] = (),
-) -> ui.html:
+) -> str:
     """A range on a logarithmic ruler from ``scale[0]`` to ``scale[1]`` (both above zero).
 
     A mark outside the range is red. A range with no ``high`` draws no band.
@@ -162,9 +162,19 @@ def range_ruler(
         )
         said.append(f"{mark.label}{', outside the range' if bad else ''}")
     name = html.escape("Range: " + "; ".join(said) if said else "No range")
-    return ui.html(
-        f'<span class="tk-ruler" role="img" aria-label="{name}">{drawing}</span>', sanitize=False
-    ).classes("w-full")
+    return f'<span class="tk-ruler" role="img" aria-label="{name}">{drawing}</span>'
+
+
+def range_ruler(
+    low: float | None,
+    high: float | None,
+    *,
+    scale: tuple[float, float],
+    marks: Sequence[Mark] = (),
+) -> ui.html:
+    """:func:`range_ruler_html` as an element."""
+    drawing = range_ruler_html(low, high, scale=scale, marks=marks)
+    return ui.html(drawing, sanitize=False).classes("w-full")
 
 
 def _place(day: date, today: date, span_days: int) -> float:

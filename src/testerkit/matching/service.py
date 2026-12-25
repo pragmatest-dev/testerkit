@@ -241,7 +241,7 @@ def _directions_compatible_direct(required_dir: Direction, instrument_dir: Direc
     return required_dir == instrument_dir
 
 
-def _directions_compatible(part_dir: Direction, instrument_dir: Direction) -> bool:
+def directions_compatible(part_dir: Direction, instrument_dir: Direction) -> bool:
     """Check if part and instrument directions are compatible for matching.
 
     Direction pairing rules:
@@ -267,7 +267,7 @@ def get_required_capabilities(part: PartDefinition) -> list[CapabilityRequiremen
     """Derive required instrument capabilities from part characteristics.
 
     Wraps each PartCharacteristic directly — no lossy conversion.
-    Direction pairing happens in capability_satisfies() via _directions_compatible().
+    Direction pairing happens in capability_satisfies() via directions_compatible().
     """
     requirements = []
 
@@ -396,7 +396,7 @@ def capability_satisfies(
             return False
     else:
         # Part↔instrument pairing (OUTPUT↔INPUT, etc.)
-        if not _directions_compatible(required.direction, station_cap.direction):
+        if not directions_compatible(required.direction, station_cap.direction):
             return False
     if depth == MatchDepth.DIRECTION:
         return True

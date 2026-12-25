@@ -26,14 +26,13 @@ from testerkit.ui.editor.values import (
     number,
     plain,
     some,
+    unit_text,
 )
 from testerkit.ui.pages.parts.readings import Reading
 from testerkit.utils.ranges import expand_range
 
 MAPS = ("pins", "signal_groups", "characteristics")
 
-_UNITS = {"degC": "°C", "ohm": "Ω", "uA": "µA", "uV": "µV", "us": "µs", "kohm": "kΩ"}
-_UNITS |= {"Mohm": "MΩ", "uF": "µF"}
 # the unit a new condition of a well-known name starts with
 _CONDITION_UNITS = {"temperature": "degC", "load": "A", "vin": "V", "i_limit": "A", "v_bus": "V"}
 
@@ -142,10 +141,6 @@ def tolerance_text(accuracy: Any) -> str:
         if found.get(key) is not None:
             words.append(f"{plain(found[key])}{suffix}")
     return " + ".join(words)
-
-
-def unit_text(unit: Any) -> str:
-    return _UNITS.get(str(unit or ""), str(unit or ""))
 
 
 def when_text(when: Any) -> str:

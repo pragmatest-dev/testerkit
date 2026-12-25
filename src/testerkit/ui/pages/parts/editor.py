@@ -22,10 +22,10 @@ from testerkit.ui.editor.controls import Field
 from testerkit.ui.editor.elements import el, hit, set_choice, set_content, used_by, why
 from testerkit.ui.editor.marks import Window, condition_chart_svg, limit_strip_svg
 from testerkit.ui.editor.page import EditorPage, open_page
+from testerkit.ui.editor.values import UNITS
 from testerkit.ui.pages.parts import editor_data as data
 from testerkit.ui.pages.parts import readings
 
-_UNITS = "V mV uV kV A mA uA ohm kohm Mohm W mW dBm Hz kHz MHz s ms us degC % F uF nF H".split()
 _ROLES = ("data", "clock", "chip_select", "strobe", "tx", "rx")
 _PROTOCOLS = ("i2c", "spi", "uart", "parallel", "custom")
 _PIN_TYPES = {"signal": "Signal", "power": "Power", "ground": "Ground", "reference": "Reference"}
@@ -498,7 +498,7 @@ class PartEditorPage(EditorPage):
                     [f.value for f in MeasurementFunction],
                     lambda v: pick("function", v),
                 )
-                units = list(dict.fromkeys([*_UNITS, *project_names_and_units().units]))
+                units = list(dict.fromkeys([*UNITS, *project_names_and_units().units]))
                 unit = editor.choice("Unit", text("unit"), units, lambda v: pick("unit", v))
             direction = editor.segmented(
                 "At the part this is an",

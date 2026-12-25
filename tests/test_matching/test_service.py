@@ -3,9 +3,9 @@
 from testerkit.matching.service import (
     CapabilityRequirement,
     StationCapability,
-    _directions_compatible,
     capability_satisfies,
     describe_requirement,
+    directions_compatible,
     get_required_capabilities,
     get_station_capabilities,
     match_capabilities,
@@ -75,26 +75,26 @@ def _make_req(
 
 
 class TestDirectionsCompatible:
-    """Tests for _directions_compatible()."""
+    """Tests for directions_compatible()."""
 
     def test_output_matches_input(self):
-        assert _directions_compatible(Direction.OUTPUT, Direction.INPUT) is True
+        assert directions_compatible(Direction.OUTPUT, Direction.INPUT) is True
 
     def test_input_matches_output(self):
-        assert _directions_compatible(Direction.INPUT, Direction.OUTPUT) is True
+        assert directions_compatible(Direction.INPUT, Direction.OUTPUT) is True
 
     def test_bidir_instrument_matches_anything(self):
-        assert _directions_compatible(Direction.OUTPUT, Direction.BIDIR) is True
-        assert _directions_compatible(Direction.INPUT, Direction.BIDIR) is True
-        assert _directions_compatible(Direction.BIDIR, Direction.BIDIR) is True
+        assert directions_compatible(Direction.OUTPUT, Direction.BIDIR) is True
+        assert directions_compatible(Direction.INPUT, Direction.BIDIR) is True
+        assert directions_compatible(Direction.BIDIR, Direction.BIDIR) is True
 
     def test_bidir_part_requires_bidir_instrument(self):
-        assert _directions_compatible(Direction.BIDIR, Direction.INPUT) is False
-        assert _directions_compatible(Direction.BIDIR, Direction.OUTPUT) is False
+        assert directions_compatible(Direction.BIDIR, Direction.INPUT) is False
+        assert directions_compatible(Direction.BIDIR, Direction.OUTPUT) is False
 
     def test_same_direction_does_not_match(self):
-        assert _directions_compatible(Direction.OUTPUT, Direction.OUTPUT) is False
-        assert _directions_compatible(Direction.INPUT, Direction.INPUT) is False
+        assert directions_compatible(Direction.OUTPUT, Direction.OUTPUT) is False
+        assert directions_compatible(Direction.INPUT, Direction.INPUT) is False
 
 
 class TestCapabilitySatisfies:
