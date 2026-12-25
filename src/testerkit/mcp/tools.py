@@ -1642,10 +1642,11 @@ def channels_list_query(*, data_dir: Path | None = None) -> dict[str, Any]:
 def recent_channel_streams(
     *,
     last_n: int = 50,
+    session_id: str | None = None,
     data_dir: Path | None = None,
 ) -> list[ChannelWithRecent]:
     """Every stream's descriptor with its recent samples (see
-    :func:`channels_recent_query`)."""
+    :func:`channels_recent_query`); with ``session_id``, only what that session wrote."""
     from testerkit.data.channels.client import channel_query_client
 
     base = data_dir if data_dir else _resolve_data_dir(None)
@@ -1654,10 +1655,17 @@ def recent_channel_streams(
 
     out: list[ChannelWithRecent] = []
     with channel_query_client(base / "channels") as client:
-        for d in client.channels():
+        streams = client.channels()
+        if session_id:
+            wrote = {
+                (s.stream, s.kind) for s in client.stream_kinds() if s.session_id == session_id
+            }
+            streams = [d for d in streams if (d.stream_key, d.kind) in wrote]
+        for d in streams:
             try:
                 table = client.query(
                     d.channel_id,
+                    session_id=session_id,
                     last_n=last_n,
                     wiring=WiringFilter.from_descriptor(d),
                     kind=d.kind,

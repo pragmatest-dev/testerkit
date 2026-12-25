@@ -37,7 +37,7 @@ _SPARK_PAD = 2
 _REFRESH_SECONDS = 2.0
 # Per-channel sample cap. Sparklines compress beautifully — 50
 # points for an 80px-wide line is plenty of resolution.
-_SAMPLES_PER_CHANNEL = 50
+SAMPLES_PER_CHANNEL = 50
 
 
 @ui.page("/channels")
@@ -144,7 +144,9 @@ def channels_page(
 
         def refresh() -> None:
             try:
-                channels = list_channels_recent(last_n=_SAMPLES_PER_CHANNEL)
+                channels = list_channels_recent(
+                    last_n=SAMPLES_PER_CHANNEL, session_id=session_id or None
+                )
             except (OSError, ValueError, RuntimeError):
                 return
 
@@ -181,7 +183,7 @@ def channels_page(
             filters.instrument_select.update()
 
             state["all_rows"] = sorted(
-                (_row_for_channel(descriptor) for descriptor in channels),
+                (channel_row(descriptor) for descriptor in channels),
                 key=lambda r: r["key"],
             )
             state["total"] = len(channels)
@@ -232,7 +234,7 @@ def channels_page(
             table = state["table"]
             if table is None:
                 with table_holder:
-                    state["table"] = _build_table(filtered, session_id=session_id)
+                    state["table"] = build_channels_table(filtered, session_id=session_id)
                 state["fingerprint"] = _row_fingerprint(filtered)
                 return
 
@@ -376,7 +378,7 @@ def _row_fingerprint(rows: list[dict[str, Any]]) -> str:
     return "|".join(f"{r['key']}:{r['latest']}:{r['spark']}" for r in rows)
 
 
-def _build_table(rows: list[dict[str, Any]], *, session_id: str = "") -> ui.table:
+def build_channels_table(rows: list[dict[str, Any]], *, session_id: str = "") -> ui.table:
     """Construct the channels table once. Later ticks mutate ``.rows``."""
     columns = [
         {"name": "label", "label": "Channel", "field": "label", "align": "left"},
@@ -450,7 +452,7 @@ def _show_empty_state(slot: ui.column, *, has_data: bool = False) -> None:
     )
 
 
-def _row_for_channel(stream: ChannelWithRecent) -> dict[str, Any]:
+def channel_row(stream: ChannelWithRecent) -> dict[str, Any]:
     key = stream.stream_key
     kind = stream.kind.value if stream.kind else ""
     unit = stream.unit or ""

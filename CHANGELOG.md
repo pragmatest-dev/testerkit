@@ -32,6 +32,11 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- A run's results show everything the run collected, in tabs, in place of the links to the Events, Channels and Files screens:
+  - **Files**: every file the run saved, once, as a grid of previews (a small curve, picture, video frame or the first lines of text, with type and size) under the step that saved it, instead of a row of buttons under the measurements. A step's files appear when it ends, during the run. A file from a step without a measurement was missing, and others were repeated for every measurement of their step.
+  - **Channels**: the channels the run recorded, and the waveforms its steps captured.
+  - **Events**: the run's event log.
+  - A measurement's **Saved** column opens the files and captures its step saved under the same conditions.
 - Every `required_inputs` answer is saved with its run, as an input of the run itself, and failure diagnosis compares it between units. A `number` is saved as a number with the prompt's `unit`, and a flag or variable that is not a number stops the run before step 1. Before, only `operator_id` and `uut_lot_number` were saved; any other answer, such as a room temperature, was lost when the run ended.
 - `testerkit runs`, the operator UI, HTML reports and the failure history show the first 12 characters of a run id (`3f9a1c2b-4d5e`) instead of 8, so two runs rarely look the same. Paste it back wherever a run id is taken. File names keep 8.
 - **Breaking:** FastAPI 0.130 or newer is required. The API routes no longer use `ORJSONResponse`,
@@ -146,6 +151,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Fixed
 
+- Windows: a finished run is listed. TesterKit took its own background services for stopped, started a second set on every use and lost the runs service to a lock timeout, so `testerkit runs` said "No test runs found." (the event files were complete).
 - A step's `timeout_seconds` does not count while a debugger is attached (VS Code, PyCharm, `breakpoint()`). Pausing longer than the limit used to hang the run on Continue, and its cleanup never ran. A step that really hangs under a debugger needs a Stop.
 - "View Waveform" on a run's results opens the plot. It failed for every stored `Waveform` and `XYData`. A waveform kept in a channel is plotted too; it had only a download link.
 - A `Waveform` returned by an instrument driver is saved to a channel, with its sample spacing, start time and unit, as `observe` does. It was saved as a file, and twice when the test also observed it.

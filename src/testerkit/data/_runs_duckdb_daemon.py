@@ -76,6 +76,7 @@ from testerkit.data._duckdb_flight_server import (
     start_flight_server_in_daemon,
 )
 from testerkit.data._ipc_writer import read_ipc_batches
+from testerkit.data._process import process_state
 from testerkit.data._run_refusals import (
     IN_MOMENT_GAPS,
     FailureKind,
@@ -3799,15 +3800,10 @@ def _events_daemon_alive(events_dir: Path) -> bool:
 
 def _check_pid_liveness(pid: int) -> bool | None:
     """``True`` if pid exists, ``False`` if not, ``None`` if we can't tell."""
-    try:
-        os.kill(pid, 0)
-        return True
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    except OSError:
+    state = process_state(pid)
+    if state == "unknown":
         return None
+    return state != "gone"
 
 
 def _sweep_once(es: Any, pool: AccumulatorPool, events_dir: Path, orphan_timeout: float) -> None:

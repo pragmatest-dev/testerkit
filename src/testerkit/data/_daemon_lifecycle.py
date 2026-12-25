@@ -19,7 +19,6 @@ import json
 import logging
 import os
 import shutil
-import signal
 import subprocess
 import sys
 import threading
@@ -31,6 +30,8 @@ from pathlib import Path
 from typing import Any
 
 from filelock import BaseFileLock, FileLock, Timeout
+
+from testerkit.data._process import end_process, process_state
 
 logger = logging.getLogger(__name__)
 
@@ -274,12 +275,8 @@ def write_state_atomic(state: Path, data: dict[str, Any]) -> None:
 
 
 def _pid_alive(pid: int) -> bool:
-    """Check if a process is alive (cross-platform)."""
-    try:
-        os.kill(pid, 0)
-        return True
-    except (OSError, PermissionError):
-        return False
+    """Whether *pid* is a running process of ours."""
+    return process_state(pid) == "running"
 
 
 # The daemons this process started, which are meant to outlive it. A ``Popen`` collected while
@@ -465,12 +462,12 @@ class DaemonManager:
     def _kill_daemon(pid: int) -> None:
         """Kill a daemon process and wait for it to exit."""
         try:
-            os.kill(pid, signal.SIGTERM)
+            end_process(pid)
             for _ in range(20):
                 time.sleep(0.1)
                 if not _pid_alive(pid):
                     return
-            os.kill(pid, signal.SIGKILL)
+            end_process(pid, force=True)
         except (OSError, PermissionError):
             pass
 

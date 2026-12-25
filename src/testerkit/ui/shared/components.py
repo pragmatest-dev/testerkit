@@ -150,6 +150,11 @@ def format_number(value: Any, *, precision: int = 6) -> str:
     return str(value)
 
 
+def format_values(values: dict[str, Any] | None) -> str:
+    """A step's inputs or outputs on one line: ``iload=0.1, vin=3.3``."""
+    return ", ".join(f"{k}={format_number(v)}" for k, v in sorted((values or {}).items()))
+
+
 def format_session_label(session_event: dict) -> str:
     """Render an operator-readable label for a SessionStarted event.
 
