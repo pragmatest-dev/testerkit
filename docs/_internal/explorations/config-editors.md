@@ -140,6 +140,9 @@ Each phase ends with: the checks the mockup had (sizes, taps, typing, random edi
 - 2026-12-25: phase 1a built (`editing.py`, `store.pending_texts`). Beyond the plan: save refuses when the
   changes add problems; problems are judged by file; discard clears the history; versions are checked only
   for files being written or deleted.
+- 2026-12-25: parts editor review findings fixed (readings by row, save takes what the dialog showed, paste,
+  New, later-list items). Shared editor flow moved to `ui/editor/` (`EditorPage`, `FileEditor`); a kind may
+  list its files as rows. Revision filter for readings left as is (all revisions).
 
 ## Log
 

@@ -60,10 +60,18 @@ not found." card.
 
 ## Editor — `/parts/{id}/edit`
 
-Changes are kept in the browser tab, not in the files. **Save** shows what will
-change in each file and writes only when you press Save again. Undo and Redo
-take back and repeat one change at a time; Ctrl+Z and Ctrl+Shift+Z do the same.
-Closing the tab with unsaved changes makes the browser ask first.
+Changes are not written to the files as you type. Each browser tab has its own
+unsaved changes, held in the memory of `testerkit serve`; a duplicated tab starts
+from a copy. Restarting the server loses them, and the editor says so when the tab
+is next opened. Closing a tab with unsaved changes makes the browser ask first.
+
+**Save** shows what will change in each file and writes only when you press Save
+again. If the changes are no longer what the dialog showed, it shows them again and
+asks again. The fields take nothing while the files are written. Undo and Redo take
+back and repeat one change at a time; Ctrl+Z and Ctrl+Shift+Z do the same, except
+while a dialog is open. When a step changes a file other than the one shown, the
+note names it. **New** starts another part, also when there is none yet or the one
+shown does not load.
 
 | Part of the page | What you do there |
 |---|---|
@@ -79,12 +87,23 @@ reading is outside them.
 
 A part stores a middle value and one tolerance. A tolerance is a number
 (`0.06`), a percentage (`2%`) or both (`1% + 0.01`). Typing Low or High sets
-the tolerance, so both ends move. Three pasted columns must be even around the
-middle one.
+the tolerance, so both ends move. Write decimals with a point: a number with a
+comma is refused.
+
+**Pasting.** Each line fills one row, from the row you paste into downwards.
+Columns are low, middle and high. Low and high must be even around the middle, and
+a middle on its own removes the row's tolerance. Blank lines take no row. The note
+names every other line that is not used, with the reason: a header, only a minimum
+or a maximum, a comma, or no row left.
+
+**Ranges that touch.** When the upper end of one row's range is the lower end of
+the next, the value belongs to the upper row, and the lower row is saved as "up to
+but not including".
 
 **Building on another part.** Inherited rows are shown in italics. Changing one
 copies it into this part. Deleting one leaves it out of this part, and Settings
-offers to take it back.
+offers to take it back. Choosing another part to build on, or none, says how many
+specs and pins are gone, with Undo.
 
 **Renaming the file.** Type another name in the title of Settings. The file's text
 is kept as it is, and Save shows one rename. A file that another part builds on, or
@@ -92,23 +111,32 @@ that a fixture lists under `parts:`, is not renamed; the note names those files.
 A part file without its own `part_number` takes its part number from the file name,
 so renaming it changes the part number.
 
+**Comments.** Comments in the file are kept. When a change has to remove one, the
+note says which before you save.
+
 **Renaming and deleting.** A renamed pin, spec or bus stays where it is in the file,
-with its comments. A pin that a spec, bus or fixture connection uses cannot be
-renamed or deleted. A spec that a step names (in a sequence, profile or test sidecar
+with its comments. A pin that a spec, bus, fixture connection or part built on
+this one uses cannot be renamed or deleted, also when a spec or bus names it inside
+a range of pins such as `D[0:7]`. A spec that a step names (in a sequence, profile or test sidecar
 file) cannot be renamed or deleted while no other part has a spec of that name; when
 another part has one, the change is made and the note lists the steps. Leaving an
 inherited spec out of a part is always allowed, because the part it comes from keeps
 it. Python test code is not searched.
 
-**Past readings.** The strip beside a spec shows up to 140 of the newest stored
-readings for the part number, including readings from simulated runs. A reading
-is shown only when its step and measurement name have only ever referred to one
+**Past readings.** The strip beside a condition row shows up to 140 of the newest
+stored readings for the part number, from every revision, including readings from
+simulated runs. A reading is drawn on the row a run would take at the conditions
+recorded with it, and judged by that row. It is drawn on no row when it did not
+record every condition the rows name, when no row holds its conditions, or when it
+cannot be told apart from another reading with the same time and value. A reading
+is used only when its step and measurement name have only ever referred to one
 spec, and a spec shows none when its readings were recorded in different units.
+No readings are shown when two parts have the same part number.
 
-**Save is off** while your changes add a problem that `testerkit validate` would
-report. The **left** button lists what is still needed. If a file changed on
-disk after you started editing, Save is refused: drop your changes, then make
-them again.
+**Save looks off** when nothing has changed, or while your changes add a problem
+that `testerkit validate` would report. Pressing it then says why. The **left**
+button lists what is still needed. If a file changed on disk after you started
+editing, Save is refused: drop your changes, then make them again.
 
 ## Underlying data
 
