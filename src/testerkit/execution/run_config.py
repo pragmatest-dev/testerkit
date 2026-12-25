@@ -14,6 +14,7 @@ from uuid import UUID
 
 from pydantic import BaseModel
 
+from testerkit._swap import replace_file
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.files import FileStore, catalog_manager, get_filestore
 from testerkit.execution._git import file_source_kinds
@@ -83,7 +84,7 @@ def store_section(content: BaseModel, data_dir: Path | None = None) -> str:
         path.parent.mkdir(parents=True, exist_ok=True)
         temp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
         temp.write_text(text, encoding="utf-8")
-        os.replace(temp, path)
+        replace_file(temp, path)
     return digest
 
 

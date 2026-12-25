@@ -39,6 +39,8 @@ from pathlib import Path
 import platformdirs
 from filelock import FileLock
 
+from testerkit._swap import replace_file
+
 # Sibling of the ``data`` subdir the global branch resolves below — the
 # machine identity file lives at ``<global-home>/machine_id``, not inside
 # ``data/``. See docs/_internal/explorations/paths-storage-and-dotfolder.md
@@ -116,7 +118,7 @@ def get_or_create_machine_id() -> str:
         new_id = str(uuid.uuid4())
         tmp_path = path.with_name(f"{_MACHINE_ID_FILENAME}.tmp-{os.getpid()}")
         tmp_path.write_text(new_id, encoding="utf-8")
-        os.replace(tmp_path, path)
+        replace_file(tmp_path, path)
         return new_id
 
 
@@ -154,7 +156,7 @@ def save_credentials(*, token: str, org_id: str | None = None, org_name: str | N
         tmp_path.unlink(missing_ok=True)
         raise
     os.chmod(tmp_path, 0o600)  # belt-and-suspenders in case umask widened the open() mode
-    os.replace(tmp_path, path)
+    replace_file(tmp_path, path)
 
 
 def load_credentials() -> dict[str, str | None] | None:

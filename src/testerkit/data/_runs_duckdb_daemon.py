@@ -56,6 +56,7 @@ import duckdb
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from testerkit._swap import read_swapped_text
 from testerkit.data import _index_epoch
 from testerkit.data._accumulator_pool import (
     EMPTY_INFLIGHT_MEASUREMENTS,
@@ -3791,7 +3792,7 @@ def _events_daemon_alive(events_dir: Path) -> bool:
     if not state.exists():
         return False
     try:
-        data = json.loads(state.read_text())
+        data = json.loads(read_swapped_text(state))
         pid = data.get("pid")
     except (json.JSONDecodeError, OSError):
         return False

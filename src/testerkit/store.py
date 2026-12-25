@@ -45,6 +45,7 @@ from ruamel.yaml import YAML
 from ruamel.yaml.comments import CommentedMap, CommentedSeq
 from ruamel.yaml.scalarstring import DoubleQuotedScalarString, ScalarString
 
+from testerkit._swap import replace_file
 from testerkit.config_errors import (
     ConfigError,
 )
@@ -669,7 +670,7 @@ def save_local_state(project_root: Path, state: LocalState) -> Path:
         ignore.write_text("*\n")
     temp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
     temp.write_text(dump_yaml(state.model_dump(exclude_defaults=True)))
-    os.replace(temp, path)
+    replace_file(temp, path)
     return path
 
 

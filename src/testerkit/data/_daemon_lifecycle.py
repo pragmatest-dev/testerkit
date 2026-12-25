@@ -31,6 +31,7 @@ from typing import Any
 
 from filelock import BaseFileLock, FileLock, Timeout
 
+from testerkit._swap import read_swapped_text, replace_file
 from testerkit.data._process import end_process, process_state
 
 logger = logging.getLogger(__name__)
@@ -249,7 +250,7 @@ def read_maintenance(daemon_dir: Path) -> dict[str, Any] | None:
     dead (or that cannot be read) is removed."""
     marker = daemon_dir / _MAINTENANCE_NAME
     try:
-        data = json.loads(marker.read_text())
+        data = json.loads(read_swapped_text(marker))
         pid = int(data["pid"])
     except FileNotFoundError:
         return None
@@ -271,7 +272,7 @@ def write_state_atomic(state: Path, data: dict[str, Any]) -> None:
     """
     tmp = state.with_name(f"{state.name}.{os.getpid()}.tmp")
     tmp.write_text(json.dumps(data))
-    os.replace(tmp, state)
+    replace_file(tmp, state)
 
 
 def _pid_alive(pid: int) -> bool:
@@ -374,7 +375,7 @@ class DaemonManager:
             self._drop_copied_state()
             if state.exists():
                 try:
-                    data = json.loads(state.read_text())
+                    data = json.loads(read_swapped_text(state))
                     if _pid_alive(data["pid"]):
                         if self._can_reuse(data):
                             refs: list[int] = data.get("refs", [])
@@ -428,7 +429,7 @@ class DaemonManager:
         if not state.exists():
             return {}
         try:
-            data = json.loads(state.read_text())
+            data = json.loads(read_swapped_text(state))
         except (json.JSONDecodeError, OSError):
             return {}
         return {} if self._is_copied(data) else data
@@ -506,7 +507,7 @@ class DaemonManager:
         state = self._dir / self._state_name
         if state.exists():
             try:
-                data = json.loads(state.read_text())
+                data = json.loads(read_swapped_text(state))
                 pid = data.get("pid")
                 if pid and _pid_alive(pid):
                     self._kill_daemon(pid)
@@ -584,7 +585,7 @@ class DaemonManager:
         with lock:
             if state.exists():
                 try:
-                    data = json.loads(state.read_text())
+                    data = json.loads(read_swapped_text(state))
                     data["pid"] = os.getpid()
                     write_state_atomic(state, data)
                 except (json.JSONDecodeError, OSError, TypeError) as exc:
@@ -600,7 +601,7 @@ class DaemonManager:
         with lock:
             if state.exists():
                 try:
-                    data = json.loads(state.read_text())
+                    data = json.loads(read_swapped_text(state))
                     data.update(extra)
                     write_state_atomic(state, data)
                 except (json.JSONDecodeError, OSError, TypeError) as exc:
@@ -635,7 +636,7 @@ class DaemonManager:
                 if not state.exists():
                     break
                 try:
-                    data = json.loads(state.read_text())
+                    data = json.loads(read_swapped_text(state))
                     if data.get("pid") != os.getpid():
                         break  # another daemon's: this one's folder was moved
                     refs: list[int] = data.get("refs", [])

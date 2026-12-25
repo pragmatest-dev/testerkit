@@ -19,6 +19,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from filelock import FileLock
 
+from testerkit._swap import replace_file
 from testerkit.data._events_prune import prune_events_index
 from testerkit.data._index_epoch import runs_scan_roots
 from testerkit.data._runs_prune import prune_runs_index
@@ -91,7 +92,7 @@ def request_full_forward_check(data_dir: Path) -> None:
             json.dump(marks, f)
             f.flush()
             os.fsync(f.fileno())
-        os.replace(tmp, marks_path)
+        replace_file(tmp, marks_path)
 
 
 # Why `data prune` keeps a run older than the cutoff.

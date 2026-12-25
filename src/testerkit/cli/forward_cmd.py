@@ -72,6 +72,7 @@ import pyarrow as pa
 from filelock import FileLock
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from testerkit._swap import replace_file
 from testerkit.cli.root import main
 from testerkit.data._accumulator_pool import AccumulatorPool
 from testerkit.data._index_epoch import folders_to_scan, watermark_after
@@ -190,7 +191,7 @@ def _save_json(path: Path, obj: dict) -> None:
         json.dump(obj, f)
         f.flush()
         os.fsync(f.fileno())
-    os.replace(tmp, path)
+    replace_file(tmp, path)
 
 
 _WATERMARKS_FILE = "_forward_watermarks.json"

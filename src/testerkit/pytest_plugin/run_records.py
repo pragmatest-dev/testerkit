@@ -25,6 +25,7 @@ from uuid import UUID, uuid4
 from filelock import BaseFileLock, FileLock, Timeout
 from pydantic import BaseModel, ConfigDict
 
+from testerkit._swap import replace_file
 from testerkit.instruments.locks import _lock_dir
 from testerkit.pytest_plugin.nesting import Edge, Nesting
 
@@ -157,7 +158,7 @@ def start_run(
                 path = _record_path(run_id)
                 partial = path.with_suffix(".tmp")
                 partial.write_text(record.model_dump_json())
-                partial.replace(path)
+                replace_file(partial, path)
                 return RunningRun(record, lock)
         for record, loop in blocking:
             if record.run_id not in told:

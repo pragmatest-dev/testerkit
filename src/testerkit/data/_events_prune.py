@@ -31,6 +31,7 @@ import duckdb
 import pyarrow as pa
 from pyarrow import flight
 
+from testerkit._swap import replace_file
 from testerkit.data import _index_epoch
 from testerkit.data._daemon_lifecycle import _pid_alive, daemon_duckdb_config, maintenance_marker
 from testerkit.data._flight_query import _get_pooled_client, call_options
@@ -166,7 +167,7 @@ def compact_index(index_path: Path) -> None:
         raise
     conn.close()
     Path(f"{index_path}.wal").unlink(missing_ok=True)
-    os.replace(fresh, index_path)
+    replace_file(fresh, index_path)
 
 
 def _remaining_session_ids(events_dir: Path) -> set[str]:

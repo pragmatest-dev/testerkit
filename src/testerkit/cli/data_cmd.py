@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 import click
 
+from testerkit._swap import replace_file
 from testerkit.cli._common import _get_data_dir
 from testerkit.cli.root import main
 from testerkit.data._index_epoch import runs_scan_roots
@@ -339,7 +340,7 @@ def _copy_into(src: Path, dst: Path) -> str:
     dst.parent.mkdir(parents=True, exist_ok=True)
     partial = dst.with_name(f".{dst.name}.partial")
     shutil.copy2(src, partial)
-    os.replace(partial, dst)
+    replace_file(partial, dst)
     return "copied"
 
 

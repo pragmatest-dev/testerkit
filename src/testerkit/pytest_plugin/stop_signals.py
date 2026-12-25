@@ -57,6 +57,8 @@ from typing import Any, Protocol, TextIO
 
 import pytest
 
+from testerkit._swap import replace_file
+
 # Windows has no SIGQUIT: there a stop ends the sites without cleanup and there is no Ctrl-\.
 SIGQUIT: int | None = getattr(signal, "SIGQUIT", None)
 
@@ -248,7 +250,7 @@ class StopSignals:
             temp = f"{self._status_file}.tmp"
             with open(temp, "w") as handle:
                 handle.write(doing)
-            os.replace(temp, self._status_file)  # type: ignore[arg-type]
+            replace_file(temp, self._status_file)  # type: ignore[arg-type]
         except OSError:  # a status line is never worth a failed run
             pass
 

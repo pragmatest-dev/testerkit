@@ -14,6 +14,8 @@ from pathlib import Path
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from testerkit._swap import replace_file
+
 
 def atomic_write_table(table: pa.Table, path: Path) -> None:
     """Write a PyArrow table to Parquet atomically.
@@ -27,7 +29,7 @@ def atomic_write_table(table: pa.Table, path: Path) -> None:
     os.close(fd)
     try:
         pq.write_table(table, tmp_path)
-        os.replace(tmp_path, path)
+        replace_file(tmp_path, path)
     except BaseException:
         try:
             os.unlink(tmp_path)
@@ -48,7 +50,7 @@ def atomic_write_text(text: str, path: Path) -> None:
         os.write(fd, text.encode("utf-8"))
         os.close(fd)
         closed = True
-        os.replace(tmp_path, path)
+        replace_file(tmp_path, path)
     except BaseException:
         if not closed:
             os.close(fd)

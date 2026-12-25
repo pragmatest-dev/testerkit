@@ -27,6 +27,7 @@ from typing import Any
 
 import duckdb
 
+from testerkit._swap import replace_file
 from testerkit.data._daemon_lifecycle import daemon_duckdb_config
 
 logger = logging.getLogger(__name__)
@@ -477,7 +478,7 @@ def stamp_epochs_ledger(store_dir: Path, fingerprint: str, testerkit_version: st
         }
         tmp_path = ledger_path.with_suffix(".json.tmp")
         tmp_path.write_text(json.dumps(data, indent=2, sort_keys=True))
-        tmp_path.replace(ledger_path)  # atomic rename — no torn/partial ledger
+        replace_file(tmp_path, ledger_path)  # atomic rename — no torn/partial ledger
     except OSError as exc:
         logger.warning("Could not update epochs ledger at %s: %s", ledger_path, exc)
 
@@ -539,6 +540,6 @@ def remove_epochs_ledger_entries(store_dir: Path, fp12s: set[str]) -> None:
             data.pop(fp12, None)
         tmp_path = ledger_path.with_suffix(".json.tmp")
         tmp_path.write_text(json.dumps(data, indent=2, sort_keys=True))
-        tmp_path.replace(ledger_path)
+        replace_file(tmp_path, ledger_path)
     except OSError as exc:
         logger.warning("Could not update epochs ledger at %s: %s", ledger_path, exc)
