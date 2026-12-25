@@ -3,14 +3,20 @@
 from __future__ import annotations
 
 import textwrap
+import time
 import uuid
 from pathlib import Path
 
 import pytest
 
 from testerkit.cli.validate import validate_project
+from testerkit.config_errors import ConfigError
+from testerkit.data.run_store import RunStore
+from testerkit.parts.context import PartContext
+from testerkit.store import load_part
+from tests.test_execution.inner_run import run_pytest
 from tests.test_execution.test_sequence_on_fail import CONFTEST, outcomes, run_all_steps
-from tests.test_execution.test_sequence_run import write_project
+from tests.test_execution.test_sequence_run import INI, write_project
 
 pytest_plugins = ["pytester"]
 
@@ -95,3 +101,106 @@ def test_a_name_only_the_run_can_judge_errors_before_the_value_is_judged(
 
     assert outcomes(rows) == {"hot": "errored"}
     result.stdout.fnmatch_lines(["*`temprature` of characteristic `rail`*no value source*"])
+
+
+_PLAIN = textwrap.dedent(
+    """
+    import pytest
+
+    def test_verify(verify):
+        verify("rail", 3.6)
+
+    def test_measure(measure):
+        measure("rail", 3.6)
+
+    @pytest.mark.testerkit_limits(
+        v_name={"low": 0, "high": 5, "bands": [{"when": {"temprature": 85}, "low": 3, "high": 4}]},
+        v_gap={"bands": [{"when": {"temperature": 85}, "low": 3, "high": 4}]},
+    )
+    class TestClassLimits:
+        def test_name(self, verify, temperature=25):
+            verify("v_name", 3.6)
+
+        @pytest.mark.parametrize("temperature", [25])
+        def test_gap(self, verify, temperature):
+            verify("v_gap", 3.6)
+    """
+)
+
+
+def _plain_project(pytester: pytest.Pytester, tests: str) -> None:
+    pytester.makeini(INI)
+    (pytester.path / "tests").mkdir()
+    (pytester.path / "tests" / "test_rail.py").write_text(tests)
+    (pytester.path / "conftest.py").write_text(CONFTEST)
+    (pytester.path / "parts").mkdir()
+    name = f"PN-{uuid.uuid4().hex[:8]}"
+    (pytester.path / "parts" / "buck.yaml").write_text(_part(name, "temprature"))
+
+
+def test_a_reading_that_cannot_be_judged_is_recorded_errored(pytester: pytest.Pytester) -> None:
+    """A misspelled name in a part's band or in a marker's, and a value no band holds: each
+    reading was already taken, so it is in the run, ERRORED."""
+    _plain_project(pytester, _PLAIN)
+
+    result, run, _ = run_all_steps(pytester, want=4)
+
+    assert run.run_id is not None
+    store = RunStore()
+    try:
+        deadline = time.monotonic() + 15.0
+        rows: list = []
+        while len(rows) < 4 and time.monotonic() < deadline:
+            rows = store.get_measurements(run.run_id)
+            time.sleep(0.05)
+    finally:
+        store.close()
+    read = sorted(
+        (r["measurement_name"], r["measurement_value"], r["measurement_outcome"]) for r in rows
+    )
+    assert read == [
+        ("rail", 3.6, "errored"),
+        ("rail", 3.6, "errored"),
+        ("v_gap", 3.6, "errored"),
+        ("v_name", 3.6, "errored"),
+    ]
+    out = result.stdout.str()
+    assert "`when:` name `temprature` of characteristic `rail`" in out
+    assert "`when:` name `temprature` of the limit of `v_name`" in out
+    assert "no limit band holds" in out
+
+
+@pytest.mark.parametrize(
+    "limit",
+    [
+        '{"low": 0, "high": 5, "bands": [{"when": {"temprature": 85}, "low": 3, "high": 4}]}',
+        '{"characteristic": "rail"}',
+    ],
+    ids=["limit-bands", "part-bands"],
+)
+def test_a_tests_own_limit_is_refused_before_anything_runs(
+    pytester: pytest.Pytester, limit: str
+) -> None:
+    _plain_project(
+        pytester,
+        "import pytest\n\n"
+        f"@pytest.mark.testerkit_limits(v_out={limit})\n"
+        '@pytest.mark.parametrize("temperature", [85])\n'
+        "def test_high(verify, temperature):\n"
+        '    verify("v_out", 3.6)\n',
+    )
+
+    result = run_pytest(pytester, f"--uut-serial={uuid.uuid4().hex}")
+
+    assert result.ret == pytest.ExitCode.USAGE_ERROR
+    result.stderr.fnmatch_lines(["*test_high*`temprature`*no value source*"])
+    assert not (pytester.path / "power.log").exists()
+
+
+def test_get_limit_refuses_a_condition_the_bands_do_not_get(tmp_path: Path) -> None:
+    path = tmp_path / "buck.yaml"
+    path.write_text(_part("buck", "temprature"))
+    part = PartContext(load_part(path))
+
+    with pytest.raises(ConfigError, match="`temprature` of characteristic `rail`"):
+        part.get_limit("rail", temperature=85)

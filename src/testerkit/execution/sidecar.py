@@ -21,7 +21,13 @@ from testerkit.execution._state import (
     get_active_vector_params,
     get_current_context,
 )
-from testerkit.execution.limits import _apply_guardband, band_gap_error, evaluate_callable_limit
+from testerkit.execution.limits import (
+    _apply_guardband,
+    band_gap_error,
+    check_condition_names,
+    evaluate_callable_limit,
+    unsupplied_name_error,
+)
 from testerkit.models.capability import (
     describe_values,
     describe_when,
@@ -72,24 +78,42 @@ def _window_limit(
 
 
 def _check_conditions(spec_ctx: Any, char_id: str, params: Mapping[str, Any]) -> None:
-    """Every ``when:`` name of the characteristic's bands is among *params*.
-
-    A misspelled or unsupplied name would otherwise leave a wider band to judge the value.
-    """
+    """:func:`check_condition_names` for a characteristic of the run's part."""
     char = spec_ctx.part.characteristics[char_id]
-    name = unsupplied_when_name(char.bands, params)
-    if name is None:
-        return
-    supplied = ", ".join(sorted(k for k in params if not k.startswith("_"))) or "none"
-    raise ConfigError(
-        field=f"characteristics.{char_id}.bands",
-        problem=(
-            f"`when:` name `{name}` of characteristic `{char_id}` in part "
-            f"`{spec_ctx.part.id}` has no value source: no param, sweep or parametrize of "
-            f"this test supplies it (supplied: {supplied})"
-        ),
-        fix=f"give `{name}` as a param or sweep of the test, or correct the name in the part",
-    )
+    check_condition_names(char, params, char_id=char_id, part_id=spec_ctx.part.id)
+
+
+def _check_band_names(
+    name: str | None, cfg: MeasurementLimitConfig, params: Mapping[str, Any]
+) -> None:
+    """Every `when:` name of a limit's own bands is among *params*."""
+    unsupplied = unsupplied_when_name(cfg.bands, params)
+    if unsupplied is not None:
+        raise unsupplied_name_error(
+            unsupplied,
+            field=f"limits.{name}.bands" if name else "bands",
+            of=f"the limit of `{name}`" if name else "a limit",
+            params=params,
+            fix=f"give `{unsupplied}` as a param or sweep of the test, or correct the name "
+            "in the limit",
+        )
+
+
+def check_limit_names(
+    name: str, cfg: MeasurementLimitConfig, part: Any, supplied: Mapping[str, Any]
+) -> None:
+    """What can be said of one limit entry before the run: every `when:` name it judges by,
+    its own bands' and those of the part characteristics it reads, is among *supplied*.
+
+    Raises:
+        ConfigError: one is not.
+    """
+    _check_band_names(name, cfg, supplied)
+    for char_id in sorted(limit_characteristics(name, cfg)) if part else ():
+        if char_id in part.characteristics:
+            check_condition_names(
+                part.characteristics[char_id], supplied, char_id=char_id, part_id=part.id
+            )
 
 
 def _part_characteristic(spec_ctx: Any, char_id: str, params: Mapping[str, Any]) -> Any:
@@ -289,6 +313,7 @@ def resolve_limit_config(
     Returns ``None`` when the resolved policy can't produce a Limit (no part,
     no policy declared), so the measurement records unchecked.
     """
+    _check_band_names(name, cfg, params)
     band = select_band(cfg.bands, dict(params)) if cfg.bands else None
     if band is not None:
         return _resolve_single(

@@ -404,16 +404,19 @@ def _perform_verify(
         effective_limit = None
         removed = limit_obj is None and name in get_removed_limits()
         if not removed:
-            effective_limit = _resolve_measurement_limit(
-                name,
-                inline_any=False,
-                low=None,
-                high=None,
-                nominal=None,
-                comparator=None,
-                limit=limit_obj,
-                unit=None,
-            )
+            try:
+                effective_limit = _resolve_measurement_limit(
+                    name,
+                    inline_any=False,
+                    low=None,
+                    high=None,
+                    nominal=None,
+                    comparator=None,
+                    limit=limit_obj,
+                    unit=None,
+                )
+            except ConfigError as exc:
+                run_scope.measure(name, value, unit=unit, refused=exc)  # recorded, then raised
         if effective_limit is not None:
             outcome = _compute_outcome(
                 float(value) if value is not None else None,

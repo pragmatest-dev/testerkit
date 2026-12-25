@@ -17,6 +17,7 @@ from uuid import UUID
 
 import pytest
 
+from testerkit.config_errors import ConfigError
 from testerkit.data.channels.models import waveform_channel_fields
 from testerkit.data.events import Observation, VectorEnded, VectorStarted
 from testerkit.data.models import (
@@ -1702,7 +1703,12 @@ class TestHarness:
             value = float(value)
 
         # Resolve limit
-        resolved_limit = limit or self._resolve_limit(name)
+        resolved_limit, refused = limit, None
+        if resolved_limit is None:
+            try:
+                resolved_limit = self._resolve_limit(name)
+            except ConfigError as exc:
+                refused = exc  # the reading is recorded first
 
         # Resolve channel traceability from PartContext if not provided
         resolved_uut_pin = uut_pin
@@ -1738,6 +1744,8 @@ class TestHarness:
 
         # Check limits
         measurement.check_limit()
+        if refused is not None:
+            measurement.outcome = Outcome.ERRORED
 
         # Add to current vector (resolved from contextvar)
         current_tv = get_current_vector()
@@ -1754,6 +1762,8 @@ class TestHarness:
         elif current_tv is not None and measurement.outcome is not None:
             current_tv.outcome = escalate_outcome(current_tv.outcome, measurement.outcome)
 
+        if refused is not None:
+            raise refused
         return measurement
 
     def _record_result(

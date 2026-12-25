@@ -170,6 +170,7 @@ from testerkit.execution.sequence import (
     unmet_requirement,
     unused_params,
 )
+from testerkit.execution.sidecar import check_limit_names
 from testerkit.execution.site_runner import is_orchestrator_mode, is_worker_mode
 from testerkit.execution.sites import site_label
 from testerkit.execution.step_timeout import (
@@ -220,7 +221,12 @@ from testerkit.prompts.core import (
     set_terminal_scope,
 )
 from testerkit.pytest_plugin import nesting, run_records, xdist_workers
-from testerkit.pytest_plugin.autouse import end_item_vector, note_break, warn_of_shared_loops
+from testerkit.pytest_plugin.autouse import (
+    end_item_vector,
+    limits_of,
+    note_break,
+    warn_of_shared_loops,
+)
 from testerkit.pytest_plugin.helpers import (
     FIXTURE_DRIVER_KEY,
     PHASE_RULES_ENV,
@@ -1638,6 +1644,7 @@ def _start_after_collection(session: pytest.Session) -> None:
             check_identical_models_are_pinned(station_model, mocks_active(config))
         warn_of_shared_loops(session)
     # What can be known now is checked before anything connects or anyone is asked for a serial.
+    _check_limit_names(session)
     _check_launch(session)
     _ask_run_inputs(config)
     _resolve_serials(config)
@@ -1676,6 +1683,47 @@ def _all_skipped_by_config(session: pytest.Session) -> bool:
     if config.option.collectonly or is_orchestrator_mode(config) or not session.items:
         return False
     return all(_CONFIG_SKIP in item.stash for item in session.items)
+
+
+def _check_limit_names(session: pytest.Session) -> None:
+    """Refuse, before anything runs, a `when:` name a plain test's own limit judges by that
+    none of its params supplies.
+
+    Only the entries on the test function itself: a module's or class's also reach tests that
+    never measure them. Every other limit is checked when the measurement is taken.
+    """
+    config = session.config
+    goes_on = config.option.continue_on_collection_errors
+    if config.option.collectonly or is_worker_mode() or (session.testsfailed and not goes_on):
+        return
+    parts: list[PartDefinition] | None = None
+    for item in session.items:
+        if (
+            not isinstance(item, pytest.Function)
+            or isinstance(item, SequenceStepItem)
+            or _CONFIG_SKIP in item.stash
+        ):
+            continue
+        # A method's markers from a profile may be its class's, so only the code's count there.
+        own = marks_of(item.obj) if item.cls else item.own_markers
+        names = {n for m in own if m.name == "testerkit_limits" for n in m.kwargs}
+        if not names:
+            continue
+        limits = limits_of(item)[0]
+        parent = item.parent
+        matrix = parent.stash.get(VECTORS_MATRIX_KEY, {}) if parent is not None else {}
+        supplied = dict(item_vector_params(item))
+        for row in matrix.get(item.originalname, []):
+            supplied.update(row)
+        with _config_errors_as_usage():
+            if parts is None:
+                choice = select_part(config)
+                parts = [load_part(choice[0])] if choice else []
+            for name in sorted(names & set(limits)):
+                try:
+                    check_limit_names(name, limits[name], parts[0] if parts else None, supplied)
+                except ConfigError as exc:
+                    raise pytest.UsageError(f"{item.nodeid}: {exc}") from exc
 
 
 def _check_launch(session: pytest.Session) -> None:
