@@ -108,11 +108,11 @@ class CalibrationInfo(BaseModel):
             return False
         return self.due_date < datetime.now(UTC).date()
 
-    def days_until_due(self) -> int | None:
-        """Return days until calibration is due, or None if no due date."""
+    def days_until_due(self, today: date | None = None) -> int | None:
+        """Return days from ``today`` (UTC) until calibration is due, or None if no due date."""
         if self.due_date is None:
             return None
-        return (self.due_date - datetime.now(UTC).date()).days
+        return (self.due_date - (today or datetime.now(UTC).date())).days
 
 
 # Where an identity or a calibration fact came from.
