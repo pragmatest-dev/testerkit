@@ -84,6 +84,7 @@ part = PartContext.from_file("parts/buck_5v.yaml")
 one_job = threading.Lock()  # a click and the reader are one session, so a reservation lets both in
 status = {"text": "Connecting"}
 points = deque(maxlen=600)  # (time, reading), newest last
+viewers = set()  # browsers that have the page open
 
 
 @contextmanager
@@ -114,8 +115,11 @@ def off():
 async def read_forever():
     while True:
         try:
-            await run.io_bound(read)
-            status["text"] = "Live"
+            if viewers:  # with nobody watching, read and store nothing
+                await run.io_bound(read)
+                status["text"] = "Live"
+            else:
+                status["text"] = "Connecting"
         except ResourceInUse:
             status["text"] = "Paused: a test has the bench"
         except Exception as error:
@@ -165,6 +169,9 @@ def overall(now):
 
 @ui.page("/buck")
 def page():
+    browser = ui.context.client
+    browser.on_connect(lambda: viewers.add(browser.id))
+    browser.on_disconnect(lambda: viewers.discard(browser.id))
     create_layout("Buck bench")
     with page_layout():
         page_header("Buck bench", icon="speed")
@@ -251,8 +258,9 @@ def card(name, title, unit, factor=1):
   out of spec, so nobody has to scroll to see a failure. Tell the user which ones the panel does not judge.
 - **Show what your own `read()` returned.** Readings taken together stay together and are surely
   from this bench. `channel_data("dmm.dc_voltage")` hears every station that has a `dmm` role.
-- **Read once a second.** Every reading and reservation is stored while the page is open. Say so if
-  the user hunts something shorter than that.
+- **Read once a second, and only while a browser has the page open.** Every reading and reservation
+  is stored, 40 to 180 MB an hour in our trials. Keep the `viewers` check: without it a forgotten panel fills
+  the disk. Say so if the user hunts something shorter than a second.
 - **Drivers block.** Call them inside `run.io_bound`, never directly in a click.
 - **A test turns the outputs off when it ends.** Show it; do not turn them on again.
 
