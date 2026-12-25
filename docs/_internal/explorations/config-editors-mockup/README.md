@@ -1,6 +1,6 @@
 # Config editor mockup
 
-A clickable mockup of the sequence and profile editor. Open `index.html` in a browser.
+A clickable mockup of the editors for every config kind. Open `index.html` in a browser.
 Nothing is saved, and every name and reading in it is invented. It is not product code: the
 JavaScript is dense because it was written to be thrown away. Copy the behaviour, not the code.
 
@@ -11,14 +11,14 @@ After changing a part, run `python build.py` to write `index.html` again.
 | `model.js` | the example project, limits, sweeps, what is still missing, the YAML |
 | `profiles.js` | what a profile changes, the layers, the compare view, the selector's data |
 | `editor.js` | the list, the settings panel, every action |
-| `lib.js`, `style.css`, `editor.css` | drawing helpers and looks |
+| `kdata.js` | example parts, fixtures, stations, instruments, assets and project settings |
+| `kinds.js` | the editors for those six kinds, on one shared frame |
+| `lib.js`, `style.css`, `editor.css`, `kinds.css` | drawing helpers and looks |
 
 ## State
 
-- **Sequence editor:** accepted as a good enough base to go on to the other editors.
-- **Profile layers and the selector (v18):** shown, no verdict yet.
-- **Sweep wording** ("for each vin / with i_limit"): a proposal, not decided.
-- **Part, fixture and connections, station, instrument, asset, project settings:** no mockup yet.
+Accepted for building on 2026-12-25, all kinds. The build plan is `config-editors.md` on the branch
+`feat/config-editors`.
 
 ## Rules for these editors
 
@@ -50,3 +50,5 @@ project: the limits it reports and the number of vectors were the same. Not chec
 - Limits set once for a whole sequence are missing.
 - Steps inside a called sequence and role mapping cannot be edited.
 - With more than a few profiles, the compare view shows marks instead of values.
+- Instrument ranges that change with conditions, fixtures with a driver or built-in instruments, and
+  most data storage settings cannot be edited.

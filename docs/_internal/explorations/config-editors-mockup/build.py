@@ -10,7 +10,7 @@ HEAD = """<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Sequence editor mockup</title>
+<title>TesterKit config editors, mockup</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono&display=swap" rel="stylesheet">
 """  # noqa: E501
@@ -26,8 +26,8 @@ def main() -> None:
         "@font-face{font-family:Selawik;font-weight:700;font-display:swap;"
         f'src:url(data:font/ttf;base64,{font}) format("truetype")}}\n'
     )
-    css = face + read("style.css", "editor.css")
-    js = read("lib.js", "model.js", "profiles.js", "editor.js")
+    css = face + read("style.css", "editor.css", "kinds.css")
+    js = read("lib.js", "model.js", "profiles.js", "editor.js", "kdata.js", "kinds.js")
     page = (
         f"{HEAD}<style>\n{css}</style>\n</head>\n<body>\n"
         f'<div id="app"></div>\n<script>\n{js}</script>\n</body>\n</html>\n'

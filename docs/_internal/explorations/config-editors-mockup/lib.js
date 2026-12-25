@@ -1,7 +1,8 @@
 
+let KIND="sequence";
 const $=(s,r=document)=>r.querySelector(s), esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const clone=o=>JSON.parse(JSON.stringify(o)), sum=a=>a.reduce((x,y)=>x+y,0), clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
-const n6=v=>String(+(+v).toPrecision(6)), n4=v=>String(+(+v).toPrecision(4)), pl=(n,w)=>n+' '+w+(n===1?'':'s');
+const n6=v=>String(+(+v).toPrecision(6)), fv=v=>Array.isArray(v)?'['+v.join(', ')+']':v, pval=t=>{t=String(t).trim();const m=t.match(/^\[(.*)\]$/);if(!m)return num(t);const a=m[1].split(',').map(z=>z.trim());return a.length&&a.every(z=>z!==''&&isFinite(z))?a.map(Number):NaN}, n4=v=>Array.isArray(v)?fv(v):String(+(+v).toPrecision(4)), pl=(n,w)=>n+' '+w+(n===1?'':'s');
 const phone=()=>innerWidth<=820;
 const dur=s=>s<1?Math.round(s*1000)+' ms':s<60?n4(+s.toFixed(1))+' s':Math.floor(s/60)+' min '+Math.round(s%60)+' s';
 function rng(t){let a=2166136261;for(const c of t)a=Math.imul(a^c.charCodeAt(0),16777619);return()=>{a|=0;a=a+0x6D2B79F5|0;let x=Math.imul(a^a>>>15,1|a);x=x+Math.imul(x^x>>>7,61|x)^x;return((x^x>>>14)>>>0)/4294967296}}

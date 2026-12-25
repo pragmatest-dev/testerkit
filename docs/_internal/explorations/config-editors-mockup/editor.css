@@ -151,3 +151,6 @@ body.cmpon #app{grid-template-areas:"top top top" "lays lays lays" "pic pic insp
 @media (max-width:820px){.bs{flex:1 1 120px}.bs select{height:38px;font-size:16px}.sk{min-height:28px}}
 body.rocode .pic input,body.rocode .insp .bd input,body.rocode .insp .bd select,body.rocode .insp .det,body.rocode .insp .req{pointer-events:none}body.rocode .insp .bd .inp{background:none;border-color:transparent;appearance:none;padding-left:0}body.rocode .hc input{visibility:hidden}
 body.rocode .prow input[type=checkbox]{display:none}@media (max-width:820px){.top .sp{display:none}.bs{flex:1 1 auto}}
+
+.rs.rsd{width:auto;padding:0 5px;font-size:12px;font-weight:400;white-space:nowrap;margin:-4px 0}
+.swp2{color:var(--mute);text-align:right}.btn.lk,.lk{color:var(--act)}
