@@ -7,13 +7,15 @@ A profile is a named set of choices for running your tests in one situation. Say
 
 The tests are the same. Only the choices differ. You write them down once, as a profile called `lab` and a profile called `line`. Whoever starts the test picks a name, and doesn't have to remember the settings.
 
-## Why not copy the tests?
+## One set of tests
 
 You could keep one set of tests for the lab and another for the line. Then somebody fixes a mistake in one and forgets the other. A month later the lab passes a board that the line failed, and you can't tell whether the board or the test is different.
 
-With profiles there's one set of tests, and each profile holds only what's different.
+With profiles there's one set of tests, and each profile holds only what's different. TesterKit saves the profile's name with each run, so you can look up later how a board was tested.
 
-## What a profile changes
+You don't need a profile to begin. Add the first one when you want to run the same tests in a second way.
+
+## Example: lab and production line
 
 A profile starts from a [sequence](sequences.md): the list of tests to run, in order, with their settings and limits. It names the sequence, then says what to change.
 
@@ -40,7 +42,7 @@ steps:
 
 Everything it doesn't mention comes from the sequence. When you fix something there, the lab and the line both get the fix.
 
-## What belongs in a profile
+## Profile settings
 
 Put a choice in a profile when it depends on the situation:
 
@@ -55,7 +57,7 @@ Other things have their own place:
 - **Which tests there are, and their order,** belong in the sequence. A profile can skip a test, but it can't add one or move it.
 - **Facts about the product,** such as its datasheet values, belong in the [part](../configuration/parts.md).
 
-## A profile isn't a phase
+## Profiles and phases
 
 The two are easy to mix up. A [phase](phases.md) is the stage of testing the product is in, such as validation or production. A profile is how you run the tests in one situation, and it names the phase that situation belongs to.
 
@@ -63,17 +65,13 @@ One phase can have several profiles. Say you test some production boards at room
 
 A profile chooses a phase, but it can't change the phase's [policies](policies.md). Otherwise somebody could write a profile that skips the serial number, and its runs would still be saved as production.
 
-## When nobody picks one
+## Default profile
 
 You can set a default profile for your project, and it's used whenever nobody names another. Without a default, TesterKit runs with no profile and lists the ones you could have picked. It doesn't choose one for you, even when there's only one.
 
 Remember that the profile is also what names the sequence. If neither is chosen, the tests run with only what's written in the test code, so limits kept in the sequence aren't checked. Set a default if people often start tests without naming anything.
 
-TesterKit saves the profile's name with each run, so you can look up later how a board was tested.
-
-You don't need a profile to begin. Add the first one when you want to run the same tests in a second way.
-
-## Next
+## Related pages
 
 - [Set up a profile](../../how-to/execution/profiles.md): write one, run with it, and see every key it can have.
 - [Sequences](sequences.md): the list of tests a profile starts from.

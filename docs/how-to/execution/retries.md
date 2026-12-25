@@ -6,7 +6,7 @@ A test on a good unit sometimes breaks for a reason that passes on its own: now 
 
 A retry is for the occasional miss. If a test often needs one, fix the cause. A rail that's slow to settle isn't a miss: wait until it's ready.
 
-## Add a retry
+## Retry settings
 
 Say your meter misses about one reply in a thousand, and its driver then raises an error. There's no reading, so you know nothing about the board yet. Asking again is enough:
 
@@ -37,7 +37,7 @@ If the meter never replies, the test ends errored after the third attempt.
 
 **A reading outside its limit is an answer, not a miss.** With `when="errored"`, a board that reads 3.12 V fails at once. Give it more tries, and a board on the edge of its limit passes sooner or later.
 
-## What gets recorded
+## Recorded attempts
 
 A test that passes on its second try can be an early sign of trouble, so TesterKit doesn't hide the first one. Every attempt is saved:
 
@@ -50,7 +50,7 @@ The last attempt decides the result, so this run **passed**.
 
 First-pass yield looks at the result of each unit's first run, so a unit that passes on a retry still counts as a first-pass success. A retest, a new run of the same unit, doesn't. [Rolled yield (RTY)](../../reference/operator-ui/metrics.md) counts every attempt, so the first try makes it look worse. Use [Find flaky tests](../data/find-flaky-tests.md) to see which tests only pass the second time.
 
-## Set it outside the test
+## Retries in sequences and profiles
 
 One bench may have an older meter that misses more replies. Put the retry in a [sequence](sequences.md) or a [profile](profiles.md), and you can change it without editing the test.
 
@@ -75,7 +75,7 @@ Choose the profile when you run: `pytest --test-profile old_meter`.
 
 A step's `retry` replaces the whole one in the test, `when` included. A profile's replaces both. `max_retries: 0` turns retries off; leaving `retry` out keeps the setting it would have replaced.
 
-## Good to know
+## Special cases
 
 - **`errored` covers any error,** including a typo in the test. A typo costs you the extra tries, then ends errored as it should. An empty reading counts too: if the driver returns nothing, the step is [errored](../../concepts/execution/outcomes.md) and gets another try.
 - **`measure` never triggers a retry on its value.** It records a reading without judging it. Use [`verify`](writing-tests.md) when an out-of-limit reading should count as a failure.

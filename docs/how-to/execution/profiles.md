@@ -128,7 +128,7 @@ profile `bench_quick` sets steps for the plain pytest run; sequence `rail` was s
 
 ## Phase, mocks and auto-confirm
 
-What a phase is: [Phases](../../concepts/execution/phases.md). Why a run may not start: [Set up a phase](set-up-a-phase.md#when-a-run-doesnt-start).
+What a phase is: [Phases](../../concepts/execution/phases.md). Why a run may not start: [Set up a phase](set-up-a-phase.md#refused-runs).
 
 The run's phase is, in order: the profile's `test_phase`, then `--test-phase` or
 `TESTERKIT_TEST_PHASE`, then `development`. A profile with a `test_phase` and a

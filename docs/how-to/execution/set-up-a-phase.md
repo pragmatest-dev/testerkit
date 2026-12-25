@@ -2,7 +2,7 @@
 
 Declare a phase, choose its [policies](../../concepts/execution/policies.md), and rehearse a run in it. For what a phase is and why it matters, read [Phases](../../concepts/execution/phases.md).
 
-## Declare a phase
+## Phase declaration
 
 Name it under `phases:` in `testerkit.yaml`:
 
@@ -14,11 +14,11 @@ phases:
   golden:
 ```
 
-`golden:` with nothing under it is complete: it has the [default policies](../../concepts/execution/policies.md#the-default-policies). Under a phase you write only what you want to change. `production` here has the default policies plus calibration.
+`golden:` with nothing under it is complete: it has the [default policies](../../concepts/execution/policies.md#default-policies). Under a phase you write only what you want to change. `production` here has the default policies plus calibration.
 
 The policies live in this one file, for the whole repository. A profile can choose a phase but can't change its policies, so `production` means the same for everybody.
 
-## Choose the phase of a run
+## Phase selection
 
 Put it in a [profile](profiles.md), so nobody has to type it:
 
@@ -55,7 +55,7 @@ Without a profile that names a phase, use `--test-phase production`, the `TESTER
 
 **A run is saved in the phase it asked for, or it doesn't start.** TesterKit never saves it under another phase. If it did, production's checks would be switched off for a real unit, and the run could still pass.
 
-## Change a policy
+## Policy settings
 
 Early on you have no limits: you are measuring boards to find out what they should be. Turn that policy off for the phase:
 
@@ -68,7 +68,7 @@ phases:
 
 A policy you don't mention keeps its default. To turn one on, write `true`, in `development` too. [Policies](../../concepts/execution/policies.md) explains each one and when to change it.
 
-## Try a production run without saving it as production
+## Production rehearsal
 
 The profile `line` asks for production. You can run it in different ways:
 
@@ -115,7 +115,7 @@ Both are for one launch: type the flag, or set it in the launch request. In a fi
 
 `development` is the only phase you can switch a profile to. `--rehearse` is an error together with `--test-phase development`, and when the run would be `development` anyway: there is no other phase to rehearse.
 
-## When a run doesn't start
+## Refused runs
 
 Everything that can be known at launch is checked before an instrument is connected. You get all the problems at once, each with its fix. For example:
 
@@ -141,7 +141,7 @@ Calibration is the exception. TesterKit has to connect to an instrument to learn
 
 Listing the tests with `--collect-only` is never refused.
 
-## What is saved
+## Saved phase data
 
 - **The phase.** Totals never mix phases.
 - **Which policies were on,** defaults included, so you can see later what a run was held to. They are read at launch and hold for the whole run.
@@ -150,7 +150,7 @@ Listing the tests with `--collect-only` is never refused.
 
 In `development` the phase says little about a run. The profile's name, also saved, tells you what it was for.
 
-## Good to know
+## Special cases
 
 - **"Committed" means every file git tracks in the repository is unchanged, and every file the run loaded is in git.** Notes, exports and caches don't matter. A sequence or profile sent inside a launch request is not committed either.
 - **One changed file can stop a line.** An unattended start then tests nothing until somebody looks. Rehearse after every change.
@@ -162,7 +162,7 @@ In `development` the phase says little about a run. The profile's name, also sav
 - **An unattended start without a serial number waits for one.** Give `--uut-serial`, or set `TESTERKIT_UUT_SERIAL`.
 - **Results sent from LabVIEW or your own script carry the phase as a label.** The test has already happened, so no policy is enforced. A name you haven't declared gives a warning.
 
-## Next
+## Related pages
 
 - [Profiles](profiles.md): name a phase, a sequence and its limits once, and choose them with one flag.
 - [Production](../../tutorial/09-production.md): the tutorial step that sets up a production run.

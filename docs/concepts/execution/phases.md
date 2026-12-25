@@ -9,7 +9,7 @@ A phase is the stage of testing a product is in. A new power board, for example,
 
 These are examples. You might have EVT, DVT and PVT instead, or a phase for repairs. Only `development` is built in; you name the rest.
 
-## Why the phase matters
+## Results by phase
 
 Every stage can run the same test and measure the same rail. What differs is what a result means. A reading of 3.12 V might be:
 
@@ -19,23 +19,25 @@ Every stage can run the same test and measure the same rail. What differs is wha
 
 Mix them, and your production yield includes every slipped probe. So TesterKit saves the phase with each run, and you can look at each stage on its own.
 
-## Each phase has policies
+## Phase policies
 
 A label isn't enough. Someone could mark a run `production` after using a simulated meter, and it would look as good as the rest.
 
 So each phase has [policies](policies.md): the things it requires of every run. One policy is that the unit's serial number is known, so you can find its results if it comes back. TesterKit checks it for you: a production run without a serial number either asks for one or doesn't start.
 
-**A phase you add starts with the [default policies](policies.md#the-default-policies) on.** You can turn any of them off, and turn on others. For instance, when you're characterizing boards you might not require limits, because you don't have any yet.
+**A phase you add starts with the [default policies](policies.md#default-policies) on.** You can turn any of them off, and turn on others. For instance, when you're characterizing boards you might not require limits, because you don't have any yet.
 
 **`development` starts with none.** You can run a half-finished test, with simulated instruments and no serial number, and nothing stops you. In return, those runs don't mix with the results that matter: once you have runs from another phase, the metrics leave development out unless you ask for it.
 
-## How a run gets its phase
+## Phase selection
 
 You can name the phase each time you start a run, but on a production line somebody will forget. So you usually put it in a [profile](profiles.md): a named set of choices for a run, such as which steps, which limits and which phase. The operator picks "Production line", and the phase comes with it.
 
+## Default phase
+
 If nothing names a phase, the run is `development`. A run you forgot to label can't slip into your production numbers.
 
-## Next
+## Related pages
 
 - [Policies](policies.md): what each one checks, and the problem it prevents.
 - [Set up a phase](../../how-to/execution/set-up-a-phase.md): declare a phase, choose its policies, and rehearse a production run.
