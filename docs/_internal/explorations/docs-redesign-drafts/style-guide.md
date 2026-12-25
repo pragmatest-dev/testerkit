@@ -25,7 +25,8 @@ The reader is a test engineer with a unit on the bench and a deadline. They know
 6. **Examples look like examples.** Write "when you're characterizing boards you might not require limits", never "characterization turns limits off". Only a name built into TesterKit is stated as a fact.
 7. **Say an exception once, in its own sentence.** Not "these are on, except where they are off".
 8. **Don't count things in the text.** "These five" goes stale when a sixth arrives. A number that is part of an example is fine.
-9. **Read the page once as somebody who knows none of our words.** Mark each place where they would ask "what's that?".
+9. **Define a thing by what it is,** not by an effect it has or a figure of speech. "The stage of testing the product is in", never "what the results count as". Then use that same definition on every page.
+10. **Read the page once as somebody who knows none of our words.** Mark each place where they would ask "what's that?".
 
 ## Tone
 
