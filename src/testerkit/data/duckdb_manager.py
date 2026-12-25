@@ -28,8 +28,8 @@ class DuckDBDaemonManager(DaemonManager):
     _daemon_module = "testerkit.data._duckdb_daemon"
     _port_file = "_duckdb_flight_port"
 
-    # Events keys daemon reuse on the projection FINGERPRINT, not just the
-    # testerkit version (the base-class default) — parity with
+    # Events keys daemon reuse on the projection FINGERPRINT as well as the
+    # testerkit version (the base-class ratchet) — parity with
     # ``RunsDuckDBManager`` (#64). ``_projection_fingerprint`` is imported
     # lazily inside the methods to break the import cycle (the daemon module
     # imports this manager).
@@ -43,16 +43,18 @@ class DuckDBDaemonManager(DaemonManager):
         )
 
     def _daemon_identity(self) -> dict[str, Any]:
-        """Stamp the projection fingerprint (plus the version, for provenance)
-        into the state file, so ``_can_reuse`` can compare it."""
+        """Stamp the projection fingerprint and the version into the state file,
+        so ``_can_reuse`` can compare both."""
         return {"testerkit_version": _installed_version(), "fingerprint": self._fingerprint()}
 
     def _can_reuse(self, running_state: dict[str, Any]) -> bool:
-        """Reuse only a daemon whose projection fingerprint matches ours exactly.
-        A different — or missing (a pre-fingerprint daemon) — fingerprint means it
-        serves a different-shaped index, so respawn rather than send it queries
-        it can't answer."""
-        return running_state.get("fingerprint") == self._fingerprint()
+        """Reuse only a daemon whose projection fingerprint matches ours AND whose
+        version is the same or newer. A different or missing fingerprint means a
+        different-shaped index; an older daemon runs older code, which the
+        fingerprint does not see (most fixes leave the index shape unchanged)."""
+        return running_state.get("fingerprint") == self._fingerprint() and super()._can_reuse(
+            running_state
+        )
 
 
 # Module-level convenience — EventStore uses these directly.

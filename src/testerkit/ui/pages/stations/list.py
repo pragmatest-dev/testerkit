@@ -56,7 +56,6 @@ def stations_page(filter: str = "All", status: str = ""):
             "Test Stations",
             icon="settings_input_hdmi",
             problems=HeaderProblems(len(scan.problems), problems_only, lambda: _toggle_problems()),
-            actions=[("New Station", "add", lambda: ui.navigate.to("/stations/new"))],
             testid="stations-header",
         )
 
@@ -64,14 +63,9 @@ def stations_page(filter: str = "All", status: str = ""):
             with ui.card().classes("w-full p-6 text-center"):
                 ui.icon("settings_input_hdmi").classes("text-4xl text-slate-300")
                 ui.label("No stations configured or observed.").classes("text-slate-500 mt-2")
-                ui.label("Create a station to define your test equipment setup.").classes(
+                ui.label("Run `testerkit station setup`, or add stations/<id>.yaml.").classes(
                     "text-sm text-slate-400"
                 )
-                ui.button(
-                    "Create Station",
-                    icon="add",
-                    on_click=lambda: ui.navigate.to("/stations/new"),
-                ).classes("mt-4")
             return
 
         columns = [

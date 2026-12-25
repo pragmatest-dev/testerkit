@@ -121,9 +121,9 @@ together.
 ### System Designer — `/designer` (experimental)
 
 The interactive fixture-wiring surface. Pick a part, pick a
-station, click a pin, click a channel — wire saved to disk. The
-fastest way to author or refine a fixture YAML without touching
-the file directly.
+station, click a pin, click a channel — the page draws the wire and
+shows the fixture YAML for it. Nothing is saved: copy the YAML into
+a file under `fixtures/`.
 
 ![System Designer](../../_assets/operator-ui/tour/designer.png)
 
@@ -131,7 +131,7 @@ the file directly.
 
 ### Stations — `/stations`
 
-Browse, edit, and create stations. One station = one bench's worth
+Browse stations; each station's page names the YAML file to edit. One station = one bench's worth
 of instruments. The list page also picks up stations TesterKit has
 seen in run history but doesn't have YAML for — tagged with a
 `Configured` / `Observed` chip and filterable from the row above.
@@ -142,7 +142,7 @@ seen in run history but doesn't have YAML for — tagged with a
 
 ### Parts — `/parts`
 
-Browse, edit, and create parts. One part = one UUT type
+Browse parts; each part's page names the YAML file to edit. One part = one UUT type
 (part number + revision) with its pin map and characteristics.
 Same `Configured` / `Observed` treatment as Stations — a part
 number that appears in run history with no YAML shows up tagged
@@ -154,7 +154,7 @@ number that appears in run history with no YAML shows up tagged
 
 ### Fixtures — `/fixtures`
 
-Browse, edit, and create fixtures. One fixture = the wiring
+Browse fixtures; each fixture's page names the YAML file to edit. One fixture = the wiring
 between a part's pins and a station's instrument channels. The
 detail view's Diagram tab renders the connection map as Mermaid.
 
@@ -229,7 +229,8 @@ where the diagrams would be.
 - **"What did this channel look like during the failure?"** →
   Channels, click the channel, scroll to the run time-range.
 - **"I need to wire up a new fixture"** → System Designer, pick
-  part + station, click pins → click channels.
+  part + station, click pins → click channels, then copy the YAML
+  Preview into a file under `fixtures/`.
 
 ## See also
 

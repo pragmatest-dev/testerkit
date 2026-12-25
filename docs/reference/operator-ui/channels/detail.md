@@ -17,6 +17,15 @@ If the channel ID in the URL isn't registered, the page shows a
 "Channel `<id>` is not registered." card with a link back to
 `/channels`.
 
+## Several kinds under one name
+
+When the name holds more than one kind of value (`number`, `bool`,
+`text`, `array`, `record`), a switch beside the name picks the one the
+page shows. The page opens on the kind written last, or on the one the
+URL names, and changing the switch updates the URL. The chart, the table
+and the live samples are all of that one kind. With a session in the URL,
+only the kinds that session wrote are offered.
+
 ## Descriptor card
 
 Below the header, a card summarises the channel's static metadata:
@@ -35,6 +44,10 @@ detail page with a session in the URL, a banner shows it with a Clear
 button. To see one session's samples, reach this page from that run.
 
 ## Chart
+
+A channel with nothing to draw (text, a list of words, a record whose
+first field is text) shows only its [data table](#data-table): no chart,
+and no X-axis toggle.
 
 Time-series chart of the filtered samples. Every sample is drawn up to
 the `channels.display_max_points` limit in `testerkit.yaml` (default
@@ -63,6 +76,7 @@ the UUT serial + run start, not a UUID). Useful for copying specific
 | Parameter | Meaning |
 |---|---|
 | `session_id` | Session scope (set by a deep-link from a run) |
+| `kind` | The kind of value read (set by a row of the list, or by the switch beside the name) |
 | `since` | Earliest sample timestamp |
 | `until` | Latest sample timestamp |
 | `x_mode` | X axis: `time` (absolute) or `offset` (elapsed) |

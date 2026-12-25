@@ -145,7 +145,10 @@ def route_child(spec: ChildSpec) -> None:
     except Exception as exc:
         result["error"] = type(exc).__name__
         result["message"] = str(exc)
-    Path(spec.result_path).write_text(json.dumps(result), encoding="utf-8")
+    # Put in place whole: the parent reads the file as soon as it exists.
+    written = Path(f"{spec.result_path}.part")
+    written.write_text(json.dumps(result), encoding="utf-8")
+    written.replace(spec.result_path)
     if result["error"] is None:
         if spec.deactivate_all_first:
             manager.deactivate_all()

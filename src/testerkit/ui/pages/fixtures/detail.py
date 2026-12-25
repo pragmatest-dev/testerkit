@@ -3,15 +3,17 @@
 from nicegui import ui
 
 from testerkit.config_errors import ConfigError
-from testerkit.store import scan_parts
+from testerkit.store import scan_parts, scan_stations
 from testerkit.ui.shared.components import (
     config_error_card_for,
     data_table,
+    definition_problem_lines,
     info_field,
     setup_hash_sync_for_tabs,
 )
 from testerkit.ui.shared.layout import create_layout
 from testerkit.ui.shared.services import (
+    definition_file,
     discover_parts,
     get_compatible_stations_for_fixture,
     load_fixture_config,
@@ -55,17 +57,11 @@ def _render_fixture_detail(fixture_id: str, config, parts: dict):
                 with ui.row().classes("items-center gap-4"):
                     ui.icon("hub").classes("text-2xl text-slate-600")
                     ui.label(config.name or fixture_id).classes("text-xl font-semibold")
-                with ui.row().classes("gap-2"):
-                    ui.button(
-                        "Back",
-                        icon="arrow_back",
-                        on_click=lambda: ui.navigate.to("/fixtures"),
-                    ).props("flat")
-                    ui.button(
-                        "Edit",
-                        icon="edit",
-                        on_click=lambda: ui.navigate.to(f"/fixtures/{fixture_id}/edit"),
-                    ).props("flat color=primary")
+                ui.button(
+                    "Back",
+                    icon="arrow_back",
+                    on_click=lambda: ui.navigate.to("/fixtures"),
+                ).props("flat")
 
         with ui.card_section():
             with ui.grid(columns=3).classes("gap-6"):
@@ -73,6 +69,7 @@ def _render_fixture_detail(fixture_id: str, config, parts: dict):
                 info_field("Parts", ", ".join(config.parts or []) or "any")
                 info_field("Stations", ", ".join(config.stations or []) or "any")
                 info_field("Connections", str(len(connections)))
+                info_field("File to edit", definition_file("fixtures", fixture_id) or "")
 
             if config.description:
                 with ui.column().classes("gap-1 mt-4"):
@@ -174,7 +171,9 @@ def _render_stations_tab(fixture_id: str, connections: dict):
             for inst in required_instruments:
                 ui.badge(inst).props("outline")
 
-    compatible = get_compatible_stations_for_fixture(fixture_id)
+    station_scan = scan_stations()
+    definition_problem_lines(station_scan.problems, kind="station")
+    compatible = get_compatible_stations_for_fixture(fixture_id, station_scan.items)
 
     if compatible:
         with ui.row().classes("items-center gap-2 mb-4"):
@@ -191,8 +190,8 @@ def _render_stations_tab(fixture_id: str, connections: dict):
             ui.icon("warning", color="amber").classes("text-2xl")
             ui.label("No compatible stations found").classes("text-amber-800 font-semibold mt-2")
             ui.label(
-                "Create a station with the required instruments, "
-                "or check existing station configurations."
+                "Add these roles to a station file in stations/, "
+                "or add stations/<id>.yaml with them."
             ).classes("text-amber-700 text-sm mt-1")
 
 

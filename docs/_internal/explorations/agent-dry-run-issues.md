@@ -83,10 +83,18 @@ Severity: **blocks** (the demo stops), **wrong** (a wrong result or claim), **sl
 | 70 | Live readings | wrong | coordinator | Live samples do not say which station they come from: two benches with the same role names mix. A page that runs its own server and calls `bind_channel_store` before the first write hears only its own process. | panel rounds | open; the panel guidance works around both |
 | 71 | Live readings | polish | coordinator | A panel reading once a second stores about 36 KB/s, 7 parts in 10 of it reserve and release events: roughly 1 GB in 8 hours, worked out from 10 s. Left open for two hours with no browser connected, it kept reading and saving at 52 KB/s (180 MB an hour): nothing stops a panel's readings when nobody is viewing it. | panel rounds | open |
 | 72 | Trial runs | polish | agent | There is no way to delete one run: it looked for `testerkit data delete`, found only `prune` by age, and cleared the project's data folder by hand to get rid of its trial runs. | seventh rehearsal | open |
-| 73 | Run page | wrong | coordinator | "View Waveform" on a run's results fails for every `Waveform` (it reads the start time as a number), and a waveform kept in a channel gets only a download link. | code reading | open; next on the list |
+| 73 | Run page | wrong | coordinator | "View Waveform" on a run's results fails for every `Waveform` (it reads the start time as a number), and a waveform kept in a channel gets only a download link. | code reading | fixed (Y240 batch, in `main`) |
 | 74 | Channel page | polish | coordinator | The data table does not update while samples arrive, only the chart does. A text channel shows only a table, so nothing moves on it until a refresh. | browser check | open |
 | 75 | Channel page | polish | coordinator | The Session column gives the run's start in UTC beside a Received column in local time. | browser check | open |
 | 76 | Channels | wrong | coordinator | A field added to a later write of a record is dropped with no message. | review of the channel kinds | open |
+| 77 | Channel page | polish | coordinator | "Download the channel's data" fails until the run has ended. | browser check | open |
+| 78 | Files | polish | coordinator | `/files-static` ignores a `Range` request, so a large file is always sent whole. | code reading | open |
+| 79 | Runs | polish | coordinator | On Python 3.13 a warning about interruption prints on every run. | rehearsals | open |
+| 80 | Channels | wrong | coordinator | `latest(kind=...)` may skip values when two sessions write one stream with different kinds at the same time. Not reproduced. | review of the channel kinds | open |
+| 81 | Channels | polish | coordinator | A channel stored as `scalar:any` has no kind, so it cannot be chosen by kind. | review of the channel kinds | open |
+| 82 | Run page | polish | coordinator | While a run is going, its measurement rows have no inputs; they appear when it ends. | browser check | open |
+| 83 | Data | polish | coordinator | `testerkit data index build --rebuild` says it is done while the index is still filling, and the store shows no events until then, with nothing saying so. | rebuild of a 1.3 GB events store, 2026-12-24 | open |
+| 84 | Queries | polish | coordinator | `RunsQuery` has `list_recent` and no `list`, which is the name guessed first. | coordinator's own wrong call | open |
 
 ## What worked
 

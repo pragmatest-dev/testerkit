@@ -12,6 +12,7 @@ from typing import Any, Protocol, TypeVar
 import click
 
 from testerkit.config_errors import ConfigError
+from testerkit.store import definition_snapshot
 
 _T = TypeVar("_T")
 
@@ -34,6 +35,19 @@ def load_or_exit(load: Callable[[], _T]) -> _T:
     except ConfigError as exc:
         click.echo(str(exc), err=True)
         raise SystemExit(1) from exc
+
+
+def stop_if_changed(folder: str, entity_id: str, version: str | None, command: str) -> None:
+    """Exit, writing nothing, when the file is no longer the one that was loaded."""
+    with definition_snapshot(folder, entity_id) as now:
+        pass
+    if now != version:
+        click.echo(
+            f"{folder}/{entity_id}.yaml changed while this ran; nothing was written. "
+            f"Run '{command}' again.",
+            err=True,
+        )
+        raise SystemExit(1)
 
 
 def _format_instrument(resource: str, info: object | None) -> str:

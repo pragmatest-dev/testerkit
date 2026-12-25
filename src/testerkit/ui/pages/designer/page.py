@@ -32,7 +32,6 @@ from testerkit.ui.shared.services import (
     load_fixture_config,
     load_part_model,
     load_station_config,
-    save_fixture,
 )
 
 
@@ -132,6 +131,12 @@ def designer_page(part: str = "", station: str = "", fixture: str = ""):
             ui.label(
                 "Experimental — the System Designer is less mature than the rest of TesterKit."
             ).classes("text-sm")
+        with ui.row().classes("items-center gap-2 text-slate-600"):
+            ui.icon("info").classes("text-base")
+            ui.label(
+                "Nothing on this page is saved. To keep your wiring, copy the connections from "
+                "the YAML Preview tab into a fixture file under fixtures/."
+            ).classes("text-sm")
 
         # --- Selection bar ---
         with ui.row().classes("w-full items-end gap-3 flex-wrap justify-between"):
@@ -168,9 +173,6 @@ def designer_page(part: str = "", station: str = "", fixture: str = ""):
 
         # --- IDs ---
         with ui.row().classes("w-full items-end gap-3"):
-            system_id_input = ui.input("System ID", value=state.system_id).classes("w-48")
-            system_id_input.bind_value(state, "system_id")
-
             fixture_id_input = ui.input("Fixture ID", value=state.fixture_id).classes("w-48")
             fixture_id_input.bind_value(state, "fixture_id")
 
@@ -371,7 +373,6 @@ def _handle_chart_click(event, state, drawer, rebuild) -> None:
                     state.add_connection(point_name, pin, role, channel, net, terminal)
                 state.clear_selection()
                 drawer.value = False
-                _auto_save(state)  # Auto-save on connection change
             else:
                 # Not wiring — show instrument properties
                 show_instrument_properties(role, state, drawer, rebuild)
@@ -453,7 +454,7 @@ def _rebuild_yaml_tab(state, container) -> None:
             return
 
         data = state.to_fixture_yaml()
-        # The saved file's shape: name / parts / connections at the top level.
+        # A fixture file's shape: name / parts / connections at the top level.
         yaml_str = dump_yaml({**data["fixture"], "connections": data["connections"]})
         ui.code(yaml_str, language="yaml").classes("w-full")
 
@@ -509,7 +510,6 @@ def _auto_match(state, rebuild) -> None:
             s.get("net"),
             s.get("terminal"),
         )
-    _auto_save(state)  # Auto-save after auto-match
     rebuild()
     ui.notify(f"Auto-matched {len(suggestions)} connections", type="positive")
 
@@ -518,31 +518,8 @@ def _clear_all(state, rebuild) -> None:
     """Clear all connections."""
     state.clear_all_connections()
     state.clear_selection()
-    _auto_save(state)  # Auto-save cleared state
     rebuild()
     ui.notify("All connections cleared", type="info")
-
-
-def _auto_save(state, quiet: bool = True) -> bool:
-    """Auto-save if fixture_id and system_id are set.
-
-    Returns True if save was attempted, False if IDs not set.
-    """
-    if not state.fixture_id or not state.system_id:
-        return False
-
-    if not state.connections:
-        return False
-
-    fixture_data = state.to_fixture_yaml()
-    try:
-        save_fixture(state.fixture_id, fixture_data["fixture"], fixture_data["connections"])
-        if not quiet:
-            ui.notify("Saved", type="positive")
-        return True
-    except (OSError, ValueError, KeyError) as e:
-        ui.notify(f"Auto-save failed: {e}", type="negative")
-        return False
 
 
 def _show_load_fixture_dialog(state, rebuild, on_load=None) -> None:

@@ -22,6 +22,8 @@ from testerkit.ui.shared.components import (
 from testerkit.ui.shared.layout import create_layout
 from testerkit.ui.shared.services import query_events
 
+MAX_EVENTS = 10_000  # the most one table reads
+
 # Curated event-type list. The actual event store can hold any value
 # (see ``src/testerkit/data/events.py`` for the full ~25-class set); the
 # entries below are the categories worth a one-click filter. Every
@@ -105,7 +107,9 @@ def events_page(
                 since=filters.since() or None,
                 limit=current_limit,
             )
-            _render_table(table_slot, payload)
+            events = payload.get("events") or []
+            count_label.text = f"{len(events)} event(s)"
+            render_events_table(table_slot, events)
 
         # data-testid attributes are stable selectors for the
         # screenshot-regeneration script (scripts/regenerate-ui-
@@ -131,7 +135,7 @@ def events_page(
                     "Limit",
                     value=limit if limit and limit > 0 else 100,
                     min=1,
-                    max=10_000,
+                    max=MAX_EVENTS,
                     step=50,
                     on_change=lambda _: refresh(),
                 ).classes("w-28")
@@ -139,6 +143,7 @@ def events_page(
                     "color=primary"
                 )
 
+        count_label = ui.label().classes("text-sm text-slate-600 px-2 py-1")
         table_slot = (
             ui.column().classes("w-full flex-1 min-h-0 gap-0").props('data-testid="events-table"')
         )
@@ -171,28 +176,31 @@ class _Filters:
 
     def limit(self) -> int:
         try:
-            return max(1, min(10_000, int(self.limit_input.value or 100)))
+            return max(1, min(MAX_EVENTS, int(self.limit_input.value or 100)))
         except (TypeError, ValueError):
             return 100
 
 
-def _render_table(slot: ui.column, payload: dict[str, Any]) -> None:
-    """Replace ``slot`` content with a viewport-bound event table."""
+def render_events_table(
+    slot: ui.column,
+    events: list[dict[str, Any]],
+    *,
+    sites: dict[str, str] | None = None,
+    none_title: str = "No events match the current filters.",
+    none_reason: str = "Clear the filters above (or widen the time window) to see more events.",
+) -> ui.table | None:
+    """Replace ``slot`` content with a viewport-bound event table; a row opens its event."""
     slot.clear()
-    events = payload.get("events") or []
-    count = payload.get("count", len(events))
 
     with slot:
-        ui.label(f"{count} event(s)").classes("text-sm text-slate-600 px-2 py-1")
-
         if not events:
             render_no_data_card(
                 ui.column().classes("w-full"),
-                title="No events match the current filters.",
-                reason="Clear the filters above (or widen the time window) to see more events.",
+                title=none_title,
+                reason=none_reason,
                 icon="notifications_off",
             )
-            return
+            return None
 
         columns = [
             {"name": "occurred_at", "label": "Timestamp", "field": "occurred_at", "align": "left"},
@@ -200,24 +208,33 @@ def _render_table(slot: ui.column, payload: dict[str, Any]) -> None:
             {"name": "role", "label": "Role", "field": "role", "align": "left"},
             {"name": "summary", "label": "Summary", "field": "summary", "align": "left"},
         ]
-        rows = [
-            {
-                "id": str(idx),
-                "occurred_at": format_datetime(evt.get("occurred_at")),
-                "event_type": evt.get("event_type") or "",
-                "role": evt.get("instrument_role") or evt.get("role") or "",
-                "summary": _summarize(evt),
-                "_raw": evt,
-            }
-            for idx, evt in enumerate(events)
-        ]
-        data_table(
+        if sites:
+            columns.insert(1, {"name": "site", "label": "Site", "field": "site", "align": "left"})
+        return data_table(
             columns=columns,
-            rows=rows,
+            rows=event_rows(events, sites),
             row_key="id",
-            on_row_click=lambda r: _show_detail_dialog(r["_raw"]),
+            on_row_click=lambda r: _show_detail_dialog(events[int(r["id"])]),
             time_columns=["occurred_at"],
         )
+
+
+def event_rows(
+    events: list[dict[str, Any]], sites: dict[str, str] | None = None
+) -> list[dict[str, Any]]:
+    """The table's rows, one per event; ``id`` is the event's place in ``events``. ``sites``
+    names the site of each run."""
+    return [
+        {
+            "id": str(idx),
+            "occurred_at": format_datetime(evt.get("occurred_at")),
+            "event_type": evt.get("event_type") or "",
+            "role": evt.get("instrument_role") or evt.get("role") or "",
+            "summary": _summarize(evt),
+            "site": (sites or {}).get(evt.get("run_id") or "", ""),
+        }
+        for idx, evt in enumerate(events)
+    ]
 
 
 def _show_detail_dialog(event: dict[str, Any]) -> None:

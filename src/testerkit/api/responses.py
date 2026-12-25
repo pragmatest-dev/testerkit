@@ -153,6 +153,7 @@ class StationResponse(StationDefinition):
     id: str
     base: SkipJsonSchema[str | None] = Field(default=None, exclude=True)
     files: DefinitionFiles
+    version: str | None = None
 
 
 class PartResponse(PartDefinition):
@@ -164,12 +165,14 @@ class PartResponse(PartDefinition):
     id: str
     base: SkipJsonSchema[str | None] = Field(default=None, exclude=True)
     files: DefinitionFiles
+    version: str | None = None
 
 
 class SequenceResponse(SequenceConfig):
     """``GET /sequences/{id}`` — the sequence with its id."""
 
     id: str
+    version: str | None = None
 
 
 class FixtureResponse(FixtureDefinition):
@@ -181,6 +184,7 @@ class FixtureResponse(FixtureDefinition):
     id: str
     base: SkipJsonSchema[str | None] = Field(default=None, exclude=True)
     files: DefinitionFiles
+    version: str | None = None
 
 
 class InstrumentResponse(InstrumentDefinition):
@@ -192,6 +196,7 @@ class InstrumentResponse(InstrumentDefinition):
     id: str
     base: SkipJsonSchema[str | None] = Field(default=None, exclude=True)
     files: DefinitionFiles
+    version: str | None = None
 
 
 _D = TypeVar("_D", bound=BaseModel)
@@ -207,16 +212,14 @@ def definition_response(
     kind: Literal["part", "station", "fixture", "instrument"],
     definition: PartDefinition | StationDefinition | FixtureDefinition | InstrumentDefinition,
     project_root: Path | None = None,
+    **extra: Any,
 ) -> _D:
     """A definition as its single-fetch body: merged values, ``id`` and ``files`` (Y218 (68)).
 
     The one builder behind ``GET /<kind>/{id}``, the list rows, MCP and the CLI.
     """
-    return with_id(
-        response_cls,
-        definition,
-        files=merged_definition_files(kind, definition.id, project_root=project_root),
-    )
+    files = merged_definition_files(kind, definition.id, project_root=project_root)
+    return with_id(response_cls, definition, files=files, **extra)
 
 
 class PartsListResponse(BaseModel):
@@ -251,6 +254,7 @@ class SequenceSummary(BaseModel):
     interface: str
     description: str | None = None
     step_count: int
+    version: str | None = None
 
 
 class SequencesListResponse(BaseModel):
@@ -329,6 +333,7 @@ class ProfileDetail(BaseModel):
     config: ProfileConfig
     steps: list[ProfileStepView]
     keys: list[ProfileKeyMatch]
+    version: str | None = None
 
 
 class StationCapabilitiesResponse(BaseModel):
@@ -381,6 +386,7 @@ class AssetRow(BaseModel):
     cal_last: date | None = None
     cal_certificate: str | None = None
     cal_lab: str | None = None
+    version: str | None = None
 
 
 class AssetsResponse(BaseModel):
@@ -515,13 +521,13 @@ class SessionDetailResponse(BaseModel):
 
 
 class ChannelsListResponse(BaseModel):
-    """``GET /channels`` — one descriptor per stream."""
+    """``GET /channels`` — one descriptor per stream and kind."""
 
     channels: list[ChannelDescriptor]
 
 
 class ChannelsRecentResponse(BaseModel):
-    """``GET /channels/_recent`` — each stream's descriptor with its recent samples."""
+    """``GET /channels/_recent`` — each stream and kind's descriptor with its recent samples."""
 
     channels: list[ChannelWithRecent]
 
@@ -597,14 +603,19 @@ class YamlSchemaResponse(BaseModel):
 
 
 class SaveResponse(BaseModel):
-    """``POST /save/{entity_type}/{entity_id}`` — what was written.
+    """``POST /save/{entity_type}/{entity_id}`` — what was written, or would be.
 
-    A test file has no ``id``; ``warnings`` is present only when a station save has some.
+    ``diff`` is the change as a unified diff (empty when nothing changes) and ``version`` the
+    file's version afterwards; with ``preview`` nothing is written and ``version`` is the
+    current one, ``null`` for a new file. A test file has no ``id``, ``diff`` or ``version``;
+    ``warnings`` is present only when a station save has some.
     """
 
     success: bool
     id: str | None = None
     path: str
+    diff: str | None = None
+    version: str | None = None
     warnings: list[str] | None = None
 
 
