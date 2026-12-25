@@ -716,8 +716,8 @@ from pathlib import Path
 
 
 def test_a():
-    Path("ready.txt").write_text("x")
     try:
+        Path("ready.txt").write_text("x")  # in the `try`: a stop can come right after it
         time.sleep(120)
     except KeyboardInterrupt:
         Path("swallowed.txt").write_text("x")
