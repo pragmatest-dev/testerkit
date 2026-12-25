@@ -150,7 +150,7 @@ Waits:
 - **Where a setting comes from** (rewrite; batch 4). Which layer wins?
   - Takes in: what merges by name, what is replaced whole, `null` and `[]` (D65).
   - Note: Y218 (191) asks for one page that owns this rule, and for every setting to be checked against it first.
-- **Parts, stations and fixtures** (rewrite; batch 4). How do the bench files relate?
+- **Parts, stations and fixtures**: replaced by one concept page each, see "Configuration concepts" below. (Owner, 2026-12-25)
 - **Sessions and runs** (rewrite; batch 4). How do the two differ?
   - Takes in: one pytest process, one session; several runs only with several sites (C21).
   - Waits for: phases.
@@ -158,6 +158,53 @@ Waits:
   - Takes in: time zones and a wrong clock (R139); crash or power cut (R140); no edit or delete of one run (R141); clearing trial runs is by age only (R167); the right `runs/runs/{date}` path (C19).
   - Note: what a full disk does is unknown: test before writing.
 - **Glossary** (new; batch 4). What does this word mean?
+
+### 3b. Configuration concepts
+
+**Every configuration concept has its own concept page. This is the minimum.** (Owner, 2026-12-25) Each page says what the thing is, why it exists and what TesterKit does with it, with an example. Settings tables stay in the reference, tasks in the how-to pages. The list was made from the configuration models on main `10486c90`; a new kind of file or setting needs a home here.
+
+Status: **drafted** = new page written; **old** = a page exists, to be rewritten; **none** = no concept page today.
+
+**The files**
+
+| Page | File | Status |
+|---|---|---|
+| Projects | `testerkit.yaml` | none |
+| Sequences | `sequences/` | drafted |
+| Profiles | `profiles/` | drafted |
+| Parts | `parts/` | old |
+| Stations | `stations/` | old |
+| Instruments | `instruments:` in a station or fixture | none |
+| Instrument definitions | `instruments/` | none |
+| Fixtures | `fixtures/` | old |
+| Assets | `assets/` | none |
+
+**What goes in them**
+
+| Page | Settings | Status |
+|---|---|---|
+| Phases | `phases`, `test_phase` | drafted |
+| Policies | the settings of a phase | drafted |
+| Limits | `limits`, `low`, `high`, `nominal`, `comparator`, tolerance, guardband | none |
+| Characteristics | `characteristics`, pins, `accuracy`, `bands`, `when` | none |
+| Sweeps | `sweeps` and vectors | none |
+| Parameters | `params` | none |
+| Dependencies | `requires`, `skip` | none |
+| Failures and errors | `on_fail`, `on_error`, `timeout_seconds` | none |
+| Retries | `retry` | none (a how-to page is drafted) |
+| Prompts | `prompt`, `prompts`, `auto_answer`, `auto_confirm` | none |
+| Mocks | `mock`, `mock_config`, `mocks`, `mock_instruments` | none |
+| Roles | `roles` | none |
+| Reservation | `reserve` | none |
+| Connections | `connections`, pins, channels | none |
+| Routes | `route`, switches | none |
+| Sites | `sites`, `multi_site` | none |
+| Calibration | `cal_due`, `cal_last`, certificate, lab | none |
+| Capabilities | `capabilities` of a definition | old |
+| Inputs | `required_inputs`, `dimensions` | none |
+| Units | `units` | none |
+| Data storage | `data_dir`, `server`, `channels`, `files`, `session`, `stream` | old |
+| Where a setting comes from | defaults, `base`, and which file wins | none |
 
 ### 4. Build tests
 
