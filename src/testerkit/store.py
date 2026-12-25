@@ -104,6 +104,7 @@ from testerkit.yaml_save import (
     dump_facts,
     file_version,
     patch_yaml,
+    rename_key,
     save_text,
     text_diff,
     version_of,
@@ -2954,6 +2955,11 @@ def patched_definition_text(text: str, content: dict[str, Any], path: Path) -> s
     return patch_yaml(text, content, path, _YAML_TEXT)
 
 
+def renamed_key_text(text: str, key_path: Sequence[str | int], name: str, path: Path) -> str:
+    """*text* with the key at *key_path* written as *name*; see :func:`rename_key`."""
+    return rename_key(text, key_path, name, path, _YAML_TEXT)
+
+
 def check_definition_loads(kind: str, path: Path) -> None:
     """Load the file at *path* as a save of *kind* does; the project file is read alone, not
     its profiles.
@@ -2965,6 +2971,15 @@ def check_definition_loads(kind: str, path: Path) -> None:
         load_strict(lambda file: _validate_yaml_file(ProjectConfig, file), path)
     else:
         load_strict(FILE_LOADERS[kind], path)
+
+
+def write_renamed_definition(path: Path, text: str, source: bytes) -> bytes:
+    """Write a renamed file, which must not exist, with the line ends of *source*, the bytes it
+    was read as; text that did not change is those bytes."""
+    same = definition_text(source, path) == text
+    data = source if same else with_line_endings(source.decode("utf-8"), text).encode("utf-8")
+    write_atomic(path, data, create=True)
+    return data
 
 
 def definition_diff(path: Path, before: str, after: str) -> str:

@@ -18,13 +18,16 @@ from testerkit.cli.root import main
 from testerkit.cli.validate import validate_project
 from testerkit.config_errors import ConfigError
 from testerkit.editing import (
+    FileSave,
     PartialSaveError,
     RemoveValue,
+    RenameKey,
     SaveBlockedError,
     SetValue,
     Workspace,
 )
 from testerkit.models.names_and_units import project_names_and_units, project_root_for
+from testerkit.yaml_save import StaleVersionError
 
 _EXAMPLES = Path(__file__).parents[2] / "examples"
 
@@ -430,3 +433,103 @@ def test_text_and_whether_there_is_a_step_to_take(project: Path) -> None:
     assert work.can_undo and not work.can_redo
     work.undo()
     assert work.can_redo and work.text("part", "rail") == _PART
+
+
+def _rename(work: Workspace) -> None:
+    work.rename("part", "rail", "board")
+
+
+def test_a_rename_keeps_the_bytes_and_is_one_change(project: Path) -> None:
+    old = project / "parts/rail.yaml"
+    old.write_bytes(_PART.replace("\n", "\r\n").encode())
+    bytes_before = old.read_bytes()
+    (project / "parts/rail_b.yaml").unlink()
+    (project / "fixtures/bench.yaml").unlink()
+    work = Workspace(project)
+    work.open("part", "rail")
+    _rename(work)
+
+    assert work.current_id("part", "rail") == "board"
+    assert work.text("part", "board") == _PART
+    with pytest.raises(ConfigError, match="there is no part"):
+        work.content("part", "rail")
+    [shown] = work.preview()
+    assert isinstance(shown, FileSave)
+    assert shown.path.name == "board.yaml" and shown.renamed_from == old
+    assert "rename from" in shown.diff and "-name" not in shown.diff
+    assert _new_problems(work) == []
+
+    assert work.undo() == "Rename part rail to board"
+    assert not work.changed() and work.current_id("part", "board") == "rail"
+    work.redo()
+    [saved] = work.save()
+    assert saved.path.name == "board.yaml" and not old.exists()
+    assert (project / "parts/board.yaml").read_bytes() == bytes_before
+
+    work.undo()  # after a save, undo is a rename back
+    [back] = work.preview()
+    assert isinstance(back, FileSave) and back.renamed_from == project / "parts/board.yaml"
+    work.save()
+    assert old.read_bytes() == bytes_before and not (project / "parts/board.yaml").exists()
+
+
+def test_a_rename_checks_both_names(project: Path) -> None:
+    work = Workspace(project)
+    for taken in ("rail_b", "rail"):
+        with pytest.raises(ConfigError, match="taken"):
+            work.rename("part", "rail", taken)
+    with pytest.raises(ConfigError, match="usable id"):
+        work.rename("part", "rail", "../out")
+    assert not work.changed()
+
+    _rename(work)
+    work.rename("part", "board", "rail")  # back again is no change at all
+    assert not work.changed()
+
+    _rename(work)
+    (project / "parts/rail.yaml").write_bytes(_PART.encode() + b"# someone else\n")
+    (project / "parts/rail_b.yaml").unlink()
+    (project / "fixtures/bench.yaml").unlink()
+    with pytest.raises(StaleVersionError):
+        work.save()
+    assert not (project / "parts/board.yaml").exists()
+
+
+def test_a_rename_is_checked(project: Path) -> None:
+    work = Workspace(project)
+    _rename(work)  # the fixture and rail_b still name "rail"
+    assert {file for file, _ in _new_problems(work)} >= {"parts/rail_b.yaml"}
+    with pytest.raises(SaveBlockedError):
+        work.save()
+
+    work.discard()
+    (project / "parts/rail_b.yaml").write_bytes(b"name: B\nwrong: 1\n")
+    work.rename("part", "rail_b", "rail_c")
+    assert _new_problems(work) == []  # it was wrong before under its old name
+
+
+def test_a_key_is_renamed_where_it_is(project: Path) -> None:
+    work = Workspace(project)
+    work.change("rename", [RenameKey(kind="part", id="rail", path=("pins", "VIN"), name="V_IN")])
+    assert work.text("part", "rail") == _PART.replace("  VIN:", "  V_IN:")
+    with pytest.raises(ConfigError, match="already"):
+        work.change("x", [RenameKey(kind="part", id="rail", path=("pins", "V_IN"), name="VOUT")])
+    with pytest.raises(ConfigError, match="nothing"):
+        work.change("x", [RenameKey(kind="part", id="rail", path=("pins", "NO"), name="N")])
+
+
+def test_edits_of_one_change_are_made_one_after_another(project: Path) -> None:
+    path = project / "parts/rows.yaml"
+    path.write_bytes(b"name: R\nrows:\n  # one\n  - a: 1\n  # two\n  - a: 2\n")
+    work = Workspace(project)
+
+    def put(index: int, value: int) -> SetValue:
+        return SetValue(kind="part", id="rows", path=("rows", index, "a"), value=value)
+
+    work.change("both", [put(0, 10), put(1, 20)])
+    text = work.text("part", "rows")
+    assert "# one\n  - a: 10\n  # two\n  - a: 20" in text
+    with pytest.raises(ConfigError):
+        work.change("half", [put(0, 30), put(7, 1)])
+    assert work.text("part", "rows") == text
+    assert work.undo() == "both" and not work.changed()

@@ -38,7 +38,9 @@ def config_error_from_validation(exc: ValidationError, path: Path) -> ConfigErro
             )
     first = errors[0]
     more = len(errors) - 1
-    problem = first["msg"] + (f" (and {more} more)" if more else "")
+    # Pydantic opens a validator's own message with "Value error, ", which says nothing.
+    said = first["msg"].removeprefix("Value error, ")
+    problem = said + (f" (and {more} more)" if more else "")
     field = ".".join(str(part) for part in first["loc"]) or None
     return ConfigError(problem=problem, file=path, field=field)
 

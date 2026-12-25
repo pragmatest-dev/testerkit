@@ -903,6 +903,67 @@ def patch_yaml(text: str, data: dict[str, Any], path: Path, codec: YamlText) -> 
     return result
 
 
+def rename_key(
+    text: str, key_path: Sequence[str | int], name: str, path: Path, codec: YamlText
+) -> str:
+    """*text* with the key of the mapping entry at *key_path* written as *name*, and nothing
+    else changed.
+
+    Raises:
+        UnwritableChangeError: there is no such entry, *name* is there already, or the key
+            cannot be changed alone (an alias or merge key).
+    """
+
+    def refuse(problem: str) -> UnwritableChangeError:
+        field = ".".join(str(step) for step in key_path)
+        return UnwritableChangeError(file=path, field=field, problem=problem)
+
+    wanted = copy.deepcopy(codec.load(text, path))
+    holder: Any = wanted
+    node: Any = yaml.compose(text, Loader=yaml.SafeLoader)
+    loader = yaml.SafeLoader("")
+    key_node: yaml.Node | None = None
+    for index, step in enumerate(key_path):
+        last = index == len(key_path) - 1
+        if isinstance(node, yaml.SequenceNode) and isinstance(step, int) and not last:
+            node, holder = node.value[step], holder[step]
+            continue
+        pairs = node.value if isinstance(node, yaml.MappingNode) else []
+        found = next(
+            (p for p in pairs if loader.construct_object(copy.deepcopy(p[0])) == step), None
+        )
+        if found is None:
+            raise refuse(f"the file holds nothing at {step!r}")
+        key_node, node = found
+        if not last:
+            holder = holder[step]
+    old = key_path[-1]
+    if key_node is None or name == old:
+        return text
+    if name in holder:
+        raise refuse(f"{name!r} is there already")
+    entries = [(name if key == old else key, value) for key, value in holder.items()]
+    holder.clear()
+    holder.update(entries)
+
+    start, end = key_node.start_mark.index, key_node.end_mark.index
+    quote = text[start] if text[start] in "'\"" else ""
+    written = f"{quote}{name}{quote}" if quote or codec.parses_as(name, name) else repr(name)
+    result = text[:start] + written + text[end:]
+    try:
+        loaded = codec.load(result, path)
+    except (yaml.YAMLError, ValueError, ConfigError) as exc:
+        raise refuse(f"the key cannot be written as {name!r}") from exc
+    if _canonical_order(loaded) != _canonical_order(wanted):
+        raise refuse("this name cannot be changed without changing other lines")
+    return result
+
+
+def _canonical_order(value: Any) -> str:
+    """One text per value, the order of keys included."""
+    return json.dumps(value, default=repr)
+
+
 def _list_values(node: yaml.Node) -> Iterator[tuple[yaml.Node, yaml.SequenceNode]]:
     """Every ``key: [list]`` below *node*, in file order."""
     if isinstance(node, yaml.MappingNode):

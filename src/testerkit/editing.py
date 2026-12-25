@@ -10,6 +10,7 @@ The working copy of a file is what the file itself states: a value it inherits t
 
 from __future__ import annotations
 
+import os
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -27,9 +28,11 @@ from testerkit.schema_export import FileType
 __all__ = [
     "Edit",
     "EditorProblem",
+    "FileSave",
     "OpenFile",
     "PartialSaveError",
     "RemoveValue",
+    "RenameKey",
     "SaveBlockedError",
     "SetValue",
     "Workspace",
@@ -61,7 +64,23 @@ class RemoveValue(BaseModel):
     path: KeyPath = Field(min_length=1)
 
 
-Edit = SetValue | RemoveValue
+class RenameKey(BaseModel):
+    """Give the mapping entry at ``path`` the key ``name``. Only the key changes in the text:
+    the entry keeps its place and its comments."""
+
+    kind: FileType
+    id: str
+    path: KeyPath = Field(min_length=1)
+    name: str = Field(min_length=1)
+
+
+Edit = SetValue | RemoveValue | RenameKey
+
+
+class FileSave(SaveResult):
+    """What a save does to one file; ``renamed_from`` is the file it was, when it was renamed."""
+
+    renamed_from: Path | None = None
 
 
 class OpenFile(BaseModel):
@@ -155,6 +174,8 @@ class Workspace:
         self._docs: dict[_Key, _Doc] = {}
         self._undo: list[_Step] = []
         self._redo: list[_Step] = []
+        self._links: dict[_Key, set[_Key]] = {}
+        """Which names one file has been renamed between, both ways."""
 
     # -- files ------------------------------------------------------------
 
@@ -201,6 +222,44 @@ class Workspace:
         self._present(kind, id)
         self._commit(f"Delete {kind} {id}", {(kind, id): None})
 
+    def rename(self, kind: FileType, id: str, new_id: str) -> None:
+        """Give the file another id, its text kept as it is; one undo step.
+
+        Files that name it are not changed: :meth:`problems` reports what that breaks.
+
+        Raises:
+            ConfigError: *new_id* is taken, or cannot name a file.
+        """
+        doc, text = self._present(kind, id)
+        key: _Key = (kind, id)
+        new: _Key = (kind, new_id)
+        there = self._docs.get(new)
+        if there is None:
+            path, exists = store.definition_path(kind, new_id, self.root)
+            if not exists:
+                there = _Doc(doc.path.with_name(f"{new_id}{doc.path.suffix}"), None, None)
+        # A file marked as deleted can take a name back only for the file it was.
+        elif there.text is not None or (there.disk is not None and new not in self._linked(key)):
+            there = None
+        if there is None:
+            raise ConfigError(file=doc.path, problem=f"the name {new_id!r} is taken")
+        self._docs[new] = there
+        self._links.setdefault(key, set()).add(new)
+        self._links.setdefault(new, set()).add(key)
+        self._commit(f"Rename {kind} {id} to {new_id}", {key: None, new: text})
+
+    def current_id(self, kind: FileType, id: str) -> str | None:
+        """The id that the file known as *id* has now, after renames; ``None`` when it is gone."""
+        asked: _Key = (kind, id)
+        for key in [asked, *self._linked(asked)]:
+            doc = self._docs.get(key)
+            if doc is None:
+                if store.definition_path(key[0], key[1], self.root)[1]:
+                    return key[1]
+            elif doc.text is not None:
+                return key[1]
+        return None
+
     def content(self, kind: FileType, id: str) -> dict[str, Any]:
         """A copy of what the file itself states, with the unsaved changes."""
         doc, text = self._present(kind, id)
@@ -220,7 +279,7 @@ class Workspace:
     # -- changes ----------------------------------------------------------
 
     def change(self, label: str, edits: Sequence[Edit]) -> None:
-        """Make *edits*, to one file or several, as one undo step.
+        """Make *edits*, to one file or several, one after another, as one undo step.
 
         Whether the result is a valid definition is for :meth:`problems`, not for this call.
 
@@ -228,16 +287,17 @@ class Workspace:
             ConfigError: an edit names nothing, or a file's text cannot hold the change.
                 Nothing is changed.
         """
-        data: dict[_Key, dict[str, Any]] = {}
+        texts: dict[_Key, str | None] = {}
         for edit in edits:
             key = (edit.kind, edit.id)
-            if key not in data:
-                data[key] = self.content(edit.kind, edit.id)
-            _apply(data[key], edit, self._docs[key].path)
-        texts: dict[_Key, str | None] = {}
-        for key, content in data.items():
-            doc, text = self._present(*key)
-            texts[key] = store.patched_definition_text(text, content, doc.path)
+            doc, current = self._present(*key)
+            text = texts.get(key) or current
+            if isinstance(edit, RenameKey):
+                texts[key] = store.renamed_key_text(text, edit.path, edit.name, doc.path)
+            else:
+                data = store.parse_definition_text(text, doc.path)
+                _apply(data, edit, doc.path)
+                texts[key] = store.patched_definition_text(text, data, doc.path)
         self._commit(label, texts)
 
     @property
@@ -273,6 +333,7 @@ class Workspace:
     def discard(self) -> None:
         """Drop every unsaved change and the history; files are read again when next named."""
         self._docs.clear()
+        self._links.clear()
         self._undo.clear()
         self._redo.clear()
 
@@ -293,6 +354,7 @@ class Workspace:
             return [_editor_problem(problem, self.root, True) for problem in now]
         report = self._validate({doc.path: doc.original for doc in docs})
         had = {problem.file for problem in _found(report)}
+        had |= {str(new.path) for new, old in self._renames().values() if str(old.path) in had}
         unseen = report.not_checked is not None
         changed = {doc.path for doc in docs}
         return [
@@ -305,14 +367,26 @@ class Workspace:
         ]
 
     def preview(self) -> list[SaveResult]:
-        """One unified diff per changed file; ``version`` is the version the change was made to."""
-        results = []
-        for doc in self._docs.values():
-            if doc.change == "unchanged":
+        """One unified diff per changed file; ``version`` is the version the change was made to.
+
+        A renamed file is one :class:`FileSave`, under its new name.
+        """
+        renames = self._renames()
+        gone = {old.path for _, old in renames.values()}
+        results: list[SaveResult] = []
+        for key, doc in self._docs.items():
+            if doc.change == "unchanged" or doc.path in gone:
                 continue
-            diff = store.definition_diff(doc.path, doc.original or "", doc.text or "")
-            version = None if doc.disk is None else store.version_of(doc.disk)
-            results.append(SaveResult(path=doc.path, diff=diff, version=version))
+            source = renames[key][1] if key in renames else doc
+            diff = store.definition_diff(doc.path, source.original or "", doc.text or "")
+            version = None if source.disk is None else store.version_of(source.disk)
+            if source is doc:
+                results.append(FileSave(path=doc.path, diff=diff, version=version))
+                continue
+            said = f"rename from {source.path}\nrename to {doc.path}\n"
+            results.append(
+                FileSave(path=doc.path, diff=said + diff, version=version, renamed_from=source.path)
+            )
         return results
 
     def save(self) -> list[SaveResult]:
@@ -342,19 +416,44 @@ class Workspace:
         for key in keys:
             self._check_unmoved(key)
         results = {result.path: result for result in self.preview()}
+        # A renamed file keeps the bytes and line ends of the file it was.
+        sources = {key: old.disk for key, (_, old) in self._renames().items()}
         saved: list[SaveResult] = []
         for index, key in enumerate(keys):
             doc = self._docs[key]
             try:
-                self._write(doc)
+                self._write(doc, sources.get(key))
             except (OSError, ConfigError) as exc:
                 paths = [self._docs[other].path for other in keys]
                 raise PartialSaveError(exc, paths[:index], paths[index:]) from exc
             version = None if doc.disk is None else store.version_of(doc.disk)
-            saved.append(results[doc.path].model_copy(update={"version": version}))
+            if doc.path in results:  # not the old name of a renamed file
+                saved.append(results[doc.path].model_copy(update={"version": version}))
         return saved
 
     # -- internal ---------------------------------------------------------
+
+    def _linked(self, key: _Key) -> list[_Key]:
+        """The other names *key*'s file has been renamed between."""
+        found = [key]
+        for one in found:  # grows while it is walked
+            found += [other for other in self._links.get(one, ()) if other not in found]
+        return found[1:]
+
+    def _renames(self) -> dict[_Key, tuple[_Doc, _Doc]]:
+        """By new name, each renamed file a save has to make: what it becomes and what it was."""
+        found: dict[_Key, tuple[_Doc, _Doc]] = {}
+        taken: set[_Key] = set()
+        for key, doc in self._docs.items():
+            if doc.disk is not None or doc.text is None:
+                continue
+            for other in self._linked(key):
+                old = self._docs[other]
+                if old.disk is not None and old.text is None and other not in taken:
+                    found[key] = (doc, old)
+                    taken.add(other)
+                    break
+        return found
 
     def _state(self, key: _Key) -> OpenFile:
         doc = self._docs[key]
@@ -410,16 +509,18 @@ class Workspace:
             store.check_version(doc.path, store.version_of(doc.disk))
         store.check_writable(doc.path)
 
-    def _write(self, doc: _Doc) -> None:
+    def _write(self, doc: _Doc, source: bytes | None = None) -> None:
         if doc.text is None:
             assert doc.disk is not None  # a deletion is of a file that was read
             store.delete_definition_file(doc.path, version=store.version_of(doc.disk))
             doc.disk = None
+        elif source is not None:
+            doc.disk = store.write_renamed_definition(doc.path, doc.text, source)
         else:
             doc.disk = store.write_definition_text(doc.path, doc.text, original=doc.disk)
 
 
-def _apply(data: dict[str, Any], edit: Edit, file: Path) -> None:
+def _apply(data: dict[str, Any], edit: SetValue | RemoveValue, file: Path) -> None:
     """Make *edit* in *data*, a file's content."""
 
     def refuse(problem: str, fix: str) -> ConfigError:
@@ -467,6 +568,11 @@ def _editor_problem(problem: ConfigProblem, root: Path, existed_before: bool) ->
     file = Path(problem.file)
     if file.is_relative_to(root):
         file = file.relative_to(root)
+    here = f"{root}{os.sep}"  # a message that names another file says it from the project
     return EditorProblem(
-        **problem.model_dump(exclude={"file"}), file=str(file), existed_before=existed_before
+        **problem.model_dump(exclude={"file", "problem", "fix"}),
+        file=str(file),
+        problem=problem.problem.replace(here, ""),
+        fix=None if problem.fix is None else problem.fix.replace(here, ""),
+        existed_before=existed_before,
     )
