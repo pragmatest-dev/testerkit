@@ -9,6 +9,8 @@ Run TesterKit sequences from the editor and see what happened.
 - **Runs**: runs by unit, with their steps and readings, updated while a run is in progress.
 - **Run sequence**, **Run step** and **Debug** above the lines of a sequence file. Debug stops at breakpoints in
   tests and drivers; Stop ends the step and runs the sequence's cleanup. It needs the Python Debugger extension.
+- **Stop**, in the Run section while a run started here is going: the step ends and the cleanup runs. Pressing it again never
+  skips the cleanup.
 - **Each step's last result** beside it in the sequence file: passed or failed, the reading, the unit and the time.
 - **Rerun failed**, above a sequence whose last run failed and on a failed run: only the failed steps, on the same unit,
   profile and station. Setup and cleanup run too.

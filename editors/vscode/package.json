@@ -156,6 +156,12 @@
         "icon": "$(play)"
       },
       {
+        "command": "testerkit.stop",
+        "title": "Stop",
+        "category": "TesterKit",
+        "icon": "$(debug-stop)"
+      },
+      {
         "command": "testerkit.debug",
         "title": "Debug",
         "category": "TesterKit",
@@ -237,6 +243,11 @@
           "command": "testerkit.debug",
           "when": "view == testerkit.next",
           "group": "navigation@2"
+        },
+        {
+          "command": "testerkit.stop",
+          "when": "view == testerkit.next && testerkit.live",
+          "group": "navigation@3"
         },
         {
           "command": "testerkit.refresh",

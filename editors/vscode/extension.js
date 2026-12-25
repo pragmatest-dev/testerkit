@@ -112,6 +112,7 @@ class Project {
     this.failing = [];
     this.details = new Map();
     this.debugging = new Map();
+    this.live = new Map();  // The runs started here that are still going: name to process id.
     this.whole = new Map();  // By run: how to start its whole sequence, when only some steps were picked.
     this.stepRows = [];
     this.lastRuns = '';
@@ -278,7 +279,7 @@ class Project {
     for (const step of view?.steps || []) {
       const bad = step.measurements.find((m) => BAD.has(m.measurement_outcome));
       if (bad) return `${bad.measurement_name} ${number(bad.measurement_value)} ${bad.measurement_unit || ''}, ${limitText(bad)}`;
-      if (BAD.has(step.outcome) && step.message) return step.message;
+      if (BAD.has(step.outcome) && step.outcome !== 'terminated' && step.message) return step.message;  // Of a stopped step: KeyboardInterrupt.
     }
     return undefined;
   }
@@ -501,6 +502,36 @@ class Project {
     if (got === all) await whole();
   }
 
+  /** Follows the runs started here, to stop them. */
+  watchTasks() {
+    const show = () => vscode.commands.executeCommand('setContext', 'testerkit.live', this.live.size > 0);
+    const ours = (task) => task.definition.type === 'testerkit' && this.whole.has(task.name);
+    return [
+      vscode.tasks.onDidStartTaskProcess((e) => { if (ours(e.execution.task)) { this.live.set(e.execution.task.name, e.processId); show(); } }),
+      vscode.tasks.onDidEndTaskProcess((e) => {
+        const { name } = e.execution.task;
+        if (!ours(e.execution.task)) return;
+        this.live.delete(name);
+        show();
+        if (e.exitCode === PYTEST_REFUSED) this.refused(name);
+      }),
+    ];
+  }
+
+  /** Ctrl+C in the run's terminal: the step ends and the cleanup runs. More of them never skip the cleanup. */
+  async interrupt(name) {
+    for (const terminal of vscode.window.terminals) {
+      if (await terminal.processId === this.live.get(name)) terminal.sendText('\x03', false);
+    }
+  }
+
+  async stop() {
+    const names = [...this.live.keys()];
+    const name = names.length > 1 ? await vscode.window.showQuickPick(names, { title: 'Stop which run?' }) : names[0];
+    if (name) await this.interrupt(name);
+    else if (!names.length) vscode.window.showInformationMessage('No run started from this window is going. Stop a run where it was started.');
+  }
+
   /** The failed steps of a run again: same unit, sequence, profile and station. */
   async rerunFailed(run) {
     const { steps } = await this.detail(run);
@@ -599,7 +630,6 @@ class Project {
       const watching = [];
       run.ended = new Promise((resolve) => {
         watching.push(
-          vscode.tasks.onDidStartTaskProcess((e) => { if (e.execution.task.name === name) run.pid = e.processId; }),
           vscode.tasks.onDidEndTask((e) => { if (e.execution.task.name === name) resolve(); }),
         );
       });
@@ -612,13 +642,6 @@ class Project {
       // Output is not captured, so a breakpoint shows what the test printed so far.
       await this.inTerminal(name, ['-Xfrozen_modules=off', await debugpy.debug.getDebuggerPackagePath(), '--connect', `${host}:${port}`, '-m', 'pytest', ...args, '--capture=no']);
     };
-    const interrupt = async () => {
-      const run = this.debugging.get(name);
-      if (!run) return;
-      for (const terminal of vscode.window.terminals) {
-        if (await terminal.processId === run.pid) terminal.sendText('\x03', false);
-      }
-    };
     return {
       onDidSendMessage: (m) => {
         if (m.event === 'debugpyWaitingForServer') launch(m.body).catch((e) => { vscode.window.showErrorMessage('The run did not start: ' + e.message); vscode.debug.stopDebugging(session); });
@@ -627,7 +650,7 @@ class Project {
       onWillReceiveMessage: (m) => {
         if (m.command !== 'disconnect' || over) return;
         over = true;
-        interrupt();
+        this.interrupt(name);
       },
     };
   }
@@ -863,6 +886,7 @@ async function activate(context) {
   const commands = {
     run: (arg) => project.start(sequenceOf(arg)),
     runStep: (sequence, step) => project.start({ sequence, step }),
+    stop: () => project.stop(),
     debug: (arg) => project.start(sequenceOf(arg), true),
     debugStep: (sequence, step) => project.start({ sequence, step }, true),
     chooseProfile: async () => {
@@ -905,10 +929,7 @@ async function activate(context) {
 
   const follow = (folder) => {
     context.subscriptions.push(vscode.debug.onDidChangeActiveStackItem((it) => project.showStep(it)));
-    context.subscriptions.push(vscode.tasks.onDidEndTaskProcess((e) => {
-      const { name, definition } = e.execution.task;
-      if (definition.type === 'testerkit' && e.exitCode === PYTEST_REFUSED && project.whole.has(name)) project.refused(name);
-    }));
+    context.subscriptions.push(...project.watchTasks());
     context.subscriptions.push(vscode.debug.registerDebugAdapterTrackerFactory('debugpy', {
       createDebugAdapterTracker: (session) => (session.configuration.testerkit && !session.parentSession ? project.debugSession(session) : undefined),
     }));

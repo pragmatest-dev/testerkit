@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { afterEach, beforeEach, test } = require('node:test');
-const { state, reset } = require('./vscode');
+const { state, reset, window } = require('./vscode');
 const { Project, failedSteps, stepLines } = require('../extension');
 
 let project;
@@ -105,6 +105,27 @@ test('a refused run of some steps offers the whole sequence', async () => {
   assert.ok(!state.tasks[1].execution.args.some((a) => a.includes('::')));
   await project.refused(state.tasks[1].name);
   assert.deepEqual(state.shown.at(-1).buttons, [], 'a whole sequence has nothing more to offer');
+});
+
+test('Stop interrupts the chosen run only, and is offered only while one is going', async () => {
+  const watching = project.watchTasks();
+  const typed = [];
+  window.terminals = [1, 2].map((pid) => ({ processId: Promise.resolve(pid), sendText: (text) => typed.push([pid, text]) }));
+  for (const [i, unit] of ['A', 'B'].entries()) {
+    state.answers = [unit];
+    await project.start();
+    state.started.fire({ execution: { task: state.tasks[i] }, processId: i + 1 });
+  }
+  assert.equal(state.contexts['testerkit.live'], true);
+  state.answers = [state.tasks[1].name];
+  await project.stop();
+  assert.deepEqual(typed, [[2, '\x03']]);
+  state.ended.fire({ execution: { task: state.tasks[1] }, exitCode: 2 });
+  await project.stop();
+  assert.deepEqual(typed[1], [1, '\x03'], 'one left: no question');
+  state.ended.fire({ execution: { task: state.tasks[0] }, exitCode: 2 });
+  assert.equal(state.contexts['testerkit.live'], false);
+  watching.forEach((w) => w.dispose());
 });
 
 test('another sequence runs without the default profile', async () => {

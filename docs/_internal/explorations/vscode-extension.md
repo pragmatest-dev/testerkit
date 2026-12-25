@@ -109,6 +109,9 @@ Tested in code-server 4.151 (VS Code 1.151) on WSL. Desktop VS Code, Codespaces 
 - Outside `development` a partial run does not start (`all_steps_selected`). The extension says that it did not start and
   offers **Run Whole Sequence**. It goes by pytest's exit code 4, not by the text, so every refusal is shown. Checked with a
   `production` profile.
+- **Stop** for a run without the debugger sends Ctrl+C to the run's own terminal, as Stop in the debugger does. It reaches only
+  runs started from this window; `testerkit stop` (issue 137) would reach the others. Checked: the step ends, cleanup runs, the
+  run is saved as "stopped with Ctrl-C", with and without the debugger.
 - **Tests**: `npm test` in `editors/vscode` (also in CI) runs the extension's own logic on Node's test runner with a stand-in for
   the `vscode` module, so it needs no packages. What VS Code draws is still checked by hand. They found that a step whose
   `name:` is not its first key had no Run button and no mark; fixed.
