@@ -1,0 +1,7 @@
+---
+id: Y223
+date: 2026-12-22
+title: "Phases: a stage in a product's testing plus the rules a run must meet (replaces the phase parts of Y18,…"
+---
+
+**Phases: a stage in a product's testing plus the rules a run must meet (replaces the phase parts of Y18, Y44, Y124, Y152 and Y185; amends Y202).** The full design, rules 1 to 12, is [phases-design.md](phases-design.md); it is the contract. In short: a run is saved in the phase it asked for or it does not start, never relabelled. `development` requires nothing; every other phase is named under `phases:` in `testerkit.yaml`, and an unknown name stops the run. Requirements are yes/no settings under a phase (a line left out keeps its default), not `require:` lists; new ones: `files_committed` and `all_steps_selected`. Outside `development` a run with any mock, or with auto-confirm on, does not start; no setting allows it. `--test-phase development` runs any profile with `development`'s rules; `--rehearse` enforces the profile's own phase and saves the run as `development`. A requirement must check a fact every run saves. Kept: Y50 (no reason field), Y193, Y205. Owner adopted ("Yes"), with rulings the same day: `all_steps_selected`; `--no-sequence` counts as leaving steps out; "Development should be the most permissive phase"; a phase that needs a part does not start without one; an unknown unit serial stays empty. Not built. Not asked yet: whether Y218 (8) (factory template declares production only) and Y218 (37) (no phase control on the launch form) still hold.

@@ -1,0 +1,7 @@
+---
+id: Y167
+date: 2026-11-30
+title: "Station templates, profile `stations:` detection, optional station `name:` (amends Y96, Y104; applies Y64,…"
+---
+
+**Station templates, profile `stations:` detection, optional station `name:` (amends Y96, Y104; applies Y64, Y80; keeps Y90's wrong-station check).** (19a) A station file with no instance facts (no `hostname`, no `resource_name`s, and, when L6 adds assets, no asset records naming it) that another station file uses as `base:` is a template: not selectable and not counted by the "only one station" auto-pick (Y96); a design that has instance facts stays selectable even if it is also used as a base. (19b) When a profile lists `stations:` (Y104), the run first tries to detect the station (normal resolution: `--station`/`--station-serial` → hostname match → `default_station` → only one selectable); only if no station can be detected is it an error naming the profile's list. Y90's check stays: a station that IS detected but is not in the profile's `stations:` is still an error naming station and list (only "no station detectable" changes). Profiles without `stations:` and projects without profiles are unaffected. (19c) A station's `name:` is optional and defaults to its id (the file name; a table's key column if stations ever come from a table), the same id-from-file rule as every kind (N-2, Y64) and `part_number` (L2-1); apply the same "label optional, defaults to id" rule wherever another kind has a required readable name (Y80 (3)). Decisions 19a, 19b, 19c.

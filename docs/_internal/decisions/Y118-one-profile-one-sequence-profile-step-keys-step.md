@@ -1,0 +1,7 @@
+---
+id: Y118
+date: 2026-11-22
+title: "One profile, one sequence; profile step keys are step paths (amends Y16/Y18, Y88, Y89, Y94; resolves…"
+---
+
+**One profile, one sequence; profile step keys are step paths (amends Y16/Y18, Y88, Y89, Y94; resolves design-rewrite conflict 1).** Owner: "The profile is for step settings… if we can't clearly set steps in a known fashion then what is the point?"; repeating run settings across profiles is not significant. A profile names at most one `sequence:` (singular). Every `steps:` key is a `step_path` in that sequence (a bare name = one-segment path from its top; `call/child` reaches inside a call), so each key means exactly one known step; unresolved key = load error (Y94). Running a profile against a different sequence = error naming both. A profile without `sequence:` carries only run settings (`test_phase`, `stations`, `fixture`, `mock_instruments`, `auto_confirm`, `runner`, `description`) and works with any sequence; `steps:`/`params:` there = load error. Profile `params:` set that sequence's interface (Y74). Changing a called sequence's step everywhere it runs is done in that sequence (defaults/params, Y111/Y54), not in a profile. Replaces: Y18 `sequences: [...]` list, Y88 cross-sequence error, Y89 name-vs-path meanings and tie-break, Y94(4), multi-sequence sections. Keeps Y79 whole-replace, Y95 path as the only spelling for depth, Y94(1). Source: `.tmp/yaml-sweep/fable-full-picture.md` §27–28 (discussion).

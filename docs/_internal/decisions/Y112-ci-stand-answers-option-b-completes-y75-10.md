@@ -1,0 +1,7 @@
+---
+id: Y112
+date: 2026-11-21
+title: "CI stand-in answers: option B (completes Y75 §10)"
+---
+
+**CI stand-in answers: option B (completes Y75 §10).** Step-level keys, not part of the dialog shape: prompt step `auto_answer: <value>`; test step `auto_answers: {<prompt name>: <value>}` (plural dict); usable as sequence-wide defaults (Y111); overridden by step name/path in a profile as plain values (a CI profile adds one line instead of restating a prompt — Y79 replaces entries whole). Switch `auto_confirm:` in profiles, order `--auto-confirm` → `TESTERKIT_AUTO_CONFIRM` → profile (same shape as `mock_instruments`, Y73); off = stand-ins ignored, operator asked. Value may be `{param: name}` from the step's own params (one line answers every vector of a swept prompt); a plain value applies to every vector and site. Load checks: an `auto_answers:` key naming no prompt in that step's scope = error; a choice answer must be one of `choices`. Code form: `@pytest.mark.testerkit_auto_answers(...)`. Unchanged from Y75: auto-confirm presses Continue on confirms; other prompts without a stand-in error naming the step; stand-ins are judged; any run with an automatic answer is stamped `development`. Both auto paths change (`prompts/core.py` `_auto_confirm`, `api/dialogs/manager.py`; today first choice / empty string). Deferred (ROADMAP): fall back to a limit's exact `EQ` nominal when no stand-in is given. Source: `.tmp/yaml-sweep/fable-full-picture.md` §25. **All open owner items resolved.**

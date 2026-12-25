@@ -1,0 +1,7 @@
+---
+id: Y60
+date: 2026-11-19
+title: "Hardware naming: role / type / definition / asset — four words, one job each"
+---
+
+**Hardware naming: role / type / definition / asset — four words, one job each.** **role** = the test's named need (like a parameter name; `def test_efficiency(dmm_in, dmm_out)`; the abstraction tests code against, IVI-logical-name analogue). **type** = instrument class from `InstrumentType` (IVI 13 classes + extended: smu, electronic_load, daq, …; advisory, synonyms normalised at load like Y24/Y25). **definition** = the exact model file in `instruments/` (the class in the modelling sense; not spelled `class:` because `driver:` is a real Python class). **asset** = one physical unit (Y59). Station/fixture map key = `instruments:` (names the container; owner rejected bare `roles:` as reading like station roles, and `instrument_roles:`); each key is a role; entry fields `type`, `definition` (was `catalog_ref`; replaces Y43 `instrument_id`), `driver`, `resource_name`; `type` may be omitted when `definition` gives it. References say role: connection `instrument_role`, route `switch_role`, step re-point `roles: {dmm: dmm_hi}` (Y46 kept), run `instruments[]` entry `role` + `definition` (replaces Y52 `id`), measurement `instrument_role` (Y52/Y58 kept). Rejects Fable's "drop role, use instrument name" (`.tmp/yaml-sweep/fable-full-picture.md` §13). Follow-up: shipped definitions use synonyms (`scope`, `fgen`, `eload`) — rewrite to canonical in the rename sweep.

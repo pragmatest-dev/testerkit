@@ -1,0 +1,7 @@
+---
+id: Y242
+date: 2026-12-24
+title: "An empty reading is an error everywhere; `NaN` is a failure for every limit type (completes Y218 (190))"
+---
+
+**An empty reading is an error everywhere; `NaN` is a failure for every limit type (completes Y218 (190)).** (1) `verify` with no value (`None`) raises like any other error, so pytest reports it and exits non-zero; until now only the saved run said ERRORED, while pytest printed "1 passed" and the rest of the test ran on. What happens next is unchanged: `on_error` decides in a sequence, pytest's own rules in plain pytest. (2) `NaN` is FAILED with every comparator, `NE` included; Python's `!=` is true for `NaN`, so it passed. It is a number that says "no valid result", often because of the unit: a rail that never reaches 90 % has no rise time. Prior art: OpenHTF's range check fails both `None` and `NaN` (source read); TestStand's comparisons with `NaN` are false, so its limit test fails (docs and a forum post, not tried); `pytest.approx` does not accept `NaN` by default. An empty reading stays ERRORED as ruled in Y218 (190), because it cannot even be compared and usually means a mistake in the code. (3) `NaN` and infinity are kept in the stored data, as ruled in docs/48 (2026-12-22, "stored data keeps NaN"); until now the event's JSON turned both into no value. JSON answers keep `null`. Not chosen: `NaN` as an error. Open: `9.91E37`, SCPI's "not a number", is taken as a large number and passes an "at least" limit. Owner ruled Yes.

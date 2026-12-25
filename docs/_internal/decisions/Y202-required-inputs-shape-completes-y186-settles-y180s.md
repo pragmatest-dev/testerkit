@@ -1,0 +1,7 @@
+---
+id: Y202
+date: 2026-12-03
+title: "Required inputs — the shape (completes Y186; settles Y180's run columns and the flag-collision crash)"
+---
+
+**Required inputs — the shape (completes Y186; settles Y180's run columns and the flag-collision crash).** `required_inputs:` stays as today (key → prompt: what to ask); existing projects keep working. One requirement name, `required_inputs_recorded` (all declared inputs, all or nothing — owner "A is enough"), is in every built-in `require:` list except `development`'s (amends Y185's default list: any other name = `[unit_serial_recorded, verify_limit_configured, required_inputs_recorded]`; `init --tier factory` writes it). A written `require:` list is a whitelist that replaces the built-in (Y124): it keeps inputs only if it names `required_inputs_recorded`; the session banner names any built-in requirement a written list leaves out. `development` may write it too — every development default can be overridden ("This isn't special"). Without it: inputs never asked, never warned; a value given by flag/env is still recorded, else absent (operator → OS user, Y181). With it: asked at session start in Y32 order; headless = error. Keys may fill only `operator_id` and `uut_lot_number` (Y180); any other run-column name, or a key whose flag form collides with a built-in flag (`uut_revision`, `uut_serial`, `uut_part_number`, …), = load error naming the flag to use; `testerkit validate` agrees. Design: `.tmp/config-build/Y186-required-inputs-design.md`. Owner adopted (2026-12-03).

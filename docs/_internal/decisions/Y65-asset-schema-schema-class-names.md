@@ -1,0 +1,7 @@
+---
+id: Y65
+date: 2026-11-20
+title: "Asset schema + schema class names"
+---
+
+**Asset schema + schema class names.** One `assets/` folder; one asset schema per kind, chosen by which definition key is present (exactly one of `instrument:` / `fixture:` / `station:`; no `type` field — `type` is category only, Y60). Pydantic discriminated union with a callable discriminator; each model `extra=forbid`; errors name the kind and where the field is allowed. Flat fields: `serial_number` (required, free text), `location`; station only `hostname`; active fixture only `resource_name`; station/fixture `instruments.<role>.{resource_name, serial_number}`; instrument/fixture `cal_due`, `cal_last`, `cal_certificate`, `cal_lab` (same names as run `instruments[]`). Instrument assets carry no `resource_name`/`driver` (belongs to the bench role). File name free; identity = definition + serial. Cross-file checks in `store.py` at load: definition exists; definition+serial unique; `instruments:` keys are roles of that definition; `resource_name` only on a fixture whose definition has `driver:`. Replaces today's `InstrumentAssetFile` (role-keyed, nested `info:`/`calibration:`). **Class names, one pattern:** `PartDefinition`, `InstrumentDefinition` (was `InstrumentCatalogEntry`), `FixtureDefinition` (was `FixtureConfig`), `StationDefinition` (was `StationConfig`); `InstrumentAsset`, `FixtureAsset`, `StationAsset`. Driver base `Instrument` (`instruments/base.py`) unchanged. Needs `pydantic>=2.5` (pyproject says `>=2.0`; installed 2.12.5) — verify on PyPI before bumping.

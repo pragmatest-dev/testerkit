@@ -89,6 +89,11 @@ suppresses its daemon-notify hop.
   - **Real empty states**: when a query returns 0 rows, render a card naming the cause and a concrete next step. Never "No data".
 - **Top-level imports** — Prefer module-level imports. Only use lazy imports inside functions when needed to break circular imports or defer heavy optional dependencies (e.g., `import numpy`). Never use in-function imports just for convenience.
 
+## Decisions
+
+- What the owner decided is in `docs/_internal/decisions/`, one file per decision. Read `README.md` there: how to find, cite and add one.
+- Before you propose, build or review anything, read the decisions about it **on `main`** (`git grep -il "<word>" main -- docs/_internal/decisions`) and cite their numbers.
+
 ## Documentation Updates
 
 - `docs/` has codebase descriptions and must be updated when implementing new features

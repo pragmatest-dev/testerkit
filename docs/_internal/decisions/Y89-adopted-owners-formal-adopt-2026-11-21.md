@@ -1,0 +1,7 @@
+---
+id: Y89
+date: 2026-11-21
+title: "Adopted (owner's formal adopt 2026-11-21)"
+---
+
+**Adopted (owner's formal adopt 2026-11-21).** **List vs dict; profiles may address by step path (amends Y88).** Rule: list when position means something or items have no name; dict when items are named and position means nothing; an override layer is always a dict keyed by what it refers to. **Sequences establish names; profiles refer to named things.** Sequence `steps:` = list of `- name:` items (order = run order; unambiguous; keeps profile path semantics out of sequences); an ordered-dict form for sequences is a possible future option, not now. Profile `steps:` = dict keyed by a step **name** (no `/`: that step wherever its sequence runs) or a step **path** (with `/`: from the top level of a scoped sequence through real call steps to one call site, same string as data `step_path`); when both match the same step run the path wins (more specific); each entry replaces whole (Y79); unresolved path = load error naming where it stopped. Profile is the only place that may reach inside a called sequence; sequences never do. Names unique per level, `/` never allowed in a name, one naming rule for list `name:` and dict keys. Inventory fits the rule (lists: sequence steps, sweep layers, bands, fixture sites, value lists; dicts: params, limits, prompts, instruments, connections, pins, characteristics, phases, profile steps). Build the store duplicate-key check before profiles rely on dict keys. Source: `.tmp/yaml-sweep/fable-full-picture.md` §19b.

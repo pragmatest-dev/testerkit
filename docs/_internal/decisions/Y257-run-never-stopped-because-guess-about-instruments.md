@@ -1,0 +1,7 @@
+---
+id: Y257
+date: 2026-12-24
+title: "A run is never stopped because of a guess about an instrument's driver (replaces Y239 and Y250, which…"
+---
+
+**A run is never stopped because of a guess about an instrument's driver (replaces Y239 and Y250, which never reached main; completes Y41 and Y61).** TesterKit wraps drivers from any library, so a `query` method, or a `model` or `serial` attribute, doesn't prove that a driver can report an identity. Y239 and Y250 (outside `development`, no answer or an empty identity stops the start) blocked four of six ordinary driver shapes. Now: (1) a clear identity (manufacturer with a model, from the driver's attributes or from an `*IDN?` reply of the four fields IEEE 488.2 defines) that differs from the station file stops the run in every phase, as Y41; an unclear one can confirm what is declared, never contradict it; (2) anything else runs with any driver, with a warning naming the declared model or serial number that could not be checked, and a serial number taken from the file is recorded with `identity_source: config`; (3) a driver that fails to disconnect is a warning and never ends the cleanup. Known cost: a swapped meter that doesn't report its identity gets a warning only. Later, if needed: a phase policy that requires a verified identity. Owner: "Do it, we can always add policy later if we need to lock down scenarios in different [phases]" (2026-12-24).

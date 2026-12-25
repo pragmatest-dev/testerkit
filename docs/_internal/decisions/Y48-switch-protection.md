@@ -1,0 +1,7 @@
+---
+id: Y48
+date: 2026-11-17
+title: "Switch protection"
+---
+
+**Switch protection** (owner: "protect … the individual routes and resetting behavior"; Fable `.tmp/yaml-sweep/fable-asset-model.md` §3C′). A closed route is owned per channel, across processes, from just before close to just after open; key = (switch address, channel), never role name; a route takes all its channels in sorted order, all or nothing; conflict waits then errors naming the owner (pid, station, site, connection, since). A short per-switch command gate serializes `close_channels`/`open_channels`/`open_all` (not held while measuring). Switch-wide use (`open_all`, or a test taking the switch's role fixture) only when no other process owns a channel on that switch. Teardown opens only this process's own routes, never `open_all`. Crash: lock self-frees, channel recorded as orphaned; next acquirer opens it first; a new session opens orphans at start; recovery never uses `open_all`. Routed instrument still covered by its step reservation (keyed by address); a route may close only while the step holds it. Replaces today's role-name switch lock (`route_manager.py:278-290`) and in-memory-only channel ownership. Limits: only `open_all`/role-fixture use is gated (driver-internal resets aren't); single PC; orphan recovery could open a power-holding relay. **16 tests first** (5 characterize today, 11 prove the rule) — list in §3C′. Vocabulary: examples use `conn` or a descriptive name, never `point` (vectors-not-points rule).

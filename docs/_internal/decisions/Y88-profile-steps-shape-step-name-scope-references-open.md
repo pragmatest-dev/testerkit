@@ -1,0 +1,7 @@
+---
+id: Y88
+date: 2026-11-21
+title: "Profile `steps:` shape, step-name scope, references (open item 1; amends Y21's \"profiles address inner…"
+---
+
+**Profile `steps:` shape, step-name scope, references (open item 1; amends Y21's "profiles address inner steps by path").** Profile `steps:` = map keyed by step name (plural-key rule); unknown key = load error. A profile scoped to a sequence (`sequences:`) applies wherever that sequence runs, alone or called; call-site differences go through the call's `params:` (Y54), callers never reach inside a called sequence. A key matching steps in more than one scoped sequence = load error (one profile per sequence). Step names unique **per level** (a sequence's top-level steps, or one group's children); with no inline groups today this equals per-file. **References** (`requires:`, `{output:}`) are plain local names resolved at the step's own level then each enclosing level outward (nearest wins); never into another group's children (a group may be required as a whole; exposing values from a group is future design). Paths exist only in data (`step_path`), never typed in config; a profile reaches a future inline group's child by nesting `steps:` under the group name. Store YAML loader rejects duplicate map keys everywhere (PyYAML `safe_load` silently keeps the last today, verified) — load error naming file, line, key; sequence step-name uniqueness checked explicitly (list). Future inline loop step (`sweeps:` + inline `steps:`) → ROADMAP Later.

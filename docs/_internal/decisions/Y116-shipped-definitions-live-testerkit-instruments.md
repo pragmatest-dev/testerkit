@@ -1,0 +1,7 @@
+---
+id: Y116
+date: 2026-11-21
+title: "Shipped definitions live in `testerkit/instruments/`, beside the code; no package rename, no import change"
+---
+
+**Shipped definitions live in `testerkit/instruments/`, beside the code; no package rename, no import change.** `src/testerkit/catalog/generic/*.yaml` → `src/testerkit/instruments/*.yaml` (`catalog/` and `generic/` gone; `generic_` file prefix stays). Imports unchanged (`from testerkit.instruments.base import Instrument`, `…visa import VisaInstrument`, `…discovery import …`). **Definition-root convention (fixed now):** any directory holding kind-named folders (`instruments/`, `parts/`, `fixtures/`, `stations/`) — a project root, a Python package root, TesterKit's own package root. Lookup is a union (project + registered packages + TesterKit); a duplicate id anywhere = load error naming both sources (Y64). Now only `store.py` `find_catalog_dirs`' hard-coded path changes; the loader must not descend into code subfolders (`observers/`, `discovery/`); verify the wheel includes the YAML files. **Later (ROADMAP):** a `testerkit.definitions` entry point (mirrors `testerkit.discovery`) for vendor packages (`testerkit_keysight/instruments/*.yaml` + driver classes), decided together with id namespacing across packages (Ansible-style collision risk). Rejected: `library/instruments/`, renaming the code package to `drivers/`/`hardware/`. Source: `.tmp/yaml-sweep/fable-full-picture.md` §26.

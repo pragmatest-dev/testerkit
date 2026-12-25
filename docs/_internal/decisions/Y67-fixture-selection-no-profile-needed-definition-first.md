@@ -1,0 +1,7 @@
+---
+id: Y67
+date: 2026-11-20
+title: "Fixture selection — no profile needed; definition first, then the physical fixture"
+---
+
+**Fixture selection — no profile needed; definition first, then the physical fixture.** Step 1, definition: `--fixture` → profile `fixture:` → `default_fixture` (`testerkit.yaml`) → if no step needs a fixture: **no fixture** (simplest case) → if a step needs one: ask the operator to choose among definitions fitting this part + station; none exist = fail ("step rail uses connections; no fixture defines them"). A step needs a fixture when its test uses `pins`/connections or its limits name a `characteristic` needing wiring — derived, checked before the run starts (today fails mid-run: `pytest_plugin/__init__.py:137-143`, `execution/connections.py:297`); no `requires_fixture` flag. Step 2, physical fixture (only after step 1): `serialized: true` + phase requires traceability → scan, serial must belong to an asset record of that definition (or be new); active fixture (`driver:`) reports model + serial, checked, no prompt; wiring-only fixture or development → nothing. The scan never chooses the definition (owner: `serialized` lives on the definition). Fixture serial prompting follows phase policy like the unit serial (Y32/Y61). Wiring-only fixtures (clip leads, cables) are first-class: `connections:` only, no asset. Rejects "the only fixture that fits" auto-pick and scan-selects-definition from the full-picture proposal.

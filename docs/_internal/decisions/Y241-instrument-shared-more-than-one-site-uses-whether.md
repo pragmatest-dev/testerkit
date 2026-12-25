@@ -1,0 +1,7 @@
+---
+id: Y241
+date: 2026-12-24
+title: "An instrument is shared when more than one site uses it, whether or not the fixture file lists a…"
+---
+
+**An instrument is shared when more than one site uses it, whether or not the fixture file lists a connection for it.** The station file already says that there is one. Until now only a connection made it shared, so a temperature chamber, which is wired to no pin and easily left out, was opened by each site on its own, and one site could set 85 °C while the other board was measured "at 25 °C", both passing. TesterKit connects it once, and the rulings for shared instruments apply (Y218 (64), (184) and the 2026-12-18 rulings on fixtures that outlive one test and on reservations in layers). Known cost: some set-ups that run today are refused, such as a chamber kept in a `module` or `session` fixture; the message says how to fix it. Unchanged limit: when one test sets the temperature and a later one measures, the class or the sequence must reserve the chamber. Not chosen: only when the fixture lists it. Owner's remark: a chamber is really set once for all parallel units, so the better answer is a step that runs once for all sites (roadmap, "Sites running a step in parallel, sequentially or combined"). Not built, and not planned for 0.8.0 (owner, same day: "Don't worry about the chamber in 0.8.0, we will get it eventually"). Until then the class or the sequence reserves the chamber, and the fixture lists a connection for it. Owner ruled A.
