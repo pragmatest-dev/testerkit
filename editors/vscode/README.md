@@ -12,6 +12,8 @@ Run TesterKit sequences from the editor and see what happened.
 - **Each step's last result** beside it in the sequence file: passed or failed, the reading, the unit and the time.
 - **Rerun failed**, above a sequence whose last run failed and on a failed run: only the failed steps, on the same unit,
   profile and station. Setup and cleanup run too.
+- **A run that TesterKit does not start** (a phase that requires every step, say) tells you so, and offers the whole
+  sequence when you had picked some of its steps.
 - **Step**, in the Run and Debug panel while a run is paused: the step's inputs, limits, observations, station and part,
   also when the test does not take `context`. Drag it higher if you like; VS Code puts it last.
 - A run's page opens in a tab beside the code.

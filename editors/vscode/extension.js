@@ -9,6 +9,7 @@ const setup = require('./setup');
 
 const RUN_POLL_MS = 2000;
 const MARK_RUNS = 10;
+const PYTEST_REFUSED = 4;  // pytest's exit code for a run that was not started
 const KINDS = [
   ['sequence', 'Sequences', 'list-ordered'],
   ['profile', 'Profiles', 'settings'],
@@ -111,6 +112,7 @@ class Project {
     this.failing = [];
     this.details = new Map();
     this.debugging = new Map();
+    this.whole = new Map();  // By run: how to start its whole sequence, when only some steps were picked.
     this.stepRows = [];
     this.lastRuns = '';
     this.chosen = context.workspaceState.get('next', {});
@@ -415,9 +417,13 @@ class Project {
   async poll() {
     if (this.unavailable) return;
     const { runs } = await this.call('testerkit_runs', { action: 'list', limit: 100 });
-    vscode.commands.executeCommand('setContext', 'testerkit.ready', true);
     const now = JSON.stringify(runs);
-    if (now === this.lastRuns) return;
+    // Last, so an empty list is not called empty while it is being filled.
+    const ready = () => vscode.commands.executeCommand('setContext', 'testerkit.ready', true);
+    if (now === this.lastRuns) {
+      ready();
+      return;
+    }
     const first = !this.lastRuns;
     this.lastRuns = now;
     // Told once per run that ended since the last check, also when it started and ended between two.
@@ -431,8 +437,9 @@ class Project {
     this.tree.refresh();
     this.markAll();
     this.lenses.fire();
-    this.showAttention().catch((e) => log(e.message));
     this.showBar();
+    await this.showAttention().catch((e) => log(e.message));
+    ready();
   }
 
   async tell(run) {
@@ -478,11 +485,20 @@ class Project {
     }
     if (station) args.push('--station', station);
     for (const step of target?.steps || (target?.step ? [target.step] : [])) args.push(`sequences/${chosen}.yaml::${step}`);
-    if (debug) {
-      await this.debug(`${serial.trim()} ${what}`, args.slice(2));
-      return;
-    }
-    await this.inTerminal(`${serial.trim()} ${what}`, args);
+    const name = `${serial.trim()} ${what}`;
+    const some = target?.step || target?.steps;
+    this.whole.set(name, some && (() => this.start({ ...target, step: undefined, steps: undefined, serial: serial.trim() }, debug)));
+    if (debug) await this.debug(name, args.slice(2));
+    else await this.inTerminal(name, args);
+  }
+
+  /** A run TesterKit refused (a phase that requires every step, a wrong name): nothing ran. pytest prints the reason first. */
+  async refused(name) {
+    const whole = this.whole.get(name);
+    const all = 'Run Whole Sequence';
+    const got = await vscode.window.showErrorMessage(
+      `The run did not start: ${name}. Scroll up in its terminal for the reason.`, ...(whole ? [all] : []));
+    if (got === all) await whole();
   }
 
   /** The failed steps of a run again: same unit, sequence, profile and station. */
@@ -880,6 +896,10 @@ async function activate(context) {
 
   const follow = (folder) => {
     context.subscriptions.push(vscode.debug.onDidChangeActiveStackItem((it) => project.showStep(it)));
+    context.subscriptions.push(vscode.tasks.onDidEndTaskProcess((e) => {
+      const { name, definition } = e.execution.task;
+      if (definition.type === 'testerkit' && e.exitCode === PYTEST_REFUSED && project.whole.has(name)) project.refused(name);
+    }));
     context.subscriptions.push(vscode.debug.registerDebugAdapterTrackerFactory('debugpy', {
       createDebugAdapterTracker: (session) => (session.configuration.testerkit && !session.parentSession ? project.debugSession(session) : undefined),
     }));

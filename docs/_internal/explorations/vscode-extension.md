@@ -105,4 +105,8 @@ Tested in code-server 4.151 (VS Code 1.151) on WSL. Desktop VS Code, Codespaces 
   sequence, cleared a unit that had failed. Now a unit stays until the whole of the sequence it failed passes; its row in Runs
   keeps the failed icon, and the partial run reads "passed (some steps)".
 - Checked in browser VS Code with simulated instruments: fail, rerun, partial pass (still listed), whole pass (cleared).
-  Not run: rerun inside a called sequence (its path was checked with pytest's collection), and with a profile.
+  Not run: rerun inside a called sequence (its path was checked with pytest's collection).
+- Outside `development` a partial run does not start (`all_steps_selected`). The extension says that it did not start and
+  offers **Run Whole Sequence**. It goes by pytest's exit code 4, not by the text, so every refusal is shown. Checked with a
+  `production` profile.
+- "No runs yet" and "no unit's latest run failed" showed while the lists were still loading. They now wait for the lists.
