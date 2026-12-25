@@ -1386,7 +1386,10 @@ class ChannelStore:
         if matched_streams > 1 and "received_at" in result.column_names:
             # Several streams (or segments) of one name: merge in time order so
             # ``last_n`` and the M4 reduction below see one time-ordered series.
-            result = result.sort_by("received_at")
+            order = [("received_at", "ascending")]
+            if "sample_offset" in result.column_names:
+                order.append(("sample_offset", "ascending"))
+            result = result.sort_by(order)
 
         # Filter by time range. ``start``/``end`` filter against
         # ``received_at`` (the system-side write time, always present);

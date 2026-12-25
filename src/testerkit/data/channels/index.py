@@ -922,12 +922,14 @@ class ChannelIndex:
                 overlay_params.extend(stream_params)
             overlay = cur.execute(overlay_sql, overlay_params).fetchall()
             take = last_n + (int(overlay[0][0]) if overlay else 0)
-            sql.append("ORDER BY received_at DESC LIMIT ?")
+            sql.append("ORDER BY received_at DESC, sample_offset DESC LIMIT ?")
             params.append(take)
             inner = " ".join(sql)
-            sql = [f"SELECT * FROM ({inner}) ORDER BY received_at"]
+            sql = [f"SELECT * FROM ({inner}) ORDER BY received_at, sample_offset"]
         else:
-            sql.append("ORDER BY received_at")
+            # ``sample_offset`` orders samples that share a time: Windows' clock stands still
+            # between fast writes.
+            sql.append("ORDER BY received_at, sample_offset")
         # The union above can place the same sample in both the overlay and the
         # segment scan; dedup_on_sample_offset collapses the overlap on the shared
         # CHANNEL_SAMPLE_KEY composite (docs/42 §3.2) — single-sourced with the
